@@ -18,6 +18,66 @@ impl std::fmt::Display for AlignmentIssue {
 }
 impl std::error::Error for AlignmentIssue {}
 
+/// Distribute the occupied extents, including unequal widths, in the padded
+/// parent. Preserve visual order and let the same cross-width checks as Align
+/// reject collisions before committing a single history entry.
+pub const DISTRIBUTE: u8 = 101;
+fn distribute(
+    old: &Prepared,
+    selected: &BTreeSet<String>,
+    vertical: bool,
+    facts: Facts,
+) -> Result<std::collections::BTreeMap<String, u8>> {
+    use anyhow::Context as _;
+    let plan = old
+        .layout(
+            &SceneChoice {
+                layout: true,
+                ..Default::default()
+            },
+            facts,
+        )
+        .context("missing canvas")?;
+    let mut items = Vec::new();
+    let mut group = None;
+    for id in selected {
+        let item = plan.get(id).context("hidden layer")?;
+        let parent = item.parent.context("missing parent")?;
+        ensure!(
+            group.is_none_or(|p| p == parent)
+                && item.kind.decoration()
+                && item.style.pin_banner != Some(true),
+            "use layers of the same stack"
+        );
+        group = Some(parent);
+        let r = item.rect;
+        items.push((
+            id,
+            if vertical { r.y } else { r.x },
+            if vertical { r.height } else { r.width },
+        ));
+    }
+    let parent = group.and_then(|id| plan.get(id)).context("missing stack")?;
+    ensure!(parent.kind == Kind::Stack, "use a stack");
+    let length = if vertical {
+        parent.rect.height
+    } else {
+        parent.rect.width
+    } - 2. * plan.inset(parent.kind, parent.style);
+    let gap = (length - items.iter().map(|i| i.2).sum::<f32>()) / (items.len() - 1) as f32;
+    ensure!(gap >= 0., "not enough space");
+    items.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut at = 0.;
+    let mut positions = std::collections::BTreeMap::new();
+    for (id, _, size) in items {
+        positions.insert(
+            id.clone(),
+            ((at / (length - size)) * 100.).round().clamp(0., 100.) as u8,
+        );
+        at += size + gap;
+    }
+    Ok(positions)
+}
 impl Scene {
     pub fn align_selection(
         &self,
@@ -29,18 +89,25 @@ impl Scene {
     ) -> Result<Scene> {
         let scene = self;
         anyhow::ensure!(
-            selected.len() >= 2 && matches!(position, 0 | 50 | 100),
+            (selected.len() >= 2 && matches!(position, 0 | 50 | 100))
+                || (position == DISTRIBUTE && selected.len() >= 3 && surface == "desktop.game"),
             "invalid selection"
         );
         let old = scene.prepare(surface)?;
         let Some(root) = old.root.as_ref() else {
             anyhow::bail!("missing layout")
         };
+        let positions = if position == DISTRIBUTE {
+            distribute(&old, selected, vertical, facts)?
+        } else {
+            Default::default()
+        };
         let mut next = scene.clone();
         let Some(doc) = &mut next.composition else {
             anyhow::bail!("missing layout")
         };
         for id in selected {
+            let position = positions.get(id).copied().unwrap_or(position);
             let Some(node) = doc.root.find_mut(id) else {
                 anyhow::bail!("block {id} missing")
             };

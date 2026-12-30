@@ -1,7 +1,7 @@
 use super::wheel::COLORS;
 use super::*;
 use gpui_kit::prelude::FluentBuilder as _;
-use irori_addon_options::Field;
+use irori_addon_options::{Field, Target};
 
 const PAGE: usize = 3;
 
@@ -46,9 +46,23 @@ fn step(control: &Control, current: &Value, delta: i32) -> Option<Value> {
     }
 }
 
+// Numeric controls persist integers. Present the same units as the author
+// inspector without changing the value passed to an extension or a profile.
+fn number(target: Target, n: i64) -> String {
+    match target {
+        Target::Border => format!("{:.2} px", n as f64 / 100.),
+        Target::Typography | Target::Opacity => format!("{n}%"),
+        _ => n.to_string(),
+    }
+}
+
 fn display(f: &Field, value: &Value) -> SharedString {
     match &f.control {
-        Control::Number { .. } => value.to_string().into(),
+        Control::Number { .. } => value
+            .as_i64()
+            .map(|n| number(f.target, n))
+            .unwrap_or_else(|| value.to_string())
+            .into(),
         Control::Toggle { .. } => {
             if value.as_bool() == Some(true) {
                 t("settings.common.on")
@@ -229,7 +243,11 @@ impl Editor {
             None
         };
         let mut info = match &field.control {
-            Control::Number { min, max, .. } => format!("{min} … {max}"),
+            Control::Number { min, max, .. } => format!(
+                "{} … {}",
+                number(field.target, i64::from(*min)),
+                number(field.target, i64::from(*max))
+            ),
             _ => String::new(),
         };
         if let Some(profile) = &self.subject.profile {
@@ -386,4 +404,12 @@ impl Render for Editor {
                 )
             })
     }
+}
+
+#[test]
+fn desktop_option_units_preserve_extension_integers() {
+    assert_eq!(number(Target::Border, 150), "1.50 px");
+    assert_eq!(number(Target::Opacity, 75), "75%");
+    assert_eq!(number(Target::Typography, 115), "115%");
+    assert_eq!(number(Target::Setting, 150), "150");
 }

@@ -388,3 +388,45 @@ fn a_legacy_manifest_cannot_opt_in_via_an_unknown_field() {
         "a v1 extra field was treated as permission"
     );
 }
+
+#[test]
+fn published_desktop_scales_apply_only_to_the_selected_manifest() {
+    let mut d = Design::template().unwrap();
+    d.draft.scope = Scope::Desktop;
+    for (target, name) in [
+        (Target::Sidebar, "Rail"),
+        (Target::Opacity, "Glass"),
+        (Target::Border, "Border"),
+        (Target::Typography, "Text"),
+    ] {
+        d.controls.insert(target, name.to_string());
+    }
+    let review = d.review().unwrap();
+    let fields = &review.manifest.options.as_ref().unwrap().fields;
+    assert_eq!(fields.len(), 4);
+    let mut selected = Selection::default();
+    for field in fields {
+        let value = match field.target {
+            Target::Sidebar => serde_json::json!("wide"),
+            Target::Typography => serde_json::json!(120),
+            Target::Opacity => serde_json::json!(65),
+            Target::Border => serde_json::json!(150),
+            _ => unreachable!(),
+        };
+        assert!(selected.set(field, Some(serde_json::json!(999))).is_err());
+        selected.set(field, Some(value)).unwrap();
+    }
+    let mut applied = review.manifest.clone();
+    crate::options::apply(&mut applied, &selected);
+    assert!(applied.bigpicture.is_none());
+    let desktop = applied.desktop.unwrap();
+    assert_eq!(desktop.sidebar.unwrap().style.as_deref(), Some("wide"));
+    assert_eq!(desktop.glass.unwrap().opacity, Some(0.65));
+    let geometry = desktop.geometry.unwrap();
+    assert_eq!(geometry.typography_scale, Some(1.2));
+    assert_eq!(geometry.border_width, Some(1.5));
+    let mut reset = review.manifest.clone();
+    crate::options::apply(&mut reset, &Selection::default());
+    assert_eq!(reset, review.manifest);
+    review.build().unwrap().test_locally().unwrap();
+}

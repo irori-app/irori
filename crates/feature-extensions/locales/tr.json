@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Veri bloğu",
+  "addons.studio.finish": "Görünüm",
+  "addons.studio.spotlight": "Öne çıkan",
+  "addons.studio.subtle": "Hafif",
+  "addons.studio.ink": "Gölge",
+  "addons.studio.accelerate": "Hızlandır",
+  "addons.studio.smoother": "Yumuşak duruş",
+  "addons.studio.distribute": "Dağıt",
   "addons.lab.games": "Oyunlarım",
   "addons.lab.private": "Yerel önizleme. Oyun verileri taslaklara ve paketlere eklenmez.",
   "addons.lab.market": "Tema galerisi",

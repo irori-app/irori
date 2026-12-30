@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Datový blok",
+  "addons.studio.finish": "Vzhled",
+  "addons.studio.spotlight": "Zvýraznění",
+  "addons.studio.subtle": "Jemný",
+  "addons.studio.ink": "Stín",
+  "addons.studio.accelerate": "Zrychlit",
+  "addons.studio.smoother": "Jemné zastavení",
+  "addons.studio.distribute": "Rozmístit",
   "addons.lab.games": "Moje hry",
   "addons.lab.private": "Místní náhled. Údaje o hrách se neukládají do konceptů ani balíčků.",
   "addons.lab.market": "Galerie motivů",

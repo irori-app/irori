@@ -241,6 +241,37 @@ fn styles(surface: Surface, scene: &Scene, node: &Node) {
         assert_eq!(&changed.edited(id, key, reset).unwrap().0, scene);
         for (name, value) in data.as_object().unwrap() {
             let result = reported.entry(name.clone()).or_insert(None);
+            if matches!(
+                name.as_str(),
+                "tone" | "rounding" | "stroke" | "art" | "widget" | "dock" | "spotlight"
+            ) {
+                let prepared = changed.prepare(id).unwrap();
+                let plan = prepared.layout(&profile(), facts(true)).unwrap();
+                let style = plan.get(key).unwrap().style;
+                assert_eq!(&serde_json::to_value(style).unwrap()[name], value);
+                let measured = match name.as_str() {
+                    "art" => {
+                        irori_ui::pack_theme::studio_art::decoration(style, gpui_kit::black(), 1.)
+                            .is_some()
+                    }
+                    "widget" => style.widget.unwrap_or_default() != scenes::Widget::Playtime,
+                    "dock" => {
+                        prepared
+                            .native_style(&profile(), node.kind, facts(true))
+                            .unwrap()
+                            .dock
+                            == Some(scenes::Dock::End)
+                    }
+                    "spotlight" => {
+                        style.spotlight.unwrap_or_default().fit(80., 50.) != scenes::Spotlight::Off
+                    }
+                    _ => style.framed(),
+                };
+                if measured {
+                    *result = Some((value.to_string(), "desktop host"));
+                }
+                continue;
+            }
             if name == "badge" {
                 use scenes::Badge::*;
                 assert_eq!(projected, defaults, "badges must not move native actions");

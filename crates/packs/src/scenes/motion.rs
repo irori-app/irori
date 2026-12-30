@@ -53,6 +53,8 @@ pub enum Curve {
     #[default]
     EaseOut,
     Smooth,
+    Accelerate,
+    Smoother,
     Damped,
 }
 
@@ -284,6 +286,23 @@ pub struct Motion {
 }
 
 impl Motion {
+    pub(super) fn check_desktop(&self, id: &str) -> Result<()> {
+        if !id.starts_with("desktop.") {
+            let confined = |c| matches!(c, Curve::Accelerate | Curve::Smoother);
+            for rule in &self.rules {
+                ensure!(
+                    !confined(rule.curve)
+                        && !rule
+                            .keyframes
+                            .iter()
+                            .chain(rule.channels.iter().flat_map(|c| &c.keys))
+                            .any(|k| k.ease.is_some_and(confined)),
+                    "desktop timing only"
+                );
+            }
+        }
+        Ok(())
+    }
     pub fn check(&self, template: Template, targets: &BTreeSet<String>) -> Result<()> {
         use anyhow::Context as _;
         ensure!(self.version == 1, "motion.version must be 1");

@@ -123,6 +123,10 @@ impl State {
                         Expose(Target::Density),
                         Expose(Target::Radius),
                         Expose(Target::Lift),
+                        Expose(Target::Sidebar),
+                        Expose(Target::Typography),
+                        Expose(Target::Opacity),
+                        Expose(Target::Border),
                     ]);
                 }
                 v

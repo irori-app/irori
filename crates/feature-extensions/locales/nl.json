@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Gegevensblok",
+  "addons.studio.finish": "Afwerking",
+  "addons.studio.spotlight": "Uitgelicht",
+  "addons.studio.subtle": "Subtiel",
+  "addons.studio.ink": "Schaduw",
+  "addons.studio.accelerate": "Versnellen",
+  "addons.studio.smoother": "Zacht stoppen",
+  "addons.studio.distribute": "Verdelen",
   "addons.lab.games": "Mijn games",
   "addons.lab.private": "Lokaal voorbeeld. Gamegegevens blijven buiten concepten en pakketten.",
   "addons.lab.market": "Themagalerij",

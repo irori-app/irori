@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Блок даних",
+  "addons.studio.finish": "Оформлення",
+  "addons.studio.spotlight": "У фокусі",
+  "addons.studio.subtle": "М’який",
+  "addons.studio.ink": "Тінь",
+  "addons.studio.accelerate": "Прискорення",
+  "addons.studio.smoother": "Плавна зупинка",
+  "addons.studio.distribute": "Розподілити",
   "addons.lab.games": "Мої ігри",
   "addons.lab.private": "Локальний перегляд. Дані ігор не потрапляють до чернеток і пакунків.",
   "addons.lab.market": "Галерея тем",

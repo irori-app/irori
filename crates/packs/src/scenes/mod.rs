@@ -1,6 +1,8 @@
 //! Declarative scene documents. Only host roles are addressable. Loading,
 //! reference expansion and validation run before layout, without GPUI or I/O.
 pub mod cards;
+mod desktop;
+pub use desktop::{Art, Dock, Spotlight, Tone, Widget};
 mod check;
 mod edit;
 pub use edit::Edit;
@@ -57,6 +59,8 @@ pub struct Facts {
     pub installed: bool,
     pub achievements: bool,
     pub provider: bool,
+    /// None lets the Studio demonstrate all slots. The live game supplies its actual count.
+    pub provider_count: Option<usize>,
 }
 
 impl Facts {
@@ -122,6 +126,7 @@ pub enum Kind {
     Rows,
     Notice,
     Artwork,
+    Widget,
 }
 
 impl Kind {
@@ -288,6 +293,20 @@ pub struct Style {
     pub pin_banner: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<Badge>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rounding: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dock: Option<Dock>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spotlight: Option<Spotlight>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art: Option<Art>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub widget: Option<Widget>,
 }
 
 impl Style {
@@ -321,6 +340,13 @@ impl Style {
             cell_min: next.cell_min.or(self.cell_min),
             pin_banner: next.pin_banner.or(self.pin_banner),
             badge: next.badge.or(self.badge),
+            tone: next.tone.or(self.tone),
+            rounding: next.rounding.or(self.rounding),
+            stroke: next.stroke.or(self.stroke),
+            dock: next.dock.or(self.dock),
+            spotlight: next.spotlight.or(self.spotlight),
+            art: next.art.or(self.art),
+            widget: next.widget.or(self.widget),
         }
     }
 }

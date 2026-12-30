@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Bloc de date",
+  "addons.studio.finish": "Finisaj",
+  "addons.studio.spotlight": "În prim-plan",
+  "addons.studio.subtle": "Discret",
+  "addons.studio.ink": "Umbră",
+  "addons.studio.accelerate": "Accelerare",
+  "addons.studio.smoother": "Oprire lină",
+  "addons.studio.distribute": "Distribuie",
   "addons.lab.games": "Jocurile mele",
   "addons.lab.private": "Previzualizare locală. Datele jocurilor nu sunt incluse în schițe sau pachete.",
   "addons.lab.market": "Galerie de teme",

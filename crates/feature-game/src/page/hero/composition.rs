@@ -70,6 +70,34 @@ impl GamePage {
         .child(fill_layer().bg(g2))
     }
 
+    fn data_tile(
+        &self,
+        kind: irori_ui::pack_theme::scenes::Widget,
+        game: &GameInfo,
+        cx: &App,
+    ) -> AnyElement {
+        use irori_ui::pack_theme::{scenes::Widget, studio_art};
+        let value: SharedString = match kind {
+            Widget::Playtime => {
+                let n = models(cx).library.read(cx).playtime_minutes(&self.id);
+                crate::i18n::playtime_label(n, n > 0)
+            }
+            Widget::Store => irori_ui::i18n::runner_name(game.runner_ref()),
+            _ => {
+                let text = match kind {
+                    Widget::Developer => game.developer.as_deref(),
+                    Widget::Publisher => game.publisher.as_deref(),
+                    Widget::Description => self.description_text(game, false),
+                    _ => None,
+                };
+                text.filter(|s| !s.trim().is_empty())
+                    .map(|s| s.chars().take(360).collect::<String>().into())
+                    .unwrap_or_else(|| t("game.info.not_set"))
+            }
+        };
+        studio_art::tile(kind, value, 1.)
+    }
+
     pub(super) fn composed_game(
         &mut self,
         flow: &GameFlow<'_>,
@@ -81,6 +109,30 @@ impl GamePage {
         let dark = cx.theme().mode.is_dark();
         let logos = models(cx).settings.read(cx).app.ui.show_hero_logos;
         let mut state = std::mem::take(&mut self.scene_motion);
+        // Materialize the already-authorized widgets once. Each native
+        // section has at most one interactive owner, even in repeated instances.
+        let wants_slots =
+            flow.plan.nodes.iter().any(|p| {
+                p.kind == Kind::Extensions || p.style.widget.and_then(|w| w.slot()).is_some()
+            });
+        let mut slots = if wants_slots {
+            self.render_ext_slots(cx)
+                .into_iter()
+                .map(Some)
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let mut pinned: [Option<AnyElement>; 3] = Default::default();
+        for node in &flow.plan.nodes {
+            if let Some(ix) = node.style.widget.and_then(|w| w.slot())
+                && let Some(entry) = slots.get_mut(ix)
+                && pinned[ix].is_none()
+            {
+                pinned[ix] = entry.take();
+            }
+        }
+        let accent = cx.theme().primary;
         let content = scene::draw_game(flow, &mut state, window, cx, |item, window, cx| {
             let width = item.rect.width - item.style.inset.unwrap_or(0.) * 2.;
             let element = match item.kind {
@@ -105,7 +157,29 @@ impl GamePage {
                     cx,
                 ),
                 Kind::Achievements => Some(self.render_bento_achievements(cx)),
-                Kind::Extensions => self.extension_group(cx),
+                Kind::Extensions => {
+                    self.section_group(slots.iter_mut().filter_map(Option::take).collect())
+                }
+                Kind::Widget => {
+                    let kind = item.style.widget.unwrap_or_default();
+                    if let Some(ix) = kind.slot() {
+                        pinned[ix].take().map(|el| {
+                            div()
+                                .w_full()
+                                .id(format!("scene-widget-{ix}"))
+                                .child(el)
+                                .into_any_element()
+                        })
+                    } else {
+                        Some(self.data_tile(kind, game, cx))
+                    }
+                }
+                Kind::Layer
+                    if item.style.art.unwrap_or_default()
+                        != irori_ui::pack_theme::scenes::Art::None =>
+                {
+                    irori_ui::pack_theme::studio_art::decoration(item.style, accent, 1.)
+                }
                 Kind::Layer => flow
                     .scene
                     .root

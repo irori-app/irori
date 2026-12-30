@@ -76,6 +76,8 @@ impl Timing {
 fn ease(t: f32, curve: Curve) -> f32 {
     match curve {
         Curve::Linear => t,
+        Curve::Accelerate => t * t * t,
+        Curve::Smoother => t * t * t * (t * (t * 6. - 15.) + 10.),
         Curve::Smooth => t * t * (3. - 2. * t),
         Curve::EaseOut => 1. - (1. - t).powi(3),
         Curve::Damped => 1. - (1. - t).powi(3) * (6. * t).cos(),
@@ -177,4 +179,25 @@ fn only_the_incoming_segment_uses_the_key_easing() {
         }])
         .is_err()
     );
+}
+
+#[test]
+fn desktop_timings_are_bounded_monotone_and_local_to_the_incoming_segment() {
+    for curve in [Curve::Accelerate, Curve::Smoother] {
+        let mut previous = 0.;
+        for i in 0..=100 {
+            let p = ease(i as f32 / 100., curve);
+            assert!(p >= previous && p <= 1.);
+            previous = p;
+        }
+        assert_eq!(previous, 1.);
+        let timing = Timing::new(&[Keyframe {
+            at: 50,
+            value: 50,
+            ease: Some(curve),
+        }])
+        .unwrap();
+        assert!((timing.sample(0.125, Curve::Linear) - ease(0.25, curve) / 2.).abs() < 0.0001);
+        assert_eq!(timing.sample(0.75, Curve::Linear), 0.75);
+    }
 }

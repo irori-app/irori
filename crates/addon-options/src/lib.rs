@@ -31,6 +31,14 @@ pub enum Target {
     Lift,
     #[serde(rename = "desktop.card.radius")]
     Radius,
+    #[serde(rename = "desktop.sidebar.style")]
+    Sidebar,
+    #[serde(rename = "desktop.geometry.typography_scale")]
+    Typography,
+    #[serde(rename = "desktop.glass.opacity")]
+    Opacity,
+    #[serde(rename = "desktop.geometry.border_width")]
+    Border,
     #[serde(rename = "bigpicture.layout_preset")]
     Home,
     #[serde(rename = "bigpicture.auto_accent")]
@@ -204,6 +212,17 @@ impl Field {
                 match self.target {
                     Target::Lift => ensure!(*min >= 0 && *max <= 6, "hover_lift: use 0 to 6"),
                     Target::Radius => ensure!(*min >= 0 && *max <= 24, "radius: use 0 to 24"),
+                    Target::Typography => ensure!(
+                        *min >= 80 && *max <= 140,
+                        "type scale: use 80 to 140 percent"
+                    ),
+                    Target::Opacity => {
+                        ensure!(*min >= 30 && *max <= 100, "glass: use 30 to 100 percent")
+                    }
+                    Target::Border => ensure!(
+                        *min >= 50 && *max <= 400,
+                        "border: use 50 to 400 hundredths"
+                    ),
                     Target::Setting => (),
                     _ => bail!("target does not accept numbers"),
                 }
@@ -230,6 +249,7 @@ impl Field {
                     );
                     ensure!(
                         match self.target {
+                            Target::Sidebar => matches!(v, "compact" | "standard" | "wide"),
                             Target::Density => matches!(v, "compact" | "comfortable" | "spacious"),
                             Target::Home => HOME_PRESETS.contains(&v),
                             Target::Setting => true,

@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Блок данных",
+  "addons.studio.finish": "Оформление",
+  "addons.studio.spotlight": "В центре внимания",
+  "addons.studio.subtle": "Мягкий",
+  "addons.studio.ink": "Тень",
+  "addons.studio.accelerate": "Ускорение",
+  "addons.studio.smoother": "Плавная остановка",
+  "addons.studio.distribute": "Распределить",
   "addons.lab.games": "Мои игры",
   "addons.lab.private": "Локальный просмотр. Данные игр не попадают в черновики и пакеты.",
   "addons.lab.market": "Галерея тем",

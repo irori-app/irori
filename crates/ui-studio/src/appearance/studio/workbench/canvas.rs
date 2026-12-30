@@ -88,10 +88,18 @@ impl Sheet {
         let (sample_width, height) = ws.sample_size(s.width, target_rem);
         let viewport = samples::viewport(sample_width, ws.zoom, target_rem);
         let facts = ws.motion_facts(sample_width, height, target_rem, ws.audition);
-        let Some(plan) = samples::resolve(prepared, viewport, facts, choices, &design.draft, cx)
+        let Some(mut plan) =
+            samples::resolve(prepared, viewport, facts, choices, &design.draft, cx)
         else {
             return muted(cx, t("addons.share.wrong")).into_any_element();
         };
+        if !big {
+            illustration::arrange(
+                &mut plan,
+                viewport.usable_rem(),
+                f32::from(height) / (viewport.rem_px * viewport.zoom),
+            );
+        }
         let Fit {
             rem,
             limit,
@@ -141,6 +149,8 @@ impl Sheet {
                 )
             },
             |p, element| {
+                let element =
+                    irori_ui::pack_theme::studio_art::finish(element, p.style, accent, scale);
                 let focus = !display_only
                     && (p.id == focused.unwrap_or(selected) || ws.marked.contains(p.id));
                 let mut wrapper = ws.highlight(
@@ -206,13 +216,7 @@ impl Sheet {
         } else {
             render
         };
-        if matches!(ws.play.get(), Play::Running(..)) {
-            if animate {
-                w.request_animation_frame();
-            } else {
-                ws.play.set(Play::Stop);
-            }
-        }
+        ws.advance_playback(animate, w);
         v_flex()
             .w_full()
             .gap_1()
@@ -293,6 +297,15 @@ impl Sheet {
 }
 
 impl Workspace {
+    fn advance_playback(&self, animate: bool, w: &mut Window) {
+        if matches!(self.play.get(), Play::Running(..)) {
+            if animate {
+                w.request_animation_frame();
+            } else {
+                self.play.set(Play::Stop);
+            }
+        }
+    }
     fn highlight(
         &self,
         element: AnyElement,
@@ -486,7 +499,23 @@ pub(super) fn sample_block(
             ))
             .into_any_element();
     }
+    if p.kind == Kind::Widget {
+        return sample
+            .bg(gpui_kit::transparent_black())
+            .child(illustration::widget(
+                p.style.widget.unwrap_or_default(),
+                ws,
+                scale,
+            ))
+            .into_any_element();
+    }
     if p.kind == Kind::Layer {
+        if let Some(art) = irori_ui::pack_theme::studio_art::decoration(p.style, accent, scale) {
+            return sample
+                .bg(gpui_kit::transparent_black())
+                .child(art)
+                .into_any_element();
+        }
         let game = if let Some(game) = ws.local.game(0) {
             game.title.as_str()
         } else if matches!(ws.sample, Sample::Long) {
@@ -526,13 +555,7 @@ pub(super) fn sample_block(
             |height, index| art(height, index, false),
             display,
         );
-        sample = sample.child(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .child(label(p.kind))
-                .child(strip),
-        );
+        sample = sample.child(illustration::collection(p, ws, scale, strip));
     } else if p.kind == Kind::Media && facts.media {
         let mut strip = h_flex().w_full().gap_1();
         for i in 0..3 {

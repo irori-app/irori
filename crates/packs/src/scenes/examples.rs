@@ -69,6 +69,7 @@ impl Kind {
             Self::Information => "information",
             Self::Media => "media",
             Self::Achievements => "achievements",
+            Self::Widget => "widget",
             Self::Extensions => "extensions",
             Self::Hero => "hero",
             Self::ContinuePlaying => "continue-playing",

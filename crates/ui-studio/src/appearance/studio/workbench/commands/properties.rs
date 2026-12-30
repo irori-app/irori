@@ -78,6 +78,7 @@ macro_rules! prop {
     }};
 }
 
+mod finish;
 impl Inspector<'_> {
     fn origin(&self, present: impl Fn(Style) -> bool) -> SharedString {
         if !present(self.displayed) {
@@ -287,8 +288,12 @@ impl Inspector<'_> {
     }
     pub(super) fn properties(&self, rows: &mut Vec<Row>, advanced: bool, facts: Facts) {
         let kind = self.kind();
+        if advanced {
+            self.finishes(rows, kind);
+        }
         if kind == Kind::Layer
             && self.surface.template() == Some(irori_packs::surfaces::Template::Game)
+            && self.displayed.art.unwrap_or_default() == scenes::Art::None
         {
             rows.push(self.badge_choices());
         }

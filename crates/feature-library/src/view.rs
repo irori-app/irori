@@ -4,6 +4,7 @@ mod actions;
 pub(crate) mod art_fetch;
 mod backdrop;
 pub(crate) mod bulk;
+mod composition;
 mod continue_card;
 pub(crate) mod details;
 mod empty;
@@ -1216,8 +1217,7 @@ impl Render for LibraryView {
             .min_h_0()
             .text_color(cx.theme().foreground)
             .children(layers.focus)
-            .children(self.render_header(window, cx))
-            .child(self.render_body(window, cx))
+            .children(self.arrange_library(window, cx))
             .children(bulk_bar)
             .child(
                 // Shows where a dragged file lands; it takes no clicks.

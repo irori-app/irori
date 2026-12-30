@@ -25,9 +25,13 @@ pub(crate) fn validate(m: &PackManifest) -> Result<()> {
     for field in &schema.fields {
         let present = match field.target {
             Target::Accent => m.seed.is_some(),
-            Target::Lift | Target::Radius | Target::Density => {
-                m.targets.contains(&PackTarget::Desktop)
-            }
+            Target::Lift
+            | Target::Radius
+            | Target::Density
+            | Target::Sidebar
+            | Target::Typography
+            | Target::Opacity
+            | Target::Border => m.targets.contains(&PackTarget::Desktop),
             Target::GameAccent | Target::Home => m.targets.contains(&PackTarget::Bigpicture),
             Target::Setting => false,
         };
@@ -84,6 +88,34 @@ pub fn apply(m: &mut PackManifest, selection: &Selection) {
                     .card
                     .get_or_insert_default()
                     .radius = value.as_i64().map(|n| n as f32)
+            }
+            Target::Sidebar => {
+                m.desktop
+                    .get_or_insert_default()
+                    .sidebar
+                    .get_or_insert_default()
+                    .style = value.as_str().map(str::to_owned)
+            }
+            Target::Typography => {
+                m.desktop
+                    .get_or_insert_default()
+                    .geometry
+                    .get_or_insert_default()
+                    .typography_scale = value.as_i64().map(|n| n as f32 / 100.)
+            }
+            Target::Opacity => {
+                m.desktop
+                    .get_or_insert_default()
+                    .glass
+                    .get_or_insert_default()
+                    .opacity = value.as_i64().map(|n| n as f32 / 100.)
+            }
+            Target::Border => {
+                m.desktop
+                    .get_or_insert_default()
+                    .geometry
+                    .get_or_insert_default()
+                    .border_width = value.as_i64().map(|n| n as f32 / 100.)
             }
             Target::Setting => {}
         }

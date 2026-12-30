@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "データブロック",
+  "addons.studio.finish": "仕上げ",
+  "addons.studio.spotlight": "注目",
+  "addons.studio.subtle": "淡い",
+  "addons.studio.ink": "影",
+  "addons.studio.accelerate": "加速",
+  "addons.studio.smoother": "滑らかに停止",
+  "addons.studio.distribute": "均等配置",
   "addons.lab.games": "マイゲーム",
   "addons.lab.private": "ローカルプレビュー専用です。ゲーム情報は下書きやパッケージに含まれません。",
   "addons.lab.market": "テーマギャラリー",

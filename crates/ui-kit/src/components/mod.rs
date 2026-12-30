@@ -110,3 +110,4 @@ pub use track_select::{TrackSelectFn, TrackSelectLabels, track_select};
 
 pub mod menu_shortcut;
 pub mod scene_badge;
+pub mod studio_art;

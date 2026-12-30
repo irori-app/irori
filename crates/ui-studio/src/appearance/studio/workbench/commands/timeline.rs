@@ -2,12 +2,17 @@
 use super::*;
 use scenes::motion::{Curve, Effect, Keyframe, MAX_KEYS};
 
-pub(super) fn segment(k: Keyframe) -> (SharedString, Option<Curve>) {
+pub(super) fn segment(k: Keyframe, desktop: bool) -> (SharedString, Option<Curve>) {
     match k.ease {
         None => (t("addons.scene.origin.auto"), Some(Curve::Linear)),
         Some(Curve::Linear) => (t("addons.scene.linear"), Some(Curve::EaseOut)),
         Some(Curve::EaseOut) => (t("addons.scene.ease_out"), Some(Curve::Smooth)),
-        Some(Curve::Smooth | Curve::Damped) => (t("addons.scene.smooth"), None),
+        Some(Curve::Smooth | Curve::Damped) => (
+            t("addons.scene.smooth"),
+            desktop.then_some(Curve::Accelerate),
+        ),
+        Some(Curve::Accelerate) => (t("addons.studio.accelerate"), Some(Curve::Smoother)),
+        Some(Curve::Smoother) => (t("addons.studio.smoother"), None),
     }
 }
 
@@ -243,7 +248,7 @@ impl Inspector<'_> {
             Action::Play(Play::Still(ms)),
             false,
         )];
-        let (name, ease) = segment(k);
+        let (name, ease) = segment(k, self.surface.id.starts_with("desktop."));
         let mut change = rule.clone();
         change.keyframes[index].ease = ease;
         top.push(self.op(format!("↝ {name}"), Edit::Transition(change)));

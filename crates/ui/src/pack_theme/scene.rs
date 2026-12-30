@@ -92,6 +92,7 @@ pub fn draw_game<V: 'static>(
         1.,
         |item| block(item, window, cx),
         |item, child| {
+            let child = super::studio_art::finish(child, item.style, accent, 1.);
             let Some(frame) = pass.as_mut().and_then(|pass| pass.sample(flow, item)) else {
                 return child;
             };

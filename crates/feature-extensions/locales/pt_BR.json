@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Bloco de dados",
+  "addons.studio.finish": "Acabamento",
+  "addons.studio.spotlight": "Destaque",
+  "addons.studio.subtle": "Suave",
+  "addons.studio.ink": "Sombra",
+  "addons.studio.accelerate": "Acelerar",
+  "addons.studio.smoother": "Parada suave",
+  "addons.studio.distribute": "Distribuir",
   "addons.lab.games": "Meus jogos",
   "addons.lab.private": "Prévia local. Dados dos jogos ficam fora dos rascunhos e pacotes.",
   "addons.lab.market": "Galeria de temas",

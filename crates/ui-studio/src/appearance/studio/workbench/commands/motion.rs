@@ -236,6 +236,11 @@ impl Inspector<'_> {
         rows.push(
             [Curve::Linear, Curve::EaseOut, Curve::Smooth, Curve::Damped]
                 .into_iter()
+                .chain(
+                    [Curve::Accelerate, Curve::Smoother]
+                        .into_iter()
+                        .filter(|_| self.surface.id.starts_with("desktop.")),
+                )
                 .filter(|c| *c != Curve::Damped || event == Event::Achievement)
                 .map(|curve| {
                     set(
@@ -386,6 +391,8 @@ pub(super) fn effect_label(value: Effect) -> String {
 fn curve_label(value: Curve) -> String {
     t(match value {
         Curve::Linear => "addons.scene.linear",
+        Curve::Accelerate => "addons.studio.accelerate",
+        Curve::Smoother => "addons.studio.smoother",
         Curve::EaseOut => "addons.scene.ease_out",
         Curve::Smooth => "addons.scene.smooth",
         Curve::Damped => "addons.scene.damped",

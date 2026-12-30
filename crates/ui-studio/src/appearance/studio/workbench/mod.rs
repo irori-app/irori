@@ -236,7 +236,7 @@ pub(super) struct Workspace {
     styles: bool,
     outline: bool,
     options_open: bool,
-    folded: u8,
+    folded: u16,
     tools: direct::Tools,
     expanded: bool,
     guides: bool,

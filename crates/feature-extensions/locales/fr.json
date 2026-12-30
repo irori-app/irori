@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Bloc de données",
+  "addons.studio.finish": "Finition",
+  "addons.studio.spotlight": "À la une",
+  "addons.studio.subtle": "Discret",
+  "addons.studio.ink": "Ombre",
+  "addons.studio.accelerate": "Accélérer",
+  "addons.studio.smoother": "Arrêt doux",
+  "addons.studio.distribute": "Répartir",
   "addons.lab.games": "Mes jeux",
   "addons.lab.private": "Aperçu local. Les données des jeux sont exclues des brouillons et des packs.",
   "addons.lab.market": "Galerie de thèmes",

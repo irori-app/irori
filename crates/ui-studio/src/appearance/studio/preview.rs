@@ -2,7 +2,6 @@ use super::*;
 use crate::palette::parse_seed_hex;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{ObjectFit, StyledImage as _, img, px};
-use std::sync::LazyLock;
 
 fn snapshot(d: &Design) -> Result<Review> {
     let mut draft = d.draft.clone();
@@ -14,57 +13,7 @@ fn snapshot(d: &Design) -> Result<Review> {
 #[derive(Default)]
 pub(super) struct Cache(std::cell::RefCell<Option<(Draft, Option<irori_packs::share::Sample>)>>);
 
-pub(super) struct Artwork {
-    pub(super) title: &'static str,
-    cover: Arc<Image>,
-    banner: Arc<Image>,
-}
-
-// Share the same image identities across redraws and the editor's mock library.
-static ART: LazyLock<[Artwork; 3]> = LazyLock::new(|| {
-    let webp = |bytes: &[u8]| {
-        Arc::new(Image::from_bytes(
-            gpui_kit::ImageFormat::Webp,
-            bytes.to_vec(),
-        ))
-    };
-    [
-        Artwork {
-            title: "Tide",
-            cover: webp(include_bytes!("../../../assets/preview/tide-cover.webp")),
-            banner: webp(include_bytes!("../../../assets/preview/tide-banner.webp")),
-        },
-        Artwork {
-            title: "Summit",
-            cover: webp(include_bytes!("../../../assets/preview/summit-cover.webp")),
-            banner: webp(include_bytes!("../../../assets/preview/summit-banner.webp")),
-        },
-        Artwork {
-            title: "Dawn",
-            cover: webp(include_bytes!("../../../assets/preview/dawn-cover.webp")),
-            banner: webp(include_bytes!("../../../assets/preview/dawn-banner.webp")),
-        },
-    ]
-});
-
-impl Artwork {
-    pub(super) fn image(&self, wide: bool) -> Arc<Image> {
-        if wide {
-            self.banner.clone()
-        } else {
-            self.cover.clone()
-        }
-    }
-}
-
-pub(super) fn sample(index: usize) -> &'static Artwork {
-    let [tide, summit, dawn] = &*ART;
-    match index % ART.len() {
-        0 => dawn,
-        1 => tide,
-        _ => summit,
-    }
-}
+pub(super) use irori_ui::pack_theme::studio_art::{ART, sample};
 
 pub(super) fn cards(cache: &Cache, d: &Design, cx: &App) -> AnyElement {
     illustrations(cache, d, None, cx)
@@ -117,7 +66,7 @@ fn illustrations(cache: &Cache, d: &Design, height: Option<f32>, cx: &App) -> An
             .h(rems(banner_h))
             .overflow_hidden()
             .child(
-                img(art.banner.clone())
+                img(art.image(true))
                     .object_fit(ObjectFit::Cover)
                     .size_full()
                     .rounded_t(px(c.radius)),
@@ -134,7 +83,7 @@ fn illustrations(cache: &Cache, d: &Design, height: Option<f32>, cx: &App) -> An
             .border_color(panel)
             .overflow_hidden()
             .child(
-                img(art.cover.clone())
+                img(art.image(false))
                     .object_fit(ObjectFit::Cover)
                     .size_full()
                     .rounded_md(),
@@ -244,10 +193,18 @@ impl Sheet {
 fn examples_decode_as_a_portrait_and_a_panorama(cx: &mut gpui_kit::TestAppContext) {
     cx.update(|cx| {
         for art in ART.iter() {
-            let cover = art.cover.to_image_data(cx.svg_renderer()).unwrap().size(0);
-            let banner = art.banner.to_image_data(cx.svg_renderer()).unwrap().size(0);
+            let cover = art
+                .image(false)
+                .to_image_data(cx.svg_renderer())
+                .unwrap()
+                .size(0);
+            let banner = art
+                .image(true)
+                .to_image_data(cx.svg_renderer())
+                .unwrap()
+                .size(0);
             assert!(cover.height > cover.width && banner.width > banner.height);
-            assert_ne!(art.cover.id(), art.banner.id());
+            assert_ne!(art.image(false).id(), art.image(true).id());
         }
     });
 }

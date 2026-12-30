@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Datablock",
+  "addons.studio.finish": "Utseende",
+  "addons.studio.spotlight": "I fokus",
+  "addons.studio.subtle": "Diskret",
+  "addons.studio.ink": "Skugga",
+  "addons.studio.accelerate": "Accelerera",
+  "addons.studio.smoother": "Mjukt stopp",
+  "addons.studio.distribute": "Fördela",
   "addons.lab.games": "Mina spel",
   "addons.lab.private": "Lokal förhandsvisning. Speldata tas inte med i utkast eller paket.",
   "addons.lab.market": "Temagalleri",

@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Datenblock",
+  "addons.studio.finish": "Oberfläche",
+  "addons.studio.spotlight": "Im Fokus",
+  "addons.studio.subtle": "Dezent",
+  "addons.studio.ink": "Schatten",
+  "addons.studio.accelerate": "Beschleunigen",
+  "addons.studio.smoother": "Sanft auslaufen",
+  "addons.studio.distribute": "Verteilen",
   "addons.lab.games": "Meine Spiele",
   "addons.lab.private": "Lokale Vorschau. Spieldaten bleiben außerhalb von Entwürfen und Paketen.",
   "addons.lab.market": "Themengalerie",

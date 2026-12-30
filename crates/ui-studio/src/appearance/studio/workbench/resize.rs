@@ -377,6 +377,16 @@ impl Move {
                 };
                 [a, a + (len - size) * 0.5, a + len - size, a - size, a + len]
             })
+            .chain(self.siblings.iter().flat_map(|a| {
+                self.siblings.iter().filter_map(move |b| {
+                    let (end, start, size) = if vertical {
+                        (a.y + a.height, b.y, self.item_h)
+                    } else {
+                        (a.x + a.width, b.x, self.item_w)
+                    };
+                    (start >= end + size).then_some((end + start - size) * 0.5)
+                })
+            }))
             .filter(|v| (0.0..=space).contains(v) && (value - v).abs() * self.scale <= 4.)
             .min_by(|a, b| (a - value).abs().total_cmp(&(b - value).abs()))
     }

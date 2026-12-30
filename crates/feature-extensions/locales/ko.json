@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "데이터 블록",
+  "addons.studio.finish": "마감",
+  "addons.studio.spotlight": "강조",
+  "addons.studio.subtle": "은은하게",
+  "addons.studio.ink": "그림자",
+  "addons.studio.accelerate": "가속",
+  "addons.studio.smoother": "부드럽게 정지",
+  "addons.studio.distribute": "균등 배치",
   "addons.lab.games": "내 게임",
   "addons.lab.private": "로컬 미리보기 전용입니다. 게임 정보는 초안과 패키지에 포함되지 않습니다.",
   "addons.lab.market": "테마 갤러리",

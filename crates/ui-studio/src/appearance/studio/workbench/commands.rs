@@ -24,6 +24,7 @@ pub(super) fn label(kind: Kind) -> SharedString {
         Information => "settings.detail_rows.group_details",
         Media => "bigpicture.activity.tab.media",
         Achievements | Notice => "bigpicture.activity.tab.achievements",
+        Widget => "addons.studio.widget",
         Extensions => "settings.addons.extensions",
         ContinuePlaying => "bigpicture.shelf.continue_playing",
         Installed => "bigpicture.mods.tab.installed",
@@ -39,6 +40,14 @@ pub(super) fn label(kind: Kind) -> SharedString {
     })
 }
 fn block_title(live: &Node, variant: Option<&str>) -> SharedString {
+    if live.kind == Kind::Widget {
+        return irori_ui::pack_theme::studio_art::widget_title(
+            live.variant_style(variant)
+                .widget
+                .or(live.style.widget)
+                .unwrap_or_default(),
+        );
+    }
     if live.kind == Kind::Layer {
         use scenes::Badge::*;
         match live
@@ -291,6 +300,7 @@ impl Inspector<'_> {
             for kind in containers
                 .into_iter()
                 .chain([Kind::Layer])
+                .chain((self.surface.id == "desktop.game").then_some(Kind::Widget))
                 .chain(template.blocks().iter().copied())
             {
                 if kind == Kind::Layer && !template.allows_layer() {
@@ -687,8 +697,13 @@ impl Workspace {
         let fields = self.rows.len();
         if self.pane == Pane::Design && self.advanced && self.variant.is_none() && linked.is_none()
         {
-            self.marked
-                .commands(&mut self.rows, &doc.root, resolved, &node.id);
+            self.marked.commands(
+                &mut self.rows,
+                &doc.root,
+                resolved,
+                &node.id,
+                surface.id == "desktop.game",
+            );
             Section::Layer.mark(&mut self.rows[fields..]);
             if self.options_open {
                 let start = self.rows.len();
@@ -715,8 +730,13 @@ impl Workspace {
                 if self.advanced && !big {
                     self.organize_fields(fields);
                 } else if !self.advanced {
-                    self.marked
-                        .commands(&mut self.rows, &doc.root, resolved, &node.id);
+                    self.marked.commands(
+                        &mut self.rows,
+                        &doc.root,
+                        resolved,
+                        &node.id,
+                        surface.id == "desktop.game",
+                    );
                     if !home {
                         i.exposed(&mut self.rows, false);
                     }

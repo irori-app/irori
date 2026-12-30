@@ -412,7 +412,8 @@ impl Render for AppShell {
             focus_zones::clear_zone(ZoneSlot::Sidebar, window, cx);
         }
         focus_zones::register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
-        let content_tl = show_sidebar.then_some(rems(0.95));
+        let right_rail = show_sidebar && sidebar::dock_right(window, cx);
+        let content_tl = (show_sidebar && !right_rail).then_some(rems(0.95));
         irori_ui::surface::set_content_top_left_radius(content_tl, cx);
         self.sync_trial_bar(window, cx);
         let trial_bar = (!fullscreen_mode && !onboarding)
@@ -514,6 +515,7 @@ impl Render for AppShell {
                     .flex_1()
                     .min_h_0()
                     .items_stretch()
+                    .when(right_rail, |this| this.flex_row_reverse())
                     .when(show_sidebar, |this| {
                         this.child(self.render_sidebar(&addon_pages, window, cx))
                     })

@@ -38,6 +38,7 @@ impl GamePage {
             installed: game.is_installed,
             achievements: self.achievements.ready().is_some_and(|a| !a.is_empty()),
             provider: self.has_ext_slots(),
+            provider_count: Some(self.ext_slots.sections().len()),
             loading: Some(matches!(self.extra, crate::load::Load::Loading)),
             ..irori_ui::pack_theme::scene::facts(window)
         };
@@ -98,7 +99,12 @@ impl GamePage {
                 || self.tab != InfoTab::About
                 || !scene.map_or_else(
                     || self.layout.is_some_and(|p| p.visible(Block::Extensions)),
-                    |s| s.plan.nodes.iter().any(|p| p.kind == Kind::Extensions),
+                    |s| {
+                        s.plan.nodes.iter().any(|p| {
+                            p.kind == Kind::Extensions
+                                || p.style.widget.and_then(|w| w.slot()).is_some()
+                        })
+                    },
                 ))
         {
             self.focus.focus(window, cx);

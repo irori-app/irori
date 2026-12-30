@@ -115,6 +115,7 @@ impl<'a> Plan<'a> {
     pub fn caption_conflict(&self, root: &super::Node) -> Option<(&'a str, &'a str)> {
         let caption = |p: &Placed<'_>| {
             p.kind == Kind::Layer
+                && p.style.art.unwrap_or_default() == super::Art::None
                 && (p.style.badge.unwrap_or_default() != super::Badge::Caption
                     || root.find(p.id).is_some_and(|node| node.caption.is_some()))
         };
@@ -225,6 +226,12 @@ impl Node {
             };
             source = Source::Selected(&selected.name);
         }
+        if node.kind == Kind::Widget
+            && let Some(ix) = style.widget.unwrap_or_default().slot()
+            && (!f.provider || f.provider_count.is_some_and(|n| ix >= n))
+        {
+            return None;
+        }
         (style.hidden != Some(true)).then_some((style, source))
     }
 }
@@ -254,6 +261,13 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
 
             local.cell_min = None;
             local.pin_banner = None;
+            local.widget = None;
+            local.art = None;
+            local.dock = None;
+            local.spotlight = None;
+            local.rounding = None;
+            local.stroke = None;
+            local.tone = None;
             local.x_percent = None;
             local.y_percent = None;
             let candidate = style.overlay(local);

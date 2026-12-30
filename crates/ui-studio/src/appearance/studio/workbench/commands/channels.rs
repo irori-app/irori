@@ -150,7 +150,8 @@ impl Inspector<'_> {
                     let mut time = adjust(format!("◆ {} · {}%", i + 1, k.at), &|c, d| {
                         c.keys[i].at = k.at.saturating_add_signed(d as i8).clamp(1, 99)
                     });
-                    let (name, ease) = timeline::segment(*k);
+                    let (name, ease) =
+                        timeline::segment(*k, self.surface.id.starts_with("desktop."));
                     time.push(change(format!("↝ {name}"), &|c| c.keys[i].ease = ease));
                     time.push(change("×".into(), &|c| {
                         c.keys.remove(i);

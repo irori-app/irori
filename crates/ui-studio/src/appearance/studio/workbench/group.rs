@@ -24,6 +24,7 @@ impl Selection {
         root: &Node,
         resolved: &Node,
         selected: &str,
+        desktop_game: bool,
     ) {
         let movable = |id: &str| {
             is_layer(resolved, id)
@@ -81,6 +82,13 @@ impl Selection {
                     button.action = Action::ReadOnly;
                 }
                 row.push(button);
+            }
+            if desktop_game && layers && self.0.len() >= 3 {
+                row.push(OptionButton::new(
+                    format!("{axis} · {}", t("addons.studio.distribute")),
+                    Action::Align(vertical, scenes::group::DISTRIBUTE),
+                    false,
+                ));
             }
             rows.push(row);
         }

@@ -57,6 +57,9 @@ impl GamePage {
 
     pub(super) fn extension_group(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let widgets = self.render_ext_slots(cx);
+        self.section_group(widgets)
+    }
+    pub(super) fn section_group(&self, widgets: Vec<AnyElement>) -> Option<AnyElement> {
         (!widgets.is_empty()).then(|| {
             v_flex()
                 .id("game-extra-sections")

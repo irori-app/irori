@@ -28,8 +28,9 @@ fn issue(out: &mut Vec<PackDiagnostic>, path: &str, reason: &str) {
     });
 }
 
-fn layout(raw: &Value, template: Template) -> Result<(Node, BTreeSet<String>)> {
+fn layout(raw: &Value, template: Template, id: &str) -> Result<(Node, BTreeSet<String>)> {
     let value = Composition::deserialize(raw)?;
+    value.check_surface(id)?;
     value.expand(template)
 }
 
@@ -81,25 +82,27 @@ impl Compiled {
                 );
             }
             let mut ids = BTreeSet::new();
-            let root = fields
-                .get("composition")
-                .and_then(|value| match layout(value, template) {
-                    Ok((node, keys)) => {
-                        ids = keys;
-                        Some(node)
-                    }
-                    Err(error) => {
-                        issue(
-                            out,
-                            &format!("{path}.composition"),
-                            &format!("Using native layout. {error:#}"),
-                        );
-                        None
-                    }
-                });
+            let root =
+                fields
+                    .get("composition")
+                    .and_then(|value| match layout(value, template, id) {
+                        Ok((node, keys)) => {
+                            ids = keys;
+                            Some(node)
+                        }
+                        Err(error) => {
+                            issue(
+                                out,
+                                &format!("{path}.composition"),
+                                &format!("Using native layout. {error:#}"),
+                            );
+                            None
+                        }
+                    });
             let motion = fields.get("motion").map(|value| {
                 movement(value, template, &ids)
                     .and_then(|m| {
+                        m.check_desktop(id)?;
                         m.check_targets(root.as_ref())?;
                         Ok(m)
                     })
@@ -170,7 +173,7 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
     }
     let root = scene
         .get("composition")
-        .and_then(|v| layout(v, template).ok());
+        .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
         "motion" => {
@@ -178,7 +181,10 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
             let ids = ids.unwrap_or_default();
             Some(scene.get("motion").is_some_and(|v| {
                 movement(v, template, &ids)
-                    .and_then(|m| m.check_targets(node.as_ref()))
+                    .and_then(|m| {
+                        m.check_desktop(id)?;
+                        m.check_targets(node.as_ref())
+                    })
                     .is_ok()
             }))
         }

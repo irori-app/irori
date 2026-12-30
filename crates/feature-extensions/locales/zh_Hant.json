@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "資料區塊",
+  "addons.studio.finish": "外觀",
+  "addons.studio.spotlight": "焦點",
+  "addons.studio.subtle": "柔和",
+  "addons.studio.ink": "陰影",
+  "addons.studio.accelerate": "加速",
+  "addons.studio.smoother": "平滑停止",
+  "addons.studio.distribute": "均勻分佈",
   "addons.lab.games": "我的遊戲",
   "addons.lab.private": "僅供本機預覽。遊戲資料不會存入草稿或主題套件。",
   "addons.lab.market": "主題庫",

@@ -22,6 +22,22 @@ fn choice(list: &[&str], current: &str) -> Control {
     }
 }
 
+fn scaled(min: i32, max: i32, step: i32, value: f32) -> Result<Control> {
+    let default = (value * 100.).round() as i32;
+    ensure!(
+        (min..=max).contains(&default)
+            && (default - min) % step == 0
+            && (value - default as f32 / 100.).abs() < 0.00001,
+        "value outside published scale"
+    );
+    Ok(Control::Number {
+        min,
+        max,
+        step,
+        default,
+    })
+}
+
 impl Design {
     /// Only typed pack options. A control always starts with the exact
     /// reviewed value, including contrast corrections.
@@ -89,6 +105,19 @@ impl Design {
                         },
                     )
                 }
+                Target::Typography if self.draft.scope.desktop() => {
+                    ("type_scale", scaled(80, 140, 1, d.typography)?)
+                }
+                Target::Opacity if self.draft.scope.desktop() => {
+                    ("opacity", scaled(30, 100, 1, d.opacity)?)
+                }
+                Target::Border if self.draft.scope.desktop() => {
+                    ("border", scaled(50, 400, 5, d.border)?)
+                }
+                Target::Sidebar if self.draft.scope.desktop() => (
+                    "sidebar",
+                    choice(&["compact", "standard", "wide"], &d.sidebar),
+                ),
                 Target::Lift if self.draft.scope.desktop() => ("lift", numeric(6, d.lift)?),
                 Target::Radius if self.draft.scope.desktop() => ("radius", numeric(24, d.radius)?),
                 Target::Density if self.draft.scope.desktop() => (

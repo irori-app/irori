@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Data block",
+  "addons.studio.finish": "Finish",
+  "addons.studio.spotlight": "Spotlight",
+  "addons.studio.subtle": "Subtle",
+  "addons.studio.ink": "Shadow",
+  "addons.studio.accelerate": "Accelerate",
+  "addons.studio.smoother": "Softer stop",
+  "addons.studio.distribute": "Distribute",
   "addons.lab.games": "My games",
   "addons.lab.private": "Local preview only. Game data stays out of drafts and packages.",
   "addons.lab.market": "Theme gallery",

@@ -23,6 +23,7 @@ pub mod cards;
 pub mod fonts;
 pub mod media;
 pub mod scene;
+pub mod studio_art;
 pub use media::PreparedPack;
 
 /// Native Home geometry for a fictional strip. Registration is cheap and

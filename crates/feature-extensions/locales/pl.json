@@ -1,4 +1,12 @@
 {
+  "addons.studio.widget": "Blok danych",
+  "addons.studio.finish": "Wykończenie",
+  "addons.studio.spotlight": "Wyróżnienie",
+  "addons.studio.subtle": "Subtelne",
+  "addons.studio.ink": "Cień",
+  "addons.studio.accelerate": "Przyspieszenie",
+  "addons.studio.smoother": "Łagodne zatrzymanie",
+  "addons.studio.distribute": "Rozmieść",
   "addons.lab.games": "Moje gry",
   "addons.lab.private": "Podgląd lokalny. Dane gier nie trafiają do szkiców ani pakietów.",
   "addons.lab.market": "Galeria motywów",

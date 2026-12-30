@@ -39,6 +39,10 @@ impl Key {
             Expose(target) => {
                 return match target {
                     Target::Lift => Lift,
+                    Target::Sidebar => Sidebar,
+                    Target::Typography => Size,
+                    Target::Opacity => Opacity,
+                    Target::Border => Border,
                     Target::Density => Density,
                     Target::Radius => Radius,
                     Target::Accent => Accent,

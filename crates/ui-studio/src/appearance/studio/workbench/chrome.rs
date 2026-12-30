@@ -33,7 +33,7 @@ fn layer_icon(kind: Kind) -> I {
         Kind::Information => IconName::Info,
         Kind::Actions => IconName::Play,
         Kind::Achievements => IconName::Trophy,
-        Kind::Extensions => IconName::Package,
+        Kind::Widget | Kind::Extensions => IconName::Package,
         Kind::Media => IconName::Images,
         _ => IconName::Layers,
     }

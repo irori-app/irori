@@ -231,11 +231,15 @@ impl<'a> Walk<'a> {
             );
             if !kind.container() {
                 ensure!(
-                    self.template.blocks().contains(&kind),
+                    self.template.blocks().contains(&kind)
+                        || (kind == Kind::Widget && self.template == Template::Game),
                     "unsupported {kind:?} block on {:?}",
                     self.template
                 );
-                ensure!(self.blocks.insert(kind), "duplicate native {kind:?} block");
+                ensure!(
+                    kind == Kind::Widget || self.blocks.insert(kind),
+                    "duplicate native {kind:?} block"
+                );
             }
         }
         let mut children = Vec::new();
@@ -263,6 +267,7 @@ impl<'a> Walk<'a> {
 /// action cannot disappear through a parent or a narrow-screen variant.
 fn validate(node: &Node, template: Template, parent: Option<Kind>) -> Result<bool> {
     let kind = node.kind;
+    node.check_desktop(template)?;
     let mut essential = template.essential().contains(&kind);
     let mut layers = 0;
     let mut foreground = 0;
@@ -382,11 +387,13 @@ impl Scene {
         let mut targets = BTreeSet::new();
         let mut root = None;
         if let Some(composition) = &self.composition {
+            composition.check_surface(id)?;
             let (node, ids) = composition.expand(template).context("composition")?;
             targets = ids;
             root = Some(node);
         }
         if let Some(motion) = &self.motion {
+            motion.check_desktop(id)?;
             motion.check(template, &targets).context("motion")?;
             motion.check_targets(root.as_ref()).context("motion")?;
         }

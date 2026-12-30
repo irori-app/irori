@@ -9,6 +9,7 @@ pub(super) enum Section {
     Position,
     Layout,
     Grid,
+    Finish,
     Visibility,
     Conditions,
     Layer,
@@ -44,6 +45,7 @@ impl Section {
             Self::Size => "settings.storage.sort_size",
             Self::Layout => "settings.hud.tab.layout",
             Self::Grid => "addons.scene.grid",
+            Self::Finish => "addons.studio.finish",
             Self::Visibility => "addons.scene.origin.visibility",
             Self::Conditions => "addons.scene.gate",
             Self::Layer => "addons.scene.layer",
@@ -58,6 +60,7 @@ impl Section {
             Self::Size => IconName::Scaling,
             Self::Layout => IconName::LayoutDashboard,
             Self::Grid => IconName::LayoutGrid,
+            Self::Finish => IconName::Layers,
             Self::Visibility => IconName::Eye,
             Self::Conditions => IconName::ListFilter,
             Self::Layer => IconName::Layers,
@@ -71,6 +74,7 @@ impl Section {
             Self::Size => "studio-group-size",
             Self::Layout => "studio-group-layout",
             Self::Grid => "studio-group-grid",
+            Self::Finish => "studio-group-finish",
             Self::Visibility => "studio-group-visibility",
             Self::Conditions => "studio-group-conditions",
             Self::Layer => "studio-group-layer",
@@ -78,7 +82,7 @@ impl Section {
         }
     }
 
-    fn bit(self) -> u8 {
+    fn bit(self) -> u16 {
         1 << (self as u8)
     }
 }
