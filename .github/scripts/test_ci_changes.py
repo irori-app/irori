@@ -525,15 +525,53 @@ class CiWorkflowTests(unittest.TestCase):
                 )
 
     def test_check_extended_keeps_apple_silicon_macos(self):
+        changes_block = self._job_block("changes")
+        self.assertIn(
+            "extended_matrix: ${{ steps.filter.outputs.extended_matrix }}",
+            changes_block,
+        )
+        matrices = [
+            json.loads(raw)
+            for raw in re.findall(r"extended_matrix='([^']+)'", changes_block)
+        ]
+        self.assertEqual(len(matrices), 2)
+        self.assertEqual(
+            matrices[0],
+            {
+                "include": [
+                    {"os": "ubuntu-24.04-arm", "platform": "linux"},
+                    {"os": "macos-15", "platform": "macos"},
+                    {"os": "windows-11-arm", "platform": "windows"},
+                ]
+            },
+        )
+        self.assertEqual(
+            matrices[1],
+            {
+                "include": [
+                    {"os": "ubuntu-24.04-arm", "platform": "linux"},
+                    {"os": "windows-11-arm", "platform": "windows"},
+                ]
+            },
+        )
+
         extended_block = self._job_block("check-extended")
-        self.assertRegex(extended_block, r"(?m)^\s+- os: macos-15$")
-        self.assertNotRegex(extended_block, r"(?m)^\s+- os: macos-15-intel$")
+        self.assertIn(
+            "matrix: ${{ fromJSON(needs.changes.outputs.extended_matrix) }}",
+            extended_block,
+        )
+        self.assertNotIn("macos-15-intel", extended_block)
         self.assertIn("-fuse-ld=lld", extended_block)
         self.assertIn("retention-days: 7", extended_block)
 
     def test_check_uses_deps_only_rust_cache_and_artifact_retention(self):
         check_block = self._job_block("check")
-        self.assertIn("cache-workspace-crates: false", check_block)
+        self.assertNotIn("Swatinem/rust-cache", check_block)
+        self.assertIn("python .github/scripts/ci_rust_cache.py key", check_block)
+        self.assertIn("python .github/scripts/ci_rust_cache.py clean --target-dir target/ci", check_block)
+        self.assertIn("actions/cache/restore@", check_block)
+        self.assertIn("actions/cache/save@", check_block)
+        self.assertIn("--compresslevel 1", check_block)
         self.assertIn("retention-days: 7", check_block)
         self.assertIn("timeout-minutes: 90", check_block)
         self.assertIn("version_bump_only", check_block)
@@ -551,6 +589,8 @@ class CiWorkflowTests(unittest.TestCase):
 
         nix_macos_block = self._job_block("nix-macos")
         self.assertIn("needs.changes.outputs.version_bump_only != 'true'", nix_macos_block)
+        self.assertIn("github.event_name == 'schedule'", nix_macos_block)
+        self.assertNotIn("github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true'", nix_macos_block)
 
         check_block = self._job_block("check")
         self.assertIn("scripts/build_aria2c.py", check_block)

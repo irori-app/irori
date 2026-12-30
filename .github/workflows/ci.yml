@@ -35,6 +35,7 @@ jobs:
       feature_matrix_changed: ${{ steps.filter.outputs.feature_matrix_changed }}
       version_bump_only: ${{ steps.filter.outputs.version_bump_only }}
       check_matrix: ${{ steps.filter.outputs.check_matrix }}
+      extended_matrix: ${{ steps.filter.outputs.extended_matrix }}
     steps:
       - name: Checkout git history for path classification
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -78,6 +79,17 @@ jobs:
           else
             python3 .github/scripts/ci_changes.py
           fi
+          # Reserve scarce Apple Silicon (`macos-15`) runners for daily off-peak
+          # schedules, manual dispatches, and macOS/Nix packaging pushes so routine
+          # Rust merges on `main` do not hit GitHub's 15m macOS arm64 queue timeout
+          # or starve release tags (Intel macOS still runs on every PR and push).
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || grep -qx 'nix_macos_changed=true' "$GITHUB_OUTPUT"; then
+            extended_matrix='{"include":[{"os":"ubuntu-24.04-arm","platform":"linux"},{"os":"macos-15","platform":"macos"},{"os":"windows-11-arm","platform":"windows"}]}'
+          else
+            extended_matrix='{"include":[{"os":"ubuntu-24.04-arm","platform":"linux"},{"os":"windows-11-arm","platform":"windows"}]}'
+          fi
+          echo "extended_matrix=$extended_matrix" >> "$GITHUB_OUTPUT"
+          echo "extended_matrix=$extended_matrix"
 
   lint:
     needs: [changes]
@@ -185,12 +197,12 @@ jobs:
 
   nix-macos:
     needs: [changes]
-    # Skip on Draft PRs and version-bump-only commits (so merging a release bump
-    # to main does not starve the tag workflow of scarce macos-15 runners). On
-    # ready PRs, build the Apple Silicon flake only when Nix or macOS packaging
-    # files change. On main code pushes, scheduled runs, and manual dispatch,
-    # build whenever any Nix input changes.
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.nix_macos_changed == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true'))
+    # Skip on Draft PRs, version-bump-only commits, and routine Rust pushes to
+    # main that do not touch Nix or macOS packaging inputs (so daytime merges
+    # do not hit 15m macOS arm64 queue cancellations or starve release tags).
+    # Runs on ready PRs and main pushes when nix_macos_changed is true, and on
+    # the daily off-peak schedule and manual dispatch.
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.nix_macos_changed == 'true' || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.nix_changed == 'true'))
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -284,16 +296,27 @@ jobs:
         with:
           tool: nextest
       - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: native-ci-deps-v4
-          cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-      - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Compute Rust CI dependency cache key
+        id: rust_cache_key
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
+        run: python .github/scripts/ci_rust_cache.py key
+      - name: Restore Rust CI dependency and vendored GPUI cache
+        id: rust_cache
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            target/ci
+          key: ${{ steps.rust_cache_key.outputs.key }}
+          restore-keys: ${{ steps.rust_cache_key.outputs.restore_key }}
       - name: Packaging regression tests
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
         run: python -m unittest discover -s packaging -p "test_*.py"
@@ -370,7 +393,7 @@ jobs:
           '
       - name: Package native application
         if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
-        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
+        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist ${{ matrix.platform == 'linux' && '--compresslevel 1' || '' }}
       - name: Verify per-user Windows installation
         if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request') && runner.os == 'Windows'
         shell: pwsh
@@ -416,6 +439,21 @@ jobs:
             dist/*.tar.gz
           retention-days: 7
           if-no-files-found: error
+      - name: Prune workspace binaries before saving Rust CI cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && steps.rust_cache_key.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true' }}
+        run: python .github/scripts/ci_rust_cache.py clean --target-dir target/ci
+      - name: Save Rust CI dependency and vendored GPUI cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && steps.rust_cache_key.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            target/ci
+          key: ${{ steps.rust_cache_key.outputs.key }}
       - name: Restore cached aria2c binary on main schedule
         if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04' || matrix.os == 'macos-15-intel')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -432,14 +470,7 @@ jobs:
     if: github.event_name != 'pull_request' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04-arm
-            platform: linux
-          - os: macos-15
-            platform: macos
-          - os: windows-11-arm
-            platform: windows
+      matrix: ${{ fromJSON(needs.changes.outputs.extended_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
@@ -523,7 +554,7 @@ jobs:
         run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
       - name: Package native application
         if: github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace'
-        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
+        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist ${{ matrix.platform == 'linux' && '--compresslevel 1' || '' }}
       - name: Verify per-user Windows installation
         if: runner.os == 'Windows' && (github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace')
         shell: pwsh

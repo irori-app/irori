@@ -204,6 +204,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sccache"
           echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
           echo "SCCACHE_CACHE_SIZE=6G" >> "$GITHUB_ENV"
+          echo "SCCACHE_IDLE_TIMEOUT=0" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
       # Safety margin for 16 GiB Linux runners during stage-3 fat-LTO linking.
@@ -281,22 +282,26 @@ jobs:
         with:
           name: bnet-gamelogin
           path: target/release
-      - name: Tarball
+      - name: Package Linux tarball, Debian, and RPM archives in parallel
         run: |
           test -f target/release/irori-bnet-gamelogin.exe
-          python packaging/package.py --platform linux --binary-dir target/release --output dist --bnet-gamelogin target/release/irori-bnet-gamelogin.exe
-          ls -l dist/*.tar.gz
-      - name: Debian packages
-        run: |
-          cargo deb -p irori --no-build --output dist/
-          cargo deb -p irori-sign-in --no-build --output dist/
-          cargo deb -p irori-session --no-build --output dist/
+          mkdir -p dist
+          pids=()
+          python packaging/package.py --platform linux --binary-dir target/release --output dist --bnet-gamelogin target/release/irori-bnet-gamelogin.exe &
+          pids+=($!)
+          for pkg in irori irori-sign-in irori-session; do
+            cargo deb -p "$pkg" --no-build --output dist/ &
+            pids+=($!)
+          done
+          for crate_dir in crates/irori crates/sign-in crates/session; do
+            cargo generate-rpm -p "$crate_dir" --output dist/ &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
+          ls -l dist/*.tar.gz dist/*.deb dist/*.rpm
           for deb in dist/*.deb; do echo "$deb: $(dpkg-deb -f "$deb" Depends)"; done
-      - name: RPM packages
-        run: |
-          cargo generate-rpm -p crates/irori --output dist/
-          cargo generate-rpm -p crates/sign-in --output dist/
-          cargo generate-rpm -p crates/session --output dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
