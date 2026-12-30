@@ -55,3 +55,53 @@ fn aspect_ratio_and_dark_fill_lifting_keep_console_logos_legible() {
     // Dark navy N64 fill is lifted to a legible bright blue instead of raw #0124a6.
     assert!(!lifted.contains("#0124a6"), "{lifted}");
 }
+
+/// Deepest nesting of `<g>` elements in an SVG document.
+fn max_group_depth(svg: &str) -> usize {
+    let mut depth = 0usize;
+    let mut deepest = 0usize;
+    let mut rest = svg;
+    while let Some(open) = rest.find('<') {
+        rest = &rest[open + 1..];
+        let Some(close) = rest.find('>') else { break };
+        let tag = &rest[..close];
+        rest = &rest[close + 1..];
+        if tag.starts_with('!') || tag.starts_with('?') {
+            continue;
+        }
+        let closing = tag.starts_with('/');
+        let body = tag.trim_start_matches('/').trim();
+        let name = body
+            .split(|c: char| c.is_ascii_whitespace() || c == '/')
+            .next()
+            .unwrap_or("");
+        if !name.eq_ignore_ascii_case("g") {
+            continue;
+        }
+        if closing {
+            depth = depth.saturating_sub(1);
+        } else if !tag.trim_end().ends_with('/') {
+            depth += 1;
+            deepest = deepest.max(depth);
+        }
+    }
+    deepest
+}
+
+#[test]
+fn every_system_logo_is_shallow_enough_for_the_background_svg_rasterizer() {
+    // GPUI rasterizes SVG images on a 512 KiB background executor stack and
+    // resvg recurses once per nested `<g>`. `scummvm.svg`'s 16-deep group chain
+    // overflowed that stack and crashed the Emulators settings page (#1228).
+    const MAX_GROUP_DEPTH: usize = 12;
+    let svgs = crate::theme::unpack_zstd_bundle(SYSTEM_LOGOS_ZST)
+        .expect("system logos bundle decompresses");
+    for (&id, raw) in LOGO_IDS.iter().zip(svgs.iter()) {
+        let svg = std::str::from_utf8(raw).expect("UTF-8 SVG");
+        let depth = max_group_depth(svg);
+        assert!(
+            depth <= MAX_GROUP_DEPTH,
+            "{id}: nested <g> depth {depth} exceeds {MAX_GROUP_DEPTH}"
+        );
+    }
+}
