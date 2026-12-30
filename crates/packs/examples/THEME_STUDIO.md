@@ -1,8 +1,8 @@
 # Theme Studio
 
-[Four desktop examples](studio-guide/README.md) · [Quatro exemplos de temas](studio-guide/pt-BR.md) · [Build the gallery](studio-guide/code.md)
+[Four desktop examples](studio-guide/README.md) · [Build the gallery](studio-guide/code.md)
 
-[Layout da Biblioteca e GIFs · Library layouts and GIFs](LIBRARY_SHELF.md)
+[Library layouts and GIFs](LIBRARY_SHELF.md)
 
 Nesta versão, o editor, a prévia e a exportação são exclusivos do desktop. Ao abrir um projeto misto, o Studio cria uma cópia de desktop. O arquivo original fica intacto. O Big Screen continua com os controles da versão 1.7.1.
 

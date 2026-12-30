@@ -12,12 +12,51 @@ def read(path):
     return json.loads((HERE / path).read_text(encoding="utf-8"))
 
 
+def icon_example():
+    """Use English captions in the tour without changing the original project."""
+    pack = read("community.irori-icones/manifest.json")
+    captions = {
+        "Cor de destaque": "Accent color",
+        "Raio dos cartões": "Card corners",
+        "Barra lateral": "Sidebar",
+        "Escala do texto em porcentagem": "Text size (%)",
+        "Opacidade em porcentagem": "Opacity (%)",
+        "Quase lá": "Almost there",
+        "Nenhum jogo nessa faixa": "No games in this range",
+        "Em foco": "In focus",
+        "Favoritos": "Favorites",
+        "{count} jogos": "{count} games",
+        "Mais jogados": "Most played",
+        "Pulso semanal": "This week",
+        "Extensão opcional": "Optional extension",
+        "Sem registros": "No activity",
+        "Sem resultados": "No results",
+        "Voltar a jogar": "Play again",
+        "Na biblioteca": "In your library",
+        "Descobrir": "Discover",
+        "Nesta página": "On this page",
+    }
+    for field in pack["options"]["fields"]:
+        field["label"] = captions.get(field["label"], field["label"])
+    widgets = pack["scenes"]["desktop.library"]["widgets"]
+    widgets["desk"]["pages"] = ["My library", "Workshop"]
+    for tile in widgets["tiles"]:
+        for part in tile["parts"]:
+            if "title" in part:
+                part["title"] = captions.get(part["title"], part["title"])
+            binding = part.get("binding", {})
+            for key in ("format", "empty", "unavailable"):
+                if key in binding:
+                    binding[key] = captions.get(binding[key], binding[key])
+    return pack
+
+
 def examples():
     # The four sources stay editable in their own formats.
     yield "panel", read("library-panel.json")
-    yield "icones", read("community.irori-icones/manifest.json")
+    yield "icones", icon_example()
 
-    prisma = read("community.irori-icones/manifest.json")
+    prisma = icon_example()
     prisma.update(id="community.irori-prisma", name="Irori Prisma")
     prisma["requires_features"] = ["scenes.desktop.library.cards.v1"]
     prisma["scenes"]["desktop.library"] = read("prisma-library.json")

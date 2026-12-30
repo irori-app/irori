@@ -1,59 +1,46 @@
-# Build a desktop theme for Irori
+# Make your first desktop theme
 
-[Português do Brasil](pt-BR.md) · [Code walkthrough](code.md) · [Studio manual](../THEME_STUDIO.md) · [Manifest schema](../../src/pack-v2.schema.json)
+Want bigger game icons, a quieter game page or a library full of GIFs? Start with one change. You can try it before you save it.
 
-Pick a screen below and make one change. You can start with a visual draft, edit a JSON file, or use both. These examples need a build from this pull request with extension support. The published 1.7.1 predates the new library recipes. The examples target **Desktop**. The screenshots show the Linux app in Portuguese with fictional games.
+These examples use the desktop build from this branch. The new layouts aren't in the public 1.7.1 release.
 
-**First run.** Save your current appearance profile. Open **Settings → Appearance → Packs → Theme Studio** or run `irori --theme-studio`. Use **Project** to open a draft and **Save draft** to keep an editable copy. Use **Try now** to compare, enable **Layout** for the screen you edited and optionally enable **Motion**. Choose **Install and mix**, review the changes and select **Apply**. Escape returns to editing during comparison.
+## Try a new layout
 
-## Argila · a light game page
+1. Open **Settings → Appearance → Packs → Theme Studio**. Save your current look first so you can switch back.
+2. Go to **Widgets → Library**. Pick **Panel** for a mix of sizes or **Icons** for an even grid.
+3. Adjust the spacing and corners. Click **Apply** to update your project, then **Try now** to compare it with your current look.
+4. Like it? Turn on **Layout** for the Library, choose **Install and mix**, then **Apply**. Press Escape during the comparison to keep editing.
 
-[Open the editable draft](../desktop-studio/Irori-Argila.irori-draft) · [More visual drafts](../desktop-studio/README.md)
+![The Library tab with a sample grid and spacing controls](../../../../docs/screenshots/theme-studio/editor.webp)
 
-![Light game page with a small portrait cover, a warm mountain backdrop and a separate facts column](../../../../docs/screenshots/theme-studio/argila.webp)
+## Four ideas to try
 
-Download the raw draft or open it from a checkout. In **Create**, select **Desktop → Game page**, then pick the cover in the preview. Use **Components** if another layer covers it. Change its width, try a different alignment and compare a short title with a long one. Switch between narrow and wide previews. The facts column should stack without hiding the main action. In the generated manifest, inspect `desktop.game_page` and the `desktop.game` scene.
+### Make room for your favorites
 
-## Prisma · a fan of games
+In your Library, choose **Edit**. Pick a game, change its size to **2 × 2** and drag it into place. Select a free **+** to add a GIF or a folder. Save to see the result.
 
-[Edit the library scene](../prisma-library.json) · [Card components](../desktop-components/README.md)
+![A wide sunset, a folder and a double-size game tile](../../../../docs/screenshots/theme-studio/panel.webp)
 
-![Dark library with a title card on the left, an angled carousel across the top and wide game cards below](../../../../docs/screenshots/theme-studio/prisma.webp)
+### Give a game its own page
 
-Generate the packs with the [code walkthrough](code.md). Open Prisma, switch between All and Favorites and watch the arrangement change. In `cards.layouts`, the rules cover favorites, the Arcade category, Linux and a wider default view. Try changing the last rule's `orbit.initial` to another key already present in its `states`. Preserve the node IDs. Test on the desktop with real filters, since the Studio preview uses sample data.
+Download the [Argila draft](../desktop-studio/Irori-Argila.irori-draft) and open it under **Project**. In **Create**, select the game cover and change its width. Try a smaller window to see where the details go.
 
-## Ícones · a progress dashboard
+![A light game page with a small cover and room for details](../../../../docs/screenshots/theme-studio/argila.webp)
 
-[Edit the complete manifest](../community.irori-icones/manifest.json) · [Image selection and fallbacks](../DESKTOP_IMAGES.md)
+### Use icons instead of covers
 
-![Progress bars and a selected game summary above a carousel and large square game icons](../../../../docs/screenshots/theme-studio/icones.webp)
+In **Widgets → Images**, choose game icons. Keep the wide banners for the carousel. Turn on the cover fallback for games that have no icon.
 
-Choose **Widgets → Images**. Use game icons for ordinary cards and keep banners in the carousel. In JSON, change `widgets.desk.images.source` and override individual locations in `slots`. Try a game without an icon and enable the cover fallback. The progress row uses play history and achievements from your profile. A clean library has no sample progress. This example shows image choices in the classic layout. The **Icons** recipe in the next example controls the grid itself.
+![Large game icons below a row of banners and progress bars](../../../../docs/screenshots/theme-studio/icones.webp)
 
-## Painel · a modular library with animated art
+### Fan out your collection
 
-[Edit the small manifest](../library-panel.json) · [Library controls and media limits](../LIBRARY_SHELF.md)
+The [Prisma example](code.md) uses a small set of rules to change the layout when you switch from **All** to **Favorites**. Try it with your own games.
 
-![Modular grid with a panoramic sunset, a planet icon, a Favorites folder, a reserved cell and a large star tile](../../../../docs/screenshots/theme-studio/panel.webp)
+![A row of tilted covers with the selected game in front](../../../../docs/screenshots/theme-studio/prisma.webp)
 
-1. In **Widgets → Library**, compare **Icons** and **Panel**. Choose Panel, adjust the gap, corners and selection effect, then apply the recipe to your project. Try and apply the project.
-2. Open **Library** in grid view and clear any search. Choose **Edit**. Select a game and cycle its size to 2×2. Drag it or press Space, move with the arrows and press Space again. Escape cancels a move.
-3. Select a free **+** on the last page to reserve space, create a folder or add a local image. Move games onto the folder. On an existing game, **GIF · WebP** assigns personal artwork. On a decoration, **Link game** makes it a shortcut.
-4. Save and leave editing. Enable animated artwork in Settings and focus the game. Reduced motion takes priority. The economy option limits the panel to one animation. Use **Classic** to restore the standard grid.
+## Share your work
 
-![Studio library tab showing the three layout choices, a sample board and controls for corners, selection and motion](../../../../docs/screenshots/theme-studio/editor.webp)
+Use **Save draft** to keep editing. To share a theme with players, use **Project → Review ZIP** and check the artwork credits. Your games, folders and personal GIFs stay on your device.
 
-The shared recipe sets the look and behavior. Each player chooses their own games, folder contents, positions and GIFs. A screenshot is a static example. Installing Painel will populate the grid from your library.
-
-## Share a theme someone else can use
-
-| What you want to share | What to send |
-| --- | --- |
-| A project for another Studio author | An editable `.irori-draft` saved under a new name |
-| A look for players | The validated `.irori-pack.zip` plus a screenshot and compatibility notes |
-| Changes for code review | The source manifest and its referenced assets, with a small before and after example |
-| Optional data from an extension | A separate extension with explicit permissions and a usable fallback when disabled |
-
-In **Project → Review ZIP**, check every asset and attribution. Give forks a new ID, record the tested Irori commit, list the screens and opt-ins, and describe how to restore the old look. Test the archive in a second profile with no optional extensions. Keep private library data, credentials and personal media out of the archive. Review the [community checklist](../COMMUNITY.md) before sharing. Local validation does not publish a theme.
-
-For a bug report include the smallest reproducing file, the selected scene, window size, UI scale, motion setting and expected result. Use fictional or redacted screenshots. See the [contribution guide](../../../../CONTRIBUTING.md) and [scene tests](../SCENE_TESTING.md).
+[Try the four examples in code](code.md) · [Moving games and using GIFs](../LIBRARY_SHELF.md)
