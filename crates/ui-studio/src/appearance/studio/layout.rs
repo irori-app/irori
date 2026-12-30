@@ -6,6 +6,8 @@ use inspector::{Field, Preset};
 use irori_packs::regions::{Block, Header, example_regions};
 use irori_ui::components::DraggedItem;
 
+pub(super) type Pages = [std::cell::OnceCell<Option<irori_packs::regions::Page>>; 3];
+
 type Drag = DraggedItem<Sheet>;
 
 #[derive(Clone, Copy)]
@@ -268,7 +270,7 @@ impl Sheet {
         ] {
             let selected = match edit {
                 Edit::Clear => list.is_empty(),
-                Edit::Template(preset) => preset.matches(d),
+                Edit::Template(preset) => preset.matches(d, &s.pages),
                 _ => false,
             };
             let v = cx.entity();

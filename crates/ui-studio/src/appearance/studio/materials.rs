@@ -230,7 +230,7 @@ impl Sheet {
                     .w(rems(4.))
                     .h(rems(1.9))
                     .child(
-                        gpui_kit::img(preview::sample(1).image(true))
+                        gpui_kit::img(art::source(preview::sample(1).image(true)))
                             .absolute()
                             .inset_0()
                             .size_full(),

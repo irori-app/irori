@@ -27,6 +27,7 @@ fn advanced_rails_offer_only_host_owned_dimensions() {
             };
             let mut rows = vec![];
             i.properties(
+                &Default::default(),
                 &mut rows,
                 true,
                 Facts {
@@ -75,6 +76,7 @@ fn rail_buttons_change_the_native_measurement_and_restore_the_exact_document() {
             };
             let mut rows = vec![];
             i.properties(
+                &Default::default(),
                 &mut rows,
                 false,
                 Facts {
@@ -156,6 +158,7 @@ fn game_controls(scene: &Scene, id: &str, advanced: bool, shared: bool) -> Vec<E
     };
     let mut rows = vec![];
     i.properties(
+        &Default::default(),
         &mut rows,
         advanced,
         Facts {
@@ -394,6 +397,7 @@ fn rail_spacing_respects_native_limits_even_for_legacy_requests() {
                 };
                 let mut rows = vec![];
                 i.properties(
+                    &Default::default(),
                     &mut rows,
                     true,
                     Facts {

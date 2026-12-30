@@ -23,6 +23,7 @@ fn advanced_gallery_applies_then_customizes_without_touching_the_definition() {
         };
         let mut rows = vec![];
         i.properties(
+            &Default::default(),
             &mut rows,
             true,
             Facts {

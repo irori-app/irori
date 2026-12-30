@@ -92,8 +92,14 @@ fn review_is_isolated_and_edit_invalidates_the_previous_archive(cx: &mut TestApp
     click(&mut v, "share-check");
     settle(&mut v, &view);
     assert!(v.update(|_, cx| view.read(cx).ready.as_ref().unwrap().passed));
+    let image = v.update(|w, cx| {
+        let image = view.read(cx).ready.as_ref().unwrap().image.clone();
+        assert!(w.has_image_atlas_entry(&image));
+        image
+    });
     click(&mut v, "share-edit");
     assert!(v.update(|_, cx| view.read(cx).ready.is_none()));
+    v.update(|w, _| assert!(!w.has_image_atlas_entry(&image)));
     click(&mut v, "share-cancel");
     assert!(!v.update(|w, cx| w.has_active_dialog(cx)));
     assert_eq!(b.settings.app().ui.pack_slots, slots);

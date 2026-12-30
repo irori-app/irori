@@ -66,7 +66,7 @@ fn illustrations(cache: &Cache, d: &Design, height: Option<f32>, cx: &App) -> An
             .h(rems(banner_h))
             .overflow_hidden()
             .child(
-                img(art.image(true))
+                img(art::source(art.image(true)))
                     .object_fit(ObjectFit::Cover)
                     .size_full()
                     .rounded_t(px(c.radius)),
@@ -83,7 +83,7 @@ fn illustrations(cache: &Cache, d: &Design, height: Option<f32>, cx: &App) -> An
             .border_color(panel)
             .overflow_hidden()
             .child(
-                img(art.image(false))
+                img(art::source(art.image(false)))
                     .object_fit(ObjectFit::Cover)
                     .size_full()
                     .rounded_md(),
@@ -135,25 +135,36 @@ fn illustrations(cache: &Cache, d: &Design, height: Option<f32>, cx: &App) -> An
         .into_any_element()
 }
 
-pub(super) fn pair(before: &Design, after: &Design) -> Result<[Arc<Image>; 2]> {
+pub(super) fn pair(
+    before: &Design,
+    after: &Design,
+    renderer: gpui_kit::SvgRenderer,
+) -> Result<[Arc<RenderImage>; 2]> {
     let render = |d: &Design| -> Result<_> {
         let png = snapshot(d)?.preview()?;
-        Ok(Arc::new(Image::from_bytes(gpui_kit::ImageFormat::Png, png)))
+        Image::from_bytes(gpui_kit::ImageFormat::Png, png).to_image_data(renderer.clone())
     };
-    Ok([render(before)?, render(after)?])
+    let original = render(before)?;
+    let edited = if before.draft == after.draft {
+        original.clone()
+    } else {
+        render(after)?
+    };
+    Ok([original, edited])
 }
 
 impl Sheet {
     pub(super) fn compare_palette(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(s) = &mut self.studio {
-            s.images = None;
+            release_images(s.images.take(), cx);
         }
+        let renderer = cx.svg_renderer();
         let before = self.session.original().clone();
         let after = self.session.current().clone();
         self.work(
             w,
             cx,
-            move || pair(&before, &after),
+            move || pair(&before, &after, renderer),
             move |ed, images, _, _| {
                 if let Some(s) = &mut ed.studio
                     && s.pane == Page::Compare

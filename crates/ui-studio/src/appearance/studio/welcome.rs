@@ -112,7 +112,7 @@ impl Sheet {
     fn swatch_card(i: usize, cx: &App) -> Div {
         use gpui_kit::{ObjectFit, StyledImage as _, img};
         let image = |index: usize| {
-            img(preview::sample(index).image(i == 0))
+            img(art::source(preview::sample(index).image(i == 0)))
                 .object_fit(ObjectFit::Cover)
                 .rounded_md()
                 .size_full()

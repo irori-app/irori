@@ -80,7 +80,7 @@ pub(in super::super) fn thumbnail(p: Preset, height: f32, cx: &App) -> Div {
     };
     let cover = |fraction: f32| {
         let h = height * fraction;
-        img(preview::sample(0).image(false))
+        img(art::source(preview::sample(0).image(false)))
             .object_fit(ObjectFit::Cover)
             .w(rems(h * 2. / 3.))
             .h(rems(h))
@@ -106,7 +106,7 @@ pub(in super::super) fn thumbnail(p: Preset, height: f32, cx: &App) -> Div {
             .child(Icon::new(I::Plus).text_color(c.muted_foreground)),
         Preset::Cinema => base
             .child(
-                img(preview::sample(0).image(true))
+                img(art::source(preview::sample(0).image(true)))
                     .w_full()
                     .h(rems(height * 0.64))
                     .object_fit(ObjectFit::Cover)

@@ -9,7 +9,7 @@ pub(in super::super) fn art(height: f32, index: usize, wide: bool) -> gpui_kit::
         .rounded_md()
         .overflow_hidden()
         .child(
-            img(preview::sample(index).image(wide))
+            img(art::source(preview::sample(index).image(wide)))
                 .object_fit(ObjectFit::Cover)
                 .size_full()
                 .rounded_md(),

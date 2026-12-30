@@ -93,7 +93,7 @@ impl Workspace {
                 .border_color(if selected { accent } else { cx.theme().border })
                 .when(selected, |d| d.bg(accent.opacity(0.1)))
                 .child(
-                    img(art.image(true))
+                    img(art::source(art.image(true)))
                         .object_fit(ObjectFit::Cover)
                         .w(rems(2.4))
                         .h(rems(1.33))
@@ -140,7 +140,7 @@ fn format(index: usize, column: usize, wide: bool, b: &OptionButton, cx: &App) -
         .rounded_sm()
         .overflow_hidden()
         .child(
-            img(preview::sample(index).image(wide))
+            img(art::source(preview::sample(index).image(wide)))
                 .object_fit(ObjectFit::Cover)
                 .size_full(),
         );

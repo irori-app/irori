@@ -6,6 +6,7 @@ use gpui_kit::{
 };
 use irori_addon_options::Target;
 use irori_ui::components::CapsuleBtnVariant;
+pub(super) mod art;
 mod controls;
 mod materials;
 mod welcome;
@@ -57,6 +58,7 @@ pub(super) struct State {
     index: usize,
     region: usize,
     work: workbench::Workspace,
+    pages: layout::Pages,
     _motion_watch: [gpui_kit::Subscription; 3],
     inspector: bool,
     width: u16,
@@ -67,7 +69,7 @@ pub(super) struct State {
     copy_at: usize,
     pending: Option<(SharedString, Design)>,
     restore_media: bool,
-    pub(super) images: Option<[Arc<Image>; 2]>,
+    pub(super) images: Option<[Arc<RenderImage>; 2]>,
     comparison: Option<workbench::Comparison>,
     release: Option<submit::Release>,
 }
@@ -93,6 +95,7 @@ impl State {
             index: 0,
             region: 0,
             work: Default::default(),
+            pages: Default::default(),
             _motion_watch: irori_ui::motion::observe_interruptions(window, cx, Sheet::stop_preview),
             inspector: false,
             width,
@@ -151,7 +154,7 @@ impl Sheet {
         s.region = 0;
         s.choices = None;
         s.pending = None;
-        s.images = None;
+        release_images(s.images.take(), cx);
         s.comparison = None;
         s.restore_media = false;
         s.focus.focus(w, cx);

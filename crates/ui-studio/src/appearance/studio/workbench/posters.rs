@@ -1,8 +1,8 @@
 //! One small diagram per stock game layout, measured by the desktop solver.
-//! The normal art cache supplies the images. No live editor or saved draft.
+//! Diagrams are reused while the editor is open. No live editor or saved draft.
 use super::*;
 use gpui_kit::{Div, ObjectFit, StyledImage as _, img, relative};
-use std::sync::OnceLock;
+pub(in super::super) type Diagrams = [std::cell::OnceCell<Option<Diagram>>; 3];
 type Diagram = Vec<(Kind, geometry::Rect)>;
 
 fn diagram(p: Preset) -> Option<Diagram> {
@@ -47,15 +47,16 @@ fn diagram(p: Preset) -> Option<Diagram> {
 }
 
 pub(super) fn render(p: Preset, height: f32, cx: &App) -> Div {
-    static CINEMA: OnceLock<Option<Diagram>> = OnceLock::new();
-    static COMPACT: OnceLock<Option<Diagram>> = OnceLock::new();
-    static SHOWCASE: OnceLock<Option<Diagram>> = OnceLock::new();
-    let slot = match p {
+    let index = match p {
         Preset::Blank => return looks::thumbnail(p, height, cx),
-        Preset::Cinema => &CINEMA,
-        Preset::Compact => &COMPACT,
-        Preset::Showcase => &SHOWCASE,
+        Preset::Cinema => 0,
+        Preset::Compact => 1,
+        Preset::Showcase => 2,
     };
+    let fallback = std::cell::OnceCell::new();
+    let slot = cx
+        .try_global::<art::Samples>()
+        .map_or(&fallback, |s| &s.diagrams[index]);
     let Some(nodes) = slot.get_or_init(|| diagram(p)) else {
         return looks::thumbnail(p, height, cx);
     };
@@ -79,7 +80,7 @@ pub(super) fn render(p: Preset, height: f32, cx: &App) -> Div {
             .overflow_hidden();
         let block = match kind {
             Kind::Hero | Kind::Artwork | Kind::Banner | Kind::Cover => rect.child(
-                img(preview::sample(0).image(kind != Kind::Cover))
+                img(art::source(preview::sample(0).image(kind != Kind::Cover)))
                     .object_fit(ObjectFit::Cover)
                     .size_full(),
             ),
@@ -109,7 +110,7 @@ pub(super) fn render(p: Preset, height: f32, cx: &App) -> Div {
                     }))
             })),
             Kind::Media => rect.flex().gap_1().children((0..3).map(|i| {
-                img(preview::sample(i).image(true))
+                img(art::source(preview::sample(i).image(true)))
                     .object_fit(ObjectFit::Cover)
                     .h_full()
                     .w(relative(0.32))

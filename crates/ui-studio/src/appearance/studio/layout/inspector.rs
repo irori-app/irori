@@ -12,11 +12,8 @@ pub(super) enum Preset {
 }
 
 impl Preset {
-    pub(super) fn matches(self, d: &Draft) -> bool {
-        use std::sync::OnceLock;
-        type Saved = OnceLock<Option<GamePage>>;
-        static TEMPLATES: [Saved; 3] = [const { OnceLock::new() }; 3];
-        TEMPLATES[self as usize]
+    pub(super) fn matches(self, d: &Draft, pages: &Pages) -> bool {
+        pages[self as usize]
             .get_or_init(|| self.build().ok())
             .as_ref()
             .is_some_and(|p| d.desktop.game_page == Some(*p))
@@ -342,7 +339,7 @@ mod tests {
             let mut design = desktop_project(Design::template().unwrap());
             let page = preset.build().unwrap();
             design.draft.desktop.game_page = Some(page);
-            assert!(preset.matches(&design.draft));
+            assert!(preset.matches(&design.draft, &Pages::default()));
             assert!(!page.tracks(60.).0);
             assert!(page.tracks(120.).0);
             let mut session = Session::new(design.clone());

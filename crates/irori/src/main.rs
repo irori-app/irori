@@ -438,7 +438,12 @@ fn init_features(cx: &mut gpui_kit::App) {
     opt!("feature-emulators", irori_emulators::init(cx));
     opt!("feature-wine", irori_wine::init(cx));
     irori_settings::init(cx);
-    opt!("feature-extensions", irori_extensions_ui::init(cx));
+    opt!("feature-extensions", {
+        irori_extensions_ui::init(cx);
+        cx.set_global(irori_extensions_ui::StudioReclaim(
+            crate::tray_hide::schedule_art_burst_reclaim,
+        ));
+    });
     opt!("feature-hud", irori_hud::init(cx));
     opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
     opt!("feature-controller", irori_controller::init(cx));

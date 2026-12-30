@@ -1,0 +1,130 @@
+//! Share compressed artwork with the desktop, but give the Studio its own
+//! decoded images and atlas IDs. Only the last open editor retires them.
+use super::*;
+use gpui_kit::{Asset, ImageCacheError, ImageSource};
+
+#[derive(Default)]
+pub(super) struct Samples {
+    pub(super) diagrams: workbench::Diagrams,
+    users: usize,
+    loaded: Vec<Arc<Image>>,
+}
+
+impl gpui_kit::Global for Samples {}
+
+pub(in super::super) fn open(cx: &mut App) {
+    cx.default_global::<Samples>().users += 1;
+}
+
+pub(in super::super) fn close(cx: &mut App) {
+    if !cx.has_global::<Samples>() {
+        return;
+    }
+    let samples = cx.global_mut::<Samples>();
+    samples.users -= 1;
+    if samples.users != 0 {
+        return;
+    }
+    for source in cx.remove_global::<Samples>().loaded {
+        // Only query keys actually loaded. Fetching an unused key starts a decode.
+        if let Some(Ok(image)) = cx.fetch_asset::<Samples>(&source) {
+            release_images(Some([image]), cx);
+        }
+        cx.remove_asset::<Samples>(&source);
+    }
+    if let Some(&StudioReclaim(schedule)) = cx.try_global() {
+        cx.defer(schedule);
+    }
+}
+
+impl Asset for Samples {
+    type Source = Arc<Image>;
+    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+
+    fn load(
+        source: Self::Source,
+        cx: &mut App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        cx.global_mut::<Samples>().loaded.push(source.clone());
+        let renderer = cx.svg_renderer();
+        async move { source.to_image_data(renderer).map_err(Into::into) }
+    }
+}
+
+pub(super) fn source(image: Arc<Image>) -> ImageSource {
+    ImageSource::from(move |window: &mut Window, cx: &mut App| {
+        if cx.has_global::<Samples>() {
+            window.use_asset::<Samples>(&image, cx)
+        } else {
+            image.clone().use_render_image(window, cx).map(Ok)
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{TestAppContext, img, px};
+
+    struct Pair(Arc<Image>);
+    impl Render for Pair {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            h_flex()
+                .child(img(source(self.0.clone())).size(px(50.)))
+                .child(img(self.0.clone()).size(px(50.)))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn last_editor_evicts_only_private_samples(cx: &mut TestAppContext) {
+        let art = preview::sample(1).image(true);
+        cx.update(|cx| {
+            open(cx);
+            open(cx);
+        });
+        let (_view, v) = cx.add_window_view(|_, _| Pair(art.clone()));
+        for _ in 0..2 {
+            v.run_until_parked();
+            v.update(|w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+        }
+        let (editor, desktop) = v.update(|w, cx| {
+            let editor = cx.fetch_asset::<Samples>(&art).unwrap().unwrap();
+            let desktop = art.clone().get_render_image(w, cx).unwrap();
+            assert!(!Arc::ptr_eq(&editor, &desktop));
+            assert!(w.has_image_atlas_entry(&editor));
+            assert!(w.has_image_atlas_entry(&desktop));
+            assert_eq!(cx.global::<Samples>().loaded.len(), 1);
+            close(cx);
+            assert!(cx.has_asset::<Samples>(&art));
+            close(cx);
+            (editor, desktop)
+        });
+        v.update(|w, cx| {
+            assert!(!cx.has_global::<Samples>());
+            assert!(!cx.has_asset::<Samples>(&art));
+            assert!(!w.has_image_atlas_entry(&editor));
+            assert!(art.is_asset_cached(cx));
+            assert!(w.has_image_atlas_entry(&desktop));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn pending_load_cannot_repopulate_a_closed_session(cx: &mut TestAppContext) {
+        let art = preview::sample(0).image(false);
+        cx.update(|cx| {
+            open(cx);
+            let _ = cx.fetch_asset::<Samples>(&art);
+            close(cx);
+            open(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(!cx.has_asset::<Samples>(&art));
+            assert!(cx.global::<Samples>().loaded.is_empty());
+            close(cx);
+        });
+    }
+}

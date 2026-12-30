@@ -19,7 +19,7 @@ pub mod catalog;
 pub mod consent_modal;
 mod dev_extension;
 mod dev_watch;
-pub use appearance::open_theme_studio;
+pub use appearance::{StudioReclaim, open_theme_studio};
 pub use dev_watch::watch_pack_edits;
 pub mod diagnostics;
 pub mod ext_collections;

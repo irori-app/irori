@@ -39,7 +39,7 @@ fn controls(scene: &Scene, surface: Surface, id: &str, event: Option<Event>) -> 
             Some(event)
         );
     } else {
-        i.properties(&mut rows, true, facts(true));
+        i.properties(&Default::default(), &mut rows, true, facts(true));
     }
     rows.into_iter()
         .flatten()

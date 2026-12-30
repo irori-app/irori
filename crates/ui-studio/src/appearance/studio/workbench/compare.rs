@@ -122,7 +122,7 @@ impl Sheet {
             return;
         }
         s.focus.focus(w, cx);
-        s.images = None;
+        release_images(s.images.take(), cx);
         c.selected = item;
         c.pair = None;
         for scroll in &c.scrolls {

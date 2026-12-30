@@ -10,7 +10,7 @@ mod tasks;
 use anyhow::Result;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, Image, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Window,
+    ParentElement as _, PathPromptOptions, Render, RenderImage, SharedString, Styled as _, Window,
     component::{
         ActiveTheme as _, WindowExt as _, h_flex,
         input::{Input, InputState},
@@ -163,7 +163,7 @@ fn start_at(studio: bool, gallery: bool, w: &mut Window, cx: &mut App) {
 struct Ready {
     review: Review,
     file: Export,
-    image: Arc<Image>,
+    image: Arc<RenderImage>,
     passed: bool,
 }
 
@@ -233,18 +233,31 @@ fn sheet(
         cx.new(|cx| InputState::new(w, cx).placeholder(t("manage.addons.catalog.sort_name")));
     let credit = cx.new(|cx| InputState::new(w, cx).placeholder(t("addons.share.credits")));
     let license = cx.new(|cx| InputState::new(w, cx).placeholder("CC0-1.0"));
-    cx.new(|cx| Sheet {
-        comparing: None,
-        studio: studio.then(|| studio::State::new(&design, w, cx)),
-        session: Session::new(design),
-        fallback,
-        name,
-        credit,
-        license,
-        adding: None,
-        rights: false,
-        ready: None,
-        busy: false,
+    cx.new(|cx| {
+        if studio {
+            studio::art::open(cx);
+        }
+        cx.on_release(|sheet: &mut Sheet, cx| {
+            sheet.clear_ready(cx);
+            if let Some(state) = &mut sheet.studio {
+                release_images(state.images.take(), cx);
+                studio::art::close(cx);
+            }
+        })
+        .detach();
+        Sheet {
+            comparing: None,
+            studio: studio.then(|| studio::State::new(&design, w, cx)),
+            session: Session::new(design),
+            fallback,
+            name,
+            credit,
+            license,
+            adding: None,
+            rights: false,
+            ready: None,
+            busy: false,
+        }
     })
 }
 
@@ -309,10 +322,16 @@ impl Sheet {
             .collect()
     }
 
+    fn clear_ready(&mut self, cx: &mut App) {
+        if let Some(ready) = self.ready.take() {
+            release_images(Some([ready.image]), cx);
+        }
+    }
+
     fn edit(&mut self, cx: &mut Context<Self>) {
         self.adding = None;
         self.rights = false;
-        self.ready = None;
+        self.clear_ready(cx);
         cx.notify();
     }
 
@@ -322,13 +341,15 @@ impl Sheet {
         }
         let mut design = self.session.current().clone();
         design.draft.name = self.name.read(cx).value().to_string();
+        let renderer = cx.svg_renderer();
         match design.review() {
             Ok(review) => self.work(
                 w,
                 cx,
                 move || {
                     let (file, png) = review.build_with_preview()?;
-                    let image = Arc::new(Image::from_bytes(gpui_kit::ImageFormat::Png, png));
+                    let image = Image::from_bytes(gpui_kit::ImageFormat::Png, png)
+                        .to_image_data(renderer)?;
                     Ok(Ready {
                         review,
                         file,
@@ -336,7 +357,10 @@ impl Sheet {
                         passed: false,
                     })
                 },
-                |this, ready, _, _| this.ready = Some(ready),
+                |this, ready, _, cx| {
+                    this.clear_ready(cx);
+                    this.ready = Some(ready);
+                },
             ),
             Err(e) => {
                 if let Some(issue) = e.downcast_ref::<irori_packs::public_text::Finding>() {
@@ -380,3 +404,19 @@ pub struct StudioCopy {
     pub motion: bool,
 }
 impl gpui_kit::Global for StudioMixer {}
+
+/// The shell coalesces this with pending art sweeps after the dialog's last frame.
+pub struct StudioReclaim(pub fn(&mut App));
+impl gpui_kit::Global for StudioReclaim {}
+
+// Generated previews have private render IDs. Never evict the desktop's shared
+// covers or banners. Wait until borrowed windows are back in the app.
+fn release_images<const N: usize>(images: Option<[Arc<RenderImage>; N]>, cx: &mut App) {
+    if let Some(images) = images {
+        cx.defer(move |cx| {
+            for image in images {
+                cx.drop_image(image, None);
+            }
+        });
+    }
+}

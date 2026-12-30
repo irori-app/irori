@@ -289,11 +289,17 @@ impl Inspector<'_> {
             }
         }
     }
-    pub(super) fn properties(&self, rows: &mut Vec<Row>, advanced: bool, facts: Facts) {
+    pub(super) fn properties(
+        &self,
+        starters: &super::Starters,
+        rows: &mut Vec<Row>,
+        advanced: bool,
+        facts: Facts,
+    ) {
         let kind = self.kind();
         if advanced {
             self.finishes(rows, kind);
-            self.templates(rows, kind);
+            self.templates(starters, rows, kind);
         }
         if kind == Kind::Layer
             && self.surface.template() == Some(irori_packs::surfaces::Template::Game)

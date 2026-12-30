@@ -2,21 +2,17 @@
 //! the definition and other destinations unchanged.
 use super::*;
 use scenes::templates::{self, Param, Slot, Templates, Values};
-use std::sync::OnceLock;
 
-fn starters() -> &'static [Templates; 3] {
-    static DATA: OnceLock<[Templates; 3]> = OnceLock::new();
-    DATA.get_or_init(|| {
-        [
-            include_str!("../../../../cards/arquivo.json"),
-            include_str!("../../../../cards/cinema.json"),
-            include_str!("../../../../cards/painel.json"),
-        ]
-        .map(|s| serde_json::from_str(s).unwrap_or_default())
-    })
+fn starters() -> [Templates; 3] {
+    [
+        include_str!("../../../../cards/arquivo.json"),
+        include_str!("../../../../cards/cinema.json"),
+        include_str!("../../../../cards/painel.json"),
+    ]
+    .map(|s| serde_json::from_str(s).unwrap_or_default())
 }
 impl Inspector<'_> {
-    pub(super) fn templates(&self, rows: &mut Vec<Row>, kind: Kind) {
+    pub(super) fn templates(&self, cache: &Starters, rows: &mut Vec<Row>, kind: Kind) {
         if !matches!(self.surface.id, "desktop.library" | "desktop.game") {
             return;
         }
@@ -35,7 +31,7 @@ impl Inspector<'_> {
         );
         restore.active = active.is_none();
         let mut choices = vec![restore];
-        for card in starters() {
+        for card in cache.get_or_init(starters) {
             let Some((id, def)) = card.definitions.first_key_value() else {
                 continue;
             };

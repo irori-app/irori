@@ -41,6 +41,7 @@ use inspector::Section;
 pub(super) mod looks;
 mod overview;
 mod posters;
+pub(super) use posters::Diagrams;
 mod resize;
 pub(super) mod samples;
 mod scrub;
@@ -231,6 +232,7 @@ impl PreviewScene {
 #[derive(Default)]
 pub(super) struct Workspace {
     pub(super) legacy: bool,
+    starters: commands::Starters,
     revision: u64,
     grip_start: resize::Start,
     clip_start: Rc<std::cell::Cell<Option<(u16, scrub::Part)>>>,

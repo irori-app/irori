@@ -7,6 +7,7 @@ mod properties;
 mod regions;
 mod spacing;
 mod templates;
+pub(super) type Starters = std::cell::OnceCell<[scenes::templates::Templates; 3]>;
 mod timeline;
 
 pub(super) fn label(kind: Kind) -> SharedString {
@@ -681,7 +682,7 @@ impl Workspace {
                 if home && !self.advanced {
                     i.exposed(&mut self.rows, false);
                 }
-                i.properties(&mut self.rows, self.advanced, facts);
+                i.properties(&self.starters, &mut self.rows, self.advanced, facts);
                 if self.advanced && !big {
                     self.organize_fields(fields);
                 } else if !self.advanced {
