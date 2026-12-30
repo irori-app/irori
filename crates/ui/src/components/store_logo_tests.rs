@@ -25,7 +25,8 @@ fn stores_without_a_mark_keep_their_text() {
         StoreLogo::of_runner(&Runner::BattleNet),
         Some(StoreLogo::BattleNet)
     );
-    for runner in [Runner::Nile, Runner::Zoom, Runner::Xbox, Runner::Sideload] {
+    assert_eq!(StoreLogo::of_runner(&Runner::Zoom), Some(StoreLogo::Zoom));
+    for runner in [Runner::Nile, Runner::Xbox, Runner::Sideload] {
         assert_eq!(StoreLogo::of_runner(&runner), None, "{runner:?}");
     }
     assert_eq!(

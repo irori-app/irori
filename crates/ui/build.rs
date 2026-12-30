@@ -80,6 +80,11 @@ const STORE_LOGO_FILES: &[&str] = &[
     "../../assets/brand/stores/humblebundle.svg",
     "../../assets/brand/stores/indiegala.svg",
     "../../assets/brand/stores/taptap.svg",
+    "../../assets/brand/stores/zoomplatform.svg",
+    "../../assets/brand/stores/steamgriddb.svg",
+    "../../assets/brand/stores/launchbox.svg",
+    "../../assets/brand/stores/igdb.svg",
+    "../../assets/brand/stores/screenscraper.svg",
 ];
 
 const SYSTEM_LOGO_IDS: &[&str] = &[

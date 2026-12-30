@@ -1,4 +1,4 @@
-//! The marks of the stores, launchers and emulators Irori names, from the project’s brand assets
+//! The marks of the stores, launchers, emulators and artwork sources Irori names, from the project’s brand assets
 //! (`assets/brand/stores`, see its `NOTICE.md`). Each is drawn
 //! whole, in one colour: the text colour where it stands, so it reads on
 //! every theme the way an icon does. A brand without a mark there is named
@@ -45,11 +45,16 @@ pub enum StoreLogo {
     HumbleBundle,
     IndieGala,
     TapTap,
+    Zoom,
+    SteamGridDb,
+    LaunchBox,
+    Igdb,
+    ScreenScraper,
 }
 
 impl StoreLogo {
     /// Every mark, for tests.
-    pub const ALL: [StoreLogo; 29] = [
+    pub const ALL: [StoreLogo; 34] = [
         StoreLogo::Steam,
         StoreLogo::EpicGames,
         StoreLogo::Gog,
@@ -79,9 +84,14 @@ impl StoreLogo {
         StoreLogo::HumbleBundle,
         StoreLogo::IndieGala,
         StoreLogo::TapTap,
+        StoreLogo::Zoom,
+        StoreLogo::SteamGridDb,
+        StoreLogo::LaunchBox,
+        StoreLogo::Igdb,
+        StoreLogo::ScreenScraper,
     ];
 
-    /// A store's mark. Amazon, ZOOM and Xbox have none in Simple Icons,
+    /// A store's mark. Amazon and Xbox have none in Simple Icons,
     /// and added games, ROMs and launchers aren't one brand.
     pub fn of_runner(runner: &Runner) -> Option<Self> {
         Some(match runner {
@@ -92,8 +102,8 @@ impl StoreLogo {
             Runner::GameJolt => StoreLogo::GameJolt,
             Runner::Psn => StoreLogo::PlayStation,
             Runner::BattleNet => StoreLogo::BattleNet,
+            Runner::Zoom => StoreLogo::Zoom,
             Runner::Nile
-            | Runner::Zoom
             | Runner::Xbox
             | Runner::Sideload
             | Runner::Emulation
@@ -171,12 +181,17 @@ impl StoreLogo {
             StoreLogo::HumbleBundle => 26,
             StoreLogo::IndieGala => 27,
             StoreLogo::TapTap => 28,
+            StoreLogo::Zoom => 29,
+            StoreLogo::SteamGridDb => 30,
+            StoreLogo::LaunchBox => 31,
+            StoreLogo::Igdb => 32,
+            StoreLogo::ScreenScraper => 33,
         }
     }
 
     /// Canonical pack-override slug (`icons/stores/<id>.svg`).
     pub fn asset_id(self) -> &'static str {
-        const IDS: [&str; 29] = [
+        const IDS: [&str; 34] = [
             "steam",
             "epicgames",
             "gog",
@@ -206,6 +221,11 @@ impl StoreLogo {
             "humblebundle",
             "indiegala",
             "taptap",
+            "zoomplatform",
+            "steamgriddb",
+            "launchbox",
+            "igdb",
+            "screenscraper",
         ];
         IDS.get(self.index()).copied().unwrap_or("steam")
     }
@@ -221,6 +241,7 @@ impl StoreLogo {
             "rockstargames" => "rockstar",
             "heroicgameslauncher" => "heroic",
             "nexus" => "nexusmods",
+            "zoom" => "zoomplatform",
             other => other,
         };
         Self::ALL.into_iter().find(|l| l.asset_id() == canonical)
