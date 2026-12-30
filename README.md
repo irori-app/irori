@@ -302,7 +302,7 @@ Irori has no ads, paid tiers or telemetry. [Security and privacy](SECURITY.md) e
 
 ## Building
 
-[Desktop Theme Studio](crates/packs/examples/THEME_STUDIO.md) · [Game icons and widgets](crates/packs/examples/DESKTOP_IMAGES.md)
+[Build your first extension](examples/extensions/README.md) · [Desktop Theme Studio](crates/packs/examples/THEME_STUDIO.md) · [Game icons and widgets](crates/packs/examples/DESKTOP_IMAGES.md)
 
 [Build from source](INSTALL.md#build-from-source) · [Build with Nix](INSTALL.md#with-nix) · [Architecture](docs/ARCHITECTURE.md) · [Development guide](AGENTS.md)
 

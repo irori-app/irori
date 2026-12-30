@@ -12,6 +12,8 @@ Normative architecture specification and contract for two complementary extensib
 
 All workspace invariants, dependency layer rules, and verification commands live in [AGENTS.md](../AGENTS.md). External network policy and trust boundaries live in [SECURITY.md](../SECURITY.md).
 
+New to extensions? [Put a badge on a game cover](../examples/extensions/README.md) or [connect a theme to a collection](../crates/packs/examples/studio-guide/extensions.md).
+
 ## 1. Design Principles
 
 Every extensibility mechanism in Irori obeys five hard constraints:
@@ -252,6 +254,21 @@ These commands work offline. Deliver the review packet through the catalog maint
 ## 3. Out-of-Process Functional Extensions (`irori-ext-host`)
 
 Functional extensions run JavaScript/TypeScript bundles inside a dedicated, standalone Layer 5 helper binary named `irori-ext-host` embedding QuickJS (zero `gpui` or `gpui-kit` dependencies, mirroring the out-of-process isolation pattern already used by `crates/sign-in` on Linux).
+
+Check `irori --help` before using these examples. The 1.7.1 release includes `general`, `ui-slot` and `store-adapter`. This branch adds more starters, offline tests and diagnostics. Check the actual binary with `irori ext capabilities --json`. A capability describes the build. The user still decides what to grant.
+
+#### Check an installation
+
+Run `irori ext doctor` to look for the helper beside the executable. Add `--probe` to start it, verify the reply and close it without running a project. Both forms accept `--json`. An unsuccessful check exits with a nonzero status. The report contains the version, operating system, probe flag, result and failure category.
+
+| Result | Next step |
+| --- | --- |
+| `missing` | Install the complete package. Packagers should ship `irori-ext-host` beside `irori` in the main package. |
+| `not_executable` | Check the file type and execute permissions. |
+| `startup` | Check the loader, dependencies and operating system restrictions. |
+| `protocol` | Install matching versions of the launcher and helper. |
+
+After a repair choose **Retry** under **Addons**. A failed startup is shared for 30 seconds. Another request after that can retry. There is no polling. Missing helpers do not count as script crashes or change the user's grants. Downloads that depend on the helper wait for recovery. Retry wakes the queue after a successful check. It respects your pause, offline and consent settings. If a script itself keeps crashing, review its diagnostics before enabling it again.
 
 ### 3.1 Process Lifecycle and Isolation
 
@@ -523,10 +540,35 @@ Extensions never construct GPUI elements directly. Instead, UI slot hooks return
 | --- | --- | --- |
 | `game_card_badge` | Library grid/list card overlay (`crates/feature-library/src/view/tile_overlays.rs`) | `badge`, `icon`, `text` (max 1 badge per extension, cached off-thread via `AddonsHooks::game_card_badges`) |
 | `game_page_section` | Game detail page (`crates/feature-game/src/page/ext_slots.rs`) | `card`, `row`, `column`, `heading`, `text`, `badge`, `metric`, `progress`, `button`, `link` |
-| `sidebar_page` | Standalone extension page in desktop sidebar (`crates/irori/src/sidebar.rs`, capped at 6 entries) | `card`, `row`, `column`, `grid`, `heading`, `text`, `badge`, `input`, `toggle`, `button`, `list` |
+| `sidebar_page` | Standalone extension page in desktop sidebar (`crates/irori/src/sidebar.rs`, capped at 6 entries) | All game page nodes plus `grid`, `list`, `input`, `toggle` and `command` |
 | `bigpicture_shelf` | Big Picture home rail (`crates/ui-bigpicture/src/pack_runtime.rs` + `crates/feature-bigpicture/src/view/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
 
-Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over JSON-RPC (`ui.action`) to the owning extension, which returns updated declarative state. Every rendered widget inherits the active Irori theme, contrast guarantees, keyboard focus zones (`crates/ui-kit/src/focus_zones.rs`), and gamepad navigation automatically.
+A tree supports up to 64 nodes and a depth of 6. A list has `children`. A grid also has `columns` from 1 to 4. Give every interactive control on the sidebar a distinct `action_id`. Set `checked` on a toggle. A click sends the next boolean as `value`. An input opens a search box. Only explicit submission sends `value`, a single line of up to 256 characters. A `command` is a button that can also appear in the palette while its validated page is cached. See [Compass](../examples/extensions/compass/index.js).
+
+#### Add a shortcut
+
+An optional `commands` array in `extension.json` makes a shortcut available as soon as Irori has registered the approved extension. Opening a menu or searching these labels starts no worker. This excerpt comes from the [Compass manifest](../examples/extensions/compass/extension.json).
+
+```json
+{
+  "events": ["ui.slot", "ui.action"],
+  "permissions": { "ui_slots": ["sidebar_page"] },
+  "commands": [
+    { "target": "palette", "action_id": "reset", "label": "Reset sample games",
+      "labels": { "pt_BR": "Restaurar jogos de exemplo" } }
+  ]
+}
+```
+
+A `palette` shortcut needs `sidebar_page`. A `game_menu` shortcut needs `game_page_section` and receives the selected game in `game`. Declare both `ui.slot` and `ui.action` for either target. Return a `notice` for feedback from a game menu. Use up to six unique action IDs per extension, labels of up to 80 characters and up to 24 translations per label. Irori checks that the command still belongs to an enabled extension before running it. A matching manifest shortcut takes precedence over its cached button.
+
+| A command in the palette | An action for the selected game |
+| --- | --- |
+| ![Find Compass by name](images/extensions/compass.webp) | ![Game menu with an extension action](images/extensions/game.webp) |
+
+#### Show a number in a theme
+
+A `collection.filter` result may include `metric` (an unsigned 32-bit count), `caption` (one line, up to 64 characters) and `series` (up to 28 unsigned 16-bit values) on each collection. Invalid optional values are ignored. [Pulso](../examples/extensions/pulso/index.js) uses your real played count and a sample chart. Bind a widget to that collection with `series` enabled. If no data is available the optional tile hides. The palette lists up to twelve current collections. Select one to toggle its library filter without changing other filters. Select it again to undo.
 
 #### `game_page_section` Contract and Opt-In `launchfix` Reference
 

@@ -8,7 +8,7 @@ A **theme** decides where a widget appears. An **extension** can supply its data
 
 The clock, playtime and 28-day sessions chart work without Pulso. The chart counts completed sessions, skipping crashes and hidden games. Each bar combines two days.
 
-Dashboard also has space for **Pulso**, an optional example extension. It reads your library, groups games you've played and supplies seven **sample values**. Those values demonstrate a chart. Your personal history appears in the built-in sessions chart.
+Dashboard also has space for **Pulso**, an optional example extension. It reads your library, counts games you have played and supplies seven **sample values**. Those values demonstrate a chart. Your personal history appears in the built-in sessions chart.
 
 If you only want the theme, skip Pulso. The extra tile stays hidden when there's no data.
 
@@ -38,4 +38,4 @@ The text before the colon is the extension ID. The text after it is the collecti
 
 To check a missing tile, open **Review → Dependencies**. Check whether the extension is enabled and whether it has sent a collection. Test your layout with the extension disabled too. All five game pages include space for extension content when available.
 
-[Extension permissions and development](../../../../docs/EXTENSIONS.md) · [Widget reference](../SCENES.md#desktop-library-widgets)
+[Build your first extension](../../../../examples/extensions/README.md) · [Extension permissions and development](../../../../docs/EXTENSIONS.md) · [Widget reference](../SCENES.md#desktop-library-widgets)
