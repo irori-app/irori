@@ -334,7 +334,7 @@ pub fn fill_extra(info: &mut ExtraInfo, game: &LutrisGame) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

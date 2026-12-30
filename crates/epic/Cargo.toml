@@ -31,7 +31,7 @@ flate2.workspace = true
 aes-gcm.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 parking_lot.workspace = true
 

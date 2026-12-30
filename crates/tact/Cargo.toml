@@ -7,10 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-# Builders of small synthetic fixtures for offline tests in downstream crates.
-fixtures = []
-
 [dependencies]
 flate2.workspace = true
 hex.workspace = true

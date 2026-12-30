@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::LazyLock as Lazy;
 
 use irori_ui::i18n::LANGUAGES;
 use regex::Regex;
@@ -13,8 +12,19 @@ fn catalog(code: &str) -> HashMap<String, String> {
 }
 
 fn placeholders(text: &str) -> BTreeSet<String> {
-    static RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\{([a-z_]+)\}").unwrap());
-    RE.captures_iter(text).map(|c| c[1].to_string()).collect()
+    let mut out = BTreeSet::new();
+    let mut rest = text;
+    while let Some((_, after_open)) = rest.split_once('{') {
+        if let Some((name, after_close)) = after_open.split_once('}') {
+            if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                out.insert(name.to_string());
+            }
+            rest = after_close;
+        } else {
+            break;
+        }
+    }
+    out
 }
 
 #[test]

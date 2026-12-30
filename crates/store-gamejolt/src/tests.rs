@@ -2,8 +2,8 @@ use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use irori_core::LaunchEnvironment;
-use irori_depot::test_server::{Resp, TestServer};
 use irori_settings_schema::{AppSettings, LaunchRequest};
+use irori_test_server::{Resp, TestServer};
 use serde_json::json;
 
 use super::*;

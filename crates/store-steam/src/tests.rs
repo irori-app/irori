@@ -55,7 +55,7 @@ fn token(steamid: u64) -> String {
 
 #[tokio::test]
 async fn signs_in_lists_owned_and_family_games_and_signs_out() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let server = TestServer::start(|req| {
         let path = req.path.as_str();
         if path.starts_with("/IPlayerService/GetOwnedGames/") {
@@ -320,7 +320,7 @@ async fn flags_the_games_hidden_in_steam() {
 
 #[tokio::test]
 async fn reads_friends_briefly_cached_and_only_with_an_account() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let refuse = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let refusing = refuse.clone();
     let server = TestServer::start(move |req| {
@@ -396,7 +396,7 @@ async fn reads_friends_briefly_cached_and_only_with_an_account() {
 /// (issue #165), and a refresh cookie Steam replaced is kept.
 #[tokio::test]
 async fn renews_a_refused_access_token_instead_of_signing_out() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let steamid = 76561197960265729u64;
     let old = token(steamid);
     // Another token: same claims, another signature.

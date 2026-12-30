@@ -245,7 +245,7 @@ pub fn unix_now() -> i64 {
 #[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[tokio::test]
     async fn bodies_are_bounded_by_announcement_and_by_bytes_read() {

@@ -117,13 +117,14 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/store-battlenet",
     "crates/store-extension",
     "crates/tact",
+    "crates/test-server",
     "crates/ui",
     "crates/ui-bigpicture",
     "crates/ui-dialogs",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
-LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets"})
+LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets", "crates/test-server"})
 LAYER_1_CORE_EXT = frozenset({"crates/core-io", "crates/settings-schema"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
@@ -1936,6 +1937,54 @@ def check_codeowners_crate_coverage(
             )
 
 
+def check_dev_only_workspace_features(
+    pkgs: dict[str, str],
+    manifests: dict[str, dict],
+    root_toml: dict,
+    problems: list[str],
+) -> None:
+    """Forbid Layers 1-4 and shared UI workspace crate features enabled only via dev-dependencies."""
+    if not pkgs:
+        return
+    guarded_rels = (
+        LAYER_1_ZERO
+        | LAYER_1_CORE_EXT
+        | LAYER_1_DEPOT
+        | LAYER_2_PROTOCOL
+        | LAYER_3_DOMAIN
+        | LAYER_4_STORE_ADAPTERS
+        | LAYER_4_SERVICES
+        | LAYER_5_UI
+    )
+    pkg_to_rel = {pkg: rel for rel, pkg in pkgs.items()}
+    ws_deps = (root_toml or {}).get("workspace", {}).get("dependencies", {}) or {}
+
+    normal_enabled: dict[str, set[str]] = {}
+    dev_enabled: list[tuple[str, str, list[str]]] = []
+
+    for rel, manifest in sorted(manifests.items()):
+        for sec, key, spec in _iter_dep_specs(manifest):
+            pkg_name, _default_features, features = _resolve_dep_spec(key, spec, ws_deps)
+            target_rel = pkg_to_rel.get(pkg_name)
+            if target_rel is None or target_rel not in guarded_rels:
+                continue
+            member_features = list(spec.get("features") or []) if isinstance(spec, dict) else []
+            if sec == "dev-dependencies":
+                if member_features:
+                    dev_enabled.append((rel, pkg_name, sorted(set(member_features))))
+            else:
+                if features:
+                    normal_enabled.setdefault(pkg_name, set()).update(features)
+
+    for rel, target_pkg, feats in dev_enabled:
+        normal_feats = normal_enabled.get(target_pkg, set())
+        dev_only = [f for f in feats if f not in normal_feats]
+        if dev_only:
+            problems.append(
+                f"{rel}/Cargo.toml: dev-dependency `{target_pkg}` enables dev-only feature(s) {', '.join(dev_only)}; move test helpers to a dev-only crate or unconditional #[doc(hidden)] module to avoid workspace feature drift"
+            )
+
+
 def check_repo(root: Path, *, notices: list[str] | None = None) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
@@ -1944,6 +1993,7 @@ def check_repo(root: Path, *, notices: list[str] | None = None) -> list[str]:
         for p in root_toml.get("workspace", {}).get("exclude", [])
     }
     check_five_layer_dag(pkgs, deps_map, problems)
+    check_dev_only_workspace_features(pkgs, manifests, root_toml, problems)
     check_linux_invariants(manifests, deps_map, problems, root_toml)
     check_orphan_i18n_keys(root, excluded, problems)
     check_view_io_ratchet(root, problems)

@@ -42,7 +42,7 @@ windows-registry = "0.6"
 [dev-dependencies]
 md-5.workspace = true
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 
 [lints]
 workspace = true

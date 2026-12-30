@@ -279,7 +279,7 @@ impl Client {
 mod tests {
     use super::*;
     use crate::api::Endpoints;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     const STEAMID: u64 = 76_561_197_960_265_730;
 

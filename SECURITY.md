@@ -209,6 +209,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/sunshine` (`crates/sunshine/src/lib.rs`)
 - `crates/sync` (`crates/sync/src/lib.rs`)
 - `crates/tact` (`crates/tact/src/lib.rs`)
+- `crates/test-server` (`crates/test-server/src/lib.rs`)
 - `crates/troubleshoot` (`crates/troubleshoot/src/lib.rs`)
 - `crates/settings-registry` (`crates/settings-registry/src/lib.rs`)
 - `crates/settings-schema` (`crates/settings-schema/src/lib.rs`)

@@ -436,7 +436,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use irori_depot::test_server::{Req, Resp, TestServer};
+    use irori_test_server::{Req, Resp, TestServer};
 
     use super::*;
 

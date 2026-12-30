@@ -346,10 +346,10 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
     use irori_core::{EventBus, Store as _};
-    use irori_depot::test_server::{Resp, TestServer};
     use irori_epic_api::egl::{self, EglItem, ExportInfo};
     use irori_epic_api::{Endpoints, Manifest};
     use irori_settings_schema::AppSettings;
+    use irori_test_server::{Resp, TestServer};
     use parking_lot::Mutex;
     use serde_json::json;
 

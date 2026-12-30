@@ -33,7 +33,7 @@ use crate::game_token::GameToken;
 use crate::ribbit::Region;
 
 mod friends;
-#[cfg(any(test, feature = "fixtures"))]
+#[doc(hidden)]
 pub mod mock;
 mod presence;
 mod wire;

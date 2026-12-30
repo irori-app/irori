@@ -17,7 +17,7 @@ irori-steam-api.workspace = true
 irori-secrets.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio.workspace = true
 futures.workspace = true
 # The Steam client's DevTools endpoint (client_library): plain WebSocket on
 # this computer only, so no TLS.
@@ -33,7 +33,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 base64.workspace = true
 
 [lints]

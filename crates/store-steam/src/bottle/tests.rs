@@ -1122,7 +1122,7 @@ fn parses_appinfo_vdf_v27_v28_v29_and_handles_corrupt_inputs() {
 #[tokio::test]
 async fn bottle_install_routing_uses_appdetails_appinfo_playtime_and_override() {
     use irori_core::{ClientAction, EventBus, Store as _};
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use std::sync::Arc;
 
     let server = TestServer::start(|req| {

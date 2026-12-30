@@ -24,19 +24,19 @@ irori-steam-api.workspace = true
 anyhow.workspace = true
 futures.workspace = true
 hex.workspace = true
-image = { workspace = true, features = ["ico"] }
+image.workspace = true
 once_cell.workspace = true
 parking_lot.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio.workspace = true
 tracing.workspace = true
 which.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 zip.workspace = true
 

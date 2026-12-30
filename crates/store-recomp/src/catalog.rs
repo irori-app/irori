@@ -629,7 +629,7 @@ fn parse_single_release(v: &serde_json::Value) -> Option<ParsedRelease> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[tokio::test]
     async fn fetch_or_cached_omits_etag_when_cached_catalog_is_unreadable() {

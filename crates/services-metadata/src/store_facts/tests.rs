@@ -1,6 +1,6 @@
 use super::*;
 use irori_core::{ExtraInfo, RatingSystem, Runner};
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 
 fn service() -> StoreFactsService {
     crate::tests::isolate_paths();

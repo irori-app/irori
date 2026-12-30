@@ -1,6 +1,6 @@
-//! Minimal in-process HTTP/1.1 server for tests (no network access).
+//! Minimal in-process offline HTTP/1.1 server for tests (no network access).
 
-#![expect(clippy::expect_used, reason = "offline HTTP test server helper")]
+#![forbid(unsafe_code)]
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -70,10 +70,18 @@ pub struct TestServer {
 
 impl TestServer {
     pub fn start(handler: impl Fn(&Req) -> Resp + Send + Sync + 'static) -> Self {
-        let std_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        std_listener.set_nonblocking(true).expect("nonblocking");
-        let addr = std_listener.local_addr().expect("addr");
-        let listener = TcpListener::from_std(std_listener).expect("listener");
+        let Ok(std_listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
+            panic!("bind offline test server");
+        };
+        if std_listener.set_nonblocking(true).is_err() {
+            panic!("set offline test server nonblocking");
+        }
+        let Ok(addr) = std_listener.local_addr() else {
+            panic!("read offline test server local addr");
+        };
+        let Ok(listener) = TcpListener::from_std(std_listener) else {
+            panic!("adopt offline test server listener");
+        };
         let handler: Arc<Handler> = Arc::new(handler);
         let requests = Arc::new(Mutex::new(Vec::new()));
         let reqs = requests.clone();
@@ -81,9 +89,7 @@ impl TestServer {
             while let Ok((stream, _)) = listener.accept().await {
                 let handler = handler.clone();
                 let reqs = reqs.clone();
-                tokio::spawn(async move {
-                    let _ = serve(stream, handler, reqs).await;
-                });
+                tokio::spawn(async move { if serve(stream, handler, reqs).await.is_err() {} });
             }
         });
         Self { addr, requests }
@@ -160,8 +166,11 @@ async fn serve(
     head.push_str("Connection: close\r\n\r\n");
     stream.write_all(head.as_bytes()).await?;
     let body = match resp.cut_after.or(resp.hang_after) {
-        Some(n) => &resp.body[..n.min(resp.body.len())],
-        None => &resp.body[..],
+        Some(n) => resp
+            .body
+            .get(..n.min(resp.body.len()))
+            .unwrap_or(&resp.body),
+        None => &resp.body,
     };
     for chunk in body.chunks(16 * 1024) {
         stream.write_all(chunk).await?;
@@ -205,7 +214,7 @@ pub fn serve_bytes(req: &Req, data: &[u8], ranges: bool) -> Resp {
         Some((s, e)) => Resp {
             status: 206,
             headers: vec![("Content-Range".into(), format!("bytes {s}-{e}/{len}"))],
-            body: data[s..=e].to_vec(),
+            body: data.get(s..=e).unwrap_or_default().to_vec(),
             ..Default::default()
         },
         None => Resp {

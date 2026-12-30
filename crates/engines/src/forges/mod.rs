@@ -238,7 +238,7 @@ pub(crate) fn version_from_tag(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[test]
     fn normalizes_sha256_digests() {

@@ -1,5 +1,5 @@
 //! Offline unit and integration tests for `RecompStore` using `tempfile` and
-//! `irori_depot::test_server::TestServer`.
+//! `irori_test_server::TestServer`.
 
 mod achievements;
 mod dual_and_import;
@@ -25,7 +25,7 @@ fn test_launch_request() -> LaunchRequest {
         log_file: PathBuf::new(),
     }
 }
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 use sha2::{Digest as _, Sha256};
 
 use crate::{ByodState, Layout, RecompFilesMissing, RecompStore};

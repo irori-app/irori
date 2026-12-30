@@ -11,9 +11,9 @@ use irori_core::{
     InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, RemoveArgs,
     Runner, Store, UpdateRequest, UserInfo, async_trait,
 };
-use irori_depot::test_server::{Resp, TestServer};
 use irori_extras::steamgrid::{ApiKey, Endpoints};
 use irori_settings_schema::{LaunchRequest, OpContext};
+use irori_test_server::{Resp, TestServer};
 use parking_lot::RwLock;
 
 use super::*;

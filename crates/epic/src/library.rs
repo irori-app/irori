@@ -614,7 +614,7 @@ pub async fn sync(
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use serde_json::json;
 
     use super::*;

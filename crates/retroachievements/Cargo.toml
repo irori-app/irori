@@ -22,7 +22,7 @@ zip.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 
 [lints]

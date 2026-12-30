@@ -508,8 +508,8 @@ mod tests {
             z.finish().unwrap();
             out.into_inner()
         };
-        let server = irori_depot::test_server::TestServer::start(move |req| {
-            irori_depot::test_server::serve_bytes(req, &zip, true)
+        let server = irori_test_server::TestServer::start(move |req| {
+            irori_test_server::serve_bytes(req, &zip, true)
         });
         let manifest = EngineManifest::parse(
             &serde_json::json!({

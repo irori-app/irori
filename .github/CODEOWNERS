@@ -15,6 +15,7 @@
 /crates/rich-text/ @EdwardTheBanker @countradooku
 /crates/secrets/ @countradooku @EdwardTheBanker
 /crates/settings-schema/ @countradooku @EdwardTheBanker
+/crates/test-server/ @countradooku @EdwardTheBanker
 
 # Layer 2: Protocol, archive, and companion crates
 /crates/amazon/ @countradooku @EdwardTheBanker

@@ -27,7 +27,7 @@ hex.workspace = true
 reqwest.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 zip.workspace = true
 

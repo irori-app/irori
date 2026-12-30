@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["feature-mods"]
+default = []
 feature-mods = ["dep:irori-services-mods"]
 
 [dependencies]

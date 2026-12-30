@@ -21,7 +21,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
@@ -29,5 +29,5 @@ which.workspace = true
 
 [dev-dependencies]
 irori-settings-schema.workspace = true
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"

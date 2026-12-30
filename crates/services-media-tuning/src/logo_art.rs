@@ -353,7 +353,7 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_logo_trims_directly_from_original_without_duplicate_thumb_png() {
-        use irori_depot::test_server::{Resp, TestServer};
+        use irori_test_server::{Resp, TestServer};
         use std::sync::OnceLock;
 
         static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();

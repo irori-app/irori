@@ -1226,7 +1226,7 @@ static IGDB_SETTING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 #[test]
 fn igdb_fills_store_gaps_only_while_on_and_after_the_users_choice() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let _setting = IGDB_SETTING.lock();
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
@@ -1297,7 +1297,7 @@ fn igdb_fills_store_gaps_only_while_on_and_after_the_users_choice() {
 #[test]
 fn a_linked_steam_app_lends_its_screenshots() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
         vec![ListStore::store(
@@ -1364,8 +1364,8 @@ fn a_linked_steam_app_lends_its_screenshots() {
 fn games_link_to_steam_by_exact_title_or_the_users_choice() {
     use crate::SteamLink;
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
     use irori_steam_api::Endpoints;
+    use irori_test_server::{Resp, TestServer};
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
         vec![ListStore::store(
@@ -1478,7 +1478,7 @@ fn games_link_to_steam_by_exact_title_or_the_users_choice() {
 #[test]
 fn fetching_details_again_forgets_what_was_kept() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let _setting = IGDB_SETTING.lock();
     isolate_paths();
     // ROMs skip the PC wikis, so nothing here reaches the network.
@@ -1992,7 +1992,7 @@ fn unlocks_follow_the_stores_files_while_playing() {
 #[test]
 fn vndb_fills_what_others_leave_only_while_on() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
         vec![ListStore::store(

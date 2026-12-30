@@ -57,7 +57,7 @@ pub async fn fetch(url: &str) -> Result<Option<(u32, u32)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     fn png(w: u32, h: u32) -> Vec<u8> {
         let mut out = Vec::new();

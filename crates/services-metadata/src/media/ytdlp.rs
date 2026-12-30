@@ -92,7 +92,7 @@ pub(crate) async fn install_managed(cancel: &CancellationToken) -> Result<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use sha2::{Digest as _, Sha256};
 
     fn is_program(path: &Path) -> bool {

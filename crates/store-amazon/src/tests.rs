@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use irori_amazon_api::testing;
 use irori_core::{LaunchEnvironment, WineKind};
-use irori_depot::test_server::{Resp, TestServer};
 use irori_settings_schema::{AppSettings, GameSettings};
+use irori_test_server::{Resp, TestServer};
 use parking_lot::Mutex;
 use serde_json::json;
 
@@ -94,7 +94,7 @@ fn fixture() -> Fixture {
                         ..Default::default()
                     },
                     f => match f.strip_prefix("files/").and_then(|h| blobs.get(h)) {
-                        Some(data) => irori_depot::test_server::serve_bytes(req, data, true),
+                        Some(data) => irori_test_server::serve_bytes(req, data, true),
                         None => Resp::status(404),
                     },
                 }

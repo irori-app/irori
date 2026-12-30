@@ -522,7 +522,7 @@ mod recycle_tests {
     use crate::adapt::{Gate, Hosts};
     use crate::plan::FileEntry;
     use crate::progress::Stats;
-    use crate::test_server::{TestServer, serve_bytes};
+    use irori_test_server::{TestServer, serve_bytes};
 
     /// Heroic #6018: after a slump, a stream stops and resumes where it was
     /// on a new connection, without counting as a failure, and the next
@@ -612,7 +612,7 @@ mod oversize_tests {
     use crate::adapt::{Gate, Hosts};
     use crate::plan::FileEntry;
     use crate::progress::Stats;
-    use crate::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     fn ctx_for(
         dir: &std::path::Path,

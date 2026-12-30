@@ -285,7 +285,7 @@ fn entry_matches(raw_path: &str, bin_name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use sha2::{Digest as _, Sha256};
     use std::io::Write as _;
 

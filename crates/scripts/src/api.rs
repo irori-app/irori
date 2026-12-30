@@ -327,7 +327,7 @@ fn installer_listing(v: &Value) -> Option<InstallerListing> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use serde_json::json;
 
     fn installers_body() -> Value {

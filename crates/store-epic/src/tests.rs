@@ -8,10 +8,10 @@ use irori_core::{
     InstallInfoQuery, InstallPlatform, InstallRequest, LaunchEnvironment, LoginFlow, Outcome,
     RemoveArgs, SyncDirection, UpdateRequest, WineKind, WineLaunch,
 };
-use irori_depot::test_server::{Resp, TestServer};
 use irori_epic_api::chunk;
 use irori_epic_api::{ChunkInfo, ChunkPart, FileManifest, Guid};
 use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext};
+use irori_test_server::{Resp, TestServer};
 use serde_json::json;
 use sha1::Digest as _;
 

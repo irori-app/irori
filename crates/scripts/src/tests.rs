@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use irori_core::cmd_spec::CancellationToken;
-use irori_depot::test_server::{Resp, TestServer, serve_bytes};
+use irori_test_server::{Resp, TestServer, serve_bytes};
 
 use crate::model::*;
 use crate::*;

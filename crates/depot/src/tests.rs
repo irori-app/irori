@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 
 use super::*;
 use crate::download::STALL;
-use crate::test_server::{Resp, TestServer, serve_bytes};
+use irori_test_server::{Resp, TestServer, serve_bytes};
 
 fn sha256(data: &[u8]) -> Digest {
     use sha2::Digest as _;
