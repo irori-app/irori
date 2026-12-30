@@ -332,8 +332,13 @@ async fn resolve_engine_releases_uses_prebuilt_index_for_official_default_channe
     let host = irori_engines::Host::current();
     let manifest = irori_engines::engines()
         .iter()
-        .find(|m| m.downloadable_on(host))
-        .expect("at least one official downloadable engine")
+        .find(|m| {
+            m.downloadable_on(host)
+                && m.sources
+                    .iter()
+                    .any(|s| matches!(s, irori_engines::manifest::Source::Github { .. }))
+        })
+        .expect("at least one official downloadable GitHub engine")
         .clone();
     let id = manifest.id.clone();
 
@@ -368,13 +373,38 @@ async fn resolve_engine_releases_uses_prebuilt_index_for_official_default_channe
         data_home: std::path::PathBuf::new(),
     };
 
+    // Automatic checks use the pre-built index with zero GitHub API calls.
+    let reset = util::unix_now() + 1800;
+    irori_core_io::github_releases::write_state(&irori_core_io::github_releases::CheckState {
+        github: Some(irori_core_io::github_releases::Budget {
+            limit: 60,
+            remaining: 0,
+            reset,
+        }),
+        ..Default::default()
+    });
     let resolved = backend
+        .resolve_engine_releases_for_check(
+            &status,
+            Some(&index),
+            irori_core_io::github_releases::CheckKind::Automatic,
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolved, vec![indexed_release]);
+
+    // Manual checks bypass the index and attempt a live forge revalidation.
+    let manual_err = backend
         .resolve_engine_releases_for_check(
             &status,
             Some(&index),
             irori_core_io::github_releases::CheckKind::Manual,
         )
         .await
-        .unwrap();
-    assert_eq!(resolved, vec![indexed_release]);
+        .unwrap_err();
+    irori_core_io::github_releases::write_state(&Default::default());
+    assert!(
+        irori_core_io::github_releases::rate_limited(&manual_err).is_some(),
+        "manual check must bypass the pre-built index and hit the forge guard: {manual_err:#}"
+    );
 }

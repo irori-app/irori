@@ -334,9 +334,10 @@ pub fn pending_updates(releases: &[Release]) -> Vec<WineUpdate> {
         .collect()
 }
 
-/// [`pending_updates`] of the sources that have a build installed. Lists come
-/// from a cache of up to a day.
-pub async fn check_updates() -> Result<Vec<WineUpdate>> {
+/// [`pending_updates`] of the sources that have a build installed. Automatic
+/// checks reuse the 24 h cache; manual checks revalidate each installed source
+/// via its Atom feed and ETag (`304 Not Modified` spends zero GitHub quota).
+pub async fn check_updates(check: CheckKind) -> Result<Vec<WineUpdate>> {
     let mut kinds: Vec<ReleaseKind> = Vec::new();
     for kind in cached_releases()
         .iter()
@@ -349,6 +350,9 @@ pub async fn check_updates() -> Result<Vec<WineUpdate>> {
     }
     let mut releases = Vec::new();
     for kind in kinds {
+        if check == CheckKind::Manual {
+            update_releases(true, &[kind]).await?;
+        }
         releases.extend(available_releases(kind).await?);
     }
     Ok(pending_updates(&releases))

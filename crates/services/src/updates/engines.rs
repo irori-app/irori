@@ -38,8 +38,10 @@ impl Backend {
                     .and_then(|e| e.version.as_deref())
                     .is_some()
         });
-        let engine_index = if has_checkable_engines {
-            self.load_engine_releases_index(check).await
+        let engine_index = if has_checkable_engines
+            && check == irori_core_io::github_releases::CheckKind::Automatic
+        {
+            self.load_engine_releases_index().await
         } else {
             None
         };
@@ -122,13 +124,9 @@ impl Backend {
         (found, errors)
     }
 
-    async fn load_engine_releases_index(
-        &self,
-        check: irori_core_io::github_releases::CheckKind,
-    ) -> Option<irori_engines::catalog::ReleasesIndex> {
+    async fn load_engine_releases_index(&self) -> Option<irori_engines::catalog::ReleasesIndex> {
         if !self.isolated && self.is_online() {
-            let force = check == irori_core_io::github_releases::CheckKind::Manual;
-            match irori_engines::catalog::fetch_releases_index(force).await {
+            match irori_engines::catalog::fetch_releases_index(false).await {
                 Ok(index) => Some(index),
                 Err(e) => {
                     tracing::debug!("releases-index.v2.json unavailable: {e:#}");
@@ -147,6 +145,9 @@ impl Backend {
         check: irori_core_io::github_releases::CheckKind,
     ) -> Result<Vec<releases::Release>> {
         let id = &status.manifest.id;
+        if check == irori_core_io::github_releases::CheckKind::Manual {
+            return self.engine_releases_with_kind(id, true, check).await;
+        }
         let can_use_index = !status.channel_overridden
             && status.origin == irori_engines::CatalogOrigin::Official
             && !irori_engines::catalog::has_user_override(id);

@@ -745,7 +745,7 @@ impl Backend {
                 Err(e) => record_err(e),
             }
         }
-        match manager::check_updates().await {
+        match manager::check_updates(check).await {
             Ok(list) => found.extend(list.into_iter().map(|u| {
                 let in_place = u.installed.version == u.latest.version;
                 ComponentUpdate {
