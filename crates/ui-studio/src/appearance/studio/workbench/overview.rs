@@ -31,6 +31,7 @@ struct Snapshot {
     units: Scale,
     sample: Sample,
     colors: (Rgba, Rgba, Hsla),
+    game: &'static str,
     language: String,
 }
 
@@ -39,12 +40,14 @@ pub(super) fn preview(
     units: Scale,
     sample: Sample,
     colors: (Rgba, Rgba, Hsla),
+    game: &'static str,
 ) -> AnyElement {
     Snapshot {
         width,
         units,
         sample,
         colors,
+        game,
         language: irori_ui::i18n::language(),
     }
     .into_any_element()
@@ -99,7 +102,14 @@ impl Render for Overview {
             .on_children_prepainted(move |bounds, _, _| {
                 measured.set(bounds.first().map(|b| b.size.height))
             })
-            .child(render_overview(width, units, sample, colors, cx))
+            .child(render_overview(
+                width,
+                units,
+                sample,
+                colors,
+                self.content.game,
+                cx,
+            ))
     }
 }
 
@@ -108,6 +118,7 @@ fn render_overview(
     units: Scale,
     sample: Sample,
     colors: (Rgba, Rgba, Hsla),
+    game: &'static str,
     cx: &App,
 ) -> AnyElement {
     let scale = units.pixel;
@@ -144,7 +155,7 @@ fn render_overview(
                 .child(tile().p_4().child(t(key))),
         );
     } else {
-        let main = main_column(tracks, sample, scale, colors, cx);
+        let main = main_column(tracks, sample, scale, colors, game, cx);
         let side = inspector(sample.installed(), scale, colors, cx);
         stack = stack.child(tracks.body(main, side, false));
     }
@@ -160,6 +171,7 @@ fn main_column(
     sample: Sample,
     scale: f32,
     colors: (Rgba, Rgba, Hsla),
+    game: &'static str,
     cx: &App,
 ) -> AnyElement {
     let (bg, fg, accent) = colors;
@@ -221,7 +233,7 @@ fn main_column(
             div()
                 .text_sm()
                 .text_color(muted)
-                .child("Dawn    ·    Orion    ·    2026"),
+                .child(format!("{game}    ·    Orion    ·    2026")),
         );
     let history = tile()
         .debug_selector(|| "game-timeline".into())

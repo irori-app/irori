@@ -169,7 +169,9 @@ impl Sheet {
                 && matches!(options.first().map(|b| &b.action), Some(Action::Track(_)));
             let field = grouped && row > MENU_ROWS;
             let mut line = field
-                .then(|| inspector::line(row, options, cursor, self.busy, &cx.weak_entity(), cx))
+                .then(|| {
+                    inspector::line(row, options, cursor, self.busy, &cx.weak_entity(), ws, cx)
+                })
                 .flatten()
                 .unwrap_or_else(|| {
                     controls(
@@ -233,6 +235,14 @@ impl Sheet {
                         window.defer(app, |window, _| window.refresh());
                     }
                 });
+            }
+            if field
+                && let Some(visual::Field::Width(width)) = options.first().and_then(|b| b.visual)
+            {
+                line = v_flex()
+                    .w_full()
+                    .child(line)
+                    .child(visual::width_slider(width, ws, self.busy, w, cx));
             }
             if row < MENU_ROWS {
                 menu = menu.child(menu_line(line, options));

@@ -16,9 +16,20 @@ pub(in super::super) fn art(height: f32, index: usize, wide: bool) -> gpui_kit::
         )
 }
 
-pub(super) fn block(p: &Placed<'_>, scale: f32, panel: gpui_kit::Rgba) -> gpui_kit::Div {
+pub(super) fn block(
+    p: &Placed<'_>,
+    scale: f32,
+    panel: gpui_kit::Rgba,
+    ws: &Workspace,
+) -> gpui_kit::Div {
     // The title has its own block. Keep the image clear under the resize handles.
-    let art = art(p.rect.height * scale, 0, p.rect.width >= p.rect.height);
+    // Cropping a cover should never replace it with a different source.
+    let wide = if ws.surface.is_some_and(|s| s.id == "desktop.game") {
+        p.kind != Kind::Cover
+    } else {
+        p.rect.width >= p.rect.height
+    };
+    let art = art(p.rect.height * scale, ws.demo_index(), wide);
     art.when(p.kind == Kind::Banner, |art| {
         // Match the native hero's tint, keeping layer geometry unchanged.
         use gpui_kit::{linear_color_stop, linear_gradient};

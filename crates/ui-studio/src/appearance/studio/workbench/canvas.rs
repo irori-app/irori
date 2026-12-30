@@ -9,6 +9,45 @@ use scenes::geometry::{Placed, Source};
 
 use super::fit::{Fit, fit};
 impl Sheet {
+    fn canvas_bar(
+        &self,
+        ws: &Workspace,
+        active: Option<&Placed<'_>>,
+        selected: &str,
+        winner: &str,
+        usable_rem: f32,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Div {
+        let mut bar = if ws.canvas_ready() {
+            self.canvas_tools(ws, active, cx)
+        } else {
+            h_flex().w_full()
+        };
+        if ws.advanced && !ws.expanded && !ws.guides {
+            let name = active
+                .map(|p| label(p.kind))
+                .unwrap_or_else(|| selected.to_owned().into());
+            bar = bar.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{name}  ·  {winner}  ·  {:.1} rem", usable_rem)),
+            );
+        }
+        if ws.inspector_active()
+            && ws.canvas_ready()
+            && !ws.expanded
+            && !ws.guides
+            && ws.demo_game()
+        {
+            bar = bar.child(ws.artwork_picker(self.busy, cx));
+        }
+        self.timeline_toggle(bar, ws, cx)
+    }
+
     pub(in super::super) fn canvas(
         &self,
         s: &State,
@@ -163,29 +202,7 @@ impl Sheet {
             .w_full()
             .gap_1()
             .when(!display_only && (ws.canvas_ready() || ws.advanced), |v| {
-                let mut bar = if ws.canvas_ready() {
-                    self.canvas_tools(ws, active, cx)
-                } else {
-                    h_flex().w_full()
-                };
-                if ws.advanced && !ws.expanded && !ws.guides {
-                    let name = active
-                        .map(|p| label(p.kind))
-                        .unwrap_or_else(|| selected.clone().into());
-                    bar = bar.child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!(
-                                "{name}  ·  {winner}  ·  {:.1} rem",
-                                facts.usable_rem
-                            )),
-                    );
-                }
-                v.child(self.timeline_toggle(bar, ws, cx))
+                v.child(self.canvas_bar(ws, active, selected, &winner, facts.usable_rem, cx))
             })
             .children(
                 prepared
@@ -342,7 +359,7 @@ fn sample_title(p: &Placed<'_>, ws: &Workspace, prepared: &Prepared) -> SharedSt
         (Kind::Title, Sample::Long) => {
             "Dawn · The ruins of the last kingdom beyond the northern ocean".into()
         }
-        (Kind::Title, _) => ws.local.title(0, preview::sample(0).title),
+        (Kind::Title, _) => ws.local.title(0, preview::sample(ws.demo_index()).title),
         (Kind::Actions, _) => t(if facts.installed {
             "bigpicture.action.play"
         } else {
@@ -438,7 +455,13 @@ pub(super) fn sample_block(
         let width = p.rect.width - 2. * p.style.inset.unwrap_or_default();
         return sample
             .bg(gpui_kit::transparent_black())
-            .child(overview::preview(width, units, ws.sample, colors))
+            .child(overview::preview(
+                width,
+                units,
+                ws.sample,
+                colors,
+                preview::sample(ws.demo_index()).title,
+            ))
             .into_any_element();
     }
     if p.kind == Kind::Layer {
@@ -447,7 +470,7 @@ pub(super) fn sample_block(
         } else if matches!(ws.sample, Sample::Long) {
             "Dawn · The ruins of the last kingdom beyond the northern ocean"
         } else {
-            preview::sample(0).title
+            preview::sample(ws.demo_index()).title
         };
         let tag = irori_ui::pack_theme::scene::badge(
             p.style.badge,
@@ -469,7 +492,7 @@ pub(super) fn sample_block(
         Kind::Cover | Kind::Hero | Kind::Banner | Kind::Artwork
     ) && facts.media
     {
-        sample = sample.child(illustration::block(p, scale, panel));
+        sample = sample.child(illustration::block(p, scale, panel, ws));
     } else if samples::has_cards(p.kind)
         && let Some(card_row) = card_row
     {
@@ -512,13 +535,16 @@ pub(super) fn sample_block(
                 .gap_1()
                 .p_1()
                 .child(title)
-                .child("Dawn    ·    Orion    ·    2026")
+                .child(format!(
+                    "{}    ·    Orion    ·    2026",
+                    preview::sample(ws.demo_index()).title
+                ))
                 .child(div().text_color(accent).child("★★★★★    96%")),
         );
     } else if p.kind == Kind::Cover {
         sample = sample.child(
             GameCover::new(Arc::new(irori_core::GameInfo {
-                title: preview::sample(0).title.into(),
+                title: preview::sample(ws.demo_index()).title.into(),
                 ..Default::default()
             }))
             .width(rems(p.rect.width * scale))

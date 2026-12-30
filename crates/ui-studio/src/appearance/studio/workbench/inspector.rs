@@ -6,6 +6,7 @@ use super::*;
 pub(super) enum Section {
     Options,
     Size,
+    Position,
     Layout,
     Grid,
     Visibility,
@@ -17,6 +18,8 @@ impl Section {
     pub(super) fn property(field: &str) -> Self {
         match field {
             "width_percent" | "min_width" | "max_width" | "height" | "aspect" => Self::Size,
+            "x_percent" | "y_percent" | "pivot_x" | "pivot_y" | "shift_x" | "shift_y"
+            | "offset_x" | "offset_y" => Self::Position,
             "span" | "grid_row" | "grid_column" | "row_span" | "cell_min" | "columns" => Self::Grid,
             _ => Self::Layout,
         }
@@ -37,6 +40,7 @@ impl Section {
 
     fn title(self) -> SharedString {
         t(match self {
+            Self::Position => "bigpicture.perf.position",
             Self::Size => "settings.storage.sort_size",
             Self::Layout => "settings.hud.tab.layout",
             Self::Grid => "addons.scene.grid",
@@ -50,6 +54,7 @@ impl Section {
     pub(super) fn icon(self) -> I {
         use gpui_kit::assets::IconName;
         match self {
+            Self::Position => IconName::Grid2x2,
             Self::Size => IconName::Scaling,
             Self::Layout => IconName::LayoutDashboard,
             Self::Grid => IconName::LayoutGrid,
@@ -62,6 +67,7 @@ impl Section {
 
     pub(super) fn id(self) -> &'static str {
         match self {
+            Self::Position => "studio-group-position",
             Self::Size => "studio-group-size",
             Self::Layout => "studio-group-layout",
             Self::Grid => "studio-group-grid",
@@ -114,7 +120,7 @@ impl Workspace {
                 .and_then(|b| b.section)
                 .unwrap_or(Section::Layout)
         };
-        fields.sort_by_key(key);
+        fields.sort_by_key(|r| (key(r), visual::priority(r[0].visual)));
         if !fields.is_empty()
             && let Some(bar) = self.rows.last_mut()
             && matches!(bar.first().map(|b| &b.action), Some(Action::Portable))
@@ -235,9 +241,13 @@ pub(super) fn line(
     cursor: Option<usize>,
     busy: bool,
     view: &WeakEntity<Sheet>,
+    ws: &Workspace,
     cx: &App,
 ) -> Option<Div> {
     let first = options.first()?;
+    if let Some(tile) = visual::tiles(row, options, cursor, busy, view, ws.demo_index(), cx) {
+        return Some(tile);
+    }
     let theme = cx.theme();
     let accent = theme.primary;
     let surface = theme.secondary;
@@ -289,6 +299,11 @@ pub(super) fn line(
         );
     }
     if let Some((label, value)) = number(options) {
+        let live = if matches!(first.visual, Some(visual::Field::Width(_))) {
+            ws.projected_width().map(|v| format!("{v}%"))
+        } else {
+            None
+        };
         line = line.gap_1().child(
             div()
                 .flex_1()
@@ -306,10 +321,11 @@ pub(super) fn line(
                     .gap_1()
                     .when(b.active, |e| e.bg(accent.opacity(0.12)))
                     .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(value.trim_end_matches(" ↺").to_owned()),
+                        div().min_w_0().truncate().child(
+                            live.as_deref()
+                                .unwrap_or_else(|| value.trim_end_matches(" ↺"))
+                                .to_owned(),
+                        ),
                     )
                     .when(b.active, |e| {
                         e.child(Icon::new(I::RotateCcw).xsmall().text_color(accent))
@@ -377,7 +393,7 @@ pub(super) fn line(
         return Some(line.child(control(cell, 0, first)));
     }
     let variants = matches!(first.action, Action::Portable);
-    if variants || (first.section == Some(Section::Layout) && options.len() == 4) {
+    if variants {
         line = line
             .flex_wrap()
             .gap_1()
@@ -401,7 +417,7 @@ pub(super) fn line(
                 cell.w(rems(1.8)).child(Icon::new(I::Ellipsis).small())
             } else {
                 cell.flex_1()
-                    .flex_basis(rems(if variants { 3.55 } else { 3.75 }))
+                    .flex_basis(rems(3.55))
                     .px_1()
                     .child(div().min_w_0().truncate().child(b.label.clone()))
             };

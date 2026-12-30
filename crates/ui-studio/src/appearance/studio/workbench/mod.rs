@@ -33,6 +33,7 @@ mod details;
 mod gesture;
 mod group;
 mod inspector;
+mod visual;
 use inspector::Section;
 pub(super) mod looks;
 mod overview;
@@ -161,6 +162,7 @@ struct OptionButton {
     art: Option<gallery::Art>,
     detail: bool,
     section: Option<Section>,
+    visual: Option<visual::Field>,
     error: Option<SharedString>,
     // The value in a stepper can be inherited even while the surrounding
     // variant is selected. Only explicit values have a reset action.
@@ -195,6 +197,7 @@ impl OptionButton {
             art: None,
             detail: false,
             section: None,
+            visual: None,
             error: None,
             origin: None,
             hint: None,
@@ -256,6 +259,7 @@ pub(super) struct Workspace {
     timing: Option<Rule>,
     motion_tool: MotionTool,
     sample: Sample,
+    art_index: usize,
     light: bool,
     swatches: swatch::Swatches,
     pub(super) original: bool,

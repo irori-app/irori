@@ -136,3 +136,158 @@ fn mouse_stepper_disables_limit_and_resets_only_one_property(cx: &mut TestAppCon
     click(p.v, "scene-option-7-1");
     assert_eq!(inherited, p.design());
 }
+
+#[gpui_kit::test]
+fn changing_demo_art_and_cover_format_keeps_independent_state(cx: &mut TestAppContext) {
+    let (mut v, view, backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    start(&mut p);
+    let prefs = backend.settings.app().ui.clone();
+    let draft = p.design();
+    let revision = p.read(|ws| ws.revision);
+    click(p.v, "studio-art-summit");
+    assert_eq!(p.read(Workspace::demo_index), 2);
+    click(p.v, "studio-art-tide");
+    assert_eq!(p.read(Workspace::demo_index), 1);
+    assert_eq!(p.design(), draft);
+    assert_eq!(revision, p.read(|ws| ws.revision));
+    click(p.v, "studio-aspect-square");
+    let mut expected = draft.clone();
+    expected
+        .scenes_mut()
+        .get_mut("desktop.game")
+        .unwrap()
+        .composition
+        .as_mut()
+        .unwrap()
+        .root
+        .find_mut("cover")
+        .unwrap()
+        .style
+        .aspect = Some(1.);
+    assert_eq!(p.design(), expected);
+    p.press(gamepad::Alt);
+    p.v.run_until_parked();
+    assert_eq!(p.design(), draft);
+    assert_eq!(prefs, backend.settings.app().ui);
+}
+
+fn cover(p: &mut Player<'_>) -> Node {
+    p.design().scenes["desktop.game"]
+        .composition
+        .as_ref()
+        .unwrap()
+        .root
+        .find("cover")
+        .unwrap()
+        .clone()
+}
+
+#[gpui_kit::test]
+fn width_slider_only_commits_the_last_value_in_each_drag(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton};
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    start(&mut p);
+    let draft = p.design();
+    let rev = p.read(|ws| ws.revision);
+    let bounds = p.v.debug_bounds("studio-layer-width").unwrap();
+    let mut at = bounds.center();
+    p.v.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    for _ in 0..4 {
+        at.x += px(9.);
+        p.v.simulate_mouse_move(at, MouseButton::Left, Modifiers::default());
+        p.v.run_until_parked();
+        assert_eq!(p.design(), draft);
+        assert_eq!(rev, p.read(|ws| ws.revision));
+    }
+    let projected = p.read(Workspace::projected_width).unwrap();
+    assert!(p.read(|ws| ws.projection.upgrade().is_some()));
+    p.v.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    p.v.run_until_parked();
+    let after = p.design();
+    let width = cover(&mut p).style.width_percent.unwrap();
+    assert_eq!(width, projected);
+    assert!((55..80).contains(&width), "{width}");
+    assert!(p.read(|ws| ws.projection.upgrade().is_none()));
+    p.press(gamepad::Alt);
+    assert_eq!(p.design(), draft);
+    p.v.simulate_keystrokes("ctrl-y");
+    p.v.run_until_parked();
+    assert_eq!(p.design(), after);
+}
+
+#[gpui_kit::test]
+fn aspect_tiles_only_change_the_selected_variant(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    start(&mut p);
+    let base = cover(&mut p).style;
+    p.choose("portable", |a| matches!(a, Action::Portable));
+    click(p.v, "studio-aspect-square");
+    let node = cover(&mut p);
+    assert_eq!(node.style, base);
+    assert_eq!(node.variant_style(Some("portable")).aspect, Some(1.));
+    p.choose(
+        "wide",
+        |a| matches!(a,Action::Variant(Some(v)) if v=="wide"),
+    );
+    click(p.v, "studio-aspect-landscape");
+    let node = cover(&mut p);
+    assert_eq!(node.style, base);
+    assert_eq!(node.variant_style(Some("portable")).aspect, Some(1.));
+    assert_eq!(node.variant_style(Some("wide")).aspect, Some(16. / 9.));
+    assert!(p.v.debug_bounds("studio-group-position").is_none());
+}
+
+#[gpui_kit::test]
+fn position_grid_sets_both_axes_in_one_step_on_a_stack(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    p.start();
+    p.pick("stack");
+    p.choose("layer", |a| {
+        matches!(a, Action::Change(Edit::Insert(Kind::Layer)))
+    });
+    let id = p.read(|w| w.selected.clone());
+    p.panel(Pane::Design);
+    let draft = p.design();
+    p.choose("bottom center",|a|matches!(a,Action::Change(Edit::Appearance{style,..}) if style.x_percent==Some(50) && style.y_percent==Some(100)));
+    let next = p.design();
+    let node = next.scenes["desktop.game"]
+        .composition
+        .as_ref()
+        .unwrap()
+        .root
+        .find(&id)
+        .unwrap();
+    assert_eq!(node.style.x_percent, Some(50));
+    assert_eq!(node.style.y_percent, Some(100));
+    p.press(gamepad::Alt);
+    assert_eq!(p.design(), draft);
+}
+
+#[gpui_kit::test]
+fn visual_controls_stay_in_design_and_follow_compact_layout(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    start(&mut p);
+    let draft = p.design();
+    p.v.simulate_resize(size(px(720.), px(480.)));
+    p.v.run_until_parked();
+    p.press(gamepad::NextTrigger);
+    assert!(p.v.debug_bounds("studio-art-dawn").is_some());
+    p.press(gamepad::NextTrigger);
+    assert!(p.v.debug_bounds("studio-layer-width").is_some());
+    assert!(p.v.debug_bounds("studio-aspect-portrait").is_some());
+    p.v.simulate_resize(size(px(1440.), px(900.)));
+    p.v.run_until_parked();
+    p.panel(Pane::Motion);
+    assert!(p.v.debug_bounds("studio-layer-width").is_none());
+    assert!(p.v.debug_bounds("studio-art-dawn").is_none());
+    p.panel(Pane::Design);
+    p.choose("simple", |a| matches!(a, Action::Mode(false)));
+    assert!(p.v.debug_bounds("studio-aspect-square").is_none());
+    assert!(p.v.debug_bounds("studio-layer-width").is_none());
+    assert_eq!(draft, p.design());
+}

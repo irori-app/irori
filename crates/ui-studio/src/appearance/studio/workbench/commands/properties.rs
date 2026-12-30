@@ -8,6 +8,7 @@ pub(super) fn limit_button(upper: bool, limit: f32, unit: &str) -> OptionButton 
     b
 }
 
+mod presets;
 mod ratio;
 use ratio::aspect_label;
 
@@ -59,7 +60,7 @@ macro_rules! prop {
         }
         // Keep indices stable when an increment reaches a boundary.
         // Repeating Confirm must never move focus onto Reset.
-        $rows.push(Section::property(stringify!($name)).row(vec![
+        let mut line = Section::property(stringify!($name)).row(vec![
             if current as f32 > $lo {
                 change(-$delta)
             } else {
@@ -71,7 +72,9 @@ macro_rules! prop {
             } else {
                 limit_button(true, $hi, $unit)
             },
-        ]));
+        ]);
+        line[0].visual = visual::Field::number(stringify!($name), current as f32);
+        $rows.push(line);
     }};
 }
 
@@ -522,10 +525,15 @@ impl Inspector<'_> {
             );
         }
         if self.displayed.height.is_none() || s.aspect.is_some() {
+            self.formats(rows, kind);
             prop!(
                 self,
                 rows,
-                "settings.hex.aspect.toggle",
+                if kind == Kind::Cover && scenes::target(self.surface.id) == PackTarget::Desktop {
+                    "library.look.shape"
+                } else {
+                    "settings.hex.aspect.toggle"
+                },
                 aspect,
                 1f32,
                 0.25,
@@ -608,6 +616,7 @@ impl Inspector<'_> {
             );
         }
         if parent.is_some_and(|n| n.kind == Kind::Stack) {
+            self.anchors(rows);
             self.pins(rows, kind);
             prop!(
                 self,
@@ -758,29 +767,5 @@ impl Inspector<'_> {
             row.push(choice);
         }
         row
-    }
-    fn alignment(&self, groups: bool) -> Row {
-        use scenes::Anchor::*;
-        let s = self.style;
-        [
-            ("addons.studio.start", Start),
-            ("addons.studio.center", Center),
-            ("addons.studio.end", End),
-            ("addons.scene.stretch", Stretch),
-        ]
-        .into_iter()
-        .filter(|(_, a)| !groups || matches!(a, Start | End))
-        .map(|(key, a)| {
-            let mut b = self.set(
-                t(key),
-                Style {
-                    align: (s.align != Some(a)).then_some(a),
-                    ..s
-                },
-            );
-            b.active = self.displayed.align == Some(a);
-            b
-        })
-        .collect()
     }
 }

@@ -213,15 +213,22 @@ fn stack_spacing_and_unavailable_offsets_are_not_offered() {
             .any(|e| matches!(e, Edit::Appearance{style,..} if style.gap.is_some()))
     );
     let banner = game_controls(&scene, "banner", true, false);
-    assert!(
-        banner
+    // A one-axis step starts at 5%. The top row of the anchor grid
+    // legitimately selects Y=0 and an explicit X in the same edit.
+    let positions = position_edits(&banner);
+    assert_eq!(
+        positions
             .iter()
-            .any(|e| matches!(e, Edit::Appearance{style,..} if style.y_percent == Some(5)))
+            .filter_map(|&(x, y)| if x.is_none() { y } else { None })
+            .collect::<Vec<_>>(),
+        [5]
     );
-    assert!(
-        !banner
+    assert_eq!(
+        positions
             .iter()
-            .any(|e| matches!(e, Edit::Appearance{style,..} if style.y_percent == Some(0)))
+            .filter_map(|&(x, y)| if y == Some(0) { x } else { None })
+            .collect::<Vec<_>>(),
+        [0, 50, 100]
     );
     let (flat, id) = Preset::Blank
         .scene(Template::Game)
@@ -289,6 +296,20 @@ fn local_visibility_reset_keeps_sizes_and_density_masks_only_the_root_gap() {
     assert!(can_adjust(&scene, "rail"));
 }
 
+fn position_edits(edits: &[Edit]) -> Vec<(Option<u8>, Option<u8>)> {
+    edits
+        .iter()
+        .filter_map(|edit| match edit {
+            Edit::Appearance { style, .. }
+                if style.x_percent.is_some() || style.y_percent.is_some() =>
+            {
+                Some((style.x_percent, style.y_percent))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn decoration_steps_start_at_the_effective_alignment_on_each_axis() {
     use scenes::Anchor;
@@ -300,12 +321,23 @@ fn decoration_steps_start_at_the_effective_alignment_on_each_axis() {
         banner.style.x_percent = None;
         banner.style.y_percent = None;
         let edits = game_controls(&scene, "banner", true, false);
+        let positions = position_edits(&edits);
+        // Check every combined move separately from the +/- steppers.
+        let grid = positions
+            .iter()
+            .filter_map(|&(x, y)| x.zip(y))
+            .collect::<Vec<_>>();
+        let targets = [0, 50, 100]
+            .into_iter()
+            .flat_map(|y| [0, 50, 100].map(|x| (x, y)))
+            .collect::<Vec<_>>();
+        assert_eq!(grid, targets);
         for vertical in [false, true] {
-            let values: Vec<_> = edits
+            let values: Vec<_> = positions
                 .iter()
-                .filter_map(|e| match e {
-                    Edit::Appearance { style, .. } if vertical => style.y_percent,
-                    Edit::Appearance { style, .. } => style.x_percent,
+                .filter_map(|&(x, y)| match (vertical, x, y) {
+                    (true, None, y) => y,
+                    (false, x, None) => x,
                     _ => None,
                 })
                 .collect();

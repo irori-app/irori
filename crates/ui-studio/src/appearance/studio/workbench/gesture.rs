@@ -12,6 +12,19 @@ pub(super) struct Projection {
     edit: Edit,
 }
 
+impl Workspace {
+    pub(super) fn projected_width(&self) -> Option<u8> {
+        let proposal = self.projection.upgrade()?;
+        if proposal.block != self.selected || proposal.preview.is_none() {
+            return None;
+        }
+        match &proposal.edit {
+            Edit::Appearance { style, .. } | Edit::Variant { style, .. } => style.width_percent,
+            _ => None,
+        }
+    }
+}
+
 impl Gesture {
     pub(super) fn targets(&self, id: &str) -> bool {
         self.0
