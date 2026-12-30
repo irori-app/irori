@@ -39,6 +39,7 @@ libloot = "0.29"
 rquickjs = "0.15"
 irori-core = { path = "crates/core" }
 irori-core-io = { path = "crates/core-io" }
+irori-service-types = { path = "crates/service-types" }
 irori-settings-schema = { path = "crates/settings-schema" }
 irori-packs = { path = "crates/packs" }
 irori-extensions = { path = "crates/extensions" }

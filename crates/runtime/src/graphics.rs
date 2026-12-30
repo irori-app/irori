@@ -165,62 +165,6 @@ impl HostGraphics {
         Self::probe_parts(app, &HostEnv::current(), true, true)
     }
 
-    /// Map detected host graphics layers and pending managed update strings
-    /// into a UI-ready [`crate::frame_gen_install::FrameGenToolStatus`].
-    pub fn frame_gen_tool_status(
-        &self,
-        pending: [Option<String>; 3],
-    ) -> crate::frame_gen_install::FrameGenToolStatus {
-        let [lsfg_avail, mako_avail, afmf_avail] = pending;
-        let lsfg = self.lsfg.as_ref();
-        let lsfg_vk_installed = lsfg.is_some_and(|l| l.current);
-        let lsfg_vk_version = lsfg.and_then(|l| l.version.clone());
-        let lsfg_vk_update_available = crate::frame_gen_install::filter_managed_update(
-            lsfg.is_some_and(|l| l.current && l.managed),
-            lsfg_vk_version.as_deref(),
-            lsfg_avail,
-        );
-        let mako_version = self.mako_version.clone();
-        let mako_update_available = crate::frame_gen_install::filter_managed_update(
-            self.mako.is_some() && self.mako_managed,
-            mako_version.as_deref(),
-            mako_avail,
-        );
-        let afmf_version = self.afmf_version.clone();
-        let afmf_update_available = crate::frame_gen_install::filter_managed_update(
-            self.afmf && self.afmf_managed,
-            afmf_version.as_deref(),
-            afmf_avail,
-        );
-        crate::frame_gen_install::FrameGenToolStatus {
-            lsfg_vk_installed,
-            lsfg_vk_version,
-            lsfg_vk_update_available,
-            lsfg_dll_found: lsfg.is_some_and(|l| l.dll.is_some()),
-            mako_installed: self.mako.is_some(),
-            mako_version,
-            mako_update_available,
-            afmf_installed: self.afmf,
-            afmf_version,
-            afmf_update_available,
-            has_amd_gpu: self.adapters.iter().any(|a| a.vendor == 0x1002),
-            has_nvidia_gpu: self.adapters.iter().any(|a| a.vendor == 0x10de),
-        }
-    }
-
-    /// Probe host graphics and pending managed frame-generation updates.
-    pub fn probe_frame_gen_status(
-        app: &AppSettings,
-    ) -> crate::frame_gen_install::FrameGenToolStatus {
-        use crate::frame_gen_install::{FrameGenTool, load_tool_update_state};
-        let host = Self::probe(app);
-        host.frame_gen_tool_status([
-            load_tool_update_state(FrameGenTool::LsfgVk).available_update,
-            load_tool_update_state(FrameGenTool::Mako).available_update,
-            load_tool_update_state(FrameGenTool::Afmf).available_update,
-        ])
-    }
-
     /// Probe only what `settings` uses (a launch). Blocking.
     /// Whether `probe_for` will perform any filesystem or Steam-library I/O
     /// for `settings`. Callers can skip `spawn_blocking` and settings clones
@@ -257,36 +201,36 @@ impl HostGraphics {
         if lsfg {
             let home = crate::locations::home();
             let data_home =
-                crate::frame_gen_install::resolve_data_home(host.get("XDG_DATA_HOME"), &home);
+                irori_core_io::frame_gen_meta::resolve_data_home(host.get("XDG_DATA_HOME"), &home);
             let dirs = implicit_layer_dirs(host, &home);
             let libraries = crate::vdf::steam_libraries(&crate::locations::steam_path(app));
             found.lsfg = find_lsfg(&dirs, &libraries, host);
             found.mako = find_mako(host, &home);
-            found.mako_managed = crate::frame_gen_install::is_managed_tool_installed(
-                crate::frame_gen_install::FrameGenTool::Mako,
+            found.mako_managed = irori_core_io::frame_gen_meta::is_managed_tool_installed(
+                irori_core_io::frame_gen_meta::FrameGenTool::Mako,
                 &home,
                 &data_home,
             );
             found.mako_version = found
                 .mako_managed
                 .then(|| {
-                    crate::frame_gen_install::read_managed_tool_version(
-                        crate::frame_gen_install::FrameGenTool::Mako,
+                    irori_core_io::frame_gen_meta::read_managed_tool_version(
+                        irori_core_io::frame_gen_meta::FrameGenTool::Mako,
                         &home,
                     )
                 })
                 .flatten();
             found.afmf = has_layer(&dirs, AFMF_LAYER);
-            found.afmf_managed = crate::frame_gen_install::is_managed_tool_installed(
-                crate::frame_gen_install::FrameGenTool::Afmf,
+            found.afmf_managed = irori_core_io::frame_gen_meta::is_managed_tool_installed(
+                irori_core_io::frame_gen_meta::FrameGenTool::Afmf,
                 &home,
                 &data_home,
             );
             found.afmf_version = found
                 .afmf_managed
                 .then(|| {
-                    crate::frame_gen_install::read_managed_tool_version(
-                        crate::frame_gen_install::FrameGenTool::Afmf,
+                    irori_core_io::frame_gen_meta::read_managed_tool_version(
+                        irori_core_io::frame_gen_meta::FrameGenTool::Afmf,
                         &home,
                     )
                 })
@@ -619,9 +563,10 @@ pub fn find_lsfg(dirs: &[PathBuf], libraries: &[PathBuf], host: &HostEnv) -> Opt
             })
         });
     let home = crate::locations::home();
-    let managed = current && crate::frame_gen_install::is_managed_lsfg_manifest(&manifest, &home);
+    let managed =
+        current && irori_core_io::frame_gen_meta::is_managed_lsfg_manifest(&manifest, &home);
     let version = if managed {
-        crate::frame_gen_install::read_managed_lsfg_version(&home)
+        irori_core_io::frame_gen_meta::read_managed_lsfg_version(&home)
     } else {
         None
     };

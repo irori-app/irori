@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-core-io.workspace = true
+irori-service-types.workspace = true
 irori-settings-schema.workspace = true
 irori-extras.workspace = true
 irori-file-achievements.workspace = true

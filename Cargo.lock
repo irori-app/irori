@@ -5395,7 +5395,6 @@ version = "1.7.1"
 dependencies = [
  "futures",
  "gilrs",
- "irori-core",
  "irori-core-io",
  "irori-settings-schema",
  "irori-steam-controller",
@@ -5905,7 +5904,6 @@ dependencies = [
  "image",
  "irori-core",
  "irori-core-io",
- "irori-runtime",
  "once_cell",
  "parking_lot",
  "serde",
@@ -6126,7 +6124,6 @@ dependencies = [
  "irori-core",
  "irori-core-io",
  "irori-depot",
- "irori-framegen",
  "irori-settings-schema",
  "lazy-regex",
  "nix",
@@ -6197,6 +6194,16 @@ dependencies = [
  "tracing",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "irori-service-types"
+version = "1.7.1"
+dependencies = [
+ "chrono",
+ "irori-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6354,6 +6361,7 @@ dependencies = [
  "irori-core",
  "irori-core-io",
  "irori-extras",
+ "irori-framegen",
  "irori-gamepad",
  "irori-packs",
  "irori-platform",
@@ -6394,6 +6402,7 @@ dependencies = [
  "irori-extensions",
  "irori-extras",
  "irori-media-hls",
+ "irori-packs",
  "irori-platform",
  "irori-runtime",
  "irori-secrets",
@@ -6482,6 +6491,7 @@ dependencies = [
  "irori-extras",
  "irori-file-achievements",
  "irori-runtime",
+ "irori-service-types",
  "irori-settings-schema",
  "irori-windows-sandbox",
  "once_cell",
@@ -6837,7 +6847,6 @@ dependencies = [
  "irori-rich-text",
  "irori-runtime",
  "irori-services",
- "irori-services-media-tuning",
  "irori-settings-schema",
  "irori-ui-desktop",
  "irori-ui-kit",
@@ -6935,6 +6944,7 @@ dependencies = [
  "irori-extras",
  "irori-rich-text",
  "irori-runtime",
+ "irori-service-types",
  "irori-services",
  "irori-settings-schema",
  "irori-ui",

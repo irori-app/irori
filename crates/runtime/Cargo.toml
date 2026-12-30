@@ -12,7 +12,6 @@ irori-core.workspace = true
 irori-core-io.workspace = true
 irori-settings-schema.workspace = true
 irori-depot.workspace = true
-irori-framegen.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true
 tokio.workspace = true

@@ -16,6 +16,7 @@ irori-core.workspace = true
 irori-core-io.workspace = true
 irori-settings-schema.workspace = true
 irori-extras.workspace = true
+irori-framegen.workspace = true
 irori-gamepad = { workspace = true, optional = true }
 irori-packs.workspace = true
 irori-platform.workspace = true

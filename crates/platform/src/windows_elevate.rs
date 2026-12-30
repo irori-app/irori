@@ -328,7 +328,7 @@ pub async fn run_windows_installer(
     installer: &Path,
     cancel: CancellationToken,
 ) -> Result<ExecResult> {
-    let argv = irori_runtime::windows_file::installer_command(installer);
+    let argv = irori_core_io::windows_file::installer_command(installer);
     let Some((program, rest)) = argv.split_first() else {
         bail!("installer command is empty");
     };

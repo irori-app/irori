@@ -24,9 +24,7 @@ static STOP_HOOK_ONCE: Once = Once::new();
 
 pub(super) fn register_media_tuning_stop_hook() {
     STOP_HOOK_ONCE.call_once(|| {
-        irori_services_media_tuning::register_sound_pack_invalidate_hook(Arc::new(
-            stop_bgm_immediate_global,
-        ));
+        irori_packs::register_sound_pack_invalidate_hook(Arc::new(stop_bgm_immediate_global));
     });
 }
 

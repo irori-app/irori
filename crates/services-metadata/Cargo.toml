@@ -17,6 +17,7 @@ irori-engines.workspace = true
 irori-extensions.workspace = true
 irori-extras.workspace = true
 irori-media-hls.workspace = true
+irori-packs.workspace = true
 irori-platform.workspace = true
 irori-runtime.workspace = true
 irori-secrets.workspace = true

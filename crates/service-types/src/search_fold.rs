@@ -5,7 +5,8 @@ use std::borrow::Cow;
 
 /// Typos a query word may hold: none for short words (they are prefixes
 /// while typing), one from four letters, two from eight.
-pub(super) fn allowed_typos(word: &str) -> u32 {
+#[doc(hidden)]
+pub fn allowed_typos(word: &str) -> u32 {
     match word.chars().count() {
         0..=3 => 0,
         4..=7 => 1,
@@ -15,7 +16,8 @@ pub(super) fn allowed_typos(word: &str) -> u32 {
 
 /// Whether `tag_key(raw)` starts with `prefix` (already normalized by `tag_key`),
 /// without allocating a temporary `String`.
-pub(super) fn tag_key_starts_with(raw: &str, prefix: &str) -> bool {
+#[doc(hidden)]
+pub fn tag_key_starts_with(raw: &str, prefix: &str) -> bool {
     let mut raw_chars = raw
         .chars()
         .filter(|c| c.is_alphanumeric())
@@ -30,7 +32,8 @@ pub(super) fn tag_key_starts_with(raw: &str, prefix: &str) -> bool {
 
 /// Case-insensitive ASCII subsequence check (`needle` bytes appear in order
 /// inside `haystack`). Only called when both strings are guaranteed ASCII.
-pub(super) fn is_ascii_subseq_ci(haystack: &[u8], needle: &[u8]) -> bool {
+#[doc(hidden)]
+pub fn is_ascii_subseq_ci(haystack: &[u8], needle: &[u8]) -> bool {
     let mut iter = haystack.iter();
     for &nb in needle {
         let target = nb.to_ascii_lowercase();
@@ -42,7 +45,8 @@ pub(super) fn is_ascii_subseq_ci(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// 36-bit presence mask for folded ASCII letters (`a-z`) and digits (`0-9`).
-pub(super) fn ascii_alnum_mask(bytes: &[u8]) -> u64 {
+#[doc(hidden)]
+pub fn ascii_alnum_mask(bytes: &[u8]) -> u64 {
     let mut mask = 0u64;
     for &b in bytes {
         match b {
@@ -57,7 +61,8 @@ pub(super) fn ascii_alnum_mask(bytes: &[u8]) -> u64 {
 /// Typos between query word `q` (with precomputed ASCII mask `q_mask`) and
 /// field word `w`, comparing against the whole word and against its start
 /// (a word still being typed), when within `allowed`.
-pub(super) fn word_distance_with_mask(q: &str, q_mask: u64, w: &str, allowed: u32) -> Option<u32> {
+#[doc(hidden)]
+pub fn word_distance_with_mask(q: &str, q_mask: u64, w: &str, allowed: u32) -> Option<u32> {
     if q.is_ascii() && w.is_ascii() {
         let qb = q.as_bytes();
         let wb = w.as_bytes();
@@ -241,11 +246,16 @@ const DIGITS: [&str; 21] = [
     "17", "18", "19", "20",
 ];
 
-/// Fast zero-alloc check matching `irori_extras::title_match::fold_words(raw).join(" ") == expected`
-/// for ASCII titles, falling back to `fold_words` for non-ASCII or long words.
-pub fn steam_folded_title_matches(raw: &str, expected: &str) -> bool {
+/// Fast zero-alloc check for ASCII titles against a pre-folded space-separated
+/// word string, calling `fallback` for non-ASCII or long words.
+#[doc(hidden)]
+pub fn steam_folded_title_matches_with(
+    raw: &str,
+    expected: &str,
+    fallback: impl FnOnce(&str) -> String,
+) -> bool {
     if !raw.is_ascii() {
-        return irori_extras::title_match::fold_words(raw).join(" ") == expected;
+        return fallback(raw) == expected;
     }
     let mut exp = (!expected.is_empty()).then(|| expected.split(' '));
     let (mut word, mut wlen) = ([0u8; 64], 0usize);
@@ -261,7 +271,7 @@ pub fn steam_folded_title_matches(raw: &str, expected: &str) -> bool {
     for &b in raw.as_bytes() {
         if b.is_ascii_alphanumeric() {
             let Some(slot) = word.get_mut(wlen) else {
-                return irori_extras::title_match::fold_words(raw).join(" ") == expected;
+                return fallback(raw) == expected;
             };
             *slot = b.to_ascii_lowercase();
             wlen += 1;
@@ -285,7 +295,8 @@ const DIGITS_CODE_OFFSET: u8 = 21;
 
 /// Compact code for [`other_spelling`]: `0` = none, `2..=20` = `ROMAN[code]`,
 /// `23..=41` = `DIGITS[code - DIGITS_CODE_OFFSET]`.
-pub(super) fn other_spelling_code(word: &str, position: usize) -> u8 {
+#[doc(hidden)]
+pub fn other_spelling_code(word: &str, position: usize) -> u8 {
     let bytes = word.as_bytes();
     let Some(&first) = bytes.first() else {
         return 0;
@@ -312,7 +323,8 @@ pub(super) fn other_spelling_code(word: &str, position: usize) -> u8 {
 }
 
 /// Decode a compact code produced by [`other_spelling_code`].
-pub(super) fn spelling_from_code(code: u8) -> Option<&'static str> {
+#[doc(hidden)]
+pub fn spelling_from_code(code: u8) -> Option<&'static str> {
     if code == 0 {
         None
     } else if code < DIGITS_CODE_OFFSET {
@@ -323,14 +335,16 @@ pub(super) fn spelling_from_code(code: u8) -> Option<&'static str> {
 }
 
 /// Whether `code` encodes a digit spelling (for a Roman numeral source word).
-pub(super) fn is_digit_code(code: u8) -> bool {
+#[doc(hidden)]
+pub fn is_digit_code(code: u8) -> bool {
     code > DIGITS_CODE_OFFSET
 }
 
 /// The other spelling of a sequel number: digits for a Roman numeral and
 /// the numeral for digits, from 2 to 20. "I", and a lone "V" or "X" as the
 /// first word, are words rather than numbers.
-pub(super) fn other_spelling(word: &str, position: usize) -> Option<&'static str> {
+#[doc(hidden)]
+pub fn other_spelling(word: &str, position: usize) -> Option<&'static str> {
     spelling_from_code(other_spelling_code(word, position))
 }
 
@@ -341,7 +355,8 @@ fn is_camel_break(p: char, c: char) -> bool {
 }
 
 /// "TheWitcher3" → "The Witcher 3", for folder names. Borrows when no split is needed.
-pub(super) fn split_camel(s: &str) -> Cow<'_, str> {
+#[doc(hidden)]
+pub fn split_camel(s: &str) -> Cow<'_, str> {
     let mut prev: Option<char> = None;
     if !s.chars().any(|c| {
         let hit = prev.is_some_and(|p| is_camel_break(p, c));

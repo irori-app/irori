@@ -101,6 +101,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/media-hls",
     "crates/packs",
     "crates/rich-text",
+    "crates/service-types",
     "crates/services",
     "crates/services-backups",
     "crates/services-discover",
@@ -125,7 +126,7 @@ FORBID_UNSAFE_CRATES = frozenset({
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
 LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets", "crates/test-server"})
-LAYER_1_CORE_EXT = frozenset({"crates/core-io", "crates/settings-schema"})
+LAYER_1_CORE_EXT = frozenset({"crates/core-io", "crates/service-types", "crates/settings-schema"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
