@@ -26,7 +26,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{UiColors, backend};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use irori_ui::settings_widgets::{ConfirmDialogSpec, group_panel, muted, open_confirm_dialog};
+use irori_ui::settings_widgets::{ConfirmDialogSpec, group_panel, muted};
 
 /// Emitted when one graphics-mod panel changes state visible to sibling panels.
 pub(crate) struct GraphicsModsChanged;
@@ -246,15 +246,16 @@ pub(crate) fn confirm_panel_action<V: 'static>(
     cx: &mut Context<V>,
     on_ok: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
 ) {
-    let this = cx.entity().downgrade();
-    open_confirm_dialog(
-        spec,
-        move |w, cx| {
-            let _ = this.update(cx, |this, cx| on_ok(this, w, cx));
-        },
-        window,
-        cx,
-    );
+    let modal = irori_ui::components::ConfirmModalSpec::new(
+        spec.id_prefix,
+        spec.icon,
+        spec.title,
+        spec.description,
+        t("settings.common.cancel"),
+        spec.confirm_label,
+    )
+    .danger(spec.danger);
+    irori_ui::components::open_confirm_for_entity(modal, window, cx, on_ok);
 }
 
 pub(crate) fn notify_install_result<T>(

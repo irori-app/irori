@@ -23,7 +23,7 @@ use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
@@ -50,10 +50,7 @@ use irori_ui_dialogs::store_cards::{AccountSection, StoreCard, classify_card, st
 use launchers::import_summary_lines;
 use launchers::{Imports, Launcher};
 
-pub(super) fn inset_bg(cx: &App) -> Hsla {
-    let t = cx.theme();
-    t.muted.opacity(if t.mode.is_dark() { 0.45 } else { 0.60 })
-}
+pub(super) use irori_ui::surface::inset_bg;
 
 pub(super) fn icon_badge(
     icon: Icon,

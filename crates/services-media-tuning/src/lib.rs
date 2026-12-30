@@ -26,13 +26,14 @@ pub mod steam_controller;
 pub mod sunshine;
 #[cfg(all(test, unix))]
 mod tests;
+pub mod tuning_controller;
 pub mod vkbasalt_packs;
 
 pub use ext::MediaTuningServiceExt;
 pub use hooks::register;
 pub use irori_platform::process_util::spawn_vkcube_preview;
 pub use irori_reshade::ExistingDllKind;
-pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_taken_name};
+pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus};
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
 pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};

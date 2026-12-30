@@ -236,18 +236,7 @@ pub(crate) fn group(
     groups
 }
 
-/// Replace the user's home directory prefix with `~` for compact display.
-pub(crate) fn shorten_home(path: &str) -> String {
-    let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else {
-        return path.to_string();
-    };
-    let home = PathBuf::from(home);
-    match Path::new(path).strip_prefix(&home) {
-        Ok(rel) if rel.as_os_str().is_empty() => "~".to_string(),
-        Ok(rel) => format!("~/{}", rel.display()),
-        Err(_) => path.to_string(),
-    }
-}
+pub(crate) use irori_core::paths::shorten_home;
 
 /// Newest-looking names first: compare digit runs numerically.
 pub(crate) fn natural_desc(a: &str, b: &str) -> std::cmp::Ordering {

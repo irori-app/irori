@@ -618,6 +618,52 @@ class PullRequestRules(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("OK: 19-locale i18n catalog parity verified", buf.getvalue())
 
+            # Auto-discovery rejects duplicate keys across two separate crate catalogs.
+            other_dir = repo / "crates/feature-other/locales"
+            other_dir.mkdir(parents=True)
+            for code in LOCALE_CODES:
+                val = "こんにちは {user}" if code == "ja" else f"[{code}] Hello {{user}}"
+                (other_dir / f"{code}.json").write_text(
+                    json.dumps({"new.hello": val}, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            dup_buf = io.StringIO()
+            with mock.patch.object(Path, "cwd", return_value=repo), redirect_stdout(dup_buf):
+                rc = main(["--check-i18n"])
+            self.assertEqual(rc, 1)
+            self.assertIn("duplicate localization key 'new.hello'", dup_buf.getvalue())
+
+            # PR diff parity check (`git_i18n_parity_problems`) also blocks cross-crate duplicates.
+            base_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "dup catalogs"], cwd=repo, check=True)
+            head_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+            git_dup_probs = git_i18n_parity_problems(base_sha, head_sha, repo_root=repo)
+            self.assertTrue(
+                any("duplicate localization key 'new.hello'" in p for p in git_dup_probs),
+                git_dup_probs,
+            )
+
+            # Empty en.json and intra-file duplicate keys are also rejected by `--check-i18n`.
+            empty_dir = repo / "crates/feature-empty/locales"
+            empty_dir.mkdir(parents=True)
+            for code in LOCALE_CODES:
+                (empty_dir / f"{code}.json").write_text("{}\n", encoding="utf-8")
+            (other_dir / "en.json").write_text(
+                '{\n  "other.a": "One",\n  "other.a": "Two"\n}\n',
+                encoding="utf-8",
+            )
+            edge_buf = io.StringIO()
+            with mock.patch.object(Path, "cwd", return_value=repo), redirect_stdout(edge_buf):
+                rc = main(["--check-i18n"])
+            self.assertEqual(rc, 1)
+            self.assertIn("crates/feature-empty/locales/en.json: catalog is empty.", edge_buf.getvalue())
+            self.assertIn("duplicate JSON key(s): other.a", edge_buf.getvalue())
+
     def test_cargo_lock_growth_requires_deps_approved_label(self):
         src = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
         lock_v1 = f'version = 4\n\n[[package]]\nname = "a"\nversion = "1.0.0"\n{src}'

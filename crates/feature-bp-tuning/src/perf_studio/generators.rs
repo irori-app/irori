@@ -2,31 +2,14 @@
 use crate::BpTuningView;
 use crate::picker::PickerKind;
 use gpui_kit::Context;
+use irori_services_media_tuning::tuning_controller::resolve_game_generator_conflict as resolve;
 use irori_settings_schema::GameSettings;
 use irori_ui::i18n::t;
+#[cfg(test)]
+use irori_ui_bigpicture::types::apply_frame_gen_method;
 use irori_ui_bigpicture::types::{
     FrameGenMethod, GeneratorSettings, GeneratorSwitch, active_frame_gen_method,
-    apply_frame_gen_method,
 };
-
-fn resolve(game: &mut GameSettings, selecting_opti: bool, anr: bool) -> bool {
-    let output = game.optiscaler.fg_output.trim();
-    let opti = anr
-        || game.optiscaler.force_mlfg_rdna3
-        || !(output.is_empty()
-            || output.eq_ignore_ascii_case("auto")
-            || output.eq_ignore_ascii_case("nofg"));
-    if !opti || active_frame_gen_method(&game.lsfg, &game.afmf) == FrameGenMethod::Off {
-        return false;
-    }
-    if selecting_opti {
-        apply_frame_gen_method(&mut game.lsfg, &mut game.afmf, FrameGenMethod::Off);
-    } else {
-        game.optiscaler.fg_output = "nofg".into();
-        game.optiscaler.force_mlfg_rdna3 = false;
-    }
-    true
-}
 
 impl BpTuningView {
     pub(crate) fn choose_generator(

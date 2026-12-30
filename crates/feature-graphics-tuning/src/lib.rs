@@ -12,6 +12,7 @@
 pub mod frame_gen;
 pub mod graphics_mods;
 pub mod hex_patches;
+mod i18n;
 pub mod mods_quick;
 pub mod optiscaler;
 pub mod optiscaler_key;
@@ -20,7 +21,6 @@ pub mod reshade;
 pub mod vkbasalt_panel;
 
 use std::rc::Rc;
-use std::sync::Once;
 
 use gpui_kit::{App, AppContext as _, Window};
 use irori_core::GameId;
@@ -32,6 +32,7 @@ use irori_ui::hooks::{
 
 pub use frame_gen::{FrameGenPanel, drop_cached_logos as drop_frame_gen_cached_logos};
 pub use hex_patches::HexPatchesPanel;
+pub use i18n::CATALOGS;
 pub use mods_quick::ModsQuickPanel;
 pub use optiscaler::OptiscalerPanel;
 pub use renodx::RenodxPanel;
@@ -43,16 +44,14 @@ use graphics_mods::GraphicsModsChanged;
 use optiscaler::OpenFrameGenRequested;
 use renodx::EnableReshadeRequested;
 
-/// Register the `settings.` translations used by the graphics tuning panels.
+/// Register the co-located graphics tuning translations and shared catalogs.
 pub fn init(_cx: &mut App) {
-    static REGISTER: Once = Once::new();
-    REGISTER.call_once(|| {
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
-    });
+    i18n::register();
 }
 
 /// Build an opaque [`OptiscalerHandle`] for [`irori_ui::hooks::Hooks`].
 pub fn optiscaler_panel_handle(id: GameId, window: &mut Window, cx: &mut App) -> OptiscalerHandle {
+    i18n::register();
     let entity = cx.new(|cx| OptiscalerPanel::new(id, window, cx));
     let win = window.window_handle();
     let e_act = entity.clone();
@@ -111,6 +110,7 @@ pub fn reshade_panel_handle(
     window: &mut Window,
     cx: &mut App,
 ) -> ReshadeHandle {
+    i18n::register();
     let entity = cx.new(|cx| ReshadePanel::new(id, window, cx));
     let win = window.window_handle();
     cx.subscribe(&entity, move |_, _: &GraphicsModsChanged, cx| {
@@ -148,6 +148,7 @@ pub fn renodx_panel_handle(
     window: &mut Window,
     cx: &mut App,
 ) -> RenodxHandle {
+    i18n::register();
     let entity = cx.new(|cx| RenodxPanel::new(id, window, cx));
     let win = window.window_handle();
     cx.subscribe(&entity, move |_, _: &GraphicsModsChanged, cx| {
@@ -181,6 +182,7 @@ pub fn frame_gen_panel_handle(
     window: &mut Window,
     cx: &mut App,
 ) -> FrameGenHandle {
+    i18n::register();
     let entity = cx.new(|_| FrameGenPanel::new(id).with_optiscaler_handle(optiscaler));
     let win = window.window_handle();
     cx.subscribe(&entity, move |_, _: &OpenOptiscalerFgRequested, cx| {
@@ -202,6 +204,7 @@ pub fn frame_gen_panel_handle(
 
 /// Build an opaque [`VkBasaltHandle`] for [`irori_ui::hooks::Hooks`].
 pub fn vkbasalt_panel_handle(id: GameId, window: &mut Window, cx: &mut App) -> VkBasaltHandle {
+    i18n::register();
     let entity = cx.new(|cx| VkBasaltPanel::new(id, window, cx));
     let e_act = entity.clone();
     let e_key = entity.clone();
@@ -226,6 +229,7 @@ pub fn hex_patches_panel_handle(
     window: &mut Window,
     cx: &mut App,
 ) -> ActivatableViewHandle {
+    i18n::register();
     let entity = cx.new(|cx| HexPatchesPanel::new(id, window, cx));
     let e_act = entity.clone();
     let e_obs = entity.clone();
@@ -248,6 +252,7 @@ pub fn mods_quick_panel_handle(
     _window: &mut Window,
     cx: &mut App,
 ) -> ActivatableViewHandle {
+    i18n::register();
     let entity = cx.new(|_| ModsQuickPanel::new(id, false));
     let e_act = entity.clone();
     let e_emb = entity.clone();

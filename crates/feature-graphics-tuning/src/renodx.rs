@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn the_help_says_what_installing_changes() {
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+        crate::i18n::register();
         let status = RenodxStatus {
             catalog: Some(catalog()),
             suggested: vec!["hades2".into()],

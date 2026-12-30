@@ -198,7 +198,12 @@ class CheckArchitectureTests(unittest.TestCase):
             root = Path(tmp)
             _write_root(root)
             _write_crate(root, "ui", "irori-ui")
+            _write_crate(root, "feature-hud", "irori-hud")
             _write(root / "crates/ui/src/lib.rs", '//! UI.\npub const K: &str = "ui.used";\n')
+            _write(
+                root / "crates/feature-hud/src/lib.rs",
+                '//! HUD.\npub const H: &str = "settings.hud.used";\n',
+            )
             _write(
                 root / "crates/ui/locales/en.json",
                 json.dumps({
@@ -207,9 +212,27 @@ class CheckArchitectureTests(unittest.TestCase):
                     "ui.orphan_key": "Unused",
                 }),
             )
+            _write(
+                root / "crates/feature-hud/locales/en.json",
+                '{\n'
+                '  "settings.hud.used": "HUD",\n'
+                '  "settings.hud.used": "HUD duplicate",\n'
+                '  "ui.used": "Duplicate across catalogs",\n'
+                '  "settings.hud.orphan": "Unused HUD"\n'
+                '}\n',
+            )
             joined = "\n".join(check_repo(root))
             self.assertIn("orphan localization key `ui.orphan_key`", joined)
-            self.assertNotIn("ui.used", joined)
+            self.assertIn("crates/feature-hud/locales/en.json: orphan localization key `settings.hud.orphan`", joined)
+            self.assertIn(
+                "crates/feature-hud/locales/en.json: duplicate localization key `settings.hud.used` within the same file",
+                joined,
+            )
+            self.assertIn(
+                "crates/ui/locales/en.json: duplicate localization key `ui.used` already defined in crates/feature-hud/locales/en.json",
+                joined,
+            )
+            self.assertNotIn("orphan localization key `settings.hud.used`", joined)
             self.assertNotIn("settings.presets.builtin.demo.name", joined)
 
     def test_enforces_view_io_ratchet(self) -> None:

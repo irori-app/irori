@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn subtitle_reflects_global_and_per_game_states() {
-        irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+        crate::i18n::register();
         assert_eq!(
             auto_backup_subtitle(false, false),
             t("ui.backups.menu.auto_off_default")

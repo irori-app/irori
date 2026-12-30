@@ -257,36 +257,7 @@ pub(crate) fn game_id(key: &str) -> Option<GameId> {
     Some(GameId::new(Runner::from_id(runner)?, app))
 }
 
-/// Scan `<config>/games/<runner>/<stem>.json` once so backup creation skips
-/// probing nonexistent per-game settings files across large libraries.
-fn existing_game_settings_files()
--> std::collections::HashMap<String, std::collections::HashSet<String>> {
-    let mut out: std::collections::HashMap<String, std::collections::HashSet<String>> =
-        std::collections::HashMap::new();
-    let root = irori_core::Paths::get().config.join("games");
-    let Ok(runners) = std::fs::read_dir(&root) else {
-        return out;
-    };
-    for runner_entry in runners.flatten() {
-        let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
-            continue;
-        };
-        let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
-        let mut stems = std::collections::HashSet::new();
-        for file_entry in files.flatten() {
-            let path = file_entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("json")
-                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-            {
-                stems.insert(stem.to_owned());
-            }
-        }
-        if !stems.is_empty() {
-            out.insert(runner_name, stems);
-        }
-    }
-    out
-}
+use irori_core_io::json_store::existing_game_settings_files;
 
 impl Svc {
     /// Setting overrides of every game in the library, or ever seen in it

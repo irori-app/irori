@@ -1023,7 +1023,10 @@ def _disk_read_json_dict(
     return True, parsed, err
 
 
-def _parse_locale_diff_entries(name_status_output: str) -> tuple[
+def _parse_locale_diff_entries(
+    name_status_output: str,
+    excluded_prefixes: Iterable[str] = (),
+) -> tuple[
     dict[str, set[str]],
     dict[tuple[str, str], str],
     list[str],
@@ -1033,6 +1036,7 @@ def _parse_locale_diff_entries(name_status_output: str) -> tuple[
     old_path_by_head: dict[tuple[str, str], str] = {}
     unknown_locale_problems: list[str] = []
     valid_codes = frozenset(LOCALE_CODES)
+    excluded = tuple(excluded_prefixes)
 
     for raw_line in name_status_output.splitlines():
         if not raw_line.strip():
@@ -1046,6 +1050,9 @@ def _parse_locale_diff_entries(name_status_output: str) -> tuple[
             old_rel = None
             new_rel = parts[1].strip().replace("\\", "/")
         else:
+            continue
+
+        if excluded and any(new_rel.startswith(pref) for pref in excluded):
             continue
 
         p = Path(new_rel)
@@ -1154,6 +1161,163 @@ def _evaluate_touched_locales(
     return problems
 
 
+def discover_locale_dirs(repo_root: Path) -> list[str]:
+    """Auto-discover active ``crates/*/locales`` directories containing JSON catalogs."""
+    root = repo_root.resolve()
+    excluded = load_excluded_crates(root)
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    found: list[str] = []
+    for child in sorted(crates_dir.iterdir()):
+        if not child.is_dir():
+            continue
+        crate_prefix = f"crates/{child.name}/"
+        if any(crate_prefix.startswith(pref) for pref in excluded):
+            continue
+        loc_dir = child / "locales"
+        if not loc_dir.is_dir():
+            continue
+        if (loc_dir / "en.json").is_file() or any(loc_dir.glob("*.json")):
+            found.append(f"crates/{child.name}/locales")
+    return found
+
+
+def check_all_i18n_catalogs(repo_root: Path | None = None) -> list[str]:
+    """Validate 19-locale parity, placeholders, and cross-crate uniqueness across all ``crates/*/locales/``."""
+    root = (repo_root or Path.cwd()).resolve()
+    valid_codes = frozenset(LOCALE_CODES)
+    problems: list[str] = []
+    seen_keys: dict[str, str] = {}
+
+    for locales_dir in discover_locale_dirs(root):
+        dir_path = root / locales_dir
+        for json_file in sorted(dir_path.glob("*.json")):
+            if json_file.stem not in valid_codes:
+                problems.append(
+                    f"{locales_dir}/{json_file.name}: unknown locale code '{json_file.stem}' "
+                    f"(expected one of {', '.join(LOCALE_CODES)})."
+                )
+
+        en_rel = f"{locales_dir}/en.json"
+        _, en_cat, en_err = _disk_read_json_dict(root, en_rel)
+        if en_cat is None:
+            detail = f" ({en_err})" if en_err else ""
+            problems.append(f"{en_rel}: missing or invalid JSON catalog{detail}.")
+            continue
+        if not en_cat:
+            problems.append(f"{en_rel}: catalog is empty.")
+            continue
+
+        blank_en = sorted(k for k, v in en_cat.items() if not isinstance(v, str) or not v.strip())
+        if blank_en:
+            sample = ", ".join(blank_en[:5])
+            if len(blank_en) > 5:
+                sample += f" (+{len(blank_en) - 5} more)"
+            problems.append(
+                f"{en_rel} has empty or non-string translation value(s) for: {sample}."
+            )
+
+        for key in sorted(en_cat):
+            prev_dir = seen_keys.get(key)
+            if prev_dir is not None:
+                problems.append(
+                    f"{en_rel}: duplicate localization key '{key}' already defined in {prev_dir}/en.json."
+                )
+            else:
+                seen_keys[key] = locales_dir
+
+        for code in LOCALE_CODES:
+            if code == "en":
+                continue
+            code_rel = f"{locales_dir}/{code}.json"
+            _, loc_cat, loc_err = _disk_read_json_dict(root, code_rel)
+            if loc_cat is None:
+                detail = f" ({loc_err})" if loc_err else ""
+                problems.append(f"{code_rel}: missing or invalid JSON catalog{detail}.")
+                continue
+
+            missing = sorted(
+                k
+                for k in en_cat
+                if not isinstance(loc_cat.get(k), str) or not str(loc_cat.get(k)).strip()
+            )
+            if missing:
+                sample = ", ".join(missing[:5])
+                if len(missing) > 5:
+                    sample += f" (+{len(missing) - 5} more)"
+                problems.append(
+                    f"{code_rel} is missing non-empty translations for English key(s): {sample}."
+                )
+
+            orphans = sorted(k for k in loc_cat if k not in en_cat)
+            if orphans:
+                sample = ", ".join(orphans[:5])
+                if len(orphans) > 5:
+                    sample += f" (+{len(orphans) - 5} more)"
+                problems.append(
+                    f"{code_rel} contains orphan key(s) absent from en.json: {sample}."
+                )
+
+            bad_placeholders = sorted(
+                k
+                for k, v in loc_cat.items()
+                if k in en_cat
+                and isinstance(v, str)
+                and isinstance(en_cat.get(k), str)
+                and _placeholders(v) != _placeholders(str(en_cat[k]))
+            )
+            if bad_placeholders:
+                sample = ", ".join(bad_placeholders[:5])
+                if len(bad_placeholders) > 5:
+                    sample += f" (+{len(bad_placeholders) - 5} more)"
+                problems.append(
+                    f"{code_rel} has mismatched '{{placeholder}}' tokens vs en.json for key(s): {sample}."
+                )
+
+    return problems
+
+
+def _git_duplicate_en_key_problems(root: Path, rev: str) -> list[str]:
+    """Detect duplicate keys across all ``crates/*/locales/en.json`` at git revision ``rev``."""
+    ls_proc = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", rev, "crates/"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if ls_proc.returncode != 0:
+        return []
+    excluded = load_excluded_crates(root)
+    en_paths: list[str] = []
+    for raw in ls_proc.stdout.splitlines():
+        norm = raw.strip().replace("\\", "/")
+        p = Path(norm)
+        if len(p.parts) == 4 and p.parts[0] == "crates" and p.parts[2] == "locales" and p.name == "en.json":
+            if any(norm.startswith(pref) for pref in excluded):
+                continue
+            en_paths.append(norm)
+
+    seen_keys: dict[str, str] = {}
+    problems: list[str] = []
+    for rel in sorted(en_paths):
+        exists, parsed, _ = _git_read_json_dict(root, rev, rel)
+        if not exists or parsed is None:
+            continue
+        for key in sorted(parsed):
+            prev = seen_keys.get(key)
+            if prev is not None:
+                problems.append(
+                    f"{rel}: duplicate localization key '{key}' already defined in {prev}."
+                )
+            else:
+                seen_keys[key] = rel
+    return problems
+
+
 def git_i18n_parity_problems(
     base_sha: str,
     head_sha: str,
@@ -1190,7 +1354,10 @@ def git_i18n_parity_problems(
         encoding="utf-8",
         errors="replace",
     )
-    touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(diff_proc.stdout)
+    excluded = load_excluded_crates(root)
+    touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(
+        diff_proc.stdout, excluded_prefixes=excluded
+    )
     if not touched_by_dir and not unknown_problems:
         return []
 
@@ -1203,6 +1370,8 @@ def git_i18n_parity_problems(
             lambda rel: _git_read_json_dict(root, head_sha, rel),
         )
     )
+    if any("en" in codes for codes in touched_by_dir.values()):
+        problems.extend(_git_duplicate_en_key_problems(root, head_sha))
     return problems
 
 
@@ -1283,8 +1452,9 @@ def working_tree_i18n_parity_problems(
         if untracked.strip():
             combined_lines.append(f"A\t{untracked.strip()}")
 
+    excluded = load_excluded_crates(root)
     touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(
-        "\n".join(combined_lines)
+        "\n".join(combined_lines), excluded_prefixes=excluded
     )
     if not touched_by_dir and not unknown_problems:
         return []
@@ -1810,11 +1980,16 @@ def main(argv: list[str]) -> int:
     err_prefix = "::error::" if is_gha else "error: "
 
     if args.check_i18n:
-        i18n_problems = working_tree_i18n_parity_problems(base_sha=args.base_sha)
+        all_problems = check_all_i18n_catalogs()
+        wt_problems = working_tree_i18n_parity_problems(base_sha=args.base_sha)
+        i18n_problems = list(dict.fromkeys([*all_problems, *wt_problems]))
         for problem in i18n_problems:
             print(f"{err_prefix}{problem}")
         if not i18n_problems:
-            print("OK: 19-locale i18n catalog parity verified")
+            catalog_count = len(discover_locale_dirs(Path.cwd()))
+            print(
+                f"OK: 19-locale i18n catalog parity verified across {catalog_count} catalog(s)"
+            )
         return 1 if i18n_problems else 0
 
     if args.sync_large_pr_label:

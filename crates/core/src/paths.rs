@@ -520,6 +520,85 @@ pub fn expand_home(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// Abbreviate a leading user home directory to `~` (or `~/...`) for display
+/// and portable serialization without touching paths outside home.
+pub fn shorten_home(path: impl AsRef<Path>) -> String {
+    let home = dirs::home_dir();
+    shorten_home_with(path.as_ref(), home.as_deref())
+}
+
+fn is_windows_path_str(s: &str) -> bool {
+    matches!(
+        s.as_bytes(),
+        [drive, b':', ..] if drive.is_ascii_alphabetic()
+    ) || s.starts_with(r"\\")
+}
+
+fn is_root_home(trimmed_home: &str) -> bool {
+    if trimmed_home.is_empty() {
+        return true;
+    }
+    if matches!(
+        trimmed_home.as_bytes(),
+        [drive, b':'] if drive.is_ascii_alphabetic()
+    ) {
+        return true;
+    }
+    // Reject bare UNC host (`\\server`) with no share/user component.
+    if let Some(after_unc) = trimmed_home.strip_prefix(r"\\") {
+        let mut segments = after_unc.split(['/', '\\']).filter(|seg| !seg.is_empty());
+        return segments.next().is_none() || segments.next().is_none();
+    }
+    false
+}
+
+fn strip_windows_home_prefix<'a>(path: &'a str, trimmed_home: &str) -> Option<&'a str> {
+    let (head, tail) = path.split_at_checked(trimmed_home.len())?;
+    let matches = head.bytes().zip(trimmed_home.bytes()).all(|(a, b)| {
+        (matches!(a, b'/' | b'\\') && matches!(b, b'/' | b'\\')) || a.eq_ignore_ascii_case(&b)
+    });
+    matches.then_some(tail)
+}
+
+/// Pure variant of [`shorten_home`] accepting an explicit home directory.
+///
+/// Works identically for Unix (`/home/alice/...`) and Windows
+/// (`C:\Users\Alice\...`, `C:/Users/Alice/...`, `\\server\users\alice\...`)
+/// paths regardless of host OS, refuses to shorten root directories (`/` or
+/// `C:\`), collapses redundant separators after home, and never matches sibling
+/// prefixes such as `/home/alice2` against `/home/alice`.
+pub fn shorten_home_with(path: &Path, home: Option<&Path>) -> String {
+    let path_str = path.to_string_lossy();
+    let Some(home) = home.filter(|h| !h.as_os_str().is_empty()) else {
+        return path_str.into_owned();
+    };
+    let home_str = home.to_string_lossy();
+    let trimmed_home = home_str.trim_end_matches(['/', '\\']);
+    if is_root_home(trimmed_home) {
+        return path_str.into_owned();
+    }
+    let rest = if let Some(rest) = path_str.strip_prefix(trimmed_home) {
+        Some(rest)
+    } else if is_windows_path_str(trimmed_home) {
+        strip_windows_home_prefix(&path_str, trimmed_home)
+    } else {
+        None
+    };
+    if let Some(rest) = rest {
+        if rest.is_empty() {
+            return "~".to_string();
+        }
+        if rest.starts_with(['/', '\\']) {
+            let after_sep = rest.trim_start_matches(['/', '\\']);
+            if after_sep.is_empty() {
+                return "~".to_string();
+            }
+            return format!("~/{after_sep}");
+        }
+    }
+    path_str.into_owned()
+}
+
 /// Normalized equality between two directory paths (case-insensitive on Windows).
 pub fn same_dir(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| p.components().collect::<PathBuf>();

@@ -141,6 +141,7 @@ pub struct StatsView {
 
 impl StatsView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::i18n::register();
         let sessions = models(cx).sessions.clone();
         let library = models(cx).library.clone();
         let journal_query =

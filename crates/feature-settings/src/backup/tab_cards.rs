@@ -2,7 +2,9 @@
 //! (`Game saves` | `Library backup` | `Sync`).
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, Styled as _, div};
+use gpui_kit::{
+    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, Styled as _, rems,
+};
 use irori_services_backups::BackupsServiceExt as _;
 use irori_settings_schema::SyncMode;
 use irori_ui::backend;
@@ -14,7 +16,7 @@ use super::{BackupPanel, BackupTab};
 const TAB_ORDER: [BackupTab; 3] = [BackupTab::Saves, BackupTab::Library, BackupTab::Sync];
 const TAB_SELECTORS: [&str; 3] = ["backup-tab-saves", "backup-tab-library", "backup-tab-sync"];
 
-fn status_dot(
+fn tab_badge_dot(
     tab_id: &'static str,
     alert: Option<Hsla>,
     changed: bool,
@@ -22,22 +24,16 @@ fn status_dot(
 ) -> Option<AnyElement> {
     if let Some(color) = alert {
         return Some(
-            div()
-                .debug_selector(move || format!("backup-tab-alert-{tab_id}"))
+            irori_ui::components::status_dot(rems(0.375), color)
                 .flex_none()
-                .size_1p5()
-                .rounded_full()
-                .bg(color)
+                .debug_selector(move || format!("backup-tab-alert-{tab_id}"))
                 .into_any_element(),
         );
     }
     changed.then(|| {
-        div()
-            .debug_selector(move || format!("subtab-changed-dot-{tab_id}"))
+        irori_ui::components::status_dot(rems(0.375), warning)
             .flex_none()
-            .size_1p5()
-            .rounded_full()
-            .bg(warning)
+            .debug_selector(move || format!("subtab-changed-dot-{tab_id}"))
             .into_any_element()
     })
 }
@@ -87,7 +83,7 @@ impl BackupPanel {
                     CapsuleTab::new(t(spec.label_key))
                         .icon(spec.icon)
                         .debug_selector(selector)
-                        .opt_suffix(status_dot(spec.id, alert, changed, warning))
+                        .opt_suffix(tab_badge_dot(spec.id, alert, changed, warning))
                 },
             ))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {

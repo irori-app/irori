@@ -3,13 +3,11 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use irori_core::Paths;
+pub(crate) use irori_core_io::json_store::write_atomic_path as write_atomic;
 
 use super::ambient::AmbientBlur;
-
-static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Unread legacy ambient backdrop suffixes from earlier cache versions.
 pub(crate) const LEGACY_AMBIENT_SUFFIXES: &[&str] = &[
@@ -25,32 +23,6 @@ pub(crate) const LEGACY_AMBIENT_SUFFIXES: &[&str] = &[
     "ambient8-soft",
     "ambient9-soft",
 ];
-
-/// Atomically write `out` via a unique sibling `<name>.<pid>.<seq>.tmp` file,
-/// creating parent directories and cleaning up the temp file on any error.
-pub(crate) fn write_atomic(
-    out: &Path,
-    write: impl FnOnce(&Path) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut name = out
-        .file_name()
-        .map(std::ffi::OsStr::to_os_string)
-        .unwrap_or_default();
-    name.push(format!(".{}.{seq}.tmp", std::process::id()));
-    let tmp = out.with_file_name(name);
-    let res = write(&tmp).and_then(|()| std::fs::rename(&tmp, out).map_err(anyhow::Error::from));
-    if res.is_err()
-        && let Err(err) = std::fs::remove_file(&tmp)
-        && err.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::debug!("removing temporary art file {}: {err}", tmp.display());
-    }
-    res
-}
 
 /// Whether `name` in `<cache>/images/thumbs` is an unread legacy ambient file.
 pub(crate) fn is_legacy_ambient_file(name: &str) -> bool {

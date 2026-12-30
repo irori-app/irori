@@ -71,12 +71,6 @@ fn keys_used_in_sources_exist() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut own_files = Vec::new();
     sources(&manifest.join("src"), &mut own_files);
-    let mut shared_files = Vec::new();
-    for rel in "../ui/src ../ui-desktop/src ../ui-dialogs/src ../feature-library/src ../feature-backups-ui/src ../feature-mods/src"
-        .split_whitespace()
-    {
-        sources(&manifest.join(rel), &mut shared_files);
-    }
     let mut used = BTreeSet::new();
     let mut mentioned = BTreeSet::new();
     for file in &own_files {
@@ -90,11 +84,44 @@ fn keys_used_in_sources_exist() {
             mentioned.insert(c[1].to_string());
         }
     }
-    for file in &shared_files {
-        let text = std::fs::read_to_string(file).expect("read source");
-        for c in table.captures_iter(&text) {
-            used.insert((c[1].to_string(), file.display().to_string()));
-            mentioned.insert(c[1].to_string());
+    let workspace_root = manifest.join("../..");
+    let cargo = std::fs::read_to_string(workspace_root.join("Cargo.toml")).unwrap_or_default();
+    let mut excluded = BTreeSet::new();
+    let mut in_exclude = false;
+    for line in cargo.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("exclude") && trimmed.contains('[') {
+            in_exclude = true;
+        }
+        if in_exclude {
+            for part in trimmed.split('"').skip(1).step_by(2) {
+                excluded.insert(part.trim_end_matches('/').to_string());
+            }
+            if trimmed.contains(']') {
+                in_exclude = false;
+            }
+        }
+    }
+    let crates_dir = workspace_root.join("crates");
+    for entry in std::fs::read_dir(&crates_dir)
+        .expect("read crates")
+        .flatten()
+    {
+        let rel = format!("crates/{}", entry.file_name().to_string_lossy());
+        if excluded.contains(&rel) {
+            continue;
+        }
+        let src_dir = entry.path().join("src");
+        if !src_dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        sources(&src_dir, &mut files);
+        for file in &files {
+            let text = std::fs::read_to_string(file).expect("read source");
+            for c in table.captures_iter(&text) {
+                mentioned.insert(c[1].to_string());
+            }
         }
     }
     assert!(used.len() > 100, "the scan found too few keys");

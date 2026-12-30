@@ -26,6 +26,9 @@ tracing.workspace = true
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true
 
+[build-dependencies]
+zstd.workspace = true
+
 [dev-dependencies]
 tempfile = "3"
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }

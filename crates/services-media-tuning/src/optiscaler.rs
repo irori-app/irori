@@ -141,7 +141,7 @@ impl OptiscalerInstallParams {
 
 /// If `err` failed because an unmanaged DLL already occupies the proxy slot,
 /// return the conflicting file name (e.g. `"dxgi.dll"`).
-pub fn optiscaler_dll_taken_name(err: &anyhow::Error) -> Option<String> {
+pub(crate) fn optiscaler_dll_taken_name(err: &anyhow::Error) -> Option<String> {
     match ReshadeError::of(err) {
         Some(ReshadeError::DllTaken { name }) => Some(name.clone()),
         _ => None,

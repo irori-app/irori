@@ -21,16 +21,6 @@ struct LaneTileSpec {
     busy: bool,
 }
 
-fn status_dot(id: String, color: gpui_kit::Hsla, tip: SharedString) -> AnyElement {
-    div()
-        .id(ElementId::Name(id.into()))
-        .size(rems(0.45))
-        .rounded_full()
-        .bg(color)
-        .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
-        .into_any_element()
-}
-
 impl OptiscalerPanel {
     pub(super) fn render_pipeline_lanes(
         &self,
@@ -225,11 +215,15 @@ impl OptiscalerPanel {
                     .when(!narrow, |r| r.w_full().justify_between())
                     .child(Icon::new(icon).flex_shrink_0())
                     .when(modified, |r| {
-                        r.child(status_dot(
-                            format!("{id}-modified"),
-                            if highlight_on { c.warning } else { c.primary },
-                            t("settings.optiscaler.pipeline.changed_tip"),
-                        ))
+                        let tip = t("settings.optiscaler.pipeline.changed_tip");
+                        r.child(
+                            irori_ui::components::status_dot(
+                                rems(0.45),
+                                if highlight_on { c.warning } else { c.primary },
+                            )
+                            .id(ElementId::Name(format!("{id}-modified").into()))
+                            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx)),
+                        )
                     }),
             )
             .child(

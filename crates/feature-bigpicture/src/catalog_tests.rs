@@ -74,58 +74,82 @@ fn rust_sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 #[test]
 fn every_key_used_in_code_exists_and_every_key_is_used() {
     let en = english();
+    let all = irori_ui::i18n::WORKSPACE_CATALOGS
+        .decode("en")
+        .expect("English workspace catalog");
     let re = Regex::new(r#"\b(?:t|t_args)\(\s*"([^"]+)""#).unwrap();
     let literal = Regex::new(r#""(bigpicture\.[a-z0-9_.]+)""#).unwrap();
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    for rel in [
-        "src",
-        "../ui-bigpicture/src",
-        "../feature-bp-overlay/src",
-        "../feature-bp-tuning/src",
-        "../feature-bp-store/src",
-        "../runtime/src/perf_domain",
-    ] {
-        rust_sources(&manifest_dir.join(rel), &mut files);
+    let mut own_files = Vec::new();
+    for rel in ["src", "../ui-bigpicture/src", "../runtime/src/perf_domain"] {
+        rust_sources(&manifest_dir.join(rel), &mut own_files);
     }
     let mut used = BTreeSet::new();
     let mut mentioned = BTreeSet::new();
-    for file in files {
-        let source = std::fs::read_to_string(&file).unwrap();
-        let is_desktop_settings_bridge = file
-            .file_name()
-            .is_some_and(|n| n == "desktop_appearance.rs");
+    for file in &own_files {
+        let source = std::fs::read_to_string(file).unwrap();
         for c in re.captures_iter(&source) {
             let key = &c[1];
-            if let Some(catalog) = match key.split_once('.').map(|(namespace, _)| namespace) {
-                Some("manage") => Some(include_str!("../../feature-manage/locales/en.json")),
-                Some("library") => Some(include_str!("../../feature-library/locales/en.json")),
-                _ => None,
-            } {
+            if key.starts_with("bigpicture.") {
+                used.insert(key.to_string());
+            } else {
                 assert!(
-                    catalog.contains(&format!("\"{key}\":")),
-                    "missing shared translation {key}"
+                    all.contains_key(key),
+                    "{}: missing shared translation {key}",
+                    file.display()
                 );
-                continue;
             }
-            if (is_desktop_settings_bridge && key.starts_with("settings."))
-                || key.starts_with("ui.")
-            {
-                continue;
-            }
-            used.insert(key.to_string());
         }
         for c in literal.captures_iter(&source) {
+            used.insert(c[1].to_string());
             mentioned.insert(c[1].to_string());
         }
     }
     let unknown: Vec<&String> = used.iter().filter(|k| !en.contains_key(*k)).collect();
     assert!(unknown.is_empty(), "keys missing from en.json: {unknown:?}");
-    let unknown: Vec<&String> = mentioned.iter().filter(|k| !en.contains_key(*k)).collect();
-    assert!(
-        unknown.is_empty(),
-        "key literals missing from en.json: {unknown:?}"
-    );
+
+    // Scan all active crates to confirm every key in `feature-bigpicture/locales/en.json`
+    // is referenced by `feature-bigpicture`, `ui-bigpicture`, or a satellite BP crate.
+    let workspace_root = manifest_dir.join("../..");
+    let cargo = std::fs::read_to_string(workspace_root.join("Cargo.toml")).unwrap_or_default();
+    let mut excluded = BTreeSet::new();
+    let mut in_exclude = false;
+    for line in cargo.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("exclude") && trimmed.contains('[') {
+            in_exclude = true;
+        }
+        if in_exclude {
+            for part in trimmed.split('"').skip(1).step_by(2) {
+                excluded.insert(part.trim_end_matches('/').to_string());
+            }
+            if trimmed.contains(']') {
+                in_exclude = false;
+            }
+        }
+    }
+    let crates_dir = workspace_root.join("crates");
+    for entry in std::fs::read_dir(&crates_dir)
+        .expect("read crates")
+        .flatten()
+    {
+        let rel = format!("crates/{}", entry.file_name().to_string_lossy());
+        if excluded.contains(&rel) {
+            continue;
+        }
+        let src_dir = entry.path().join("src");
+        if !src_dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        rust_sources(&src_dir, &mut files);
+        for file in files {
+            let source = std::fs::read_to_string(&file).unwrap();
+            for c in literal.captures_iter(&source) {
+                mentioned.insert(c[1].to_string());
+            }
+        }
+    }
     let mut unused: Vec<&String> = en.keys().filter(|k| !mentioned.contains(*k)).collect();
     unused.sort();
     assert!(

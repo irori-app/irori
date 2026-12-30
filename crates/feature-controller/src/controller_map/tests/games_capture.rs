@@ -106,7 +106,7 @@ fn in_games_profiles_and_disable_toggle_work_end_to_end(cx: &mut TestAppContext)
 
 #[test]
 fn profile_delete_counts_games_using_profile_and_formats_description() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     let b = test_backend();
     let g1 = GameId::new(Runner::Gog, "ctrl-prof-game-1");
     let g2 = GameId::new(Runner::Legendary, "ctrl-prof-game-2");

@@ -24,15 +24,7 @@ fn source_name(key: &'static str) -> SharedString {
     }
 }
 
-fn moved_order(mut order: Vec<&'static str>, key: &str, to: usize) -> Option<Vec<&'static str>> {
-    let from = order.iter().position(|source| *source == key)?;
-    if from == to || to >= order.len() {
-        return None;
-    }
-    let source = order.remove(from);
-    order.insert(to, source);
-    Some(order)
-}
+use irori_settings_registry::form_rules::moved_metadata_order as moved_order;
 
 fn summary(active: &[&'static str]) -> SharedString {
     let mut text = active

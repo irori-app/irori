@@ -2,8 +2,6 @@
 //! before syncs that could replace the saves (`irori_services_backups::save_snapshots`),
 //! each restorable after a confirmation that names the game and the day.
 
-use std::rc::Rc;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -14,7 +12,7 @@ use irori_services_backups::BackupsServiceExt as _;
 use irori_services_backups::save_snapshots::SaveSnapshot;
 use irori_ui::backend;
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnVariant, ConfirmModalSpec, inline_empty_state, open_confirm_modal,
+    CapsuleBtn, CapsuleBtnVariant, ConfirmModalSpec, inline_empty_state, open_confirm_for_entity,
 };
 use irori_ui::i18n::{t, t_args};
 
@@ -72,7 +70,6 @@ impl SaveSnapshotsSection {
             &[("title", &self.title), ("date", &when)],
         );
         let id = snapshot.id.clone();
-        let this = cx.entity();
         let spec = ConfirmModalSpec::new(
             "snapshot-restore",
             IconName::ArchiveRestore,
@@ -82,15 +79,9 @@ impl SaveSnapshotsSection {
             t("game.saves.snapshot_restore"),
         )
         .danger(true);
-        open_confirm_modal(
-            spec,
-            Rc::new(move |window, cx| {
-                let id = id.clone();
-                this.update(cx, |s, cx| s.restore(id, window, cx));
-            }),
-            window,
-            cx,
-        );
+        open_confirm_for_entity(spec, window, cx, move |s, window, cx| {
+            s.restore(id.clone(), window, cx);
+        });
     }
 
     fn restore(&mut self, snapshot: String, window: &mut Window, cx: &mut Context<Self>) {

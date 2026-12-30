@@ -51,6 +51,9 @@ fn catalogs_match_english_keys_and_placeholders() {
 #[test]
 fn every_key_used_in_sources_exists() {
     let en = catalog("en");
+    let all_shared = irori_ui::i18n::WORKSPACE_CATALOGS
+        .decode("en")
+        .expect("shared workspace catalog");
     let call = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).expect("regex");
     let literal = Regex::new(r#""(settings\.[A-Za-z0-9_.]+)""#).expect("regex");
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -77,15 +80,11 @@ fn every_key_used_in_sources_exists() {
             .chain(literal.captures_iter(&text))
         {
             let key = &c[1];
-            if let Some(catalog) = match key.split_once('.').map(|(namespace, _)| namespace) {
-                Some("ui") => Some(include_str!("../../../ui/locales/en.json")),
-                Some("manage") => Some(include_str!("../../../feature-manage/locales/en.json")),
-                Some("library") => Some(include_str!("../../../feature-library/locales/en.json")),
-                _ => None,
-            } {
+            if !key.starts_with("settings.") {
                 assert!(
-                    catalog.contains(&format!("\"{key}\":")),
-                    "missing shared translation {key}"
+                    all_shared.contains_key(key),
+                    "{} uses unknown shared translation {key}",
+                    path.display()
                 );
                 continue;
             }
@@ -98,24 +97,46 @@ fn every_key_used_in_sources_exists() {
         }
     }
 
-    // Satellite tuning crates, shared UI helpers, and `crates/reshade` also use `settings.*` keys.
-    let mut shared = vec![
-        manifest.join("../prefix-ui/src"),
-        manifest.join("../reshade/src"),
-        manifest.join("../ui/src"),
-        manifest.join("../ui-desktop/src"),
-        manifest.join("../ui-dialogs/src"),
-        manifest.join("../feature-hud/src"),
-        manifest.join("../feature-graphics-tuning/src"),
-        manifest.join("../feature-controller/src"),
-        manifest.join("../feature-bp-tuning/src"),
-        manifest.join("../feature-emulators/src"),
-        manifest.join("../feature-extensions/src"),
-    ];
-    while let Some(path) = shared.pop() {
+    // Scan all active crates so shared `settings.*` keys referenced outside
+    // `feature-settings` remain recognized as used (satellite crates validate
+    // their own co-located catalogs independently).
+    let workspace_root = manifest.join("../..");
+    let cargo = std::fs::read_to_string(workspace_root.join("Cargo.toml")).unwrap_or_default();
+    let mut excluded = BTreeSet::new();
+    let mut in_exclude = false;
+    for line in cargo.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("exclude") && trimmed.contains('[') {
+            in_exclude = true;
+        }
+        if in_exclude {
+            for part in trimmed.split('"').skip(1).step_by(2) {
+                excluded.insert(part.trim_end_matches('/').to_string());
+            }
+            if trimmed.contains(']') {
+                in_exclude = false;
+            }
+        }
+    }
+    let crates_dir = workspace_root.join("crates");
+    let mut stack_all = Vec::new();
+    for entry in std::fs::read_dir(&crates_dir)
+        .expect("read crates dir")
+        .flatten()
+    {
+        let rel = format!("crates/{}", entry.file_name().to_string_lossy());
+        if excluded.contains(&rel) {
+            continue;
+        }
+        let src_dir = entry.path().join("src");
+        if src_dir.is_dir() {
+            stack_all.push(src_dir);
+        }
+    }
+    while let Some(path) = stack_all.pop() {
         if path.is_dir() {
-            for entry in std::fs::read_dir(&path).expect("read reshade dir") {
-                shared.push(entry.expect("entry").path());
+            for entry in std::fs::read_dir(&path).expect("read src dir") {
+                stack_all.push(entry.expect("entry").path());
             }
             continue;
         }
@@ -124,13 +145,7 @@ fn every_key_used_in_sources_exists() {
         }
         let text = std::fs::read_to_string(&path).expect("read source");
         for c in literal.captures_iter(&text) {
-            let key = &c[1];
-            assert!(
-                en.contains_key(key),
-                "{} uses unknown key {key}",
-                path.display()
-            );
-            used.insert(key.to_string());
+            used.insert(c[1].to_string());
         }
     }
 

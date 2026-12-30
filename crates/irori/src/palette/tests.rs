@@ -1050,6 +1050,11 @@ fn pass2_every_static_palette_command_resolves_i18n_has_icon_and_filters() {
     irori_ui::i18n::register(irori_library::CATALOGS);
     irori_ui::i18n::register(irori_game::CATALOGS);
     irori_ui::i18n::register(irori_manage::CATALOGS);
+    irori_ui::i18n::register_catalog(irori_downloads::CATALOGS);
+    #[cfg(feature = "feature-extensions")]
+    irori_ui::i18n::register_catalog(irori_extensions_ui::CATALOGS);
+    #[cfg(feature = "feature-stats")]
+    irori_ui::i18n::register_catalog(irori_stats::CATALOGS);
 
     use irori_services::CategoryRef;
     let categories = [

@@ -9,10 +9,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, div,
-    hsla, relative, rems,
+    hsla, px, relative, rems,
 };
 use irori_core::GameId;
 use irori_services_discover::FeedArticle;
+use irori_ui::components::status_dot;
 use irori_ui::dates::relative_time;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
@@ -25,7 +26,7 @@ use super::NewsSection;
 use super::my_games::format_date;
 use super::widgets::{
     art_box, bento_split, clear_filters_card, eid, hero_ink, join_meta, news_empty_card,
-    overlay_pill, pill_btn, status_dot,
+    overlay_pill, pill_btn,
 };
 use crate::common::{card, plain_tooltip, scrim_overlay};
 
@@ -198,7 +199,7 @@ pub(super) fn source_badge_pill(article: &FeedArticle, over_hero: bool, cx: &App
     overlay_pill(over_hero, cx)
         .font_semibold()
         .text_color(fg)
-        .child(status_dot(7., source_dot_color(&article.source_id)))
+        .child(status_dot(px(7.), source_dot_color(&article.source_id)))
         .max_w_full()
         .child(
             div()
@@ -213,7 +214,7 @@ fn article_source_meta(article: &FeedArticle, time: String, split: bool, cx: &Ap
         .min_w_0()
         .items_center()
         .gap_1p5()
-        .child(status_dot(7., source_dot_color(&article.source_id)))
+        .child(status_dot(px(7.), source_dot_color(&article.source_id)))
         .child(
             div()
                 .min_w_0()

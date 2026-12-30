@@ -35,6 +35,7 @@ pub mod registry;
 pub mod scripts;
 pub mod settings;
 pub mod storage;
+pub mod storage_model;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod tools;

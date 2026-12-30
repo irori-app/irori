@@ -115,11 +115,5 @@ pub fn info_tip(id: impl Into<SharedString>, text: SharedString, cx: &App) -> An
 
 /// Format `path` with a leading `~/` when it sits under the user's home folder.
 pub fn shorten_home_path(path: &std::path::Path) -> String {
-    let home = irori_runtime::locations::home();
-    if !home.as_os_str().is_empty()
-        && let Ok(rel) = path.strip_prefix(&home)
-    {
-        return format!("~/{}", rel.display());
-    }
-    path.display().to_string()
+    irori_core::paths::shorten_home(path)
 }

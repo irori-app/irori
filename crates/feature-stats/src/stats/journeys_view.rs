@@ -15,15 +15,15 @@ use gpui_kit::{
     Window, div, px, relative, rems, size,
 };
 use irori_ui::UiColors;
-use irori_ui::components::{CapsuleTab, EmptyState};
+use irori_ui::components::{CapsuleTab, EmptyState, status_dot_icon};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible_towards};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::{hairline, hairline_strong, surface_inset};
 
 use super::hero::{
-    HERO_REM, between, big_number, capsule_tabs, centered, chip, cover_thumb, dot, flex_center,
-    game_title, glow_shadow, h_line, hero_headline, kpi_strip, label_stack, mono_xs, muted_xs,
-    row_mid, sm, text_tip, trunc, wrap_row, xs,
+    HERO_REM, between, big_number, capsule_tabs, centered, chip, cover_thumb, dot, game_title,
+    glow_shadow, h_line, hero_headline, kpi_strip, label_stack, mono_xs, muted_xs, row_mid, sm,
+    text_tip, trunc, wrap_row, xs,
 };
 use super::journeys::{Journeys, Lane, LaneFilter, LaneSort, axis_ticks, position};
 use super::{StatsView, text};
@@ -114,19 +114,6 @@ fn tick_guides(ticks_list: &[(f32, SharedString)], color: Hsla) -> impl Iterator
             .w(px(1.))
             .bg(color)
     })
-}
-
-fn status_dot(icon: IconName, fill: Hsla, diameter_rem: f32) -> Div {
-    let ink = legible_towards(gpui_kit::white(), &[fill], ICON_CONTRAST, gpui_kit::black());
-    flex_center()
-        .size(rems(diameter_rem))
-        .rounded_full()
-        .bg(fill)
-        .child(
-            Icon::new(icon)
-                .size(rems(diameter_rem * 0.56))
-                .text_color(ink),
-        )
 }
 
 impl StatsView {
@@ -496,11 +483,11 @@ fn render_board_footer(cx: &App) -> AnyElement {
                     "library.stats.journeys.legend.dot_size",
                 ))
                 .child(item(
-                    status_dot(IconName::Check, c.success, 0.8).into_any_element(),
+                    status_dot_icon(IconName::Check, c.success, 0.8).into_any_element(),
                     "library.stats.journeys.filter.beaten",
                 ))
                 .child(item(
-                    status_dot(IconName::X, c.danger, 0.8).into_any_element(),
+                    status_dot_icon(IconName::X, c.danger, 0.8).into_any_element(),
                     "library.stats.journeys.filter.abandoned",
                 ))
                 .child(item(
@@ -615,7 +602,7 @@ impl StatsView {
             let d = day?;
             let tip: SharedString = format!("{title} · {} · {}", t(key), text::long_date(d)).into();
             Some(
-                status_dot(icon, fill, 1.0)
+                status_dot_icon(icon, fill, 1.0)
                     .id(ElementId::Name(format!("{prefix}-{n}").into()))
                     .absolute()
                     .left(relative(pos_of(d)))
