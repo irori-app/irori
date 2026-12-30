@@ -1,8 +1,10 @@
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
@@ -15,10 +17,14 @@ from check_architecture import (  # noqa: E402
     CRATE_LOC_CEILING,
     FEATURE_STORE_DEPS_BASELINE_REL,
     FORBID_UNSAFE_CRATES,
+    HUB_API_BASELINE_REL,
+    HUB_COUPLING_BASELINE_REL,
+    INTEGRATION_TESTS_BASELINE_REL,
     LARGE_FN_BASELINE_REL,
     LINT_SUPPRESSIONS_BASELINE_REL,
     SERVICES_API_BASELINE_REL,
     SILENT_DISCARD_BASELINE_REL,
+    UI_SPAWN_BASELINE_REL,
     VIEW_IO_BASELINE_REL,
     check_repo,
     tighten_baselines,
@@ -887,16 +893,25 @@ class CheckArchitectureTests(unittest.TestCase):
                 + "".join(f"pub fn f{i}() {{}}\n" for i in range(90)),
             )
 
-            joined = "\n".join(check_repo(root))
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}):
+                joined = "\n".join(check_repo(root))
             self.assertIn("crates/core/src/a.rs` dropped to 1 production #[allow]/#[expect]", joined)
             self.assertIn("crates/core/src/a.rs` dropped to 1 production `let _ =` discard(s)", joined)
             self.assertIn("`crates/core` dropped by more than 5%", joined)
             self.assertIn("`crates/services` dropped by more than 5% to 90 `pub fn` items (baseline 100)", joined)
             self.assertIn("python3 .github/scripts/check_architecture.py --update-baselines", joined)
 
+            pr_notices: list[str] = []
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}):
+                pr_problems = check_repo(root, notices=pr_notices)
+            self.assertEqual(len(pr_problems), 2, pr_problems)
+            self.assertTrue(any("`crates/core` dropped by more than 5%" in n for n in pr_notices), pr_notices)
+            self.assertTrue(any("`crates/services` dropped by more than 5%" in n for n in pr_notices), pr_notices)
+
             # Tightening clears all strict-ratchet errors.
             tighten_baselines(root)
-            self.assertEqual(check_repo(root), [])
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}):
+                self.assertEqual(check_repo(root), [])
 
     def test_enforces_codeowners_crate_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -923,6 +938,160 @@ class CheckArchitectureTests(unittest.TestCase):
                 "/crates/core/ @owner\n"
                 "/crates/feature-*/ @owner\n"
                 "/crates/platform/ @owner\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+    def test_enforces_hub_coupling_and_leaf_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "secrets", "irori-secrets")
+            _write_crate(root, "depot", "irori-depot")
+            _write_crate(root, "runtime", "irori-runtime")
+            _write_crate(root, "engines", "irori-engines")
+            _write_crate(root, "extras", "irori-extras")
+            _write_crate(root, "platform", "irori-platform")
+            _write_crate(root, "gamepad", "irori-gamepad")
+            _write_crate(root, "reshade", "irori-reshade")
+            _write_crate(root, "services", "irori-services")
+            _write_crate(root, "ui", "irori-ui")
+            _write_crate(root, "store-zoom", "irori-zoom")
+            _write_crate(root, "irori", "irori")
+            _write(
+                root / HUB_COUPLING_BASELINE_REL,
+                json.dumps({"fan_in": {"crates/core": 1}, "fan_out": {"crates/irori": 2}}),
+            )
+            # Core exceeded fan-in 1 -> 2, feature-leaf exceeded fan-out 10 -> 11.
+            _write_crate(
+                root,
+                "feature-hud",
+                "irori-hud",
+                "[dependencies]\n"
+                'irori-core = { path = "../core" }\n'
+                'irori-secrets = { path = "../secrets" }\n'
+                'irori-depot = { path = "../depot" }\n'
+                'irori-runtime = { path = "../runtime" }\n'
+                'irori-engines = { path = "../engines" }\n'
+                'irori-extras = { path = "../extras" }\n'
+                'irori-platform = { path = "../platform" }\n'
+                'irori-gamepad = { path = "../gamepad" }\n'
+                'irori-reshade = { path = "../reshade" }\n'
+                'irori-services = { path = "../services" }\n'
+                'irori-ui = { path = "../ui" }\n',
+            )
+            _write_crate(
+                root,
+                "feature-wine",
+                "irori-wine",
+                '[dependencies]\nirori-core = { path = "../core" }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core: Hub Fan-In grew to 2 (baseline 1", joined)
+            self.assertIn("crates/feature-hud/Cargo.toml: feature crate Fan-Out is 11 (limit 10)", joined)
+
+    def test_enforces_hub_api_ratchet_and_pr_slack_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "ui", "irori-ui")
+            _write(
+                root / HUB_API_BASELINE_REL,
+                json.dumps({"crates/core": 20, "crates/ui": 20}),
+            )
+            _write(
+                root / "crates/core/src/lib.rs",
+                "".join(f"pub fn f{i}() {{}}\n" for i in range(21)),
+            )
+            _write(
+                root / "crates/ui/src/lib.rs",
+                "".join(f"pub struct S{i};\n" for i in range(15)),
+            )
+
+            # In PR mode, regression in core still errors, while >5% drop in ui emits a notice only.
+            notices: list[str] = []
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}):
+                pr_problems = check_repo(root, notices=notices)
+            self.assertEqual(len(pr_problems), 1, pr_problems)
+            self.assertIn("crates/core: 21 public API items exceeds baseline 20", pr_problems[0])
+            self.assertTrue(any("crates/ui" in n and "dropped by more than 5%" in n for n in notices), notices)
+
+            # Outside PR mode, >5% drop is flagged as an error until tightened.
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}):
+                push_problems = check_repo(root)
+            self.assertEqual(len(push_problems), 2, push_problems)
+
+    def test_enforces_integration_test_binary_ceiling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write(root / "crates/core/tests/one.rs", "#[test] fn a() {}\n")
+            self.assertEqual(check_repo(root), [])
+
+            _write(root / "crates/core/tests/two.rs", "#[test] fn b() {}\n")
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core/tests/: has 2 integration test binaries (limit 1)", joined)
+
+            # Submodule under tests/one/ does not create a second binary.
+            (root / "crates/core/tests/two.rs").unlink()
+            _write(root / "crates/core/tests/one/sub.rs", "#[test] fn b() {}\n")
+            self.assertEqual(check_repo(root), [])
+
+    def test_enforces_render_hotpath_and_ui_spawn_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "feature-game", "irori-game")
+            _write(
+                root / "crates/feature-game/src/view.rs",
+                "impl View {\n"
+                "    fn render(&mut self, window: &mut Window) {\n"
+                "        items.sort_by(|a, b| a.cmp(b));\n"
+                "        let _v = serde_json::from_str::<u32>(\"1\");\n"
+                "    }\n"
+                "    fn poll(&self) {\n"
+                "        let _iv = tokio::time::interval(dur);\n"
+                "        tokio::spawn(async {});\n"
+                "    }\n"
+                "}\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("expensive hot-path operation(s) inside `fn render(` (.sort_by, serde_json::)", joined)
+            self.assertIn("2 unmanaged timer/spawn call(s)", joined)
+
+            # Same patterns inside #[cfg(test)] are allowed.
+            _write(
+                root / "crates/feature-game/src/view.rs",
+                "#[cfg(test)]\nmod tests {\n"
+                "    fn render() { items.sort_by(|a, b| a.cmp(b)); tokio::spawn(async {}); }\n"
+                "}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+    def test_enforces_feature_workspace_dependencies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(
+                root,
+                extra='\n[workspace.dependencies]\nirori-core = { path = "crates/core" }\nserde = "1"\n',
+            )
+            _write_crate(root, "core", "irori-core")
+            _write_crate(
+                root,
+                "feature-hud",
+                "irori-hud",
+                '[dependencies]\nirori-core.workspace = true\nserde = "1"\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("dependency `serde` must reference `[workspace.dependencies]`", joined)
+
+            _write_crate(
+                root,
+                "feature-hud",
+                "irori-hud",
+                "[dependencies]\nirori-core.workspace = true\nserde.workspace = true\n",
             )
             self.assertEqual(check_repo(root), [])
 

@@ -4,6 +4,8 @@
 //! `ui.action`), and `--safe-mode` suppression against the compiled
 //! `irori-ext-host` binary.
 
+mod compat_v1;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;

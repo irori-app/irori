@@ -47,6 +47,8 @@ DOCS_ONLY_EXACT = frozenset({
     "scripts/test_build_deals_feed.py",
     "scripts/build_engine_catalog.py",
     "scripts/test_build_engine_catalog.py",
+    "scripts/prune_target.py",
+    "scripts/test_prune_target.py",
 })
 
 DOCS_ONLY_PREFIXES = (
@@ -80,6 +82,7 @@ NIX_ONLY_PREFIXES = ("nix/",)
 
 # Cargo manifests, toolchain pin, and repo files the flake reads directly.
 NIX_INPUT_EXACT = frozenset({
+    ".cargo/config.toml",
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",

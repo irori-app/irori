@@ -312,6 +312,34 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_extension_profiles.py'
           python3 scripts/extension_profiles.py --bin target/ci/irori
+      - name: Idle footprint deterministic gate and binary size budget (Linux)
+        if: runner.os == 'Linux' && steps.desktop_build.outcome == 'success'
+        run: |
+          xvfb-run -a python3 scripts/idle_cost.py --ci-deterministic --bin target/ci/irori --settle 10 --measure 20
+          python3 -c '
+          import pathlib, sys
+          # Unoptimized (--profile ci, opt-level=0, unstripped) Linux ELF caps.
+          # Baseline on v1.7.1: irori ~749 MiB, irori-ext-host ~6.5 MiB.
+          limits = [
+              ("target/ci/irori", 900 * 1024 * 1024),
+              ("target/ci/irori-ext-host", 100 * 1024 * 1024),
+          ]
+          failed = False
+          for rel, cap in limits:
+              p = pathlib.Path(rel)
+              if not p.is_file():
+                  print(f"::error::Missing expected binary: {rel}")
+                  failed = True
+                  continue
+              sz = p.stat().st_size
+              mib = sz / (1024 * 1024)
+              cap_mib = cap / (1024 * 1024)
+              print(f"::notice::{rel} size: {mib:.2f} MiB (CI cap: {cap_mib:.0f} MiB)")
+              if sz > cap:
+                  print(f"::error::{rel} ({mib:.2f} MiB) exceeds binary size budget ({cap_mib:.0f} MiB)")
+                  failed = True
+          sys.exit(1 if failed else 0)
+          '
       - name: Package native application
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist

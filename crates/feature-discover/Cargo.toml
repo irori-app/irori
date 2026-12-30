@@ -17,7 +17,7 @@ gpui-kit.workspace = true
 anyhow.workspace = true
 futures.workspace = true
 tokio.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

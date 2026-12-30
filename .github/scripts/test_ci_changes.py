@@ -53,6 +53,8 @@ class CiChangesTests(unittest.TestCase):
                 "scripts/test_build_deals_feed.py",
                 "scripts/build_engine_catalog.py",
                 "scripts/test_build_engine_catalog.py",
+                "scripts/prune_target.py",
+                "scripts/test_prune_target.py",
                 "website/src/data/site.ts",
             ])
         )
@@ -116,6 +118,7 @@ class CiChangesTests(unittest.TestCase):
 
     def test_nix_detection_covers_flake_inputs(self):
         for path in [
+            ".cargo/config.toml",
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",

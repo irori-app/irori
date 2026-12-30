@@ -22,7 +22,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-raw-window-handle = "0.6"
+raw-window-handle.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

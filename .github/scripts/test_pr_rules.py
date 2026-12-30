@@ -11,15 +11,21 @@ from unittest import mock
 
 import pr_rules
 from pr_rules import (
+    DEPS_APPROVED_LABEL,
     LARGE_PR_LABEL,
     LARGE_RS_WARN_LINES,
     LOCALE_CODES,
     RS_ADDED_MAX,
+    cargo_lock_package_count,
     check,
     check_body,
+    check_cargo_lock_growth,
+    check_compat_corpus_immutability,
     check_i18n_catalog_parity,
     check_large_pr,
     check_large_rs_files,
+    git_cargo_lock_problems,
+    git_compat_corpus_problems,
     git_i18n_parity_problems,
     is_ui_path,
     main,
@@ -611,6 +617,96 @@ class PullRequestRules(unittest.TestCase):
                 rc = main(["--check-i18n"])
             self.assertEqual(rc, 0)
             self.assertIn("OK: 19-locale i18n catalog parity verified", buf.getvalue())
+
+    def test_cargo_lock_growth_requires_deps_approved_label(self):
+        src = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        lock_v1 = f'version = 4\n\n[[package]]\nname = "a"\nversion = "1.0.0"\n{src}'
+        lock_local_only = lock_v1 + '\n[[package]]\nname = "irori-local"\nversion = "1.7.1"\n'
+        lock_v2 = lock_local_only + f'\n[[package]]\nname = "b"\nversion = "1.0.0"\n{src}'
+        self.assertEqual(cargo_lock_package_count(lock_v1), 1)
+        # Adding workspace-local crates (no `source`) does not increase the external count.
+        self.assertEqual(cargo_lock_package_count(lock_local_only), 1)
+        self.assertEqual(cargo_lock_package_count(lock_v2), 2)
+
+        # Growth without label fails.
+        probs = check_cargo_lock_growth(1, 2, labels=(), bot=False)
+        self.assertEqual(len(probs), 1)
+        self.assertIn(DEPS_APPROVED_LABEL, probs[0])
+
+        # Growth with deps-approved label passes.
+        self.assertEqual(check_cargo_lock_growth(1, 2, labels=(DEPS_APPROVED_LABEL,), bot=False), [])
+
+        # Same count, decrease, and bot PRs pass without label.
+        self.assertEqual(check_cargo_lock_growth(2, 2, labels=(), bot=False), [])
+        self.assertEqual(check_cargo_lock_growth(2, 1, labels=(), bot=False), [])
+        self.assertEqual(check_cargo_lock_growth(1, 5, labels=(), bot=True), [])
+
+    def test_compat_corpus_immutability_and_git_checks(self):
+        # Adding or copying into a brand-new version directory is allowed.
+        self.assertEqual(
+            check_compat_corpus_immutability(
+                "A\ttests/compat_corpus/v1_7_0/settings.json\n"
+                "C100\ttests/compat_corpus/v1_6_8/settings.json\ttests/compat_corpus/v1_7_0/settings_copy.json\n",
+                existing_version_dirs=("v1_6_8",),
+            ),
+            [],
+        )
+        # Modifying, deleting, renaming, copying into, or adding into an existing frozen version dir fails.
+        probs = check_compat_corpus_immutability(
+            "M\ttests/compat_corpus/v1_6_8/settings.json\n"
+            "D\ttests/compat_corpus/v1_6_8/library.json\n"
+            "R100\ttests/compat_corpus/v1_6_8/old.json\ttests/compat_corpus/v1_6_8/new.json\n"
+            "C100\ttests/compat_corpus/v1_6_8/a.json\ttests/compat_corpus/v1_6_8/b.json\n"
+            "A\ttests/compat_corpus/v1_6_8/extra.json\n",
+            existing_version_dirs=("v1_6_8",),
+        )
+        self.assertGreaterEqual(len(probs), 5, probs)
+
+        # Real git commit check for Cargo.lock growth and compat_corpus immutability.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                **subprocess.os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            def git(*args):
+                return subprocess.run(
+                    ["git", *args], cwd=repo, env=env, check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            src = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            git("init", "-b", "main")
+            (repo / "Cargo.lock").write_text(
+                f'version = 4\n\n[[package]]\nname = "a"\nversion = "1.0.0"\n{src}',
+                encoding="utf-8",
+            )
+            (repo / "tests/compat_corpus/v1_6_8").mkdir(parents=True)
+            (repo / "tests/compat_corpus/v1_6_8/settings.json").write_text("{}\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "base")
+            base_sha = git("rev-parse", "HEAD")
+
+            (repo / "Cargo.lock").write_text(
+                f'version = 4\n\n[[package]]\nname = "a"\nversion = "1.0.0"\n{src}\n[[package]]\nname = "b"\nversion = "1.0.0"\n{src}',
+                encoding="utf-8",
+            )
+            (repo / "tests/compat_corpus/v1_6_8/settings.json").write_text('{"mutated": true}\n', encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "head")
+            head_sha = git("rev-parse", "HEAD")
+
+            lock_probs = git_cargo_lock_problems(base_sha, head_sha, repo_root=repo)
+            self.assertEqual(len(lock_probs), 1)
+            self.assertEqual(
+                git_cargo_lock_problems(base_sha, head_sha, labels=(DEPS_APPROVED_LABEL,), repo_root=repo),
+                [],
+            )
+            corpus_probs = git_compat_corpus_problems(base_sha, head_sha, repo_root=repo)
+            self.assertEqual(len(corpus_probs), 1)
+            self.assertIn("immutable", corpus_probs[0])
 
 
 if __name__ == "__main__":
