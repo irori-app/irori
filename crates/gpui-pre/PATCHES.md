@@ -159,6 +159,25 @@ Now:
 - `Scene::clear()` and `Frame::clear()` release backing buffers exceeding 4096
   elements so peak capacity from dense routes is returned to the allocator.
 
+### Grow worker stack during SVG parsing and rasterization (`Cargo.toml`, `src/svg_renderer.rs`, `tests/svg_stack.rs`)
+
+On macOS, `gpui-pre-apple` dispatches `cx.background_executor()` tasks onto
+Grand Central Dispatch global worker queues, whose pthreads have a 512 KiB
+stack. Under fat-LTO release builds (`lto = "fat"`, `codegen-units = 1`,
+`opt-level = "s"` with `resvg/raster-images`), LLVM inlines single-caller
+`resvg::render::render_node` and `resvg::image::render` into recursive
+`resvg::render::render_nodes`, giving each nested `<g>` group a ~31.5 KiB stack
+frame and overflowing 512 KiB worker stacks on deeply nested SVGs.
+
+Now:
+
+- `Cargo.toml` adds `stack_grower` (`package = "stacker"`, `0.1`) on non-Wasm
+  targets (renamed to avoid colliding with upstream's `stacker` feature flag).
+- `SvgRenderer` wraps `usvg::Tree::from_data` and `resvg::render` in
+  `stack_grower::maybe_grow(768 * 1024, 2 * 1024 * 1024, ...)`, switching
+  512 KiB macOS worker threads onto a 2 MiB stack segment while leaving 1 MiB
+  and 2 MiB worker stacks running in place without allocation.
+
 ### Scoped paint transform for theme art (scene, scene/visual, window)
 
 Record original primitives and transform boundaries for cached playback.

@@ -3406,6 +3406,7 @@ dependencies = [
  "slotmap",
  "smallvec",
  "spin 0.10.1",
+ "stacker",
  "strum",
  "taffy",
  "thiserror 2.0.21",

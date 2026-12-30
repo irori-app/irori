@@ -50,6 +50,7 @@ pub mod shelves;
 pub mod tab_rail;
 pub mod text;
 pub mod theme;
+pub mod top_bar;
 pub mod types;
 
 /// Record that Big Picture's first-run welcome flow was completed or skipped.
