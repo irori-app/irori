@@ -8,24 +8,8 @@ pub(super) fn limit_button(upper: bool, limit: f32, unit: &str) -> OptionButton 
     b
 }
 
-// Use conventional proportions when exact. The stored value and the
-// increment calculations always use the original floating-point number.
-fn aspect_label(ratio: f32) -> String {
-    [
-        (2, 3),
-        (3, 4),
-        (4, 3),
-        (3, 2),
-        (1, 1),
-        (16, 9),
-        (16, 10),
-        (21, 9),
-        (9, 16),
-    ]
-    .into_iter()
-    .find(|(x, y)| ratio == *x as f32 / *y as f32)
-    .map_or_else(|| ratio.to_string(), |(x, y)| format!("{x}:{y}"))
-}
+mod ratio;
+use ratio::aspect_label;
 
 macro_rules! prop {
     ($inspector:expr,$rows:expr,$key:expr,$name:ident,$default:expr,$delta:expr,$lo:expr,$hi:expr,$unit:expr) => {{
@@ -75,7 +59,7 @@ macro_rules! prop {
         }
         // Keep indices stable when an increment reaches a boundary.
         // Repeating Confirm must never move focus onto Reset.
-        $rows.push(vec![
+        $rows.push(Section::property(stringify!($name)).row(vec![
             if current as f32 > $lo {
                 change(-$delta)
             } else {
@@ -87,7 +71,7 @@ macro_rules! prop {
             } else {
                 limit_button(true, $hi, $unit)
             },
-        ]);
+        ]));
     }};
 }
 
@@ -213,6 +197,13 @@ impl Inspector<'_> {
         ]
     }
 
+    fn conditions(&self) -> Row {
+        let desktop = scenes::target(self.surface.id) == PackTarget::Desktop;
+        Section::Conditions.row(condition_fields(self.node.when, desktop, |text, c| {
+            self.op(text, Edit::ShowWhen(c))
+        }))
+    }
+
     fn visibility(&self) -> Row {
         let s = self.style;
         let mut toggle = self.set(
@@ -315,7 +306,7 @@ impl Inspector<'_> {
             });
         }
         if !moves.is_empty() {
-            rows.push(moves);
+            rows.push(Section::Layer.row(moves));
         }
         use irori_packs::surfaces::Template;
         let Some(template) = self.surface.template() else {
@@ -325,7 +316,7 @@ impl Inspector<'_> {
             return;
         }
         if template != Template::Dashboard {
-            rows.push(self.visibility());
+            rows.push(Section::Visibility.row(self.visibility()));
         }
         self.direction(rows, kind, advanced, template);
         let game = template == Template::Game;
@@ -334,7 +325,9 @@ impl Inspector<'_> {
         let width = template.width_control(kind);
         match width {
             WidthControl::Fixed => {}
-            WidthControl::Rail(rail) => rows.push(self.rail_width(rail, facts.usable_rem)),
+            WidthControl::Rail(rail) => {
+                rows.push(Section::Size.row(self.rail_width(rail, facts.usable_rem)))
+            }
             WidthControl::Relative => {
                 prop!(
                     self,
@@ -368,7 +361,7 @@ impl Inspector<'_> {
                 value.origin = Some(t("addons.studio.density"));
                 rows.push(vec![value]);
             } else if !game && !grid {
-                rows.push(self.size_tiers(false));
+                rows.push(Section::Size.row(self.size_tiers(false)));
             } else {
                 prop!(
                     self,
@@ -424,7 +417,7 @@ impl Inspector<'_> {
             }
         }
         if template == Template::Home && kind == Kind::Hero {
-            rows.push(self.size_tiers(true));
+            rows.push(Section::Size.row(self.size_tiers(true)));
         }
         if advanced {
             if let Some(spec) = fixed
@@ -477,9 +470,7 @@ impl Inspector<'_> {
             if kind == Kind::Groups {
                 rows.push(self.alignment(true));
             }
-            rows.push(conditions(self.node.when, |text, c| {
-                self.op(text, Edit::ShowWhen(c))
-            }));
+            rows.push(self.conditions());
             return;
         }
         prop!(
@@ -642,9 +633,7 @@ impl Inspector<'_> {
             );
         }
         rows.push(self.alignment(false));
-        rows.push(conditions(self.node.when, |text, c| {
-            self.op(text, Edit::ShowWhen(c))
-        }));
+        rows.push(self.conditions());
     }
 
     fn pins(&self, rows: &mut Vec<Row>, kind: Kind) {

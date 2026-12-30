@@ -315,8 +315,13 @@ impl Inspector<'_> {
         rows.push(dest);
     }
 }
-fn conditions(
+fn conditions(c: Conditions, make: impl FnMut(SharedString, Conditions) -> OptionButton) -> Row {
+    condition_fields(c, false, make)
+}
+
+fn condition_fields(
     mut c: Conditions,
+    explicit: bool,
     mut make: impl FnMut(SharedString, Conditions) -> OptionButton,
 ) -> Row {
     let mut row = vec![];
@@ -328,19 +333,18 @@ fn conditions(
                 Some(true) => Some(false),
                 Some(false) => None,
             };
-            let mut b = make(
-                format!(
-                    "{} {}",
-                    match v {
-                        None => "○",
-                        Some(true) => "✓",
-                        Some(false) => "×",
-                    },
-                    t($key)
-                )
-                .into(),
-                c,
-            );
+            let name = t($key);
+            let label = if explicit {
+                inspector::condition_label(name, v)
+            } else {
+                let flag = match v {
+                    None => "○",
+                    Some(true) => "✓",
+                    Some(false) => "×",
+                };
+                format!("{flag} {name}").into()
+            };
+            let mut b = make(label, c);
             b.active = v.is_some();
             row.push(b);
             c.$name = v;
@@ -350,8 +354,13 @@ fn conditions(
     field!("bigpicture.mods.tab.installed", installed);
     field!("bigpicture.activity.tab.achievements", achievements);
     field!("settings.addons.extensions", provider);
+    let name = t("addons.scene.block.game.play_with.portable");
     let mut portable = make(
-        t("addons.scene.block.game.play_with.portable"),
+        if explicit {
+            inspector::condition_label(name, c.below_rem.map(|_| true))
+        } else {
+            name
+        },
         Conditions {
             below_rem: if c.below_rem.is_some() {
                 None
@@ -656,12 +665,16 @@ impl Workspace {
             }
             self.rows.push(variant);
         }
+        let fields = self.rows.len();
         if self.pane == Pane::Design && self.advanced && self.variant.is_none() && linked.is_none()
         {
             self.marked
                 .commands(&mut self.rows, &doc.root, resolved, &node.id);
+            Section::Layer.mark(&mut self.rows[fields..]);
             if self.options_open {
+                let start = self.rows.len();
                 i.exposed(&mut self.rows, true);
+                Section::Options.mark(&mut self.rows[start..]);
             }
         }
         match self.pane {
@@ -680,7 +693,9 @@ impl Workspace {
                     i.exposed(&mut self.rows, false);
                 }
                 i.properties(&mut self.rows, self.advanced, facts);
-                if !self.advanced {
+                if self.advanced && !big {
+                    self.organize_fields(fields);
+                } else if !self.advanced {
                     self.marked
                         .commands(&mut self.rows, &doc.root, resolved, &node.id);
                     if !home {

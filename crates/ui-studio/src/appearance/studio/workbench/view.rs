@@ -63,6 +63,28 @@ struct Panels {
 }
 
 impl Sheet {
+    fn legacy_workspace(&self, s: &State, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let ws = &s.work;
+        let owner = cx.entity();
+        v_flex()
+            .w_full()
+            .gap_2()
+            .when(ws.surface.is_some(), |v| {
+                v.child(
+                    button(
+                        "scene-editor",
+                        format!("{} · PgUp", t("addons.scene.layers")).into(),
+                        false,
+                    )
+                    .on_press(move |_, w, cx| {
+                        owner.update(cx, |ed, cx| ed.invoke(Action::Legacy, w, cx))
+                    }),
+                )
+            })
+            .child(self.arrange(s, w, cx))
+            .into_any_element()
+    }
+
     pub(in super::super) fn workspace(
         &self,
         s: &State,
@@ -71,24 +93,7 @@ impl Sheet {
     ) -> AnyElement {
         let ws = &s.work;
         if ws.legacy || ws.surface.is_none() {
-            let owner = cx.entity();
-            return v_flex()
-                .w_full()
-                .gap_2()
-                .when(ws.surface.is_some(), |v| {
-                    v.child(
-                        button(
-                            "scene-editor",
-                            format!("{} · PgUp", t("addons.scene.layers")).into(),
-                            false,
-                        )
-                        .on_press(move |_, w, cx| {
-                            owner.update(cx, |ed, cx| ed.invoke(Action::Legacy, w, cx))
-                        }),
-                    )
-                })
-                .child(self.arrange(s, w, cx))
-                .into_any_element();
+            return self.legacy_workspace(s, w, cx);
         }
         let mut body = v_flex().w_full().min_w_0().gap_2();
         if let Some(problem) = &ws.problem {
@@ -124,10 +129,12 @@ impl Sheet {
             .overflow_y_scroll()
             .track_scroll(&ws.timeline_scroll);
         let mut menu = menu_container();
+        let grouped = ws.inspector_active();
         let mut tools = v_flex()
             .w_full()
             .min_w_0()
             .gap_1()
+            .when(grouped, |el| el.gap_0())
             .id("scene-inspector")
             .max_h(rems(frame.height - 2.5))
             .overflow_y_scroll()
@@ -146,7 +153,9 @@ impl Sheet {
                 continue;
             }
             let cursor = ws.cursor.filter(|(r, _)| *r == row).map(|(_, c)| c);
-            if options.first().is_some_and(|b| b.detail) && !ws.outline && cursor.is_none() {
+            if ws.hidden_field(row)
+                || (options.first().is_some_and(|b| b.detail) && !ws.outline && cursor.is_none())
+            {
                 // Keep the same scroll index for the directional controller.
                 tools = tools.child(div().h_0());
                 continue;
@@ -158,24 +167,33 @@ impl Sheet {
             let in_tree = frame.tree > 0. && row == MENU_ROWS;
             let in_timeline = frame.timeline > 0.
                 && matches!(options.first().map(|b| &b.action), Some(Action::Track(_)));
-            let mut line = controls(
-                row,
-                options,
-                cursor,
-                self.busy,
-                gallery::Display {
-                    destinations: ws.destinations,
-                    labels: logical.width >= 70.,
-                    fold_tree: !in_tree
-                        && !ws.outline
-                        && row == MENU_ROWS
-                        && cursor.is_none()
-                        && (!ws.advanced || (area.is_none() && ws.pane != Pane::Structure)),
-                    art,
-                },
-                &cx.weak_entity(),
-                cx,
-            );
+            let field = grouped && row > MENU_ROWS;
+            let mut line = field
+                .then(|| inspector::line(row, options, cursor, self.busy, &cx.weak_entity(), cx))
+                .flatten()
+                .unwrap_or_else(|| {
+                    controls(
+                        row,
+                        options,
+                        cursor,
+                        self.busy,
+                        gallery::Display {
+                            destinations: ws.destinations,
+                            labels: logical.width >= 70.,
+                            fold_tree: !in_tree
+                                && !ws.outline
+                                && row == MENU_ROWS
+                                && cursor.is_none()
+                                && (!ws.advanced || (area.is_none() && ws.pane != Pane::Structure)),
+                            art,
+                        },
+                        &cx.weak_entity(),
+                        cx,
+                    )
+                });
+            if field {
+                line = line.mt_1();
+            }
             if let Some(Action::Track(rule)) = options.first().map(|b| &b.action) {
                 let rail = timeline(rule, ws.play.get().elapsed(), cx);
                 line = line.child(scrub::lane(rail, rule, ws, cx));
@@ -203,6 +221,8 @@ impl Sheet {
                     })
                     .cloned();
                 let outer = ws.page_scroll.clone();
+                // A stepper's visible label precedes its three hit targets.
+                let c = c + usize::from(field && inspector::number(options).is_some());
                 line = line.on_children_prepainted(move |items, window, app| {
                     let Some(mut item) = items.get(c).copied() else {
                         return;

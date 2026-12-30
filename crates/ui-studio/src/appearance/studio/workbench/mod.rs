@@ -32,6 +32,8 @@ use compact::Area;
 mod details;
 mod gesture;
 mod group;
+mod inspector;
+use inspector::Section;
 pub(super) mod looks;
 mod overview;
 mod resize;
@@ -109,6 +111,8 @@ enum Action {
     ReadOnly,
     Styles,
     Outline,
+    Fold(Section),
+    FoldAll(bool),
     Options,
     Pick(String),
     Mark(String),
@@ -156,6 +160,7 @@ struct OptionButton {
     layer: Option<(SharedString, usize, Kind)>,
     art: Option<gallery::Art>,
     detail: bool,
+    section: Option<Section>,
     error: Option<SharedString>,
     // The value in a stepper can be inherited even while the surrounding
     // variant is selected. Only explicit values have a reset action.
@@ -189,6 +194,7 @@ impl OptionButton {
             layer: None,
             art: None,
             detail: false,
+            section: None,
             error: None,
             origin: None,
             hint: None,
@@ -222,6 +228,7 @@ pub(super) struct Workspace {
     styles: bool,
     outline: bool,
     options_open: bool,
+    folded: u8,
     expanded: bool,
     guides: bool,
     demo: gallery::Demo,
@@ -426,7 +433,11 @@ impl Workspace {
                 continue;
             };
             for b in row {
-                let mut hint = value.clone();
+                let mut hint = if b.active && b.origin.is_some() && b.label.ends_with(" ↺") {
+                    format!("{} · {value}", t("bigpicture.perf.reset"))
+                } else {
+                    value.clone()
+                };
                 if b.origin.is_none() {
                     hint.push_str(" · ");
                     if b.label.as_ref() == "↺" {
@@ -454,7 +465,7 @@ impl Workspace {
             self.cursor = self
                 .rows
                 .get(row)
-                .map(|r| (row, col.min(r.len().saturating_sub(1))));
+                .map(|r| self.visible_field((row, col.min(r.len().saturating_sub(1)))));
         }
     }
 }
@@ -534,6 +545,10 @@ impl Sheet {
                 }
             }
             Action::ReadOnly => return,
+            Action::Fold(_) | Action::FoldAll(_) => {
+                ws.toggle_sections(action);
+                refresh = false;
+            }
             Action::Styles => ws.styles = !ws.styles,
             Action::Outline => ws.outline = !ws.outline,
             Action::Options => ws.options_open = !ws.options_open,
@@ -591,13 +606,7 @@ impl Sheet {
                 ws.shared = false;
                 ws.original = false;
             }
-            Action::Mode(flag) => {
-                ws.advanced = flag;
-                ws.motion_tool = MotionTool::Style;
-                ws.pane = Pane::Design;
-                ws.shared = false;
-                ws.variant = None;
-            }
+            Action::Mode(flag) => ws.set_mode(flag),
             Action::Pane(pane) => {
                 ws.pane = pane;
                 if pane != Pane::Design {
@@ -704,6 +713,14 @@ struct Dispatch {
 }
 
 impl Workspace {
+    fn set_mode(&mut self, advanced: bool) {
+        self.advanced = advanced;
+        self.motion_tool = MotionTool::Style;
+        self.pane = Pane::Design;
+        self.shared = false;
+        self.variant = None;
+    }
+
     fn pan(&self, x: i8, y: i8) {
         let frame = self.canvas_scroll.bounds().size;
         let mut offset = self.canvas_scroll.offset();

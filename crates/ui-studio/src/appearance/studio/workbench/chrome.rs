@@ -68,14 +68,11 @@ pub(super) fn command(
     view: &WeakEntity<Sheet>,
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
-    let (row, col) = position;
-    let tag = format!("scene-option-{row}-{col}");
+    let row = position.0;
     let theme = cx.theme();
     let disabled = busy || b.read_only() || b.error.is_some();
     let accent = theme.primary;
-    let hover = accent.opacity(0.1);
     let is_value = b.origin.is_some() && b.label.contains(" · ");
-    let hint = b.hint();
     let mut cell = h_flex()
         .min_w_0()
         .max_w_full()
@@ -154,13 +151,36 @@ pub(super) fn command(
             cell = cell.child(div().min_w_0().truncate().child(b.label.clone()));
         }
     }
+    bind(cell, position, b, busy, view, cx)
+}
+
+pub(super) fn bind(
+    cell: Div,
+    position: (usize, usize),
+    b: &OptionButton,
+    busy: bool,
+    view: &WeakEntity<Sheet>,
+    cx: &App,
+) -> gpui_kit::Stateful<Div> {
+    let (row, col) = position;
+    let tag = format!("scene-option-{row}-{col}");
+    let disabled = busy || b.read_only() || b.error.is_some();
+    let accent = cx.theme().primary;
+    let hover = accent.opacity(0.1);
+    let hint = b.hint();
     let owner = view.clone();
     let action = b.action.clone();
     cell.id(ElementId::Name(tag.clone().into()))
         .role(gpui_kit::Role::Button)
         .accessibility_id(tag.clone())
         .aria_label(hint.clone())
-        .aria_selected(b.active)
+        .map(|el| {
+            if matches!(b.action, Action::Fold(_)) {
+                el.aria_expanded(b.active)
+            } else {
+                el.aria_selected(b.active)
+            }
+        })
         .debug_selector(move || tag.clone())
         .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
         .when(!disabled, |el| {

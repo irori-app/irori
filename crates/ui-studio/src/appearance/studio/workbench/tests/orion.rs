@@ -577,3 +577,5 @@ mod viewport;
 mod playback;
 
 mod r30;
+
+mod inspector;

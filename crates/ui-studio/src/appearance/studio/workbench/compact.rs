@@ -89,7 +89,8 @@ impl Workspace {
             Area::Tree => self.compact.tree.or_else(|| self.tree_cursor()),
             Area::Inspector => self.compact.field.or(Some((FIRST_FIELD, 0))),
         }
-        .filter(|&(r, c)| self.rows.get(r).is_some_and(|row| c < row.len()));
+        .filter(|&(r, c)| self.rows.get(r).is_some_and(|row| c < row.len()))
+        .map(|position| self.visible_field(position));
         if area != Area::Canvas {
             self.play.set(Play::Stop);
         }
@@ -245,7 +246,7 @@ impl Sheet {
         let n = line.len();
         match key {
             "up" | "down" => {
-                row = (row + if key == "up" { count - 1 } else { 1 }) % count;
+                row = ws.next_field(row, key == "up");
                 col = ws
                     .rows
                     .get(row)
@@ -253,7 +254,11 @@ impl Sheet {
             }
             "left" | "right" if n > 0 => col = (col + if key == "left" { n - 1 } else { 1 }) % n,
             "pageup" | "pagedown" => {
-                row = if key == "pageup" { 0 } else { count - 1 };
+                row = if key == "pageup" {
+                    0
+                } else {
+                    ws.next_field(0, true)
+                };
                 col = 0;
             }
             "enter" | "space" => {
