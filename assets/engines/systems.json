@@ -2535,8 +2535,18 @@
         "v.smile baby"
       ],
       "folderOnly": true,
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "vsmile.zip",
+            "subdir": "mame/bios"
+          }
+        ]
+      },
       "engines": [
-        "vdream"
+        "vdream",
+        "retroarch:mame"
       ]
     },
     {

@@ -6,6 +6,7 @@
 //! tracks it like any other game, so wrappers, playtime, logs and the
 //! failed-start sheet all apply.
 
+mod mame_core;
 mod scummvm;
 
 pub use scummvm::ScummvmLaunch;
@@ -274,7 +275,7 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         .or_else(|| installation.program.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let vars = Vars {
-        rom: game.path.display().to_string(),
+        rom: mame_core::content(core, game, &rom_dir, &home)?,
         rom_dir: rom_dir.display().to_string(),
         rom_dir_name: rom_dir
             .file_name()

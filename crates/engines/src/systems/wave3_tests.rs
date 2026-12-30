@@ -9,7 +9,7 @@ use crate::{Host, Os};
 #[test]
 fn new_systems_resolve_by_folder_and_engine() {
     for (folder, system, engine) in [
-        ("V.Smile", "vsmile", "vdream"),
+        ("V.Smile", "vsmile", "vdream retroarch:mame"),
         ("Game & Watch", "gameandwatch", "retroarch:gw"),
         ("PC-98", "pc98", "retroarch:np2kai"),
         ("NEC - PC-98", "pc98", "retroarch:np2kai"),
@@ -22,7 +22,7 @@ fn new_systems_resolve_by_folder_and_engine() {
             .iter()
             .map(ToString::to_string)
             .collect();
-        assert_eq!(choices, [engine], "{system}");
+        assert_eq!(choices.join(" "), engine, "{system}");
     }
 }
 
@@ -162,4 +162,67 @@ fn new_standalone_engines_launch_from_the_right_folder() {
         assert_eq!(spec.args, want, "{engine}");
         assert_eq!(spec.cwd.as_deref(), cwd, "{engine}");
     }
+}
+
+#[test]
+fn mame_core_opens_vsmile_cartridges_through_a_command_file() {
+    let root = crate::test_root("launch-vsmile-mame");
+    let rom = root.join("vsmile/Alphabet Park (USA).bin");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"x").unwrap();
+    let Some(file) = crate::retroarch::core_file("mame") else {
+        return;
+    };
+    let cores = crate::retroarch::cores_dir();
+    std::fs::create_dir_all(&cores).unwrap();
+    std::fs::write(cores.join(file), b"core").unwrap();
+    let manifest = crate::engine("retroarch").unwrap();
+    let installation = crate::Installation {
+        engine: "retroarch".into(),
+        origin: crate::Origin::System,
+        version: None,
+        program: "retroarch".into(),
+        flatpak: None,
+        dir: None,
+        size: 0,
+    };
+    let opened = |system: &str| {
+        let spec = crate::launch::command(&crate::launch::LaunchInput {
+            manifest: &manifest,
+            installation: &installation,
+            game: &crate::launch::GameFile {
+                path: rom.clone(),
+                system: system.into(),
+                scummvm: None,
+            },
+            core: Some("mame"),
+            values: &manifest.option_values(&Default::default()),
+            bios: &crate::bios::BiosIndex::default(),
+            own_settings: false,
+        })
+        .unwrap();
+        std::path::PathBuf::from(spec.args.last().unwrap())
+    };
+    let cmd = opened("vsmile");
+    assert_eq!(cmd.file_name().unwrap(), "Alphabet Park (USA).cmd");
+    assert_eq!(
+        std::fs::read_to_string(cmd).unwrap(),
+        format!(
+            "vsmile -rp \"{}\" -cart \"{}\"\n",
+            rom.parent().unwrap().display(),
+            rom.display()
+        )
+    );
+    assert_eq!(opened("arcade"), rom);
+}
+
+#[test]
+fn only_mame_needs_the_vsmile_bios() {
+    use crate::launch::BiosMissing;
+    let (system, none) = (get("vsmile").unwrap(), crate::bios::BiosIndex::default());
+    let check = |engine: &str| {
+        BiosMissing::check_for_engine(system, &crate::engine(engine).unwrap(), &none)
+    };
+    assert!(check("vdream").is_ok());
+    assert!(check("retroarch").is_err());
 }
