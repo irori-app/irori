@@ -40,6 +40,7 @@ impl Sheet {
         w: &mut Window,
         cx: &mut App,
     ) {
+        studio::art::gallery(cx);
         let mut catalog = crate::widgets::Catalog::default();
         catalog.entry = entry;
         catalog.art = Some(studio::art::source);

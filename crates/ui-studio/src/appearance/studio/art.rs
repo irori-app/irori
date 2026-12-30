@@ -7,6 +7,7 @@ use gpui_kit::{Asset, ImageCacheError, ImageSource};
 pub(super) struct Samples {
     pub(super) diagrams: workbench::Diagrams,
     users: usize,
+    gallery: bool,
     retirement: Option<gpui_kit::Task<()>>,
     loaded: Vec<Arc<Image>>,
 }
@@ -15,8 +16,19 @@ impl gpui_kit::Global for Samples {}
 
 pub(in super::super) fn open(cx: &mut App) {
     let samples = cx.default_global::<Samples>();
+    if samples.users == 0 {
+        samples.gallery = false;
+    }
     samples.retirement = None;
     samples.users += 1;
+}
+
+// Only the widget gallery reuses the illustration set during repeated edits.
+// Other surfaces keep the original immediate teardown of the editor atlas.
+pub(in super::super) fn gallery(cx: &mut App) {
+    if cx.has_global::<Samples>() {
+        cx.global_mut::<Samples>().gallery = true;
+    }
 }
 
 pub(in super::super) fn close(cx: &mut App) {
@@ -31,7 +43,8 @@ pub(in super::super) fn close(cx: &mut App) {
     // Keep only the six immutable illustrations across a rapid reopen. The
     // document, previews from user files and generated diagrams never wait.
     samples.diagrams = Default::default();
-    if !samples.loaded.is_empty()
+    if samples.gallery
+        && !samples.loaded.is_empty()
         && let Some(&StudioReclaim(schedule)) = cx.try_global()
     {
         // Sweep the editor immediately, even if a new session cancels the
@@ -108,6 +121,7 @@ mod tests {
     fn last_editor_evicts_only_private_samples(cx: &mut TestAppContext) {
         let art = preview::sample(1).image(true);
         cx.update(|cx| {
+            cx.set_global(StudioReclaim(|_| {}));
             open(cx);
             open(cx);
         });
@@ -163,6 +177,7 @@ mod tests {
         cx.update(|cx| {
             cx.set_global(StudioReclaim(|_| {}));
             open(cx);
+            gallery(cx);
             let _ = cx.fetch_asset::<Samples>(&art);
         });
         cx.run_until_parked();
@@ -176,6 +191,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|cx| {
             assert!(cx.has_asset::<Samples>(&art));
+            gallery(cx);
             close(cx);
         });
         cx.run_until_parked();
