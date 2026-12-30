@@ -15,7 +15,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, WeakEntity, Window, div,
 };
-use irori_core::WineInstallation;
+use irori_settings_schema::WineInstallation;
 use irori_ui::components::{
     CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
 };

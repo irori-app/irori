@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 
 use crate::client::{FileReport, Ludusavi, Operation, Shared, parse_operation};
 

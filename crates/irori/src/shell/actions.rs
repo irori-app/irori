@@ -45,7 +45,8 @@ pub(crate) fn report_launch_error(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    if irori_ui::save_conflict::resolve_launch_error(id, Default::default(), e, window, cx) {
+    if irori_ui_dialogs::save_conflict::resolve_launch_error(id, Default::default(), e, window, cx)
+    {
         return true;
     }
     irori_ui::toast::Toast::error(format!("{e:#}"))

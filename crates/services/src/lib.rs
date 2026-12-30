@@ -9,110 +9,130 @@
 
 #![forbid(unsafe_code)]
 
-mod accounts;
+pub use irori_services_userdata::accounts;
 pub mod achievements;
 pub use irori_app_update::app_update;
-pub mod art_cache;
-mod artwork_fill;
-pub mod audio;
+pub use irori_services_hardware::audio;
+pub use irori_services_metadata::animated_art;
+pub use irori_services_metadata::art_cache;
+pub use irori_services_metadata::artwork_fill;
+#[path = "system/background.rs"]
 mod background;
+#[path = "launch_support/background_game.rs"]
 mod background_game;
-pub mod backup_paths;
-pub mod bluetooth;
-mod brightness;
-pub mod capture;
+pub use irori_services_hardware::bluetooth;
+pub use irori_services_hardware::brightness;
+pub use irori_services_hardware::capture;
+pub use irori_services_userdata::backup_paths;
+#[path = "library_ops/category_file.rs"]
 pub mod category_file;
-pub mod copies;
-mod debrid;
-mod discord;
-pub mod displays;
+pub use irori_services_hardware::discord;
+pub use irori_services_hardware::displays;
+pub use irori_services_userdata::copies;
+pub use irori_services_web_downloads::debrid;
+#[path = "downloads/power.rs"]
 mod download_power;
+#[path = "downloads/space.rs"]
 mod download_space;
+#[path = "downloads/queue.rs"]
 mod downloads;
-pub mod drives;
+pub use irori_services_hardware::drives;
+#[path = "runtime_ops/dsu.rs"]
 mod dsu;
+#[path = "library_ops/duplicates.rs"]
 pub mod duplicates;
+#[path = "runtime_ops/engine_health.rs"]
 pub mod engine_health;
 mod engines;
+#[path = "system/extensions.rs"]
 pub mod extensions;
-mod facts;
-pub mod field_rules;
+pub use irori_services_userdata::field_rules;
+#[path = "runtime_ops/file_achievements.rs"]
 pub mod file_achievements;
+#[path = "downloads/files.rs"]
 mod files;
 pub(crate) use irori_platform::follow;
+#[path = "runtime_ops/frame_gen.rs"]
 pub mod frame_gen;
 pub mod game_settings_io;
+#[path = "system/game_window.rs"]
 pub mod game_window;
-mod gamedb;
 pub mod games;
+#[path = "system/gamescope_atoms.rs"]
 pub mod gamescope_atoms;
+#[path = "system/github.rs"]
 mod github;
-pub mod gpu_hide;
+pub use irori_services_hardware::gpu_hide;
+#[path = "system/gpu_preference.rs"]
 mod gpu_preference;
+#[path = "library_ops/hidden_lock.rs"]
 pub mod hidden_lock;
+#[path = "system/hooks.rs"]
 mod hooks;
-pub mod how_it_starts;
-mod igdb;
 pub(crate) use irori_platform::inhibit;
+#[path = "launch_support/installer_run.rs"]
 mod installer_run;
-pub mod journal;
+pub use irori_services_userdata::journal;
+#[path = "system/keyring_unlock.rs"]
 mod keyring_unlock;
-mod launchbox_details;
-mod launchbox_pc;
 mod library;
+#[path = "downloads/local_tasks.rs"]
 pub mod local_tasks;
-mod lutris;
+pub use irori_services_metadata::logo_art;
 pub mod mangohud;
-pub mod media;
-pub mod screenscraper;
 pub(crate) use irori_platform::network;
-pub mod now_playing;
-mod other_launchers;
-pub mod play_status;
+pub use irori_services_hardware::now_playing;
+pub use irori_services_metadata::media;
+pub use irori_services_metadata::screenscraper;
+pub use irori_services_userdata::play_status;
 pub mod playtime_sync;
 pub use playtime_sync::PlaytimeSyncReport;
+#[path = "system/power.rs"]
 pub mod power;
+#[path = "launch_support/prefixes.rs"]
 pub mod prefixes;
-mod program_icons;
 mod programs;
-pub mod related;
+pub use irori_services_userdata::related;
+#[path = "launch_support/running.rs"]
 mod running;
-pub mod sc_controller;
+pub use irori_services_hardware::sc_controller;
+#[path = "system/satellite_wiring.rs"]
+mod satellite_wiring;
+#[path = "system/screen.rs"]
 pub mod screen;
-pub mod screenshots;
-pub mod scripts;
-pub mod search;
 pub use irori_app_update::self_update;
-pub mod sessions;
-mod settings;
-pub mod settings_migration;
+pub use irori_services_hardware::screenshots;
+pub use irori_services_userdata::search;
+pub use irori_services_userdata::sessions;
+pub use irori_services_userdata::settings;
+pub use irori_services_userdata::settings_migration;
+#[path = "system/sleep_watch.rs"]
 mod sleep_watch;
-pub mod smart_categories;
-mod status;
+pub use irori_services_userdata::smart_categories;
+pub use irori_services_userdata::status;
 pub mod steam_launch_compose;
-mod steam_link;
+pub use irori_services_metadata::steam_link;
+#[path = "launch_support/steam_overlay.rs"]
 mod steam_overlay;
-pub mod steam_reception;
+pub use irori_services_metadata::steam_reception;
+#[path = "launch_support/steam_shortcuts.rs"]
 mod steam_shortcuts;
-mod steam_tags;
-mod steamgrid;
-pub mod storage;
-mod store_facts;
+pub use irori_services_metadata::store_facts;
+#[path = "system/store_registry.rs"]
 mod store_registry;
-pub mod text_inject;
 pub use irori_platform::trash;
+pub use irori_services_hardware::text_inject;
 pub mod troubleshoot;
 pub mod updates;
+#[path = "library_ops/user_actions.rs"]
 mod user_actions;
-pub mod userdata;
-mod userdata_collections;
+pub use irori_services_userdata::userdata;
+pub use irori_services_userdata::userdata_collections;
+#[path = "runtime_ops/vkbasalt.rs"]
 pub mod vkbasalt;
-mod vndb;
-pub mod web_downloads;
-pub mod wifi;
-mod wikipedia;
-mod windows_files;
-pub mod windows_sandbox;
+pub use irori_services_hardware::wifi;
+pub use irori_services_hardware::windows_sandbox;
+pub use irori_services_web_downloads::web_downloads;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -121,7 +141,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use irori_core::{DynStore, Event, EventBus, Notice, NoticeLevel, Runner, SessionExpired};
+use irori_core::{Event, EventBus, Notice, NoticeLevel, Runner, SessionExpired};
+use irori_settings_schema::{AppSettings, DynStore, SettingsFn, controller_prefs};
 use parking_lot::{Mutex, RwLock};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, broadcast};
@@ -153,10 +174,10 @@ pub use games::{
     ExeStartDirInput, FirstLaunchOffer, GameExecutableCandidate, LaunchCancelled, LaunchParams,
     MoveReport, PrefixChoice, RunningGame, SAVE_SYNC_TIMEOUT, StreamClient, resolve_game_exe_path,
 };
-pub use igdb::IgdbStatus;
 pub use installer_run::{InstallerFailure, analyze_installer_failure};
 pub use irori_app_update::env_info::{self, DiagnosticEnv, install_format_label};
 pub use irori_engines::rom_sources::{Plan as RomPlan, RomSource, SourceKind as RomSourceKind};
+pub use irori_services_metadata::IgdbStatus;
 pub use journal::{Journal, JournalEntry, LeftOff};
 pub use keyring_unlock::LOGINS_LOCKED_NOTICE;
 pub use library::{
@@ -168,7 +189,6 @@ pub use play_status::{EffectiveStatus, PlayStatus, PlayStatusRecord, StatusChang
 pub use power::{Permission, PowerAction, PowerSystem};
 pub use prefixes::AffectedDefaultPrefixGame;
 pub use screenshots::{Screenshot, ScreenshotIndex};
-pub use scripts::{ScriptInstall, ScriptProgress, ScriptPrompt, ScriptRun};
 pub use self_update::SelfUpdateChannel;
 pub use sessions::{Session, SessionPrecision};
 pub use settings::SettingsService;
@@ -179,7 +199,6 @@ pub use smart_categories::{
 pub use status::StatusRegistry;
 pub use steam_link::{STEAM_NONE, SteamAppMetadata, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
-pub use storage::{CleanupKind, StorageReport};
 pub use store_facts::{DetailsReport, FetchedApply, ScoreFetchProgress, ScoreFetchReport};
 pub use store_registry::{StoreRegistryHandle, UnregisterStoreResult};
 pub use updates::*;
@@ -190,16 +209,15 @@ pub use web_downloads::{
     TorrentFileEntry, TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind,
     WebDownloadRequest, WebDownloadSnapshot, WebDownloadState, WebDownloadTransport,
 };
-pub use windows_files::can_open_windows_files_by_default;
 pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
 
 /// Whether the network mode settles being online without a probe: working
 /// offline never is, "always online" always is; `None` probes.
-fn decided_online(mode: irori_core::net::NetworkMode) -> Option<bool> {
+fn decided_online(mode: irori_core::NetworkMode) -> Option<bool> {
     match mode {
-        irori_core::net::NetworkMode::Offline => Some(false),
-        irori_core::net::NetworkMode::Online => Some(true),
-        irori_core::net::NetworkMode::Auto => None,
+        irori_core::NetworkMode::Offline => Some(false),
+        irori_core::NetworkMode::Online => Some(true),
+        irori_core::NetworkMode::Auto => None,
     }
 }
 
@@ -216,7 +234,7 @@ const CLIENT_ACTION_RESCAN_COOLDOWN_SECS: u64 = 2;
 
 /// Whether the third-party launchers' games are due a rescan
 /// (`iroriLaunchersRescan` minutes since the last, while they are listed).
-fn launchers_rescan_due(app: &irori_core::AppSettings, since: Duration) -> bool {
+fn launchers_rescan_due(app: &AppSettings, since: Duration) -> bool {
     app.third_party_launchers
         && app.launchers_rescan > 0
         && since >= Duration::from_secs(u64::from(app.launchers_rescan) * 60)
@@ -233,19 +251,17 @@ pub struct Inner {
     rt: &'static Runtime,
     pub bus: EventBus,
     pub settings: Arc<SettingsService>,
-    pub userdata: UserDataService,
-    facts: facts::FactsService,
-    store_facts: store_facts::StoreFactsService,
-    steam_tags: steam_tags::SteamTagsService,
-    program_icons: program_icons::ProgramIcons,
-    steam_links: steam_link::SteamLinkService,
+    pub userdata: Arc<UserDataService>,
+    pub metadata: irori_services_metadata::MetadataService,
+    pub hw: irori_services_hardware::HardwareService,
+    pub web: irori_services_web_downloads::WebDownloadsService,
     hidden_lock: hidden_lock::HiddenLock,
     pub statuses: StatusRegistry,
-    stores: RwLock<BTreeMap<Runner, DynStore>>,
+    stores: Arc<RwLock<BTreeMap<Runner, DynStore>>>,
     /// Extension IDs awaiting user consent (`PendingConsent`), held in
     /// `Paused` state by `download_worker` and preserved by shortcut/Sunshine sync.
     pending_consent_extensions: RwLock<std::collections::HashSet<String>>,
-    library: RwLock<Arc<LibrarySnapshot>>,
+    library: Arc<RwLock<Arc<LibrarySnapshot>>>,
     /// Serializes snapshot assembly and publication in `rebuild_library_inner`
     /// so concurrent rebuilds cannot overwrite newer state with an older snapshot.
     library_rebuild: Mutex<()>,
@@ -255,12 +271,6 @@ pub struct Inner {
     files: Mutex<files::FilesState>,
     files_wake: Notify,
     rate_limiter: irori_depot::SharedRateLimiter,
-    web_downloads: Mutex<web_downloads::WebDownloadsState>,
-    web_downloads_wake: Notify,
-    web_downloads_progress_wake: Notify,
-    web_extract_slots: Arc<tokio::sync::Semaphore>,
-    aria2: Arc<web_downloads::aria2::Aria2Supervisor>,
-    sideload_bridge: RwLock<Option<Arc<dyn web_downloads::SideloadBridge>>>,
     running: Mutex<BTreeMap<irori_core::GameId, games::RunningGame>>,
     /// Per-prefix async locks so concurrent preparations never race on the
     /// same Wine prefix / wineserver.
@@ -283,7 +293,7 @@ pub struct Inner {
     update_check_failed: RwLock<Vec<Runner>>,
     /// New versions of Wine builds, translation layers and emulators.
     components: updates::ComponentUpdates,
-    online: AtomicBool,
+    online: Arc<AtomicBool>,
     /// Started in interactive desktop mode (vs headless CLI).
     interactive: bool,
     /// Started for tests ([`Backend::start_for_tests`]): nothing reaches the
@@ -295,8 +305,6 @@ pub struct Inner {
     web_auto_paused: AtomicBool,
     screen_off_hold: AtomicBool,
     steam_shortcuts_shown: std::sync::atomic::AtomicUsize,
-    presence: discord::Presence,
-    now_playing: Arc<now_playing::NowPlayingService>,
     dsu: dsu::DsuService,
     expired_logins: RwLock<BTreeMap<Runner, String>>,
     /// Already notified this session that Aurelia needs a Steam login during
@@ -306,7 +314,7 @@ pub struct Inner {
     updates_checked: AtomicBool,
     /// Every store has read its state from disk and the initial library snapshot
     /// has been built.
-    stores_ready: AtomicBool,
+    stores_ready: Arc<AtomicBool>,
     /// Event-driven wakeup paired with `stores_ready` so callers never poll.
     stores_ready_tx: tokio::sync::watch::Sender<bool>,
     /// Stores whose initial `init()` failed, recorded in runner order.
@@ -317,19 +325,6 @@ pub struct Inner {
     achievement_store: achievements::AchievementStore,
     /// Fixes tried and exit codes, for launch troubleshooting.
     troubleshoot: troubleshoot::TroubleshootState,
-    /// The user's IGDB application.
-    igdb: igdb::IgdbState,
-    /// Cached LaunchBox index availability on disk (refreshed off the UI thread).
-    launchbox_ready: AtomicBool,
-    /// LizardByte GameDB keyless PC fallback client.
-    gamedb: gamedb::GameDbState,
-    /// Lutris keyless fallback client.
-    lutris: lutris::LutrisState,
-    /// Wikipedia keyless localized summary fallback client.
-    wikipedia: wikipedia::WikipediaState,
-    screenscraper: screenscraper::State,
-    /// The VNDB client, shared so requests stay spaced.
-    vndb: vndb::VndbState,
     /// True while startup `Store::init` tasks are running; suppresses premature
     /// event-loop `rebuild_library` storms until the single initial snapshot is built.
     init_in_progress: AtomicBool,
@@ -345,9 +340,6 @@ pub struct Inner {
     /// without letting non-rebuild `LibraryUpdated` pokes suppress real changes.
     last_refresh_rev: std::sync::atomic::AtomicU64,
     github: github::GithubState,
-    steamgrid: steamgrid::SteamGridState,
-    artwork_fill: artwork_fill::ArtworkFillCoordinator,
-    debrid: debrid::DebridState,
     /// Unix timestamp (seconds) of the most recent external-client install,
     /// uninstall, or verify action (`0` when none is pending). Enables a
     /// lock-free fast path on window activation.
@@ -375,7 +367,7 @@ impl Backend {
     /// state synchronously; store initialisation and the first library build
     /// run in the background (watch for [`Event::LibraryUpdated`]).
     pub fn start(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
     ) -> anyhow::Result<Self> {
         Self::start_with(make_stores, true, false)
     }
@@ -387,7 +379,7 @@ impl Backend {
     /// Sunshine or graphics-preference watch. The first library build is the
     /// only one, so a test sees no second rebuild racing its assertions.
     pub fn start_for_tests(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
     ) -> anyhow::Result<Self> {
         Self::start_with(make_stores, true, true)
     }
@@ -395,13 +387,13 @@ impl Backend {
     /// Like [`Backend::start`] for one-shot command-line use: no startup
     /// refresh, compatibility-data update or periodic checks.
     pub fn start_headless(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
     ) -> anyhow::Result<Self> {
         Self::start_with(make_stores, false, false)
     }
 
     fn start_with(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
         interactive: bool,
         isolated: bool,
     ) -> anyhow::Result<Self> {
@@ -418,7 +410,15 @@ impl Backend {
         let _guard = rt.enter();
         let bus = EventBus::new();
         let extensions = Arc::new(extensions::ExtensionHost::default());
-        let settings = Arc::new(SettingsService::load(bus.clone(), extensions.clone()));
+        let ext_for_settings = extensions.clone();
+        let settings = Arc::new(SettingsService::load(
+            bus.clone(),
+            Arc::new(move |app, id, o| {
+                ext_for_settings
+                    .extension::<extensions::PrefixHooks>()
+                    .and_then(|h| (h.resolve_settings)(app, id, o))
+            }),
+        ));
         if !isolated {
             settings.drive_network_policy();
         }
@@ -432,7 +432,7 @@ impl Backend {
         {
             settings.update_app(|s| s.steam_local = false);
         }
-        let settings_fn: irori_core::SettingsFn = {
+        let settings_fn: SettingsFn = {
             let settings = settings.clone();
             Arc::new(move || settings.app())
         };
@@ -444,33 +444,68 @@ impl Backend {
         });
         let initial_speed_bps = u64::from(settings.app().max_download_speed) * 1024;
         let allow_web_auto_start = interactive && !isolated;
+        let userdata = Arc::new(UserDataService::load(bus.clone()));
+        let stores = Arc::new(RwLock::new(
+            stores.into_iter().map(|s| (s.runner(), s)).collect(),
+        ));
+        let library = Arc::new(RwLock::new(Arc::new(LibrarySnapshot::default())));
+        let online = Arc::new(AtomicBool::new(true));
+        let stores_ready = Arc::new(AtomicBool::new(false));
+        let metadata =
+            irori_services_metadata::MetadataService::load(irori_services_metadata::MetadataDeps {
+                rt,
+                bus: bus.clone(),
+                settings: settings.clone(),
+                userdata: userdata.clone(),
+                stores: stores.clone(),
+                library: library.clone(),
+                online: online.clone(),
+                stores_ready: stores_ready.clone(),
+                isolated,
+                ext_host: ext_host.clone(),
+            });
+        let hw =
+            irori_services_hardware::HardwareService::load(irori_services_hardware::HardwareDeps {
+                rt,
+                bus: bus.clone(),
+                settings: settings.clone(),
+                userdata: userdata.clone(),
+                stores: stores.clone(),
+                library: library.clone(),
+                isolated,
+            });
+        let rate_limiter = irori_depot::SharedRateLimiter::new(initial_speed_bps);
+        let web = irori_services_web_downloads::WebDownloadsService::load(
+            irori_services_web_downloads::WebDownloadsDeps {
+                rt,
+                bus: bus.clone(),
+                settings: settings.clone(),
+                library: library.clone(),
+                online: online.clone(),
+                isolated,
+                rate_limiter: rate_limiter.clone(),
+                allow_auto_start: allow_web_auto_start,
+            },
+        );
         let backend = Backend(Arc::new(Inner {
             rt,
             settings,
-            userdata: UserDataService::load(bus.clone()),
-            facts: facts::FactsService::load(),
-            store_facts: store_facts::StoreFactsService::load(),
-            steam_tags: steam_tags::SteamTagsService::load(),
-            program_icons: program_icons::ProgramIcons::load(),
-            steam_links: steam_link::SteamLinkService::load(),
+            userdata,
+            metadata,
+            hw,
+            web,
             hidden_lock: hidden_lock::HiddenLock::load(),
             statuses: StatusRegistry::new(bus.clone()),
-            stores: RwLock::new(stores.into_iter().map(|s| (s.runner(), s)).collect()),
+            stores,
             pending_consent_extensions: RwLock::new(std::collections::HashSet::new()),
-            library: RwLock::new(Arc::new(LibrarySnapshot::default())),
+            library,
             library_rebuild: Mutex::new(()),
             downloads: Mutex::new(downloads::QueueState::load()),
             downloads_wake: Notify::new(),
             local_tasks: Mutex::new(local_tasks::LocalTasksState::default()),
             files: Mutex::new(files::FilesState::default()),
             files_wake: Notify::new(),
-            rate_limiter: irori_depot::SharedRateLimiter::new(initial_speed_bps),
-            web_downloads: Mutex::new(web_downloads::WebDownloadsState::load(allow_web_auto_start)),
-            web_downloads_wake: Notify::new(),
-            web_downloads_progress_wake: Notify::new(),
-            web_extract_slots: Arc::new(tokio::sync::Semaphore::new(1)),
-            aria2: web_downloads::aria2::Aria2Supervisor::new(),
-            sideload_bridge: RwLock::new(None),
+            rate_limiter,
             running: Mutex::new(BTreeMap::new()),
             prefix_locks: Mutex::new(std::collections::HashMap::new()),
             mangohud_sync: mangohud::LiveSyncCoordinator::default(),
@@ -481,7 +516,7 @@ impl Backend {
             updates: RwLock::new(Arc::default()),
             update_check_failed: RwLock::new(Vec::new()),
             components: updates::ComponentUpdates::load(),
-            online: AtomicBool::new(true),
+            online,
             interactive,
             isolated,
             sessions_adopted_tx: tokio::sync::watch::Sender::new(false),
@@ -490,33 +525,21 @@ impl Backend {
             web_auto_paused: AtomicBool::new(false),
             screen_off_hold: AtomicBool::new(false),
             steam_shortcuts_shown: std::sync::atomic::AtomicUsize::new(0),
-            presence: discord::Presence::default(),
-            now_playing: Arc::new(now_playing::NowPlayingService::default()),
             dsu: dsu::DsuService::default(),
             expired_logins: RwLock::new(BTreeMap::new()),
             aurelia_auth_notified: AtomicBool::new(false),
             updates_checked: AtomicBool::new(false),
-            stores_ready: AtomicBool::new(false),
+            stores_ready,
             stores_ready_tx: tokio::sync::watch::Sender::new(false),
             store_init_errors: Mutex::new(Vec::new()),
             app_update: app_update::AppUpdater::load(interactive),
             achievement_store: achievements::AchievementStore::default(),
             troubleshoot: Default::default(),
-            igdb: Default::default(),
-            launchbox_ready: AtomicBool::new(false),
-            gamedb: Default::default(),
-            lutris: Default::default(),
-            wikipedia: Default::default(),
-            screenscraper: screenscraper::State::load(isolated),
-            vndb: Default::default(),
             init_in_progress: AtomicBool::new(false),
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
             refresh_dirty: AtomicBool::new(false),
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
             github: Default::default(),
-            steamgrid: Default::default(),
-            artwork_fill: Default::default(),
-            debrid: Default::default(),
             last_client_action_at: std::sync::atomic::AtomicU64::new(0),
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
             recent_client_actions: Mutex::new(BTreeMap::new()),
@@ -526,25 +549,18 @@ impl Backend {
             packs: irori_extensions::PacksService::new(irori_core::Paths::get().data.join("packs")),
             bus,
         }));
+        backend.wire_satellites();
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
             backend: backend.clone(),
         }));
         backend.register_launch_hook(Arc::new(games::ExtensionLaunchHook::default()));
-        if !isolated && cfg!(windows) {
-            let b = backend.clone();
-            backend
-                .settings
-                .set_firewall_reconcile(Arc::new(move |action| {
-                    b.reconcile_sandbox_firewall_async(action);
-                }));
-        }
         if !isolated {
-            backend.refresh_launchbox_ready_async();
+            backend.metadata.refresh_launchbox_ready_async();
         }
         backend.spawn_background_tasks(interactive);
-        backend.spawn_screenscraper_dev_load();
+        backend.metadata.spawn_screenscraper_dev_load();
         if interactive && !isolated {
-            backend.start_now_playing_watcher();
+            backend.hw.start_now_playing_watcher();
             backend.start_sleep_watcher();
             backend.sync_dsu_server();
         }
@@ -658,7 +674,7 @@ impl Backend {
             .unwrap_or_else(|| runner.store_name().to_string())
     }
 
-    pub(crate) fn store_manages_installs_directly(&self, runner: &Runner) -> bool {
+    pub fn store_manages_installs_directly(&self, runner: &Runner) -> bool {
         let caps = self.store_capabilities(runner);
         caps.manages_installs && !caps.has_client
     }
@@ -680,23 +696,23 @@ impl Backend {
 
     /// Whether the user asked Irori to work offline.
     pub fn working_offline(&self) -> bool {
-        self.settings.app().network_mode == irori_core::net::NetworkMode::Offline
+        self.settings.app().network_mode == irori_core::NetworkMode::Offline
     }
 
     /// Shared Steam public API client (for news, releases, and store lookups).
     pub fn steam_client(&self) -> anyhow::Result<irori_steam_api::Client> {
-        self.steam_links.client()
+        self.metadata.steam_links.client()
     }
 
     /// Record a PCGamingWiki-discovered Steam App ID link for `key`.
     pub fn note_steam_wiki_link(&self, key: &str, app_id: Option<u32>) {
-        self.steam_links.note_wiki(key, app_id);
+        self.metadata.steam_links.note_wiki(key, app_id);
     }
 
-    /// Fails with [`irori_core::net::WorkingOffline`] while working offline.
+    /// Fails with [`irori_core_io::net::WorkingOffline`] while working offline.
     pub fn ensure_online(&self) -> anyhow::Result<()> {
         if self.working_offline() {
-            return Err(irori_core::net::WorkingOffline.into());
+            return Err(irori_core_io::net::WorkingOffline.into());
         }
         Ok(())
     }
@@ -706,9 +722,9 @@ impl Backend {
     pub fn set_working_offline(&self, offline: bool) {
         self.settings.update_app(|s| {
             s.network_mode = if offline {
-                irori_core::net::NetworkMode::Offline
+                irori_core::NetworkMode::Offline
             } else {
-                irori_core::net::NetworkMode::Auto
+                irori_core::NetworkMode::Auto
             };
         });
     }
@@ -720,11 +736,11 @@ impl Backend {
         let online = self.check_connectivity().await;
         self.pause_downloads_while_offline(was_online, online);
         if self.working_offline() {
-            self.aria2.shutdown().await;
+            self.web.aria2.shutdown().await;
         }
         if online && !was_online {
             self.downloads_wake.notify_one();
-            self.web_downloads_wake.notify_one();
+            self.web.notify_wake();
         }
     }
 
@@ -735,8 +751,8 @@ impl Backend {
         if !self.downloads.lock().active.is_empty() {
             self.pause_downloads();
         }
-        if self.web_downloads.lock().has_active() {
-            self.pause_web_downloads();
+        if self.web.has_active() {
+            self.web.pause_web_downloads();
         }
     }
 
@@ -745,7 +761,7 @@ impl Backend {
         self.auto_paused.store(false, Ordering::Relaxed);
         self.web_auto_paused.store(false, Ordering::Relaxed);
         self.resume_downloads();
-        self.resume_web_downloads();
+        self.web.resume_web_downloads();
     }
 
     /// Whether ANY store download, file extra download, or web download /
@@ -756,16 +772,16 @@ impl Backend {
             !q.paused && !q.active.is_empty()
         };
         let files_active = self.files.lock().list.iter().any(FileDownload::is_active);
-        let web_active = self.web_downloads.lock().has_busy_or_unpaused_work();
+        let web_active = self.web.has_busy_or_unpaused_work();
         store_active || files_active || web_active
     }
 
     /// Gracefully stop active web downloads and shut down any on-demand `aria2c`
     /// daemon before application exit.
     pub async fn shutdown(&self) {
-        self.cancel_torrent_preview();
-        self.pause_web_downloads_for_shutdown();
-        self.aria2.shutdown().await;
+        self.web.cancel_torrent_preview();
+        self.web.pause_web_downloads_for_shutdown();
+        self.web.aria2.shutdown().await;
         self.ext_host.shutdown().await;
         self.boot_guard.clear_after_first_frame();
         for hook in self.extensions.launch_hooks() {
@@ -790,15 +806,14 @@ impl Backend {
                 .list
                 .iter()
                 .any(|f| f.state == FileState::Running);
-            let direct_running = self.web_downloads.lock().has_running_direct();
+            let direct_running = self.web.has_running_direct();
             store_running || file_running || direct_running
         };
-        let aria2_active =
-            self.web_downloads.lock().has_running_bt() || self.aria2.has_active_leases();
+        let aria2_active = self.web.has_running_bt() || self.web.aria2.has_active_leases();
         let (depot_cap, aria2_cap) = split_bandwidth_budget(total_cap, depot_active, aria2_active);
         self.rate_limiter.set_limit(depot_cap);
         if aria2_active {
-            let aria2 = self.aria2.clone();
+            let aria2 = self.web.aria2.clone();
             self.spawn(async move {
                 aria2.set_global_download_limit(aria2_cap).await;
             });
@@ -819,7 +834,7 @@ impl Backend {
                 .list
                 .iter()
                 .any(|f| f.state == FileState::Running)
-            || self.web_downloads.lock().has_running_direct();
+            || self.web.has_running_direct();
         split_bandwidth_budget(total_cap, depot_active, true).1
     }
 
@@ -837,13 +852,13 @@ impl Backend {
     /// Ask GitHub for a new version of Irori now, however recent the last
     /// check ("Check now").
     pub async fn check_app_update(&self) -> anyhow::Result<AppUpdateStatus> {
-        self.check_app_update_with_kind(irori_core::github_releases::CheckKind::Manual)
+        self.check_app_update_with_kind(irori_core_io::github_releases::CheckKind::Manual)
             .await
     }
 
     async fn check_app_update_with_kind(
         &self,
-        check: irori_core::github_releases::CheckKind,
+        check: irori_core_io::github_releases::CheckKind,
     ) -> anyhow::Result<AppUpdateStatus> {
         self.app_update.set_checking(true);
         self.bus.emit(Event::AppUpdateChanged);
@@ -859,6 +874,17 @@ impl Backend {
     pub async fn install_app_update(&self) -> anyhow::Result<()> {
         use anyhow::Context as _;
         use std::sync::atomic::AtomicU8;
+        if self.is_online() && self.app_update.kind().can_check_manually() {
+            if let Err(e) = self
+                .app_update
+                .check(irori_core_io::github_releases::CheckKind::Manual)
+                .await
+            {
+                tracing::debug!("refreshing latest release before install: {e:#}");
+            } else {
+                self.bus.emit(Event::AppUpdateChanged);
+            }
+        }
         let status = self.app_update();
         let Some(release) = status.available else {
             anyhow::bail!("There is no newer Irori to install");
@@ -891,11 +917,11 @@ impl Backend {
             &release.version,
             std::env::consts::ARCH,
             &progress,
-            &irori_core::process::CancellationToken::new(),
+            &irori_core::CancellationToken::new(),
         )
         .await
         .and_then(|staged| {
-            irori_core::json_store::write(self.app_update.staged_record(), &staged)
+            irori_core_io::json_store::write(self.app_update.staged_record(), &staged)
                 .context("Couldn't save the update")?;
             Ok(staged)
         });
@@ -927,7 +953,7 @@ impl Backend {
         }
         let record = self.app_update.staged_record().to_path_buf();
         let result = (|| -> anyhow::Result<()> {
-            let staged: self_update::Staged = irori_core::json_store::read(&record)?
+            let staged: self_update::Staged = irori_core_io::json_store::read(&record)?
                 .context("No update is waiting for a restart")?;
             self_update::start_helper(&staged, &record)
         })();
@@ -960,7 +986,7 @@ impl Backend {
             return;
         }
         if let Err(e) = self
-            .check_app_update_with_kind(irori_core::github_releases::CheckKind::Automatic)
+            .check_app_update_with_kind(irori_core_io::github_releases::CheckKind::Automatic)
             .await
         {
             tracing::info!("checking for a new version of Irori: {e:#}");
@@ -1035,27 +1061,13 @@ impl Backend {
                 self.pause_downloads();
                 paused_any = true;
             }
-            let web_should_pause = {
-                let web = self.web_downloads.lock();
-                !web.paused
-                    && web.active.iter().any(|w| {
-                        !w.user_paused
-                            && matches!(
-                                w.state,
-                                WebDownloadState::Queued
-                                    | WebDownloadState::FetchingMetadata
-                                    | WebDownloadState::CloudResolving
-                                    | WebDownloadState::CloudCaching
-                                    | WebDownloadState::Running
-                            )
-                    })
-            };
+            let web_should_pause = self.web.has_offline_pausable_work();
             if web_should_pause {
                 self.web_auto_paused.store(true, Ordering::Relaxed);
-                self.pause_web_downloads_for_offline();
+                self.web.pause_web_downloads_for_offline();
                 paused_any = true;
             } else {
-                let aria2 = self.aria2.clone();
+                let aria2 = self.web.aria2.clone();
                 self.spawn(async move { aria2.shutdown().await });
             }
             if paused_any {
@@ -1085,7 +1097,7 @@ impl Backend {
                 self.resume_downloads();
             }
             if self.web_auto_paused.swap(false, Ordering::Relaxed) {
-                self.resume_web_downloads_from_offline();
+                self.web.resume_web_downloads_from_offline();
             }
         }
     }
@@ -1096,7 +1108,7 @@ impl Backend {
             None if self.isolated => return self.is_online_now(),
             None => match crate::network::is_online().await {
                 Some(online) => online,
-                None => irori_core::http::client()
+                None => irori_core_io::http::client()
                     .head("https://www.gstatic.com/generate_204")
                     .timeout(Duration::from_secs(5))
                     .send()
@@ -1106,7 +1118,7 @@ impl Backend {
         };
         if self.online.swap(ok, Ordering::Relaxed) != ok {
             if ok {
-                self.queue_scores(false);
+                self.metadata.queue_scores(false);
             }
             self.bus.emit(Event::Connectivity(ok));
         }
@@ -1293,7 +1305,7 @@ impl Backend {
         }
     }
 
-    /// Refresh one account of a store (`slot` from [`irori_core::Store::accounts`]).
+    /// Refresh one account of a store (`slot` from [`irori_core::Store<irori_settings_schema::GameSettings>::accounts`]).
     pub async fn refresh_account(
         &self,
         runner: &Runner,
@@ -1369,7 +1381,7 @@ impl Backend {
         let profile = irori_core::Paths::get().store_window_dir(runner);
         let _ = self
             .spawn_blocking(
-                move || match irori_core::fs_guard::remove_dir_all(&profile) {
+                move || match irori_core_io::fs_guard::remove_dir_all(&profile) {
                     Ok(()) => Ok(()),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     Err(e) => Err(e),
@@ -1424,8 +1436,7 @@ impl Backend {
     /// rebuild lazily from disk or in-memory library state on next use.
     pub fn clear_volatile_caches(&self) {
         self.library().clear_search_index();
-        steam_reception::clear_cache();
-        irori_media_hls::clear_volatile_caches();
+        self.metadata.clear_volatile_caches();
         irori_extras::anticheat::clear_cache();
         irori_extras::known_fixes::clear_cache();
         irori_runtime::umu::clear_cache();
@@ -1449,7 +1460,7 @@ impl Backend {
     }
 
     /// Sync SDL controller remap profile files to disk (skipped in isolated test backends).
-    pub fn sync_controller_profiles(&self, prefs: &irori_core::controller_prefs::ControllerPrefs) {
+    pub fn sync_controller_profiles(&self, prefs: &controller_prefs::ControllerPrefs) {
         if !self.isolated {
             prefs.sync_profile_files(irori_core::Paths::get());
         }
@@ -1493,3 +1504,6 @@ pub(crate) use downloads::split_bandwidth_budget;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "downloads/web_tests.rs"]
+mod web_downloads_tests;

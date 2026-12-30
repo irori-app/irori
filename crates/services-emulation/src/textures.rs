@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, Paths};
 use irori_engines::cheevos::Roots;
 use irori_engines::textures::{self, GameTextureContext};
@@ -39,7 +39,7 @@ pub async fn list_emu_texture_packs(
     let ctx = texture_ctx(&resolved);
     let roots = Roots::current();
     let cache_dir = Paths::get().cache.clone();
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     textures::status(
         &ctx,
         &resolved.install,
@@ -64,7 +64,7 @@ pub async fn install_remote_texture_pack(
     let ctx = texture_ctx(&resolved);
     let roots = Roots::current();
     let scratch = Paths::get().cache.join("textures").join("downloads");
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     textures::install::install_remote_pack(
         &ctx,
         &resolved.install,

@@ -1,6 +1,6 @@
 //! Executable selection for Game Jolt installs: prefers Game Jolt's official
 //! `launchOptions.executable_path` (validated inside the install folder), then
-//! falls back to [`irori_core::exe_detect`].
+//! falls back to [`irori_core_io::exe_detect`].
 
 use std::path::{Component, Path, PathBuf};
 
@@ -45,7 +45,7 @@ pub(crate) fn detect_executable(
     title: &str,
 ) -> DetectResult {
     let opts = DetectOptions::for_platform(platform).with_title(title);
-    irori_core::exe_detect::detect(root, &opts)
+    irori_core_io::exe_detect::detect(root, &opts)
 }
 
 /// Apply automatic detection results to `rec`.

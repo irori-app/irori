@@ -2,11 +2,14 @@
 //! slider/choice enumerations shared across Big Picture core and satellites.
 
 use gpui_kit::SharedString;
-use irori_core::controller_prefs::{
-    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset,
-};
-use irori_core::{GameId, GameSettings, InstallPlatform};
+use irori_core::{GameId, InstallPlatform};
 use irori_reshade::{ExistingDllKind, ShaderPackId};
+use irori_settings_schema::{
+    GameSettings,
+    controller_prefs::{
+        ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset,
+    },
+};
 use irori_ui::i18n::{t, t_args};
 
 use super::{EditorRow, PerfRow, PerfSnapshot, label_only};
@@ -349,8 +352,8 @@ pub enum PickerKind {
 /// Only settings affected by choosing one frame generator over another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratorSettings {
-    pub lsfg: irori_core::LsfgSettings,
-    pub afmf: irori_core::AfmfSettings,
+    pub lsfg: irori_settings_schema::LsfgSettings,
+    pub afmf: irori_settings_schema::AfmfSettings,
     pub output: String,
     pub mlfg: bool,
 }

@@ -6,9 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::relative_entry_path;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::archive_guard::relative_entry_path;
 use serde::{Deserialize, Serialize};
 
 use crate::fetch;

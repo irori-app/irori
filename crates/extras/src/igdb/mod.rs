@@ -187,7 +187,7 @@ impl Client {
         if !renew && let Some(t) = held.as_ref().filter(|t| t.expires > Instant::now()) {
             return Ok(t.value.clone());
         }
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .post(&self.endpoints.token)
             .form(&[
                 ("client_id", self.credentials.client_id.as_str()),
@@ -222,7 +222,7 @@ impl Client {
 
     async fn post(&self, endpoint: &str, body: &str, token: &str) -> Result<reqwest::Response> {
         self.limiter.wait().await;
-        irori_core::http::client()
+        irori_core_io::http::client()
             .post(format!("{}/{endpoint}", self.endpoints.api))
             .header("Client-ID", &self.credentials.client_id)
             .bearer_auth(token)
@@ -436,7 +436,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use irori_depot::test_server::{Req, Resp, TestServer};
+    use irori_test_server::{Req, Resp, TestServer};
 
     use super::*;
 

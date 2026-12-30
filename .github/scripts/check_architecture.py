@@ -12,12 +12,15 @@ Checks performed:
    disable default features and never enable the ``tokio`` backend, including
    ``workspace = true`` entries resolved through ``[workspace.dependencies]``;
    ``crates/irori`` must never link ``webkit2gtk`` or ``gtk`` directly.
-3. Orphan ``en.json`` localization key detection across the 7 UI crates (with
-   explicit allowlist for verified dynamic ``format!`` prefixes).
+3. Auto-discovered ``crates/*/locales/en.json`` localization validation:
+   flags orphan keys not referenced anywhere in active ``src/`` (with explicit
+   allowlist for verified dynamic ``format!`` prefixes) and blocks duplicate
+   keys across any two catalogs.
 4. Absolute ban on direct sync IO / subprocess / HTTP calls (``std::fs`` paths
    and imports, ``Command::new``, ``reqwest::``) in production code under
-   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-bigpicture/src/``,
-   and ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
+   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-desktop/src/``,
+   ``crates/ui-dialogs/src/``, ``crates/ui-bigpicture/src/``, and
+   ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
    removed and rejected if recreated).
 5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
    and ``cfg_attr`` equivalents outside test items) across all active crates
@@ -55,10 +58,35 @@ SILENT_DISCARD_BASELINE_REL = ".github/scripts/silent_discard_baseline.json"
 CRATE_LOC_BASELINE_REL = ".github/scripts/crate_loc_baseline.json"
 CRATE_LOC_CEILING = 25_000
 SERVICES_API_BASELINE_REL = ".github/scripts/services_api_baseline.json"
+HUB_COUPLING_BASELINE_REL = ".github/scripts/hub_coupling_baseline.json"
+HUB_API_BASELINE_REL = ".github/scripts/hub_api_baseline.json"
+INTEGRATION_TESTS_BASELINE_REL = ".github/scripts/integration_tests_baseline.json"
+INTEGRATION_TESTS_CEILING = 1
+UI_SPAWN_BASELINE_REL = ".github/scripts/ui_spawn_baseline.json"
+FEATURE_LEAF_MAX_FAN_OUT = 10
+STORE_LEAF_MAX_FAN_IN = 1
+HUB_API_CRATES = ("crates/core", "crates/ui")
 ALLOCATOR_REL = "crates/irori/src/allocator.rs"
 CODEOWNERS_REL = ".github/CODEOWNERS"
 STRICT_RATIO_SLACK = 0.05
 UPDATE_BASELINES_HINT = "python3 .github/scripts/check_architecture.py --update-baselines"
+
+PUB_API_ITEM_RE = re.compile(
+    r"^\s*pub\s+(?:(?:async|const|unsafe)\s+)?(?:fn|struct|enum|trait|type)\s+", re.M
+)
+RENDER_FN_RE = re.compile(r"\bfn\s+render\s*(?:<[^>]*>)?\s*\(")
+DISALLOWED_RENDER_HOTPATH_PATTERNS = (
+    (".sort_by", re.compile(r"\.sort_by\b")),
+    (".sort_unstable_by", re.compile(r"\.sort_unstable_by\b")),
+    ("serde_json::", re.compile(r"\bserde_json::")),
+    ("toml::", re.compile(r"\btoml::")),
+    ("Regex::new", re.compile(r"\bRegex::new\b")),
+)
+DISALLOWED_UI_SPAWN_PATTERNS = (
+    re.compile(r"\btokio::time::interval\b"),
+    re.compile(r"\b(?:std::)?thread::spawn\b"),
+    re.compile(r"\btokio::spawn\b"),
+)
 
 FORBID_UNSAFE_CRATES = frozenset({
     "crates/battlenet",
@@ -73,22 +101,32 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/media-hls",
     "crates/packs",
     "crates/rich-text",
+    "crates/service-types",
     "crates/services",
     "crates/services-backups",
     "crates/services-discover",
     "crates/services-emulation",
+    "crates/services-hardware",
     "crates/services-media-tuning",
+    "crates/services-metadata",
     "crates/services-mods",
     "crates/services-prefixes",
+    "crates/services-userdata",
+    "crates/services-web-downloads",
+    "crates/settings-schema",
     "crates/steam-controller",
     "crates/store-battlenet",
     "crates/store-extension",
     "crates/tact",
+    "crates/test-server",
+    "crates/ui",
     "crates/ui-bigpicture",
+    "crates/ui-dialogs",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
-LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets"})
+LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets", "crates/test-server"})
+LAYER_1_CORE_EXT = frozenset({"crates/core-io", "crates/service-types", "crates/settings-schema"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
@@ -155,12 +193,22 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-backups",
     "crates/services-discover",
     "crates/services-emulation",
+    "crates/services-hardware",
     "crates/services-media-tuning",
+    "crates/services-metadata",
     "crates/services-mods",
     "crates/services-prefixes",
+    "crates/services-userdata",
+    "crates/services-web-downloads",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
-LAYER_5_UI = frozenset({"crates/ui", "crates/settings-registry", "crates/prefix-ui"})
+LAYER_5_UI = frozenset({
+    "crates/ui",
+    "crates/ui-desktop",
+    "crates/ui-dialogs",
+    "crates/settings-registry",
+    "crates/prefix-ui",
+})
 LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
 ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bigpicture",
@@ -185,16 +233,6 @@ ALLOWED_UI_KIT_DEPS = frozenset({"gpui-kit"})
 
 DBUS_ASYNC_IO_CRATES = frozenset({"zbus", "ashpd", "ksni"})
 FORBIDDEN_IRORI_LINUX_DEPS = frozenset({"webkit2gtk", "webkit2gtk-sys", "gtk", "gtk-sys"})
-
-UI_LOCALE_CRATES = (
-    "crates/ui",
-    "crates/irori",
-    "crates/feature-library",
-    "crates/feature-game",
-    "crates/feature-settings",
-    "crates/feature-manage",
-    "crates/feature-bigpicture",
-)
 
 # Verified `format!`-constructed i18n lookup prefixes.
 DYNAMIC_I18N_PREFIXES = (
@@ -305,6 +343,7 @@ def check_five_layer_dag(
     }
     known_fixed = (
         LAYER_1_ZERO
+        | LAYER_1_CORE_EXT
         | LAYER_1_DEPOT
         | LAYER_2_PROTOCOL
         | LAYER_3_DOMAIN
@@ -328,14 +367,20 @@ def check_five_layer_dag(
             problems.append(
                 f"{rel}/Cargo.toml: foundation crate must have zero workspace deps (found: {', '.join(sorted(wd))})"
             )
-        elif rel in LAYER_1_DEPOT:
+        elif rel in LAYER_1_CORE_EXT:
             bad = wd - {"irori-core"}
             if bad:
                 problems.append(
-                    f"{rel}/Cargo.toml: depot may only depend on irori-core (found: {', '.join(sorted(bad))})"
+                    f"{rel}/Cargo.toml: core foundation extension may only depend on irori-core (found: {', '.join(sorted(bad))})"
+                )
+        elif rel in LAYER_1_DEPOT:
+            bad = wd - {"irori-core", "irori-core-io"}
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: depot may only depend on irori-core and irori-core-io (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_2_PROTOCOL:
-            bad = wd & ({"irori-core"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
+            bad = wd & ({"irori-core", "irori-core-io", "irori-settings-schema"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: protocol crate must not depend on core/domain/store/services/UI (found: {', '.join(sorted(bad))})"
@@ -481,15 +526,28 @@ def check_linux_invariants(
                 )
 
 
+def discover_locale_crates(
+    root: Path, excluded: set[str]
+) -> list[tuple[str, Path]]:
+    """Discover every active crate directory containing ``locales/en.json``."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    found: list[tuple[str, Path]] = []
+    for child in sorted(crates_dir.iterdir()):
+        rel = f"crates/{child.name}"
+        en_path = child / "locales" / "en.json"
+        if rel in excluded or not child.is_dir() or not en_path.is_file():
+            continue
+        found.append((rel, en_path))
+    return found
+
+
 def check_orphan_i18n_keys(
     root: Path, excluded: set[str], problems: list[str]
 ) -> None:
-    """Flag keys in UI crates' ``locales/en.json`` not referenced anywhere in active ``src/``."""
-    present_catalogs = [
-        (rel, root / rel / "locales" / "en.json")
-        for rel in UI_LOCALE_CRATES
-        if (root / rel / "locales" / "en.json").is_file()
-    ]
+    """Flag orphan keys and cross-crate duplicate keys across all ``crates/*/locales/en.json``."""
+    present_catalogs = discover_locale_crates(root, excluded)
     if not present_catalogs:
         return
 
@@ -508,15 +566,41 @@ def check_orphan_i18n_keys(
                     continue
                 all_literals.update(STRING_LITERAL_RE.findall(txt))
 
+    seen_keys: dict[str, str] = {}
     for rel, en_path in present_catalogs:
+        dup_in_file: list[str] = []
+
+        def _no_dups(pairs: list[tuple[str, object]]) -> dict[str, object]:
+            local_seen: set[str] = set()
+            out: dict[str, object] = {}
+            for k, v in pairs:
+                if k in local_seen and k not in dup_in_file:
+                    dup_in_file.append(k)
+                local_seen.add(k)
+                out[k] = v
+            return out
+
         try:
-            catalog = json.loads(en_path.read_text(encoding="utf-8"))
+            catalog = json.loads(
+                en_path.read_text(encoding="utf-8"), object_pairs_hook=_no_dups
+            )
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"{rel}/locales/en.json: failed to parse JSON ({exc})")
             continue
+        for dup_key in sorted(dup_in_file):
+            problems.append(
+                f"{rel}/locales/en.json: duplicate localization key `{dup_key}` within the same file"
+            )
         if not isinstance(catalog, dict):
             continue
         for key in sorted(catalog):
+            prev_rel = seen_keys.get(key)
+            if prev_rel is not None:
+                problems.append(
+                    f"{rel}/locales/en.json: duplicate localization key `{key}` already defined in {prev_rel}/locales/en.json"
+                )
+            else:
+                seen_keys[key] = rel
             if any(key.startswith(prefix) for prefix in DYNAMIC_I18N_PREFIXES):
                 continue
             if key not in all_literals:
@@ -578,7 +662,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():
@@ -607,7 +691,7 @@ def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
     observed = _collect_view_io(root)
     for rel, hits in sorted(observed.items()):
         problems.append(
-            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
+            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core-io, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
         )
 
 
@@ -1207,8 +1291,24 @@ def _collect_crate_loc(
     return observed
 
 
+def _record_slack(
+    message: str,
+    problems: list[str],
+    notices: list[str] | None,
+) -> None:
+    """Emit slack notices on pull_request without failing concurrent PRs on baseline edits."""
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        if notices is not None:
+            notices.append(message)
+        return
+    problems.append(message)
+
+
 def check_crate_loc_ratchet(
-    root: Path, excluded: set[str], problems: list[str]
+    root: Path,
+    excluded: set[str],
+    problems: list[str],
+    notices: list[str] | None = None,
 ) -> None:
     """Block new crates over ``CRATE_LOC_CEILING`` production lines and growth of grandfathered ones."""
     baseline_path = root / CRATE_LOC_BASELINE_REL
@@ -1227,7 +1327,9 @@ def check_crate_loc_ratchet(
         limit = baseline.get(rel_crate)
         if limit is None:
             problems.append(
-                f"{rel_crate}: production crate is {lines} lines (limit {CRATE_LOC_CEILING}); split into smaller crates"
+                f"{rel_crate}: production crate is {lines} lines (limit {CRATE_LOC_CEILING}); "
+                "move optional integrations to an extension (irori-ext-host), deduplicate into shared "
+                "lower-layer primitives or simplify first, and only split a new isolated leaf crate as a last resort"
             )
         elif lines > limit:
             problems.append(
@@ -1245,8 +1347,10 @@ def check_crate_loc_ratchet(
                 f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` is now <= {CRATE_LOC_CEILING} lines (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
         elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
-            problems.append(
-                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} lines (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
+            _record_slack(
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} lines (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`",
+                problems,
+                notices,
             )
 
 
@@ -1265,7 +1369,11 @@ def _collect_services_api(root: Path) -> dict[str, int]:
     return {"crates/services": total} if total > 0 else {}
 
 
-def check_services_api_ratchet(root: Path, problems: list[str]) -> None:
+def check_services_api_ratchet(
+    root: Path,
+    problems: list[str],
+    notices: list[str] | None = None,
+) -> None:
     """Ratchet the public function surface of ``crates/services/src/`` downward."""
     baseline_path = root / SERVICES_API_BASELINE_REL
     if not baseline_path.is_file():
@@ -1298,9 +1406,405 @@ def check_services_api_ratchet(root: Path, problems: list[str]) -> None:
                 f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` now has 0 production `pub fn` items (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
         elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
-            problems.append(
-                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} `pub fn` items (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
+            _record_slack(
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} `pub fn` items (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`",
+                problems,
+                notices,
             )
+
+
+def _compute_coupling(
+    pkgs: dict[str, str], deps_map: dict[str, set[str]]
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Return ``(fan_in_map, fan_out_map)`` of active crate directory relations."""
+    active_pkgs = set(pkgs.values())
+    pkg_to_rel = {pkg: rel for rel, pkg in pkgs.items()}
+    fan_in: dict[str, set[str]] = {rel: set() for rel in pkgs}
+    fan_out: dict[str, set[str]] = {rel: set() for rel in pkgs}
+    for rel, deps in deps_map.items():
+        for dep in deps & active_pkgs:
+            if dep != pkgs[rel]:
+                dep_rel = pkg_to_rel[dep]
+                fan_out[rel].add(dep_rel)
+                fan_in[dep_rel].add(rel)
+    return fan_in, fan_out
+
+
+def check_hub_coupling_ratchet(
+    pkgs: dict[str, str],
+    deps_map: dict[str, set[str]],
+    root: Path,
+    problems: list[str],
+    notices: list[str] | None = None,
+) -> None:
+    """Enforce Hub Fan-In/Fan-Out budgets and leaf isolation caps."""
+    if not pkgs:
+        return
+    fan_in, fan_out = _compute_coupling(pkgs, deps_map)
+
+    baseline_path = root / HUB_COUPLING_BASELINE_REL
+    base_in: dict[str, int] = {}
+    base_out: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{HUB_COUPLING_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            if isinstance(raw.get("fan_in"), dict):
+                base_in = {str(k): int(v) for k, v in raw["fan_in"].items()}
+            if isinstance(raw.get("fan_out"), dict):
+                base_out = {str(k): int(v) for k, v in raw["fan_out"].items()}
+
+    # 1. Leaf isolation invariants for feature-* and store-*.
+    for rel in sorted(pkgs):
+        if rel.startswith("crates/feature-"):
+            non_shell_in = sorted(fan_in[rel] - LAYER_5_SHELL)
+            if non_shell_in:
+                problems.append(
+                    f"{rel}/Cargo.toml: leaf feature crate must have 0 non-shell Fan-In (depended on by: {', '.join(non_shell_in)})"
+                )
+            fo_count = len(fan_out[rel])
+            fo_limit = base_out.get(rel, FEATURE_LEAF_MAX_FAN_OUT)
+            if fo_count > fo_limit:
+                problems.append(
+                    f"{rel}/Cargo.toml: feature crate Fan-Out is {fo_count} (limit {fo_limit}); "
+                    "route through narrow UI/service facades instead of widening leaf coupling"
+                )
+        elif rel.startswith("crates/store-"):
+            non_shell_in = sorted(fan_in[rel] - LAYER_5_SHELL)
+            if non_shell_in or len(fan_in[rel]) > STORE_LEAF_MAX_FAN_IN:
+                problems.append(
+                    f"{rel}/Cargo.toml: store adapter Fan-In must be <= {STORE_LEAF_MAX_FAN_IN} (only crates/irori; found: {', '.join(sorted(fan_in[rel]))})"
+                )
+
+    # 2. Ratcheted Hub Fan-In / Fan-Out ceilings.
+    for rel, limit in sorted(base_in.items()):
+        if rel not in pkgs:
+            problems.append(
+                f"{HUB_COUPLING_BASELINE_REL}: `{rel}` no longer exists; remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+            continue
+        obs = len(fan_in[rel])
+        if obs > limit:
+            problems.append(
+                f"{rel}: Hub Fan-In grew to {obs} (baseline {limit} in {HUB_COUPLING_BASELINE_REL}); "
+                "avoid expanding Hub blast radius"
+            )
+        elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
+            _record_slack(
+                f"{HUB_COUPLING_BASELINE_REL}: `{rel}` Fan-In dropped by more than 5% to {obs} (baseline {limit}); tighten via `{UPDATE_BASELINES_HINT}`",
+                problems,
+                notices,
+            )
+
+    for rel, limit in sorted(base_out.items()):
+        if rel not in pkgs:
+            problems.append(
+                f"{HUB_COUPLING_BASELINE_REL}: `{rel}` no longer exists; remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+            continue
+        obs = len(fan_out[rel])
+        if obs > limit:
+            problems.append(
+                f"{rel}: Hub/leaf Fan-Out grew to {obs} (baseline {limit} in {HUB_COUPLING_BASELINE_REL}); "
+                "avoid expanding Fan-Out coupling"
+            )
+        elif rel.startswith("crates/feature-") and obs <= FEATURE_LEAF_MAX_FAN_OUT:
+            problems.append(
+                f"{HUB_COUPLING_BASELINE_REL}: `{rel}` Fan-Out is now {obs} (<= {FEATURE_LEAF_MAX_FAN_OUT}); remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
+            _record_slack(
+                f"{HUB_COUPLING_BASELINE_REL}: `{rel}` Fan-Out dropped by more than 5% to {obs} (baseline {limit}); tighten via `{UPDATE_BASELINES_HINT}`",
+                problems,
+                notices,
+            )
+
+
+def _collect_hub_api(root: Path) -> dict[str, int]:
+    """Count production public API items (fn/struct/enum/trait/type) in ``crates/core`` and ``crates/ui``."""
+    observed: dict[str, int] = {}
+    for rel_crate in HUB_API_CRATES:
+        src_dir = root / rel_crate / "src"
+        if not src_dir.is_dir():
+            continue
+        total = 0
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if _is_test_path(rel):
+                continue
+            prod = _prod_source(rs_file)
+            total += len(PUB_API_ITEM_RE.findall(prod))
+        if total > 0:
+            observed[rel_crate] = total
+    return observed
+
+
+def check_hub_api_ratchet(
+    root: Path,
+    problems: list[str],
+    notices: list[str] | None = None,
+) -> None:
+    """Ratchet the public API surface of ``crates/core`` and ``crates/ui`` downward."""
+    baseline_path = root / HUB_API_BASELINE_REL
+    if not baseline_path.is_file():
+        return
+    try:
+        raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"{HUB_API_BASELINE_REL}: failed to parse JSON ({exc})")
+        return
+    if not isinstance(raw, dict):
+        return
+    baseline = {str(k): int(v) for k, v in raw.items()}
+    observed = _collect_hub_api(root)
+
+    for rel_crate, count in sorted(observed.items()):
+        limit = baseline.get(rel_crate)
+        if limit is not None and count > limit:
+            problems.append(
+                f"{rel_crate}: {count} public API items exceeds baseline {limit} in {HUB_API_BASELINE_REL}; "
+                "keep helpers crate-private or place domain types in dedicated crates"
+            )
+
+    for rel_crate, limit in sorted(baseline.items()):
+        obs = observed.get(rel_crate, 0)
+        if not (root / rel_crate / "src").is_dir():
+            problems.append(
+                f"{HUB_API_BASELINE_REL}: `{rel_crate}` no longer exists; remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs == 0:
+            problems.append(
+                f"{HUB_API_BASELINE_REL}: `{rel_crate}` now has 0 public API items (baseline {limit}); remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
+            _record_slack(
+                f"{HUB_API_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} public API items (baseline {limit}); tighten via `{UPDATE_BASELINES_HINT}`",
+                problems,
+                notices,
+            )
+
+
+def _collect_integration_test_binaries(root: Path, excluded: set[str]) -> dict[str, int]:
+    """Return ``rel_crate -> count`` for active crates with > 1 root ``tests/*.rs`` binary."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return {}
+    observed: dict[str, int] = {}
+    for child in sorted(crates_dir.iterdir()):
+        rel_crate = f"crates/{child.name}"
+        if rel_crate in excluded or not child.is_dir():
+            continue
+        tests_dir = child / "tests"
+        if not tests_dir.is_dir():
+            continue
+        root_rs = [p for p in tests_dir.iterdir() if p.is_file() and p.suffix == ".rs"]
+        if len(root_rs) > INTEGRATION_TESTS_CEILING:
+            observed[rel_crate] = len(root_rs)
+    return observed
+
+
+def check_integration_test_binaries(
+    root: Path,
+    excluded: set[str],
+    problems: list[str],
+) -> None:
+    """Enforce at most 1 root integration test binary (``tests/*.rs``) per active crate."""
+    baseline_path = root / INTEGRATION_TESTS_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{INTEGRATION_TESTS_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_integration_test_binaries(root, excluded)
+    for rel_crate, count in sorted(observed.items()):
+        limit = baseline.get(rel_crate, INTEGRATION_TESTS_CEILING)
+        if count > limit:
+            problems.append(
+                f"{rel_crate}/tests/: has {count} integration test binaries (limit {limit}); "
+                "combine into a single harness file (`tests/integration.rs` + submodules under `tests/integration/`) to avoid extra 50-200 MB test executables"
+            )
+
+    for rel_crate, limit in sorted(baseline.items()):
+        obs = observed.get(rel_crate, 0)
+        if not (root / rel_crate).is_dir():
+            problems.append(
+                f"{INTEGRATION_TESTS_BASELINE_REL}: `{rel_crate}` no longer exists; remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs == 0:
+            problems.append(
+                f"{INTEGRATION_TESTS_BASELINE_REL}: `{rel_crate}` is now <= {INTEGRATION_TESTS_CEILING} integration test binary (baseline {limit}); remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs < limit:
+            problems.append(
+                f"{INTEGRATION_TESTS_BASELINE_REL}: `{rel_crate}` dropped to {obs} integration test binaries (baseline {limit}); tighten via `{UPDATE_BASELINES_HINT}`"
+            )
+
+
+def _iter_ui_prod_files(root: Path):
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return
+    for child in sorted(crates_dir.iterdir()):
+        if not child.is_dir():
+            continue
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
+            continue
+        src_dir = child / "src"
+        if not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if not _is_test_path(rel):
+                yield rel, rs_file
+
+
+def check_render_hotpath(root: Path, problems: list[str]) -> None:
+    """Block expensive sorts, JSON/TOML parsing, and Regex compilation inside ``fn render(`` bodies."""
+    for rel, rs_file in _iter_ui_prod_files(root):
+        prod = _prod_source(rs_file)
+        if not prod or "render" not in prod:
+            continue
+        n = len(prod)
+        hits: set[str] = set()
+        for match in RENDER_FN_RE.finditer(prod):
+            j = match.end() - 1
+            pd = 0
+            bd = 0
+            body_open = -1
+            while j < n:
+                ch = prod[j]
+                if ch == "(":
+                    pd += 1
+                elif ch == ")":
+                    pd = max(0, pd - 1)
+                elif ch == "[":
+                    bd += 1
+                elif ch == "]":
+                    bd = max(0, bd - 1)
+                elif ch == "{" and pd == 0 and bd == 0:
+                    body_open = j
+                    break
+                elif ch == ";" and pd == 0 and bd == 0:
+                    break
+                j += 1
+            if body_open == -1:
+                continue
+            depth = 1
+            k = body_open + 1
+            while k < n and depth > 0:
+                if prod[k] == "{":
+                    depth += 1
+                elif prod[k] == "}":
+                    depth -= 1
+                k += 1
+            if depth != 0:
+                continue
+            body = prod[body_open:k]
+            for label, pat in DISALLOWED_RENDER_HOTPATH_PATTERNS:
+                if pat.search(body):
+                    hits.add(label)
+        if hits:
+            problems.append(
+                f"{rel}: expensive hot-path operation(s) inside `fn render(` ({', '.join(sorted(hits))}); "
+                "precompute derived state in `cx.observe` on model revision changes or use `lazy_regex::lazy_regex!`"
+            )
+
+
+def _collect_ui_spawns(root: Path) -> dict[str, int]:
+    observed: dict[str, int] = {}
+    for rel, rs_file in _iter_ui_prod_files(root):
+        prod = _prod_source(rs_file)
+        if not prod:
+            continue
+        hits = sum(len(pat.findall(prod)) for pat in DISALLOWED_UI_SPAWN_PATTERNS)
+        if hits > 0:
+            observed[rel] = hits
+    return observed
+
+
+def check_ui_spawn_ratchet(root: Path, problems: list[str]) -> None:
+    """Block unmanaged ``tokio::time::interval``, ``thread::spawn``, and ``tokio::spawn`` in UI/feature crates."""
+    baseline_path = root / UI_SPAWN_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{UI_SPAWN_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_ui_spawns(root)
+    for rel, hits in sorted(observed.items()):
+        limit = baseline.get(rel, 0)
+        if hits > limit:
+            problems.append(
+                f"{rel}: {hits} unmanaged timer/spawn call(s) (`tokio::time::interval`, `thread::spawn`, or `tokio::spawn`) "
+                f"exceeds baseline {limit}; dispatch cancellable async work via `irori_ui::run` instead"
+            )
+
+    for rel, limit in sorted(baseline.items()):
+        obs = observed.get(rel, 0)
+        if not (root / rel).is_file():
+            problems.append(
+                f"{UI_SPAWN_BASELINE_REL}: `{rel}` no longer exists; remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs == 0:
+            problems.append(
+                f"{UI_SPAWN_BASELINE_REL}: `{rel}` now has 0 unmanaged timer/spawn calls (baseline {limit}); remove it via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs < limit:
+            problems.append(
+                f"{UI_SPAWN_BASELINE_REL}: `{rel}` dropped to {obs} unmanaged timer/spawn call(s) (baseline {limit}); tighten via `{UPDATE_BASELINES_HINT}`"
+            )
+
+
+def check_feature_workspace_deps(
+    manifests: dict[str, dict],
+    root_toml: dict,
+    problems: list[str],
+) -> None:
+    """Require all production/build dependencies of ``crates/feature-*`` to come from ``[workspace.dependencies]``."""
+    ws_deps = (root_toml or {}).get("workspace", {}).get("dependencies")
+    if not isinstance(ws_deps, dict) or not ws_deps:
+        return
+
+    for rel, manifest in sorted(manifests.items()):
+        if not rel.startswith("crates/feature-"):
+            continue
+        sections_to_check: list[tuple[str, dict]] = []
+        for sec in ("dependencies", "build-dependencies"):
+            tbl = manifest.get(sec)
+            if isinstance(tbl, dict):
+                sections_to_check.append((sec, tbl))
+        for target_name, target_cfg in (manifest.get("target") or {}).items():
+            if not isinstance(target_cfg, dict):
+                continue
+            for sec in ("dependencies", "build-dependencies"):
+                tbl = target_cfg.get(sec)
+                if isinstance(tbl, dict):
+                    sections_to_check.append((f"target.{target_name}.{sec}", tbl))
+
+        for sec_label, tbl in sections_to_check:
+            for dep_key, spec in sorted(tbl.items()):
+                uses_ws = isinstance(spec, dict) and spec.get("workspace") is True
+                if not uses_ws:
+                    problems.append(
+                        f"{rel}/Cargo.toml: [{sec_label}] dependency `{dep_key}` must reference `[workspace.dependencies]` (`{dep_key}.workspace = true`)"
+                    )
+                elif dep_key not in ws_deps:
+                    problems.append(
+                        f"{rel}/Cargo.toml: [{sec_label}] dependency `{dep_key}` sets `workspace = true` but is missing from root `[workspace.dependencies]`"
+                    )
 
 
 def check_mimalloc_abi_version(root: Path, problems: list[str]) -> None:
@@ -1434,7 +1938,54 @@ def check_codeowners_crate_coverage(
             )
 
 
-def check_repo(root: Path) -> list[str]:
+def check_dev_only_workspace_features(
+    pkgs: dict[str, str],
+    manifests: dict[str, dict],
+    root_toml: dict,
+    problems: list[str],
+) -> None:
+    """Forbid Layers 1-4 and shared UI workspace crate features enabled only via dev-dependencies."""
+    if not pkgs:
+        return
+    guarded_rels = (
+        LAYER_1_ZERO
+        | LAYER_1_CORE_EXT
+        | LAYER_1_DEPOT
+        | LAYER_2_PROTOCOL
+        | LAYER_3_DOMAIN
+        | LAYER_4_STORE_ADAPTERS
+        | LAYER_4_SERVICES
+        | LAYER_5_UI
+    )
+    pkg_to_rel = {pkg: rel for rel, pkg in pkgs.items()}
+    ws_deps = (root_toml or {}).get("workspace", {}).get("dependencies", {}) or {}
+
+    normal_enabled: dict[str, set[str]] = {}
+    dev_enabled: list[tuple[str, str, list[str]]] = []
+
+    for rel, manifest in sorted(manifests.items()):
+        for sec, key, spec in _iter_dep_specs(manifest):
+            pkg_name, _default_features, features = _resolve_dep_spec(key, spec, ws_deps)
+            target_rel = pkg_to_rel.get(pkg_name)
+            if target_rel is None or target_rel not in guarded_rels:
+                continue
+            if sec == "dev-dependencies":
+                if features:
+                    dev_enabled.append((rel, pkg_name, sorted(set(features))))
+            else:
+                if features:
+                    normal_enabled.setdefault(pkg_name, set()).update(features)
+
+    for rel, target_pkg, feats in dev_enabled:
+        normal_feats = normal_enabled.get(target_pkg, set())
+        dev_only = [f for f in feats if f not in normal_feats]
+        if dev_only:
+            problems.append(
+                f"{rel}/Cargo.toml: dev-dependency `{target_pkg}` enables dev-only feature(s) {', '.join(dev_only)}; move test helpers to a dev-only crate or unconditional #[doc(hidden)] module to avoid workspace feature drift"
+            )
+
+
+def check_repo(root: Path, *, notices: list[str] | None = None) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
     excluded = {
@@ -1442,15 +1993,22 @@ def check_repo(root: Path) -> list[str]:
         for p in root_toml.get("workspace", {}).get("exclude", [])
     }
     check_five_layer_dag(pkgs, deps_map, problems)
+    check_dev_only_workspace_features(pkgs, manifests, root_toml, problems)
     check_linux_invariants(manifests, deps_map, problems, root_toml)
     check_orphan_i18n_keys(root, excluded, problems)
     check_view_io_ratchet(root, problems)
+    check_render_hotpath(root, problems)
+    check_ui_spawn_ratchet(root, problems)
     check_lint_suppression_ratchet(root, excluded, problems)
     check_feature_store_deps_ratchet(pkgs, deps_map, root, problems)
+    check_feature_workspace_deps(manifests, root_toml, problems)
     check_large_fn_ratchet(root, excluded, problems)
     check_silent_discard_ratchet(root, excluded, problems)
-    check_crate_loc_ratchet(root, excluded, problems)
-    check_services_api_ratchet(root, problems)
+    check_crate_loc_ratchet(root, excluded, problems, notices=notices)
+    check_services_api_ratchet(root, problems, notices=notices)
+    check_hub_coupling_ratchet(pkgs, deps_map, root, problems, notices=notices)
+    check_hub_api_ratchet(root, problems, notices=notices)
+    check_integration_test_binaries(root, excluded, problems)
     check_mimalloc_abi_version(root, problems)
     check_forbid_unsafe_crates(root, pkgs, problems)
     check_codeowners_crate_coverage(root, pkgs, problems)
@@ -1512,8 +2070,64 @@ def _tighten_feature_store_baseline(
     return changes
 
 
+def _tighten_hub_coupling_baseline(
+    baseline_path: Path,
+    pkgs: dict[str, str],
+    deps_map: dict[str, set[str]],
+) -> int:
+    """Strictly lower or remove entries in ``hub_coupling_baseline.json``."""
+    if not baseline_path.is_file():
+        return 0
+    try:
+        original_text = baseline_path.read_text(encoding="utf-8")
+        raw = json.loads(original_text)
+        if not isinstance(raw, dict):
+            return 0
+    except (OSError, json.JSONDecodeError):
+        return 0
+
+    fan_in, fan_out = _compute_coupling(pkgs, deps_map)
+    changes = 0
+    new_in: dict[str, int] = {}
+    for rel, limit in sorted((raw.get("fan_in") or {}).items()):
+        if rel not in pkgs:
+            changes += 1
+            continue
+        obs = len(fan_in[rel])
+        lim = int(limit)
+        if obs < lim:
+            new_in[rel] = obs
+            changes += 1
+        else:
+            new_in[rel] = lim
+
+    new_out: dict[str, int] = {}
+    for rel, limit in sorted((raw.get("fan_out") or {}).items()):
+        if rel not in pkgs:
+            changes += 1
+            continue
+        obs = len(fan_out[rel])
+        lim = int(limit)
+        if rel.startswith("crates/feature-") and obs <= FEATURE_LEAF_MAX_FAN_OUT:
+            changes += 1
+            continue
+        if obs < lim:
+            new_out[rel] = obs
+            changes += 1
+        else:
+            new_out[rel] = lim
+
+    if changes > 0:
+        rendered = json.dumps(
+            {"fan_in": new_in, "fan_out": new_out}, indent=2, sort_keys=True
+        ) + "\n"
+        if rendered != original_text:
+            baseline_path.write_text(rendered, encoding="utf-8")
+    return changes
+
+
 def tighten_baselines(root: Path) -> dict[str, int]:
-    """Tighten all five architecture ratchet baselines strictly downward (never raise or add)."""
+    """Tighten all architecture ratchet baselines strictly downward (never raise or add)."""
     problems: list[str] = []
     pkgs, deps_map, _manifests, root_toml = _load_active_crates(root, problems)
     if problems:
@@ -1529,11 +2143,19 @@ def tighten_baselines(root: Path) -> dict[str, int]:
         (SILENT_DISCARD_BASELINE_REL, _collect_silent_discards(root, excluded)),
         (CRATE_LOC_BASELINE_REL, _collect_crate_loc(root, excluded)),
         (SERVICES_API_BASELINE_REL, _collect_services_api(root)),
+        (HUB_API_BASELINE_REL, _collect_hub_api(root)),
+        (INTEGRATION_TESTS_BASELINE_REL, _collect_integration_test_binaries(root, excluded)),
+        (UI_SPAWN_BASELINE_REL, _collect_ui_spawns(root)),
     )
     for rel, observed in int_ratchets:
         changed = _tighten_int_baseline(root / rel, observed)
         if changed > 0:
             results[rel] = changed
+    coupling_changed = _tighten_hub_coupling_baseline(
+        root / HUB_COUPLING_BASELINE_REL, pkgs, deps_map
+    )
+    if coupling_changed > 0:
+        results[HUB_COUPLING_BASELINE_REL] = coupling_changed
     store_changed = _tighten_feature_store_baseline(
         root / FEATURE_STORE_DEPS_BASELINE_REL,
         pkgs,
@@ -1556,10 +2178,8 @@ def main(argv: list[str]) -> int:
         "--update-baselines",
         action="store_true",
         help=(
-            "Tighten the seven check_architecture.py ratchet baselines downward "
-            "(view_io, lint_suppressions, feature_store_deps, large_fn, silent_discard, "
-            "crate_loc, services_api; never raises limits, never adds new keys, and does not "
-            "touch large_rs_baseline.json)."
+            "Tighten all check_architecture.py ratchet baselines downward "
+            "(never raises limits, never adds new keys, and does not touch large_rs_baseline.json)."
         ),
     )
     args = parser.parse_args(argv)
@@ -1571,13 +2191,18 @@ def main(argv: list[str]) -> int:
             print(f"Tightened baselines: {summary}")
         else:
             print("Baselines already tight; no changes written.")
-    problems = check_repo(root)
-    prefix = "::error::" if os.environ.get("GITHUB_ACTIONS") else "error: "
+    notices: list[str] = []
+    problems = check_repo(root, notices=notices)
+    is_gha = bool(os.environ.get("GITHUB_ACTIONS"))
+    notice_prefix = "::notice::" if is_gha else "notice: "
+    prefix = "::error::" if is_gha else "error: "
+    for note in notices:
+        print(f"{notice_prefix}{note}")
     for problem in problems:
         print(f"{prefix}{problem}")
     if not problems:
         print(
-            f"OK: architecture DAG, Linux invariants, view IO, lint suppression, feature-store, large-fn, silent-discard ratchets, mimalloc ABI, and i18n keys verified in {root}"
+            f"OK: architecture DAG, Hub coupling/API budgets, Linux invariants, view IO, render hot-path, UI spawn, integration-test binary, workspace-dep, lint suppression, feature-store, large-fn, silent-discard ratchets, mimalloc ABI, and i18n keys verified in {root}"
         )
         return 0
     return 1

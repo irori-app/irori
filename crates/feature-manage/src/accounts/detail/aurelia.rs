@@ -19,10 +19,9 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
-use irori_core::settings::AppSettings;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
 use irori_runtime::aurelia::{AureliaSource, LocatedAurelia};
+use irori_settings_schema::settings::AppSettings;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::steam::AureliaSessionState;

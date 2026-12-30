@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! Layer 4a `Store` adapter bridging extension-provided managed stores and
-//! local launchers (`permissions.store_adapter = true`) into `irori_core::DynStore`.
+//! local launchers (`permissions.store_adapter = true`) into `irori_settings_schema::DynStore`.
 //!
 //! Design invariants:
 //! - Purely local `Store::init()` (reads sealed `auth.json`, `installed.json`,
@@ -27,17 +27,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::store_helpers::{StoreLayout, blocking, blocking_try};
 use irori_core::{
-    Event, EventBus, GameInfo, InstallPlatform, MAIN_ACCOUNT, OpContext, Outcome, Paths, Runner,
-    SettingsFn, Store as _, StoreIconHint, paths, store_helpers,
+    Event, EventBus, GameInfo, InstallPlatform, MAIN_ACCOUNT, Outcome, Paths, Runner, Store as _,
+    StoreIconHint, cmd_spec::CancellationToken, paths,
 };
+use irori_core_io::store_helpers::{self, StoreLayout, blocking, blocking_try};
 use irori_depot::Finished;
 use irori_extensions::{
     ConsentStore, ExtHostManager, ExtensionManifest, ExtensionStorageLayout, HostCapabilities,
     WorkerKey,
 };
+use irori_settings_schema::{OpContext, SettingsFn};
 use parking_lot::RwLock;
 use serde_json::{Value, json};
 
@@ -170,7 +170,7 @@ fn orphan_game_info(runner: &Runner, app: &str, record: &InstalledRecord) -> Gam
     .finalize()
 }
 
-/// `irori_core::Store` adapter backed by an out-of-process `irori-ext-host`
+/// `irori_core::Store<irori_settings_schema::GameSettings>` adapter backed by an out-of-process `irori-ext-host`
 /// store extension, isolated per `(ext_id, slot_id)`.
 pub struct ExtensionStoreAdapter {
     pub(crate) ctx: ExtensionStoreContext,

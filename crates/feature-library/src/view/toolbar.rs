@@ -24,6 +24,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::tour;
 
 use super::{Item, LibraryView, item_rem};
 use crate::chips::{self, FilterChipKind};
@@ -633,9 +634,7 @@ impl LibraryView {
                     .h(px(1.))
                     .bg(border),
             )
-            .child(irori_ui::tour::mark(
-                irori_ui::tour::anchors::LIBRARY_HEADER,
-            ))
+            .child(tour::mark(tour::anchors::LIBRARY_HEADER))
             .into_any_element()
     }
 
@@ -693,7 +692,7 @@ pub(super) use super::helpers::{clamped_scroll_offset, nearest_offset, toolbar_p
 mod tests {
     use super::*;
     use crate::view::look::offers_background;
-    use irori_core::settings::{LibraryBackground, UiPrefs};
+    use irori_settings_schema::settings::{LibraryBackground, UiPrefs};
 
     #[test]
     fn the_look_menu_offers_a_picture_only_once_one_is_chosen() {

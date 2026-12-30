@@ -9,8 +9,8 @@ use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     div, rems,
 };
-use irori_core::settings::{AmbientMediaPrefs, AmbientMediaScope};
 use irori_services::CategoryRef;
+use irori_settings_schema::settings::{AmbientMediaPrefs, AmbientMediaScope};
 use irori_ui::UiColors;
 use irori_ui::components::Pill;
 use irori_ui::i18n::t;

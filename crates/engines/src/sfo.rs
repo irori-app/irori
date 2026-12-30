@@ -80,7 +80,7 @@ pub fn title(bytes: &[u8]) -> Option<String> {
 }
 
 /// Builds `PARAM.SFO` files for tests: `(key, value)` pairs, text only.
-#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
 pub fn build(entries: &[(&str, &str)]) -> Vec<u8> {
     let mut keys = Vec::new();
     let mut data = Vec::new();

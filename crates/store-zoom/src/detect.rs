@@ -79,7 +79,7 @@ pub fn detect_for_platform(root: &Path, title: &str, platform: InstallPlatform) 
         }
         _ => {}
     }
-    irori_core::exe_detect::detect(root, &opts)
+    irori_core_io::exe_detect::detect(root, &opts)
 }
 
 /// The game's Windows executable, relative to `root`.
@@ -160,7 +160,7 @@ pub fn system_dosbox() -> Option<PathBuf> {
 
 /// Total size of the files below `root`.
 pub fn dir_size(root: &Path) -> u64 {
-    irori_core::store_helpers::dir_size(root)
+    irori_core_io::store_helpers::dir_size(root)
 }
 
 /// DOSBox setup of a Windows install: new `.conf` files next to a bundled

@@ -8,7 +8,8 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_core::{Runner, SandboxSettings};
+use irori_core::Runner;
+use irori_settings_schema::SandboxSettings;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::t;
 use irori_ui::store_ports::sideload::SideloadPlatform;

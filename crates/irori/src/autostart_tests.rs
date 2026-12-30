@@ -136,7 +136,7 @@ fn nixos_autostart_rewrites_stale_nix_store_entry_to_irori() {
                  Icon=app.irori.Irori\nTerminal=false\nX-GNOME-Autostart-enabled=true\n";
     write_entry(&path, Some(stale.into())).unwrap();
 
-    let resolved = irori_core::host::resolve_external_command(
+    let resolved = irori_core_io::host::resolve_external_command(
         None,
         None,
         None,

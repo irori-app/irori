@@ -9,10 +9,11 @@ use std::io::Read as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{
-    GameId, GameInfo, GameSettings, GameSettingsOverrides, HostPlatform, InstallPlatform, Runner,
-    SettingSkipReason, SettingTransferTarget, SkippedSetting, filter_overrides_for_target,
-    json_store, util,
+use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, Runner, util};
+use irori_core_io::json_store;
+use irori_settings_schema::{
+    GameSettings, GameSettingsOverrides, SettingSkipReason, SettingTransferTarget, SkippedSetting,
+    filter_overrides_for_target,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -126,8 +127,7 @@ fn game_uses_wine(game: &GameInfo, host: HostPlatform) -> bool {
 /// 2. Full `irori-backup` files containing exactly one `game_settings` entry.
 /// 3. Raw `GameSettingsOverrides` JSON objects (such as a `GamesConfig/<id>.json` file).
 pub(crate) fn parse_game_settings_json(text: &str) -> Result<GameSettingsExport> {
-    let raw: Value =
-        irori_core::json_store::from_str(text).context("This file is not valid JSON")?;
+    let raw: Value = json_store::from_str(text).context("This file is not valid JSON")?;
     let Some(obj) = raw.as_object() else {
         bail!("This file does not contain game settings");
     };

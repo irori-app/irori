@@ -49,10 +49,13 @@ class CiChangesTests(unittest.TestCase):
                 ".github/workflows/deals-feed.yml",
                 ".github/workflows/discord-i18n.yml",
                 ".github/workflows/engine-catalog.yml",
+                ".github/workflows/publish.yml",
                 "scripts/build_deals_feed.py",
                 "scripts/test_build_deals_feed.py",
                 "scripts/build_engine_catalog.py",
                 "scripts/test_build_engine_catalog.py",
+                "scripts/prune_target.py",
+                "scripts/test_prune_target.py",
                 "website/src/data/site.ts",
             ])
         )
@@ -116,6 +119,7 @@ class CiChangesTests(unittest.TestCase):
 
     def test_nix_detection_covers_flake_inputs(self):
         for path in [
+            ".cargo/config.toml",
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
@@ -125,7 +129,6 @@ class CiChangesTests(unittest.TestCase):
             "packaging/app.irori.Irori.svg",
             "packaging/app.irori.Irori-symbolic.svg",
             "packaging/linux/app.irori.Irori.metainfo.xml",
-            ".github/workflows/release.yml",
         ]:
             with self.subTest(path=path):
                 self.assertTrue(is_nix_path(path))
@@ -136,6 +139,7 @@ class CiChangesTests(unittest.TestCase):
                 "crates/core/src/lib.rs",
                 ".config/nextest.toml",
                 ".github/workflows/deals-feed.yml",
+                ".github/workflows/release.yml",
                 "scripts/build_deals_feed.py",
                 "packaging/package.py",
                 "packaging/irori.icns",
@@ -150,7 +154,7 @@ class CiChangesTests(unittest.TestCase):
             "flake.lock",
             "nix/irori-unwrapped.nix",
             "packaging/irori.icns",
-            "packaging/package.py",
+            "packaging/macos_plist.py",
         ]:
             with self.subTest(path=path):
                 self.assertTrue(is_nix_macos_path(path))
@@ -161,6 +165,7 @@ class CiChangesTests(unittest.TestCase):
                 "Cargo.lock",
                 "rust-toolchain.toml",
                 "packaging/app.irori.Irori.desktop",
+                "packaging/package.py",
                 "crates/core/src/lib.rs",
             ])
         )
@@ -226,6 +231,7 @@ class CiChangesTests(unittest.TestCase):
                     "nix_macos_changed=false",
                     "nix_lint_changed=false",
                     "feature_matrix_changed=false",
+                    "version_bump_only=false",
                 ],
             )
 
@@ -251,6 +257,7 @@ class CiChangesTests(unittest.TestCase):
                     "nix_macos_changed=true",
                     "nix_lint_changed=true",
                     "feature_matrix_changed=true",
+                    "version_bump_only=false",
                 ],
             )
 
@@ -281,6 +288,7 @@ class CiChangesTests(unittest.TestCase):
             self.assertEqual(lines[5], "nix_macos_changed=false")
             self.assertEqual(lines[6], "nix_lint_changed=false")
             self.assertEqual(lines[7], "feature_matrix_changed=false")
+            self.assertEqual(lines[8], "version_bump_only=false")
 
     def test_pr_event_binary_only_crate_marks_no_lib_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -309,8 +317,89 @@ class CiChangesTests(unittest.TestCase):
                     "nix_macos_changed=false",
                     "nix_lint_changed=false",
                     "feature_matrix_changed=false",
+                    "version_bump_only=false",
                 ],
             )
+
+    def test_version_bump_only_pr_detection_and_rejection(self):
+        valid_cargo_toml = "\n".join([
+            "@@ -10,4 +10,4 @@",
+            " [workspace.package]",
+            '-version = "1.7.1"',
+            '+version = "1.7.2"',
+            ' edition = "2024"',
+        ])
+        valid_cargo_lock = "\n".join([
+            "@@ -100,3 +100,3 @@",
+            ' name = "irori-core"',
+            '-version = "1.7.1"',
+            '+version = "1.7.2"',
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "github_output"
+            with (
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out_file)}),
+                mock.patch.object(
+                    ci_changes,
+                    "git_changed_paths",
+                    return_value=[
+                        "Cargo.toml",
+                        "Cargo.lock",
+                        "packaging/linux/app.irori.Irori.metainfo.xml",
+                    ],
+                ),
+                mock.patch.object(
+                    ci_changes,
+                    "git_file_diff",
+                    side_effect=[valid_cargo_toml, valid_cargo_lock],
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = ci_changes.main(
+                    ["--event", "pull_request", "--base-sha", "aaa", "--head-sha", "bbb"]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                out_file.read_text(encoding="utf-8").splitlines(),
+                [
+                    "code_changed=true",
+                    "packaging_changed=false",
+                    "cargo_scope_args=--workspace",
+                    "has_lib_targets=true",
+                    "nix_changed=true",
+                    "nix_macos_changed=false",
+                    "nix_lint_changed=false",
+                    "feature_matrix_changed=false",
+                    "version_bump_only=true",
+                ],
+            )
+
+        # Adding a dependency or changing a checksum in Cargo.lock must reject fast-path.
+        dep_lock_diff = "\n".join([
+            "@@ -50,4 +50,4 @@",
+            ' name = "serde"',
+            '-version = "1.0.200"',
+            '+version = "1.0.201"',
+            '-checksum = "aaa"',
+            '+checksum = "bbb"',
+        ])
+        self.assertFalse(ci_changes._is_version_only_cargo_lock_diff(dep_lock_diff))
+        self.assertFalse(
+            ci_changes.is_version_bump_only_diff(
+                "aaa",
+                "bbb",
+                ["Cargo.toml", "crates/core/src/lib.rs"],
+                event="pull_request",
+            )
+        )
+        self.assertFalse(
+            ci_changes.is_version_bump_only_diff(
+                "aaa",
+                "bbb",
+                ["Cargo.toml"],
+                event="push",
+            )
+        )
 
 
 class CiWorkflowTests(unittest.TestCase):
@@ -384,6 +473,20 @@ class CiWorkflowTests(unittest.TestCase):
         extended_block = self._job_block("check-extended")
         self.assertRegex(extended_block, r"(?m)^\s+- os: macos-15$")
         self.assertNotRegex(extended_block, r"(?m)^\s+- os: macos-15-intel$")
+        self.assertIn("-fuse-ld=lld", extended_block)
+        self.assertIn("retention-days: 7", extended_block)
+
+    def test_check_uses_deps_only_rust_cache_and_artifact_retention(self):
+        check_block = self._job_block("check")
+        self.assertIn("cache-workspace-crates: false", check_block)
+        self.assertIn("retention-days: 7", check_block)
+        self.assertIn("timeout-minutes: 90", check_block)
+        self.assertIn("version_bump_only", check_block)
+
+    def test_nix_keeps_both_linux_runners_for_ruleset_and_skips_arm64_on_cargo_only_pr(self):
+        nix_block = self._job_block("nix")
+        self.assertIn("os: [ubuntu-24.04, ubuntu-24.04-arm]", nix_block)
+        self.assertIn("Skip arm64 Nix build on Cargo-only or version-bump pull request", nix_block)
 
 
 if __name__ == "__main__":

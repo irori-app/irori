@@ -5,7 +5,7 @@ use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
 };
-use irori_core::{
+use irori_settings_schema::{
     LSFG_COLOR_SPACE_DCIP3, LSFG_COLOR_SPACE_HDR10, LSFG_COLOR_SPACE_SCRGB, LSFG_MODEL_3_1,
     LSFG_MODEL_4_0, LSFG_TRANSFER_DCIP3, LSFG_TRANSFER_HLG, LSFG_TRANSFER_LINEAR, LSFG_TRANSFER_PQ,
     LSFG_TRANSFER_SCRGBNL, LsfgSettings,

@@ -1,21 +1,22 @@
-use irori_core::{FpsLimiter, GamescopeSettings, HudVsync, Runner};
+use irori_core::Runner;
 use irori_runtime::graphics::GpuAdapter;
+use irori_settings_schema::{FpsLimiter, GamescopeSettings, HudVsync};
 
 use super::*;
 
 #[test]
 fn unified_composer_combines_mako_vkbasalt_hud_and_args() {
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
     let game = GameSettings {
         launcher_args: "-nolauncher".into(),
-        lsfg: irori_core::LsfgSettings {
+        lsfg: irori_settings_schema::LsfgSettings {
             enabled: true,
-            layer: irori_core::LAYER_MAKO.into(),
+            layer: irori_settings_schema::LAYER_MAKO.into(),
             multiplier: 3,
             ..Default::default()
         },
-        vkbasalt: irori_core::VkBasaltSettings {
+        vkbasalt: irori_settings_schema::VkBasaltSettings {
             enabled: true,
             cas: 40,
             ..Default::default()
@@ -42,9 +43,9 @@ fn unified_composer_combines_mako_vkbasalt_hud_and_args() {
 #[test]
 fn unified_composer_includes_afmf_vars_with_hud() {
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
     let game = GameSettings {
-        afmf: irori_core::AfmfSettings {
+        afmf: irori_settings_schema::AfmfSettings {
             enabled: true,
             performance_mode: "quality".into(),
             gamescope_compat: true,
@@ -72,7 +73,7 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
         return;
     }
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
     let game = GameSettings {
         gamescope: GamescopeSettings {
             enable_upscaling: true,
@@ -204,7 +205,7 @@ fn hidden_mangohud_enforces_fps_cap_and_vsync_when_hud_is_off() {
 
     // User-config MangoHud under gamescope also emits `MANGOHUD=0`.
     let mut user_app = AppSettings::default();
-    user_app.hud.mode = irori_core::GlobalHudMode::MangoHudUserConfig;
+    user_app.hud.mode = irori_settings_schema::GlobalHudMode::MangoHudUserConfig;
     let user_comp = compose_steam_launch_for_settings_with_extras(
         &user_app,
         &gs_game,
@@ -432,7 +433,7 @@ fn missing_gamemode_bin_omits_wrapper_and_cleans_stale_token() {
 
 #[test]
 fn user_wrappers_are_composed_before_command_and_merged_idempotently() {
-    use irori_core::Wrapper;
+    use irori_settings_schema::Wrapper;
 
     let app = AppSettings::default();
     let game = GameSettings {
@@ -488,11 +489,11 @@ fn user_wrappers_are_composed_before_command_and_merged_idempotently() {
 #[test]
 fn steam_compose_omits_vkbasalt_when_mako_and_mangohud_are_both_active() {
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
 
     let mut game = GameSettings::default();
     game.lsfg.enabled = true;
-    game.lsfg.layer = irori_core::LAYER_MAKO.into();
+    game.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     game.vkbasalt.enabled = true;
     game.vkbasalt.cas = 60;
 
@@ -549,7 +550,7 @@ fn steam_compose_omits_vkbasalt_when_mako_and_mangohud_are_both_active() {
 
     // lsfg-vk + MangoHud + vkBasalt -> vkBasalt stays active.
     let mut lsfg_game = game.clone();
-    lsfg_game.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    lsfg_game.lsfg.layer = irori_settings_schema::LAYER_LSFG_VK.into();
     let comp_lsfg = compose_steam_launch_for_settings_with_extras(
         &app,
         &lsfg_game,
@@ -570,7 +571,7 @@ fn merge_into_steam_line_is_idempotent_with_anti_lag_glthread_and_next_hud() {
         return;
     }
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
     let game = GameSettings {
         amd_anti_lag: true,
         mesa_glthread: true,

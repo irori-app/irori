@@ -508,7 +508,7 @@ fn try_abandon_stream(state: &ProxyState, url: &str, seg: &StreamingSegment) -> 
 
 async fn stream_upstream_into(state: &ProxyState, url: &str, seg: &StreamingSegment) -> Result<()> {
     state.validate_segment_url(url)?;
-    irori_core::net::ensure_online()?;
+    irori_core_io::net::ensure_online()?;
 
     let resp = http_client().get(url).send().await?.error_for_status()?;
     if try_abandon_stream(state, url, seg) {

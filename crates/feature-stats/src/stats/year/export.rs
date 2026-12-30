@@ -243,7 +243,7 @@ impl YearReviewView {
                             let refs: Vec<&[u8]> = fonts.iter().map(Vec::as_slice).collect();
                             let png =
                                 card::render_png(&input, backdrop.as_deref(), &covers, &refs)?;
-                            irori_core::json_store::write_bytes(&path, &png)?;
+                            irori_core_io::json_store::write_bytes(&path, &png)?;
                             anyhow::Ok(path)
                         })
                         .await?

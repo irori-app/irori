@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use irori_core::{GameId, GameInfo, OpContext, Paths, Runner};
+use irori_core::{GameId, GameInfo, Paths, Runner};
+use irori_settings_schema::OpContext;
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use serde::Deserialize;
@@ -83,7 +84,7 @@ pub async fn lookup_umu_id(id: &GameId) -> Option<String> {
     let key = format!("{}_{}", id.runner.id(), id.app_name);
     let file = umu_cache_file();
     let mut cache: BTreeMap<String, Option<String>> =
-        irori_core::json_store::read_or_default(&file);
+        irori_core_io::json_store::read_or_default(&file);
     if let Some(hit) = cache.get(&key) {
         return hit.clone();
     }
@@ -100,7 +101,7 @@ pub async fn lookup_umu_id(id: &GameId) -> Option<String> {
     };
     let value = entries.into_iter().next().and_then(|e| e.umu_id);
     cache.insert(key, value.clone());
-    if let Err(e) = irori_core::json_store::write(&file, &cache) {
+    if let Err(e) = irori_core_io::json_store::write(&file, &cache) {
         tracing::debug!("saving umu id cache: {e:#}");
     }
     value

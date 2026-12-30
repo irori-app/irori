@@ -2,7 +2,7 @@
 //! index: names for the sets [`super::mame`] lacks.
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use tokio::io::AsyncWriteExt as _;
 
 use super::{DAT_FILE, Index, IndexState, mame};
@@ -30,7 +30,7 @@ impl Index {
     /// `Ok(None)` when the list is unchanged, else the new list's ETag.
     async fn download_dat(&self, etag: Option<&str>) -> Result<Option<Option<String>>> {
         let names = self.dir.join(DAT_FILE);
-        let mut request = irori_core::http::download_client().get(&self.dat_url);
+        let mut request = irori_core_io::http::download_client().get(&self.dat_url);
         if let Some(etag) = etag
             && tokio::fs::try_exists(&names).await.unwrap_or(false)
         {
@@ -92,7 +92,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::super::tests::archive;
     use super::super::{Index, parse};

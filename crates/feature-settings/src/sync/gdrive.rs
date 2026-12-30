@@ -9,12 +9,11 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, div,
 };
-use irori_core::CopyMode;
-use irori_core::process::CancellationToken;
-use irori_core::util::format_bytes;
+use irori_core::{CancellationToken, util::format_bytes};
 use irori_services::Backend;
 use irori_services_backups::sync::copies::CopyKind;
 use irori_services_backups::{BackupsServiceExt as _, GDriveOAuthApp};
+use irori_settings_schema::CopyMode;
 use irori_ui::components::gdrive_sync::{
     GDriveAdvancedProps, GDriveCopyOption, GDriveExpiredProps, GDrivePostLoginPickerProps,
     PostLoginCopyPicker, gdrive_advanced_section, gdrive_expired_row, gdrive_post_login_picker,

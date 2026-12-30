@@ -4,7 +4,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Event, archive_guard};
+use irori_core::Event;
+use irori_core_io::archive_guard;
 use irori_runtime::LinkedFolderInfo;
 use irori_runtime::prefix::{
     normalize_rel_inside_prefix, scan_external_symlinks, validate_resolved_prefix_path,

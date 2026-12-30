@@ -16,7 +16,7 @@ use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rgb,
 };
-use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs};
+use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs};
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::gamepad::bindings::{ButtonMap, REBINDABLE};
 use irori_ui::gamepad::drawing::{self, Part, Shape};
@@ -141,7 +141,7 @@ pub(crate) fn render_button_badge(
             .font_bold()
             .into_any_element();
     }
-    irori_ui::controller_ui::render_text_keycap(label, cx)
+    irori_ui_dialogs::controller_ui::render_text_keycap(label, cx)
 }
 
 fn preset_confirm_pair(

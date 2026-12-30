@@ -8,8 +8,8 @@ use std::path::Path;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::{App, SharedString, Task};
-use irori_core::{AppSettings, LauncherPaths};
 use irori_extras::launchers_detect::{self, ExternalLauncherKind, LauncherProbe};
+use irori_settings_schema::{AppSettings, LauncherPaths};
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::t;
 

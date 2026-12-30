@@ -2,7 +2,8 @@
 //! macOS asks once whether Irori may control System Events.
 
 use super::*;
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 pub(super) async fn permissions() -> Vec<(PowerAction, Permission)> {
     PowerAction::ALL

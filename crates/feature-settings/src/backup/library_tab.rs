@@ -13,9 +13,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, div, rems,
 };
-use irori_core::{BackupPrefs, BackupSchedule, MAX_PREFIX_SNAPSHOTS};
 use irori_services_backups::backup_schedule::local_time;
 use irori_services_backups::{BackupParts, BackupsServiceExt as _};
+use irori_settings_schema::{BackupPrefs, BackupSchedule, MAX_PREFIX_SNAPSHOTS};
 use irori_ui::UiColors;
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, SectionCard, SettingRow};
@@ -466,14 +466,12 @@ impl BackupPanel {
             .child(actions)
             .into_any_element();
 
-        let reset_pref =
-            |id: &'static str,
-             apply: fn(&mut irori_core::BackupPrefs, &irori_core::BackupPrefs)| {
-                let (ent, def) = (cx.entity(), def_backup.clone());
-                reset_default_btn(id, false, move |_, cx| {
-                    ent.update(cx, |this, cx| this.update_prefs(cx, |p| apply(p, &def)));
-                })
-            };
+        let reset_pref = |id: &'static str, apply: fn(&mut BackupPrefs, &BackupPrefs)| {
+            let (ent, def) = (cx.entity(), def_backup.clone());
+            reset_default_btn(id, false, move |_, cx| {
+                ent.update(cx, |this, cx| this.update_prefs(cx, |p| apply(p, &def)));
+            })
+        };
 
         // Row 2: Schedule
         let schedule_changed = highlight_on && prefs.schedule != def_backup.schedule;
@@ -623,7 +621,7 @@ impl BackupPanel {
         let included_open = self.included_open;
         let def_parts = schedule_parts(def_backup);
         let included_changed = highlight_on && (parts != def_parts || prefs.art != def_backup.art);
-        fn apply_parts(p: &mut irori_core::BackupPrefs, parts: BackupParts) {
+        fn apply_parts(p: &mut BackupPrefs, parts: BackupParts) {
             p.settings = parts.settings;
             p.game_settings = parts.game_settings;
             p.library = parts.library;

@@ -14,14 +14,14 @@ use gpui_kit::{
     App, Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div,
 };
 use irori_core::util::format_bytes;
-use irori_ui::components::{Pill, PillTone};
+use irori_ui::components::{ConfirmModalSpec, Pill, PillTone, open_confirm_for_entity};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 
 use crate::stores::LaunchBoxStore;
-use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, muted, open_confirm_dialog};
+use crate::widgets::{CAPSULE_RADIUS, muted};
 
 pub(crate) fn should_show_row(enabled: bool, stored: Option<Option<u64>>) -> bool {
     enabled || matches!(stored, Some(Some(_)))
@@ -101,22 +101,19 @@ impl LaunchBoxPanel {
         .detach();
     }
 
-    fn confirm_remove(&mut self, size: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let (this, size) = (cx.entity().downgrade(), format_bytes(size));
-        open_confirm_dialog(
-            ConfirmDialogSpec {
-                id_prefix: "launchbox-remove",
-                icon: IconName::Trash,
-                title: t("settings.launchbox.remove_title"),
-                description: t_args("settings.launchbox.remove_body", &[("size", &size)]),
-                confirm_label: t("settings.launchbox.remove"),
-                danger: true,
-            },
-            move |window, cx| {
-                let _ = this.update(cx, |this, cx| this.remove(window, cx));
-            },
+    fn prompt_remove_launchbox(&mut self, size: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let size = format_bytes(size);
+        open_confirm_for_entity(
+            ConfirmModalSpec::destructive(
+                "launchbox-remove",
+                t("settings.launchbox.remove_title"),
+                t_args("settings.launchbox.remove_body", &[("size", &size)]),
+                t("settings.common.cancel"),
+                t("settings.launchbox.remove"),
+            ),
             window,
             cx,
+            Self::remove,
         );
     }
 
@@ -234,7 +231,7 @@ impl Render for LaunchBoxPanel {
                                 .loading(self.removing)
                                 .disabled(self.removing)
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.confirm_remove(size, window, cx)
+                                    this.prompt_remove_launchbox(size, window, cx)
                                 })),
                         )
                     }),

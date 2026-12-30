@@ -9,11 +9,12 @@ use gpui_kit::{
     AppContext as _, Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds,
     WindowOptions, px, size,
 };
-use irori_core::{DynStore, GameId, InstallRequest, Paths, Runner};
+use irori_core::{GameId, InstallRequest, Paths, Runner};
 use irori_services::{
     Backend, DownloadItem, DownloadKind, DownloadQueueSnapshot, DownloadState, Permission,
     PowerAction, PowerSystem,
 };
+use irori_settings_schema::DynStore;
 use irori_ui::models;
 
 use crate::DownloadsView;

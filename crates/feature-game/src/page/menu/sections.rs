@@ -206,7 +206,7 @@ fn append_troubleshoot_wine_shortcuts(
             && backend(cx).supports_executable_picker(&ctx.id.runner),
         "game.menu.change_executable",
         IconName::AppWindow,
-        |id, w, cx| irori_ui::exe_picker::open(id, None, w, cx),
+        |id, w, cx| irori_ui_dialogs::exe_picker::open(id, None, w, cx),
     );
     ts.push_owned(
         f.client,

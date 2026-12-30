@@ -48,7 +48,9 @@ impl SettingsSection {
     /// Whether this settings section is available on the current host.
     pub fn supported_on_host(self) -> bool {
         match self {
-            SettingsSection::PerformanceHud => irori_core::HudBackend::current().is_supported(),
+            SettingsSection::PerformanceHud => {
+                irori_settings_schema::HudBackend::current().is_supported()
+            }
             SettingsSection::WineManager => !cfg!(windows),
             _ => true,
         }

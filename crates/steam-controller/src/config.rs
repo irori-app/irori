@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use anyhow::Result;
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
 
 use crate::profile::SteamControllerConfig;
 

@@ -139,7 +139,7 @@ impl SetupGuide {
                 b.bios_statuses(),
                 b.rom_sources(),
                 b.detected_bios_folders(),
-                b.screenscraper_status(),
+                b.metadata.screenscraper_status(),
             );
             Ok((statuses, bios, roms.0, roms.1, detected_bios, ss_status))
         });
@@ -249,7 +249,8 @@ impl SetupGuide {
         if connected {
             let b = backend(cx);
             let task = irori_ui::run(cx, async move {
-                b.screenscraper_start(ids, b.screenscraper_options())
+                b.metadata
+                    .screenscraper_start(ids, b.metadata.screenscraper_options())
                     .await
                     .map_err(anyhow::Error::from)
             });
@@ -290,7 +291,7 @@ impl SetupGuide {
                             .filter(|id| !before.contains(id))
                             .collect();
                         if !added.is_empty() {
-                            if backend(cx).first_media_offer(&added) {
+                            if backend(cx).metadata.first_media_offer(&added) {
                                 irori_ui::hooks::open_scrape_dialog(added.clone(), window, cx);
                             }
                             this.recent_roms = added;

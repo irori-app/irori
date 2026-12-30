@@ -227,17 +227,15 @@ impl Paths {
 
     /// Path to an Irori-generated MangoHud configuration file (`<name>.conf`).
     pub fn mangohud_config_file(&self, name: &str) -> PathBuf {
-        self.mangohud_dir().join(format!(
-            "{}.conf",
-            crate::hud::sanitize_game_id_for_filename(name)
-        ))
+        self.mangohud_dir()
+            .join(format!("{}.conf", sanitize_game_id_for_filename(name)))
     }
 
     /// Path to an Irori-generated MangoHud presets file (`<name>_presets.conf`).
     pub fn mangohud_presets_file(&self, name: &str) -> PathBuf {
         self.mangohud_dir().join(format!(
             "{}_presets.conf",
-            crate::hud::sanitize_game_id_for_filename(name)
+            sanitize_game_id_for_filename(name)
         ))
     }
 
@@ -249,10 +247,8 @@ impl Paths {
     /// Path to an Irori-generated SDL controller mapping file (`<profile>.txt`)
     /// referenced by `SDL_GAMECONTROLLERCONFIG_FILE` in Steam Launch Options.
     pub fn controller_profile_file(&self, profile_id: &str) -> PathBuf {
-        self.controller_dir().join(format!(
-            "{}.txt",
-            crate::hud::sanitize_game_id_for_filename(profile_id)
-        ))
+        self.controller_dir()
+            .join(format!("{}.txt", sanitize_game_id_for_filename(profile_id)))
     }
 
     /// Directory holding Irori-generated vkBasalt configuration files and shared shaders.
@@ -262,10 +258,8 @@ impl Paths {
 
     /// Path to a generated `vkBasalt` configuration file (`<name>.conf`).
     pub fn vkbasalt_config_file(&self, name: &str) -> PathBuf {
-        self.vkbasalt_dir().join(format!(
-            "{}.conf",
-            crate::hud::sanitize_game_id_for_filename(name)
-        ))
+        self.vkbasalt_dir()
+            .join(format!("{}.conf", sanitize_game_id_for_filename(name)))
     }
 
     /// Shared ReShade shader library directory used by `vkBasalt` on Linux.
@@ -424,6 +418,50 @@ pub fn art_digest(url: &str) -> String {
     hex::encode(&Sha256::digest(url.as_bytes())[..12])
 }
 
+/// Read-only view of configured root directories used by deletion guards
+/// (`irori_core_io::fs_guard`) and store install path resolution
+/// (`irori_core_io::store_helpers`) without coupling `irori-core-io` to the
+/// full settings schema.
+pub trait ProtectedDirs {
+    /// Configured library, prefix, compat-tools, and download roots that must
+    /// never be deleted recursively.
+    fn protected_root_paths(&self) -> [&str; 4];
+
+    /// Default install directory for `runner` (before `~` expansion).
+    fn install_folder_for(&self, runner: &Runner) -> String;
+}
+
+impl<T: ProtectedDirs + ?Sized> ProtectedDirs for std::sync::Arc<T> {
+    fn protected_root_paths(&self) -> [&str; 4] {
+        (**self).protected_root_paths()
+    }
+
+    fn install_folder_for(&self, runner: &Runner) -> String {
+        (**self).install_folder_for(runner)
+    }
+}
+
+/// Sanitize a game identifier for safe use as a flat filename under
+/// `<irori_data_dir>/mangohud/`, `controller/`, or `vkbasalt/`. Any character
+/// outside `[a-zA-Z0-9_-]` becomes `_`.
+pub fn sanitize_game_id_for_filename(id: &str) -> String {
+    let sanitized: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if sanitized.is_empty() {
+        "game".into()
+    } else {
+        sanitized
+    }
+}
+
 /// Replace characters that are unsafe in file names. The result is always a
 /// plain name: never empty, `.` or `..`, which would lead to another folder.
 pub fn sanitize(name: &str) -> String {
@@ -480,6 +518,85 @@ pub fn expand_home(path: &str) -> PathBuf {
         return home.join(rest);
     }
     PathBuf::from(path)
+}
+
+/// Abbreviate a leading user home directory to `~` (or `~/...`) for display
+/// and portable serialization without touching paths outside home.
+pub fn shorten_home(path: impl AsRef<Path>) -> String {
+    let home = dirs::home_dir();
+    shorten_home_with(path.as_ref(), home.as_deref())
+}
+
+fn is_windows_path_str(s: &str) -> bool {
+    matches!(
+        s.as_bytes(),
+        [drive, b':', ..] if drive.is_ascii_alphabetic()
+    ) || s.starts_with(r"\\")
+}
+
+fn is_root_home(trimmed_home: &str) -> bool {
+    if trimmed_home.is_empty() {
+        return true;
+    }
+    if matches!(
+        trimmed_home.as_bytes(),
+        [drive, b':'] if drive.is_ascii_alphabetic()
+    ) {
+        return true;
+    }
+    // Reject bare UNC host (`\\server`) with no share/user component.
+    if let Some(after_unc) = trimmed_home.strip_prefix(r"\\") {
+        let mut segments = after_unc.split(['/', '\\']).filter(|seg| !seg.is_empty());
+        return segments.next().is_none() || segments.next().is_none();
+    }
+    false
+}
+
+fn strip_windows_home_prefix<'a>(path: &'a str, trimmed_home: &str) -> Option<&'a str> {
+    let (head, tail) = path.split_at_checked(trimmed_home.len())?;
+    let matches = head.bytes().zip(trimmed_home.bytes()).all(|(a, b)| {
+        (matches!(a, b'/' | b'\\') && matches!(b, b'/' | b'\\')) || a.eq_ignore_ascii_case(&b)
+    });
+    matches.then_some(tail)
+}
+
+/// Pure variant of [`shorten_home`] accepting an explicit home directory.
+///
+/// Works identically for Unix (`/home/alice/...`) and Windows
+/// (`C:\Users\Alice\...`, `C:/Users/Alice/...`, `\\server\users\alice\...`)
+/// paths regardless of host OS, refuses to shorten root directories (`/` or
+/// `C:\`), collapses redundant separators after home, and never matches sibling
+/// prefixes such as `/home/alice2` against `/home/alice`.
+pub fn shorten_home_with(path: &Path, home: Option<&Path>) -> String {
+    let path_str = path.to_string_lossy();
+    let Some(home) = home.filter(|h| !h.as_os_str().is_empty()) else {
+        return path_str.into_owned();
+    };
+    let home_str = home.to_string_lossy();
+    let trimmed_home = home_str.trim_end_matches(['/', '\\']);
+    if is_root_home(trimmed_home) {
+        return path_str.into_owned();
+    }
+    let rest = if let Some(rest) = path_str.strip_prefix(trimmed_home) {
+        Some(rest)
+    } else if is_windows_path_str(trimmed_home) {
+        strip_windows_home_prefix(&path_str, trimmed_home)
+    } else {
+        None
+    };
+    if let Some(rest) = rest {
+        if rest.is_empty() {
+            return "~".to_string();
+        }
+        if rest.starts_with(['/', '\\']) {
+            let after_sep = rest.trim_start_matches(['/', '\\']);
+            if after_sep.is_empty() {
+                return "~".to_string();
+            }
+            return format!("~/{after_sep}");
+        }
+    }
+    path_str.into_owned()
 }
 
 /// Normalized equality between two directory paths (case-insensitive on Windows).

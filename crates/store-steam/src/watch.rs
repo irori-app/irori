@@ -10,14 +10,14 @@
 //! lookup per check rather than a walk over every process on the computer.
 //!
 //! Inside a Flatpak Irori sees only its sandbox's processes, so the game's are
-//! listed and stopped on the host (`irori_core::host`) instead.
+//! listed and stopped on the host (`irori_core_io::host`) instead.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use irori_core::GameWatch;
-use irori_core::host::{self, HostProcess};
+use irori_core_io::host::{self, HostProcess};
 use parking_lot::Mutex;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
 
@@ -73,7 +73,7 @@ impl SteamGameWatch {
     fn is_game_process(&self, exe: Option<&std::path::Path>, cmd: &[String]) -> bool {
         is_reaper_for(&self.app_id, cmd)
             || is_direct_install_program(&self.install_path, exe, cmd)
-            || irori_core::process::runs_from(&self.install_path, exe, cmd)
+            || irori_core_io::process::runs_from(&self.install_path, exe, cmd)
     }
 
     /// Whether the host process belongs to the game. `ps` joins the
@@ -81,7 +81,7 @@ impl SteamGameWatch {
     /// the install folder, which may hold spaces, on the whole of it.
     fn is_game_host_process(&self, process: &HostProcess) -> bool {
         is_reaper_for(&self.app_id, &process.args())
-            || irori_core::process::runs_from(
+            || irori_core_io::process::runs_from(
                 &self.install_path,
                 None,
                 std::slice::from_ref(&process.command_line),
@@ -224,7 +224,7 @@ impl SteamGameWatch {
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
-                let exe = irori_core::process::resolve_process_exe(pid.as_u32(), p.exe());
+                let exe = irori_core_io::process::resolve_process_exe(pid.as_u32(), p.exe());
                 if direct_only {
                     self.is_direct_process(exe.as_deref(), &cmd)
                 } else {
@@ -296,7 +296,7 @@ impl GameWatch for SteamGameWatch {
             return false;
         }
         let pids: Vec<u32> = self.pids.lock().iter().map(|p| p.as_u32()).collect();
-        irori_core::process::wait_pids_exit(&pids, timeout)
+        irori_core_io::process::wait_pids_exit(&pids, timeout)
     }
 
     fn live_pids(&self) -> Vec<u32> {

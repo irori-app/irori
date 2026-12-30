@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CancellationToken, CommandSpec};
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
 use irori_core::{Event, GameId, InstallPlatform, Paths, Runner};
 use irori_mods::{ModLibrary, ModTool};
 use irori_runtime::Target;

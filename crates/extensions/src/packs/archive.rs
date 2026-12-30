@@ -1,13 +1,15 @@
 //! Safe `.irori-pack.zip` archive extraction and confined removal via
-//! `irori_core::archive_guard` and `irori_core::fs_guard`.
+//! `irori_core_io::archive_guard` and `irori_core_io::fs_guard`.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::{ensure_no_symlinks, zip_entry_path};
-use irori_core::fs_guard;
+use irori_core_io::{
+    archive_guard::{ensure_no_symlinks, zip_entry_path},
+    fs_guard,
+};
 use zip::ZipArchive;
 
 use super::contrast::{WCAG_TEXT_MIN, WCAG_UI_MIN, validate_palette_pair};
@@ -366,7 +368,7 @@ fn validate_pack_palettes(pack_dir: &Path, manifest: &PackManifest) -> Result<()
 }
 
 fn validate_palette_file(pack_dir: &Path, rel: &str) -> Result<()> {
-    let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(rel)) else {
+    let Some(clean) = irori_core_io::archive_guard::relative_entry_path(Path::new(rel)) else {
         bail!("unsafe palette path `{rel}` in pack manifest");
     };
     let path = pack_dir.join(clean);

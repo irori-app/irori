@@ -13,7 +13,9 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
 };
 use irori_core::GameId;
-pub(crate) use irori_core::settings::{DetailRow, HIDDEN_DETAIL_ROWS_KEY, toggled_detail_rows};
+pub(crate) use irori_settings_schema::settings::{
+    DetailRow, HIDDEN_DETAIL_ROWS_KEY, toggled_detail_rows,
+};
 use irori_ui::components::{CapsuleBtn, DetailChipItem, detail_row_chip_group};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;

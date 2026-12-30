@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
@@ -338,7 +338,7 @@ pub(super) async fn name_gpus_with_lspci(gpus: &mut [GpuInfo]) {
         let Some(res) = run_with_timeout(&spec, Duration::from_secs(5)).await else {
             continue;
         };
-        let fields = irori_core::process::split_args(res.stdout.lines().next().unwrap_or(""));
+        let fields = irori_core::cmd_spec::split_args(res.stdout.lines().next().unwrap_or(""));
         if fields.len() >= 4 {
             g.vendor_name.get_or_insert_with(|| fields[2].clone());
             g.device_name = Some(fields[3].clone());

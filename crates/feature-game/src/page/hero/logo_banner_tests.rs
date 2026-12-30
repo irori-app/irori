@@ -3,13 +3,13 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, WindowOptions};
-use irori_core::settings::ThemePreference;
 use irori_core::{
-    DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner, Store,
-    UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::Backend;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext, settings::ThemePreference};
 
 use super::banner_style::hero_banner_style;
 use crate::GamePage;
@@ -63,7 +63,7 @@ struct ArtFixtureStore {
 }
 
 #[async_trait]
-impl Store for ArtFixtureStore {
+impl Store<irori_settings_schema::GameSettings> for ArtFixtureStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -133,7 +133,7 @@ fn fixture_root() -> &'static Path {
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("tempdir").keep();
         let _ = Paths::init(Paths::under(&root));
-        let _ = irori_core::json_store::write(
+        let _ = irori_core_io::json_store::write(
             &Paths::get().settings_file(),
             &serde_json::json!({ "checkForUpdatesOnStartup": false }),
         );

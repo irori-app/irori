@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use irori_core::SyncArtworkMode;
 use irori_core::game::{GameLink, GameOverrides};
+use irori_settings_schema::SyncArtworkMode;
 
 use irori_services::journal::LeftOff;
 use irori_services::play_status::PlayStatusRecord;

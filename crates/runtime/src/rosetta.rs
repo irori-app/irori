@@ -16,8 +16,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::RosettaMissing;
-use irori_core::process::{CommandSpec, RunOptions};
+use irori_core::{RosettaMissing, cmd_spec::CommandSpec};
+use irori_core_io::process::RunOptions;
 
 /// `arch(1)`, which ships with macOS.
 const ARCH: &str = "/usr/bin/arch";
@@ -161,7 +161,7 @@ pub async fn installed() -> bool {
     if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return true;
     }
-    irori_core::process::run(
+    irori_core_io::process::run(
         &CommandSpec::new(ARCH).args(["-x86_64", "/usr/bin/true"]),
         RunOptions::default(),
     )
@@ -211,7 +211,7 @@ pub async fn install() -> Result<()> {
         cfg!(all(target_os = "macos", target_arch = "aarch64")),
         "Rosetta is only for Apple silicon Macs"
     );
-    let result = irori_core::process::run(
+    let result = irori_core_io::process::run(
         &CommandSpec::new(SOFTWAREUPDATE).args(["--install-rosetta", "--agree-to-license"]),
         RunOptions::default(),
     )

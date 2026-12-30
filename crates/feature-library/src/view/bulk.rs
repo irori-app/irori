@@ -20,10 +20,10 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::settings::LibraryLayout;
 use irori_core::{GameId, GameInfo, RemoveArgs, StatusKind};
 use irori_services::smart_categories::matches_rules_only;
 use irori_services::{CategoryRef, PlayStatus, UserDataService};
+use irori_settings_schema::settings::LibraryLayout;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -220,7 +220,7 @@ impl LibraryView {
     /// Make the picked games one entry, and leave selection mode.
     fn combine_picked(&mut self, ids: Vec<GameId>, window: &mut Window, cx: &mut Context<Self>) {
         let count = ids.len();
-        irori_ui::copies::combine(ids, cx);
+        irori_ui_dialogs::copies::combine(ids, cx);
         self.selection.end();
         window.push_notification(
             Notification::success(t_args(

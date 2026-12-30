@@ -25,7 +25,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 use crate::deploy::Layer;
 use crate::fsutil::{join_rel, move_file, walk_files};
@@ -221,12 +222,12 @@ pub(crate) fn probe_mount_in(
         .try_for_each(std::fs::create_dir_all);
     if let Err(e) = created {
         tracing::debug!("overlay probe: failed to create temp dirs: {e}");
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         return false;
     }
 
     if !paths_supported(&[&lower, &upper, &work, &merged]) {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         return false;
     }
 
@@ -263,7 +264,7 @@ pub(crate) fn probe_mount_in(
     }
 
     if !still_mounted {
-        if let Err(e) = irori_core::fs_guard::remove_dir_all(&root)
+        if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&root)
             && e.kind() != std::io::ErrorKind::NotFound
         {
             tracing::debug!("overlay probe: removing {}: {e}", root.display());

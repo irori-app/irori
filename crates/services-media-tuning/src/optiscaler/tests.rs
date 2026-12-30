@@ -274,9 +274,9 @@ fn enable_disable_and_remove_lifecycle_for_optiscaler() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(crate::tests::PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(crate::tests::PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::cmd_spec::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -513,9 +513,9 @@ fn reshade_and_optiscaler_coexist_in_launch_env_and_removal() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(crate::tests::PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(crate::tests::PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::cmd_spec::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -638,7 +638,7 @@ fn steam_windows_games_support_graphics_mods() {
 
 #[test]
 fn install_params_from_defaults_preserves_channel_and_overwrite_flag() {
-    let defaults = irori_core::OptiscalerDefaults {
+    let defaults = irori_settings_schema::OptiscalerDefaults {
         channel: "nightly".into(),
         proxy_dll: "version.dll".into(),
         enable_optipatcher: true,
@@ -729,9 +729,9 @@ fn sync_installed_optiscaler_defaults_preserves_anr_fg_pipeline() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(crate::tests::PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(crate::tests::PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::cmd_spec::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -763,7 +763,7 @@ fn sync_installed_optiscaler_defaults_preserves_anr_fg_pipeline() {
     .unwrap();
 
     // Big Picture syncs defaults with fg_input="auto", fg_output="auto", dx12_upscaler="xess".
-    let defaults = irori_core::OptiscalerDefaults {
+    let defaults = irori_settings_schema::OptiscalerDefaults {
         dx12_upscaler: "xess".into(),
         fg_input: "auto".into(),
         fg_output: "auto".into(),
@@ -849,16 +849,18 @@ fn scenario_execution_shared_shortcut_skips_overrides_and_live_session_until_nex
         }
         .finalize(),
     );
-    let store: irori_core::DynStore = Arc::new(crate::tests::PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(crate::tests::PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("sleep").args(["2"]),
+        command: irori_core::cmd_spec::CommandSpec::new("sleep").args(["2"]),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
     b.settings.set_game_value(
         &live,
         "iroriSandbox",
-        Some(serde_json::json!(irori_core::SandboxSettings::default())),
+        Some(serde_json::json!(
+            irori_settings_schema::SandboxSettings::default()
+        )),
     );
     b.set_working_offline(true);
     b.runtime().block_on(async {

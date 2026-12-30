@@ -14,8 +14,9 @@ use std::sync::{Arc, Once, RwLock};
 use anyhow::Result;
 use futures::future::BoxFuture;
 use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
-use irori_core::{DynStore, Paths};
+use irori_core::Paths;
 use irori_services::{Backend, Permission, PowerAction, PowerSystem};
+use irori_settings_schema::DynStore;
 
 struct FakePower;
 
@@ -190,7 +191,7 @@ fn wine_manager_offers_optional_split_view_on_ultrawide(cx: &mut TestAppContext)
         px(0.),
         "wine builds content aligns left: {content:?}"
     );
-    let app = irori_core::settings::AppSettings::default();
+    let app = irori_settings_schema::settings::AppSettings::default();
     assert!(
         !app.download_proton_to_steam && !app.auto_update_components,
         "Steam Proton sharing and auto-updates remain opt-in by default"

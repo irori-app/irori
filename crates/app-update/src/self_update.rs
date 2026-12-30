@@ -23,8 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
 use irori_runtime::download::{self, DigestKind};
 use serde::{Deserialize, Serialize};
 
@@ -398,8 +397,8 @@ pub async fn stage(
         .asset(version, arch)
         .context("No package of Irori is built for this computer")?;
     let release_url = format!("{}{version}", source.release_by_tag);
-    let resp = irori_core::github_releases::attach_github_auth(
-        irori_core::http::client()
+    let resp = irori_core_io::github_releases::attach_github_auth(
+        irori_core_io::http::client()
             .get(&release_url)
             .header("Accept", "application/vnd.github+json"),
         &release_url,
@@ -418,14 +417,14 @@ pub async fn stage(
         tracing::debug!("reading GitHub release v{version}: {e:#}");
         anyhow::anyhow!("Unexpected answer from GitHub")
     })?;
-    let release: GhRelease = irori_core::json_store::from_str(&body).map_err(|e| {
+    let release: GhRelease = irori_core_io::json_store::from_str(&body).map_err(|e| {
         tracing::debug!("parsing GitHub release v{version} JSON: {e:#}");
         anyhow::anyhow!("Unexpected answer from GitHub")
     })?;
     let picked = pick(&release, version, &asset, &source.downloads)?;
-    let sums_resp = irori_core::http::client()
+    let sums_resp = irori_core_io::http::client()
         .get(&picked.sums_url)
-        .timeout(irori_core::net::timeout_or(Duration::from_secs(20)))
+        .timeout(irori_core_io::net::timeout_or(Duration::from_secs(20)))
         .send()
         .await
         .map_err(|e| {
@@ -519,7 +518,7 @@ pub async fn stage(
 /// Remove the stage folder: only ever Irori's own `.irori-update`.
 async fn clear_stage(root: &Path) {
     if root.file_name().is_some_and(|n| n == STAGE_DIR) {
-        let _ = irori_core::fs_guard::remove_dir_all_async(root).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(root).await;
     }
 }
 
@@ -534,7 +533,7 @@ pub fn discard_stage(stage: &Path) {
             _ => return,
         }
     };
-    let _ = irori_core::fs_guard::remove_dir_all(root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(root);
 }
 
 const BNET_GAMELOGIN_HELPER: &str = "irori-bnet-gamelogin.exe";
@@ -729,7 +728,7 @@ fn old_path(target: &Path) -> PathBuf {
 
 fn remove_any(path: &Path) -> std::io::Result<()> {
     match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => irori_core::fs_guard::remove_dir_all(path),
+        Ok(meta) if meta.is_dir() => irori_core_io::fs_guard::remove_dir_all(path),
         Ok(_) => std::fs::remove_file(path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
@@ -883,7 +882,7 @@ pub fn helper_main(args: impl Iterator<Item = String>) -> i32 {
 }
 
 fn write_record(path: &Path, staged: &Staged) -> Result<()> {
-    irori_core::json_store::write(path, staged)
+    irori_core_io::json_store::write(path, staged)
 }
 
 /// Whether process `pid` ended within `limit`.
@@ -892,7 +891,7 @@ fn write_record(path: &Path, staged: &Staged) -> Result<()> {
 /// kernel exit notification, falling back to `sysinfo` polling on non-Linux
 /// platforms or kernels without `pidfd_open`.
 fn wait_until_gone(pid: u32, limit: Duration) -> bool {
-    if let Some(exited) = irori_core::process::wait_pid_exit(pid, limit) {
+    if let Some(exited) = irori_core_io::process::wait_pid_exit(pid, limit) {
         return exited;
     }
     wait_until_gone_poll(pid, limit)
@@ -969,7 +968,7 @@ fn starts_well(mut child: std::process::Child, within: Duration) -> bool {
             Ok(Some(status)) => return status.success(),
             Ok(None) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
-                match irori_core::process::wait_pid_exit(child.id(), remaining) {
+                match irori_core_io::process::wait_pid_exit(child.id(), remaining) {
                     Some(true) => {
                         if let Ok(Some(status)) = child.try_wait() {
                             return status.success();

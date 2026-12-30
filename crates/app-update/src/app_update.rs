@@ -22,8 +22,11 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::{json_store, util};
+use irori_core::util;
+use irori_core_io::{
+    github_releases::{self, CheckKind, GuardedFetch},
+    json_store,
+};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
@@ -624,19 +627,37 @@ impl AppUpdater {
         record_run: bool,
     ) -> Self {
         let mut saved: Saved = json_store::read_or_default(&file);
+        let prev_last = saved.last_run_version.clone();
         // The first start of all has nothing to compare with, and a source
         // build has no release notes.
         let updated = record_run
             && kind != InstallKind::Source
-            && saved
-                .last_run_version
+            && prev_last
                 .as_deref()
                 .is_some_and(|last| newer(current, last));
+        let version_changed =
+            record_run && prev_last.as_deref().is_some_and(|last| last != current);
+        let stale_latest = saved.latest.as_ref().is_some_and(|r| {
+            newer(current, &r.version)
+                || prev_last
+                    .as_deref()
+                    .is_some_and(|last| newer(last, &r.version))
+        });
+        let mut dirty = false;
         if record_run && saved.last_run_version.as_deref() != Some(current) {
             saved.last_run_version = Some(current.to_string());
-            if let Err(e) = json_store::write(&file, &saved) {
-                tracing::warn!("saving the update state: {e:#}");
-            }
+            dirty = true;
+        }
+        if (version_changed || stale_latest) && saved.checked_at != 0 {
+            saved.checked_at = 0;
+            dirty = true;
+        }
+        if stale_latest && saved.latest.is_some() {
+            saved.latest = None;
+            dirty = true;
+        }
+        if dirty && let Err(e) = json_store::write(&file, &saved) {
+            tracing::warn!("saving the update state: {e:#}");
         }
         let staged = file.with_file_name("app-update-staged.json");
         // Only the app settles what the restart left: a command without a
@@ -885,7 +906,7 @@ async fn fetch(
             }
         }
     } else {
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .get(endpoint)
             .header("Accept", "application/vnd.github+json")
             .send()
@@ -919,7 +940,7 @@ async fn fetch(
             anyhow::anyhow!("Unexpected answer from GitHub")
         })?
     };
-    let release: GhRelease = irori_core::json_store::from_str(&body).map_err(|e| {
+    let release: GhRelease = irori_core_io::json_store::from_str(&body).map_err(|e| {
         tracing::debug!("parsing GitHub release JSON: {e:#}");
         anyhow::anyhow!("Unexpected answer from GitHub")
     })?;

@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
 use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::i18n::{LANGUAGES, resolve_locale, t, t_args};
 use irori_ui::{Route, backend, models, navigate};
@@ -38,7 +38,7 @@ pub(crate) fn should_show_welcome() -> bool {
 
 /// Record that Big Picture's welcome flow was completed or skipped.
 pub(crate) fn mark_welcome_done() -> anyhow::Result<()> {
-    json_store::write_bytes(&marker_file(), b"done\n")
+    irori_ui_bigpicture::mark_bp_welcome_done()
 }
 
 /// Exit Big Picture into Desktop setup: onboarding if never completed and no

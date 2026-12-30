@@ -11,11 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
-use irori_core::settings::{
+use irori_core::Paths;
+use irori_core_io::json_store;
+use irori_services::{EffectiveStatus, LibrarySort, ScoreProvider};
+use irori_settings_schema::settings::{
     CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize,
 };
-use irori_core::{Paths, json_store};
-use irori_services::{EffectiveStatus, LibrarySort, ScoreProvider};
 use irori_ui::i18n::t;
 use serde::{Deserialize, Serialize};
 

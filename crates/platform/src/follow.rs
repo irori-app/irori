@@ -132,8 +132,8 @@ impl FolderWatcher {
                 .iter()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
-            let exe = irori_core::process::resolve_process_exe(p.pid().as_u32(), p.exe());
-            irori_core::process::runs_from(&self.folder, exe.as_deref(), &cmd)
+            let exe = irori_core_io::process::resolve_process_exe(p.pid().as_u32(), p.exe());
+            irori_core_io::process::runs_from(&self.folder, exe.as_deref(), &cmd)
         })
     }
 
@@ -143,7 +143,7 @@ impl FolderWatcher {
         if pids.is_empty() {
             return false;
         }
-        irori_core::process::wait_pids_exit(&pids, timeout)
+        irori_core_io::process::wait_pids_exit(&pids, timeout)
     }
 }
 
@@ -168,11 +168,11 @@ fn read_proc_pids() -> HashSet<u32> {
 #[cfg(target_os = "linux")]
 fn proc_matches_folder(pid: u32, folder: &str) -> bool {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
-    if irori_core::process::runs_from(folder, exe.as_deref(), &[]) {
+    if irori_core_io::process::runs_from(folder, exe.as_deref(), &[]) {
         return true;
     }
     let cwd = std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
-    if irori_core::process::runs_from(folder, cwd.as_deref(), &[]) {
+    if irori_core_io::process::runs_from(folder, cwd.as_deref(), &[]) {
         return true;
     }
     let Ok(raw_cmd) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
@@ -186,7 +186,7 @@ fn proc_matches_folder(pid: u32, folder: &str) -> bool {
         .filter(|s| !s.is_empty())
         .map(|s| String::from_utf8_lossy(s).into_owned())
         .collect();
-    irori_core::process::runs_from(folder, None, &cmd)
+    irori_core_io::process::runs_from(folder, None, &cmd)
 }
 
 /// Whether the followed game runs right now. Blocking.
@@ -215,7 +215,7 @@ pub fn folder_watch(folder: String) -> (Probe, Option<WaitFn>) {
 /// What a launched program left running after it exited.
 ///
 /// On Unix that is its process group: games start as a group of their own
-/// (`irori_core::process::spawn`), and children stay in it unless they start
+/// (`irori_core_io::process::spawn`), and children stay in it unless they start
 /// a session, as daemons and wineserver do. Windows has no such group, so it
 /// is the program's descendants by parent process, started after it.
 #[derive(Debug)]
@@ -268,7 +268,7 @@ impl Handoff {
     pub fn running(&self) -> bool {
         #[cfg(unix)]
         {
-            irori_core::process::group_alive(self.pid)
+            irori_core_io::process::group_alive(self.pid)
         }
         #[cfg(windows)]
         {
@@ -329,7 +329,7 @@ impl Handoff {
                 if pids.is_empty() {
                     return false;
                 }
-                irori_core::process::wait_pids_exit(&pids, timeout)
+                irori_core_io::process::wait_pids_exit(&pids, timeout)
             }))
         }
         #[cfg(not(target_os = "linux"))]
@@ -416,7 +416,7 @@ pub fn pid_or_group_wait(pid: u32, handoff: &Arc<Handoff>) -> Option<WaitFn> {
             if pids.is_empty() {
                 return false;
             }
-            irori_core::process::wait_pids_exit(&pids, timeout)
+            irori_core_io::process::wait_pids_exit(&pids, timeout)
         }))
     }
     #[cfg(not(target_os = "linux"))]
@@ -539,7 +539,7 @@ pub async fn follow_with_start<C: WaitableChild>(
     probe: Probe,
     started_probe: Option<Probe>,
     wait: Option<WaitFn>,
-    cancel: Option<irori_core::process::CancellationToken>,
+    cancel: Option<irori_core::cmd_spec::CancellationToken>,
     mut on_started: Option<Box<dyn FnOnce() + Send>>,
 ) -> FollowOutcome {
     let started = Instant::now();

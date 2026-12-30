@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
 use irori_core::{
-    DEFAULT_PREPARE_STEP_TIMEOUT, GameId, InstallPlatform, OpContext, Paths, PrepareMode,
-    PrepareReport, PrepareRequest, PrepareStepOutcome, classify_installer_exit,
+    CancellationToken, CommandSpec, DEFAULT_PREPARE_STEP_TIMEOUT, GameId, InstallPlatform, Paths,
+    PrepareMode, PrepareReport, PrepareStepOutcome, classify_installer_exit,
 };
+use irori_core_io::process::{self, RunOptions};
 use irori_runtime::Target;
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, PrepareRequest};
 use tokio::sync::Notify;
 
 use crate::Backend;
@@ -230,7 +231,7 @@ impl Backend {
         &self,
         id: &GameId,
         platform: InstallPlatform,
-    ) -> (Arc<irori_core::AppSettings>, irori_core::GameSettings) {
+    ) -> (Arc<AppSettings>, GameSettings) {
         let app = self.settings.app();
         let mut settings = self.settings.game(id);
         settings.sandbox = launch_sandbox(

@@ -266,8 +266,8 @@ pub(super) const LSFG_MULTIPLIER: &[ChoiceOption] = &[
 ];
 
 pub(super) const LSFG_LAYER: &[ChoiceOption] = &[
-    raw_opt(irori_core::LAYER_LSFG_VK, "lsfg-vk"),
-    raw_opt(irori_core::LAYER_MAKO, "MAKO"),
+    raw_opt(irori_settings_schema::LAYER_LSFG_VK, "lsfg-vk"),
+    raw_opt(irori_settings_schema::LAYER_MAKO, "MAKO"),
 ];
 
 pub(super) const LSFG_FLOW_SCALE: &[ChoiceOption] = &[

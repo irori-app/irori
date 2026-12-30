@@ -7,7 +7,7 @@ use serde_json::json;
 struct SingleGameStore(std::sync::Arc<GameInfo>);
 
 #[irori_core::async_trait]
-impl irori_core::Store for SingleGameStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for SingleGameStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -53,7 +53,7 @@ impl irori_core::Store for SingleGameStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::Outcome> {
         bail!("not supported")
     }
@@ -61,11 +61,15 @@ impl irori_core::Store for SingleGameStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::Outcome> {
         bail!("not supported")
     }
-    async fn repair(&self, _: &str, _: irori_core::OpContext) -> Result<irori_core::Outcome> {
+    async fn repair(
+        &self,
+        _: &str,
+        _: irori_settings_schema::OpContext,
+    ) -> Result<irori_core::Outcome> {
         bail!("not supported")
     }
     async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> Result<()> {
@@ -80,8 +84,8 @@ impl irori_core::Store for SingleGameStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::LaunchPlan> {
         bail!("not supported")
     }
@@ -116,14 +120,14 @@ fn backend_prefix_backup_inspect_and_restore_attaches_prefix_and_settings() {
         }),
         ..Default::default()
     });
-    let store: irori_core::DynStore = std::sync::Arc::new(SingleGameStore(game));
+    let store: irori_settings_schema::DynStore = std::sync::Arc::new(SingleGameStore(game));
     let b = Backend::start_for_tests(move |_, _| vec![store]).unwrap();
     let rt = b.runtime();
     assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
 
     b.settings.replace_overrides(
         &game_id,
-        irori_core::GameSettingsOverrides(
+        irori_settings_schema::GameSettingsOverrides(
             serde_json::from_value(json!({
                 "winePrefix": src_prefix.display().to_string(),
                 "launcherArgs": "-dx11",

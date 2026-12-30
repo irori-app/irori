@@ -14,7 +14,7 @@ use std::process::ExitStatus;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use irori_core::process::{CommandSpec, ConsoleWindow};
+use irori_core::cmd_spec::{CommandSpec, ConsoleWindow};
 use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{

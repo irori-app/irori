@@ -7,8 +7,11 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, split_program_args};
-use irori_core::{ExecutableChoiceRequired, LaunchOption, LaunchPlan, LaunchRequest, WineKind};
+use irori_core::{
+    ExecutableChoiceRequired, LaunchOption, LaunchPlan, WineKind,
+    cmd_spec::{CommandSpec, split_program_args},
+};
+use irori_settings_schema::LaunchRequest;
 
 use crate::records::InstalledRecord;
 
@@ -124,7 +127,8 @@ fn ensure_executable(path: &Path) {
 mod tests {
     use std::path::PathBuf;
 
-    use irori_core::{GameSettings, InstallPlatform, LaunchEnvironment, WineLaunch};
+    use irori_core::{InstallPlatform, LaunchEnvironment, WineLaunch};
+    use irori_settings_schema::GameSettings;
 
     use super::*;
 

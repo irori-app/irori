@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use irori_core::{EnvVar, GameInfo, GameMode, GameOverrides, Runner};
+use irori_core::{GameInfo, GameMode, GameOverrides, Runner};
+use irori_settings_schema::EnvVar;
 use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
 
 use super::helpers::*;
@@ -350,7 +351,7 @@ impl TestDir {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("irori-sideload-{tag}-{}-{n}", std::process::id()));
-        let _ = irori_core::fs_guard::remove_dir_all(&path);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
@@ -362,7 +363,7 @@ impl TestDir {
 
 impl Drop for TestDir {
     fn drop(&mut self) {
-        let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
     }
 }
 
@@ -440,7 +441,7 @@ async fn portable_exe_detector_uses_title_match_and_flags_ambiguous_multi_exe() 
 #[test]
 fn sideload_sandbox_inherits_store_default_without_writing_override() {
     use super::sandbox::plan_sideload_sandbox_override;
-    use irori_core::SandboxSettings;
+    use irori_settings_schema::SandboxSettings;
 
     let store_default = SandboxSettings {
         no_network: true,
@@ -576,7 +577,7 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
 #[test]
 fn editing_unoverridden_sideload_game_inherits_store_sandbox_default() {
     use super::sandbox::{initial_sideload_sandbox, plan_sideload_sandbox_override};
-    use irori_core::SandboxSettings;
+    use irori_settings_schema::SandboxSettings;
 
     let store_default = SandboxSettings {
         no_network: true,
@@ -895,7 +896,7 @@ fn flatpak_mode_autofills_title_collects_session_track_and_switches_to_command(
             assert!(!ready);
             assert!(!d.shows_sandbox_card());
             d.select_flatpak_app(
-                irori_core::flatpak::InstalledFlatpak {
+                irori_core_io::flatpak::InstalledFlatpak {
                     app_id: "org.prismlauncher.PrismLauncher".into(),
                     name: "Prism Launcher".into(),
                     version: "9.4".into(),
@@ -968,7 +969,7 @@ fn flatpak_version_formatting_and_track_settings_hydration() {
     let legacy = irori_ui::store_ports::sideload::SessionTrack::Process {
         query: "legacy".into(),
     };
-    let mut gs = irori_core::GameSettings {
+    let mut gs = irori_settings_schema::GameSettings {
         working_dir: "/tmp/my-cwd".into(),
         ..Default::default()
     };
@@ -978,7 +979,7 @@ fn flatpak_version_formatting_and_track_settings_hydration() {
     assert!(folder.is_empty());
     assert_eq!(cwd, "/tmp/my-cwd");
 
-    gs.session_track_mode = irori_core::SessionTrackMode::Folder;
+    gs.session_track_mode = irori_settings_schema::SessionTrackMode::Folder;
     gs.session_track_folder = "/games/hytale".into();
     let (mode, _, folder, _) = super::track::initial_track_and_cwd(&legacy, Some(&gs));
     assert_eq!(mode, super::track::TrackMode::Folder);
@@ -995,14 +996,14 @@ fn sideload_dialog_allows_editing_unlinked_synced_game_without_executable(
     struct TempDirGuard(PathBuf);
     impl Drop for TempDirGuard {
         fn drop(&mut self) {
-            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+            let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
         }
     }
 
     let backend = crate::ui_tests::start(cx);
     let root =
         std::env::temp_dir().join(format!("irori-sideload-synced-test-{}", std::process::id()));
-    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(&root);
     let tmp = TempDirGuard(root);
     let settings = backend.settings.clone();
     let store = SideloadStore::with_config_dir(
@@ -1322,7 +1323,7 @@ fn sideload_dialog_adds_and_edits_uninstalled_manual_game_without_executable(
     struct TempDirGuard(PathBuf);
     impl Drop for TempDirGuard {
         fn drop(&mut self) {
-            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+            let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
         }
     }
 
@@ -1331,7 +1332,7 @@ fn sideload_dialog_adds_and_edits_uninstalled_manual_game_without_executable(
         "irori-sideload-uninstalled-test-{}",
         std::process::id()
     ));
-    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(&root);
     let tmp = TempDirGuard(root);
     let settings = backend.settings.clone();
     let store = SideloadStore::with_config_dir(
@@ -1438,7 +1439,8 @@ fn sideload_dialog_adds_and_edits_uninstalled_manual_game_without_executable(
 #[gpui_kit::test]
 fn editing_kept_uninstalled_sideload_preserves_launch_settings(cx: &mut gpui_kit::TestAppContext) {
     use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
-    use irori_core::{SandboxSettings, SessionTrackMode, Store as _};
+    use irori_core::Store as _;
+    use irori_settings_schema::{SandboxSettings, SessionTrackMode};
     use irori_sideload::SideloadStore;
 
     let backend = crate::ui_tests::start(cx);

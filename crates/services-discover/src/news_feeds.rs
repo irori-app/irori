@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
-use irori_core::{Event, Paths, json_store};
+use irori_core::{Event, Paths, cmd_spec::CancellationToken};
+use irori_core_io::json_store;
 use irori_extensions::FeedItemRecord;
 use irori_extras::news_feeds::{
     self, ArticleContent, FeedArticle, FeedFetchResult, NewsFeedsConfig,

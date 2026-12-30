@@ -15,11 +15,12 @@ use gpui_kit::{
     px, size,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::{Backend, Permission, PowerAction, PowerSystem};
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::models;
 
 use super::tile::CoverSlot;
@@ -160,7 +161,7 @@ impl BigPictureView {
 
     pub(super) fn set_unified_fps_limit_method(
         &mut self,
-        method: irori_core::FpsLimitMethod,
+        method: irori_settings_schema::FpsLimitMethod,
         cx: &mut gpui_kit::Context<Self>,
     ) {
         self.with_bridge(None, cx, |this, _, cx| {
@@ -176,7 +177,7 @@ struct FakeStore {
 }
 
 #[async_trait]
-impl Store for FakeStore {
+impl Store<irori_settings_schema::GameSettings> for FakeStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -297,7 +298,7 @@ pub(super) static SETTINGS_LOCK: parking_lot::RwLock<()> = parking_lot::RwLock::
 
 struct ExclusiveSettingsGuard {
     backend: Backend,
-    saved_app: irori_core::AppSettings,
+    saved_app: irori_settings_schema::AppSettings,
     _lock: parking_lot::RwLockWriteGuard<'static, ()>,
 }
 
@@ -1220,7 +1221,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         );
         assert_eq!(
             editor.animated_artwork,
-            irori_core::settings::AnimatedArtworkMode::Off
+            irori_settings_schema::settings::AnimatedArtworkMode::Off
         );
         assert!(editor.shelves_override.is_none());
     });
@@ -1594,9 +1595,9 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
-    use irori_core::settings::{ThemePreference, UiPrefs};
     use irori_services::{GameAchievements, Unlock};
     use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
+    use irori_settings_schema::settings::{ThemePreference, UiPrefs};
 
     let (handle, view) = open(cx);
     let draw = |cx: &mut TestAppContext| {
@@ -2230,8 +2231,9 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
 
     // Seed a Desktop global custom vertical preset with edge GPU temp + VRAM
     // (the exact case that previously made the GPU toggle falsely report Off).
-    let mut desktop_custom =
-        irori_core::MangoHudProfile::from_preset(irori_core::HudPreset::Custom);
+    let mut desktop_custom = irori_settings_schema::MangoHudProfile::from_preset(
+        irori_settings_schema::HudPreset::Custom,
+    );
     desktop_custom.gpu_stats = true;
     desktop_custom.gpu_temp = true;
     desktop_custom.gpu_junction_temp = false;
@@ -2245,7 +2247,7 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
             app.hud.custom_preset = Some(snap);
             app.hud
                 .mangohud
-                .apply_preset(irori_core::HudPreset::MinimalFps);
+                .apply_preset(irori_settings_schema::HudPreset::MinimalFps);
         });
     });
 
@@ -2261,7 +2263,8 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
     }
     wait_for(cx, |cx| {
         let app = &models(cx).settings.read(cx).app;
-        app.hud.mangohud.preset == irori_core::HudPreset::Custom && app.hud.mangohud.gpu_fan
+        app.hud.mangohud.preset == irori_settings_schema::HudPreset::Custom
+            && app.hud.mangohud.gpu_fan
     });
     cx.read(|cx| {
         let p = &models(cx).settings.read(cx).app.hud.mangohud;
@@ -2320,8 +2323,8 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
     });
     wait_for(cx, |cx| {
         let m = &models(cx).settings.read(cx).app.hud.mangohud;
-        m.orientation == irori_core::HudOrientation::Horizontal
-            && m.preset == irori_core::HudPreset::CustomHorizontal
+        m.orientation == irori_settings_schema::HudOrientation::Horizontal
+            && m.preset == irori_settings_schema::HudPreset::CustomHorizontal
     });
 
     // Cycle OptiScaler DX12 upscaler (auto -> xess) and OptiScaler FSR 4 mode (Off -> RDNA 4 -> RDNA 2/3).
@@ -2368,7 +2371,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
 
     cx.update(|cx| {
         irori_ui::backend(cx).settings.update_app(|app| {
-            app.hud.mode = irori_core::GlobalHudMode::Off;
+            app.hud.mode = irori_settings_schema::GlobalHudMode::Off;
             app.game.vkbasalt.enabled = false;
             app.game.gamescope.enabled = Some(false);
         });
@@ -2406,7 +2409,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
 
     wait_for(cx, |cx| {
         let app = &models(cx).settings.read(cx).app;
-        app.hud.mode == irori_core::GlobalHudMode::Off
+        app.hud.mode == irori_settings_schema::GlobalHudMode::Off
             && !app.game.vkbasalt.enabled
             && app.game.gamescope.enabled == Some(false)
     });
@@ -2429,7 +2432,8 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
         v.perf_studio_apply_row(PerfRow::HudEnabled, 1, cx)
     });
     wait_for(cx, |cx| {
-        models(cx).settings.read(cx).app.hud.mode == irori_core::GlobalHudMode::IroriProfile
+        models(cx).settings.read(cx).app.hud.mode
+            == irori_settings_schema::GlobalHudMode::IroriProfile
     });
     cx.read(|cx| {
         let rows = view.read(cx).perf_studio_rows(cx);
@@ -2500,7 +2504,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
                 if let Some(st) = t.perf_studio.as_mut() {
                     st.tab = PerfTab::Hud;
                     st.scope = PerfScope::Game(steam_id.clone(), "Cyberpunk 2077".into());
-                    st.game_settings = Some(irori_core::GameSettings::default());
+                    st.game_settings = Some(irori_settings_schema::GameSettings::default());
                 }
                 t.refresh_perf_game_probes(cx);
             });
@@ -3265,7 +3269,7 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
         .unwrap();
     cx.update(|cx| {
         irori_ui::backend(cx).settings.update_app(|s| {
-            s.ui.big_picture_hold_button = irori_core::settings::HoldButton::Guide;
+            s.ui.big_picture_hold_button = irori_settings_schema::settings::HoldButton::Guide;
         });
     });
     wait_for(cx, |cx| {
@@ -3275,7 +3279,7 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
             .app
             .ui
             .big_picture_hold_button
-            == irori_core::settings::HoldButton::Guide
+            == irori_settings_schema::settings::HoldButton::Guide
     });
     cx.update(|cx| irori_bp_overlay::gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
     cx.read(|cx| {
@@ -3758,8 +3762,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         // Performance tab: unified FPS limit supports 180 + preserves custom Desktop caps (e.g. 171),
         // syncs Desktop DXVK cap + MangoHud cap, Customize HUD opens the dedicated 2-column modal,
         // and X resets back to InheritGlobal.
-        assert!(irori_ui::perf::perf_domain::PERF_FPS_CAPS.contains(&Some(180)));
-        let custom_caps = irori_ui::perf::perf_domain::fps_cap_options(Some(171));
+        assert!(irori_ui_dialogs::perf::perf_domain::PERF_FPS_CAPS.contains(&Some(180)));
+        let custom_caps = irori_ui_dialogs::perf::perf_domain::fps_cap_options(Some(171));
         assert!(custom_caps.contains(&Some(171)));
         assert!(custom_caps.contains(&Some(180)));
 
@@ -3788,9 +3792,9 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
                 if let Some(st) = t.perf_studio.as_mut()
                     && let Some(gs) = st.game_settings.as_mut()
                 {
-                    gs.game_hud.mode = irori_core::GameHudMode::Custom;
-                    let mut p = irori_core::MangoHudProfile::from_preset(
-                        irori_core::HudPreset::BalancedGaming,
+                    gs.game_hud.mode = irori_settings_schema::GameHudMode::Custom;
+                    let mut p = irori_settings_schema::MangoHudProfile::from_preset(
+                        irori_settings_schema::HudPreset::BalancedGaming,
                     );
                     p.fps_limit = Some(180);
                     gs.game_hud.custom_mangohud = Some(p);
@@ -3837,7 +3841,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
             assert_eq!(p.vram, !vram_before);
             assert!(matches!(
                 p.preset,
-                irori_core::HudPreset::Custom | irori_core::HudPreset::CustomHorizontal
+                irori_settings_schema::HudPreset::Custom
+                    | irori_settings_schema::HudPreset::CustomHorizontal
             ));
         });
         // RB cycles presets live inside the modal, X resets to Balanced, B closes modal.
@@ -3846,7 +3851,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         cx.read(|cx| {
             assert_eq!(
                 view.read(cx).perf_snapshot(cx).hud_profile.preset,
-                irori_core::HudPreset::BalancedGaming
+                irori_settings_schema::HudPreset::BalancedGaming
             );
         });
         draw(cx);
@@ -3864,7 +3869,10 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
                 .as_ref()
                 .unwrap();
             let gs = st.game_settings.as_ref().unwrap();
-            assert_eq!(gs.game_hud.mode, irori_core::GameHudMode::InheritGlobal);
+            assert_eq!(
+                gs.game_hud.mode,
+                irori_settings_schema::GameHudMode::InheritGlobal
+            );
             assert!(!gs.enable_dxvk_fps_limit);
             assert!(gs.dxvk_fps_cap.is_empty());
         });
@@ -4116,7 +4124,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
                     if let Some(gs) = st.game_settings.as_mut() {
                         gs.gamescope.enabled = Some(true);
                         gs.lsfg.enabled = true;
-                        gs.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+                        gs.lsfg.layer = irori_settings_schema::LAYER_LSFG_VK.into();
                     }
                 }
                 cx.notify();
@@ -4202,7 +4210,7 @@ fn romm_quick_menu_and_game_page_actions_follow_configuration(cx: &mut TestAppCo
     }
 
     #[async_trait]
-    impl Store for RommCapturingStore {
+    impl Store<irori_settings_schema::GameSettings> for RommCapturingStore {
         fn runner(&self) -> Runner {
             Runner::Emulation
         }
@@ -4620,10 +4628,10 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     // HUD customizer exposes 28 rows on Linux/macOS (23 on Windows, hiding
     // Linux-only Wine/GameMode/FSR/PresentMode rows) and hides Position in Horizontal.
     let vertical_rows = irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::visible(
-        irori_core::HudOrientation::Vertical,
+        irori_settings_schema::HudOrientation::Vertical,
     );
     let horizontal_rows = irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::visible(
-        irori_core::HudOrientation::Horizontal,
+        irori_settings_schema::HudOrientation::Horizontal,
     );
     let expected_vertical = if cfg!(target_os = "windows") { 23 } else { 28 };
     assert_eq!(vertical_rows.len(), expected_vertical);
@@ -4672,12 +4680,12 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
             Some(&irori_ui_bigpicture::types::PerfRow::FpsLimitMethod)
         );
         view.update(cx, |v, cx| {
-            v.set_unified_fps_limit_method(irori_core::FpsLimitMethod::Late, cx);
+            v.set_unified_fps_limit_method(irori_settings_schema::FpsLimitMethod::Late, cx);
         });
         cx.read(|cx| {
             assert_eq!(
                 view.read(cx).perf_snapshot(cx).hud_profile.fps_limit_method,
-                irori_core::FpsLimitMethod::Late
+                irori_settings_schema::FpsLimitMethod::Late
             );
         });
         // Enabling Gamescope hides MangoHud-only Early/Late row.
@@ -4893,7 +4901,8 @@ fn play_covers_the_screen_until_the_launch_ends(cx: &mut TestAppContext) {
         let settings = models(cx).settings.clone();
         settings.update(cx, |s, _| {
             let mut app = (*s.app).clone();
-            app.big_picture.launch_splash = irori_core::big_picture_prefs::LaunchSplashLayout::Off;
+            app.big_picture.launch_splash =
+                irori_settings_schema::big_picture_prefs::LaunchSplashLayout::Off;
             s.app = std::sync::Arc::new(app);
         });
     });
@@ -5123,7 +5132,7 @@ fn with_reduced_motion_the_splash_leaves_at_once(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     use irori_bp_overlay::quick_access::{QuickRow, QuickTab};
-    use irori_core::big_picture_prefs::LaunchSplashLayout;
+    use irori_settings_schema::big_picture_prefs::LaunchSplashLayout;
     // It saves settings.json, which the other tests read.
     let (_settings, handle, view) = open_exclusive_settings(cx);
     // With the other rows on how Big Picture looks, not under Audio.
@@ -5394,7 +5403,7 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
         view.read(cx)
             .effective_game_settings(&alpha_id, cx)
             .controller_profile
-            == irori_core::controller_prefs::GAME_PROFILE_OFF
+            == irori_settings_schema::controller_prefs::GAME_PROFILE_OFF
     });
 
     // Create and assign a Nintendo A/B preset in 1 click via PickerKind::ControllerPreset (index 1).

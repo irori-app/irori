@@ -8,7 +8,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div, rems,
 };
-use irori_core::VkBasaltSettings;
+use irori_settings_schema::VkBasaltSettings;
 use irori_ui::components::{CapsuleBtn, Pill, PillTone, SectionCard};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::settings_widgets::capsule_input_shell;

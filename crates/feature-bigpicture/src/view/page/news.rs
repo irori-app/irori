@@ -1,6 +1,6 @@
 //! Full-height 10-foot News & Patch Notes tab (`HeroTab::News`) with a
 //! scrollable post list and native article reader powered by
-//! `irori_ui::rich_text`.
+//! `irori_ui_dialogs::rich_text`.
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use gpui_kit::{
 use irori_core::GameInfo;
 use irori_services_discover::{NewsKind, SteamNewsItem};
 use irori_ui::i18n::t;
-use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
+use irori_ui_dialogs::rich_text::{prepare_steam_news_cached, render_news_blocks};
 
 use super::PageLayout;
 use super::overview::format_news_timestamp;

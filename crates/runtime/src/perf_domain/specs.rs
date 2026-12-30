@@ -2,7 +2,7 @@
 //! percentage sliders, and string-slice discrete choices shared between
 //! Desktop settings and Big Picture Performance Studio (zero GPUI/i18n).
 
-use irori_core::{GameSettings, MangoHudProfile};
+use irori_settings_schema::{GameSettings, MangoHudProfile};
 
 use super::{
     AFMF_MODES, AFMF_SEARCH, GAMESCOPE_WINDOWS, MAKO_SCALERS, OPTI_DX11_UPSCALERS,

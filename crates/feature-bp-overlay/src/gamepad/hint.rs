@@ -56,7 +56,7 @@ impl HoldHintView {
 
 impl Render for HoldHintView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        irori_ui_bigpicture::register_catalogs();
+        crate::i18n::register();
         let Some(hint) = self.hint else {
             return div().into_any_element();
         };

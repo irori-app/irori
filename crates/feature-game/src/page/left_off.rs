@@ -41,10 +41,10 @@ fn left_off_buttons(
     let (eid, cid, title) = (game_id.clone(), game_id.clone(), title.to_owned());
     let edit =
         icon_action(edit_id, edit_icon, t("game.left_off.edit"), pill).on_click(move |_, w, cx| {
-            irori_ui::journal::open_left_off_editor(eid.clone(), &title, w, cx)
+            irori_ui_dialogs::journal::open_left_off_editor(eid.clone(), &title, w, cx)
         });
     let clear = icon_action(clear_id, IconName::X, t("game.left_off.clear"), pill).on_click(
-        move |_, w, cx| irori_ui::journal::set_left_off(cid.clone(), String::new(), w, cx),
+        move |_, w, cx| irori_ui_dialogs::journal::set_left_off(cid.clone(), String::new(), w, cx),
     );
     (edit, clear)
 }
@@ -96,7 +96,7 @@ impl GamePage {
                         .text_color(self.ink.panel_muted),
                 )
                 .on_click(move |_, window, cx| {
-                    irori_ui::journal::open_left_off_editor(id.clone(), &title, window, cx)
+                    irori_ui_dialogs::journal::open_left_off_editor(id.clone(), &title, window, cx)
                 })
                 .into_any_element();
         };

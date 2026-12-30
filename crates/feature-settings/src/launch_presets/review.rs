@@ -14,8 +14,12 @@ use gpui_kit::{
     App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Window, rems,
 };
-use irori_core::{
-    GameId, GameSettings, GameSettingsOverrides as Overrides, LaunchPreset, merged_lists,
+use irori_core::GameId;
+use irori_settings_registry::launch_presets::{
+    PresetMergePolicy as Policy, prepare_preset as prepare,
+};
+use irori_settings_schema::{
+    GameSettings, GameSettingsOverrides as Overrides, LaunchPreset, merged_lists,
 };
 use irori_ui::{
     backend,
@@ -23,52 +27,6 @@ use irori_ui::{
     i18n::{t, t_args},
 };
 use std::collections::HashSet;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Policy {
-    Keep,
-    Add,
-    Replace,
-}
-
-fn prepare(
-    preset: &LaunchPreset,
-    own: &Overrides,
-    current: &GameSettings,
-    policy: Policy,
-) -> LaunchPreset {
-    let mut out = preset.clone();
-    if policy == Policy::Replace {
-        return out;
-    }
-    let values = serde_json::to_value(current).unwrap_or_default();
-    out.values.retain(|key, value| {
-        let custom = own.0.get(key);
-        if policy == Policy::Keep && custom.is_some() {
-            return false;
-        }
-        let Some(field) = merged_lists::key_field(key) else {
-            return custom.is_none();
-        };
-        let existing: HashSet<_> = [values.get(key), custom]
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_array())
-            .flatten()
-            .filter_map(|v| v.get(field)?.as_str())
-            .collect();
-        let Some(items) = value.as_array_mut() else {
-            return false;
-        };
-        items.retain(|v| {
-            v.get(field)
-                .and_then(|s| s.as_str())
-                .is_some_and(|name| !existing.contains(name))
-        });
-        !items.is_empty()
-    });
-    out
-}
 
 #[derive(Clone)]
 struct Target {

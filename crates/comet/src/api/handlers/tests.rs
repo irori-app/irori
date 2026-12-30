@@ -280,15 +280,13 @@ async fn a_game_session_starts_without_opening_the_overlay_socket() {
 /// A client past sign-in, with the real schema on a real SQLite file.
 async fn signed_in_context(dir: &std::path::Path) -> (HandlerContext, TcpStream) {
     let (context, client) = context(allowed(&[])).await;
-    let options = sqlx::sqlite::SqliteConnectOptions::new()
-        .filename(dir.join("gameplay.db"))
-        .create_if_missing(true);
-    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
-    sqlx::query(crate::db::gameplay::SETUP_QUERY)
-        .execute(&pool)
+    let db = crate::db::gameplay::GameplayDb::open(dir.join("gameplay.db"))
         .await
         .unwrap();
-    context.open_test_database(pool).await;
+    db.run(|conn| conn.execute_batch(crate::db::gameplay::SETUP_QUERY))
+        .await
+        .unwrap();
+    context.open_test_database(db).await;
     context.identify_client(GAME_CLIENT, "secret", 1).await;
     (context, client)
 }
@@ -321,13 +319,19 @@ async fn unlocking_an_unknown_achievement_is_an_error() {
 async fn unlocking_an_achievement_saves_it_for_upload() {
     let dir = tempfile::tempdir().unwrap();
     let (context, _client) = signed_in_context(dir.path()).await;
-    sqlx::query(
-        "INSERT INTO achievement (id, key, name, description, visible_while_locked,
-         image_url_locked, image_url_unlocked, changed) VALUES (5, 'k', 'n', 'd', 1, '', '', 0)",
-    )
-    .execute(&context.db_connection().await)
-    .await
-    .unwrap();
+    context
+        .db_connection()
+        .await
+        .run(|conn| {
+            conn.execute(
+                "INSERT INTO achievement (id, key, name, description, visible_while_locked,
+                 image_url_locked, image_url_unlocked, changed) VALUES (5, 'k', 'n', 'd', 1, '', '', 0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
     let mut host = context.overlay_sender().subscribe();
 
     handle(&context, unlock(5), Connection::Game).await.unwrap();
@@ -501,5 +505,275 @@ fn resolve_peer_dir_falls_back_to_msvc_18_and_blocks_traversal() {
     assert_eq!(
         peer_library::resolve_peer_dir(tmp.path(), CompilerType::COMPILER_TYPE_MSVC, "17"),
         msvc17
+    );
+}
+
+#[tokio::test]
+async fn gameplay_db_roundtrip_stats_achievements_leaderboards_and_session_time() {
+    use crate::api::gog::achievements::Achievement;
+    use crate::api::gog::leaderboards::LeaderboardDefinition;
+    use crate::api::gog::stats::{FieldValue, Stat};
+    use crate::db::gameplay;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (context, _client) = signed_in_context(dir.path()).await;
+    let db = context.db_connection().await;
+
+    assert!(!gameplay::has_statistics(&db).await);
+    assert!(!gameplay::has_achievements(&db).await);
+
+    let stats = vec![
+        Stat::new(
+            "1".into(),
+            "kills".into(),
+            None,
+            true,
+            FieldValue::Int {
+                value: 10,
+                min_value: Some(0),
+                max_value: Some(1000),
+                max_change: Some(50),
+                default_value: Some(0),
+            },
+        ),
+        Stat::new(
+            "2".into(),
+            "accuracy".into(),
+            Some(1.0),
+            false,
+            FieldValue::Float {
+                value: 0.75,
+                min_value: Some(0.0),
+                max_value: Some(1.0),
+                max_change: None,
+                default_value: Some(0.5),
+            },
+        ),
+    ];
+    gameplay::set_statistics(db.clone(), &stats).await.unwrap();
+    assert!(gameplay::has_statistics(&db).await);
+    assert_eq!(gameplay::get_stat_key(&context, 1).await.unwrap(), "kills");
+
+    gameplay::set_stat_int(&context, 1, 25).await.unwrap();
+    gameplay::set_stat_float(&context, 2, 0.9).await.unwrap();
+    let changed = gameplay::get_statistics(&context, true)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(changed.len(), 2);
+
+    gameplay::reset_stats(&context).await.unwrap();
+    let changed_after_reset = gameplay::get_statistics(&context, true)
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(changed_after_reset.is_empty());
+
+    let achievements = vec![Achievement::new(
+        "7".into(),
+        "first_blood".into(),
+        "First Blood".into(),
+        "Defeat a foe".into(),
+        "https://locked".into(),
+        "https://unlocked".into(),
+        true,
+        None,
+        12.5,
+        "Rare".into(),
+        "rare".into(),
+    )];
+    gameplay::set_achievements(db.clone(), &achievements, "all")
+        .await
+        .unwrap();
+    assert!(gameplay::has_achievements(&db).await);
+    gameplay::set_achievement(&context, 7, Some("2026-12-30T00:00:00Z".into()))
+        .await
+        .unwrap();
+    let ach = gameplay::get_achievement_by_key(&context, "first_blood".into())
+        .await
+        .unwrap();
+    assert_eq!(ach.date_unlocked().as_deref(), Some("2026-12-30T00:00:00Z"));
+    let ach_list = gameplay::get_achievements(&context, true)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(ach_list.mode, "all");
+    assert_eq!(ach_list.achievements.len(), 1);
+    gameplay::reset_achievements(&context).await.unwrap();
+    assert!(
+        gameplay::get_achievements(&context, true)
+            .await
+            .unwrap()
+            .into_inner()
+            .achievements
+            .is_empty()
+    );
+
+    assert!(matches!(
+        gameplay::get_leaderboard_score(&context, "99").await,
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    ));
+    let defs = vec![LeaderboardDefinition::new(
+        "99".into(),
+        "high_score".into(),
+        "High Score".into(),
+        "desc".into(),
+        "numeric".into(),
+    )];
+    gameplay::update_leaderboards(&context, &defs)
+        .await
+        .unwrap();
+    let loaded_defs = gameplay::get_leaderboards_defs(&context, [("keys", "99")])
+        .await
+        .unwrap();
+    assert_eq!(loaded_defs.len(), 1);
+    gameplay::set_leaderboard_score(&context, "99", 500, true, "det")
+        .await
+        .unwrap();
+    gameplay::set_leaderboad_changed(&context, "99", true)
+        .await
+        .unwrap();
+    let changed_lb = gameplay::get_leaderboards_score_changed(&context)
+        .await
+        .unwrap();
+    assert_eq!(changed_lb.len(), 1);
+    assert_eq!(changed_lb[0].1, 500);
+    assert!(changed_lb[0].4);
+
+    gameplay::set_session_time(&context, 120).await.unwrap();
+    assert_eq!(gameplay::get_session_time(&context).await.unwrap(), 120);
+    gameplay::set_session_time(&context, 240).await.unwrap();
+    assert_eq!(gameplay::get_session_time(&context).await.unwrap(), 240);
+}
+
+#[tokio::test]
+async fn gameplay_db_pragmas_foreign_keys_conflict_preservation_and_concurrency() {
+    use crate::api::gog::achievements::Achievement;
+    use crate::api::gog::stats::{FieldValue, Stat};
+    use crate::db::gameplay;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (context, _client) = signed_in_context(dir.path()).await;
+    let db = context.db_connection().await;
+
+    // Verify SQLite pragmas match the previous sqlx defaults (WAL, NORMAL, FK ON).
+    let (journal_mode, synchronous, foreign_keys): (String, i64, i64) = db
+        .run(|conn| {
+            let jm: String = conn.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+            let sync: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0))?;
+            let fk: i64 = conn.pragma_query_value(None, "foreign_keys", |r| r.get(0))?;
+            Ok((jm, sync, fk))
+        })
+        .await
+        .unwrap();
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+    assert_eq!(synchronous, 1); // NORMAL
+    assert_eq!(foreign_keys, 1); // ON
+
+    // Foreign key constraint must reject orphaned int_statistic rows.
+    let fk_err = db
+        .run(|conn| {
+            conn.execute(
+                "INSERT INTO int_statistic (id, value, default_value) VALUES (9999, 1, 0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .await;
+    assert!(fk_err.is_err(), "foreign_keys=ON must reject orphan rows");
+
+    // Seed INT and AVGRATE stats plus an achievement, mark changed locally,
+    // and verify server refresh preserves local unsynced changes.
+    let initial_stats = vec![
+        Stat::new(
+            "10".into(),
+            "score".into(),
+            None,
+            false,
+            FieldValue::Int {
+                value: 1,
+                min_value: Some(0),
+                max_value: Some(100),
+                max_change: None,
+                default_value: Some(0),
+            },
+        ),
+        Stat::new(
+            "11".into(),
+            "dps".into(),
+            Some(5.0),
+            false,
+            FieldValue::Avgrate {
+                value: 12.5,
+                min_value: Some(0.0),
+                max_value: Some(1000.0),
+                max_change: None,
+                default_value: Some(1.0),
+            },
+        ),
+    ];
+    gameplay::set_statistics(db.clone(), &initial_stats)
+        .await
+        .unwrap();
+    let initial_ach = vec![Achievement::new(
+        "42".into(),
+        "boss_slayer".into(),
+        "Boss Slayer".into(),
+        "Defeat the boss".into(),
+        "".into(),
+        "".into(),
+        true,
+        None,
+        5.0,
+        "Ultra Rare".into(),
+        "ultra_rare".into(),
+    )];
+    gameplay::set_achievements(db.clone(), &initial_ach, "all")
+        .await
+        .unwrap();
+
+    // Concurrent writes through spawn_blocking + Mutex must serialize cleanly.
+    let (r1, r2, r3) = tokio::join!(
+        gameplay::set_stat_int(&context, 10, 77),
+        gameplay::set_stat_float(&context, 11, 55.5),
+        gameplay::set_achievement(&context, 42, Some("2026-12-30T12:00:00Z".into())),
+    );
+    r1.unwrap();
+    r2.unwrap();
+    r3.unwrap();
+
+    // Re-applying server snapshot must keep locally changed values intact.
+    gameplay::set_statistics(db.clone(), &initial_stats)
+        .await
+        .unwrap();
+    gameplay::set_achievements(db.clone(), &initial_ach, "all")
+        .await
+        .unwrap();
+
+    let stats_after = gameplay::get_statistics(&context, true)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(stats_after.len(), 2);
+    for s in stats_after {
+        match s.values() {
+            FieldValue::Int { value, .. } => assert_eq!(*value, 77),
+            FieldValue::Avgrate { value, .. } => assert!((*value - 55.5).abs() < 1e-4),
+            other => panic!("unexpected stat variant: {other:?}"),
+        }
+    }
+    let ach_after = gameplay::get_achievement(&context, 42).await.unwrap();
+    assert_eq!(
+        ach_after.date_unlocked().as_deref(),
+        Some("2026-12-30T12:00:00Z")
+    );
+
+    // Corrupt database file must return an error cleanly without panicking.
+    let corrupt_path = dir.path().join("corrupt.db");
+    std::fs::write(&corrupt_path, b"not a valid sqlite database header!").unwrap();
+    let corrupt_res = gameplay::GameplayDb::open(corrupt_path).await;
+    assert!(
+        corrupt_res.is_err(),
+        "opening a corrupt sqlite file must fail cleanly"
     );
 }

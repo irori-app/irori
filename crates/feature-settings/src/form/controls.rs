@@ -6,16 +6,14 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{App, AppContext as _, Context, Focusable as _, SharedString, Window};
-use irori_core::Runner;
-use irori_core::settings::AppSettings;
+use irori_settings_schema::AppSettings;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use serde_json::Value;
 
 use crate::appearance::{AccentPicker, FontPicker, ThemeGallery};
 use crate::registry::{
-    self, ChoiceOption, CustomKind, FieldKind, FieldSection, FieldSpec, NeedContext, PanelKind,
-    TextKind,
+    self, ChoiceOption, CustomKind, FieldKind, FieldSpec, NeedContext, PanelKind, TextKind,
 };
 use crate::value::{bool_at, effective_overrides, get_path, value_to_text};
 
@@ -24,89 +22,28 @@ use super::{ChoiceItem, FormFilter, FormTarget, PairEditor, SettingsForm, WinePi
 
 impl SettingsForm {
     pub(super) fn visible_fields(&self) -> impl Iterator<Item = &'static FieldSpec> + '_ {
+        let target_kind = match &self.target {
+            FormTarget::App => irori_settings_registry::form_rules::FormTargetKind::App,
+            FormTarget::Defaults => irori_settings_registry::form_rules::FormTargetKind::Defaults,
+            FormTarget::Game(id) => {
+                irori_settings_registry::form_rules::FormTargetKind::Game(id.runner.clone())
+            }
+        };
+        let is_changed_filter = matches!(self.filter, FormFilter::Changed);
         self.fields.iter().copied().filter(move |f| {
-            if match f.kind {
-                FieldKind::Panel(PanelKind::LaunchBox) => self.compact && !self.launchbox_visible,
-                FieldKind::Panel(PanelKind::ArtworkBacklog) => {
-                    self.compact && !self.artwork_backlog_visible
-                }
-                FieldKind::Panel(PanelKind::RemovedGames) => !self.removed_games_visible,
-                _ => false,
-            } {
-                return false;
-            }
-            // Per-store sandbox defaults belong only on Settings -> Game defaults.
-            if matches!(f.kind, FieldKind::Panel(PanelKind::StoreSandbox))
-                && !matches!(self.target, FormTarget::Defaults)
-            {
-                return false;
-            }
-            // Steam's own launch options belong to Steam games only.
-            if matches!(f.kind, FieldKind::Panel(PanelKind::SteamLaunchOptions))
-                && !matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam)
-            {
-                return false;
-            }
-            if f.path == "iroriAureliaSteamMode"
-                && !matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam)
-            {
-                return false;
-            }
-            if f.path == "iroriGogLaunchMode"
-                && !matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Gog)
-            {
-                return false;
-            }
-            // Per-game OptiScaler appears only for installed Windows builds
-            // (and Steam Proton builds) that Irori can install graphics mods into.
-            if matches!(f.kind, FieldKind::Panel(PanelKind::Optiscaler))
-                && matches!(&self.target, FormTarget::Game(_))
-                && !self.supports_optiscaler
-            {
-                return false;
-            }
-            if matches!(self.target, FormTarget::Defaults)
-                && let Some(parent) = crate::layout::legacy_graphics_parent(f)
-                && !self.bool_value(parent)
-            {
-                return false;
-            }
-            // Per-game frame generation has a dedicated FrameGenPanel.
-            if matches!(self.target, FormTarget::Game(_))
-                && f.group == "settings.group.frame_generation"
-            {
-                return false;
-            }
-            // The defaults reach native builds too, so only a game that isn't
-            // one leaves native-only fields out.
-            if f.native_only && matches!(self.target, FormTarget::Game(_)) && !self.native {
-                return false;
-            }
-            if matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Emulation)
-                && matches!(
-                    f.path,
-                    "panel.launchPresets"
-                        | "targetExe"
-                        | "steamRuntime"
-                        | "iroriSteamOverlay"
-                        | "iroriSteamAppId"
-                        | "panel.howItStarts"
-                )
-                && !matches!(self.filter, FormFilter::Changed)
-            {
-                return false;
-            }
-            // A game started without Wine has no use for the Wine fields.
-            if matches!(self.target, FormTarget::Game(_))
-                && f.section == FieldSection::Wine
-                && f.path != "iroriNoWine"
-                && self.bool_value("iroriNoWine")
-            {
-                return false;
-            }
-            if matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam)
-                && !f.applies_to_steam_for(self.steam_aurelia_launch)
-            {
+            let base_ctx = irori_settings_registry::form_rules::BaseVisibilityCtx {
+                target: &target_kind,
+                compact: self.compact,
+                launchbox_visible: self.launchbox_visible,
+                artwork_backlog_visible: self.artwork_backlog_visible,
+                removed_games_visible: self.removed_games_visible,
+                supports_optiscaler: self.supports_optiscaler,
+                native: self.native,
+                steam_aurelia_launch: self.steam_aurelia_launch,
+                is_changed_filter,
+                snapshot: &self.snapshot,
+            };
+            if !irori_settings_registry::form_rules::passes_base_field_visibility(f, &base_ctx) {
                 return false;
             }
             match &self.filter {
@@ -433,7 +370,7 @@ impl SettingsForm {
         match spec.kind {
             FieldKind::Text(TextKind::Secret)
                 if (spec.path == "steamGridDbApiKey"
-                    && backend(cx).steamgrid_key_saved_cached())
+                    && backend(cx).metadata.steamgrid_key_saved_cached())
                     || (spec.path == "githubApiToken"
                         && backend(cx).github_token_saved_cached()) =>
             {
@@ -609,22 +546,16 @@ impl SettingsForm {
                 self.panels.insert(spec.path, view.into());
             }
             CustomKind::FontSize | CustomKind::Percent => {
-                let (min, max, step) = match kind {
-                    CustomKind::FontSize => (12., 24., 1.),
-                    _ => (0., 100., 5.),
-                };
-                let current = self.value(spec.path).and_then(Value::as_f64).unwrap_or(
-                    if spec.path == "iroriBigPicture.backdropOpacity" {
-                        100.0
-                    } else {
-                        min as f64
-                    },
-                ) as f32;
+                let s = irori_settings_registry::form_rules::slider_field_spec(spec.path, kind);
+                let current = self
+                    .value(spec.path)
+                    .and_then(Value::as_f64)
+                    .unwrap_or(f64::from(s.null_fallback)) as f32;
                 let state = cx.new(|_| {
                     SliderState::new()
-                        .min(min)
-                        .max(max)
-                        .step(step)
+                        .min(s.min)
+                        .max(s.max)
+                        .step(s.step)
                         .default_value(current)
                 });
                 let path = spec.path;

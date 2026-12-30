@@ -19,7 +19,8 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, Modifiers, ParentElement as _, Render, Styled as _,
     TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions, div, px, rems, size,
 };
-use irori_core::{GameId, LibraryTopSection, Runner};
+use irori_core::{GameId, Runner};
+use irori_settings_schema::LibraryTopSection;
 use irori_ui::components::clamped_modal_width;
 use irori_ui::focus_zones::{self, Direction, ZoneSlot};
 use irori_ui::{Route, models, nav};

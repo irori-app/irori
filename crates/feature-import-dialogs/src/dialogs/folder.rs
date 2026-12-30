@@ -495,7 +495,7 @@ impl AddFolderDialog {
                         s.rom_folder_systems.insert(key, sys);
                     });
                 }
-                let import = backend.begin_rom_import(
+                let import = backend.metadata.begin_rom_import(
                     expected_rom_ids
                         .iter()
                         .filter(|id| backend.game(id).is_none())
@@ -516,7 +516,7 @@ impl AddFolderDialog {
             } else if !rom_batch.is_empty()
                 && let Some(store) = emulation.as_ref()
             {
-                let import = backend.begin_rom_import(
+                let import = backend.metadata.begin_rom_import(
                     expected_rom_ids
                         .iter()
                         .filter(|id| backend.game(id).is_none())
@@ -541,7 +541,7 @@ impl AddFolderDialog {
                 .cloned()
                 .collect();
             if find_art && !added_ids.is_empty() {
-                backend.start_artwork_fill(
+                backend.metadata.start_artwork_fill(
                     added_ids,
                     irori_services::ArtworkFillKind::AutoNewGames,
                     false,

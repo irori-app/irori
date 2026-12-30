@@ -1,7 +1,7 @@
 use super::model::*;
 use super::*;
 use irori_core::GameId;
-use irori_services::storage::{Cleanup, CleanupItem, DiskUsage, Holding, ItemNote};
+use irori_services_prefixes::storage::{Cleanup, CleanupItem, DiskUsage, Holding, ItemNote};
 
 fn item(path: &str, bytes: u64) -> CleanupItem {
     CleanupItem {
@@ -56,7 +56,7 @@ fn sized(app: &str, bytes: u64, played: Option<&str>) -> GameSize {
 #[test]
 fn games_sort_by_size_or_by_how_long_ago_they_were_played() {
     let disk = |games| DiskUsage {
-        drive: irori_services::storage::Drive {
+        drive: irori_services_prefixes::storage::Drive {
             name: String::new(),
             mount: "/".into(),
             total: 1,
@@ -225,7 +225,7 @@ fn storage_keeps_games_and_selection_visible_with_the_map(cx: &mut gpui_kit::Tes
     let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
     let mut data = report(&["/p/A"], true);
     data.disks.push(DiskUsage {
-        drive: irori_services::storage::Drive {
+        drive: irori_services_prefixes::storage::Drive {
             name: "Disk".into(),
             mount: "/".into(),
             total: 1024,
@@ -287,7 +287,7 @@ fn storage_keeps_games_and_selection_visible_with_the_map(cx: &mut gpui_kit::Tes
     // Installed games renders past 9 rows without clipping inside the card.
     let mut many = report(&[], false);
     many.disks.push(DiskUsage {
-        drive: irori_services::storage::Drive {
+        drive: irori_services_prefixes::storage::Drive {
             name: "Disk".into(),
             mount: "/".into(),
             total: 1024 * 20,

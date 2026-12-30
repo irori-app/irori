@@ -7,7 +7,7 @@
 //! 1080p raw BGRA frames to stdout).
 //!
 //! - **Linux**: raises the kernel pipe capacity from 64 KB to 1 MB via
-//!   `fcntl(F_SETPIPE_SZ)` through [`irori_core::process::tune_pipe_size`].
+//!   `fcntl(F_SETPIPE_SZ)` through [`irori_core_io::process::tune_pipe_size`].
 //! - **Windows**: allocates an anonymous pipe with a 1 MB buffer via
 //!   `CreatePipe` (instead of the 4 KB `Stdio::piped()` default) so 8.3 MB
 //!   frames do not trigger thousands of kernel context switches per frame.

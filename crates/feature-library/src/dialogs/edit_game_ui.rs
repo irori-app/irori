@@ -305,6 +305,7 @@ impl EditGameDialog {
                     .child(capsule_input(&self.title, None, true, true, window, cx)),
             );
         let ss_video = backend(cx)
+            .metadata
             .screenscraper_video_for(&self.id)
             .map(|p| p.to_string_lossy().into_owned());
         let (eff_video, video_origin, is_ss_video) =
@@ -339,8 +340,11 @@ impl EditGameDialog {
             cx.listener(move |this, _, _, cx| {
                 if is_ss_video {
                     let (b, id) = (backend(cx), this.id.clone());
-                    irori_ui::run(cx, async move { b.screenscraper_remove_game(id).await })
-                        .detach();
+                    irori_ui::run(
+                        cx,
+                        async move { b.metadata.screenscraper_remove_game(id).await },
+                    )
+                    .detach();
                 } else {
                     this.preview_video = None;
                 }

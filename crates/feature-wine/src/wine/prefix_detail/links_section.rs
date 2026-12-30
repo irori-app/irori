@@ -258,7 +258,7 @@ impl PrefixDetailView {
                             .children(detail.linked_folders.iter().enumerate().map(|(ix, link)| {
                                 let open_target = link.target.clone();
                                 let rel_rm = link.rel_path.clone();
-                                let target_disp = shorten_home(&link.target.display().to_string());
+                                let target_disp = shorten_home(&link.target);
                                 let target_rm = target_disp.clone();
                                 h_flex()
                                     .w_full()

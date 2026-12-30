@@ -4,9 +4,9 @@
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use irori_core::GameId;
-use irori_core::big_picture_prefs::{LaunchSplashLayout, NavSounds, StartupIntroMode};
-use irori_core::controller_prefs::{
-    ConfirmButton, DEFAULT_GAME_PROFILE_ID, GameRemapProfile, GlyphStyle,
+use irori_settings_schema::{
+    big_picture_prefs::{LaunchSplashLayout, NavSounds, StartupIntroMode},
+    controller_prefs::{ConfirmButton, DEFAULT_GAME_PROFILE_ID, GameRemapProfile, GlyphStyle},
 };
 use irori_ui::i18n::t;
 
@@ -219,11 +219,16 @@ pub fn step_bg_fps_cap(current: u32, delta: isize) -> u32 {
     BG_FPS_CAPS.get(next).copied().unwrap_or(current)
 }
 
-pub fn toggle_hud_mode(current: irori_core::GlobalHudMode) -> irori_core::GlobalHudMode {
+pub fn toggle_hud_mode(
+    current: irori_settings_schema::GlobalHudMode,
+) -> irori_settings_schema::GlobalHudMode {
     match current {
-        irori_core::GlobalHudMode::Off => irori_core::GlobalHudMode::IroriProfile,
-        irori_core::GlobalHudMode::IroriProfile | irori_core::GlobalHudMode::MangoHudUserConfig => {
-            irori_core::GlobalHudMode::Off
+        irori_settings_schema::GlobalHudMode::Off => {
+            irori_settings_schema::GlobalHudMode::IroriProfile
+        }
+        irori_settings_schema::GlobalHudMode::IroriProfile
+        | irori_settings_schema::GlobalHudMode::MangoHudUserConfig => {
+            irori_settings_schema::GlobalHudMode::Off
         }
     }
 }
@@ -380,12 +385,12 @@ mod tests {
         assert_eq!(step_bg_fps_cap(30, 1), 0);
         assert_eq!(step_bg_fps_cap(10, -1), 0);
         assert_eq!(
-            toggle_hud_mode(irori_core::GlobalHudMode::Off),
-            irori_core::GlobalHudMode::IroriProfile
+            toggle_hud_mode(irori_settings_schema::GlobalHudMode::Off),
+            irori_settings_schema::GlobalHudMode::IroriProfile
         );
         assert_eq!(
-            toggle_hud_mode(irori_core::GlobalHudMode::IroriProfile),
-            irori_core::GlobalHudMode::Off
+            toggle_hud_mode(irori_settings_schema::GlobalHudMode::IroriProfile),
+            irori_settings_schema::GlobalHudMode::Off
         );
         assert_eq!(step_glyph_style(GlyphStyle::Auto, 1), GlyphStyle::Xbox);
         assert_eq!(step_glyph_style(GlyphStyle::Auto, -1), GlyphStyle::Nintendo);

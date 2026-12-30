@@ -32,8 +32,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::process::{CommandSpec, LAUNCH_ENV};
-use irori_core::{GameId, Paths, SandboxProblem, SandboxSettings, SandboxUnavailable};
+use irori_core::cmd_spec::{CommandSpec, LAUNCH_ENV};
+use irori_core::{GameId, Paths, SandboxProblem, SandboxUnavailable};
+use irori_settings_schema::SandboxSettings;
 
 mod host;
 use crate::locations;

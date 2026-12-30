@@ -11,6 +11,7 @@ publish.workspace = true
 regex.workspace = true
 fs4.workspace = true
 irori-core.workspace = true
+irori-settings-schema.workspace = true
 irori-services.workspace = true
 irori-services-backups.workspace = true
 irori-services-discover.workspace = true
@@ -18,9 +19,9 @@ irori-services-mods.workspace = true
 irori-services-prefixes.workspace = true
 irori-engines.workspace = true
 irori-ui.workspace = true
-irori-extensions.workspace = true
+irori-ui-dialogs.workspace = true
 irori-runtime.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono.workspace = true
 irori-extras.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
@@ -31,6 +32,7 @@ open.workspace = true
 time.workspace = true
 
 [dev-dependencies]
+irori-core-io.workspace = true
 # `gpui-kit/test-support` pulls the optional GPUI Fast crates into the lockfile
 # (see crates/feature-library); enabling GPUI's own test support exposes
 # `TestAppContext`/`VisualTestContext` through `gpui_kit::*`.
@@ -42,7 +44,7 @@ tempfile = "3"
 nix.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [lints]
 workspace = true

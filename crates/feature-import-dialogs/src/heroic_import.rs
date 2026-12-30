@@ -41,7 +41,10 @@ pub async fn apply_launcher_data(
         let imported_sgdb = std::mem::take(&mut settings.legacy_steam_grid_db_api_key);
         backend.settings.replace_app(settings);
         if !imported_sgdb.trim().is_empty()
-            && let Err(e) = backend.set_steamgrid_api_key(Some(imported_sgdb)).await
+            && let Err(e) = backend
+                .metadata
+                .set_steamgrid_api_key(Some(imported_sgdb))
+                .await
         {
             tracing::warn!("Heroic import: saving SteamGridDB API key: {e:#}");
         }

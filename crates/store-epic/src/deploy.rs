@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{InstallPlatform, OpContext, Outcome};
+use irori_core::{InstallPlatform, Outcome};
 use irori_depot::{Finished, Job, Verified};
 use irori_epic_api::install::{ChunkSigner, EntryBuilder, Mode as PlanMode, PlanInput, plan};
 use irori_epic_api::library::GameRecord;
 use irori_epic_api::{Manifest, Secrets};
+use irori_settings_schema::OpContext;
 
 use crate::state::InstalledGame;
 use crate::{EpicStore, FetchedBuild, install_info};
@@ -418,7 +419,7 @@ impl EpicStore {
         }
         if !target_bytes.is_empty() {
             let path = self.layout.build_manifest(app);
-            Self::blocking(move || irori_core::json_store::write_bytes(&path, &target_bytes))
+            Self::blocking(move || irori_core_io::json_store::write_bytes(&path, &target_bytes))
                 .await??;
         }
         let record = self.require_record(app).await?;
@@ -555,7 +556,8 @@ impl EpicStore {
         }
         let path_bytes = build.bytes.clone();
         let target = self.layout.build_manifest(app);
-        Self::blocking(move || irori_core::json_store::write_bytes(&target, &path_bytes)).await??;
+        Self::blocking(move || irori_core_io::json_store::write_bytes(&target, &path_bytes))
+            .await??;
         let entry = InstalledGame {
             app_name: app.to_string(),
             title: record.app_title.clone(),

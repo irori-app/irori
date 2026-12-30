@@ -229,7 +229,9 @@ impl ArtworkPanel {
         cx: &Context<Self>,
     ) -> Option<String> {
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
-        let auto_art = backend(cx).learned_art_slot(&self.id, slot_kind(slot));
+        let auto_art = backend(cx)
+            .metadata
+            .learned_art_slot(&self.id, slot_kind(slot));
         let source = source_with_auto(
             overrides,
             store,
@@ -357,7 +359,9 @@ impl ArtworkPanel {
         let id = |part: &str| ElementId::Name(format!("art-{part}-{name}").into());
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
         let has_exe_icon = self.exe_icon.is_some();
-        let auto_art = backend(cx).learned_art_slot(&self.id, slot_kind(slot));
+        let auto_art = backend(cx)
+            .metadata
+            .learned_art_slot(&self.id, slot_kind(slot));
         let source = source_with_auto(
             overrides,
             store,

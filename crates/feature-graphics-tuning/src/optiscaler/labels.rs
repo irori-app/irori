@@ -42,14 +42,7 @@ pub(super) fn fg_input_label(choice: FgInput) -> SharedString {
     }
 }
 
-pub(super) fn anr_max_gen_multiplier(max_generated: u8) -> u8 {
-    let generated = if max_generated == 0 {
-        5
-    } else {
-        max_generated.clamp(1, 5)
-    };
-    generated + 1
-}
+pub(super) use irori_services_media_tuning::tuning_controller::anr_max_gen_multiplier;
 
 pub(crate) fn fg_output_display(choice: FgOutput) -> SharedString {
     match choice {
@@ -88,57 +81,14 @@ pub(super) fn reflex_label(force_reflex: u8) -> SharedString {
     }
 }
 
-/// Heuristic check for auto-detected executables that are typically launcher
-/// overlays or crash helpers rather than the actual game binary.
-pub(crate) fn looks_like_helper_exe(exe: &Path) -> bool {
-    let Some(name) = exe.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    let lower = name.to_ascii_lowercase();
-    [
-        "overlay",
-        "launcher",
-        "crash",
-        "runtime",
-        "updater",
-        "setup",
-        "unins",
-        "redist",
-        "bootstrap",
-    ]
-    .iter()
-    .any(|kw| lower.contains(kw))
-}
+#[cfg(test)]
+pub(crate) use irori_services_media_tuning::tuning_controller::looks_like_helper_exe;
+pub(crate) use irori_services_media_tuning::tuning_controller::{
+    host_has_amd_gpu, optiscaler_pending_change_count as pending_change_count,
+    optiscaler_target_parts as target_parts,
+};
 
-/// Whether the Linux host reports an AMD GPU (`0x1002`) in cached sysfs data.
-pub(super) fn host_has_amd_gpu() -> bool {
-    cfg!(target_os = "linux")
-        && irori_runtime::hud::hardware_linux::cached_linux_hud_env().is_some_and(|env| {
-            env.gpus
-                .iter()
-                .any(|g| g.vendor_id.eq_ignore_ascii_case("1002"))
-        })
-}
-
-/// Shorten a leading `$HOME` directory prefix to `~` for display without FS I/O.
-pub(super) fn shorten_home(path: &str) -> String {
-    static HOME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    let home = HOME
-        .get_or_init(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|s| s.trim_end_matches('/').to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .as_deref();
-    if let Some(h) = home
-        && let Some(rest) = path.strip_prefix(h)
-        && (rest.is_empty() || rest.starts_with('/'))
-    {
-        return format!("~{rest}");
-    }
-    path.to_string()
-}
+pub(super) use irori_core::paths::shorten_home;
 
 /// Compact 1-line summary shown next to the `Setup & integration` disclosure.
 pub(crate) fn setup_summary(
@@ -244,67 +194,6 @@ pub(crate) fn installed_runtime_note(manifest: &Manifest, runner: Runner) -> Opt
         lines.push(t("settings.optiscaler.nvidia_note").to_string());
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
-}
-
-/// Summary of the executable and folder OptiScaler targets.
-pub(crate) fn target_parts(
-    status: &OptiscalerStatus,
-    chosen_exe: Option<&Path>,
-) -> Option<(String, String, bool)> {
-    let exe = chosen_exe.or_else(|| status.target_exe())?;
-    let program = exe
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| exe.display().to_string());
-    let folder = chosen_exe
-        .and_then(Path::parent)
-        .or_else(|| status.target_dir())
-        .or_else(|| exe.parent())
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
-    Some((program, folder, looks_like_helper_exe(exe)))
-}
-
-/// Count how many settings (or target executable) differ from the currently
-/// installed manifest.
-pub(crate) fn pending_change_count(
-    status: &OptiscalerStatus,
-    config: &OptiscalerConfig,
-    chosen_exe: Option<&Path>,
-) -> usize {
-    let Some(manifest) = &status.manifest else {
-        return 0;
-    };
-    let mut count = usize::from(chosen_exe.is_some_and(|exe| exe != manifest.exe.as_path()));
-    if let Some(inst) = status.installed_config() {
-        let diffs = [
-            inst.channel != config.channel,
-            inst.gpu_driver != config.gpu_driver,
-            inst.proxy_dll != config.proxy_dll,
-            inst.enable_optipatcher != config.enable_optipatcher,
-            inst.shortcut_key != config.shortcut_key,
-            inst.dx12_upscaler != config.dx12_upscaler,
-            inst.dx11_upscaler != config.dx11_upscaler,
-            inst.effective_fsr4_mode() != config.effective_fsr4_mode(),
-            inst.fsr4_upgrade != config.fsr4_upgrade,
-            inst.spoof_dxgi != config.spoof_dxgi,
-            inst.fg_input != config.fg_input,
-            inst.fg_output != config.fg_output,
-            inst.enable_anr_fg != config.enable_anr_fg,
-            inst.anr_fg_max_generated != config.anr_fg_max_generated,
-            inst.anr_fg_scene_cut != config.anr_fg_scene_cut,
-            inst.streamline_spoofing != config.streamline_spoofing,
-            inst.force_mlfg_rdna3 != config.force_mlfg_rdna3,
-            inst.effective_low_latency() != config.effective_low_latency(),
-            inst.latency_flex_mode != config.latency_flex_mode,
-            inst.force_reflex != config.force_reflex,
-        ];
-        count += diffs.into_iter().filter(|&b| b).count();
-        if count == 0 && !inst.user_options_eq(config) {
-            count = 1;
-        }
-    }
-    count
 }
 
 /// Whether the user changed options or chose another executable compared to

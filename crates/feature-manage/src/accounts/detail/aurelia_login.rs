@@ -19,8 +19,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, IntoElement, ObjectFit, ParentElement as _, Render,
     RenderImage, SharedString, Styled as _, StyledImage as _, Window, div, img, px, white,
 };
-use irori_core::Runner;
-use irori_core::process::CancellationToken;
+use irori_core::{Runner, cmd_spec::CancellationToken};
 use irori_runtime::aurelia::LocatedAurelia;
 use irori_ui::backend;
 use irori_ui::components::{

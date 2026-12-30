@@ -2,7 +2,8 @@
 //! web APIs, and the Epic service status check.
 
 use anyhow::Result;
-use irori_core::{ExtraInfo, Requirement, http};
+use irori_core::{ExtraInfo, Requirement};
+use irori_core_io::http;
 use serde_json::{Value, json};
 
 const GRAPHQL_URL: &str = "https://launcher.store.epicgames.com/graphql";

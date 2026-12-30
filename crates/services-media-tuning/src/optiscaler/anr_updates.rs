@@ -4,10 +4,9 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::CheckKind;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
 use irori_core::{GameId, Runner};
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::github_releases::CheckKind;
 use irori_reshade::optiscaler::{self, OptiscalerEndpoints};
 use irori_reshade::{GraphicsMod, journal};
 

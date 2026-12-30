@@ -744,7 +744,8 @@ fn resolve_native_script(exo_root: &Path, app_path: &str, config_dir: &Path) -> 
     // Fall back to the normalized relative ApplicationPath directly on Windows.
     if cfg!(windows) {
         let normalized = app_path.replace('\\', "/");
-        if let Some(rel) = irori_core::archive_guard::relative_entry_path(Path::new(&normalized)) {
+        if let Some(rel) = irori_core_io::archive_guard::relative_entry_path(Path::new(&normalized))
+        {
             let direct = exo_root.join(rel);
             if direct.is_file() {
                 return Some(direct);

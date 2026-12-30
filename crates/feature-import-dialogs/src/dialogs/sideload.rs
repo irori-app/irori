@@ -18,11 +18,12 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, Window, div, rems,
 };
-use irori_core::{GameId, GameMode, Runner, SandboxSettings};
+use irori_core::{GameId, GameMode, Runner};
 use irori_engines::Host;
 use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_extras::shortcuts::{self, ShortcutTargets};
 use irori_services::EngineStatus;
+use irori_settings_schema::SandboxSettings;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
@@ -676,7 +677,7 @@ impl SideloadDialog {
             );
             apply_pending_links(&b, &id, &pending_links);
             if pending_extra != irori_services::FetchedApply::default() {
-                b.apply_fetched_metadata(&id, pending_extra).await;
+                b.metadata.apply_fetched_metadata(&id, pending_extra).await;
             }
             if !added {
                 b.refresh_game_shortcuts(&id).await;

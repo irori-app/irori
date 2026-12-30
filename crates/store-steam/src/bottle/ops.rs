@@ -6,14 +6,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
-use irori_core::{
-    AppSettings, GameSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, Paths, Runner,
-    WineInstallation, WineKind,
-};
+use irori_core::{Paths, Runner, WineKind, cmd_spec::CommandSpec};
+use irori_core_io::process::{self, RunOptions};
 use irori_runtime::discovery;
 use irori_runtime::env::HostEnv;
 use irori_runtime::prefix::{self, WineCommand, WineContext};
+use irori_settings_schema::{
+    AppSettings, GameSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext,
+    WineInstallation,
+};
 
 #[cfg(all(test, unix))]
 pub(crate) use super::runtime::probe_wine_version;
@@ -455,7 +456,7 @@ pub async fn create_managed_bottle_named(
     prefix_name: Option<&str>,
     ctx: &OpContext,
 ) -> Result<MacSteamBottleConfig> {
-    if irori_core::net::working_offline() {
+    if irori_core_io::net::working_offline() {
         bail!(
             "Irori is working offline. Go online to download SteamSetup.exe and set up the managed Steam prefix."
         );

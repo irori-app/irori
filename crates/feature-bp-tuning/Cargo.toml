@@ -9,11 +9,13 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-settings-schema.workspace = true
 irori-runtime.workspace = true
 irori-services.workspace = true
 irori-services-media-tuning.workspace = true
 irori-services-prefixes.workspace = true
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-ui-bigpicture.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
@@ -22,7 +24,10 @@ tokio.workspace = true
 tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-raw-window-handle = "0.6"
+raw-window-handle.workspace = true
+
+[build-dependencies]
+zstd.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

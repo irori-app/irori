@@ -24,7 +24,7 @@ impl GamePage {
     fn build_account_switcher_button(
         &self,
         game: &GameInfo,
-        store: &irori_core::DynStore,
+        store: &irori_settings_schema::DynStore,
         acc: &irori_core::UserInfo,
         id: &'static str,
         compact: bool,
@@ -115,7 +115,7 @@ impl GamePage {
     pub(super) fn render_account_value(
         &self,
         game: &GameInfo,
-        store: &irori_core::DynStore,
+        store: &irori_settings_schema::DynStore,
         acc: &irori_core::UserInfo,
         cx: &Context<Self>,
     ) -> AnyElement {

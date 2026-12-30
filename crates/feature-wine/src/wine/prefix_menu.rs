@@ -10,7 +10,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::{App, IntoElement, PathPromptOptions, Styled as _, Window};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_services_prefixes::PrefixServiceExt as _;
 use irori_ui::backend;
 use irori_ui::i18n::t;
@@ -243,7 +243,7 @@ pub(super) fn prefix_more_button(spec: PrefixRowMenuSpec) -> impl IntoElement {
                 menu = menu.item(PopupMenuItem::new(label).icon(icon).on_click(
                     move |_, window, cx| {
                         let next = (!is_default).then(|| dp.to_string_lossy().into_owned());
-                        irori_ui::default_prefix_switch::request_default_prefix_switch(
+                        irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
                             next, None, window, cx,
                         );
                     },

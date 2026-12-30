@@ -23,10 +23,9 @@ use gpui_kit::{
     size,
 };
 use irori_core::{
-    DlcInfo, DynStore, ExecutableCandidate, ExecutableSource, ExtraInfo, GameId, GameInfo,
-    InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest,
-    LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
-    async_trait,
+    DlcInfo, ExecutableCandidate, ExecutableSource, ExtraInfo, GameId, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, Paths,
+    RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
 };
 use irori_services::now_playing::{MediaPlayerInfo, NowPlayingState};
 use irori_services::{Backend, Permission, PlayStatus, PowerAction, PowerSystem};
@@ -34,6 +33,7 @@ use irori_services_mods::mod_store::{
     ModStoreAction, ModStoreCard, StoreModEntry, StoreModProviderKind, StoreModSource,
 };
 use irori_services_mods::workshop::WorkshopCard;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
@@ -67,7 +67,7 @@ struct Pass2Store {
 }
 
 #[async_trait]
-impl Store for Pass2Store {
+impl Store<irori_settings_schema::GameSettings> for Pass2Store {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -193,7 +193,7 @@ fn mk_game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameI
 struct Pass2EnvGuard {
     _dir: tempfile::TempDir,
     backend: Backend,
-    saved_app: irori_core::AppSettings,
+    saved_app: irori_settings_schema::AppSettings,
     saved_alpha_status: Option<PlayStatus>,
     _settings_lock: parking_lot::RwLockWriteGuard<'static, ()>,
     _userdata_lock: parking_lot::RwLockWriteGuard<'static, ()>,

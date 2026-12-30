@@ -9,8 +9,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, RunOptions};
-use irori_core::{OpContext, Paths, json_store};
+use irori_core::{Paths, cmd_spec::CommandSpec};
+use irori_core_io::{json_store, process::RunOptions};
+use irori_settings_schema::OpContext;
 use md5::{Digest as _, Md5};
 use serde::{Deserialize, Serialize};
 
@@ -216,7 +217,7 @@ pub async fn prepare(
     (ctx.step)("Converting the game");
     let mut options = RunOptions::default().cancel(ctx.cancel.clone());
     options.log_file = ctx.log_file.clone();
-    let result = irori_core::process::run(&command, options)
+    let result = irori_core_io::process::run(&command, options)
         .await
         .with_context(|| format!("Could not start {}", manifest.name))?;
     if result.aborted || ctx.cancel.is_cancelled() {
@@ -251,7 +252,7 @@ fn start_over(installation: &Installation, game: &GameFile, out: &Output) -> Res
         bail!("{} is not a folder Irori manages", out.dir.display());
     }
     if out.dir.exists() {
-        irori_core::fs_guard::remove_dir_all(&out.dir)
+        irori_core_io::fs_guard::remove_dir_all(&out.dir)
             .with_context(|| format!("Could not clear {}", out.dir.display()))?;
     }
     std::fs::create_dir_all(&out.dir)
@@ -491,7 +492,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 2);
 
         // A game without modules gets an empty module folder outside it.
-        irori_core::fs_guard::remove_dir_all(folder.join("sce_module")).unwrap();
+        irori_core_io::fs_guard::remove_dir_all(folder.join("sce_module")).unwrap();
         prepare(&m, &installation, &game, &OpContext::detached())
             .await
             .unwrap()

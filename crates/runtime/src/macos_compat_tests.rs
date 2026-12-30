@@ -7,7 +7,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use irori_core::{AppSettings, EnvVar, GameSettings, HostPlatform, WineInstallation, WineKind};
+use irori_core::{HostPlatform, WineKind};
+use irori_settings_schema::{AppSettings, EnvVar, GameSettings, WineInstallation};
 
 use crate::discovery::{is_valid, wine_app_bin, wine_build};
 use crate::dxmt;

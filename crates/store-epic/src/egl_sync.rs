@@ -88,7 +88,7 @@ pub(crate) fn forget_export(
     prefix: &Path,
     installed: &InstalledGame,
     delete_files: bool,
-    settings: &irori_core::AppSettings,
+    settings: &irori_settings_schema::AppSettings,
 ) {
     let pfx = if cfg!(windows) {
         prefix.to_path_buf()
@@ -103,9 +103,9 @@ pub(crate) fn forget_export(
     if delete_files && !installed.install_path.is_empty() {
         let egstore = egl::egstore_dir(Path::new(&installed.install_path));
         if egstore.exists() {
-            if let Err(e) = irori_core::fs_guard::ensure_deletable(&egstore, settings) {
+            if let Err(e) = irori_core_io::fs_guard::ensure_deletable(&egstore, settings) {
                 tracing::warn!("refusing to delete {}: {e:#}", egstore.display());
-            } else if let Err(e) = irori_core::fs_guard::remove_dir_all(&egstore) {
+            } else if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&egstore) {
                 tracing::warn!("removing {}: {e}", egstore.display());
             }
         }
@@ -185,7 +185,7 @@ impl EpicStore {
                 continue;
             };
             let path = self.layout.build_manifest(&installed.app_name);
-            Self::blocking(move || irori_core::json_store::write_bytes(&path, &bytes)).await??;
+            Self::blocking(move || irori_core_io::json_store::write_bytes(&path, &bytes)).await??;
             tracing::info!(
                 "{} was updated to {} outside Irori",
                 installed.app_name,
@@ -424,7 +424,10 @@ impl EpicStore {
             .with_context(|| format!("{} is missing", manifest.display()))?;
         let parsed = irori_epic_api::Manifest::parse(&bytes, &Default::default())
             .context("the EGL manifest is unreadable")?;
-        irori_core::json_store::write_bytes(&self.layout.build_manifest(item.app_name()), &bytes)?;
+        irori_core_io::json_store::write_bytes(
+            &self.layout.build_manifest(item.app_name()),
+            &bytes,
+        )?;
         let previous = self.installed_entry(item.app_name());
         // A game first installed in EGL's prefix keeps its saves and
         // configuration there (Heroic #6001). One Irori already had (its own

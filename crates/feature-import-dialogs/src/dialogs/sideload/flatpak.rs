@@ -1,7 +1,7 @@
 //! Flatpak application picker tab for [`SideloadDialog`] (Linux only).
 //!
 //! Queries installed Flatpaks off the UI thread via
-//! `irori_core::flatpak::list_installed_apps`, supports instant search and
+//! `irori_core_io::flatpak::list_installed_apps`, supports instant search and
 //! refresh, collapses to a compact selected-app card after picking, and gives
 //! actionable guidance when Irori's own Flatpak lacks host-spawn permission.
 
@@ -21,7 +21,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, px, rems,
     size,
 };
-use irori_core::flatpak::{FLATPAK_HOST_OVERRIDE_CMD, FlatpakHostState, InstalledFlatpak};
+use irori_core_io::flatpak::{FLATPAK_HOST_OVERRIDE_CMD, FlatpakHostState, InstalledFlatpak};
 use irori_ui::components::{Pill, PillTone, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::sideload::SideloadPlatform;
@@ -210,7 +210,7 @@ impl SideloadDialog {
         self.s.flatpak.copied = false;
         cx.notify();
         let task = irori_ui::run(cx, async move {
-            irori_core::flatpak::list_installed_apps().await
+            irori_core_io::flatpak::list_installed_apps().await
         });
         self.s.flatpak._load_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

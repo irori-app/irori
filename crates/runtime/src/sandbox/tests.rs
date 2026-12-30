@@ -607,7 +607,7 @@ async fn run(argv: Vec<String>, env: &[(&str, &str)]) -> (bool, String) {
     let spec = CommandSpec::new(argv.next().unwrap())
         .args(argv)
         .envs(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-    let r = irori_core::process::run(&spec, Default::default())
+    let r = irori_core_io::process::run(&spec, Default::default())
         .await
         .unwrap();
     (r.success(), format!("{}{}", r.stdout, r.stderr))

@@ -19,7 +19,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use irori_core::{GameId, GameInfo, GameMode, InstallPlatform, Paths, Runner, json_store};
+use irori_core::{GameId, GameInfo, GameMode, InstallPlatform, Paths, Runner};
+use irori_core_io::json_store;
 use irori_services::{
     AchievementIndex, AchievementStatus, CategoryIndex, CategoryRef, EffectiveStatus,
     LibraryFilter, LibrarySnapshot, LibrarySort, ScoreProvider, StoreFilter, UserData,

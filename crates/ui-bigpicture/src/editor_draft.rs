@@ -3,7 +3,7 @@
 //! fit`, `Home shelves`, `Custom sound pack`, undo/redo snapshots, and `Reset to defaults`.
 
 use gpui_kit::SharedString;
-use irori_core::settings::AnimatedArtworkMode;
+use irori_settings_schema::settings::AnimatedArtworkMode;
 use irori_ui::i18n::{t, t_args};
 
 use crate::animated_art::{animated_artwork_label, mode_at_index};
@@ -290,7 +290,7 @@ impl Editor {
         row: EditorRow,
         ix: usize,
         theme_choice: Option<(ThemeRef, Theme)>,
-    ) -> Option<irori_core::big_picture_prefs::NavSounds> {
+    ) -> Option<irori_settings_schema::big_picture_prefs::NavSounds> {
         let mut preset_sounds = None;
         match row {
             EditorRow::Looks => {

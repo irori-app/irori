@@ -292,7 +292,7 @@ mod tests {
     use super::*;
     use crate::discovery::Origin;
     use crate::host::Os;
-    use irori_core::process::CancellationToken;
+    use irori_core::cmd_spec::CancellationToken;
 
     fn test_roots(dir: &Path) -> Roots {
         Roots {

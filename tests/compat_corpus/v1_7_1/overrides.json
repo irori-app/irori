@@ -1,0 +1,20 @@
+{
+  "legendary:sugar-123": {
+    "title": "Celeste (Custom Title)",
+    "art_cover": "https://cdn.example.invalid/celeste-cover.webp",
+    "art_wide": "https://cdn.example.invalid/celeste-wide.webp",
+    "default_copy": true,
+    "developer": "EXOK Games",
+    "genres": ["Platformer", "Precision"],
+    "links": [
+      {
+        "name": "Wiki",
+        "url": "https://wiki.example.invalid/celeste"
+      }
+    ],
+    "futureUnknownOverrideField": 171
+  },
+  "emulation:snes:chrono-trigger": {
+    "genres": ["RPG", "Classic"]
+  }
+}

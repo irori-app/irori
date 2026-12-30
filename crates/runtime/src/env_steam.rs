@@ -1,7 +1,7 @@
 //! Proton display, upscaler upgrade, and Reflex environment variables shared
 //! with Steam Launch Options composition on Linux.
 
-use irori_core::GameSettings;
+use irori_settings_schema::GameSettings;
 
 use crate::env::EnvMap;
 

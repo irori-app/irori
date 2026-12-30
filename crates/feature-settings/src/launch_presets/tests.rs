@@ -18,7 +18,7 @@ fn names_builtin_presets_by_id() {
 fn every_preset_key_and_builtin_has_text() {
     let en: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(include_str!("../../locales/en.json")).unwrap();
-    for key in irori_core::launch_extras::PRESET_KEYS {
+    for key in irori_settings_schema::launch_extras::PRESET_KEYS {
         let label = setting_label_key(key);
         assert_ne!(label, "settings.presets.other_setting", "{key}");
         assert!(en.contains_key(label), "{label}");
@@ -28,7 +28,7 @@ fn every_preset_key_and_builtin_has_text() {
         irori_core::HostPlatform::Mac,
         irori_core::HostPlatform::Windows,
     ] {
-        for preset in irori_core::launch_extras::builtin_presets(host) {
+        for preset in irori_settings_schema::launch_extras::builtin_presets(host) {
             let stem = builtin_key(&preset.id).unwrap();
             for part in ["name", "description"] {
                 let key = format!("{stem}.{part}");
@@ -53,7 +53,8 @@ fn filters_games_by_title() {
 #[test]
 fn older_32_bit_preset_is_flagged_per_game_and_produces_tags() {
     crate::i18n::register();
-    let presets = irori_core::launch_extras::builtin_presets(irori_core::HostPlatform::Linux);
+    let presets =
+        irori_settings_schema::launch_extras::builtin_presets(irori_core::HostPlatform::Linux);
     for p in &presets {
         assert_eq!(is_per_game_oriented(p), p.id == "builtin:older-32-bit-game");
         assert!(!preset_tags(p).is_empty(), "{}", p.id);
@@ -113,7 +114,8 @@ fn hides_nvidia_preset_on_non_nvidia_hosts_for_both_game_and_defaults() {
 fn scenario_execution_gpu_filter_32_bit_warning_and_steam_deck_target(
     cx: &mut gpui_kit::TestAppContext,
 ) {
-    use irori_core::{HostPlatform, launch_extras::builtin_presets};
+    use irori_core::HostPlatform;
+    use irori_settings_schema::launch_extras::builtin_presets;
     let presets = builtin_presets(HostPlatform::Linux);
     let old = presets
         .iter()
@@ -230,12 +232,15 @@ fn scenario_execution_preset_captures_only_selected_settings(cx: &mut gpui_kit::
 
 #[test]
 fn scenario_execution_templates_exclude_every_non_launch_field() {
-    let mut raw = serde_json::to_value(irori_core::GameSettings::default()).unwrap();
+    let mut raw = serde_json::to_value(irori_settings_schema::GameSettings::default()).unwrap();
     raw["launcherArgs"] = "--private".into();
     raw["winePrefix"] = "/outside".into();
-    let all = irori_core::GameSettingsOverrides(raw.as_object().unwrap().clone());
+    let all = irori_settings_schema::GameSettingsOverrides(raw.as_object().unwrap().clone());
     let captured = LaunchPreset::capture("user:all".into(), "All".into(), &all);
-    assert_eq!(captured.keys(), irori_core::launch_extras::PRESET_KEYS);
+    assert_eq!(
+        captured.keys(),
+        irori_settings_schema::launch_extras::PRESET_KEYS
+    );
     assert_eq!(captured.values.len(), 18);
     assert!(!captured.values.contains_key("launcherArgs"));
     assert!(!captured.values.contains_key("winePrefix"));

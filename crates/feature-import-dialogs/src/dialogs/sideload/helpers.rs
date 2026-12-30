@@ -8,9 +8,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{AnyElement, App, ElementId, Entity, Hsla, SharedString, Window};
-use irori_core::process::CancellationToken;
-use irori_core::{EnvVar, GameId, GameMode, GameOverrides, Runner};
+use irori_core::{GameId, GameMode, GameOverrides, Runner, cmd_spec::CancellationToken};
 use irori_services::{Backend, InstallerFailure};
+use irori_settings_schema::EnvVar;
 use irori_ui::components::{HeroStatusCard, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::sideload::{InstalledCandidate, PrefixSnapshot, SideloadPort};
@@ -70,19 +70,19 @@ pub(super) struct PendingLinks {
 
 pub(super) fn apply_pending_links(b: &Backend, id: &GameId, links: &PendingLinks) {
     if let Some(app_id) = links.steam_link {
-        b.set_steam_link(id, Some(app_id.to_string()));
+        b.metadata.set_steam_link(id, Some(app_id.to_string()));
     }
     if let Some(igdb_id) = links.igdb_id {
-        b.set_igdb_match(id, Some(igdb_id.to_string()));
+        b.metadata.set_igdb_match(id, Some(igdb_id.to_string()));
     }
     if let Some(gamedb_id) = links.gamedb_id {
-        b.set_gamedb_match(id, Some(gamedb_id.to_string()));
+        b.metadata.set_gamedb_match(id, Some(gamedb_id.to_string()));
     }
     if let Some(lb_id) = links.launchbox_id {
-        b.set_launchbox_match(id, Some(lb_id.to_string()));
+        b.metadata.set_launchbox_match(id, Some(lb_id.to_string()));
     }
     if let Some(ref slug) = links.lutris_slug {
-        b.set_lutris_match(id, Some(slug.clone()));
+        b.metadata.set_lutris_match(id, Some(slug.clone()));
     }
 }
 
@@ -132,7 +132,7 @@ pub(super) fn double_flash_strength(t: f32) -> f32 {
 /// Parse space- or newline-separated `KEY=VALUE` environment variable pairs.
 pub(crate) fn parse_env_vars(raw: &str) -> Result<Vec<EnvVar>, SharedString> {
     let mut out: Vec<EnvVar> = Vec::new();
-    for token in irori_core::process::split_args(raw) {
+    for token in irori_core::cmd_spec::split_args(raw) {
         let Some((key, value)) = token.split_once('=').filter(|(k, _)| {
             !k.is_empty()
                 && !k.starts_with(|c: char| c.is_ascii_digit())

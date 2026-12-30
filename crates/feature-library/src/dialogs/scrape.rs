@@ -39,7 +39,8 @@ use super::{
 /// the inline login / configuration modal otherwise.
 pub fn download_media_for_game(id: GameId, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
-    let task = irori_ui::state::run_infallible(cx, async move { b.screenscraper_status().await });
+    let task =
+        irori_ui::state::run_infallible(cx, async move { b.metadata.screenscraper_status().await });
     window
         .spawn(cx, async move |cx| {
             let Some(status) = task.await else { return };
@@ -48,7 +49,8 @@ pub fn download_media_for_game(id: GameId, window: &mut Window, cx: &mut App) {
                     let b = backend(cx);
                     let id_c = id.clone();
                     irori_ui::run(cx, async move {
-                        b.screenscraper_start(vec![id_c], b.screenscraper_options())
+                        b.metadata
+                            .screenscraper_start(vec![id_c], b.metadata.screenscraper_options())
                             .await
                             .map_err(anyhow::Error::from)
                     })
@@ -183,7 +185,7 @@ impl ScrapeDialog {
             show_options: true,
             signing_in: false,
             error: None,
-            videos: backend(cx).screenscraper_options().videos,
+            videos: backend(cx).metadata.screenscraper_options().videos,
             artwork: true,
             details: true,
             include_store_games,
@@ -192,8 +194,9 @@ impl ScrapeDialog {
         };
         if need_fetch {
             let b = backend(cx);
-            let task =
-                irori_ui::state::run_infallible(cx, async move { b.screenscraper_status().await });
+            let task = irori_ui::state::run_infallible(cx, async move {
+                b.metadata.screenscraper_status().await
+            });
             cx.spawn(async move |this, cx| {
                 let status = task.await;
                 this.update(cx, |this, cx| {
@@ -271,7 +274,8 @@ impl ScrapeDialog {
         let b = backend(cx);
         let videos = self.videos;
         let task = irori_ui::run(cx, async move {
-            b.connect_media(dev, u, p, videos)
+            b.metadata
+                .connect_media(dev, u, p, videos)
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -297,7 +301,7 @@ impl ScrapeDialog {
                                 .auto_scrape_new_roms
                             && !this.replace
                             && this.ids.iter().all(|id| backend(cx).game(id).is_some())
-                            && backend(cx).screenscraper_progress().active
+                            && backend(cx).metadata.screenscraper_progress().active
                         {
                             window.close_dialog(cx);
                         } else {
@@ -333,7 +337,8 @@ impl ScrapeDialog {
         };
         let b = backend(cx);
         irori_ui::run(cx, async move {
-            b.screenscraper_start(ids, opts)
+            b.metadata
+                .screenscraper_start(ids, opts)
                 .await
                 .map_err(anyhow::Error::from)
         })
@@ -430,7 +435,7 @@ impl Render for ScrapeDialog {
                 .screenscraper
                 .auto_scrape_new_roms
             {
-                let mut all = backend(cx).media_eligible();
+                let mut all = backend(cx).metadata.media_eligible();
                 all.extend(
                     self.ids
                         .iter()
@@ -607,7 +612,7 @@ impl Render for ScrapeDialog {
 }
 
 fn open_review(window: &mut Window, cx: &mut App) {
-    let Some(item) = backend(cx).media_review().1 else {
+    let Some(item) = backend(cx).metadata.media_review().1 else {
         return;
     };
     let title = backend(cx)
@@ -635,8 +640,8 @@ struct ReviewDialog {
 impl ReviewDialog {
     fn decide(&mut self, id: Option<u64>, later: bool, w: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        b.resolve_media(&self.item.game, id, later);
-        if let Some(next) = b.media_review().1
+        b.metadata.resolve_media(&self.item.game, id, later);
+        if let Some(next) = b.metadata.media_review().1
             && next.game != self.item.game
         {
             self.item = next;
@@ -664,7 +669,9 @@ impl ReviewDialog {
         cx.notify();
         let game = id.clone();
         let all = self.all_systems;
-        let task = irori_ui::run(cx, async move { Ok(b.media_search(id, query, all).await?) });
+        let task = irori_ui::run(cx, async move {
+            Ok(b.metadata.media_search(id, query, all).await?)
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |this, cx| {
@@ -693,7 +700,7 @@ impl Render for ReviewDialog {
             .gap_3()
             .child(format!(
                 "ScreenScraper · {} · {}",
-                b.media_review().0,
+                b.metadata.media_review().0,
                 title
             ))
             .child(
@@ -757,11 +764,11 @@ fn screenscraper_review_advances_without_network(cx: &mut gpui_kit::TestAppConte
     cx.update(crate::init);
     let a = GameId::new(Runner::Emulation, "nds/a");
     let second = GameId::new(Runner::Emulation, "nds/b");
-    b.reset_media_match(second.clone());
-    b.reset_media_match(a.clone());
+    b.metadata.reset_media_match(second.clone());
+    b.metadata.reset_media_match(a.clone());
     let (win, dialog) = cx.update(|cx| {
         gpui_kit::open_window(Default::default(), cx, |w, cx| {
-            let item = b.media_review().1.unwrap();
+            let item = b.metadata.media_review().1.unwrap();
             let input = labeled_input(t("library.art.search"), None, w, cx);
             cx.new(|_| ReviewDialog {
                 item,
@@ -781,6 +788,6 @@ fn screenscraper_review_advances_without_network(cx: &mut gpui_kit::TestAppConte
         assert_eq!(dialog.read(cx).item.game, second);
         dialog.update(cx, |d, cx| d.decide(None, false, w, cx));
         assert_eq!(dialog.read(cx).item.game, a);
-        assert_eq!(b.media_review().0, 1);
+        assert_eq!(b.metadata.media_review().0, 1);
     });
 }

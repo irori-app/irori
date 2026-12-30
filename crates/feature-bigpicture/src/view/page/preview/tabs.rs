@@ -34,7 +34,7 @@ pub(crate) fn raw_install_size(game: &GameInfo) -> Option<String> {
 fn system_name(game: &GameInfo) -> Option<String> {
     game.system
         .as_deref()
-        .and_then(irori_engines::systems::get)
+        .and_then(irori_ui_bigpicture::engines::systems::get)
         .map(|s| s.name.clone())
 }
 

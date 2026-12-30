@@ -14,7 +14,8 @@ pub use probe::{run_with_timeout, system_wine};
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-use irori_core::{AppSettings, Paths, WineInstallation, WineKind};
+use irori_core::{Paths, WineKind};
+use irori_settings_schema::{AppSettings, WineInstallation};
 use serde::{Deserialize, Serialize};
 
 use crate::locations;

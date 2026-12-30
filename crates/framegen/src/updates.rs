@@ -5,16 +5,18 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::{Paths, json_store, util};
+use irori_core::{Paths, util};
+use irori_core_io::{
+    github_releases::{self, CheckKind, GuardedFetch},
+    json_store,
+};
 use serde::{Deserialize, Serialize};
 
 use super::lsfg::{
     LSFG_AUTO_UPDATE_INTERVAL_SECS, LSFG_NOTES_URL, LsfgUpdateInfo, LsfgUpdateState,
     check_lsfg_update, current_data_home, current_home, is_lsfg_auto_update_due,
-    is_managed_lsfg_installed, is_newer_lsfg_version, load_lsfg_update_state, managed_lsfg_lib_dir,
-    normalize_lsfg_version, read_managed_lsfg_version, record_lsfg_installed,
-    save_lsfg_update_state, write_managed_lsfg_version,
+    is_newer_lsfg_version, load_lsfg_update_state, record_lsfg_installed, save_lsfg_update_state,
+    write_managed_lsfg_version,
 };
 use super::{
     AFMF_RELEASE_URL, FrameGenTool, GhRelease, MAKO_RELEASES_URL, parse_afmf_release,
@@ -35,16 +37,10 @@ struct ToolInstalledVersion {
     version: String,
 }
 
-/// Strip leading `render-` / `v` / `V` prefixes from frame-gen release tags
-/// (for example `"render-v2.3.1"` -> `"2.3.1"`, `"v1.3.1"` -> `"1.3.1"`).
-pub fn normalize_frame_gen_version(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    let without_render = trimmed
-        .strip_prefix("render-")
-        .or_else(|| trimmed.strip_prefix("RENDER-"))
-        .unwrap_or(trimmed);
-    normalize_lsfg_version(without_render)
-}
+pub use irori_core_io::frame_gen_meta::{
+    is_managed_tool_installed, managed_tool_meta_dir, normalize_frame_gen_version,
+    read_managed_tool_version,
+};
 
 /// True when `latest` is strictly newer than `installed` for any frame-gen
 /// release tag (handles `render-v*`, `v*`, prereleases, and legacy `None`).
@@ -52,28 +48,6 @@ pub fn is_newer_frame_gen_version(installed: Option<&str>, latest: &str) -> bool
     let norm_inst = installed.map(normalize_frame_gen_version);
     let norm_latest = normalize_frame_gen_version(latest);
     is_newer_lsfg_version(norm_inst, norm_latest)
-}
-
-/// Directory holding `version.json` for an Irori-managed frame-generation tool.
-pub fn managed_tool_meta_dir(tool: FrameGenTool, home: &Path) -> PathBuf {
-    match tool {
-        FrameGenTool::LsfgVk => managed_lsfg_lib_dir(home),
-        FrameGenTool::Mako => home.join(".local/lib/mako-render"),
-        FrameGenTool::Afmf => home.join(".local/lib/afmf-linux"),
-    }
-}
-
-/// Read the recorded installed version of an Irori-managed frame-generation tool.
-pub fn read_managed_tool_version(tool: FrameGenTool, home: &Path) -> Option<String> {
-    if tool == FrameGenTool::LsfgVk {
-        return read_managed_lsfg_version(home);
-    }
-    let path = managed_tool_meta_dir(tool, home).join(VERSION_FILE);
-    json_store::read::<ToolInstalledVersion>(&path)
-        .ok()
-        .flatten()
-        .map(|v| normalize_frame_gen_version(&v.version).to_string())
-        .filter(|v| !v.is_empty())
 }
 
 /// Persist the installed version marker for an Irori-managed frame-generation tool.
@@ -88,44 +62,6 @@ pub fn write_managed_tool_version(tool: FrameGenTool, home: &Path, version: &str
         version: clean.to_string(),
     })?;
     write_atomic(&dir.join(VERSION_FILE), &payload, false)
-}
-
-fn manifest_points_to(manifest: &Path, expected_lib: &Path) -> bool {
-    if !expected_lib.is_file() {
-        return false;
-    }
-    let Ok(bytes) = std::fs::read(manifest) else {
-        return false;
-    };
-    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return false;
-    };
-    json.get("layer")
-        .and_then(|l| l.get("library_path"))
-        .and_then(|v| v.as_str())
-        .is_some_and(|p| Path::new(p) == expected_lib)
-}
-
-/// True when `tool` is installed in user scope by Irori under `~/.local`.
-pub fn is_managed_tool_installed(tool: FrameGenTool, home: &Path, data_home: &Path) -> bool {
-    match tool {
-        FrameGenTool::LsfgVk => is_managed_lsfg_installed(home, data_home),
-        FrameGenTool::Mako => {
-            let launcher = home.join(".local/bin/mako-launch");
-            let lib = home.join(".local/lib/libmako-render.so");
-            let manifest = data_home
-                .join("vulkan/implicit_layer.d")
-                .join(tool.manifest_filename());
-            launcher.is_file() && manifest_points_to(&manifest, &lib)
-        }
-        FrameGenTool::Afmf => {
-            let lib = home.join(".local/lib/afmf-linux/libafmf-linux.so");
-            let manifest = data_home
-                .join("vulkan/implicit_layer.d")
-                .join(tool.manifest_filename());
-            manifest_points_to(&manifest, &lib)
-        }
-    }
 }
 
 fn tool_update_state_path(tool: FrameGenTool) -> PathBuf {
@@ -272,12 +208,12 @@ async fn fetch_github_tool_latest_tag(
         GuardedFetch::Updated(body) => {
             let (tag, _) = match tool {
                 FrameGenTool::Mako => {
-                    let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+                    let releases: Vec<GhRelease> = irori_core_io::json_store::from_str(&body)
                         .context("Invalid GitHub releases JSON for MAKO")?;
                     parse_mako_releases(releases)?
                 }
                 FrameGenTool::Afmf => {
-                    let release: GhRelease = irori_core::json_store::from_str(&body)
+                    let release: GhRelease = irori_core_io::json_store::from_str(&body)
                         .context("Invalid GitHub release JSON for afmf-linux")?;
                     parse_afmf_release(release)?
                 }

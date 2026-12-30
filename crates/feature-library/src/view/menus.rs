@@ -90,7 +90,9 @@ fn populate_manage_submenu(
                     t("manage.rom_sources.review")
                 ))
                 .on_click(move |_, w, cx| {
-                    irori_ui::backend(cx).reset_media_match(review.clone());
+                    irori_ui::backend(cx)
+                        .metadata
+                        .reset_media_match(review.clone());
                     crate::open_scrape_dialog(vec![], None, w, cx);
                 }),
             );
@@ -162,10 +164,10 @@ fn populate_manage_submenu(
         }
         sub = sub.submenu_with_icon(
             Some(Icon::new(IconName::SlidersHorizontal)),
-            irori_ui::settings_transfer::submenu_label(),
+            irori_ui_dialogs::settings_transfer::submenu_label(),
             window,
             cx,
-            move |ssub, _, _| irori_ui::settings_transfer::menu_items(ssub, &settings_id),
+            move |ssub, _, _| irori_ui_dialogs::settings_transfer::menu_items(ssub, &settings_id),
         );
     }
     if has_upper || !input.state.viewer_mode {

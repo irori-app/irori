@@ -31,7 +31,7 @@ pub use deps::{MissingDep, missing_native_libs, verb_display_name, windows_redis
 pub use pe::PeInfo;
 
 use crate::Backend;
-use irori_core::process::CancellationToken;
+use irori_core::CancellationToken;
 
 /// Work a diagnostic card can cancel independently from other operations on the same game.
 pub enum DiagnosticStep {
@@ -153,10 +153,10 @@ impl Backend {
                 .await
                 .unwrap_or_default();
             if !pids.is_empty() {
-                let kill = irori_core::process::CommandSpec::new("kill")
+                let kill = irori_core::CommandSpec::new("kill")
                     .arg("-TERM")
                     .args(pids.iter().map(u32::to_string));
-                let out = irori_core::process::run(&kill, Default::default())
+                let out = irori_core_io::process::run(&kill, Default::default())
                     .await
                     .context("could not stop the wineserver")?;
                 anyhow::ensure!(out.success(), "{}", out.error_summary());
@@ -368,7 +368,7 @@ fn flatpak_missing_i386_command(
 /// os-release (the host's inside a Flatpak), the GPUs from sysfs.
 fn read_vulkan_command_for(ids: &[String]) -> Option<String> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if irori_core::host::is_flatpak() {
+    if irori_core_io::host::is_flatpak() {
         let info = std::fs::read_to_string("/.flatpak-info").ok();
         let ld_exists = Path::new("/lib/ld-linux.so.2").exists();
         if let Some(cmd) = flatpak_missing_i386_command(info.as_deref(), ld_exists) {

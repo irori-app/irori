@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::WineInstallation;
+use irori_settings_schema::WineInstallation;
 
 #[test]
 fn dir_command_sets_cwd_and_compat_mounts_outside_home() {

@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::LauncherPaths;
+use irori_settings_schema::LauncherPaths;
 
 /// An external desktop game launcher Irori can import from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

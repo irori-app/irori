@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
 use futures::StreamExt as _;
-use irori_core::achievement_cache::AchievementCache;
-use irori_core::{Achievement, LoginFlow, Runner, SessionExpired, UserInfo, json_store, util};
+use irori_core::{Achievement, LoginFlow, Runner, SessionExpired, UserInfo, util};
+use irori_core_io::{achievement_cache::AchievementCache, json_store};
 use irori_xbox_api::{Client, Endpoints, Pkce, Session, Title, XboxError};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};

@@ -2,10 +2,9 @@
 //! RTSS Performance HUD integration.
 
 use anyhow::Result;
-use irori_core::{
-    AppSettings, GameId, GameSettings, Notice, NoticeLevel, Paths, RtssLimiterOptions,
-};
+use irori_core::{GameId, Notice, NoticeLevel, Paths};
 pub use irori_rtss::*;
+use irori_settings_schema::{AppSettings, GameSettings, RtssLimiterOptions};
 
 use crate::Svc;
 

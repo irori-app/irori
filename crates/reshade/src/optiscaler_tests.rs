@@ -5,7 +5,7 @@
 use std::io::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 use sha2::{Digest as _, Sha256};
 
 use super::*;
@@ -1598,7 +1598,7 @@ fn patch_optiscaler_ini_writes_fakenvapi_latency_and_fsr4_support() {
 
 #[test]
 fn optiscaler_from_defaults_maps_dx12_and_dx11_upscalers() {
-    let defaults = irori_core::OptiscalerDefaults {
+    let defaults = irori_settings_schema::OptiscalerDefaults {
         dx12_upscaler: "xess".into(),
         dx11_upscaler: "dlss".into(),
         force_fsr4_i8: true,

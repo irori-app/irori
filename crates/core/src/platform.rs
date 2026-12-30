@@ -64,7 +64,7 @@ pub fn steam_dir() -> PathBuf {
 /// settings): trim whitespace/quotes, turn `/` into `\`, strip redundant
 /// trailing backslashes except for a drive root (`D:\`), and anchor bare
 /// drives (`D:`) to `D:\`.
-pub fn normalize_windows_steam_path(raw: &str) -> Option<String> {
+fn normalize_windows_steam_path(raw: &str) -> Option<String> {
     let trimmed = raw.trim().trim_matches('"').trim();
     if trimmed.is_empty() {
         return None;
@@ -93,7 +93,7 @@ pub fn normalize_windows_steam_path(raw: &str) -> Option<String> {
 /// Pick the best Windows Steam directory from registry candidates (preferred
 /// order) and environment-derived fallback candidates (`ProgramFiles(x86)` /
 /// `ProgramFiles`).
-pub fn select_windows_steam_dir(
+fn select_windows_steam_dir(
     registry_candidates: &[Option<String>],
     env_candidates: &[PathBuf],
     has_library_vdf: impl Fn(&Path) -> bool,
@@ -284,7 +284,7 @@ pub fn in_standalone_session() -> bool {
 }
 
 /// [`in_standalone_session`] over an environment lookup.
-pub fn standalone_session_from(var: impl Fn(&str) -> Option<String>) -> bool {
+fn standalone_session_from(var: impl Fn(&str) -> Option<String>) -> bool {
     var("IRORI_SESSION").is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
 }
 
@@ -296,7 +296,7 @@ pub fn in_gamescope_session() -> bool {
 }
 
 /// [`in_gamescope_session`] over an environment lookup.
-pub fn gamescope_session_from(var: impl Fn(&str) -> Option<String>) -> bool {
+fn gamescope_session_from(var: impl Fn(&str) -> Option<String>) -> bool {
     var("XDG_CURRENT_DESKTOP").is_some_and(|v| {
         v.split(':')
             .any(|part| part.trim().eq_ignore_ascii_case("gamescope"))
@@ -315,7 +315,8 @@ pub fn in_steam_gamepad_ui() -> bool {
 }
 
 /// [`in_steam_gamepad_ui`] over an environment lookup.
-pub fn steam_gamepad_ui_from(var: impl Fn(&str) -> Option<String>) -> bool {
+#[cfg(test)]
+fn steam_gamepad_ui_from(var: impl Fn(&str) -> Option<String>) -> bool {
     steam_gamepad_ui_with(var, false)
 }
 
@@ -334,7 +335,7 @@ pub fn in_steam_game_mode() -> bool {
 }
 
 /// [`in_steam_game_mode`] over an environment lookup.
-pub fn in_steam_game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
+fn in_steam_game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
     var("SteamGamepadUI").is_some_and(|v| v.trim() == "1")
 }
 

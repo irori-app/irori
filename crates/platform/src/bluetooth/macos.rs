@@ -2,7 +2,8 @@
 //! + 1-click launch of macOS System Settings Bluetooth pane.
 
 use anyhow::{Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 use super::{BluetoothFailure, BluetoothStatus, parse_macos_bluetooth_json};
 
@@ -44,5 +45,5 @@ pub(super) async fn remove(_address: &str) -> Result<()> {
 pub(super) async fn open_settings() -> Result<()> {
     let spec = CommandSpec::new("/usr/bin/open")
         .arg("x-apple.systempreferences:com.apple.BluetoothSettings");
-    irori_core::process::open_detached(&spec).await
+    irori_core_io::process::open_detached(&spec).await
 }

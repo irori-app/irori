@@ -194,7 +194,7 @@ impl HudPanel {
         } else {
             "hud-palette-panel"
         };
-        use irori_core::HudPosition;
+        use irori_settings_schema::HudPosition;
         let left = matches!(
             self.active_mangohud().position,
             HudPosition::TopRight | HudPosition::MiddleRight | HudPosition::BottomRight

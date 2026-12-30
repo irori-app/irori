@@ -40,9 +40,11 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     Event, EventBus, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, Notice, NoticeLevel, OpContext, Outcome,
-    Paths, RemoveArgs, Runner, SettingsFn, Store, UpdateRequest, UserInfo, json_store,
+    InstallRequest, LaunchPlan, LoginFlow, Notice, NoticeLevel, Outcome, Paths, RemoveArgs, Runner,
+    Store, UpdateRequest, UserInfo,
 };
+use irori_core_io::json_store;
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use parking_lot::{Mutex, RwLock};
 
 use app::{AppExtras, LIBRARY_VERSION, LibraryFile, StoredApp, generate_app_name};
@@ -209,7 +211,7 @@ pub struct SideloadStore {
     /// The runtime `init` ran on, for the folder watcher's rechecks.
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// Folders holding the programs, and their watcher.
-    watcher: Mutex<Option<(BTreeSet<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
+    watcher: Mutex<Option<(BTreeSet<PathBuf>, irori_core_io::fs_watch::WatchGuard)>>,
     /// Backoff tracker for timed-out mount directories during presence checks.
     timed_out_dirs: presence::TimedOutDirs,
 }
@@ -382,7 +384,7 @@ impl SideloadStore {
         if let Some(dir) = to_delete {
             irori_core::task::spawn_blocking({
                 let dir = dir.clone();
-                move || irori_core::fs_guard::remove_dir_all(&dir)
+                move || irori_core_io::fs_guard::remove_dir_all(&dir)
             })
             .await?
             .with_context(|| {
@@ -415,7 +417,7 @@ impl SideloadStore {
             files::check_deletable(candidate, home.as_deref(), &protected)?;
         }
         // Irori's own rule for every recursive delete, Proton's folder too.
-        irori_core::fs_guard::ensure_deletable(&canonical, &(self.settings)())?;
+        irori_core_io::fs_guard::ensure_deletable(&canonical, &(self.settings)())?;
         if let Some(other) = apps.iter().find(|a| {
             a.app_name != app_name
                 && [a.app.install_dir(), a.app.executable.clone()]
@@ -567,7 +569,7 @@ impl SideloadStore {
                     &state.explicit_install_folders,
                     &state.extras,
                 ),
-                !irori_core::host::is_flatpak()
+                !irori_core_io::host::is_flatpak()
                     && state.games.iter().any(|g| g.flatpak_app_id.is_some()),
             )
         };
@@ -580,7 +582,7 @@ impl SideloadStore {
                     .filter_map(|p| presence::nearest_existing(&p))
                     .collect();
                 if has_flatpaks {
-                    for root in irori_core::flatpak::flatpak_app_roots() {
+                    for root in irori_core_io::flatpak::flatpak_app_roots() {
                         if let Some(existing) = presence::nearest_existing(&root) {
                             folders.insert(existing);
                         }
@@ -595,7 +597,7 @@ impl SideloadStore {
     }
 
     fn install_watcher(&self, folders: BTreeSet<PathBuf>) {
-        use irori_core::fs_watch::{self, RecursiveMode};
+        use irori_core_io::fs_watch::{self, RecursiveMode};
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
             return;
@@ -740,7 +742,7 @@ async fn ensure_executable(path: &Path) {
 async fn ensure_executable(_path: &Path) {}
 
 #[async_trait]
-impl Store for SideloadStore {
+impl Store<irori_settings_schema::GameSettings> for SideloadStore {
     fn runner(&self) -> Runner {
         Runner::Sideload
     }
@@ -985,7 +987,7 @@ impl Store for SideloadStore {
                 skip_dosbox_scummvm: false,
                 ..Default::default()
             };
-            irori_core::exe_detect::detect(&dir, &opts)
+            irori_core_io::exe_detect::detect(&dir, &opts)
         })
         .await
         .context("scanning sideloaded game folder")?;
@@ -1035,7 +1037,7 @@ impl Store for SideloadStore {
                         skip_dosbox_scummvm: false,
                         ..Default::default()
                     };
-                    irori_core::exe_detect::detect(&scan_dir, &opts)
+                    irori_core_io::exe_detect::detect(&scan_dir, &opts)
                 })
                 .await
                 .context("scanning sideloaded game folder")?;
@@ -1080,7 +1082,7 @@ impl Store for SideloadStore {
             return false;
         };
         if let Some(flatpak_id) = &stored.app.flatpak_id {
-            if irori_core::host::is_flatpak() && !irori_core::host::can_spawn_host().await {
+            if irori_core_io::host::is_flatpak() && !irori_core_io::host::can_spawn_host().await {
                 // Let `launch` surface the actionable Flatpak override message
                 // instead of a generic "game files missing" error.
                 return true;
@@ -1134,15 +1136,16 @@ impl Store for SideloadStore {
                 irori_core::HostPlatform::current() == irori_core::HostPlatform::Linux,
                 "Flatpak apps are supported on Linux only"
             );
-            let in_flatpak = irori_core::host::is_flatpak();
-            if in_flatpak && !irori_core::host::can_spawn_host().await {
+            let in_flatpak = irori_core_io::host::is_flatpak();
+            if in_flatpak && !irori_core_io::host::can_spawn_host().await {
                 bail!(
                     "Irori's Flatpak needs permission to launch host Flatpaks. Run `{}` and restart Irori.",
-                    irori_core::flatpak::FLATPAK_HOST_OVERRIDE_CMD
+                    irori_core_io::flatpak::FLATPAK_HOST_OVERRIDE_CMD
                 );
             }
             let args = launch::launch_args(app, request);
-            let cwd = irori_core::flatpak::resolve_cwd(flatpak_id, &request.settings.working_dir);
+            let cwd =
+                irori_core_io::flatpak::resolve_cwd(flatpak_id, &request.settings.working_dir);
             let track = launch::effective_track(&app.track, &request.settings);
             let watch = launch::watch_for_track(&track);
             return Ok(flatpak::flatpak_plan(

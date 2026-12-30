@@ -3,7 +3,7 @@
 //! style that apply cleanly without touching user wallpapers or ambient music.
 
 use gpui_kit::{Hsla, SharedString};
-use irori_core::big_picture_prefs::NavSounds;
+use irori_settings_schema::big_picture_prefs::NavSounds;
 use irori_ui::i18n::t;
 
 use crate::backdrop_style::BackdropBlur;

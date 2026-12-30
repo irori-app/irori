@@ -153,7 +153,7 @@ impl BigPictureView {
             .is_some_and(|s| !s.trim().is_empty());
         let has_vpad = gs.virtual_xbox_pad == Some(true);
         match (raw, has_sdl, has_scc, has_vpad) {
-            (irori_core::controller_prefs::GAME_PROFILE_OFF, _, false, false) => {
+            (irori_settings_schema::controller_prefs::GAME_PROFILE_OFF, _, false, false) => {
                 Some(t("bigpicture.toggle.off"))
             }
             (_, true, true, _) => Some(SharedString::new_static("SDL+SCC")),

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use irori_epic_api::library::GameRecord;
 use irori_epic_api::{Asset, Session, Sidecar};
 use serde_json::Value;
@@ -339,7 +339,7 @@ impl crate::EpicStore {
                 if p.exists() {
                     let to = backup.join(name);
                     if to.is_dir() {
-                        irori_core::fs_guard::remove_dir_all(&to)?;
+                        irori_core_io::fs_guard::remove_dir_all(&to)?;
                     }
                     std::fs::rename(&p, &to)?;
                 }
@@ -493,7 +493,8 @@ mod tests {
 
     #[tokio::test]
     async fn sync_heroic_installs_updates_live_store_once() {
-        use irori_core::{AppSettings, Event, EventBus, Runner};
+        use irori_core::{Event, EventBus, Runner};
+        use irori_settings_schema::AppSettings;
         use std::sync::Arc;
 
         let tmp = tempfile::tempdir().unwrap();

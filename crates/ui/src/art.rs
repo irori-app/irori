@@ -25,7 +25,7 @@ use gpui_kit::{
 use irori_services::art_cache::paths::{BUCKETS, bucket, digest};
 use irori_services::art_cache::pipeline;
 pub use irori_services::art_cache::{Ambient, AmbientBlur, dominant_color};
-pub use irori_services_media_tuning::logo_art::LogoTone;
+pub use irori_services::logo_art::LogoTone;
 
 /// Capacity threshold above which drained transient sets/maps release heap buffers.
 const TRANSIENT_SHRINK_CAP: usize = 32;
@@ -604,7 +604,7 @@ impl ArtStore {
         crate::animated_backdrop::forget_urls(&url_list, cx);
         let job = backend(cx).spawn_blocking(move || {
             irori_services::art_cache::paths::forget_files(&url_list);
-            irori_services_media_tuning::logo_art::forget_logo_files(&url_list);
+            irori_services::logo_art::forget_logo_files(&url_list);
         });
         cx.spawn(async move |this, cx| {
             if let Err(e) = job.await {
@@ -625,7 +625,7 @@ impl ArtStore {
                     store.aspects_by_digest.remove(&digest(u));
                     store
                         .aspects_by_digest
-                        .remove(&irori_services_media_tuning::logo_art::logo_aspect_key(u));
+                        .remove(&irori_services::logo_art::logo_aspect_key(u));
                 }
                 cx.notify();
             }));

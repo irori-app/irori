@@ -1,0 +1,28 @@
+{
+  "favourites": ["legendary:sugar-123", "emulation:snes:chrono-trigger"],
+  "hidden": ["battlenet:osi"],
+  "recent": ["legendary:sugar-123", "emulation:snes:chrono-trigger"],
+  "categories": {
+    "Deck Verified": ["legendary:sugar-123"],
+    "Physical Media": ["emulation:snes:chrono-trigger"]
+  },
+  "playtime": {
+    "legendary:sugar-123": {
+      "total_minutes": 420,
+      "last_played": "2026-12-28T18:30:00Z"
+    }
+  },
+  "overrides": {
+    "legendary:sugar-123": {
+      "title": "Celeste (Custom Title)",
+      "default_copy": true
+    }
+  },
+  "backlog_goals": {
+    "2026": 12
+  },
+  "ratings": {
+    "legendary:sugar-123": 5
+  },
+  "futureUnknownCollectionKey": ["keep-compatible"]
+}

@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::WineInstallation;
+use irori_settings_schema::WineInstallation;
 use serde_json::json;
 
 fn linux_origin(home: &str) -> BackupOrigin {
@@ -241,7 +241,7 @@ fn foreign_windows_paths_are_dropped_on_linux_and_reported() {
 struct MemoryStore(Vec<std::sync::Arc<GameInfo>>);
 
 #[irori_core::async_trait]
-impl irori_core::Store for MemoryStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for MemoryStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -287,7 +287,7 @@ impl irori_core::Store for MemoryStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::Outcome> {
         bail!("not supported")
     }
@@ -295,11 +295,15 @@ impl irori_core::Store for MemoryStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::Outcome> {
         bail!("not supported")
     }
-    async fn repair(&self, _: &str, _: irori_core::OpContext) -> Result<irori_core::Outcome> {
+    async fn repair(
+        &self,
+        _: &str,
+        _: irori_settings_schema::OpContext,
+    ) -> Result<irori_core::Outcome> {
         bail!("not supported")
     }
     async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> Result<()> {
@@ -314,8 +318,8 @@ impl irori_core::Store for MemoryStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::LaunchPlan> {
         bail!("not supported")
     }
@@ -343,7 +347,7 @@ fn backend_export_import_copy_and_undo_round_trip() {
     let src_id = GameId::new(Runner::Gog, "src_transfer");
     let dst_win_id = GameId::new(Runner::Gog, "dst_win_transfer");
     let dst_nat_id = GameId::new(Runner::Gog, "dst_nat_transfer");
-    let store: irori_core::DynStore = std::sync::Arc::new(MemoryStore(vec![
+    let store: irori_settings_schema::DynStore = std::sync::Arc::new(MemoryStore(vec![
         make_game("src_transfer", "Source Title", InstallPlatform::Windows),
         make_game(
             "dst_win_transfer",
@@ -444,7 +448,7 @@ fn mistyped_json_value_is_omitted_and_native_target_skips_wine_build_check() {
     crate::tests::isolate_paths();
     let nat_id = GameId::new(Runner::Gog, "native_check");
     let win_id = GameId::new(Runner::Gog, "win_check");
-    let store: irori_core::DynStore = std::sync::Arc::new(MemoryStore(vec![
+    let store: irori_settings_schema::DynStore = std::sync::Arc::new(MemoryStore(vec![
         make_game("native_check", "Native", HostPlatform::current().native()),
         make_game("win_check", "Win", InstallPlatform::Windows),
     ]));

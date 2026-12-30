@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use irori_core::{AppSettings, EventBus, RemoveArgs, Store as _};
-use irori_depot::test_server::{Resp, TestServer};
+use irori_core::{EventBus, RemoveArgs, Store as _};
+use irori_settings_schema::AppSettings;
+use irori_test_server::{Resp, TestServer};
 use parking_lot::RwLock;
 use serde_json::json;
 

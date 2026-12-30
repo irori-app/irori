@@ -12,8 +12,11 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::host;
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::{
+    host,
+    process::{self, RunOptions},
+};
 use serde::Deserialize;
 
 /// Where rclone's installation instructions are.
@@ -111,7 +114,7 @@ pub fn is_remote(remote: &str) -> bool {
 
 /// The entries of `lsjson`'s answer.
 pub fn parse_list(json: &str) -> Result<Vec<Entry>> {
-    let entries: Vec<JsonEntry> = irori_core::json_store::from_str(json)
+    let entries: Vec<JsonEntry> = irori_core_io::json_store::from_str(json)
         .context("rclone printed something Irori couldn’t read")?;
     Ok(entries
         .into_iter()

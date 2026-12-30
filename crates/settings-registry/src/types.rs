@@ -555,7 +555,7 @@ impl FieldSpec {
         // Per-game Performance HUD is available on Linux (MangoHud) and macOS
         // (Metal HUD), hidden on Windows.
         if self.path == "panel.performance-hud" {
-            return irori_core::HudBackend::current().is_supported();
+            return irori_settings_schema::HudBackend::current().is_supported();
         }
         // Broken Linux anti-cheat override is Linux-only.
         if self.path == "allowInstallationBrokenAnticheat" {
@@ -725,7 +725,7 @@ impl FieldSpec {
     /// label, help, group, section or tag (in the interface language or in
     /// English), the keywords or the path (case- and accent-insensitive).
     pub fn matches(&self, query: &str) -> bool {
-        let folded = irori_services::search::fold(query);
+        let folded = irori_services_userdata::search::fold(query);
         if folded.is_empty() {
             return false;
         }
@@ -770,7 +770,7 @@ impl FieldSpec {
         for k in self.keywords {
             push(k);
         }
-        irori_services::search::fold(&s)
+        irori_services_userdata::search::fold(&s)
     }
 }
 

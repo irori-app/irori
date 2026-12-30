@@ -6,8 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_mods::nexus::NxmLink;
 use irori_mods::nexus::collections::plan::{Origin, PlanMod};
 use once_cell::sync::Lazy;

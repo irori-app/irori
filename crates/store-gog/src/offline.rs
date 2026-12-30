@@ -12,9 +12,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use irori_core::Store as _;
-use irori_core::process::{self, CommandSpec, RunOptions};
-use irori_core::{ExtraFile, ExtraGroup, InstallPlatform, InstallRequest, OpContext, Outcome};
+use irori_core::{
+    ExtraFile, ExtraGroup, InstallPlatform, InstallRequest, Outcome, Store as _,
+    cmd_spec::CommandSpec,
+};
+use irori_core_io::process::{self, RunOptions};
+use irori_settings_schema::OpContext;
 
 use crate::GogStore;
 
@@ -294,7 +297,7 @@ impl GogStore {
             );
         }
         let scratch = request.path.join(format!(".irori-unpack-{app_name}"));
-        let _ = irori_core::fs_guard::remove_dir_all_async(&scratch).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&scratch).await;
         tokio::fs::create_dir_all(&scratch).await?;
 
         (ctx.step)("Unpacking");
@@ -308,7 +311,7 @@ impl GogStore {
                         Ok(()) => Ok(Outcome::Done),
                         Err(e) => {
                             // Not this game after all: leave nothing behind.
-                            let _ = irori_core::fs_guard::remove_dir_all_async(&dest).await;
+                            let _ = irori_core_io::fs_guard::remove_dir_all_async(&dest).await;
                             Err(e)
                         }
                     }
@@ -317,7 +320,7 @@ impl GogStore {
             },
             Err(e) => Err(e),
         };
-        let _ = irori_core::fs_guard::remove_dir_all_async(&scratch).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&scratch).await;
         result
     }
 }

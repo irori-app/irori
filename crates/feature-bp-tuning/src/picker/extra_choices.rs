@@ -1,7 +1,7 @@
 //! Quick Access and Install Sheet title/choice builders and appliers.
 
 use gpui_kit::{App, Context, SharedString, Window};
-use irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID;
+use irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::hooks::BpHostAction;
 use irori_ui_bigpicture::layout::HomeLayout;

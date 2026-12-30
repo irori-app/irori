@@ -5,9 +5,10 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use irori_core::{
     Achievement, AchievementSignal, AchievementSource, Event, ExtraInfo, GameId, GameInfo,
-    InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest,
-    LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+    InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome,
+    RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 use parking_lot::Mutex;
 
 use super::*;
@@ -20,7 +21,7 @@ pub(super) struct LocalFileStore {
 }
 
 #[async_trait]
-impl Store for LocalFileStore {
+impl Store<irori_settings_schema::GameSettings> for LocalFileStore {
     fn runner(&self) -> Runner {
         if self.install.is_some() {
             Runner::Gog
@@ -186,7 +187,7 @@ fn watcher_starts_before_achievements_dir_exists_and_works_offline() {
         watch_paths: vec![future_ach_dir.clone()],
         achievements: Mutex::new(Vec::new()),
     });
-    let shared: irori_core::DynStore = store.clone();
+    let shared: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
     backend
         .settings
@@ -280,7 +281,7 @@ fn non_recursive_watch_ignores_unrelated_subdirs_and_rearms_nested_user_dir() {
         watch_paths: vec![nested_ach_dir.clone()],
         achievements: Mutex::new(Vec::new()),
     });
-    let shared: irori_core::DynStore = store.clone();
+    let shared: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
     backend
         .online
@@ -361,7 +362,7 @@ fn after_session_emits_ui_refresh_from_empty_baseline_with_notices_off_and_on() 
         watch_paths: Vec::new(),
         achievements: Mutex::new(vec![unlocked("1", "2026-06-22T12:00:00Z")]),
     });
-    let shared: irori_core::DynStore = store.clone();
+    let shared: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
     backend
         .settings
@@ -428,7 +429,7 @@ fn stopping_during_settle_joins_the_watcher_before_the_final_read() {
         watch_paths: vec![file.clone()],
         achievements: Mutex::new(vec![unlocked("OLD", "2026-06-21T10:00:00Z")]),
     });
-    let shared: irori_core::DynStore = store.clone();
+    let shared: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
     backend
         .settings

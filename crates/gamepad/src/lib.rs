@@ -133,7 +133,7 @@ impl ControllerInfo {
     }
 
     /// Build the SDL descriptor used to export `SDL_GAMECONTROLLERCONFIG` for this pad.
-    pub fn sdl_profile(&self) -> irori_core::controller_prefs::SdlControllerProfile {
+    pub fn sdl_profile(&self) -> irori_settings_schema::controller_prefs::SdlControllerProfile {
         let family_hint = match self.kind {
             ControllerKind::PlayStation4 | ControllerKind::PlayStation5 => "playstation",
             ControllerKind::Nintendo => "nintendo",
@@ -145,7 +145,9 @@ impl ControllerInfo {
             .filter(|g| g.len() == 32)
             .or_else(|| {
                 let (v, p) = (self.vendor?, self.product?);
-                Some(irori_core::controller_prefs::fallback_usb_guid(v, p))
+                Some(irori_settings_schema::controller_prefs::fallback_usb_guid(
+                    v, p,
+                ))
             })
             .unwrap_or_else(|| match self.kind {
                 ControllerKind::PlayStation5 => "030000004c050000e60c000011810000".to_owned(),
@@ -153,10 +155,12 @@ impl ControllerInfo {
                 ControllerKind::Nintendo => "030000007e0500000920000011810000".to_owned(),
                 _ => "030000005e040000120b00000b050000".to_owned(),
             });
-        let base_mapping =
-            irori_core::controller_prefs::default_sdl_base_mapping(family_hint, Some(&guid))
-                .to_owned();
-        irori_core::controller_prefs::SdlControllerProfile {
+        let base_mapping = irori_settings_schema::controller_prefs::default_sdl_base_mapping(
+            family_hint,
+            Some(&guid),
+        )
+        .to_owned();
+        irori_settings_schema::controller_prefs::SdlControllerProfile {
             guid,
             name: self.name.clone(),
             base_mapping,

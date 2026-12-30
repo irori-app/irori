@@ -198,8 +198,8 @@ impl OverlayDrawerView {
     pub(super) fn controller_info(&self, c: Colors, cx: &gpui_kit::App) -> Option<AnyElement> {
         let model = crate::gamepad::model(cx)?;
         let pad = model.read(cx).primary()?;
-        let battery = irori_ui::controller_ui::strip::battery_text(pad.battery);
-        let connection = irori_ui::controller_ui::strip::connection_label(pad.connection);
+        let battery = irori_ui_dialogs::controller_ui::strip::battery_text(pad.battery);
+        let connection = irori_ui_dialogs::controller_ui::strip::connection_label(pad.connection);
         Some(
             bp_h_box(0.75, c.foreground.opacity(0.055), c.foreground.opacity(0.1))
                 .p_3()

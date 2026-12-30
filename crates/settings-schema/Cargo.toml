@@ -1,0 +1,22 @@
+[package]
+name = "irori-settings-schema"
+description = "Strongly-typed serde settings, HUD, controller, Big Picture, and prefix-profile schemas for Irori"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+time.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

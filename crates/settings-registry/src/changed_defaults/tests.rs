@@ -1,8 +1,8 @@
 use super::*;
-use irori_core::controller_prefs::GlyphStyle;
-use irori_core::{
+use irori_core::WineKind;
+use irori_settings_schema::{
     BackupSchedule, GlobalHudMode, SyncMode, ThemeHudColors, TrayIconMode, WineInstallation,
-    WineKind,
+    controller_prefs::GlyphStyle,
 };
 
 #[test]
@@ -146,7 +146,7 @@ fn standalone_sections_backup_about_and_hud_are_indexed() {
     assert!(idx.has_subtab(SettingsSection::Backup, "saves"));
     assert!(idx.has_subtab(SettingsSection::Backup, "library"));
     assert!(!idx.has_subtab(SettingsSection::Backup, "sync"));
-    let expected_hud = usize::from(irori_core::HudBackend::current().is_supported());
+    let expected_hud = usize::from(irori_settings_schema::HudBackend::current().is_supported());
     assert_eq!(
         idx.has_section(SettingsSection::PerformanceHud),
         expected_hud == 1
@@ -157,13 +157,15 @@ fn standalone_sections_backup_about_and_hud_are_indexed() {
 #[test]
 fn launch_programs_and_wine_manager_settings_are_indexed_and_reset() {
     let mut app = AppSettings::default();
-    app.game.launch_programs.push(irori_core::LaunchProgram {
-        path: "/bin/true".into(),
-        ..irori_core::LaunchProgram::default()
-    });
+    app.game
+        .launch_programs
+        .push(irori_settings_schema::LaunchProgram {
+            path: "/bin/true".into(),
+            ..irori_settings_schema::LaunchProgram::default()
+        });
     app.download_proton_to_steam = !app.download_proton_to_steam;
     app.show_valve_proton = !app.show_valve_proton;
-    app.proton_cpu_level = irori_core::ProtonCpuLevel::V3;
+    app.proton_cpu_level = irori_settings_schema::ProtonCpuLevel::V3;
 
     let idx = ChangedSettingsIndex::compute(&app);
     assert!(idx.has_section(SettingsSection::GameDefaults));
@@ -199,15 +201,17 @@ fn global_store_rules_and_programs_can_be_reset_in_either_order() {
         app.ui.highlight_changed_settings = true;
         app.store_sandbox.insert(
             "gog".into(),
-            irori_core::SandboxSettings {
+            irori_settings_schema::SandboxSettings {
                 no_network: true,
                 no_home: false,
             },
         );
-        app.game.launch_programs.push(irori_core::LaunchProgram {
-            path: "/opt/demo".into(),
-            ..Default::default()
-        });
+        app.game
+            .launch_programs
+            .push(irori_settings_schema::LaunchProgram {
+                path: "/opt/demo".into(),
+                ..Default::default()
+            });
         assert!(changed(&app, a) && changed(&app, b));
         assert!(reset_app_field(&mut app, a));
         assert!(!changed(&app, a));
@@ -248,13 +252,13 @@ fn backdrop_overrides_can_be_reset_independently_and_stay_dormant_without_art() 
 #[test]
 fn animated_artwork_setting_is_detected_and_resets_to_off() {
     let mut app = AppSettings::default();
-    app.ui.animated_artwork = irori_core::settings::AnimatedArtworkMode::Always;
+    app.ui.animated_artwork = irori_settings_schema::settings::AnimatedArtworkMode::Always;
     let snap = serde_json::to_value(&app).unwrap();
     let spec = registry::find("iroriUi.animatedArtwork").unwrap();
     assert!(is_field_changed(spec, &app, &snap));
     assert!(reset_app_field(&mut app, "iroriUi.animatedArtwork"));
     assert_eq!(
         app.ui.animated_artwork,
-        irori_core::settings::AnimatedArtworkMode::Off
+        irori_settings_schema::settings::AnimatedArtworkMode::Off
     );
 }

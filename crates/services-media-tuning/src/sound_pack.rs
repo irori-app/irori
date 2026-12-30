@@ -11,10 +11,10 @@
 use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
+pub use irori_packs::register_sound_pack_invalidate_hook;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use sha2::{Digest as _, Sha256};
@@ -29,10 +29,7 @@ struct CachedPack {
     files: HashMap<String, PathBuf>,
 }
 
-type InvalidateHook = Arc<dyn Fn() + Send + Sync>;
-
 static PACK_CACHE: Lazy<Mutex<Option<CachedPack>>> = Lazy::new(|| Mutex::new(None));
-static INVALIDATE_HOOKS: Lazy<Mutex<Vec<InvalidateHook>>> = Lazy::new(|| Mutex::new(Vec::new()));
 
 /// Cache directory target separating installed packs from trial sessions.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -308,25 +305,15 @@ pub fn ensure_scaled_wav_cache(
         return Ok(out_path);
     }
     let scaled = scale_pcm_wav_bytes(validated_wav, gain)?;
-    irori_core::json_store::write_bytes(&out_path, &scaled)?;
+    irori_core_io::json_store::write_bytes(&out_path, &scaled)?;
     Ok(out_path)
-}
-
-/// Register a teardown hook invoked whenever [`invalidate_sound_pack_cache`]
-/// runs (used by Big Picture audio controllers to drop active file handles
-/// immediately before trial or pack removal).
-pub fn register_sound_pack_invalidate_hook(hook: InvalidateHook) {
-    INVALIDATE_HOOKS.lock().push(hook);
 }
 
 /// Clear the in-memory sound pack directory cache and invoke every registered
 /// teardown hook so open audio handles are released immediately.
 pub fn invalidate_sound_pack_cache() {
     *PACK_CACHE.lock() = None;
-    let hooks: Vec<InvalidateHook> = INVALIDATE_HOOKS.lock().clone();
-    for hook in hooks {
-        hook();
-    }
+    irori_packs::invoke_sound_pack_invalidate_hooks();
 }
 
 /// Alias matching the `sound_pack::invalidate_cache` service contract.
@@ -356,7 +343,7 @@ fn remove_cache_dir_if_present(dir: &Path) -> Result<()> {
             bail!("refusing to remove symlinked sound cache {}", dir.display());
         }
         Ok(meta) if meta.file_type().is_dir() => {
-            irori_core::fs_guard::remove_dir_all(dir)
+            irori_core_io::fs_guard::remove_dir_all(dir)
                 .with_context(|| format!("remove scaled sound cache {}", dir.display()))?;
             Ok(())
         }
@@ -384,6 +371,7 @@ fn read_u32_le(buf: &[u8], off: usize) -> Result<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;

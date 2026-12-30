@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use irori_core::settings::AppSettings;
+use irori_settings_schema::settings::AppSettings;
 use serde_json::Value;
 
 use crate::sections::SettingsSection;
@@ -157,17 +157,19 @@ pub fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
 /// default). Ignores auto-cached theme colors (`cached_theme_colors`) and
 /// dormant profile fields while the global HUD is off.
 pub fn hud_changed(app: &AppSettings) -> bool {
-    match irori_core::HudBackend::current() {
-        irori_core::HudBackend::Unsupported => false,
-        irori_core::HudBackend::MangoHud => {
-            app.hud.mode != irori_core::GlobalHudMode::Off
+    match irori_settings_schema::HudBackend::current() {
+        irori_settings_schema::HudBackend::Unsupported => false,
+        irori_settings_schema::HudBackend::MangoHud => {
+            app.hud.mode != irori_settings_schema::GlobalHudMode::Off
                 || app.game.show_mangohud
                 || app.game.show_fps
         }
-        irori_core::HudBackend::MetalHud => {
-            app.hud.mode == irori_core::GlobalHudMode::IroriProfile || app.game.show_fps
+        irori_settings_schema::HudBackend::MetalHud => {
+            app.hud.mode == irori_settings_schema::GlobalHudMode::IroriProfile || app.game.show_fps
         }
-        irori_core::HudBackend::Rtss => app.hud.mode == irori_core::GlobalHudMode::IroriProfile,
+        irori_settings_schema::HudBackend::Rtss => {
+            app.hud.mode == irori_settings_schema::GlobalHudMode::IroriProfile
+        }
     }
 }
 

@@ -1,8 +1,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use irori_core::{AppSettings, EventBus, InstallPlatform, InstallRequest, OpContext, Store as _};
-use irori_depot::test_server::{Resp, TestServer};
+use irori_core::{EventBus, InstallPlatform, InstallRequest, Store as _};
+use irori_settings_schema::{AppSettings, OpContext};
+use irori_test_server::{Resp, TestServer};
 
 use super::{make_zip, sha256_hex};
 use crate::{Layout, RecompStore};

@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::SandboxSettings;
+use irori_settings_schema::SandboxSettings;
 
 #[test]
 fn supported_runners_include_expected_storefronts_only() {
@@ -25,7 +25,7 @@ fn supported_runners_include_expected_storefronts_only() {
 #[test]
 fn toggle_and_reset_inherit_global_sandbox_defaults() {
     let mut app = AppSettings {
-        game: irori_core::GameSettings {
+        game: irori_settings_schema::GameSettings {
             sandbox: SandboxSettings {
                 no_network: true,
                 no_home: false,
@@ -76,7 +76,7 @@ fn toggle_and_reset_inherit_global_sandbox_defaults() {
 fn game_defaults_overlay_store_sandbox_and_preserve_false_override() {
     use crate::value::{effective_overrides, get_path, plan_game_write};
     use irori_core::GameId;
-    use irori_core::settings::GameSettingsOverrides;
+    use irori_settings_schema::GameSettingsOverrides;
 
     let mut app = AppSettings::default();
     let store_sb = SandboxSettings {

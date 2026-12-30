@@ -12,13 +12,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, GameSettings, async_trait};
+use irori_core::{GameId, GameInfo, async_trait, cmd_spec::CancellationToken};
 use irori_ludusavi::client::{Ludusavi, TitleMatch};
 use irori_services::Backend;
 use irori_services::backup_paths::Remap;
 use irori_services::extensions::{LaunchHook, PeriodicTask, SessionHandle};
 use irori_services::local_tasks::LocalTaskId;
+use irori_settings_schema::GameSettings;
 use irori_sync::rclone;
 use parking_lot::RwLock;
 

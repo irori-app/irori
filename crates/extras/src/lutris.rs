@@ -88,7 +88,7 @@ impl Client {
     }
 
     async fn get_json(&self, path: &str, query: &[(&str, &str)]) -> Result<Option<Value>> {
-        irori_core::net::ensure_online()?;
+        irori_core_io::net::ensure_online()?;
         if !self.endpoints.pace.is_zero() {
             let mut next = self.pace.lock().await;
             let now = Instant::now();
@@ -97,7 +97,7 @@ impl Client {
             *next = Some(start + self.endpoints.pace);
         }
         let url = format!("{}{path}", self.endpoints.base.trim_end_matches('/'));
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .get(&url)
             .query(query)
             .timeout(TIMEOUT)
@@ -334,7 +334,7 @@ pub fn fill_extra(info: &mut ExtraInfo, game: &LutrisGame) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

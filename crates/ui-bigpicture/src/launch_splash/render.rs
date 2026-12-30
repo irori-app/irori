@@ -14,7 +14,7 @@ use gpui_kit::{
     linear_color_stop, linear_gradient, point, px, relative, rems,
 };
 use irori_core::GameInfo;
-use irori_core::big_picture_prefs::LaunchSplashLayout;
+use irori_settings_schema::big_picture_prefs::LaunchSplashLayout;
 use irori_ui::art::{LruImageCache, physical_art_for_game};
 use irori_ui::components::{
     LogoMediaHooks, art_img, art_img_cover, logo_with_media_custom, physical_width,

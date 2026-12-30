@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-runtime.workspace = true
 anyhow.workspace = true
 base64.workspace = true
@@ -18,7 +20,7 @@ parking_lot.workspace = true
 reqwest.workspace = true
 # Sunshine on another computer: its certificate is pinned inside the TLS
 # handshake. ring, as reqwest's rustls already uses, so no second provider.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
 irori-steam-api.workspace = true
 anyhow.workspace = true
 dirs.workspace = true

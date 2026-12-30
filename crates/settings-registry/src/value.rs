@@ -2,7 +2,7 @@
 //! conversion and validation, override planning and list-editor rules.
 
 use anyhow::{Context as _, Result};
-use irori_core::settings::{GameSettings, GameSettingsOverrides};
+use irori_settings_schema::settings::{GameSettings, GameSettingsOverrides};
 use irori_ui::i18n::{t, t_args};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -130,8 +130,8 @@ fn is_dormant_feature_override(
         "iroriSmoothMotion" => !effective.smooth_motion && !defaults.smooth_motion,
         "iroriSmoothMotionGraphicsQueue" => !effective.smooth_motion,
         "iroriGameHud" => {
-            effective.game_hud.mode == irori_core::GameHudMode::InheritGlobal
-                && defaults.game_hud.mode == irori_core::GameHudMode::InheritGlobal
+            effective.game_hud.mode == irori_settings_schema::GameHudMode::InheritGlobal
+                && defaults.game_hud.mode == irori_settings_schema::GameHudMode::InheritGlobal
         }
         _ => false,
     }
@@ -397,7 +397,7 @@ pub fn parse_env_text(text: &str) -> Result<EnvText, String> {
                 &[("line", &(ix + 1).to_string())],
             )
         };
-        let tokens = irori_core::process::split_args(line);
+        let tokens = irori_core::cmd_spec::split_args(line);
         if tokens.iter().any(|t| t == COMMAND) {
             let mut before = Vec::new();
             let mut after = false;

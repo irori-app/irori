@@ -22,11 +22,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use irori_battlenet_api::compat;
 use irori_battlenet_api::product_config::mac_bundle_executable;
-use irori_core::process::{CommandSpec, split_program_args};
 use irori_core::{
-    AppSettings, ExecutableChoiceRequired, GameFilesMissing, GameSettings, HostPlatform,
-    InstallPlatform, LaunchOption, LaunchPlan, LaunchRequest, WineKind,
+    ExecutableChoiceRequired, GameFilesMissing, HostPlatform, InstallPlatform, LaunchOption,
+    LaunchPlan, WineKind,
+    cmd_spec::{CommandSpec, split_program_args},
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest};
 
 use crate::records::InstalledRecord;
 use crate::{BattleNetStore, autologin};
@@ -623,7 +624,7 @@ impl BattleNetStore {
         let app_settings = (self.settings)();
         let override_path = self.endpoints.official_client_override.clone();
         let extra_prefixes = self.wine_prefixes_to_scan();
-        irori_core::store_helpers::blocking(move || {
+        irori_core_io::store_helpers::blocking(move || {
             find_official_client(
                 host,
                 override_path.as_deref(),

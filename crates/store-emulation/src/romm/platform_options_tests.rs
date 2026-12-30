@@ -6,9 +6,11 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::{AppSettings, EventBus, InstallInfoQuery, InstallPlatform, InstallRequest};
-use irori_core::{OpContext, Outcome, RemoveArgs, Store as _};
-use irori_depot::test_server::{Resp, TestServer};
+use irori_core::{
+    EventBus, InstallInfoQuery, InstallPlatform, InstallRequest, Outcome, RemoveArgs, Store as _,
+};
+use irori_settings_schema::{AppSettings, OpContext};
+use irori_test_server::{Resp, TestServer};
 use parking_lot::RwLock;
 use serde_json::json;
 

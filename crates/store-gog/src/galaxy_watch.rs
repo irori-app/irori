@@ -75,7 +75,7 @@ pub(crate) fn matches_game_exe(folder: &str, exe: Option<&Path>) -> bool {
     {
         return false;
     }
-    irori_core::process::runs_from(folder, Some(exe), &[])
+    irori_core_io::process::runs_from(folder, Some(exe), &[])
 }
 
 impl GameWatch for GalaxyFolderWatch {

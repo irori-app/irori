@@ -5,7 +5,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, App, SharedString, WeakEntity};
-use irori_core::settings::{FocusCoverSize, FocusSidebarMode, UiPrefs};
+use irori_settings_schema::settings::{FocusCoverSize, FocusSidebarMode, UiPrefs};
 use irori_ui::i18n::t;
 
 use super::card_preview::focus_size_glyph;

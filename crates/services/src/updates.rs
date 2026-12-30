@@ -17,15 +17,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
-use irori_core::process::CancellationToken;
-use irori_core::process::CommandSpec;
 use irori_core::{
-    AppSettings, AureliaAuthRequired, DynStore, Event, GameId, InstallProgress, Notice,
-    NoticeLevel, OpContext, Paths, Runner, SessionExpired, json_store, util,
+    AureliaAuthRequired, CancellationToken, CommandSpec, Event, GameId, InstallProgress, Notice,
+    NoticeLevel, Paths, Runner, SessionExpired, util,
 };
+use irori_core_io::json_store;
 use irori_engines::discovery::Origin;
 use irori_engines::{releases, retroarch};
 use irori_runtime::{DxTool, discovery, manager, runtimes, tools};
+use irori_settings_schema::{AppSettings, DynStore, OpContext};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
@@ -597,11 +597,11 @@ impl Backend {
 
     /// Look for new builds of every installed component (user-triggered).
     pub async fn check_components(&self) {
-        self.check_components_with_kind(irori_core::github_releases::CheckKind::Manual)
+        self.check_components_with_kind(irori_core_io::github_releases::CheckKind::Manual)
             .await;
     }
 
-    async fn check_components_with_kind(&self, check: irori_core::github_releases::CheckKind) {
+    async fn check_components_with_kind(&self, check: irori_core_io::github_releases::CheckKind) {
         if self.component_updates().checking {
             return;
         }
@@ -710,13 +710,13 @@ impl Backend {
 
     async fn find_component_updates(
         &self,
-        check: irori_core::github_releases::CheckKind,
+        check: irori_core_io::github_releases::CheckKind,
     ) -> (Vec<ComponentUpdate>, Vec<String>, Option<u64>) {
         let mut found = Vec::new();
         let mut errors = Vec::new();
         let mut rate_limited_until: Option<u64> = None;
         let mut record_err = |e: anyhow::Error| {
-            if let Some(limited) = irori_core::github_releases::rate_limited(&e) {
+            if let Some(limited) = irori_core_io::github_releases::rate_limited(&e) {
                 rate_limited_until =
                     Some(rate_limited_until.map_or(limited.reset, |cur| cur.max(limited.reset)));
             } else {
@@ -911,7 +911,7 @@ impl Backend {
 
     async fn collect_extra_component_updates(
         &self,
-        check: irori_core::github_releases::CheckKind,
+        check: irori_core_io::github_releases::CheckKind,
     ) -> (Vec<ComponentUpdate>, Vec<anyhow::Error>) {
         let (extra, errors) = self.check_extra_component_updates_hook(check).await;
         let updates = extra
@@ -943,7 +943,7 @@ impl Backend {
         if !due || !self.is_online() {
             return;
         }
-        self.check_components_with_kind(irori_core::github_releases::CheckKind::Automatic)
+        self.check_components_with_kind(irori_core_io::github_releases::CheckKind::Automatic)
             .await;
     }
 

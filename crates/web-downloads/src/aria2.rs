@@ -8,8 +8,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CancellationToken, CommandSpec, ConsoleWindow};
-use irori_core::{Paths, host};
+use irori_core::{
+    Paths,
+    cmd_spec::{CancellationToken, CommandSpec, ConsoleWindow},
+};
+use irori_core_io::{host, process};
 use serde_json::{Map, Value};
 use tokio::net::TcpListener;
 use tokio::process::Child;
@@ -186,7 +189,7 @@ pub async fn fetch_magnet_metadata_with_client(
         Ok(()) => read_saved_torrent_from_dir(scratch_dir).await,
         Err(err) => Err(err),
     };
-    let _ = irori_core::fs_guard::remove_dir_all_async(scratch_dir).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(scratch_dir).await;
     preview
 }
 

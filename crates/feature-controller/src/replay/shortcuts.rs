@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, px,
 };
-use irori_core::settings::OverlayChordAction;
 use irori_services_media_tuning::ShortcutState;
+use irori_settings_schema::settings::OverlayChordAction;
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
@@ -335,7 +335,7 @@ impl ReplayPanel {
 /// Resolve the localized Guide + action button labels for the active clip chord
 /// using the connected controller's glyph family (honoring user glyph overrides).
 pub(super) fn clip_chord_labels(
-    app: &irori_core::settings::AppSettings,
+    app: &irori_settings_schema::settings::AppSettings,
     kind: irori_ui::gamepad::ControllerKind,
 ) -> Option<(SharedString, SharedString)> {
     app.overlay
@@ -354,7 +354,7 @@ pub(super) fn clip_chord_labels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::settings::AppSettings;
+    use irori_settings_schema::settings::AppSettings;
     use irori_ui::gamepad::ControllerKind;
 
     #[test]

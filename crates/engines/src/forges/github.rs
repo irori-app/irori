@@ -3,11 +3,11 @@
 //! Parses GitHub's native `asset.digest` (`"sha256:..."`) into
 //! [`Release::sha256`] and [`ReleaseFile::sha256`], honors [`ReleaseChannel`]
 //! and optional `tag_pattern`, and routes HTTP calls through
-//! [`irori_core::github_releases::fetch_guarded_json`] for Atom feed
+//! [`irori_core_io::github_releases::fetch_guarded_json`] for Atom feed
 //! pre-checks and shared rate-limit budgeting.
 
 use anyhow::{Context as _, Result};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
+use irori_core_io::github_releases::{self, CheckKind, GuardedFetch};
 use regex::Regex;
 use serde::Deserialize;
 
@@ -104,7 +104,7 @@ pub(crate) fn parse_releases(
     tag_pattern: Option<&str>,
 ) -> Result<Vec<Release>> {
     let list: Vec<GhRelease> =
-        irori_core::json_store::from_str(body).context("unexpected answer from GitHub")?;
+        irori_core_io::json_store::from_str(body).context("unexpected answer from GitHub")?;
     let asset_re = Regex::new(pattern)?;
     let extra_res = extras
         .iter()

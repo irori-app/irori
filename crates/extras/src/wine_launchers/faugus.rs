@@ -129,7 +129,7 @@ pub fn plan(games_file: &Path) -> Result<LutrisPlan> {
 fn plan_with_home(games_file: &Path, home: Option<&Path>) -> Result<LutrisPlan> {
     let raw = std::fs::read_to_string(games_file)
         .with_context(|| format!("reading {}", games_file.display()))?;
-    let list: Vec<Value> = irori_core::json_store::from_str(&raw)
+    let list: Vec<Value> = irori_core_io::json_store::from_str(&raw)
         .with_context(|| format!("{} is not a Faugus game list", games_file.display()))?;
     let mut out = LutrisPlan::default();
     for game in &list {
@@ -161,10 +161,10 @@ fn plan_with_home(games_file: &Path, home: Option<&Path>) -> Result<LutrisPlan> 
         }
         // Anything else there wraps the game (Faugus's own tools) and is not
         // the game's.
-        let args = irori_core::process::split_args(&text(game, "game_arguments"));
+        let args = irori_core::cmd_spec::split_args(&text(game, "game_arguments"));
         let args = (!args.is_empty()).then(|| {
             args.iter()
-                .map(|a| irori_core::process::shell_quote(a))
+                .map(|a| irori_core::cmd_spec::shell_quote(a))
                 .collect::<Vec<_>>()
                 .join(" ")
         });

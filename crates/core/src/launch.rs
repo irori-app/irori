@@ -7,9 +7,21 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
+use crate::cmd_spec::CommandSpec;
 use crate::game::LaunchOption;
-use crate::process::CommandSpec;
-use crate::settings::{GameSettings, WineKind};
+
+/// Wine/Proton compatibility layer flavour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WineKind {
+    #[default]
+    Wine,
+    Proton,
+    Crossover,
+    Toolkit,
+}
 
 /// How to run Windows binaries for this launch.
 #[derive(Debug, Clone)]
@@ -84,8 +96,8 @@ pub enum PrepareMode {
 
 /// What the services layer hands a store to prepare a game without starting it.
 #[derive(Debug, Clone)]
-pub struct PrepareRequest {
-    pub settings: GameSettings,
+pub struct PrepareRequest<G> {
+    pub settings: G,
     pub environment: LaunchEnvironment,
     pub offline: bool,
     pub log_file: PathBuf,
@@ -190,8 +202,8 @@ pub fn classify_installer_exit(code: Option<i32>) -> Option<PrepareStepOutcome> 
 
 /// What the services layer asks a store to launch.
 #[derive(Debug, Clone)]
-pub struct LaunchRequest {
-    pub settings: GameSettings,
+pub struct LaunchRequest<G> {
+    pub settings: G,
     pub environment: LaunchEnvironment,
     pub option: Option<LaunchOption>,
     /// Extra arguments (from a protocol URL or the user).

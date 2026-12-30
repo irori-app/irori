@@ -216,7 +216,7 @@ fn html_unescape(s: &str) -> String {
 pub fn parse_bing_html(html: &str) -> Vec<WebImage> {
     let rows = RE_BING_TAG.find_iter(html).filter_map(|tag| {
         let raw = RE_BING_ATTR.captures(tag.as_str())?.get(1)?.as_str();
-        let meta: Value = irori_core::json_store::from_str(&html_unescape(raw)).ok()?;
+        let meta: Value = irori_core_io::json_store::from_str(&html_unescape(raw)).ok()?;
         let w = json_u32(meta.get("ow")).max(json_u32(meta.get("width")));
         let h = json_u32(meta.get("oh")).max(json_u32(meta.get("height")));
         Some((
@@ -297,7 +297,7 @@ async fn ddg_images(
     shape: Option<WebShape>,
     deadline: Instant,
 ) -> Result<Vec<WebImage>> {
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     let mut params = vec![("ia", "images"), ("iax", "images"), ("q", query)];
     if transparent {
         params.push(("iaf", "type:transparent"));
@@ -343,7 +343,7 @@ async fn ddg_images(
         .error_for_status()
         .map_err(|e| anyhow!("DuckDuckGo image list HTTP error: {}", e.without_url()))?;
     let body_text = read_text_bounded(json_resp).await?;
-    let body: Value = irori_core::json_store::from_str(&body_text)?;
+    let body: Value = irori_core_io::json_store::from_str(&body_text)?;
     Ok(parse_ddg_images(&body))
 }
 
@@ -357,7 +357,7 @@ async fn bing_images(
     if let Some(s) = shape {
         params.push(("qft", s.bing()));
     }
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(format!("{base}/images/search"))
         .query(&params)
         .header(reqwest::header::USER_AGENT, BROWSER_UA)
@@ -394,7 +394,7 @@ async fn google_images(
     if let Some(tbs) = &tbs {
         params.push(("tbs", tbs.as_str()));
     }
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(format!("{base}/search"))
         .query(&params)
         .header(reqwest::header::USER_AGENT, BROWSER_UA)
@@ -473,7 +473,7 @@ pub async fn search(
     transparent: bool,
     shape: Option<WebShape>,
 ) -> Result<Vec<WebImage>> {
-    irori_core::net::ensure_online()?;
+    irori_core_io::net::ensure_online()?;
     search_with_endpoints(&Endpoints::default(), query, transparent, shape).await
 }
 
@@ -523,7 +523,7 @@ pub async fn search_with_endpoints(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[test]
     fn parses_and_dedupes_ddg_payload() {

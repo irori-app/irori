@@ -26,13 +26,16 @@ mod fields_gpu;
 mod fields_launch;
 mod fields_runtime;
 mod fields_wine;
+pub mod form_rules;
 pub mod game_changes;
 pub mod game_sections;
+pub mod launch_presets;
 pub mod layout;
 mod options;
 pub mod preview;
 mod primitives;
 pub mod sections;
+pub mod sysinfo_format;
 mod types;
 pub mod value;
 pub mod values;
@@ -158,8 +161,8 @@ pub fn fields_for_form(
                             | "iroriSessionTrackProcess"
                             | "iroriSessionTrackFolder"
                     ) || is_trackable)
-                    && (f.path != irori_services::file_achievements::APP_ID_KEY
-                        || irori_services::file_achievements::applies_to(id.runner.clone()))
+                    && (f.path != irori_file_achievements::APP_ID_KEY
+                        || irori_file_achievements::applies_to(id.runner.clone()))
                     && (f.path != "iroriAureliaSteamMode" || id.runner == irori_core::Runner::Steam)
             }
         })

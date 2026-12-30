@@ -16,10 +16,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::{ensure_no_symlinks, relative_entry_path};
-use irori_core::install::ProgressSink;
-use irori_core::json_store;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::{
+    archive_guard::{ensure_no_symlinks, relative_entry_path},
+    json_store,
+};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use reqwest::StatusCode;
@@ -393,9 +394,11 @@ pub struct OptiscalerConfig {
     pub anr_fg_scene_cut: Option<bool>,
 }
 
-/// Normalize the global default shortcut key from [`irori_core::OptiscalerDefaults`],
+/// Normalize the global default shortcut key from [`irori_settings_schema::OptiscalerDefaults`],
 /// returning `None` when unset or `"auto"` (meaning OptiScaler's default Insert key).
-pub fn default_shortcut_from(defaults: &irori_core::OptiscalerDefaults) -> Option<String> {
+pub fn default_shortcut_from(
+    defaults: &irori_settings_schema::OptiscalerDefaults,
+) -> Option<String> {
     let trimmed = defaults.shortcut_key.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(crate::optiscaler_keys::SHORTCUT_AUTO) {
         return None;
@@ -732,7 +735,7 @@ fn parse_release_response(
     kind: AssetKind,
     endpoints: &OptiscalerEndpoints,
 ) -> Result<OptiscalerRelease> {
-    let value: Value = irori_core::json_store::from_str(body)
+    let value: Value = irori_core_io::json_store::from_str(body)
         .with_context(|| format!("{} release response is not valid JSON", kind.label()))?;
     let parsed = match &value {
         Value::Array(items) => items
@@ -834,12 +837,12 @@ async fn fetch_cached_github_json(
         return Ok(entry.body.clone());
     }
 
-    let github = irori_core::github_releases::is_github(url);
+    let github = irori_core_io::github_releases::is_github(url);
     let cache_key = format!("optiscaler:{what}");
     let check = if force_refresh {
-        irori_core::github_releases::CheckKind::Manual
+        irori_core_io::github_releases::CheckKind::Manual
     } else {
-        irori_core::github_releases::CheckKind::Automatic
+        irori_core_io::github_releases::CheckKind::Automatic
     };
 
     let fetched = async {
@@ -848,8 +851,8 @@ async fn fetch_cached_github_json(
         let mut feed_fp = None;
         if github
             && cached.is_some()
-            && let Some(feed) = irori_core::github_releases::feed_url(url)
-            && let Ok(resp) = irori_core::http::client()
+            && let Some(feed) = irori_core_io::github_releases::feed_url(url)
+            && let Ok(resp) = irori_core_io::http::client()
                 .get(&feed)
                 .header("Accept", "application/atom+xml, application/xml, text/xml")
                 .send()
@@ -857,9 +860,9 @@ async fn fetch_cached_github_json(
             && resp.status().is_success()
             && let Ok(xml) = resp.text().await
         {
-            feed_fp = irori_core::github_releases::feed_fingerprint(&xml);
+            feed_fp = irori_core_io::github_releases::feed_fingerprint(&xml);
             if feed_fp.is_some()
-                && irori_core::github_releases::read_state()
+                && irori_core_io::github_releases::read_state()
                     .feeds
                     .get(&cache_key)
                     == feed_fp.as_ref()
@@ -871,14 +874,14 @@ async fn fetch_cached_github_json(
         }
 
         if github {
-            irori_core::github_releases::check_budget(check)?;
+            irori_core_io::github_releases::check_budget(check)?;
         }
 
-        let mut req = irori_core::http::client()
+        let mut req = irori_core_io::http::client()
             .get(url)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28");
-        req = irori_core::github_releases::attach_github_auth(req, url);
+        req = irori_core_io::github_releases::attach_github_auth(req, url);
         if let Some(etag) = cached.as_ref().and_then(|c| c.etag.as_deref()) {
             req = req.header("If-None-Match", etag);
         }
@@ -889,7 +892,7 @@ async fn fetch_cached_github_json(
             .with_context(|| format!("Could not reach GitHub for {what}"))?;
         let status = resp.status();
         let refused = if github {
-            irori_core::github_releases::record_response(resp.headers(), status.as_u16(), now)
+            irori_core_io::github_releases::record_response(resp.headers(), status.as_u16(), now)
         } else {
             None
         };
@@ -905,7 +908,7 @@ async fn fetch_cached_github_json(
             && let Some(mut entry) = cached.clone()
         {
             if github && let Some(fp) = feed_fp {
-                irori_core::github_releases::update_state(|s| {
+                irori_core_io::github_releases::update_state(|s| {
                     s.feeds.insert(cache_key.clone(), fp);
                 });
             }
@@ -919,7 +922,7 @@ async fn fetch_cached_github_json(
         if !status.is_success() {
             if github && status == StatusCode::UNAUTHORIZED {
                 return Err(anyhow::Error::new(
-                    irori_core::github_releases::InvalidToken,
+                    irori_core_io::github_releases::InvalidToken,
                 ));
             }
             if let Some(limited) = refused {
@@ -934,11 +937,11 @@ async fn fetch_cached_github_json(
             .await
             .with_context(|| format!("Could not read GitHub response for {what}"))?;
         // Validate JSON syntax before overwriting cache.
-        irori_core::json_store::from_str::<Value>(&body)
+        irori_core_io::json_store::from_str::<Value>(&body)
             .with_context(|| format!("GitHub returned invalid JSON for {what}"))?;
 
         if github && let Some(fp) = feed_fp {
-            irori_core::github_releases::update_state(|s| {
+            irori_core_io::github_releases::update_state(|s| {
                 s.feeds.insert(cache_key.clone(), fp);
             });
         }
@@ -1300,7 +1303,7 @@ impl StagingDir {
 
 impl Drop for StagingDir {
     fn drop(&mut self) {
-        let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
     }
 }
 

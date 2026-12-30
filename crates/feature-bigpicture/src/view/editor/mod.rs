@@ -38,7 +38,10 @@ pub(in crate::view) use draft::{
 };
 pub(super) use draft::{Editor, EditorPane};
 
-fn update_ui_prefs(cx: &App, f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static) {
+fn update_ui_prefs(
+    cx: &App,
+    f: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) + Send + 'static,
+) {
     let b = irori_ui::backend(cx);
     irori_ui::state::run_infallible(
         cx,

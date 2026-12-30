@@ -8,7 +8,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 
 use super::conf::exo_host_base;
 use super::{ExoEntryMeta, find_file_ci};

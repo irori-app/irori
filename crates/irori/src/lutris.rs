@@ -131,7 +131,7 @@ impl<'a> ImportCtx<'a> {
     async fn finish(self) -> Result<LutrisSummary> {
         let (launcher, folders) = (self.launcher, self.folders);
         if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
-            irori_core::fs_guard::OtherLaunchers::set_found(launcher, folders)
+            irori_core_io::fs_guard::OtherLaunchers::set_found(launcher, folders)
         })
         .await
         {
@@ -519,7 +519,7 @@ async fn apply_game(
     if !folders.is_empty() {
         let launcher = summary.launcher.clone().unwrap_or_else(|| LUTRIS.into());
         if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
-            irori_core::fs_guard::OtherLaunchers::note_imported(&launcher, folders)
+            irori_core_io::fs_guard::OtherLaunchers::note_imported(&launcher, folders)
         })
         .await
         {
@@ -641,13 +641,13 @@ fn app_args(platform: SideloadPlatform, args: &str) -> String {
     if platform != SideloadPlatform::Windows {
         return args.to_string();
     }
-    irori_core::process::split_args(args)
+    irori_core::cmd_spec::split_args(args)
         .iter()
         .map(|a| {
             if !a.is_empty() && !a.contains([' ', '\t', '"']) {
                 a.clone()
             } else {
-                irori_core::process::windows_arg(a)
+                irori_core::cmd_spec::windows_arg(a)
             }
         })
         .collect::<Vec<_>>()
@@ -660,7 +660,7 @@ fn app_args(platform: SideloadPlatform, args: &str) -> String {
 /// scripts take no arguments). What the game already has in Irori wins.
 fn apply_commands(backend: &Backend, id: &GameId, commands: &lutris_import::LaunchCommands) {
     let settings = backend.settings.game(id);
-    let bare = |command: &str| irori_core::process::split_args(command).len() == 1;
+    let bare = |command: &str| irori_core::cmd_spec::split_args(command).len() == 1;
     let mut programs = settings.launch_programs.clone();
     if let Some(command) = &commands.prelaunch {
         if commands.prelaunch_wait && bare(command) {
@@ -697,17 +697,17 @@ fn apply_commands(backend: &Backend, id: &GameId, commands: &lutris_import::Laun
 }
 
 /// A Lutris command line as a program started with the game.
-fn program_of(command: &str) -> Option<irori_core::LaunchProgram> {
-    let mut parts = irori_core::process::split_args(command);
+fn program_of(command: &str) -> Option<irori_settings_schema::LaunchProgram> {
+    let mut parts = irori_core::cmd_spec::split_args(command);
     if parts.is_empty() {
         return None;
     }
     let path = parts.remove(0);
-    Some(irori_core::LaunchProgram {
+    Some(irori_settings_schema::LaunchProgram {
         path,
         args: parts
             .iter()
-            .map(|a| irori_core::process::shell_quote(a))
+            .map(|a| irori_core::cmd_spec::shell_quote(a))
             .collect::<Vec<_>>()
             .join(" "),
         ..Default::default()

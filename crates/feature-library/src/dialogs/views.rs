@@ -13,7 +13,7 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div,
 };
-use irori_core::settings::LibraryLayout;
+use irori_settings_schema::settings::LibraryLayout;
 use irori_ui::components::{close_modal_button, modal_footer};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

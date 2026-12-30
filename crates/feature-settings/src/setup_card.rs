@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyView, App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div,
 };
-use irori_core::settings::{GameSettings, GameSettingsOverrides};
 use irori_core::{GameId, Runner};
+use irori_settings_schema::{GameSettings, GameSettingsOverrides};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 

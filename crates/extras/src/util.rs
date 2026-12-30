@@ -77,7 +77,7 @@ pub(crate) fn cache_dir(sub: &str) -> PathBuf {
 
 /// GET `url` and decode JSON, failing on non-2xx statuses.
 pub(crate) async fn get_json<T: DeserializeOwned>(url: &str, timeout: Duration) -> Result<T> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .timeout(timeout)
         .send()
@@ -131,7 +131,7 @@ pub(crate) async fn get_json_bounded<T: DeserializeOwned>(
     timeout: Duration,
     max_bytes: usize,
 ) -> Result<T> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .timeout(timeout)
         .send()
@@ -143,7 +143,7 @@ pub(crate) async fn get_json_bounded<T: DeserializeOwned>(
 
 /// GET `url` as text, failing on non-2xx statuses.
 pub(crate) async fn get_text(url: &str, timeout: Duration) -> Result<String> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .timeout(timeout)
         .send()
@@ -154,7 +154,7 @@ pub(crate) async fn get_text(url: &str, timeout: Duration) -> Result<String> {
 
 /// GET `url` as bytes, failing on non-2xx statuses.
 pub(crate) async fn get_bytes(url: &str, timeout: Duration) -> Result<Vec<u8>> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .timeout(timeout)
         .send()

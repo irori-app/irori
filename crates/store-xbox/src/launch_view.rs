@@ -334,7 +334,7 @@ fn remove_view(path: &Path) -> io::Result<()> {
             return Err(io::Error::other("unexpected path"));
         }
     }
-    irori_core::fs_guard::remove_dir_all(path)
+    irori_core_io::fs_guard::remove_dir_all(path)
 }
 
 #[cfg(all(test, unix))]

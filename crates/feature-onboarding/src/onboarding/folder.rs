@@ -9,9 +9,9 @@ use gpui_kit::{
     PathPromptOptions, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     relative, rems,
 };
-use irori_core::settings::same_folder;
 use irori_core::util::format_bytes;
 use irori_services::InstallDriveProbe;
+use irori_settings_schema::settings::same_folder;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
@@ -90,7 +90,10 @@ fn used_fraction(free: Option<u64>, total: Option<u64>) -> Option<f32> {
 /// Update `default_install_path` during onboarding, keeping
 /// `default_wine_prefix_dir` aligned at `<install>/Prefixes` when it still
 /// points to the previous install folder's `Prefixes` subfolder.
-pub(super) fn update_onboarding_install_path(s: &mut irori_core::AppSettings, next: String) {
+pub(super) fn update_onboarding_install_path(
+    s: &mut irori_settings_schema::AppSettings,
+    next: String,
+) {
     let prev_default_prefix = irori_core::paths::expand_home(s.default_install_path.trim())
         .join("Prefixes")
         .to_string_lossy()
@@ -416,7 +419,7 @@ mod tests {
 
     #[test]
     fn onboarding_install_path_keeps_default_prefix_dir_synced_and_preserves_custom() {
-        let mut app = irori_core::AppSettings {
+        let mut app = irori_settings_schema::AppSettings {
             default_install_path: "/home/me/Games/Irori".into(),
             default_wine_prefix_dir: std::path::Path::new("/home/me/Games/Irori")
                 .join("Prefixes")

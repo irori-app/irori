@@ -15,15 +15,15 @@ use gpui_kit::{
 use irori_services_media_tuning::{
     MediaTuningServiceExt as _, StreamHost, SunshineLogin, SunshineReport, SunshineStatus,
 };
-use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
+use irori_ui::components::{
+    CapsuleBtn, ConfirmModalSpec, PillTone, open_confirm_for_entity, status_banner,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
-use crate::widgets::{
-    ConfirmDialogSpec, capsule_input_shell, label_with_tooltip, muted, open_confirm_dialog,
-};
+use crate::widgets::{capsule_input_shell, label_with_tooltip, muted};
 
 const SUNSHINE_URL: &str = "https://app.lizardbyte.dev/Sunshine/";
 
@@ -183,23 +183,19 @@ impl SunshinePanel {
         .detach();
     }
 
-    fn confirm_remove(&mut self, count: usize, w: &mut Window, cx: &mut Context<Self>) {
+    fn prompt_remove_sunshine(&mut self, count: usize, w: &mut Window, cx: &mut Context<Self>) {
         let title = t_args("settings.sunshine.remove", &[("count", &count.to_string())]);
-        let weak = cx.entity().downgrade();
-        open_confirm_dialog(
-            ConfirmDialogSpec {
-                id_prefix: "sunshine-remove",
-                icon: IconName::Trash,
-                title: title.clone(),
-                description: t("settings.sunshine.remove_confirm"),
-                confirm_label: title,
-                danger: true,
-            },
-            move |w, cx| {
-                let _ = weak.update(cx, |this, cx| this.run_op(SunshineOp::Remove, w, cx));
-            },
+        open_confirm_for_entity(
+            ConfirmModalSpec::destructive(
+                "sunshine-remove",
+                title.clone(),
+                t("settings.sunshine.remove_confirm"),
+                t("settings.common.cancel"),
+                title,
+            ),
             w,
             cx,
+            |this, w, cx| this.run_op(SunshineOp::Remove, w, cx),
         );
     }
 
@@ -496,7 +492,9 @@ impl Render for SunshinePanel {
                                 .btn_icon(IconName::Trash)
                                 .off(!can_sync)
                                 .on_press(cx.listener(
-                                    move |this, _, w, cx| this.confirm_remove(app_count, w, cx),
+                                    move |this, _, w, cx| {
+                                        this.prompt_remove_sunshine(app_count, w, cx)
+                                    },
                                 )),
                             )
                         }),

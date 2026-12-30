@@ -7,8 +7,8 @@ use std::sync::Arc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
-use irori_core::process::CancellationToken;
-use irori_core::{ClientAction, GameId, GameInfo, GameSettings};
+use irori_core::{ClientAction, GameId, GameInfo, cmd_spec::CancellationToken};
+use irori_settings_schema::GameSettings;
 use irori_ui::i18n::{t, t_args};
 
 use super::OptionItem;
@@ -45,7 +45,9 @@ impl BigPictureView {
         let refresh_id = id.clone();
         let reload_id = id;
         let task = irori_ui::state::run_infallible(cx, async move {
-            b.refresh_details(std::slice::from_ref(&refresh_id)).await
+            b.metadata
+                .refresh_details(std::slice::from_ref(&refresh_id))
+                .await
         });
         cx.spawn_in(window, async move |this, cx| {
             let Some(report) = task.await else {
