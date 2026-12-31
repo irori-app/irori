@@ -11,14 +11,15 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, list, rems,
 };
 use irori_extras::discounts::{DealBundle, DealsRegion, FreeGame};
+use irori_services_discover::DiscoverServiceExt as _;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
 use irori_ui::theme::UiColors;
+use irori_ui::{backend, models};
 
 use crate::common::{
     cap_btn, cap_btn_xs, cap_icon_btn, capsule_input, card_grid_columns, row_between,
@@ -26,7 +27,10 @@ use crate::common::{
 };
 
 use super::sections::{empty_state_box, render_bundles_grid, render_free_grid};
-use super::{DealsScopeTab, DealsSection, DealsState, PAGE, SearchState, active_region, load};
+use super::{
+    DealsScopeTab, DealsSection, DealsState, PAGE, SearchState, active_region, load,
+    open_external_url,
+};
 
 fn filter_slice<'a, T: Clone>(
     items: &'a [T],
@@ -51,6 +55,59 @@ fn scroll_pane(id: &'static str, content: AnyElement) -> AnyElement {
 }
 
 impl DealsSection {
+    fn render_hidden_owned_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let count = self.cached.hidden_owned_matches;
+        if count == 0 || !self.filters.hide_owned || !self.is_global_search_active(cx) {
+            return None;
+        }
+        let msg = if count == 1 {
+            t("manage.deals.search_hidden_owned_one")
+        } else {
+            t_args(
+                "manage.deals.search_hidden_owned_other",
+                &[("count", &count.to_string())],
+            )
+        };
+        let show_btn = cap_btn_xs(
+            "deals-show-owned",
+            CapsuleBtnVariant::Outline,
+            Some(IconName::CircleCheck),
+            t("manage.deals.show_owned"),
+            cx.listener(|this, _, w, cx| this.show_owned_in_deals(w, cx)),
+        )
+        .into_any_element();
+        Some(status_banner_card(
+            "deals-hidden-owned-banner",
+            IconName::CircleCheck,
+            UiColors::of(cx).success,
+            None,
+            msg,
+            Some(show_btn),
+            cx,
+        ))
+    }
+
+    fn render_itch_web_fallback(&self, cx: &App) -> Option<AnyElement> {
+        let q = self.search.read(cx).value().trim().to_string();
+        if q.len() < 2
+            || !self.filters.selected_stores.contains("itch")
+            || backend(cx).itch_discover_signed_in()
+        {
+            return None;
+        }
+        let url = irori_services_discover::itch_search_url(&q);
+        Some(
+            cap_btn_xs(
+                "deals-search-itch-web",
+                CapsuleBtnVariant::Outline,
+                Some(IconName::ExternalLink),
+                t("manage.deals.search_itch_web"),
+                move |_, _, cx| open_external_url(&url, cx),
+            )
+            .into_any_element(),
+        )
+    }
+
     fn render_deals_list(
         &mut self,
         cols: usize,
@@ -60,7 +117,15 @@ impl DealsSection {
     ) -> AnyElement {
         let (total, stride) = (self.visible.len(), cols.max(1));
         let is_wishlist = self.scope_tab == DealsScopeTab::Wishlist;
-        let has_header = is_wishlist || has_active_chips || !self.cached.failed.is_empty();
+        let has_hidden_owned = self.cached.hidden_owned_matches > 0
+            && self.filters.hide_owned
+            && self.is_global_search_active(cx);
+        let has_itch_web = self.render_itch_web_fallback(cx).is_some();
+        let has_header = is_wishlist
+            || has_active_chips
+            || !self.cached.failed.is_empty()
+            || has_hidden_owned
+            || has_itch_web;
         let header_slots = usize::from(has_header);
         let row_count = self.cached.visible_products.len().div_ceil(stride);
         let has_more = total > self.shown;
@@ -69,7 +134,7 @@ impl DealsSection {
         let next_key = (
             self.scope_tab,
             cols,
-            has_active_chips,
+            has_active_chips || has_hidden_owned || has_itch_web,
             !self.cached.failed.is_empty(),
             total,
         );
@@ -101,12 +166,15 @@ impl DealsSection {
                 return div().into_any_element();
             };
             if has_header && ix == 0 {
-                let (chips, wish_bar) = view_entity.update(cx, |this, cx| {
-                    (
-                        this.render_active_chips(region, cx),
-                        is_wishlist.then(|| this.render_wishlist_sync_bar(cx)),
-                    )
-                });
+                let (chips, wish_bar, hidden_owned, itch_web) =
+                    view_entity.update(cx, |this, cx| {
+                        (
+                            this.render_active_chips(region, cx),
+                            is_wishlist.then(|| this.render_wishlist_sync_bar(cx)),
+                            this.render_hidden_owned_banner(cx),
+                            this.render_itch_web_fallback(cx),
+                        )
+                    });
                 let partial = (!failed.is_empty()).then(|| {
                     status_banner_card(
                         "deals-partial",
@@ -124,6 +192,8 @@ impl DealsSection {
                     .pb_3()
                     .children(wish_bar)
                     .children(chips)
+                    .children(hidden_owned)
+                    .children(itch_web.map(|btn| h_flex().w_full().child(btn)))
                     .children(partial)
                     .into_any_element();
             }
@@ -275,7 +345,14 @@ impl DealsSection {
                 let cols = card_grid_columns(&self.grid_width, 18.5, 4, window).max(1);
                 scroll_pane(
                     "deals-free-scroll",
-                    render_free_grid(&items, cols, window, cx),
+                    render_free_grid(
+                        &items,
+                        cols,
+                        &self.owned,
+                        self.pending_itch.clone(),
+                        window,
+                        cx,
+                    ),
                 )
             }
             DealsScopeTab::Bundles => {
@@ -321,6 +398,21 @@ impl DealsSection {
                             }))
                             .into_any_element()
                     });
+                    let hidden_owned = self.render_hidden_owned_banner(cx);
+                    let itch_web = self.render_itch_web_fallback(cx);
+                    let action = match (reset_btn, itch_web) {
+                        (Some(r), Some(i)) => Some(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(r)
+                                .child(i)
+                                .into_any_element(),
+                        ),
+                        (Some(r), None) => Some(r),
+                        (None, Some(i)) => Some(i),
+                        (None, None) => None,
+                    };
                     scroll_pane(
                         "deals-empty-scroll",
                         v_flex()
@@ -328,7 +420,8 @@ impl DealsSection {
                             .gap_3()
                             .children(wishlist_bar)
                             .children(self.render_active_chips(region, cx))
-                            .child(empty_state_box(icon, msg, reset_btn, cx))
+                            .children(hidden_owned)
+                            .child(empty_state_box(icon, msg, action, cx))
                             .into_any_element(),
                     )
                 } else {
@@ -461,6 +554,20 @@ impl Render for DealsSection {
             .on_action(
                 cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, window, cx| {
                     this.search.update(cx, |s, cx| s.focus(window, cx));
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, window, cx| {
+                    this.scope_tab = this.scope_tab.step_scope(-1);
+                    this.editing_alert = false;
+                    this.apply_filter_change(window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, window, cx| {
+                    this.scope_tab = this.scope_tab.step_scope(1);
+                    this.editing_alert = false;
+                    this.apply_filter_change(window, cx);
                 }),
             )
             .image_cache(self.images.clone())

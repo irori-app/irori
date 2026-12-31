@@ -18,7 +18,7 @@ use gpui_kit::{
 use irori_extras::discounts::{self, DEALS_REGIONS, DealsRegion};
 use irori_ui::components::{CapsuleBtnVariant, StoreLogo};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::{icon_halo, surface_inset};
 use irori_ui::theme::UiColors;
 
@@ -84,8 +84,21 @@ pub(crate) enum DealsScopeTab {
 }
 
 impl DealsScopeTab {
+    pub(crate) const ALL: [Self; 4] = [
+        DealsScopeTab::Sales,
+        DealsScopeTab::Free,
+        DealsScopeTab::Wishlist,
+        DealsScopeTab::Bundles,
+    ];
+
     pub(crate) fn is_deal_tab(self) -> bool {
         matches!(self, DealsScopeTab::Sales | DealsScopeTab::Wishlist)
+    }
+
+    pub(crate) fn step_scope(self, delta: isize) -> Self {
+        let ix = Self::ALL.iter().position(|&t| t == self).unwrap_or(0) as isize;
+        let next = (ix + delta).rem_euclid(Self::ALL.len() as isize) as usize;
+        Self::ALL.get(next).copied().unwrap_or(DealsScopeTab::Sales)
     }
 }
 
@@ -140,6 +153,7 @@ pub(super) fn store_chip_icon(key: &str) -> Option<AnyElement> {
         "steam" => StoreLogo::Steam,
         "gog" => StoreLogo::Gog,
         "epic" => StoreLogo::EpicGames,
+        "itch" => StoreLogo::Itch,
         "ubisoft" => StoreLogo::Ubisoft,
         "nuuvem" => StoreLogo::Nuuvem,
         "gamersgate" | "gamers gate" => StoreLogo::GamersGate,
@@ -305,6 +319,7 @@ impl DealsSection {
                                 .child(count.to_string())
                         });
                         segmented_pill(sel_id, selected, tone, cx)
+                            .keyboard_focusable(cx)
                             .debug_selector(move || sel_id.into())
                             .px_3()
                             .min_h(rems(2.0))

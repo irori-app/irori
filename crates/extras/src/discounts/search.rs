@@ -1,7 +1,6 @@
 //! Steam Specials, Steam Store Search, GOG Search, Steam wishlist sync, and
 //! regional price formatting.
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -620,62 +619,6 @@ pub async fn gog_search(query: &str, region: &DealsRegion) -> Result<Vec<Catalog
     let url = gog_catalog_url(&locale, 1, false, Some(query.trim()), 12);
     let page = super::fetch_page(&url, None).await?;
     Ok(dedupe(page.products))
-}
-
-/// Global live search across the cached regional ITAD feed, Steam (regional),
-/// and GOG (regional) — 100% regional currency, zero CheapShark USD mixing.
-pub async fn search_global(
-    query: &str,
-    region: &DealsRegion,
-    cached_feeds: &[CatalogProduct],
-) -> (Vec<CatalogProduct>, Vec<&'static str>) {
-    let q = query.trim();
-    if q.is_empty() {
-        return (Vec::new(), Vec::new());
-    }
-    let (steam, gog) = futures::join!(steam_search(q, region), gog_search(q, region));
-    let mut results = Vec::new();
-    let mut failed = Vec::new();
-    let mut seen_store_title: HashSet<(DealStore, String, String)> = HashSet::new();
-
-    let push_unique = |list: Vec<CatalogProduct>,
-                       out: &mut Vec<CatalogProduct>,
-                       seen: &mut HashSet<(DealStore, String, String)>| {
-        for p in list {
-            let store_label = p.store_name.clone().unwrap_or_default();
-            let key = (p.store, store_label, irori_core::sort_key(&p.title));
-            if seen.insert(key) {
-                out.push(p);
-            }
-        }
-    };
-
-    // Prioritize cached regional ITAD offers first (preserve historical lows,
-    // Steam review scores, coupons, and multi-store BRL/regional prices).
-    let needle = q.to_lowercase();
-    let local_matches: Vec<CatalogProduct> = cached_feeds
-        .iter()
-        .filter(|p| p.title.to_lowercase().contains(&needle))
-        .cloned()
-        .collect();
-    push_unique(local_matches, &mut results, &mut seen_store_title);
-
-    match steam {
-        Ok(list) => push_unique(list, &mut results, &mut seen_store_title),
-        Err(e) => {
-            tracing::warn!("Steam search: {e:#}");
-            failed.push("Steam");
-        }
-    }
-    match gog {
-        Ok(list) => push_unique(list, &mut results, &mut seen_store_title),
-        Err(e) => {
-            tracing::warn!("GOG search: {e:#}");
-            failed.push("GOG");
-        }
-    }
-
-    (results, failed)
 }
 
 #[derive(Deserialize)]

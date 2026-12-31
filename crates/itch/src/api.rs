@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::model::{
-    CreateGameSessionRequest, GameSessionSummary, OwnedKey, Upload, User, lenient_summary,
+    CreateGameSessionRequest, Game, GameSessionSummary, OwnedKey, Upload, User, lenient_summary,
 };
 
 /// itch.io's API server.
@@ -220,30 +220,98 @@ impl Client {
         Ok(all)
     }
 
+    /// Metadata for a single itch.io game (`GET /games/{game_id}`).
+    pub async fn game(&self, game_id: u64) -> Result<Game> {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            game: Game,
+        }
+        Ok(self
+            .json::<Answer>(&format!("/games/{game_id}"))
+            .await?
+            .game)
+    }
+
+    /// Search published itch.io games using the authenticated API key.
+    ///
+    /// Returns `Ok(Vec::new())` when the key lacks search scope (`403`) or the
+    /// endpoint is unavailable (`404`) so callers degrade cleanly without
+    /// treating the key as expired.
+    pub async fn search_games(&self, query: &str, page: u32) -> Result<Vec<Game>> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default)]
+        struct Answer {
+            #[serde(deserialize_with = "crate::model::lenient_vec")]
+            games: Vec<Game>,
+        }
+        let path = format!(
+            "/search/games?query={}&page={}",
+            encode_query_component(q),
+            page.max(1)
+        );
+        match self.json::<Answer>(&path).await {
+            Ok(ans) => Ok(ans.games),
+            Err(e)
+                if e.downcast_ref::<ApiError>()
+                    .is_some_and(|a| a.scope_denied || a.status == 404) =>
+            {
+                Ok(Vec::new())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// The uploads of a game the key (`download_key_id`) gives access to.
     pub async fn uploads(&self, game_id: u64, key_id: u64) -> Result<Vec<Upload>> {
+        self.uploads_with_optional_key(game_id, (key_id > 0).then_some(key_id))
+            .await
+    }
+
+    /// The uploads of a game, omitting `download_key_id` for free public titles.
+    pub async fn uploads_with_optional_key(
+        &self,
+        game_id: u64,
+        key_id: Option<u64>,
+    ) -> Result<Vec<Upload>> {
         #[derive(serde::Deserialize, Default)]
         #[serde(default)]
         struct Answer {
             #[serde(deserialize_with = "crate::model::lenient_vec")]
             uploads: Vec<Upload>,
         }
-        Ok(self
-            .json::<Answer>(&format!(
-                "/games/{game_id}/uploads?download_key_id={key_id}"
-            ))
-            .await?
-            .uploads)
+        let path = match key_id.filter(|id| *id > 0) {
+            Some(id) => format!("/games/{game_id}/uploads?download_key_id={id}"),
+            None => format!("/games/{game_id}/uploads"),
+        };
+        Ok(self.json::<Answer>(&path).await?.uploads)
     }
 
     /// Where to download an upload from right now: itch.io answers with a
     /// redirect to a short-lived address on its file servers.
     pub async fn download_location(&self, upload_id: u64, key_id: u64) -> Result<String> {
-        let path = format!("/uploads/{upload_id}/download?download_key_id={key_id}");
+        self.download_location_with_optional_key(upload_id, (key_id > 0).then_some(key_id))
+            .await
+    }
+
+    /// Download redirect for an upload, omitting `download_key_id` for free public titles.
+    pub async fn download_location_with_optional_key(
+        &self,
+        upload_id: u64,
+        key_id: Option<u64>,
+    ) -> Result<String> {
+        let path = match key_id.filter(|id| *id > 0) {
+            Some(id) => format!("/uploads/{upload_id}/download?download_key_id={id}"),
+            None => format!("/uploads/{upload_id}/download"),
+        };
         let resp = self
             .get(&self.no_redirect, &path)
             .send()
             .await
+            .map_err(reqwest::Error::without_url)
             .context("Could not reach itch.io")?;
         let status = resp.status();
         if status.is_redirection() {
@@ -336,6 +404,23 @@ impl Client {
             .with_context(|| format!("unexpected answer from itch.io for {path}"))?;
         Ok(answer.summary)
     }
+}
+
+fn encode_query_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push('%');
+            let hi = (b >> 4) & 0x0f;
+            let lo = b & 0x0f;
+            let hex = |n: u8| char::from(if n < 10 { b'0' + n } else { b'A' + (n - 10) });
+            out.push(hex(hi));
+            out.push(hex(lo));
+        }
+    }
+    out
 }
 
 /// The error in an answer: a failed status, or `{"errors": [...]}` (which
@@ -578,5 +663,81 @@ mod tests {
 
         let limited = api.game_sessions_summary(503).await.unwrap_err();
         assert!(limited.downcast_ref::<ApiError>().unwrap().rate_limited);
+    }
+
+    #[tokio::test]
+    async fn searches_games_handles_scope_and_404_and_supports_keyless_free_uploads() {
+        let server = TestServer::start(|req| {
+            if req.header("authorization") != Some("KEY") {
+                return Resp::status(401);
+            }
+            match req.path.as_str() {
+                "/search/games?query=Celeste%20Classic&page=1" => Resp::json(json!({
+                    "games": [{
+                        "id": 900,
+                        "title": "Celeste Classic",
+                        "url": "https://maddy.itch.io/celeste",
+                        "classification": "game",
+                        "type": "default",
+                        "min_price": 0,
+                        "can_be_bought": false,
+                        "platforms": {"linux": "all", "windows": "all"},
+                        "sale": {"id": 1, "rate": 0}
+                    }]
+                })),
+                "/search/games?query=scope_denied&page=1" => Resp {
+                    status: 403,
+                    ..Resp::json(json!({"errors": ["invalid scope"]}))
+                },
+                "/search/games?query=not_found&page=1" => Resp::status(404),
+                "/games/900" => Resp::json(json!({
+                    "game": {
+                        "id": 900,
+                        "title": "Celeste Classic",
+                        "url": "https://maddy.itch.io/celeste",
+                        "classification": "game",
+                        "type": "default",
+                        "min_price": 0,
+                        "platforms": {"linux": "all"}
+                    }
+                })),
+                "/games/900/uploads" => Resp::json(json!({
+                    "uploads": [{"id": 77, "storage": "hosted", "filename": "celeste-linux.zip", "type": "default", "platforms": {"linux": "all"}}]
+                })),
+                "/uploads/77/download" => Resp {
+                    status: 302,
+                    headers: vec![(
+                        "Location".into(),
+                        "https://cdn.example/celeste-linux.zip".into(),
+                    )],
+                    ..Default::default()
+                },
+                _ => Resp::status(404),
+            }
+        });
+        let api = Client::with_base(&server.base(), "KEY").unwrap();
+        let hits = api.search_games("Celeste Classic", 1).await.unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, 900);
+        assert_eq!(hits[0].min_price, 0);
+        assert!(
+            api.search_games("scope_denied", 1)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(api.search_games("not_found", 1).await.unwrap().is_empty());
+
+        let g = api.game(900).await.unwrap();
+        assert_eq!(g.title, "Celeste Classic");
+        let uploads = api.uploads_with_optional_key(900, None).await.unwrap();
+        assert_eq!(uploads.len(), 1);
+        assert_eq!(uploads[0].id, 77);
+        assert_eq!(
+            api.download_location_with_optional_key(77, None)
+                .await
+                .unwrap(),
+            "https://cdn.example/celeste-linux.zip"
+        );
     }
 }

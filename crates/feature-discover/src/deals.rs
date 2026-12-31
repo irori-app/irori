@@ -2,6 +2,7 @@
 //! active Free giveaways, official Bundles, unified Steam/GOG/Local Wishlist
 //! with Price Alerts, and a contextual Price Comparison panel.
 
+mod actions;
 mod cache;
 mod comparison_chart;
 mod comparison_panel;
@@ -25,15 +26,15 @@ use controls::{SelectChoice, region_items, region_selected_index};
 #[cfg(test)]
 pub(crate) use query::is_at_historical_low;
 use query::{
-    CANONICAL_DEAL_STORES, deal_effective_steam_id, dedupe_cross_store, open_deal_url,
-    open_external_url, open_free_url, product_cover_url, product_gog_id, store_display_for_key,
-    store_key_hidden, store_label, store_short_label,
+    CANONICAL_DEAL_STORES, OwnedLibraryIndex, count_hidden_owned_matches, deal_effective_steam_id,
+    dedupe_cross_store, open_external_url, product_cover_url, product_gog_id,
+    store_display_for_key, store_key_hidden, store_label, store_short_label,
 };
 pub(crate) use query::{
     DealQuery, deal_store_key, discount_percent, display_money, filter_and_sort_deals,
     has_divergent_currency, is_deal_owned,
 };
-use sections::{owned_titles, render_proton_badge};
+use sections::{owned_library_index, render_proton_badge};
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -124,6 +125,7 @@ pub(super) struct CachedView {
     pub(super) available_stores: Vec<(String, String)>,
     pub(super) visible_products: Vec<CatalogProduct>,
     pub(super) shown: usize,
+    pub(super) hidden_owned_matches: usize,
 }
 
 /// The Deals tab of the Stores page.
@@ -131,6 +133,7 @@ pub(crate) struct DealsSection {
     embedded: bool,
     pub(super) focus_handle: FocusHandle,
     cache: Entity<DealsCache>,
+    pending_itch: Entity<HashSet<u64>>,
     search: Entity<InputState>,
     alert_input: Entity<InputState>,
     region_select: Entity<SelectState<Vec<SelectChoice>>>,
@@ -138,7 +141,7 @@ pub(crate) struct DealsSection {
     scope_tab: DealsScopeTab,
     filters: DealFilters,
     expanded_bundles: HashSet<String>,
-    owned: HashSet<String>,
+    owned: OwnedLibraryIndex,
     shown: usize,
     visible: Vec<usize>,
     alt_offers: HashMap<String, Vec<CatalogProduct>>,
@@ -188,13 +191,17 @@ impl DealsSection {
                 .step(1.0)
                 .default_value(0.0)
         });
-        let (library, settings, art) = (
+        let (library, statuses, settings, art) = (
             models(cx).library.clone(),
+            models(cx).statuses.clone(),
             models(cx).settings.clone(),
             art_store(cx),
         );
+        let pending_itch = cx.new(|_| HashSet::new());
         let subscriptions = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe(&statuses, |_, _, cx| cx.notify()),
+            cx.observe(&pending_itch, |_, _, cx| cx.notify()),
             cx.observe_in(&cache, window, |this, _, w, cx| {
                 this.refilter(cx);
                 this.schedule_enrichment(w, cx);
@@ -224,12 +231,10 @@ impl DealsSection {
                 cx.notify();
             }),
             cx.observe(&library, |this, _, cx| {
-                let next_owned = owned_titles(cx);
+                let next_owned = owned_library_index(cx);
                 if next_owned != this.owned {
                     this.owned = next_owned;
-                    if this.filters.hide_owned {
-                        this.refilter(cx);
-                    }
+                    this.refilter(cx);
                     cx.notify();
                 }
             }),
@@ -284,6 +289,7 @@ impl DealsSection {
             embedded,
             focus_handle: cx.focus_handle(),
             cache,
+            pending_itch,
             search,
             alert_input,
             region_select,
@@ -295,7 +301,7 @@ impl DealsSection {
                 ..Default::default()
             },
             expanded_bundles: HashSet::new(),
-            owned: owned_titles(cx),
+            owned: owned_library_index(cx),
             shown: PAGE,
             visible: Vec::new(),
             alt_offers: HashMap::new(),
@@ -442,6 +448,16 @@ impl DealsSection {
         self.apply_filter_change(window, cx);
     }
 
+    fn show_owned_in_deals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.filters.hide_owned {
+            self.filters.hide_owned = false;
+            backend_op(cx, |b| {
+                b.settings.update_app(|s| s.deals_hide_owned = false)
+            });
+            self.apply_filter_change(window, cx);
+        }
+    }
+
     fn show_all_stores(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filters.hidden_stores.clear();
         backend_op(cx, |b| {
@@ -486,17 +502,23 @@ impl DealsSection {
         }
     }
 
-    fn compute_available_stores(&self, products: &[CatalogProduct]) -> Vec<(String, String)> {
+    fn compute_available_stores(
+        &self,
+        products: &[CatalogProduct],
+        cx: &App,
+    ) -> Vec<(String, String)> {
         let mut present = HashMap::new();
         for p in products {
             present
                 .entry(deal_store_key(p.store, p.store_name.as_deref()))
                 .or_insert_with(|| store_short_label(p.store, p.store_name.as_deref()));
         }
+        let itch_enabled = models(cx).settings.read(cx).app.itch_io;
         let mut stores: Vec<(String, String)> = CANONICAL_DEAL_STORES
             .iter()
             .filter(|&&(k, _)| {
                 present.remove(k).is_some()
+                    || (k == "itch" && itch_enabled)
                     || self.filters.selected_stores.contains(k)
                     || store_key_hidden(&self.filters.hidden_stores, k)
             })
@@ -556,27 +578,26 @@ impl DealsSection {
         );
         let max_price_major = price_step_to_major(self.filters.max_price_step, region);
         let computed = self.with_active_products(cx, |c, products, failed| {
-            let mut raw = filter_and_sort_deals(
-                products,
-                &DealQuery {
-                    scope_tab: self.scope_tab,
-                    selected_stores: &self.filters.selected_stores,
-                    hidden_stores: &self.filters.hidden_stores,
-                    sort: self.filters.sort,
-                    query: &query,
-                    global_search_active,
-                    hide_owned: self.filters.hide_owned,
-                    base_only: !self.filters.include_dlcs,
-                    historical_lows_only: self.filters.historical_lows_only,
-                    proton_only: self.filters.proton_only,
-                    max_price_major,
-                    region,
-                    owned: &self.owned,
-                    wishlist: &c.wishlist,
-                    resolved_steam_ids: &c.resolved_steam_ids,
-                    protondb: &c.protondb,
-                },
-            );
+            let deal_query = DealQuery {
+                scope_tab: self.scope_tab,
+                selected_stores: &self.filters.selected_stores,
+                hidden_stores: &self.filters.hidden_stores,
+                sort: self.filters.sort,
+                query: &query,
+                global_search_active,
+                hide_owned: self.filters.hide_owned,
+                base_only: !self.filters.include_dlcs,
+                historical_lows_only: self.filters.historical_lows_only,
+                proton_only: self.filters.proton_only,
+                max_price_major,
+                region,
+                owned: &self.owned,
+                wishlist: &c.wishlist,
+                resolved_steam_ids: &c.resolved_steam_ids,
+                protondb: &c.protondb,
+            };
+            let hidden_owned_matches = count_hidden_owned_matches(products, &deal_query);
+            let mut raw = filter_and_sort_deals(products, &deal_query);
             if self.scope_tab == DealsScopeTab::Wishlist {
                 raw.sort_by_key(|&i| match products.get(i) {
                     None => 2u8,
@@ -600,9 +621,10 @@ impl DealsSection {
                 loaded: true,
                 empty_products: products.is_empty(),
                 failed: failed.to_vec(),
-                available_stores: self.compute_available_stores(products),
+                available_stores: self.compute_available_stores(products, cx),
                 visible_products,
                 shown: self.shown,
+                hidden_owned_matches,
             };
             (deduped, alt_offers, cached, next_sel)
         });

@@ -1244,3 +1244,150 @@ fn pass2_news_tabs_reader_sidebar_and_sources_dialog(cx: &mut TestAppContext) {
 // ============================================================================
 // 4. Stores Hub: Mod Store & Recomps (filters, cards, modals)
 // ============================================================================
+
+#[gpui_kit::test]
+fn deals_itch_filter_and_in_app_actions_work_for_owned_and_free_itch(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct MockItchPort {
+        prepared: Arc<AtomicU64>,
+    }
+
+    impl irori_services_discover::ItchDiscoverPort for MockItchPort {
+        fn is_signed_in(&self) -> bool {
+            true
+        }
+
+        fn search_games<'a>(
+            &'a self,
+            _query: &'a str,
+        ) -> BoxFuture<'a, Result<Vec<CatalogProduct>>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn prepare_free_install<'a>(&'a self, game_id: u64) -> BoxFuture<'a, Result<GameId>> {
+            let prepared = self.prepared.clone();
+            Box::pin(async move {
+                prepared.store(game_id, Ordering::SeqCst);
+                Ok(GameId::new(Runner::Itch, game_id.to_string()))
+            })
+        }
+    }
+
+    let prepared = Arc::new(AtomicU64::new(0));
+    let installed_game = GameInfo {
+        runner: Some(Runner::Itch),
+        app_name: "101".into(),
+        title: "Owned Installed Indie".into(),
+        is_installed: true,
+        installable: true,
+        ..Default::default()
+    };
+    let uninstalled_game = GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "202".into(),
+        title: "Owned Uninstalled RPG".into(),
+        is_installed: false,
+        installable: true,
+        ..Default::default()
+    };
+    setup_with(cx, move || {
+        vec![
+            TestStore::with_games(Runner::Itch, "ItchUser", vec![installed_game]),
+            TestStore::with_games(Runner::Gog, "GogUser", vec![uninstalled_game]),
+        ]
+    });
+    let _guard = write_settings_lock();
+    let p_clone = prepared.clone();
+    cx.update(|cx| {
+        let b = backend(cx);
+        b.settings.update_app(|s| {
+            s.deals_hide_owned = false;
+            s.itch_io = true;
+        });
+        irori_services_discover::register_itch_port(
+            &b,
+            Arc::new(MockItchPort { prepared: p_clone }),
+        );
+        let products = vec![
+            CatalogProduct {
+                id: "itch-101".into(),
+                title: "Owned Installed Indie".into(),
+                store: DealStore::Itch,
+                itch_game_id: Some(101),
+                is_free: true,
+                store_link: "https://dev.itch.io/owned-indie".into(),
+                operating_systems: vec!["linux".into()],
+                ..Default::default()
+            },
+            CatalogProduct {
+                id: "itch-900".into(),
+                title: "Free Downloadable Indie".into(),
+                store: DealStore::Itch,
+                itch_game_id: Some(900),
+                is_free: true,
+                store_link: "https://dev.itch.io/free-indie".into(),
+                operating_systems: vec!["linux".into()],
+                ..Default::default()
+            },
+            CatalogProduct {
+                id: "202".into(),
+                title: "Owned Uninstalled RPG".into(),
+                store: DealStore::Gog,
+                price: CatalogPrice {
+                    r#final: "$9.99".into(),
+                    discount: "-50%".into(),
+                    final_money: Some(Money {
+                        amount: "9.99".into(),
+                        currency: "USD".into(),
+                    }),
+                    ..Default::default()
+                },
+                store_link: "https://www.gog.com/en/game/rpg".into(),
+                ..Default::default()
+            },
+            CatalogProduct {
+                id: "steam-999".into(),
+                title: "Paid Unowned Game".into(),
+                store: DealStore::Steam,
+                steam_app_id: Some("999".into()),
+                price: CatalogPrice {
+                    r#final: "$19.99".into(),
+                    discount: "-20%".into(),
+                    final_money: Some(Money {
+                        amount: "19.99".into(),
+                        currency: "USD".into(),
+                    }),
+                    ..Default::default()
+                },
+                store_link: "https://store.steampowered.com/app/999/".into(),
+                ..Default::default()
+            },
+        ];
+        seed_deals_cache_with_bundles_for_test(Vec::new(), products, Vec::new(), cx);
+    });
+
+    let (mut vcx, _view) = open_root_window(cx, 1440., 900., DealsSection::new);
+    draw(&mut vcx);
+
+    // Owned and free downloadable itch.io cards show inline in-app action pills; paid unowned does not.
+    assert!(vcx.debug_bounds("deal-action-itch-101").is_some());
+    assert!(vcx.debug_bounds("deal-action-itch-900").is_some());
+    assert!(vcx.debug_bounds("deal-action-202").is_some());
+    assert!(vcx.debug_bounds("deal-action-steam-999").is_none());
+
+    // Clicking the free downloadable itch.io card opens Comparison with both Install and Open store.
+    click(&mut vcx, "deal-grid-art-itch-900");
+    assert!(vcx.debug_bounds("deals-buy-best").is_some());
+    assert!(vcx.debug_bounds("deals-open-store-ext").is_some());
+    click(&mut vcx, "deals-buy-best");
+    vcx.executor().run_until_parked();
+    assert_eq!(prepared.load(Ordering::SeqCst), 900);
+
+    // Close modal, open owned installed card, verify Open in library secondary CTA is present.
+    vcx.update(|w, cx| w.close_dialog(cx));
+    draw(&mut vcx);
+    click(&mut vcx, "deal-grid-art-itch-101");
+    assert!(vcx.debug_bounds("deals-buy-best").is_some());
+    assert!(vcx.debug_bounds("deals-open-library").is_some());
+}

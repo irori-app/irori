@@ -185,6 +185,7 @@ rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sh
 prost = { version = "0.14", default-features = false, features = ["std", "derive"] }
 fs4 = "1"
 plist = "1"
+quick-xml = "0.42"
 rusqlite = { version = "0.39", features = ["bundled"] }
 serde_yaml_ng = "0.10"
 hex = "0.4"

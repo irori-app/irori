@@ -143,6 +143,15 @@ pub enum Os {
     Mac,
 }
 
+/// Active sale metadata attached to an itch.io game when discounted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sale {
+    pub id: u64,
+    pub rate: u32,
+    pub end_date: String,
+}
+
 /// A game page (or tool, comic…) on itch.io.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "RawGame")]
@@ -162,6 +171,11 @@ pub struct Game {
     pub published_at: String,
     pub platforms: Platforms,
     pub user: Option<User>,
+    /// Minimum price in USD cents (`0` for free / pay-what-you-want without minimum).
+    pub min_price: u64,
+    pub can_be_bought: bool,
+    pub has_demo: bool,
+    pub sale: Option<Sale>,
 }
 
 impl Game {
@@ -188,10 +202,16 @@ struct RawGame {
     #[serde(deserialize_with = "lenient_vec")]
     traits: Vec<String>,
     user: Option<User>,
+    min_price: Option<u64>,
+    can_be_bought: bool,
+    has_demo: bool,
+    sale: Option<Sale>,
 }
 
 impl From<RawGame> for Game {
     fn from(r: RawGame) -> Self {
+        let can_be_bought = r.can_be_bought || r.traits.iter().any(|t| t == "can_be_bought");
+        let has_demo = r.has_demo || r.traits.iter().any(|t| t == "has_demo");
         Self {
             platforms: Platforms::read(r.platforms.as_ref(), &r.traits),
             id: r.id,
@@ -204,6 +224,10 @@ impl From<RawGame> for Game {
             still_cover_url: r.still_cover_url.unwrap_or_default(),
             published_at: r.published_at.unwrap_or_default(),
             user: r.user,
+            min_price: r.min_price.unwrap_or(0),
+            can_be_bought,
+            has_demo,
+            sale: r.sale,
         }
     }
 }

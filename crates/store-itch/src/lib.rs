@@ -14,6 +14,7 @@
 //! * Launch: the detected program, natively or through Wine.
 
 mod detect;
+mod discover;
 mod extract;
 mod install;
 mod launch;
@@ -41,9 +42,10 @@ use irori_itch_api::{ApiError, Client, Os, OwnedKey};
 use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 
+pub use irori_itch_api::Game as ItchCatalogGame;
 use playtime::PlaytimeCache;
 pub use records::Layout;
-use records::{Auth, InstalledRecord, LibraryCache};
+use records::{Auth, InstalledRecord};
 
 const TURNED_OFF: &str = "itch.io support is turned off in the settings";
 
@@ -178,6 +180,8 @@ pub struct ItchStore {
     state: RwLock<State>,
     /// Serialises changes of `installed.json`.
     files_lock: tokio::sync::Mutex<()>,
+    /// Serialises changes of `library.json` across refresh and free-game registration.
+    library_lock: tokio::sync::Mutex<()>,
     /// Serialises queued playtime uploads.
     playtime_lock: tokio::sync::Mutex<()>,
     /// Cached per-game playtime summaries from itch.io.
@@ -233,6 +237,7 @@ impl ItchStore {
             api_base: api_base.to_string(),
             state: RwLock::new(State::default()),
             files_lock: tokio::sync::Mutex::new(()),
+            library_lock: tokio::sync::Mutex::new(()),
             playtime_lock: tokio::sync::Mutex::new(()),
             summaries: RwLock::new(PlaytimeCache::default()),
             totals_read: parking_lot::Mutex::new(None),
@@ -438,15 +443,7 @@ impl Store<irori_settings_schema::GameSettings> for ItchStore {
             .await
             .map_err(session_error)
             .context("Could not refresh the itch.io library")?;
-        let cache = LibraryCache { keys };
-        let layout = self.layout.clone();
-        let saved = cache.clone();
-        Self::blocking(move || records::save_library(&layout, &saved)).await??;
-        {
-            let mut state = self.state.write();
-            state.keys = keys_by_app(cache.keys);
-            state.recompose();
-        }
+        self.apply_refreshed_keys(keys).await?;
         self.flush_playtime().await;
         self.bus.emit(Event::LibraryChanged(Runner::Itch));
         Ok(())

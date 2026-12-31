@@ -256,11 +256,12 @@ pub(super) fn load(
             }
             b.deals_wishlist()
         };
-        let (itad_deals, itad_hist, itad_bundles, free_res, itad_key_saved, wishlist) = futures::join!(
+        let (itad_deals, itad_hist, itad_bundles, free_res, itch_deals, itad_key_saved, wishlist) = futures::join!(
             discounts::itad_deals_feed(region),
             discounts::itad_history_feed(region),
             discounts::itad_bundles_feed(),
             discounts::free_games(region),
+            opt_feed(show("itch"), b.itch_deals_feed()),
             b.itad_key_saved(),
             wishlist_fut,
         );
@@ -271,7 +272,7 @@ pub(super) fn load(
                 tracing::warn!("ITAD deals feed unavailable ({}): {e:#}", region.code);
                 Vec::new()
             });
-        let products = if !itad_products.is_empty() {
+        let mut products = if !itad_products.is_empty() {
             itad_products
         } else {
             let (steam, gog, gmg) = futures::join!(
@@ -295,6 +296,14 @@ pub(super) fn load(
             }
             interleave_featured(groups)
         };
+        match itch_deals {
+            Ok(list) if !list.is_empty() => products.extend(list),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!("deals from itch.io: {e:#}");
+                failed.push("itch.io");
+            }
+        }
         let missing_steam: Vec<String> = wishlist
             .iter()
             .filter(|w| {
@@ -378,17 +387,21 @@ pub(super) fn run_global_search(
         });
         return;
     }
-    let cached = match &entity.read(cx).state {
-        DealsState::Loaded { products, .. } => products.clone(),
-        _ => Arc::default(),
+    let (cached, free) = match &entity.read(cx).state {
+        DealsState::Loaded {
+            products,
+            free_games,
+            ..
+        } => (products.clone(), free_games.clone()),
+        _ => (Arc::default(), Arc::default()),
     };
     entity.update(cx, |c, cx| {
         c.search_state = SearchState::Loading(trimmed.clone());
         cx.notify();
     });
-    let q = trimmed.clone();
+    let (b, q) = (backend(cx), trimmed.clone());
     let task = irori_ui::run(cx, async move {
-        Ok(discounts::search_global(&q, region, &cached).await)
+        Ok(b.search_deals_global(&q, region, &cached, &free).await)
     });
     cx.spawn(async move |cx| {
         let res = task.await;
