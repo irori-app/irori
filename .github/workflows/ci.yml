@@ -302,7 +302,7 @@ jobs:
       - name: Compute Rust CI dependency cache key
         id: rust_cache_key
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
-        run: python .github/scripts/ci_rust_cache.py key
+        run: python .github/scripts/ci_rust_cache.py key --normalize-vendored-mtimes
       - name: Restore Rust CI dependency and vendored GPUI cache
         id: rust_cache
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')

@@ -567,7 +567,7 @@ class CiWorkflowTests(unittest.TestCase):
     def test_check_uses_deps_only_rust_cache_and_artifact_retention(self):
         check_block = self._job_block("check")
         self.assertNotIn("Swatinem/rust-cache", check_block)
-        self.assertIn("python .github/scripts/ci_rust_cache.py key", check_block)
+        self.assertIn("python .github/scripts/ci_rust_cache.py key --normalize-vendored-mtimes", check_block)
         self.assertIn("python .github/scripts/ci_rust_cache.py clean --target-dir target/ci", check_block)
         self.assertIn("actions/cache/restore@", check_block)
         self.assertIn("actions/cache/save@", check_block)

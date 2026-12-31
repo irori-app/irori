@@ -24,9 +24,11 @@ import subprocess
 import sys
 import tomllib
 
-CACHE_VERSION = "ci-rust-deps-v5"
+CACHE_VERSION = "ci-rust-deps-v6"
 ENV_HASH_LEN = 8
 DEPS_HASH_LEN = 12
+VENDORED_MTIME_BASE_SEC = 1_577_836_800  # 2020-01-01T00:00:00Z
+VENDORED_MTIME_SPAN_SEC = 100_000_000    # [2020-01-01, 2023-03-03)
 
 SKIP_VENDORED_EXCLUDES = frozenset({"fuzz"})
 SKIP_WALK_DIRS = frozenset({".git", "target", "__pycache__"})
@@ -159,7 +161,27 @@ def _vendored_exclude_dirs(root: Path, root_manifest: dict) -> list[Path]:
     return dirs
 
 
-def _hash_tree(hasher: hashlib._Hash, root: Path, subdir: Path) -> None:
+def _content_mtime_ns(data: bytes) -> int:
+    """Derive a deterministic cross-FS mtime (1 us granularity) from file bytes.
+
+    Using content-derived timestamps in the past ensures identical vendored
+    sources checked out on fresh runners keep the exact mtime recorded in
+    restored Cargo fingerprints while any 1-byte edit produces a different mtime
+    so Cargo always recompiles even after a ``restore-keys`` fallback.
+    """
+    digest = hashlib.sha256(data).digest()
+    sec_offset = int.from_bytes(digest[:4], "big") % VENDORED_MTIME_SPAN_SEC
+    usec = int.from_bytes(digest[4:8], "big") % 1_000_000
+    return (VENDORED_MTIME_BASE_SEC + sec_offset) * 1_000_000_000 + usec * 1_000
+
+
+def _hash_tree(
+    hasher: hashlib._Hash,
+    root: Path,
+    subdir: Path,
+    *,
+    normalize_mtimes: bool = False,
+) -> None:
     resolved_root = root.resolve()
     files: list[Path] = []
     for cur_dir, dirnames, filenames in os.walk(subdir):
@@ -173,9 +195,13 @@ def _hash_tree(hasher: hashlib._Hash, root: Path, subdir: Path) -> None:
                 files.append(fpath)
     for fpath in files:
         rel = fpath.relative_to(resolved_root).as_posix()
+        data = fpath.read_bytes()
+        if normalize_mtimes:
+            ts_ns = _content_mtime_ns(data)
+            os.utime(fpath, ns=(ts_ns, ts_ns))
         hasher.update(rel.encode("utf-8"))
         hasher.update(b"\0")
-        hasher.update(fpath.read_bytes())
+        hasher.update(data)
         hasher.update(b"\0")
 
 
@@ -184,6 +210,7 @@ def compute_cache_keys(
     *,
     env: dict[str, str] | None = None,
     rustc_id: str | None = None,
+    normalize_vendored_mtimes: bool = False,
 ) -> tuple[str, str]:
     """Return ``(key, restore_key)`` for the Rust CI dependency + vendored cache."""
     resolved_root = root.resolve()
@@ -231,7 +258,12 @@ def compute_cache_keys(
         deps_hasher.update(b"\0")
 
     for vendored_dir in _vendored_exclude_dirs(resolved_root, root_manifest):
-        _hash_tree(deps_hasher, resolved_root, vendored_dir)
+        _hash_tree(
+            deps_hasher,
+            resolved_root,
+            vendored_dir,
+            normalize_mtimes=normalize_vendored_mtimes,
+        )
 
     deps_hash = deps_hasher.hexdigest()[:DEPS_HASH_LEN]
     restore_key = f"{CACHE_VERSION}-{runner_os}-{runner_arch}-{env_hash}-"
@@ -500,7 +532,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("key", help="Compute and emit deterministic CI Rust cache keys.")
+    key_parser = sub.add_parser("key", help="Compute and emit deterministic CI Rust cache keys.")
+    key_parser.add_argument(
+        "--normalize-vendored-mtimes",
+        action="store_true",
+        help="Stamp vendored excluded crate files with content-derived deterministic mtimes for Cargo fingerprint hits.",
+    )
 
     clean_parser = sub.add_parser(
         "clean",
@@ -523,7 +560,10 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
 
     if args.command == "key":
-        key, restore_key = compute_cache_keys(root)
+        key, restore_key = compute_cache_keys(
+            root,
+            normalize_vendored_mtimes=args.normalize_vendored_mtimes,
+        )
         print(f"key={key}")
         print(f"restore_key={restore_key}")
         github_output = os.environ.get("GITHUB_OUTPUT")
