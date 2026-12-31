@@ -36,6 +36,8 @@ pub struct V2SceneInput {
     pub on_open_search: Option<WindowCallback>,
     pub on_open_appearance: Option<WindowCallback>,
     pub native_grid: Option<NativeGridFn>,
+    /// Optional monotonic `(seq, input)` gamepad command routed from Big Screen.
+    pub pending_gamepad: Option<(u64, crate::gamepad::GamepadInput)>,
 }
 
 impl V2SceneInput {
@@ -79,6 +81,7 @@ impl V2SceneInput {
             on_open_search,
             on_open_appearance: None,
             native_grid,
+            pending_gamepad: None,
         }
         .render(window, cx)
     }

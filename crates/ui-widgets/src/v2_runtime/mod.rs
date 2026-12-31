@@ -3,6 +3,7 @@
 //! and Big Screen (`ui-bigpicture`, `feature-bigpicture`).
 
 mod collections;
+mod focus_2d;
 mod leaves;
 mod render;
 
@@ -53,6 +54,8 @@ pub(crate) struct V2RuntimeState {
     pub rail_offsets: BTreeMap<String, usize>,
     pub selected_id: Option<GameId>,
     pub focused_node: Option<String>,
+    pub focus_nodes: Vec<focus_2d::FocusNodeEntry>,
+    pub last_gamepad_seq: u64,
     query_cache: BTreeMap<String, QueryCacheEntry>,
 }
 
@@ -65,7 +68,29 @@ impl V2RuntimeState {
             rail_offsets: BTreeMap::new(),
             selected_id: None,
             focused_node: None,
+            focus_nodes: Vec::new(),
+            last_gamepad_seq: 0,
             query_cache: BTreeMap::new(),
+        }
+    }
+
+    pub fn record_focus_node(&mut self, entry: focus_2d::FocusNodeEntry) {
+        if let Some(existing) = self.focus_nodes.iter_mut().find(|e| e.id == entry.id) {
+            *existing = entry;
+        } else if self.focus_nodes.len() < 256 {
+            self.focus_nodes.push(entry);
+        }
+    }
+
+    /// Evict measured focus bounds for nodes hidden by `when` / `variants`
+    /// predicates so 2D gamepad navigation never targets invisible nodes.
+    pub fn prune_focus_nodes(&mut self, visible_ids: &[String]) {
+        self.focus_nodes
+            .retain(|entry| visible_ids.iter().any(|id| id == &entry.id));
+        if let Some(focused) = self.focused_node.as_deref()
+            && !visible_ids.iter().any(|id| id == focused)
+        {
+            self.focused_node = None;
         }
     }
 

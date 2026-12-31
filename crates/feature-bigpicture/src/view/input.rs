@@ -175,6 +175,8 @@ impl BigPictureView {
             self.open_menu(cx);
         } else if models(cx).library.read(cx).snapshot.games.is_empty() {
             self.empty_input(input, window, cx);
+        } else if self.v2_screen_active(cx) && self.packs.push_v2_input(input) {
+            cx.notify();
         } else if self.page.is_some() {
             self.page_input(input, window, cx);
         } else if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {

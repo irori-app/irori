@@ -16,6 +16,7 @@ use irori_pack_scenes::v2::{
 use irori_ui::i18n::t;
 
 use super::collections::{render_collection_surface, render_virtual_orbit, render_virtual_rail};
+use super::focus_2d::{FocusNodeEntry, FocusRect, GamepadOutcome, apply_gamepad_input};
 use super::leaves::{
     render_actions, render_all_games_drawer, render_artwork, render_button, render_extension_slot,
     render_logo, render_metadata, render_progress, render_protected_escape_bar,
@@ -34,6 +35,7 @@ pub(super) struct RenderCtx<'a> {
     pub(super) eval_ctx: &'a EvalContext<'a>,
     pub(super) base_facts: VariantFacts,
     pub(super) steps: usize,
+    pub(super) visible_focus_ids: Vec<String>,
 }
 
 /// Render a pre-compiled `composition.version: 2` scene into GPUI.
@@ -42,6 +44,25 @@ pub fn render_scene(input: V2SceneInput, window: &mut Window, cx: &mut App) -> A
     let key = SharedString::from(format!("v2-scene-{}-{pack_rev}", input.scene_id));
     let prepared_init = Arc::clone(&input.prepared);
     let state = window.use_keyed_state(key, cx, move |_, _| V2RuntimeState::new(&prepared_init));
+
+    let pre_user_data = cx
+        .try_global::<irori_ui::Models>()
+        .map(|m| Arc::clone(&m.library.read(cx).user));
+    if let Some((seq, gp_input)) = input.pending_gamepad
+        && state.read(cx).last_gamepad_seq != seq
+    {
+        let outcome = state.update(cx, |s, _| {
+            s.last_gamepad_seq = seq;
+            apply_gamepad_input(
+                s,
+                &input.prepared,
+                &input.games,
+                pre_user_data.as_ref(),
+                gp_input,
+            )
+        });
+        dispatch_gamepad_outcome(outcome, &input, window, cx);
+    }
 
     let vis = irori_ui::style::visible_size(window);
     let rem = f32::from(window.rem_size()).max(1.0);
@@ -103,9 +124,12 @@ pub fn render_scene(input: V2SceneInput, window: &mut Window, cx: &mut App) -> A
         eval_ctx: &eval_ctx,
         base_facts,
         steps: 0,
+        visible_focus_ids: Vec::new(),
     };
 
     let root_el = render_node(&input.prepared.root, &mut ctx, window, cx);
+    let visible_focus_ids = ctx.visible_focus_ids;
+    state.update(cx, |s, _| s.prune_focus_nodes(&visible_focus_ids));
     let needs_escape_bar =
         !input.is_big_screen && !scene_exposes_full_collection(&input.prepared.root);
 
@@ -242,7 +266,85 @@ fn render_node(
         KindV2::Spacer => div().flex_1(),
     };
 
-    apply_box_style(el, node, style.opacity).into_any_element()
+    let mut boxed = apply_box_style(el, node, style.opacity);
+    if node.kind.is_focusable() {
+        ctx.visible_focus_ids.push(node.id.clone());
+        if focused_this && ctx.input.is_big_screen {
+            boxed = boxed
+                .rounded_lg()
+                .border_2()
+                .border_color(cx.theme().primary);
+        }
+        let state_ref = ctx.state.clone();
+        let node_id = node.id.clone();
+        let node_kind = node.kind;
+        let neighbors = node.focus_neighbors.clone();
+        let measure = gpui_kit::canvas(
+            move |bounds, _, cx| {
+                let rect = FocusRect {
+                    x: f32::from(bounds.origin.x),
+                    y: f32::from(bounds.origin.y),
+                    w: f32::from(bounds.size.width),
+                    h: f32::from(bounds.size.height),
+                };
+                state_ref.update(cx, |s, _| {
+                    s.record_focus_node(FocusNodeEntry {
+                        id: node_id.clone(),
+                        kind: node_kind,
+                        rect,
+                        neighbors: neighbors.clone(),
+                    });
+                });
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
+        boxed = boxed.relative().child(measure);
+    }
+    boxed.into_any_element()
+}
+
+fn dispatch_gamepad_outcome(
+    outcome: GamepadOutcome,
+    input: &V2SceneInput,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match outcome {
+        GamepadOutcome::Ignored | GamepadOutcome::Consumed => {}
+        GamepadOutcome::Selected(game) => {
+            if let Some(cb) = &input.on_select {
+                let cb = cb.clone();
+                window.defer(cx, move |w, cx| cb(game, w, cx));
+            }
+        }
+        GamepadOutcome::OpenGame(id) => {
+            if let Some(cb) = &input.on_open_game {
+                let cb = cb.clone();
+                window.defer(cx, move |w, cx| cb(id, w, cx));
+            }
+        }
+        GamepadOutcome::PlayGame(game) => {
+            if let Some(cb) = &input.on_play_game {
+                let cb = cb.clone();
+                window.defer(cx, move |w, cx| cb(game, w, cx));
+            }
+        }
+        GamepadOutcome::OpenSearch => {
+            if let Some(cb) = &input.on_open_search {
+                let cb = cb.clone();
+                window.defer(cx, move |w, cx| cb(w, cx));
+            }
+        }
+        GamepadOutcome::OpenAppearance => {
+            if let Some(cb) = &input.on_open_appearance {
+                let cb = cb.clone();
+                window.defer(cx, move |w, cx| cb(w, cx));
+            }
+        }
+    }
 }
 
 fn apply_box_style(mut el: Div, node: &NodeV2, opacity: f32) -> Div {
