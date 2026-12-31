@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    DEFAULT_PREPARE_STEP_TIMEOUT, InstallPlatform, LaunchOption, LaunchPlan, LaunchRequest,
-    OpContext, PrepareMode, PrepareReport, PrepareRequest, Store as _,
+    DEFAULT_PREPARE_STEP_TIMEOUT, InstallPlatform, LaunchOption, LaunchPlan, PrepareMode,
+    PrepareReport, Store as _,
 };
 use irori_epic_api::launch::{LaunchInput, launch_params};
+use irori_settings_schema::{LaunchRequest, OpContext, PrepareRequest};
 use tokio::io::AsyncWriteExt as _;
 
 use crate::launch::{self, CommandInput};

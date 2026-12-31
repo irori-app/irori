@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use irori_core::{AppSettings, GameSettings, OpContext, WineInstallation, WineKind};
+use irori_core::WineKind;
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 
 use super::*;
 use crate::prefix::WineContext;

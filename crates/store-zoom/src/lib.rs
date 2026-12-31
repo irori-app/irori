@@ -35,10 +35,10 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
     Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, Notice, NoticeLevel, OpContext, Outcome,
-    RemoveArgs, Runner, SessionExpired, SettingsFn, Store, UpdateRequest, UserInfo, async_trait,
-    util,
+    InstallRequest, LaunchPlan, LoginFlow, Notice, NoticeLevel, Outcome, RemoveArgs, Runner,
+    SessionExpired, Store, UpdateRequest, UserInfo, async_trait, util,
 };
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use regex::Regex;
@@ -272,7 +272,7 @@ impl ZoomStore {
 
     /// Delete a directory tree unless it is obviously not a game folder.
     pub(crate) async fn remove_dir_if_safe(&self, path: &Path) {
-        irori_core::store_helpers::discard_dir_protected_async(
+        irori_core_io::store_helpers::discard_dir_protected_async(
             path.to_path_buf(),
             (self.settings)(),
         )
@@ -351,7 +351,7 @@ pub(crate) fn is_safe_to_delete(path: &Path, protected: &[PathBuf]) -> bool {
 }
 
 #[async_trait]
-impl Store for ZoomStore {
+impl Store<irori_settings_schema::GameSettings> for ZoomStore {
     fn runner(&self) -> Runner {
         Runner::Zoom
     }
@@ -363,7 +363,7 @@ impl Store for ZoomStore {
                 records::load_auth(&layout),
                 records::load_installed(&layout),
                 records::load_pending(&layout),
-                irori_core::json_store::read_or_default::<LibraryCache>(&layout.library_cache()),
+                irori_core_io::json_store::read_or_default::<LibraryCache>(&layout.library_cache()),
             )
         })
         .await
@@ -447,7 +447,7 @@ impl Store for ZoomStore {
                     _ => {}
                 }
             }
-            let _ = irori_core::fs_guard::remove_dir_all(layout.files_cache_dir());
+            let _ = irori_core_io::fs_guard::remove_dir_all(layout.files_cache_dir());
             Ok(())
         })
         .await
@@ -464,7 +464,7 @@ impl Store for ZoomStore {
         let api = self.api()?;
         if full {
             let dir = self.layout().files_cache_dir();
-            let _ = irori_core::fs_guard::remove_dir_all_async(dir).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(dir).await;
         }
         let games = match self.fetch_library(&api).await {
             Ok(g) => g,
@@ -481,7 +481,7 @@ impl Store for ZoomStore {
             games,
         };
         let path = self.layout().library_cache();
-        if let Err(e) = irori_core::json_store::write_compact(&path, &cache) {
+        if let Err(e) = irori_core_io::json_store::write_compact(&path, &cache) {
             tracing::warn!("caching ZOOM library: {e:#}");
         }
         {
@@ -670,7 +670,7 @@ impl Store for ZoomStore {
     }
 
     async fn import(&self, app_name: &str, path: &Path, platform: InstallPlatform) -> Result<()> {
-        irori_core::store_helpers::validate_existing_dir(path)?;
+        irori_core_io::store_helpers::validate_existing_dir(path)?;
         if !matches!(platform, InstallPlatform::Windows | InstallPlatform::Linux) {
             bail!("ZOOM Platform games can be imported as Windows or Linux installs only");
         }

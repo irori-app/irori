@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-depot.workspace = true
 irori-itch-api.workspace = true
 # 7-Zip and RAR uploads unpack as mod archives do.
@@ -29,7 +31,7 @@ fs4.workspace = true
 reqwest.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 tar.workspace = true
 zip.workspace = true

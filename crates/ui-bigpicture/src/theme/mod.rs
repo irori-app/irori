@@ -28,7 +28,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use gpui_kit::{Hsla, Image, ImageFormat, Rgba, SharedString};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use irori_ui::i18n::{t, t_args};
 use serde::{Deserialize, Serialize};
 

@@ -5,8 +5,8 @@
 //! Matches the official `RTSSSharedMemorySampleDlg.cpp` hypertext grammar and
 //! compiles unconditionally on every target OS with `#![forbid(unsafe_code)]`.
 
-use irori_core::hud::{sanitize_hex6, sanitize_hud_label, truncate_hud_label};
-use irori_core::{HardwareVendor, HudOrientation, MangoHudProfile, ThemeHudColors};
+use irori_settings_schema::hud::{sanitize_hex6, sanitize_hud_label, truncate_hud_label};
+use irori_settings_schema::{HardwareVendor, HudOrientation, MangoHudProfile, ThemeHudColors};
 
 use super::mangohud_conf::{ConfRenderContext, resolve_effective_colors};
 

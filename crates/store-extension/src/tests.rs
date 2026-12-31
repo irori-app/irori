@@ -2,17 +2,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::store_helpers::StoreLayout;
 use irori_core::{
-    AppSettings, EventBus, GameSettings, InstallPlatform, InstallRequest, LaunchEnvironment,
-    LaunchRequest, MAIN_ACCOUNT, OpContext, Outcome, Paths, RemoveArgs, Runner, SandboxProblem,
-    SandboxUnavailable, SettingsFn, Store as _, UserInfo,
+    EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, MAIN_ACCOUNT, Outcome, Paths,
+    RemoveArgs, Runner, SandboxProblem, SandboxUnavailable, Store as _, UserInfo,
 };
-use irori_depot::test_server::{Resp, TestServer};
+use irori_core_io::store_helpers::StoreLayout;
 use irori_extensions::{
     ConfinedFsPolicy, ConsentStore, ExtHostManager, ExtensionManifest, ExtensionPermissions,
     ExtensionStorageLayout, HostCapabilities,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
+use irori_test_server::{Resp, TestServer};
 use sha2::{Digest as _, Sha256};
 
 use crate::install::{
@@ -45,16 +45,12 @@ fn find_ext_host_binary() -> PathBuf {
         "irori-ext-host"
     };
     let current = std::env::current_exe().expect("locate test executable");
-    if let Some(deps_dir) = current.parent() {
-        let beside = deps_dir.join(bin_name);
-        if beside.is_file() {
-            return beside;
-        }
-        if let Some(profile_dir) = deps_dir.parent() {
-            let in_profile = profile_dir.join(bin_name);
-            if in_profile.is_file() {
-                return in_profile;
-            }
+    // Cargo puts test binaries in `<profile>/deps` or, in newer versions,
+    // `<profile>/build/<crate>/<hash>/out`.
+    for dir in current.ancestors().skip(1).take(5) {
+        let cand = dir.join(bin_name);
+        if cand.is_file() {
+            return cand;
         }
     }
     if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {

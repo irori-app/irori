@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use irori_core::GameInfo;
-use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
+use irori_settings_schema::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 
 use crate::art::{Ambient, AmbientBlur, LruImageCache, ambient, ambient_with_blur};
 use crate::glass::over;

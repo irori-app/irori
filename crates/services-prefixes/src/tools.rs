@@ -5,11 +5,12 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use irori_core::process::{CancellationToken, ExecResult};
-use irori_core::{Event, GameId, GameSettings, OpContext};
+use irori_core::{Event, GameId, cmd_spec::CancellationToken};
+use irori_core_io::process::ExecResult;
 use irori_runtime::PrefixProfileReport;
 use irori_runtime::prefix::stop_prefix_servers;
 use irori_services::extensions::SaveSnapshotHookRef;
+use irori_settings_schema::{GameSettings, OpContext};
 
 use crate::Svc;
 use crate::registry::{PrefixRecord, normalize_prefix_key};

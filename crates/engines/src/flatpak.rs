@@ -9,7 +9,7 @@
 #[cfg(target_os = "linux")]
 use anyhow::Context as _;
 use anyhow::{Result, bail};
-use irori_core::OpContext;
+use irori_settings_schema::OpContext;
 
 use crate::manifest::EngineManifest;
 
@@ -31,7 +31,7 @@ pub fn is_available() -> bool {
 }
 
 /// Validate a Flatpak application ID before passing it to `flatpak`.
-pub use irori_core::flatpak::is_valid_app_id;
+pub use irori_core_io::flatpak::is_valid_app_id;
 
 /// Arguments for ensuring the user-level `flathub` remote exists.
 pub fn remote_add_args() -> [&'static str; 5] {

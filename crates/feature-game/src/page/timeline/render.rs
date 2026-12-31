@@ -129,7 +129,7 @@ impl GamePage {
                 t("game.left_off.write"),
             )
             .on_click(move |_, w, cx| {
-                irori_ui::journal::open_left_off_editor(id.clone(), &title, w, cx);
+                irori_ui_dialogs::journal::open_left_off_editor(id.clone(), &title, w, cx);
             })
         });
         let header = h_flex()

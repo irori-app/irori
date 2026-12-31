@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use irori_extras::anticheat::{AntiCheatInfo, AntiCheatStatus};
+use irori_settings_schema::prefix_profiles;
 
 pub use super::deps::verb_for_dll;
 use super::deps::{
@@ -736,9 +737,7 @@ fn append_aggregate_fixes(
 ) {
     let missing_gaming_verbs = missing_deps
         .iter()
-        .filter(|d| {
-            !d.already_installed && irori_core::prefix_profiles::is_gaming_profile_verb(d.verb)
-        })
+        .filter(|d| !d.already_installed && prefix_profiles::is_gaming_profile_verb(d.verb))
         .count();
     if ctx.needs_wine && !ctx.steam_protontricks_missing && missing_gaming_verbs >= 2 {
         let fix = Fix::ApplyGamingProfile;

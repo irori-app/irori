@@ -32,18 +32,35 @@ def write_pe(path: Path, machine: int = 0x8664) -> None:
     path.write_bytes(data)
 
 
-def write_elf(path: Path, needed: list[str], machine: int = package.ELF_X86_64) -> None:
-    """A minimal executable header for `machine` that links `needed`."""
+def write_elf(path: Path, needed: list[str], machine: int = package.ELF_X86_64,
+              verdefs: tuple[str, ...] | list[str] = ()) -> None:
+    """A minimal executable header for `machine` that links `needed` and
+    optionally defines `verdefs` (`DT_VERDEF`)."""
     base, phoff, phnum = 0x400000, 64, 2
-    strtab = b"\0" + b"".join(name.encode() + b"\0" for name in needed)
+    strtab = b"\0" + b"".join(name.encode() + b"\0" for name in (*needed, *verdefs))
     strtab_offset = phoff + 56 * phnum
-    dynamic_offset = strtab_offset + len(strtab)
     names, at = [], 1
     for name in needed:
         names.append(at)
         at += len(name) + 1
+    verdef_names = []
+    for name in verdefs:
+        verdef_names.append(at)
+        at += len(name) + 1
+    verdef_offset = strtab_offset + len(strtab)
+    verdef_bytes = bytearray()
+    for idx, name_off in enumerate(verdef_names):
+        entry_size = 20 + 8
+        vd_next = entry_size if idx + 1 < len(verdef_names) else 0
+        verdef_bytes += struct.pack("<HHHHIII", 1, 0, idx + 2, 1, 0, 20, vd_next)
+        verdef_bytes += struct.pack("<II", name_off, 0)
+    dynamic_offset = verdef_offset + len(verdef_bytes)
     dynamic = b"".join(struct.pack("<qQ", package.DT_NEEDED, offset) for offset in names)
-    dynamic += struct.pack("<qQ", package.DT_STRTAB, base + strtab_offset) + struct.pack("<qQ", 0, 0)
+    dynamic += struct.pack("<qQ", package.DT_STRTAB, base + strtab_offset)
+    if verdef_names:
+        dynamic += struct.pack("<qQ", package.DT_VERDEF, base + verdef_offset)
+        dynamic += struct.pack("<qQ", package.DT_VERDEFNUM, len(verdef_names))
+    dynamic += struct.pack("<qQ", 0, 0)
     size = dynamic_offset + len(dynamic)
     header = bytearray(64)
     header[:6] = b"\x7fELF\x02\x01"
@@ -54,7 +71,7 @@ def write_elf(path: Path, needed: list[str], machine: int = package.ELF_X86_64) 
     dyn = struct.pack("<IIQQQQQQ", package.PT_DYNAMIC, 6, dynamic_offset, base + dynamic_offset,
                       base + dynamic_offset, len(dynamic), len(dynamic), 8)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(bytes(header) + load + dyn + strtab + dynamic)
+    path.write_bytes(bytes(header) + load + dyn + strtab + bytes(verdef_bytes) + dynamic)
 
 
 class LinuxPackagingTests(unittest.TestCase):
@@ -73,6 +90,8 @@ class LinuxPackagingTests(unittest.TestCase):
         write_elf(self.uruntime, [])
         self.cross_libc = self.root / "x86_64-cross-libc-dlopen.so"
         write_elf(self.cross_libc, ["libdl.so.2", "libc.so.6"])
+        self.patchelf = self.root / "patchelf"
+        self.patchelf.write_text("")
         self.mksquashfs = self.root / "mksquashfs"
         self.mksquashfs.write_text("")
         self.zsyncmake = self.root / "zsyncmake"
@@ -81,17 +100,21 @@ class LinuxPackagingTests(unittest.TestCase):
             "IRORI_SHARUN": str(self.sharun),
             "IRORI_URUNTIME": str(self.uruntime),
             "IRORI_CROSS_LIBC_DLOPEN": str(self.cross_libc),
+            "IRORI_PATCHELF": str(self.patchelf),
             "IRORI_MKSQUASHFS": str(self.mksquashfs),
             "IRORI_ZSYNCMAKE": str(self.zsyncmake),
         })
         environment.start()
         self.addCleanup(environment.stop)
-        # The build system's libraries, as Ubuntu lays them out.
+        # The build system's libraries, as Ubuntu 24.04 lays them out (glibc >= 2.36).
         self.system = self.root / "system"
         lib = self.system / "usr/lib/x86_64-linux-gnu"
         write_elf(self.system / "lib64/ld-linux-x86-64.so.2", [])
-        write_elf(lib / "libc.so.6", ["ld-linux-x86-64.so.2"])
+        write_elf(lib / "libc.so.6", ["ld-linux-x86-64.so.2"], verdefs=["GLIBC_2.39", "GLIBC_ABI_DT_RELR"])
         write_elf(lib / "libdl.so.2", ["libc.so.6"])
+        write_elf(lib / "libffi.so.8", ["libc.so.6"])
+        write_elf(lib / "libwayland-client.so.0", ["libffi.so.8", "libc.so.6"])
+        write_elf(lib / "libwayland-egl.so.1", ["libc.so.6"])
         write_elf(lib / "libxkbcommon.so.0.0.0", ["libc.so.6"])
         if os.name != "nt":
             (lib / "libxkbcommon.so.0").symlink_to("libxkbcommon.so.0.0.0")
@@ -109,21 +132,30 @@ class LinuxPackagingTests(unittest.TestCase):
         write_elf(lib / "libstdc++.so.6", ["libc.so.6"])
         arm_lib = self.system / "usr/lib/aarch64-linux-gnu"
         write_elf(self.system / "lib/ld-linux-aarch64.so.1", [], machine=package.ELF_AARCH64)
-        write_elf(arm_lib / "libc.so.6", ["ld-linux-aarch64.so.1"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libc.so.6", ["ld-linux-aarch64.so.1"], machine=package.ELF_AARCH64,
+                  verdefs=["GLIBC_2.39", "GLIBC_ABI_DT_RELR"])
         write_elf(arm_lib / "libdl.so.2", ["libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libffi.so.8", ["libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libwayland-client.so.0", ["libffi.so.8", "libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libwayland-egl.so.1", ["libc.so.6"], machine=package.ELF_AARCH64)
         write_elf(arm_lib / "libxkbcommon.so.0", ["libc.so.6"], machine=package.ELF_AARCH64)
         system_root = patch.object(package, "SYSTEM_ROOT", self.system)
         system_root.start()
         self.addCleanup(system_root.stop)
         self.zsync = True
 
-    def build_appimage(self, aria2: Path | None = None, bnet_gamelogin: Path | None = None):
-        """Package with stand-in uruntime, mksquashfs, and zsyncmake; returns
-        the tarball and what the AppDir and commands looked like."""
-        seen: dict = {"commands": []}
+    def build_appimage(self, aria2: Path | None = None, bnet_gamelogin: Path | None = None,
+                       appimage_only: bool = False, version_override: str | None = None):
+        """Package with stand-in patchelf, uruntime, mksquashfs, and zsyncmake;
+        returns the tarball (or AppImage when `appimage_only=True`) and what
+        the AppDir and commands looked like."""
+        seen: dict = {"commands": [], "patchelf": []}
 
         def fake_run(command, check, env=None, cwd=None):
             seen["commands"].append(command)
+            if command[0] == str(self.patchelf):
+                seen["patchelf"].append(command)
+                return subprocess.CompletedProcess(command, 0)
             if "--appimage-addupdinfo" in command:
                 seen["addupdinfo"] = command
                 return subprocess.CompletedProcess(command, 0)
@@ -171,7 +203,8 @@ class LinuxPackagingTests(unittest.TestCase):
         with patch.object(package.subprocess, "run", side_effect=fake_run):
             tarball = package.package(
                 "linux", self.binaries, self.root / "output", appimage=True, aria2=aria2,
-                bnet_gamelogin=bnet_gamelogin,
+                bnet_gamelogin=bnet_gamelogin, appimage_only=appimage_only,
+                version_override=version_override,
             )
         return tarball, seen
 
@@ -193,12 +226,41 @@ class LinuxPackagingTests(unittest.TestCase):
         for name in wanted:
             self.assertIn(f"Irori/{name}", names)
 
+    def test_tarball_supports_fast_ci_compresslevel_and_rejects_invalid_levels(self):
+        helper = self.root / "irori-bnet-gamelogin.exe"
+        write_pe(helper)
+        tarball = package.package(
+            "linux", self.binaries, self.root / "output-fast", bnet_gamelogin=helper, compresslevel=1
+        )
+        with tarfile.open(tarball, "r:gz") as tar:
+            names = set(tar.getnames())
+        self.assertIn("Irori/irori", names)
+        self.assertIn("Irori/irori-ext-host", names)
+        with self.assertRaises(ValueError):
+            package.package("linux", self.binaries, self.root / "output-bad", compresslevel=0)
+        with self.assertRaises(ValueError):
+            package.package("linux", self.binaries, self.root / "output-bad2", compresslevel=10)
+
     def test_elf_needed_reads_the_linked_libraries(self):
         self.assertEqual(package.elf_needed(self.binaries / "irori"), ["libxkbcommon.so.0", "libc.so.6"])
 
     @unittest.skipUnless(sys.platform == "linux" and Path("/bin/sh").is_file(), "needs a Linux executable")
     def test_elf_needed_reads_a_real_executable(self):
         self.assertIn("libc.so.6", package.elf_needed(Path("/bin/sh").resolve()))
+
+    @unittest.skipUnless(sys.platform == "linux", "needs Linux host libc")
+    def test_elf_verdefs_reads_real_host_libc(self):
+        for candidate in (
+            Path("/usr/lib/libc.so.6"),
+            Path("/lib/x86_64-linux-gnu/libc.so.6"),
+            Path("/lib/aarch64-linux-gnu/libc.so.6"),
+            Path("/lib64/libc.so.6"),
+        ):
+            if candidate.is_file():
+                verdefs = package.elf_verdefs(candidate.resolve())
+                self.assertTrue(any(v.startswith("GLIBC_") for v in verdefs), f"no GLIBC_ verdefs in {candidate}")
+                return
+        self.skipTest("no glibc libc.so.6 found on host")
 
     @needs_posix_links
     def test_appimage_stages_sharun_hardlinks_host_sign_in_and_metadata(self):
@@ -222,6 +284,10 @@ class LinuxPackagingTests(unittest.TestCase):
             "usr/shared/lib/libxkbcommon.so.0",
             "usr/shared/lib/cross-libc-dlopen.so",
             "usr/shared/lib/lib.path",
+            "usr/host/bin/irori",
+            "usr/host/bin/irori-ext-host",
+            "usr/host/bin/irori-sign-in",
+            "usr/host/lib/libxkbcommon.so.0",
             "usr/.preload",
             "lib",
             "usr/share/applications/app.irori.Irori.desktop",
@@ -234,14 +300,33 @@ class LinuxPackagingTests(unittest.TestCase):
             "AppRun",
         ):
             self.assertIn(name, seen["files"])
-        # Hardlinks keep /proc/self/exe at $APPDIR/usr/bin/irori for Layout::AppImage
-        # and sibling discovery; irori-sign-in stays unwrapped on host WebKitGTK.
+        # Hardlinks keep /proc/self/exe inside $APPDIR on both the sharun
+        # fallback path (usr/bin) and native host-glibc path (usr/host/bin),
+        # with zero duplicate binary or library bytes in SquashFS.
         self.assertEqual(seen["inodes"]["usr/bin/irori"], seen["inodes"]["usr/sharun"])
         self.assertEqual(seen["inodes"]["usr/bin/irori-ext-host"], seen["inodes"]["usr/sharun"])
+        self.assertEqual(seen["inodes"]["usr/host/bin/irori"], seen["inodes"]["usr/shared/bin/irori"])
+        self.assertEqual(seen["inodes"]["usr/host/bin/irori-ext-host"], seen["inodes"]["usr/shared/bin/irori-ext-host"])
+        self.assertEqual(seen["inodes"]["usr/host/bin/irori-sign-in"], seen["inodes"]["usr/bin/irori-sign-in"])
+        self.assertEqual(seen["inodes"]["usr/host/lib/libxkbcommon.so.0"], seen["inodes"]["usr/shared/lib/libxkbcommon.so.0"])
         self.assertNotEqual(seen["inodes"]["usr/bin/irori-sign-in"], seen["inodes"]["usr/sharun"])
         self.assertNotIn("usr/shared/bin/irori-sign-in", seen["files"])
         self.assertNotIn("usr/bin/irori-session", seen["files"])
         self.assertNotIn("usr/share/wayland-sessions/irori-session.desktop", seen["files"])
+        # Core glibc/GCC runtime and cross-libc-dlopen never enter usr/host/lib.
+        for excluded_from_host in (
+            "usr/host/lib/libc.so.6",
+            "usr/host/lib/libdl.so.2",
+            "usr/host/lib/ld-linux-x86-64.so.2",
+            "usr/host/lib/libgcc_s.so.1",
+            "usr/host/lib/cross-libc-dlopen.so",
+        ):
+            self.assertNotIn(excluded_from_host, seen["files"])
+        rpaths = {(Path(cmd[-1]).name, cmd[2]) for cmd in seen["patchelf"]}
+        self.assertIn(("irori", "$ORIGIN/../lib"), rpaths)
+        self.assertIn(("irori-ext-host", "$ORIGIN/../lib"), rpaths)
+        self.assertIn(("libxkbcommon.so.0", "$ORIGIN"), rpaths)
+        self.assertNotIn(("libc.so.6", "$ORIGIN"), rpaths)
         self.assertEqual(seen["lib_path"], "+\n")
         self.assertEqual(seen["preload"], "cross-libc-dlopen.so\n")
         self.assertEqual(seen["symlinks"]["lib"], "usr/shared/lib")
@@ -249,19 +334,25 @@ class LinuxPackagingTests(unittest.TestCase):
         self.assertIn("Exec=irori %u", seen["desktop"])
         self.assertIn(b"<svg", seen["icon"])
         run, mode = seen["run"]
-        self.assertTrue(run.startswith("#!/bin/sh\n") and 'exec "$here/usr/bin/irori" "$@"' in run)
+        self.assertTrue(run.startswith("#!/bin/sh\n"))
+        self.assertIn('LD_BIND_NOW=1 "$here/usr/host/bin/irori" --version', run)
+        self.assertIn('exec "$here/usr/host/bin/irori" "$@"', run)
+        self.assertIn('exec "$here/usr/bin/irori" "$@"', run)
+        self.assertIn("IRORI_APPIMAGE_RUNTIME", run)
         self.assertTrue(mode & 0o111)
         # Never leak loader environment variables into child games.
         self.assertNotIn("LD_LIBRARY_PATH", run)
         self.assertNotIn("LD_PRELOAD", run)
         # Bundled libraries are materialized files (not dangling symlinks).
         self.assertNotIn("usr/shared/lib/libxkbcommon.so.0", seen["symlinks"])
+        self.assertNotIn("usr/host/lib/libxkbcommon.so.0", seen["symlinks"])
 
     @needs_posix_links
-    def test_appimage_bundles_transitive_libs_and_keeps_gpu_libs_on_host(self):
+    def test_appimage_bundles_transitive_libs_and_keeps_gpu_and_wayland_libs_on_host(self):
         write_elf(self.binaries / "irori", [
             "libxkbcommon-x11.so.0", "libudev.so.1", "libfontconfig.so.1",
-            "libgcc_s.so.1", "libc.so.6", "libvulkan.so.1", "libGL.so.1", "libdrm.so.2",
+            "libgcc_s.so.1", "libc.so.6", "libvulkan.so.1", "libGL.so.1", "libGLESv2.so.2",
+            "libdrm.so.2", "libwayland-client.so.0", "libwayland-egl.so.1",
         ])
         libraries = package.appimage_libraries([self.binaries / "irori", self.binaries / "irori-ext-host"], "x86_64")
         self.assertEqual(set(libraries), {
@@ -270,8 +361,46 @@ class LinuxPackagingTests(unittest.TestCase):
             "libudev.so.1", "libfontconfig.so.1", "libgcc_s.so.1",
         })
         self.assertEqual(libraries["libxcb-xkb.so.1"], self.system / "lib/x86_64-linux-gnu/libxcb-xkb.so.1")
-        for host_only in ("libvulkan.so.1", "libGL.so.1", "libdrm.so.2"):
+        for host_only in (
+            "libvulkan.so.1", "libGL.so.1", "libGLESv2.so.2", "libdrm.so.2",
+            "libwayland-client.so.0", "libwayland-egl.so.1",
+        ):
             self.assertNotIn(host_only, libraries)
+
+    @needs_posix_links
+    def test_appimage_keeps_wayland_on_host_so_newer_mesa_icds_are_never_shadowed(self):
+        _, seen = self.build_appimage()
+        for name in (
+            "usr/shared/lib/libwayland-client.so.0",
+            "usr/shared/lib/libwayland-egl.so.1",
+            "usr/shared/lib/libffi.so.8",
+        ):
+            self.assertNotIn(name, seen["files"])
+
+    @needs_posix_links
+    def test_appimage_rejects_bundled_glibc_without_dt_relr(self):
+        # Ubuntu 22.04 (glibc 2.35) lacks GLIBC_ABI_DT_RELR, which makes
+        # cross-libc-dlopen segfault on modern host DT_RELR libraries.
+        lib = self.system / "usr/lib/x86_64-linux-gnu"
+        write_elf(lib / "libc.so.6", ["ld-linux-x86-64.so.2"], verdefs=["GLIBC_2.35"])
+        with self.assertRaisesRegex(RuntimeError, r"lacks GLIBC_ABI_DT_RELR.*glibc >= 2\.36"):
+            self.build_appimage()
+
+    @needs_posix_links
+    def test_appimage_only_skips_tarball_and_session_binary(self):
+        (self.binaries / "irori-session").unlink()
+        result, seen = self.build_appimage(appimage_only=True, version_override="9.8.7")
+        output = self.root / "output"
+        expected = output / "Irori-9.8.7-x86_64.AppImage"
+        self.assertEqual(result, expected)
+        self.assertTrue(expected.is_file())
+        self.assertTrue((output / f"{expected.name}.zsync").is_file())
+        self.assertFalse((output / "Irori-9.8.7-linux.tar.gz").exists())
+        self.assertFalse((output / "Irori").exists())
+        self.assertIn("usr/shared/lib/libc.so.6", seen["files"])
+        self.assertIn("usr/host/bin/irori", seen["files"])
+        self.assertNotIn("usr/host/lib/libc.so.6", seen["files"])
+        self.assertNotIn("usr/shared/lib/libwayland-client.so.0", seen["files"])
 
     def test_appimage_refuses_webkitgtk_even_transitively(self):
         write_elf(self.system / "usr/lib/x86_64-linux-gnu/libudev.so.1", ["libgtk-3.so.0", "libc.so.6"])
@@ -417,6 +546,7 @@ class LinuxPackagingTests(unittest.TestCase):
         for env_var, pattern in (
             ("IRORI_SHARUN", "sharun"),
             ("IRORI_URUNTIME", "uruntime"),
+            ("IRORI_PATCHELF", "patchelf"),
             ("IRORI_MKSQUASHFS", "mksquashfs"),
             ("IRORI_ZSYNCMAKE", "zsyncmake"),
         ):
@@ -442,6 +572,7 @@ class LinuxPackagingTests(unittest.TestCase):
         with tarfile.open(tarball) as tar:
             self.assertNotIn("Irori/aria2c", tar.getnames())
         self.assertIn("usr/bin/aria2c", seen["files"])
+        self.assertEqual(seen["symlinks"]["usr/host/bin/aria2c"], "../../bin/aria2c")
         self.assertIn("usr/shared/bin/aria2c-bin", seen["files"])
         self.assertIn("usr/lib/aria2/libssl.so.3", seen["files"])
         self.assertIn("usr/lib/aria2/libcrypto.so.3", seen["files"])
@@ -476,6 +607,18 @@ class LinuxPackagingTests(unittest.TestCase):
             "https://github.com/VHSgunzo/uruntime/releases/download/$uruntime_ver/uruntime-appimage-squashfs-lite-$ARCH",
             release,
         )
+        self.assertIn('cld_ver="v0.2.15"', release)
+        self.assertIn("patchelf", release)
+        self.assertIn("repackage_tag:", release)
+        self.assertIn("*/usr/host/bin/irori", release)
+        self.assertIn("IRORI_APPIMAGE_RUNTIME=host", release)
+        self.assertIn("  linux-appimage:\n", release)
+        self.assertIn("runner: ubuntu-24.04", release)
+        self.assertIn("runner: ubuntu-24.04-arm", release)
+        self.assertIn("GLIBC_ABI_DT_RELR", release)
+        self.assertIn("WAYLAND_DISPLAY=wayland-0", release)
+        self.assertIn("The wayland library could not be loaded", release)
+        self.assertIn("lvp_icd", release)
         self.assertIn("sha256sum -c", release)
         self.assertNotIn("appimagetool", release)
         self.assertNotIn("type2-runtime", release)
@@ -490,6 +633,7 @@ class LinuxPackagingTests(unittest.TestCase):
         with tarfile.open(tarball) as tar:
             self.assertIn("Irori/irori-bnet-gamelogin.exe", tar.getnames())
         self.assertIn("usr/libexec/irori/irori-bnet-gamelogin.exe", seen["files"])
+        self.assertEqual(seen["symlinks"]["usr/host/libexec"], "../libexec")
         self.assertNotIn("usr/bin/irori-bnet-gamelogin.exe", seen["files"])
         self.assertNotIn("usr/shared/bin/irori-bnet-gamelogin.exe", seen["files"])
         self.assertNotEqual(
@@ -546,7 +690,7 @@ class MacPackagingTests(unittest.TestCase):
             self.assertTrue(info[key].strip(), f"{key} must be non-empty")
 
     def test_windows_file_extensions_match_the_runtime(self):
-        source = (Path(package.__file__).resolve().parent.parent / "crates/runtime/src/windows_file.rs").read_text()
+        source = (Path(package.__file__).resolve().parent.parent / "crates/core-io/src/windows_file.rs").read_text()
         line = next(l for l in source.splitlines() if l.startswith("pub const EXTENSIONS"))
         self.assertEqual(re.findall(r'"([a-z]+)"', line), package.WINDOWS_FILE_EXTENSIONS)
 

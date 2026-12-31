@@ -6,7 +6,7 @@ use crate::catalog_sources::{
 use crate::forges::probe::{build_source, parse_repo_url};
 use crate::host::{Host, Os};
 use crate::manifest::ReleaseChannel;
-use irori_core::AppSettings;
+use irori_settings_schema::AppSettings;
 
 #[test]
 fn malformed_quotes_cannot_create_or_change_a_local_engine() {

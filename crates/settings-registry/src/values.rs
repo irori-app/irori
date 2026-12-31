@@ -1,5 +1,5 @@
 //! Read the values behind conditions on registered fields.
-use irori_core::GamescopeSettings;
+use irori_settings_schema::GamescopeSettings;
 use serde_json::Value;
 
 /// The value at a dotted path.

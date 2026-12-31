@@ -4,7 +4,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, App, Hsla};
-use irori_core::settings::{
+use irori_settings_schema::settings::{
     LibraryBackground, LibraryBackgroundBlur, LibraryLayout, Translucency, UiPrefs,
 };
 use irori_ui::i18n::t;
@@ -98,7 +98,7 @@ pub(super) fn build_backdrop_tab(
                     .into_iter()
                     .map(|(strength, id)| {
                         let cover = irori_ui::components::GameCover::new(game.clone())
-                            .shape(irori_core::settings::CoverShape::Banner)
+                            .shape(irori_settings_schema::settings::CoverShape::Banner)
                             .width(rems(5.))
                             .height(rems(2.8))
                             .radius(px(6.));

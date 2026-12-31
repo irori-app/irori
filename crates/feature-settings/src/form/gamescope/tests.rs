@@ -3,8 +3,9 @@ use super::{
     scaling::presets,
 };
 use gpui_kit::AppContext as _;
-use irori_core::{GameId, GameSettings, GamescopeSettings, Runner, settings::FpsLimiter};
+use irori_core::{GameId, Runner};
 use irori_services::displays::{Display, DisplayMode};
+use irori_settings_schema::{FpsLimiter, GameSettings, GamescopeSettings};
 
 fn monitor() -> Display {
     Display {

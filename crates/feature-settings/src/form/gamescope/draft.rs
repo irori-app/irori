@@ -5,60 +5,8 @@ use crate::form::ReturnToChanged;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{Context, Div, ParentElement as _, Styled as _, Window};
-use irori_core::settings::GameSettingsOverrides;
+pub(in crate::form) use irori_settings_registry::form_rules::GamescopeDraft as Draft;
 use irori_ui::{backend, i18n::t};
-use serde_json::{Map, Value};
-use std::collections::BTreeMap;
-
-#[derive(Default)]
-pub(in crate::form) struct Draft {
-    reset: bool,
-    changes: BTreeMap<&'static str, Value>,
-}
-
-impl Draft {
-    pub(in crate::form) fn stage(&mut self, path: &'static str, value: &Value) -> bool {
-        if !path.starts_with("gamescope.")
-            && !matches!(
-                path,
-                "enableFSR"
-                    | "enableWineWayland"
-                    | "enableDXVKFpsLimit"
-                    | "DXVKFpsCap"
-                    | "iroriFpsLimiter"
-            )
-        {
-            return false;
-        }
-        self.changes.insert(path, value.clone());
-        true
-    }
-
-    pub(super) fn reset_group(&mut self) {
-        self.reset = true;
-        self.changes
-            .retain(|path, _| !path.starts_with("gamescope."));
-    }
-
-    pub(in crate::form) fn apply_to(&self, overrides: &mut GameSettingsOverrides) {
-        if self.reset {
-            overrides.reset("gamescope");
-        }
-        for (&path, value) in &self.changes {
-            if let Some(key) = path.strip_prefix("gamescope.") {
-                let gs = overrides
-                    .0
-                    .entry("gamescope")
-                    .or_insert_with(|| Value::Object(Map::new()));
-                if let Some(fields) = gs.as_object_mut() {
-                    fields.insert(key.into(), value.clone());
-                }
-            } else {
-                overrides.set(path, value.clone());
-            }
-        }
-    }
-}
 
 impl SettingsForm {
     /// Treat a width and height as a single write, including a return to Auto.
@@ -71,7 +19,7 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
-        let assign = |gs: &mut irori_core::GamescopeSettings| {
+        let assign = |gs: &mut irori_settings_schema::GamescopeSettings| {
             if gs.is_enabled() && !gs.sets_window() {
                 gs.enabled = Some(true);
             }

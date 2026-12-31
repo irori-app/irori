@@ -70,6 +70,9 @@ LARGE_PR_LABEL_COLOR = "fbca04"
 LARGE_PR_LABEL_DESCRIPTION = "Pull request adds more than 1,000 lines across *.rs files"
 LARGE_RS_WARN_LINES = 800
 NO_VISUAL_CHANGE_LABEL = "no-visual-change"
+DEPS_APPROVED_LABEL = "deps-approved"
+COMPAT_CORPUS_PREFIX = "tests/compat_corpus/"
+COMPAT_CORPUS_VERSION_RE = re.compile(r"^tests/compat_corpus/(v[0-9A-Za-z_.-]+)/")
 LOCALE_CODES = (
     "en",
     "cs",
@@ -607,7 +610,8 @@ def is_ui_path(path: str) -> bool:
     """Return True when ``path`` is a UI source file in the app or website."""
     normalized = path.replace("\\", "/").lstrip("./")
     return (
-        normalized.startswith(("crates/ui/src/", "crates/ui-kit/src/", "crates/ui-bigpicture/src/",
+        normalized.startswith(("crates/ui/src/", "crates/ui-kit/src/", "crates/ui-desktop/src/",
+                               "crates/ui-dialogs/src/", "crates/ui-bigpicture/src/",
                                "crates/prefix-ui/src/", "assets/themes/", "assets/brand/"))
         or bool(UI_FEATURE_SRC_RE.match(normalized))
         or normalized.startswith("crates/irori/src/shell")
@@ -1019,7 +1023,10 @@ def _disk_read_json_dict(
     return True, parsed, err
 
 
-def _parse_locale_diff_entries(name_status_output: str) -> tuple[
+def _parse_locale_diff_entries(
+    name_status_output: str,
+    excluded_prefixes: Iterable[str] = (),
+) -> tuple[
     dict[str, set[str]],
     dict[tuple[str, str], str],
     list[str],
@@ -1029,6 +1036,7 @@ def _parse_locale_diff_entries(name_status_output: str) -> tuple[
     old_path_by_head: dict[tuple[str, str], str] = {}
     unknown_locale_problems: list[str] = []
     valid_codes = frozenset(LOCALE_CODES)
+    excluded = tuple(excluded_prefixes)
 
     for raw_line in name_status_output.splitlines():
         if not raw_line.strip():
@@ -1042,6 +1050,9 @@ def _parse_locale_diff_entries(name_status_output: str) -> tuple[
             old_rel = None
             new_rel = parts[1].strip().replace("\\", "/")
         else:
+            continue
+
+        if excluded and any(new_rel.startswith(pref) for pref in excluded):
             continue
 
         p = Path(new_rel)
@@ -1150,6 +1161,163 @@ def _evaluate_touched_locales(
     return problems
 
 
+def discover_locale_dirs(repo_root: Path) -> list[str]:
+    """Auto-discover active ``crates/*/locales`` directories containing JSON catalogs."""
+    root = repo_root.resolve()
+    excluded = load_excluded_crates(root)
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    found: list[str] = []
+    for child in sorted(crates_dir.iterdir()):
+        if not child.is_dir():
+            continue
+        crate_prefix = f"crates/{child.name}/"
+        if any(crate_prefix.startswith(pref) for pref in excluded):
+            continue
+        loc_dir = child / "locales"
+        if not loc_dir.is_dir():
+            continue
+        if (loc_dir / "en.json").is_file() or any(loc_dir.glob("*.json")):
+            found.append(f"crates/{child.name}/locales")
+    return found
+
+
+def check_all_i18n_catalogs(repo_root: Path | None = None) -> list[str]:
+    """Validate 19-locale parity, placeholders, and cross-crate uniqueness across all ``crates/*/locales/``."""
+    root = (repo_root or Path.cwd()).resolve()
+    valid_codes = frozenset(LOCALE_CODES)
+    problems: list[str] = []
+    seen_keys: dict[str, str] = {}
+
+    for locales_dir in discover_locale_dirs(root):
+        dir_path = root / locales_dir
+        for json_file in sorted(dir_path.glob("*.json")):
+            if json_file.stem not in valid_codes:
+                problems.append(
+                    f"{locales_dir}/{json_file.name}: unknown locale code '{json_file.stem}' "
+                    f"(expected one of {', '.join(LOCALE_CODES)})."
+                )
+
+        en_rel = f"{locales_dir}/en.json"
+        _, en_cat, en_err = _disk_read_json_dict(root, en_rel)
+        if en_cat is None:
+            detail = f" ({en_err})" if en_err else ""
+            problems.append(f"{en_rel}: missing or invalid JSON catalog{detail}.")
+            continue
+        if not en_cat:
+            problems.append(f"{en_rel}: catalog is empty.")
+            continue
+
+        blank_en = sorted(k for k, v in en_cat.items() if not isinstance(v, str) or not v.strip())
+        if blank_en:
+            sample = ", ".join(blank_en[:5])
+            if len(blank_en) > 5:
+                sample += f" (+{len(blank_en) - 5} more)"
+            problems.append(
+                f"{en_rel} has empty or non-string translation value(s) for: {sample}."
+            )
+
+        for key in sorted(en_cat):
+            prev_dir = seen_keys.get(key)
+            if prev_dir is not None:
+                problems.append(
+                    f"{en_rel}: duplicate localization key '{key}' already defined in {prev_dir}/en.json."
+                )
+            else:
+                seen_keys[key] = locales_dir
+
+        for code in LOCALE_CODES:
+            if code == "en":
+                continue
+            code_rel = f"{locales_dir}/{code}.json"
+            _, loc_cat, loc_err = _disk_read_json_dict(root, code_rel)
+            if loc_cat is None:
+                detail = f" ({loc_err})" if loc_err else ""
+                problems.append(f"{code_rel}: missing or invalid JSON catalog{detail}.")
+                continue
+
+            missing = sorted(
+                k
+                for k in en_cat
+                if not isinstance(loc_cat.get(k), str) or not str(loc_cat.get(k)).strip()
+            )
+            if missing:
+                sample = ", ".join(missing[:5])
+                if len(missing) > 5:
+                    sample += f" (+{len(missing) - 5} more)"
+                problems.append(
+                    f"{code_rel} is missing non-empty translations for English key(s): {sample}."
+                )
+
+            orphans = sorted(k for k in loc_cat if k not in en_cat)
+            if orphans:
+                sample = ", ".join(orphans[:5])
+                if len(orphans) > 5:
+                    sample += f" (+{len(orphans) - 5} more)"
+                problems.append(
+                    f"{code_rel} contains orphan key(s) absent from en.json: {sample}."
+                )
+
+            bad_placeholders = sorted(
+                k
+                for k, v in loc_cat.items()
+                if k in en_cat
+                and isinstance(v, str)
+                and isinstance(en_cat.get(k), str)
+                and _placeholders(v) != _placeholders(str(en_cat[k]))
+            )
+            if bad_placeholders:
+                sample = ", ".join(bad_placeholders[:5])
+                if len(bad_placeholders) > 5:
+                    sample += f" (+{len(bad_placeholders) - 5} more)"
+                problems.append(
+                    f"{code_rel} has mismatched '{{placeholder}}' tokens vs en.json for key(s): {sample}."
+                )
+
+    return problems
+
+
+def _git_duplicate_en_key_problems(root: Path, rev: str) -> list[str]:
+    """Detect duplicate keys across all ``crates/*/locales/en.json`` at git revision ``rev``."""
+    ls_proc = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", rev, "crates/"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if ls_proc.returncode != 0:
+        return []
+    excluded = load_excluded_crates(root)
+    en_paths: list[str] = []
+    for raw in ls_proc.stdout.splitlines():
+        norm = raw.strip().replace("\\", "/")
+        p = Path(norm)
+        if len(p.parts) == 4 and p.parts[0] == "crates" and p.parts[2] == "locales" and p.name == "en.json":
+            if any(norm.startswith(pref) for pref in excluded):
+                continue
+            en_paths.append(norm)
+
+    seen_keys: dict[str, str] = {}
+    problems: list[str] = []
+    for rel in sorted(en_paths):
+        exists, parsed, _ = _git_read_json_dict(root, rev, rel)
+        if not exists or parsed is None:
+            continue
+        for key in sorted(parsed):
+            prev = seen_keys.get(key)
+            if prev is not None:
+                problems.append(
+                    f"{rel}: duplicate localization key '{key}' already defined in {prev}."
+                )
+            else:
+                seen_keys[key] = rel
+    return problems
+
+
 def git_i18n_parity_problems(
     base_sha: str,
     head_sha: str,
@@ -1186,7 +1354,10 @@ def git_i18n_parity_problems(
         encoding="utf-8",
         errors="replace",
     )
-    touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(diff_proc.stdout)
+    excluded = load_excluded_crates(root)
+    touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(
+        diff_proc.stdout, excluded_prefixes=excluded
+    )
     if not touched_by_dir and not unknown_problems:
         return []
 
@@ -1199,6 +1370,8 @@ def git_i18n_parity_problems(
             lambda rel: _git_read_json_dict(root, head_sha, rel),
         )
     )
+    if any("en" in codes for codes in touched_by_dir.values()):
+        problems.extend(_git_duplicate_en_key_problems(root, head_sha))
     return problems
 
 
@@ -1279,8 +1452,9 @@ def working_tree_i18n_parity_problems(
         if untracked.strip():
             combined_lines.append(f"A\t{untracked.strip()}")
 
+    excluded = load_excluded_crates(root)
     touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(
-        "\n".join(combined_lines)
+        "\n".join(combined_lines), excluded_prefixes=excluded
     )
     if not touched_by_dir and not unknown_problems:
         return []
@@ -1538,6 +1712,240 @@ def _parse_bool(raw: str | None) -> bool:
     return raw.strip().lower() in {"1", "true", "yes"}
 
 
+def cargo_lock_package_count(lock_text: str) -> int:
+    """Count external ``[[package]]`` entries (with ``source``) in ``Cargo.lock``.
+
+    Workspace-local first-party crates omit ``source`` in ``Cargo.lock`` so
+    splitting an internal crate never triggers a false third-party dependency
+    review requirement.
+    """
+    try:
+        data = tomllib.loads(lock_text)
+        pkgs = data.get("package")
+        if isinstance(pkgs, list):
+            return sum(
+                1
+                for pkg in pkgs
+                if isinstance(pkg, dict)
+                and isinstance(pkg.get("source"), str)
+                and bool(pkg["source"].strip())
+            )
+    except tomllib.TOMLDecodeError:
+        pass
+    return sum(1 for line in lock_text.splitlines() if line.strip().startswith("source = "))
+
+
+def check_cargo_lock_growth(
+    base_count: int,
+    head_count: int,
+    *,
+    labels: Iterable[str] = (),
+    bot: bool = False,
+) -> list[str]:
+    """Require the ``deps-approved`` label when a non-bot PR increases external Cargo.lock packages."""
+    if bot or head_count <= base_count:
+        return []
+    if DEPS_APPROVED_LABEL in set(labels):
+        return []
+    delta = head_count - base_count
+    return [
+        f"Cargo.lock increased from {base_count} to {head_count} external packages (+{delta}). "
+        f"Review the new transitive dependency tree and apply the '{DEPS_APPROVED_LABEL}' label."
+    ]
+
+
+def git_cargo_lock_problems(
+    base_sha: str,
+    head_sha: str,
+    *,
+    labels: Iterable[str] = (),
+    bot: bool = False,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Check whether ``Cargo.lock`` gained packages between ``base_sha`` and ``head_sha``."""
+    if bot:
+        return []
+    root = (repo_root or Path.cwd()).resolve()
+    mb_proc = subprocess.run(
+        ["git", "merge-base", base_sha, head_sha],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    base_rev = mb_proc.stdout.strip() if mb_proc.returncode == 0 and mb_proc.stdout.strip() else base_sha
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", base_rev, head_sha, "--", "Cargo.lock"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if diff_proc.returncode != 0 or "Cargo.lock" not in diff_proc.stdout.splitlines():
+        return []
+
+    base_show = subprocess.run(
+        ["git", "show", f"{base_rev}:Cargo.lock"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    head_show = subprocess.run(
+        ["git", "show", f"{head_sha}:Cargo.lock"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if base_show.returncode != 0 or head_show.returncode != 0:
+        return []
+    return check_cargo_lock_growth(
+        cargo_lock_package_count(base_show.stdout),
+        cargo_lock_package_count(head_show.stdout),
+        labels=labels,
+        bot=bot,
+    )
+
+
+def check_compat_corpus_immutability(
+    name_status_output: str,
+    existing_version_dirs: Iterable[str] = (),
+) -> list[str]:
+    """Reject modifications, deletions, or mutations of existing ``tests/compat_corpus/v*`` snapshots."""
+    frozen_versions = {v.strip().strip("/") for v in existing_version_dirs if v.strip()}
+    problems: list[str] = []
+    for raw_line in name_status_output.splitlines():
+        if not raw_line.strip():
+            continue
+        parts = raw_line.split("\t")
+        status = parts[0].strip()
+        if status.startswith(("R", "C")) and len(parts) >= 3:
+            old_path = parts[1].strip().replace("\\", "/")
+            new_path = parts[2].strip().replace("\\", "/")
+            if status.startswith("R"):
+                old_m = COMPAT_CORPUS_VERSION_RE.match(old_path)
+                if old_m:
+                    problems.append(
+                        f"{old_path}: existing persistence snapshot under tests/compat_corpus/v* is immutable "
+                        "and must not be renamed or removed; add a new version directory instead."
+                    )
+            new_m = COMPAT_CORPUS_VERSION_RE.match(new_path)
+            if new_m and new_m.group(1) in frozen_versions:
+                problems.append(
+                    f"{new_path}: cannot add or overwrite files inside existing frozen snapshot "
+                    f"directory tests/compat_corpus/{new_m.group(1)}/; create a new version directory instead."
+                )
+            continue
+
+        if len(parts) < 2:
+            continue
+        path = parts[1].strip().replace("\\", "/")
+        match = COMPAT_CORPUS_VERSION_RE.match(path)
+        if not match:
+            continue
+        ver_dir = match.group(1)
+        if status.startswith("A"):
+            if ver_dir in frozen_versions:
+                problems.append(
+                    f"{path}: cannot add files into existing frozen snapshot directory "
+                    f"tests/compat_corpus/{ver_dir}/; create a new version directory instead."
+                )
+        else:
+            problems.append(
+                f"{path}: existing persistence snapshot under tests/compat_corpus/v* is immutable "
+                "and must not be modified or deleted; add a new version directory instead."
+            )
+    return problems
+
+
+def git_compat_corpus_problems(
+    base_sha: str,
+    head_sha: str,
+    *,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Enforce immutability of existing snapshots in ``tests/compat_corpus/v*``."""
+    root = (repo_root or Path.cwd()).resolve()
+    mb_proc = subprocess.run(
+        ["git", "merge-base", base_sha, head_sha],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    base_rev = mb_proc.stdout.strip() if mb_proc.returncode == 0 and mb_proc.stdout.strip() else base_sha
+
+    diff_proc = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--name-status",
+            "-M",
+            base_rev,
+            head_sha,
+            "--",
+            "tests/compat_corpus",
+        ],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if diff_proc.returncode != 0 or not diff_proc.stdout.strip():
+        return []
+
+    tree_proc = subprocess.run(
+        ["git", "ls-tree", "-d", "--name-only", base_rev, "tests/compat_corpus/"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    existing_versions: set[str] = set()
+    if tree_proc.returncode == 0:
+        for line in tree_proc.stdout.splitlines():
+            clean = line.strip().replace("\\", "/")
+            if clean.startswith(COMPAT_CORPUS_PREFIX):
+                sub = clean[len(COMPAT_CORPUS_PREFIX) :].split("/", 1)[0]
+                if sub.startswith("v"):
+                    existing_versions.add(sub)
+
+    return check_compat_corpus_immutability(diff_proc.stdout, existing_versions)
+
+
+def git_catalog_reuse_notices(
+    base_sha: str,
+    head_sha: str,
+    *,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Run advisory ``catalog.py suggest-diff`` on feature/store additions."""
+    root = (repo_root or Path.cwd()).resolve()
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    try:
+        import catalog  # noqa: PLC0415
+    except ImportError:
+        return []
+    return catalog.suggest_reuse_for_diff(root, base_sha=base_sha, head_sha=head_sha)
+
+
 def main(argv: list[str]) -> int:
     env_rs_added = os.environ.get("PR_RS_ADDED")
     default_rs_added = int(env_rs_added) if env_rs_added and env_rs_added.strip() else None
@@ -1572,11 +1980,16 @@ def main(argv: list[str]) -> int:
     err_prefix = "::error::" if is_gha else "error: "
 
     if args.check_i18n:
-        i18n_problems = working_tree_i18n_parity_problems(base_sha=args.base_sha)
+        all_problems = check_all_i18n_catalogs()
+        wt_problems = working_tree_i18n_parity_problems(base_sha=args.base_sha)
+        i18n_problems = list(dict.fromkeys([*all_problems, *wt_problems]))
         for problem in i18n_problems:
             print(f"{err_prefix}{problem}")
         if not i18n_problems:
-            print("OK: 19-locale i18n catalog parity verified")
+            catalog_count = len(discover_locale_dirs(Path.cwd()))
+            print(
+                f"OK: 19-locale i18n catalog parity verified across {catalog_count} catalog(s)"
+            )
         return 1 if i18n_problems else 0
 
     if args.sync_large_pr_label:
@@ -1652,16 +2065,35 @@ def main(argv: list[str]) -> int:
 
     bot = args.head.startswith(BOT_PREFIXES)
     warn_prefix = "::warning::" if is_gha else "warning: "
+    notice_prefix = "::notice::" if is_gha else "notice: "
     for warning in check_large_pr(rs_added, bot=bot):
         print(f"{warn_prefix}{warning}")
+    changed_files: list[str] = []
+    if args.base_sha and args.head_sha:
+        changed_files = git_changed_files(args.base_sha, args.head_sha)
     if not bot and args.base_sha and args.head_sha:
         problems.extend(git_i18n_parity_problems(args.base_sha, args.head_sha))
+        if "Cargo.lock" in changed_files:
+            problems.extend(
+                git_cargo_lock_problems(
+                    args.base_sha, args.head_sha, labels=parsed_labels, bot=bot
+                )
+            )
         for warning in git_large_rs_warnings(args.base_sha, args.head_sha):
             print(f"{warn_prefix}{warning}")
+        if any(
+            (p.startswith("crates/feature-") or p.startswith("crates/store-"))
+            and p.endswith(".rs")
+            for p in changed_files
+        ):
+            for note in git_catalog_reuse_notices(args.base_sha, args.head_sha):
+                print(f"{notice_prefix}{note}")
     if args.base_sha and args.head_sha:
+        if any(p.startswith(COMPAT_CORPUS_PREFIX) for p in changed_files):
+            problems.extend(git_compat_corpus_problems(args.base_sha, args.head_sha))
         waiver = NO_VISUAL_CHANGE_LABEL in parsed_labels
         ui_problems = check_ui_screenshots(
-            git_changed_files(args.base_sha, args.head_sha), body,
+            changed_files, body,
             labels=parsed_labels,
             approved=waiver and not args.draft and _waiver_approved(args.base_sha, args.head_sha),
         )

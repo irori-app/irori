@@ -206,7 +206,7 @@ fn asset_url(base: &str, format: &str, file: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::api::Endpoints;
-    use irori_depot::test_server::{Req, Resp, TestServer};
+    use irori_test_server::{Req, Resp, TestServer};
 
     fn input_json(req: &Req) -> Value {
         let query = req.path.split_once('?').unwrap().1;

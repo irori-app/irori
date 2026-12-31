@@ -15,6 +15,7 @@ pub use downloads::{
     any_download_busy, download_command_keywords, download_commands, keep_on,
     open_add_download_dialog, run_download_command,
 };
+pub use i18n::CATALOGS;
 
 gpui_kit::actions!(
     manage,

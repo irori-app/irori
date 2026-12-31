@@ -9,7 +9,7 @@
 //!    plus the user's `SteamID64`, creating no Steam login session at all.
 
 use anyhow::{Result, bail};
-use irori_core::AppSettings;
+use irori_settings_schema::AppSettings;
 
 pub use crate::account::{api_key_login_input, web_login_input};
 pub use irori_steam_api::SteamError;

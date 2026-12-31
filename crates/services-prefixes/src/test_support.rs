@@ -6,9 +6,10 @@ use std::sync::{Arc, OnceLock};
 use anyhow::{Result, bail};
 use irori_core::{
     ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo,
+    InstalledInfo, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest,
+    UserInfo,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 pub(crate) fn init_test_paths() -> &'static Path {
     static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
@@ -55,7 +56,7 @@ pub(crate) fn win_game(runner: Runner, app: &str, title: &str) -> GameInfo {
 }
 
 #[irori_core::async_trait]
-impl Store for StubStore {
+impl Store<irori_settings_schema::GameSettings> for StubStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }

@@ -2,7 +2,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::{GameHudMode, GameInfo, GameSettings, Runner};
+use irori_core::{GameInfo, Runner};
+use irori_settings_schema::{GameHudMode, GameSettings};
 use irori_ui::i18n::{t, t_args};
 
 use super::super::preview::raw_install_size;
@@ -33,7 +34,7 @@ impl BigPictureView {
     fn describe_controller_option(
         &self,
         item: &OptionItem,
-        gs: &irori_core::GameSettings,
+        gs: &irori_settings_schema::GameSettings,
         cx: &App,
     ) -> Option<RowView> {
         let pick = |label| ControlDisplay::Picker { label, fill: None };
@@ -61,7 +62,7 @@ impl BigPictureView {
                             t("bigpicture.options.controller_inherit_off_desc"),
                         )
                     }
-                } else if raw == irori_core::controller_prefs::GAME_PROFILE_OFF {
+                } else if raw == irori_settings_schema::controller_prefs::GAME_PROFILE_OFF {
                     (
                         t("bigpicture.options.controller_off_label"),
                         t("bigpicture.options.controller_off_desc"),

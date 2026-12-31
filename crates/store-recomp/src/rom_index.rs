@@ -9,7 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::{AppSettings, paths};
+use irori_core::paths;
+use irori_settings_schema::AppSettings;
 
 use crate::byod::{has_game_dump_marker, match_tokens, origin_extensions, origin_hints};
 use crate::copy_match::{DetectedCopy, DetectedSource};

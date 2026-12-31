@@ -591,7 +591,7 @@ fn netsh_exe() -> std::path::PathBuf {
 #[cfg(windows)]
 fn run_netsh_firewall(args: &[&str]) -> Result<std::process::ExitStatus> {
     let mut cmd = std::process::Command::new(netsh_exe());
-    irori_core::process::hide_console(&mut cmd);
+    irori_core::cmd_spec::hide_console(&mut cmd);
     cmd.args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

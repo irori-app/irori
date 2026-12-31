@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::json_store;
+use irori_core_io::json_store;
 
 use crate::manifest::{Arg, EngineKind, EngineManifest, LaunchTemplate, PerOs, Source};
 use crate::portable::PortableLayout;
@@ -62,7 +62,7 @@ pub struct CustomEngine {
 /// Split an argument line into arguments, refusing placeholders Irori does
 /// not fill in (a typo would otherwise reach the emulator as text).
 pub fn parse_args(line: &str) -> Result<Vec<String>> {
-    let args = irori_core::process::split_args_checked(line)?;
+    let args = irori_core::cmd_spec::split_args_checked(line)?;
     for arg in &args {
         let mut rest = arg.as_str();
         while let Some((_, after)) = rest.split_once('{') {
@@ -102,7 +102,7 @@ fn quote(arg: &str) -> String {
         return arg.to_string();
     }
     if cfg!(windows) {
-        irori_core::process::windows_arg(arg)
+        irori_core::cmd_spec::windows_arg(arg)
     } else {
         format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
     }

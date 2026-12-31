@@ -9,9 +9,11 @@ use std::path::Path;
 #[cfg(unix)]
 use anyhow::{Context as _, Result};
 #[cfg(unix)]
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 #[cfg(unix)]
-use irori_core::{LaunchPlan, LaunchRequest, OpContext, XboxProblem};
+use irori_core::{LaunchPlan, XboxProblem};
+#[cfg(unix)]
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use crate::State;
 #[cfg(unix)]
@@ -229,7 +231,7 @@ impl XboxStore {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| view.path().to_path_buf());
         let mut args: Vec<String> =
-            irori_core::process::split_program_args(true, &request.settings.launcher_args);
+            irori_core::cmd_spec::split_program_args(true, &request.settings.launcher_args);
         args.extend(request.extra_args.iter().cloned());
         let command = CommandSpec::new(program)
             .args(prefix)

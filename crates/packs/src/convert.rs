@@ -217,7 +217,7 @@ pub fn write_converted_pack(converted: &ConvertedPack, dest_dir: &Path) -> Resul
     std::fs::write(dest_dir.join("manifest.json"), format!("{json}\n"))
         .context("write converted manifest.json")?;
     if let Some((filename, bytes)) = &converted.wallpaper_asset {
-        let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(filename))
+        let Some(clean) = irori_core_io::archive_guard::relative_entry_path(Path::new(filename))
         else {
             bail!("unsafe wallpaper asset filename `{filename}`");
         };

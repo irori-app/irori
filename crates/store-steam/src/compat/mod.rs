@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::host;
+use irori_core_io::host;
 
 pub use launch_options::{
     COMMAND, variable, with_dll_overrides, with_variable, without_dll_overrides,
@@ -157,9 +157,9 @@ pub(crate) fn edit_file(
     if edited == text {
         return Ok(false);
     }
-    irori_core::json_store::write_bytes(backup, text.as_bytes())
+    irori_core_io::json_store::write_bytes(backup, text.as_bytes())
         .with_context(|| format!("Couldn't keep a copy of {}", file.display()))?;
-    irori_core::json_store::write_bytes(file, edited.as_bytes())
+    irori_core_io::json_store::write_bytes(file, edited.as_bytes())
         .with_context(|| format!("Couldn't save {}", file.display()))?;
     Ok(true)
 }
@@ -323,7 +323,7 @@ pub(crate) async fn close_steam(steam_dir: &Path) -> Result<()> {
         Some(steam) => steam.arg("-shutdown"),
         None => host::preferred_command(crate::client::open_url("steam://exit")).await,
     };
-    irori_core::process::run(&command, Default::default())
+    irori_core_io::process::run(&command, Default::default())
         .await
         .context("Steam couldn't be asked to close")?;
     let deadline = tokio::time::Instant::now() + CLOSE_TIMEOUT;

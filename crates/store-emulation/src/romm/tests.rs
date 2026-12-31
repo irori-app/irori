@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use irori_core::{
-    AppSettings, EventBus, GameSettings, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchEnvironment, LaunchRequest, OpContext, Outcome, RemoveArgs, Runner, SessionExpired,
-    Store as _,
+    EventBus, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchEnvironment, Outcome,
+    RemoveArgs, Runner, SessionExpired, Store as _,
 };
-use irori_depot::test_server::{Resp, TestServer};
 use irori_engines::systems;
 use irori_romm_api::{Platform, RommError};
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext};
+use irori_test_server::{Resp, TestServer};
 use parking_lot::RwLock;
 use serde_json::json;
 
@@ -60,7 +60,7 @@ fn bin_resp(content_type: &str, body: Vec<u8>) -> Resp {
     }
 }
 
-fn check_auth(req: &irori_depot::test_server::Req) -> bool {
+fn check_auth(req: &irori_test_server::Req) -> bool {
     req.header("authorization") == Some(&format!("Bearer {TEST_TOKEN}"))
 }
 

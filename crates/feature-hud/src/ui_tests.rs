@@ -6,8 +6,9 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, Render, TestAppContext, VisualTestContext,
     Window, WindowBounds, WindowOptions, px, size,
 };
-use irori_core::{GlobalHudMode, HudBackend, HudColorPalette, HudPosition, HudPreset, Paths};
+use irori_core::Paths;
 use irori_services::Backend;
+use irori_settings_schema::{GlobalHudMode, HudBackend, HudColorPalette, HudPosition, HudPreset};
 
 use crate::hud::{HudPanel, HudPanelScope};
 
@@ -30,7 +31,7 @@ fn open_at<V: Render>(
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
     backend
         .settings
-        .update_app(|a| *a = irori_core::AppSettings::default());
+        .update_app(|a| *a = irori_settings_schema::AppSettings::default());
     cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);

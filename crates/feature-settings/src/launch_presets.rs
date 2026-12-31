@@ -8,6 +8,8 @@ use dialog::open_apply_dialog;
 #[cfg(test)]
 pub(crate) use dialog::{filter_games, installed_games};
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -19,9 +21,10 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::{GameId, LaunchPreset};
+use irori_core::GameId;
 use irori_runtime::graphics::HostGraphics;
-use irori_ui::components::Pill;
+use irori_settings_schema::{GameSettings, GameSettingsOverrides, LaunchPreset};
+use irori_ui::components::{ConfirmModalSpec, Pill, open_confirm_for_entity, open_confirm_modal};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_strong, hover_wash};
@@ -29,68 +32,14 @@ use irori_ui::{UiColors, backend, models};
 
 use crate::form::FormTarget;
 use crate::i18n::LanguageStamp;
-use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, capsule_input_shell, open_confirm_dialog};
+use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell};
 
-/// Translation key stem of a built-in preset (`builtin:steam-deck-handheld`
-/// → `settings.presets.builtin.steam_deck_handheld`).
-pub(crate) fn builtin_key(id: &str) -> Option<String> {
-    let slug = id.strip_prefix("builtin:")?;
-    Some(format!(
-        "settings.presets.builtin.{}",
-        slug.replace('-', "_")
-    ))
-}
-
-/// Translation key naming one settings key a preset holds.
-pub(crate) fn setting_label_key(key: &str) -> &'static str {
-    match key {
-        "gamescope" => "settings.group.gamescope",
-        crate::launch_programs::KEY => "settings.field.panel_launch_programs.label",
-        _ => crate::registry::find(key).map_or("settings.presets.other_setting", |f| f.label),
-    }
-}
-
-/// The preset's name in the interface language.
-pub(crate) fn preset_name(preset: &LaunchPreset) -> SharedString {
-    match builtin_key(&preset.id) {
-        Some(stem) => t(&format!("{stem}.name")),
-        None => preset.name.clone().into(),
-    }
-}
-
-/// What the preset does: Irori's own description, or the settings it holds.
-pub(super) fn preset_description(preset: &LaunchPreset) -> SharedString {
-    if let Some(stem) = builtin_key(&preset.id) {
-        return t(&format!("{stem}.description"));
-    }
-    let names: Vec<String> = preset
-        .keys()
-        .into_iter()
-        .map(|k| t(setting_label_key(k)).to_string())
-        .collect();
-    t_args("settings.presets.sets", &[("settings", &names.join(", "))])
-}
-
-/// Whether applying this built-in preset to global game defaults is risky
-/// because it throttles hardware or limits compatibility for modern games.
-pub(crate) fn is_per_game_oriented(preset: &LaunchPreset) -> bool {
-    preset.id == "builtin:older-32-bit-game"
-}
-
-/// Short setting labels shown as tags under a preset row.
-fn preset_tags(preset: &LaunchPreset) -> Vec<SharedString> {
-    const MAX_TAGS: usize = 4;
-    let keys = preset.keys();
-    let mut tags: Vec<SharedString> = keys
-        .iter()
-        .take(MAX_TAGS)
-        .map(|k| t(setting_label_key(k)))
-        .collect();
-    if keys.len() > MAX_TAGS {
-        tags.push(format!("+{}", keys.len() - MAX_TAGS).into());
-    }
-    tags
-}
+#[cfg(test)]
+pub(crate) use irori_settings_registry::launch_presets::builtin_key;
+pub(crate) use irori_settings_registry::launch_presets::{
+    is_per_game_oriented, preset_name, setting_label_key,
+};
+pub(super) use irori_settings_registry::launch_presets::{preset_description, preset_tags};
 
 /// Whether NVIDIA-only built-in presets should be hidden on this host/target.
 pub(super) fn should_hide_nvidia_preset(target: &FormTarget, has_nvidia_gpu: Option<bool>) -> bool {
@@ -175,25 +124,22 @@ impl LaunchPresetsPanel {
     fn apply(&mut self, preset: LaunchPreset, window: &mut Window, cx: &mut Context<Self>) {
         if self.game().is_none() && is_per_game_oriented(&preset) {
             let name = preset_name(&preset);
-            let this = cx.entity().downgrade();
-            open_confirm_dialog(
-                ConfirmDialogSpec {
-                    id_prefix: "preset-apply-defaults",
-                    icon: IconName::TriangleAlert,
-                    title: t_args(
+            open_confirm_for_entity(
+                ConfirmModalSpec::new(
+                    "preset-apply-defaults",
+                    IconName::TriangleAlert,
+                    t_args(
                         "settings.presets.confirm_defaults.title",
                         &[("preset", &name)],
                     ),
-                    description: t("settings.presets.confirm_defaults.description"),
-                    confirm_label: t("settings.presets.apply_defaults"),
-                    danger: true,
-                },
-                move |window, cx| {
-                    this.update(cx, |this, cx| this.apply_now(preset.clone(), window, cx))
-                        .ok();
-                },
+                    t("settings.presets.confirm_defaults.description"),
+                    t("settings.common.cancel"),
+                    t("settings.presets.apply_defaults"),
+                )
+                .danger(true),
                 window,
                 cx,
+                move |this, window, cx| this.apply_now(preset.clone(), window, cx),
             );
             return;
         }
@@ -223,10 +169,7 @@ impl LaunchPresetsPanel {
             .unwrap_or_default();
         let overrides = match self.game() {
             Some(id) => b.settings.cached_overrides(id).unwrap_or_default(),
-            None => irori_core::GameSettingsOverrides::diff(
-                &irori_core::GameSettings::default(),
-                &b.settings.app().game,
-            ),
+            None => GameSettingsOverrides::diff(&GameSettings::default(), &b.settings.app().game),
         };
         self.draft = LaunchPreset::capture(String::new(), suggestion, &overrides);
         self.omitted.clear();
@@ -318,7 +261,7 @@ impl LaunchPresetsPanel {
         );
     }
 
-    fn confirm_remove(
+    fn prompt_remove_preset(
         &mut self,
         preset: LaunchPreset,
         window: &mut Window,
@@ -326,18 +269,17 @@ impl LaunchPresetsPanel {
     ) {
         let title = t_args("settings.presets.remove.title", &[("preset", &preset.name)]);
         let id = preset.id;
-        open_confirm_dialog(
-            ConfirmDialogSpec {
-                id_prefix: "preset-remove",
-                icon: IconName::Trash,
+        open_confirm_modal(
+            ConfirmModalSpec::destructive(
+                "preset-remove",
                 title,
-                description: t("settings.presets.remove.description"),
-                confirm_label: t("settings.common.remove"),
-                danger: true,
-            },
-            move |_, cx| {
+                t("settings.presets.remove.description"),
+                t("settings.common.cancel"),
+                t("settings.common.remove"),
+            ),
+            Rc::new(move |_, cx| {
                 backend(cx).settings.remove_launch_preset(&id);
-            },
+            }),
             window,
             cx,
         );
@@ -511,7 +453,7 @@ impl LaunchPresetsPanel {
                             &[("preset", &name)],
                         ))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.confirm_remove(remove.clone(), window, cx)
+                            this.prompt_remove_preset(remove.clone(), window, cx)
                         })),
                 )
             })

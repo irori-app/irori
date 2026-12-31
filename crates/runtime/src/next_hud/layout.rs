@@ -5,7 +5,9 @@ use crate::hud::{
     },
     mangohud_conf::{ConfRenderContext, resolve_effective_colors},
 };
-use irori_core::{HudColorPalette, HudOrientation, MangoHudProfile as Profile, ThemeHudColors};
+use irori_settings_schema::{
+    HudColorPalette, HudOrientation, MangoHudProfile as Profile, ThemeHudColors,
+};
 use serde_json::{Value, json};
 
 #[derive(Clone)]
@@ -64,7 +66,11 @@ pub fn move_metric(p: &mut Profile, from: u8, to: u8) {
 fn name(custom: &str, detected: &str, fallback: &str) -> String {
     [custom, detected]
         .into_iter()
-        .map(|s| irori_core::hud::truncate_hud_label(&irori_core::hud::sanitize_hud_label(s)))
+        .map(|s| {
+            irori_settings_schema::hud::truncate_hud_label(
+                &irori_settings_schema::hud::sanitize_hud_label(s),
+            )
+        })
         .find(|s| !s.is_empty())
         .unwrap_or_else(|| fallback.to_string())
 }
@@ -210,7 +216,7 @@ pub fn layout(p: &Profile, env: &LinuxHudEnv, theme: Option<&ThemeHudColors>) ->
             .value_colors
             .get(field)
             .filter(|_| p.palette == HudColorPalette::Custom)
-            .map(|s| irori_core::hud::sanitize_hex6(s, &colors.text_color))
+            .map(|s| irori_settings_schema::hud::sanitize_hex6(s, &colors.text_color))
             .unwrap_or_else(|| colors.text_color.clone());
         let cell = Cell {
             id,
@@ -237,20 +243,7 @@ pub fn layout(p: &Profile, env: &LinuxHudEnv, theme: Option<&ThemeHudColors>) ->
     }
     rows
 }
-static DISPLAY: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new((1920 << 32) | 1080);
-pub fn set_display_size(width: u32, height: u32) {
-    if width > 0 && height > 0 {
-        DISPLAY.store(
-            (u64::from(width) << 32) | u64::from(height),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-    }
-}
-pub fn display_size() -> (u32, u32) {
-    let size = DISPLAY.load(std::sync::atomic::Ordering::Relaxed);
-    ((size >> 32) as u32, size as u32)
-}
+pub use irori_core_io::display_size::{display_size, set_display_size};
 
 #[derive(Default)]
 pub struct BarPlan {

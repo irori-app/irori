@@ -31,10 +31,11 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     Achievement, Event, EventBus, ExtraFile, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-    Paths, RemoveArgs, Runner, SessionExpired, SettingsFn, Store, UpdateRequest, UserInfo,
+    InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner,
+    SessionExpired, Store, UpdateRequest, UserInfo,
 };
 use irori_gamejolt_api::{ApiError, Client, Os};
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 
 use catalog::State;
@@ -156,7 +157,7 @@ impl GameJoltStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        irori_core_io::store_helpers::blocking(f).await
     }
 
     async fn update_installed(
@@ -179,7 +180,7 @@ impl GameJoltStore {
     }
 
     fn base_dir(&self, request: &InstallRequest) -> PathBuf {
-        irori_core::store_helpers::resolve_install_base(
+        irori_core_io::store_helpers::resolve_install_base(
             request,
             &Runner::GameJolt,
             &(self.settings)(),
@@ -188,7 +189,7 @@ impl GameJoltStore {
 }
 
 #[async_trait]
-impl Store for GameJoltStore {
+impl Store<irori_settings_schema::GameSettings> for GameJoltStore {
     fn runner(&self) -> Runner {
         Runner::GameJolt
     }
@@ -491,7 +492,7 @@ impl Store for GameJoltStore {
         Self::blocking(move || -> Result<()> {
             launch::remove_credentials(&rec_clone);
             if delete_files {
-                irori_core::store_helpers::remove_dir_protected(
+                irori_core_io::store_helpers::remove_dir_protected(
                     Path::new(&rec_clone.install_path),
                     &app_settings,
                 )?;
@@ -506,7 +507,7 @@ impl Store for GameJoltStore {
     }
 
     async fn import(&self, app_name: &str, path: &Path, platform: InstallPlatform) -> Result<()> {
-        irori_core::store_helpers::validate_existing_dir(path)?;
+        irori_core_io::store_helpers::validate_existing_dir(path)?;
         let title = self
             .game(app_name)
             .map(|g| g.title.clone())

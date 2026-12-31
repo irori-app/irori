@@ -105,5 +105,5 @@ fn media_drop_clears_main_track_when_audio_folder_changes(cx: &mut gpui_kit::Tes
         assert_eq!(audio.as_deref(), Some(path_b.to_string_lossy().as_ref()));
         assert_eq!(main_track, None);
     });
-    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(&root);
 }

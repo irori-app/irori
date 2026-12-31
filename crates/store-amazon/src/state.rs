@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use irori_amazon_api::{Credentials, Entitlement};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 
 /// An installed game.
@@ -52,7 +52,11 @@ impl Layout {
     }
 
     pub fn manifest(&self, product_id: &str) -> PathBuf {
-        irori_core::store_helpers::sanitized_file(&self.dir.join("manifests"), product_id, "proto")
+        irori_core_io::store_helpers::sanitized_file(
+            &self.dir.join("manifests"),
+            product_id,
+            "proto",
+        )
     }
 
     pub fn read_credentials(&self) -> Option<Credentials> {
@@ -104,7 +108,7 @@ impl Layout {
 
 /// Delete a file, ignoring a missing one.
 pub fn remove_quietly(path: &Path) {
-    irori_core::store_helpers::remove_file_quietly(path);
+    irori_core_io::store_helpers::remove_file_quietly(path);
 }
 
 #[cfg(test)]

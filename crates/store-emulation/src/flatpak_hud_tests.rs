@@ -1,6 +1,5 @@
 use super::*;
-use irori_core::LaunchEnvironment;
-use irori_core::process::CommandSpec;
+use irori_core::{LaunchEnvironment, cmd_spec::CommandSpec};
 
 #[test]
 fn flatpak_launch_injects_hud_flags_before_app_id_and_strips_outer_mangohud() {

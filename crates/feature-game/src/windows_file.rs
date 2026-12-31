@@ -16,10 +16,13 @@ use gpui_kit::{
     Subscription, Window, div, rems,
 };
 use irori_services::prefixes::PrefixEntry;
-use irori_ui::backend;
+use irori_services_prefixes::PrefixServiceExt as _;
 use irori_ui::components::{CapsuleBtn, inline_empty_state};
-use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::{
+    backend,
+    i18n::{t, t_args},
+};
 
 use crate::ops::{notify_error, notify_success, open_entity_modal};
 
@@ -407,7 +410,7 @@ fn subtitle_label(entry: &PrefixEntry, home: Option<&Path>) -> Option<SharedStri
     if !entry.games.is_empty() && (entry.is_launcher || entry.is_default) {
         Some(join_game_titles(entry).into())
     } else if !entry.games.is_empty() {
-        Some(shorten_home(&entry.path, home).into())
+        Some(irori_core::paths::shorten_home_with(&entry.path, home).into())
     } else if !entry.former.is_empty() {
         Some(t_args(
             "game.windows_file.former",
@@ -418,20 +421,8 @@ fn subtitle_label(entry: &PrefixEntry, home: Option<&Path>) -> Option<SharedStri
     } else if entry.is_default {
         Some(t("game.windows_file.default_prefix"))
     } else {
-        Some(shorten_home(&entry.path, home).into())
+        Some(irori_core::paths::shorten_home_with(&entry.path, home).into())
     }
-}
-
-fn shorten_home(path: &Path, home: Option<&Path>) -> String {
-    if let Some(home) = home
-        && let Ok(rest) = path.strip_prefix(home)
-    {
-        if rest.as_os_str().is_empty() {
-            return "~".into();
-        }
-        return format!("~/{}", rest.display());
-    }
-    path.display().to_string()
 }
 
 /// Sort prefixes with recently played games first, then installed-game

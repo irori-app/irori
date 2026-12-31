@@ -168,7 +168,7 @@ fn folder_dialog_offers_unchecked_launchbox_opt_in_only_for_roms_when_missing(
     }
 
     // 3. Once LaunchBox index is Ready -> ROM folder does not re-offer the download checkbox.
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &root.join("cache/launchbox/state.json"),
         &IndexState {
             updated_at: irori_extras::launchbox::now(),

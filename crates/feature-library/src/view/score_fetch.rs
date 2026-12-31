@@ -3,7 +3,7 @@ use gpui_kit::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, di
 use irori_ui::{backend, i18n::t_args};
 
 pub(super) fn progress(cx: &App) -> Option<AnyElement> {
-    let (done, total) = backend(cx).score_progress()?;
+    let (done, total) = backend(cx).metadata.score_progress()?;
     Some(
         div()
             .text_xs()

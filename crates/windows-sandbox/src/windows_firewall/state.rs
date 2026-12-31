@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{FirewallMode, GameId, SandboxProblem, SandboxUnavailable};
+use irori_core::{GameId, SandboxProblem, SandboxUnavailable};
+use irori_settings_schema::FirewallMode;
 
 use super::app_block::normalize_app_exe_key;
 use crate::config::valid_firewall_rule;

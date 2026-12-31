@@ -419,7 +419,7 @@ fn game_in_folder(dir: &Path) -> Option<FoundGame> {
         check_desktop_manifests: true,
         skip_dosbox_scummvm: true,
     };
-    let det = irori_core::exe_detect::detect(dir, &opts);
+    let det = irori_core_io::exe_detect::detect(dir, &opts);
     let mut ranked = det.candidates.into_iter().map(|c| {
         let plat = match c.platform {
             irori_core::InstallPlatform::Windows => SideloadPlatform::Windows,
@@ -462,7 +462,7 @@ fn app_bundle(path: &Path) -> FoundGame {
 fn desktop_entry(path: &Path) -> Option<FoundGame> {
     let text = std::fs::read_to_string(path).ok()?;
     let entry = parse_desktop_entry(&text)?;
-    let words = irori_core::process::split_args(&entry.exec);
+    let words = irori_core::cmd_spec::split_args(&entry.exec);
     // `env VAR=value program …` keeps the program.
     let mut words = words
         .into_iter()
@@ -498,7 +498,7 @@ fn desktop_entry(path: &Path) -> Option<FoundGame> {
         platform,
         args: args
             .iter()
-            .map(|a| irori_core::process::shell_quote(a))
+            .map(|a| irori_core::cmd_spec::shell_quote(a))
             .collect::<Vec<_>>()
             .join(" "),
         install_folder: entry.path.map(PathBuf::from),

@@ -19,7 +19,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, rems,
 };
 use irori_core::GameId;
-use irori_core::settings::{FocusSidebarMode, LibraryLayout, UiPrefs};
+use irori_settings_schema::settings::{FocusSidebarMode, LibraryLayout, UiPrefs};
 use irori_ui::art::{GAME_PAGE_IMAGE_BUDGET_BYTES, LruImageCache};
 use irori_ui::components::{EmptyState, GameCover};
 use irori_ui::hooks::GamePanel;

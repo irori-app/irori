@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-depot.workspace = true
 irori-gog-api.workspace = true
 irori-secrets.workspace = true
@@ -40,7 +42,7 @@ windows-registry = "0.6"
 [dev-dependencies]
 md-5.workspace = true
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 
 [lints]
 workspace = true

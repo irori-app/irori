@@ -187,10 +187,10 @@ impl SettingsForm {
                     .cloned()
                     .and_then(|v| v.downcast::<ScreenScraperPanel>().ok())
                     .is_some_and(|panel| panel.read(cx).connected())
-                    && !backend(cx).screenscraper_progress().needs_login,
+                    && !backend(cx).metadata.screenscraper_progress().needs_login,
                 backend(cx).settings.app().screenscraper.enabled,
             ),
-            Provider::Grid => (backend(cx).steamgrid_key_saved_cached(), true),
+            Provider::Grid => (backend(cx).metadata.steamgrid_key_saved_cached(), true),
             Provider::Igdb => (
                 self.panels
                     .get(provider.field())
@@ -228,7 +228,7 @@ impl SettingsForm {
         cx: &Context<Self>,
     ) -> SharedString {
         if item == Provider::Roms {
-            let progress = backend(cx).screenscraper_progress();
+            let progress = backend(cx).metadata.screenscraper_progress();
             if progress.needs_login {
                 return t("settings.media.unlinked");
             } else if progress.active && !backend(cx).is_online() {

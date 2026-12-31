@@ -1,4 +1,4 @@
-use irori_core::AppSettings;
+use irori_settings_schema::AppSettings;
 use irori_ui::store_ports::emulation::FolderScanSummary;
 
 use super::*;

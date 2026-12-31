@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
 use md5::{Digest as _, Md5};
 use once_cell::sync::Lazy;
 use quick_xml::Reader;
@@ -220,7 +221,7 @@ pub(crate) async fn download_text_bounded(
     timeout: Duration,
     max_bytes: usize,
 ) -> Result<String> {
-    let mut resp = irori_core::http::client()
+    let mut resp = irori_core_io::http::client()
         .get(url)
         .timeout(timeout)
         .send()
@@ -583,7 +584,7 @@ fn plain_excerpt(html: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     fn test_source(url: &str) -> FeedSource {
         FeedSource {

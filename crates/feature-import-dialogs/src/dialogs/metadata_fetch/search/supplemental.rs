@@ -9,7 +9,8 @@ pub(super) async fn vn_candidates(
         return Ok(Vec::new());
     }
     Ok::<_, anyhow::Error>(
-        b.search_vndb(query)
+        b.metadata
+            .search_vndb(query)
             .await?
             .into_iter()
             .map(|n| {
@@ -54,7 +55,8 @@ pub(super) async fn wiki_candidates(
         return Ok(Vec::new());
     }
     Ok::<_, anyhow::Error>(
-        b.search_wikipedia(query, None)
+        b.metadata
+            .search_wikipedia(query, None)
             .await?
             .into_iter()
             .map(|w| Candidate {

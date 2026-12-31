@@ -7,10 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use irori_core::{
-    AppSettings, EventBus, GameSettings, HostPlatform, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchEnvironment, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs,
-    Runner, SessionExpired, SettingsFn, Store as _, UpdateRequest, WineKind, WineLaunch,
+    EventBus, HostPlatform, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchEnvironment,
+    LoginFlow, Outcome, RemoveArgs, Runner, SessionExpired, Store as _, UpdateRequest, WineKind,
+    WineLaunch,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
 use irori_tact::{Key, blte, fixtures};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;

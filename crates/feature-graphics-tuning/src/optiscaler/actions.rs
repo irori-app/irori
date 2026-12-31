@@ -3,23 +3,11 @@
 use super::switching::disable_fg;
 use super::*;
 
-use irori_ui::settings_widgets::{ConfirmDialogSpec, open_confirm_dialog};
-
-/// Return whether discarding the edits also changed the catalog channel.
-pub(super) fn discard_edits(
-    config: &mut OptiscalerConfig,
-    chosen_exe: &mut Option<PathBuf>,
-    installed: Option<OptiscalerConfig>,
-) -> bool {
-    // Legacy manifests still record the installed EXE even without an INI snapshot.
-    *chosen_exe = None;
-    let Some(installed) = installed else {
-        return false;
-    };
-    let changed = config.channel != installed.channel;
-    *config = installed;
-    changed
-}
+pub(super) use irori_services_media_tuning::tuning_controller::discard_optiscaler_edits as discard_edits;
+use irori_services_media_tuning::tuning_controller::{
+    OptiscalerChangeRequest, OptiscalerInstallOutcome, apply_optiscaler_change,
+};
+use irori_ui::components::{ConfirmModalSpec, open_confirm_for_entity};
 
 impl OptiscalerPanel {
     pub(super) fn ask_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -57,29 +45,27 @@ impl OptiscalerPanel {
             );
             description = format!("{description}\n\n{warning}").into();
         }
-        let this = cx.entity().downgrade();
-        open_confirm_dialog(
-            ConfirmDialogSpec {
-                id_prefix: "optiscaler-anticheat",
-                icon: if anticheat.is_empty() {
+        open_confirm_for_entity(
+            ConfirmModalSpec::new(
+                "optiscaler-anticheat",
+                if anticheat.is_empty() {
                     IconName::Package
                 } else {
                     IconName::TriangleAlert
                 },
-                title: t_args("settings.optiscaler.anticheat.title", &[("title", &title)]),
+                t_args("settings.optiscaler.anticheat.title", &[("title", &title)]),
                 description,
-                confirm_label: if anticheat.is_empty() {
+                t("settings.common.cancel"),
+                if anticheat.is_empty() {
                     t("settings.optiscaler.install")
                 } else {
                     t("settings.optiscaler.anticheat.confirm")
                 },
-                danger: !anticheat.is_empty(),
-            },
-            move |window, cx| {
-                this.update(cx, |this, cx| this.install(window, cx)).ok();
-            },
+            )
+            .danger(!anticheat.is_empty()),
             window,
             cx,
+            Self::install,
         );
     }
 
@@ -185,23 +171,19 @@ impl OptiscalerPanel {
         };
         let description = t_args(desc_key, &[("file", &file), ("title", &title)]);
         let dialog_title = t_args("settings.optiscaler.overwrite.title", &[("file", &file)]);
-        let this = cx.entity().downgrade();
-        open_confirm_dialog(
-            ConfirmDialogSpec {
-                id_prefix: "optiscaler-overwrite",
-                icon: IconName::TriangleAlert,
-                title: dialog_title,
+        open_confirm_for_entity(
+            ConfirmModalSpec::new(
+                "optiscaler-overwrite",
+                IconName::TriangleAlert,
+                dialog_title,
                 description,
-                confirm_label: t("settings.optiscaler.overwrite.confirm"),
-                danger: true,
-            },
-            move |window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.run_change(update_version, true, None, window, cx)
-                });
-            },
+                t("settings.common.cancel"),
+                t("settings.optiscaler.overwrite.confirm"),
+            )
+            .danger(true),
             window,
             cx,
+            move |this, window, cx| this.run_change(update_version, true, None, window, cx),
         );
     }
 
@@ -231,20 +213,20 @@ impl OptiscalerPanel {
         let (step, progress, mut rx) = progress_channel();
         let b = backend(cx);
         let id = self.id.clone();
-        let chosen_for_inspect = self.chosen_exe.clone();
-        let params = OptiscalerInstallParams {
-            config,
-            chosen_exe: self.chosen_exe.clone(),
-            overwrite_proxy,
+        let req = OptiscalerChangeRequest {
+            params: OptiscalerInstallParams {
+                config,
+                chosen_exe: self.chosen_exe.clone(),
+                overwrite_proxy,
+            },
+            update_version,
+            detect_conflict: switch.is_none(),
+            on_step: step,
+            on_progress: progress,
+            cancel,
         };
         let task = irori_ui::run(cx, async move {
-            if update_version {
-                b.install_optiscaler(&id, params, step, progress, cancel)
-                    .await
-            } else {
-                b.configure_optiscaler(&id, params, step, progress, cancel)
-                    .await
-            }
+            Ok(apply_optiscaler_change(&b, &id, req).await)
         });
         cx.spawn_in(window, async move |this, cx| {
             while let Some(report) = rx.recv().await {
@@ -272,7 +254,7 @@ impl OptiscalerPanel {
                 this.cancel = None;
                 this.step = None;
                 match result {
-                    Ok(_) => {
+                    Ok(OptiscalerInstallOutcome::Installed(_)) => {
                         if let Some(method) = switch {
                             disable_fg(&mut this.config);
                             this.manual_fg = None;
@@ -288,48 +270,19 @@ impl OptiscalerPanel {
                             cx,
                         );
                     }
-                    Err(e) if irori_runtime::is_cancelled(&e) => window.push_notification(
-                        Notification::info(t("settings.optiscaler.cancelled")),
-                        cx,
-                    ),
-                    Err(e)
-                        if switch.is_none()
-                            && !overwrite_proxy
-                            && matches!(
-                                ReshadeError::of(&e),
-                                Some(ReshadeError::DllTaken { .. })
-                            ) =>
-                    {
-                        let file = match ReshadeError::of(&e) {
-                            Some(ReshadeError::DllTaken { name }) => name.clone(),
-                            _ => this.config.proxy_dll.file_name().to_string(),
-                        };
-                        let b = backend(cx);
-                        let id = this.id.clone();
-                        let chosen = chosen_for_inspect.clone();
-                        let file_for_inspect = file.clone();
-                        let inspect = irori_ui::run(cx, async move {
-                            Ok(
-                                b.inspect_optiscaler_conflict(&id, &file_for_inspect, chosen)
-                                    .await,
-                            )
-                        });
-                        cx.spawn_in(window, async move |this, cx| {
-                            let kind = inspect.await.unwrap_or(ExistingDllKind::Unknown);
-                            let _ = this.update_in(cx, |this, window, cx| {
-                                this.confirm_overwrite_proxy(
-                                    file,
-                                    kind,
-                                    update_version,
-                                    window,
-                                    cx,
-                                );
-                            });
-                        })
-                        .detach();
+                    Ok(OptiscalerInstallOutcome::ProxyConflict { file, kind }) => {
+                        this.confirm_overwrite_proxy(file, kind, update_version, window, cx);
                         return;
                     }
-                    Err(e) => window.push_notification(
+                    Ok(OptiscalerInstallOutcome::Failed(e)) | Err(e)
+                        if irori_runtime::is_cancelled(&e) =>
+                    {
+                        window.push_notification(
+                            Notification::info(t("settings.optiscaler.cancelled")),
+                            cx,
+                        );
+                    }
+                    Ok(OptiscalerInstallOutcome::Failed(e)) | Err(e) => window.push_notification(
                         Notification::error(error_text(&e))
                             .title(t("settings.optiscaler.install_failed")),
                         cx,
@@ -391,21 +344,17 @@ impl OptiscalerPanel {
 
     pub(super) fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = self.title(cx);
-        let this = cx.entity().downgrade();
-        open_confirm_dialog(
-            ConfirmDialogSpec {
-                id_prefix: "optiscaler-remove",
-                icon: IconName::Trash,
-                title: t_args("settings.optiscaler.remove.title", &[("title", &title)]),
-                description: t("settings.optiscaler.remove.description"),
-                confirm_label: t("settings.optiscaler.remove.confirm"),
-                danger: true,
-            },
-            move |window, cx| {
-                this.update(cx, |this, cx| this.remove(window, cx)).ok();
-            },
+        open_confirm_for_entity(
+            ConfirmModalSpec::destructive(
+                "optiscaler-remove",
+                t_args("settings.optiscaler.remove.title", &[("title", &title)]),
+                t("settings.optiscaler.remove.description"),
+                t("settings.common.cancel"),
+                t("settings.optiscaler.remove.confirm"),
+            ),
             window,
             cx,
+            Self::remove,
         );
     }
 
@@ -446,25 +395,22 @@ impl OptiscalerPanel {
     }
 
     pub(super) fn confirm_shortcut(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let panel = cx.entity().downgrade();
         let key = vk_display_name(self.config.shortcut_key.as_deref().unwrap_or(""));
-        open_confirm_dialog(
-            ConfirmDialogSpec {
-                id_prefix: "optiscaler-global-shortcut",
-                icon: IconName::Keyboard,
-                title: t("settings.optiscaler.shortcut.apply_all"),
-                description: t_args(
+        open_confirm_for_entity(
+            ConfirmModalSpec::new(
+                "optiscaler-global-shortcut",
+                IconName::Keyboard,
+                t("settings.optiscaler.shortcut.apply_all"),
+                t_args(
                     "settings.optiscaler.shortcut.confirm",
                     &[("key", key.as_ref())],
                 ),
-                confirm_label: t("settings.optiscaler.shortcut.apply_all"),
-                danger: false,
-            },
-            move |w, cx| {
-                drop(panel.update(cx, |p, cx| p.apply_shortcut_to_all_games(w, cx)));
-            },
+                t("settings.common.cancel"),
+                t("settings.optiscaler.shortcut.apply_all"),
+            ),
             window,
             cx,
+            Self::apply_shortcut_to_all_games,
         );
     }
 

@@ -185,7 +185,7 @@ pub fn xml_escape_wlan(input: &str) -> String {
 
 /// Parse `system_profiler SPAirPortDataType -json` output on macOS.
 pub fn parse_macos_airport_json(json: &str) -> WifiStatus {
-    let Ok(root) = irori_core::json_store::from_str::<Value>(json) else {
+    let Ok(root) = irori_core_io::json_store::from_str::<Value>(json) else {
         return WifiStatus::default();
     };
     let Some(items) = root.get("SPAirPortDataType").and_then(Value::as_array) else {

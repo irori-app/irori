@@ -6,7 +6,7 @@
 //! which adds the games' achievements. Covers are LaunchBox's box of the
 //! game's region where its games database has the game ([`launchbox`]),
 //! else libretro's thumbnail. The library is `<store config>/library.json`;
-//! [`irori_core::Store::refresh`] rescans the folders (incrementally: unchanged files are
+//! [`irori_core::Store<irori_settings_schema::GameSettings>::refresh`] rescans the folders (incrementally: unchanged files are
 //! not looked at again) and a file watcher rescans after changes while Irori
 //! runs. Removing a game from the library never deletes its files; it is
 //! remembered so a rescan doesn't bring it back.
@@ -42,8 +42,10 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Event, EventBus, GameInfo, Paths, Runner, SettingsFn, json_store};
+use irori_core::{Event, EventBus, GameInfo, Paths, Runner};
+use irori_core_io::json_store;
 use irori_engines::{EngineRef, systems};
+use irori_settings_schema::SettingsFn;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
@@ -103,7 +105,7 @@ pub struct EmulationStore {
     /// One scan at a time.
     scan_lock: tokio::sync::Mutex<()>,
     scanning: AtomicBool,
-    watcher: Mutex<Option<(Vec<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
+    watcher: Mutex<Option<(Vec<PathBuf>, irori_core_io::fs_watch::WatchGuard)>>,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     retro: retro::Retro,
     launchbox: launchbox::Covers,
@@ -647,7 +649,7 @@ impl EmulationStore {
     /// Watch the ROM folders and rescan after changes settle. Re-armed when
     /// the folders change.
     fn watch(&self) {
-        use irori_core::fs_watch::{self, RecursiveMode};
+        use irori_core_io::fs_watch::{self, RecursiveMode};
         let folders = self.folders();
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
@@ -723,7 +725,7 @@ impl EmulationStore {
 }
 
 pub(crate) fn configured_bios_roots(
-    app: &irori_core::AppSettings,
+    app: &irori_settings_schema::AppSettings,
     system_id: &str,
 ) -> (Vec<PathBuf>, Option<PathBuf>) {
     let mut roots = Vec::new();

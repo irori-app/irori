@@ -9,8 +9,8 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div,
 };
-use irori_core::{SyncArtworkMode, SyncMode, SyncPrefs};
 use irori_services_backups::backup_schedule::local_time;
+use irori_settings_schema::{SyncArtworkMode, SyncMode, SyncPrefs};
 use irori_ui::components::gdrive_sync::{sync_switch_control, sync_text_field_control};
 use irori_ui::components::sync_widgets::{
     SyncFolderProps, SyncRcloneView, SyncStatusKind, SyncWebDavProps, sync_connection_top_row,

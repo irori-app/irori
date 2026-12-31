@@ -16,7 +16,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_services_prefixes::PrefixServiceExt as _;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

@@ -15,8 +15,7 @@ use gpui_kit::{
     Render, SharedString, Styled, Subscription, Window, div, linear_color_stop, linear_gradient,
     px, rems,
 };
-use irori_core::Runner;
-use irori_core::util::format_bytes;
+use irori_core::{Runner, util::format_bytes};
 use irori_ui::components::Placeholder;
 use irori_ui::components::{
     GameCover, Pill, PillTone, StoreLogo, pill_div, protondb_badge_pill, protondb_tier_label,

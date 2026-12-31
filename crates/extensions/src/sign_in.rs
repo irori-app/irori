@@ -16,7 +16,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::fs_guard;
+use irori_core_io::fs_guard;
 use url::{Host, Url};
 
 use crate::host_api::kv::ensure_private_dir;
@@ -153,7 +153,7 @@ pub async fn run_extension_auth(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let spawn_res = irori_core::process::spawn_command(&mut cmd)
+    let spawn_res = irori_core_io::process::spawn_command(&mut cmd)
         .with_context(|| format!("spawn extension sign-in helper {}", binary.display()));
     let mut child = match spawn_res {
         Ok(c) => c,
@@ -349,7 +349,7 @@ fn is_valid_bare_host(host: &str) -> bool {
         return false;
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
-        return irori_core::http::is_global_ip(ip);
+        return irori_core_io::http::is_global_ip(ip);
     }
     true
 }
@@ -366,10 +366,10 @@ fn validate_https_in_allowlist(raw_url: &str, allow_hosts: &[String], flag: &str
         bail!("{flag} must use standard HTTPS port 443");
     }
     match parsed.host() {
-        Some(Host::Ipv4(v4)) if !irori_core::http::is_global_ip(IpAddr::V4(v4)) => {
+        Some(Host::Ipv4(v4)) if !irori_core_io::http::is_global_ip(IpAddr::V4(v4)) => {
             bail!("{flag} host must be a globally routable IP");
         }
-        Some(Host::Ipv6(v6)) if !irori_core::http::is_global_ip(IpAddr::V6(v6)) => {
+        Some(Host::Ipv6(v6)) if !irori_core_io::http::is_global_ip(IpAddr::V6(v6)) => {
             bail!("{flag} host must be a globally routable IP");
         }
         None => bail!("{flag} is missing a host"),

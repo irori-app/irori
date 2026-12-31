@@ -167,14 +167,14 @@ impl Journal {
 
     /// Undo the install inside the game folder. Never touches anything
     /// outside it; the game folder itself goes only when this install
-    /// created it and it passes [`irori_core::fs_guard::check_deletable`].
+    /// created it and it passes [`irori_core_io::fs_guard::check_deletable`].
     pub fn rollback(&self, home: Option<&Path>, protected: &[PathBuf]) -> Vec<String> {
         let mut problems = Vec::new();
         if self.game_dir_created {
             let real = fs::canonicalize(&self.game_dir).unwrap_or_else(|_| self.game_dir.clone());
-            match irori_core::fs_guard::check_deletable(&real, home, protected) {
+            match irori_core_io::fs_guard::check_deletable(&real, home, protected) {
                 Ok(()) => {
-                    if let Err(e) = irori_core::fs_guard::remove_dir_all(&self.game_dir)
+                    if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&self.game_dir)
                         && e.kind() != io::ErrorKind::NotFound
                     {
                         problems.push(format!("{}: {e}", self.game_dir.display()));
@@ -189,7 +189,7 @@ impl Journal {
                 continue;
             }
             let result = match fs::symlink_metadata(p) {
-                Ok(m) if m.is_dir() => irori_core::fs_guard::remove_dir_all(p),
+                Ok(m) if m.is_dir() => irori_core_io::fs_guard::remove_dir_all(p),
                 Ok(_) => fs::remove_file(p),
                 Err(_) => Ok(()),
             };
@@ -256,7 +256,7 @@ impl Fs {
                 .open(&path)
                 .and_then(|mut f| f.write_all(bytes))
         } else {
-            irori_core::json_store::write_bytes(&path, bytes).map_err(io::Error::other)
+            irori_core_io::json_store::write_bytes(&path, bytes).map_err(io::Error::other)
         };
         result.map_err(|e| io_err(location, "write", &path, e))?;
         if !existed {
@@ -425,7 +425,7 @@ impl Fs {
             Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
                 if src.is_dir() {
                     self.merge_dir(src, dst, location)?;
-                    irori_core::fs_guard::remove_dir_all(src)
+                    irori_core_io::fs_guard::remove_dir_all(src)
                         .map_err(|e| io_err(location, "remove", src, e))?;
                 } else {
                     fs::copy(src, dst).map_err(|e| io_err(location, "copy to", dst, e))?;
@@ -481,8 +481,8 @@ impl Fs {
     pub fn remove_tree(&mut self, path: &Path, location: &str) -> anyhow::Result<()> {
         let path = self.sandbox.check(path, location)?;
         if path.is_dir() {
-            irori_core::fs_guard::check_deletable(&path, Some(&self.home), &self.protected)?;
-            irori_core::fs_guard::remove_dir_all(&path)
+            irori_core_io::fs_guard::check_deletable(&path, Some(&self.home), &self.protected)?;
+            irori_core_io::fs_guard::remove_dir_all(&path)
                 .map_err(|e| io_err(location, "remove", &path, e))?;
         }
         Ok(())

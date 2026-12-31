@@ -12,8 +12,19 @@ fn parse(code: &str, raw: &[u8]) -> HashMap<String, String> {
 }
 
 fn placeholders(text: &str) -> BTreeSet<String> {
-    let re = regex::Regex::new(r"\{([a-z_]+)\}").unwrap();
-    re.captures_iter(text).map(|c| c[1].to_string()).collect()
+    let mut out = BTreeSet::new();
+    let mut rest = text;
+    while let Some((_, after_open)) = rest.split_once('{') {
+        if let Some((name, after_close)) = after_open.split_once('}') {
+            if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                out.insert(name.to_string());
+            }
+            rest = after_close;
+        } else {
+            break;
+        }
+    }
+    out
 }
 
 #[test]
@@ -71,14 +82,11 @@ fn every_used_key_exists() {
     // in a `match` before being translated.
     let re = regex::Regex::new(r#""(library\.[a-z0-9_.]+)""#).expect("regex");
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&manifest.join("src"), &mut files);
-    sources(&manifest.join("../feature-import-dialogs/src"), &mut files);
-    sources(&manifest.join("../feature-stats/src"), &mut files);
-    sources(&manifest.join("../ui/src"), &mut files);
+    let mut own_files = Vec::new();
+    sources(&manifest.join("src"), &mut own_files);
     let mut used = BTreeSet::new();
-    for file in files {
-        let src = std::fs::read_to_string(&file).expect("read source");
+    for file in &own_files {
+        let src = std::fs::read_to_string(file).expect("read source");
         for cap in re.captures_iter(&src) {
             assert!(
                 en.contains_key(&cap[1]),
@@ -87,6 +95,46 @@ fn every_used_key_exists() {
                 &cap[1]
             );
             used.insert(cap[1].to_string());
+        }
+    }
+    let workspace_root = manifest.join("../..");
+    let cargo = std::fs::read_to_string(workspace_root.join("Cargo.toml")).unwrap_or_default();
+    let mut excluded = BTreeSet::new();
+    let mut in_exclude = false;
+    for line in cargo.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("exclude") && trimmed.contains('[') {
+            in_exclude = true;
+        }
+        if in_exclude {
+            for part in trimmed.split('"').skip(1).step_by(2) {
+                excluded.insert(part.trim_end_matches('/').to_string());
+            }
+            if trimmed.contains(']') {
+                in_exclude = false;
+            }
+        }
+    }
+    let crates_dir = workspace_root.join("crates");
+    for entry in std::fs::read_dir(&crates_dir)
+        .expect("read crates")
+        .flatten()
+    {
+        let rel = format!("crates/{}", entry.file_name().to_string_lossy());
+        if excluded.contains(&rel) {
+            continue;
+        }
+        let src_dir = entry.path().join("src");
+        if !src_dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        sources(&src_dir, &mut files);
+        for file in files {
+            let src = std::fs::read_to_string(&file).expect("read source");
+            for cap in re.captures_iter(&src) {
+                used.insert(cap[1].to_string());
+            }
         }
     }
     assert!(

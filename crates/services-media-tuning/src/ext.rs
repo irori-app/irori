@@ -5,14 +5,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, OptiscalerDefaults, RtssLimiterOptions};
+use irori_core::{GameId, cmd_spec::CancellationToken, install::ProgressSink};
+use irori_framegen::{FrameGenInstallKind, FrameGenToolStatus};
 use irori_reshade::optiscaler::OptiscalerChannel;
 use irori_reshade::{GraphicsMod, Manifest, RemoveReport, ReshadeConfig, ReshadeConfigPatch, Step};
 use irori_rtss::RtssStatusSnapshot;
 use irori_rtss::hardware_windows::WindowsHudEnv;
 use irori_services::Backend;
+use irori_settings_schema::{OptiscalerDefaults, RtssLimiterOptions};
 
 use crate::{
     ExistingDllKind, OptiscalerInstallParams, OptiscalerStatus, QuickLaunchShortcut, Recorder,
@@ -27,6 +27,11 @@ pub trait MediaTuningServiceExt {
         &self,
         id: &GameId,
     ) -> impl Future<Output = Result<hex_patch::HexGameStatus>> + Send;
+    fn frame_gen_status(&self) -> impl Future<Output = FrameGenToolStatus> + Send;
+    fn install_frame_gen_tool(
+        &self,
+        kind: FrameGenInstallKind,
+    ) -> impl Future<Output = Result<String>> + Send;
     fn hex_patch_scan(
         &self,
         id: &GameId,
@@ -248,6 +253,12 @@ pub trait MediaTuningServiceExt {
 impl MediaTuningServiceExt for Backend {
     async fn hex_patch_status(&self, id: &GameId) -> Result<hex_patch::HexGameStatus> {
         Svc(self.clone()).hex_patch_status(id).await
+    }
+    async fn frame_gen_status(&self) -> FrameGenToolStatus {
+        Svc(self.clone()).frame_gen_status().await
+    }
+    async fn install_frame_gen_tool(&self, kind: FrameGenInstallKind) -> Result<String> {
+        Svc(self.clone()).install_frame_gen_tool(kind).await
     }
     async fn hex_patch_scan(
         &self,

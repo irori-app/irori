@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{Event, GameId, InstallProgress, Notice, NoticeLevel, StatusKind, util};
+use irori_settings_schema::LibraryFolder;
 
 use super::MoveReport;
 use crate::Backend;
@@ -30,11 +31,7 @@ impl Backend {
     /// [`Self::move_install`] does but without a notice per game: the caller
     /// says how it went. Games running or busy stay where they are; games
     /// there already count as neither moved nor failed.
-    pub async fn move_installs(
-        &self,
-        ids: &[GameId],
-        folder: &irori_core::settings::LibraryFolder,
-    ) -> MoveReport {
+    pub async fn move_installs(&self, ids: &[GameId], folder: &LibraryFolder) -> MoveReport {
         let mut report = MoveReport::default();
         for id in ids {
             let title = self
@@ -92,8 +89,8 @@ impl Backend {
             let old = src.clone();
             let removed = self
                 .spawn_blocking(move || {
-                    irori_core::fs_guard::ensure_deletable(&old, &app)?;
-                    irori_core::fs_guard::remove_dir_all(&old)
+                    irori_core_io::fs_guard::ensure_deletable(&old, &app)?;
+                    irori_core_io::fs_guard::remove_dir_all(&old)
                         .with_context(|| format!("Could not delete {}", old.display()))
                 })
                 .await?;
@@ -184,7 +181,7 @@ pub(super) fn copy_dir(src: &Path, dst: &Path, progress: &dyn Fn(InstallProgress
     });
     if let Err(e) = copied {
         // `dst` did not exist before the copy, so everything in it is ours.
-        if let Err(cleanup) = irori_core::fs_guard::remove_dir_all(dst) {
+        if let Err(cleanup) = irori_core_io::fs_guard::remove_dir_all(dst) {
             tracing::warn!("removing the partial copy {}: {cleanup}", dst.display());
         }
         return Err(e);

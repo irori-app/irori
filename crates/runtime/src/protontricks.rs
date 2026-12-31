@@ -6,8 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::OpContext;
-use irori_core::process::{self, CommandSpec, ExecResult, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, ExecResult, RunOptions};
+use irori_settings_schema::OpContext;
 
 /// Flathub ID of protontricks.
 pub const FLATPAK_ID: &str = "com.github.Matoking.protontricks";

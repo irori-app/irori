@@ -15,7 +15,7 @@ use super::{
 };
 
 pub(super) fn backup_dir_for(id: &GameId) -> PathBuf {
-    let safe_app = irori_core::hud::sanitize_game_id_for_filename(&id.app_name);
+    let safe_app = irori_settings_schema::hud::sanitize_game_id_for_filename(&id.app_name);
     Paths::get()
         .data
         .join("hex-backups")
@@ -36,7 +36,7 @@ pub(super) fn load_manifest(backup_dir: &Path) -> Result<HexManifest> {
     }
     let text = fs::read_to_string(&path)
         .with_context(|| format!("Cannot read hex patch manifest '{}'", path.display()))?;
-    let manifest: HexManifest = irori_core::json_store::from_str(&text)
+    let manifest: HexManifest = irori_core_io::json_store::from_str(&text)
         .with_context(|| format!("Invalid hex patch manifest '{}'", path.display()))?;
     Ok(manifest)
 }

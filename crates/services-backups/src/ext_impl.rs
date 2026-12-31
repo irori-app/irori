@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, GameInfo};
 use irori_ludusavi::client::{Ludusavi, TitleMatch};
 use irori_services::Backend;
@@ -50,7 +50,7 @@ impl BackupsServiceExt for Backend {
                 &path,
                 art,
                 parts.any(),
-                &irori_core::process::CancellationToken::new(),
+                &irori_core::cmd_spec::CancellationToken::new(),
                 || svc.write_backup(&path, parts),
             )
         })

@@ -52,8 +52,8 @@ pub fn open_metadata_fetch_dialog(id: &GameId, window: &mut Window, cx: &mut App
     let Some(game) = b.game(id) else {
         return;
     };
-    let linked_steam_app = b.steam_link(&game).app_id();
-    let (has_series, has_themes) = b.learned_series_and_themes(id);
+    let linked_steam_app = b.metadata.steam_link(&game).app_id();
+    let (has_series, has_themes) = b.metadata.learned_series_and_themes(id);
     let existing = ExistingMetadata {
         game_id: Some(id.clone()),
         linked_steam_app,
@@ -104,7 +104,7 @@ pub fn open_metadata_fetch_dialog(id: &GameId, window: &mut Window, cx: &mut App
                     let id = target_id.clone();
                     let payload = into_fetched_apply((**data).clone());
                     irori_ui::state::run_infallible(cx, async move {
-                        b.apply_fetched_metadata(&id, payload).await;
+                        b.metadata.apply_fetched_metadata(&id, payload).await;
                     })
                     .detach();
                     window.close_dialog(cx);
@@ -156,7 +156,7 @@ fn open_standalone_web_cover(id: GameId, query: String, window: &mut Window, cx:
                     ..Default::default()
                 };
                 irori_ui::state::run_infallible(cx, async move {
-                    b.apply_fetched_metadata(&id, payload).await;
+                    b.metadata.apply_fetched_metadata(&id, payload).await;
                 })
                 .detach();
                 window.push_notification(

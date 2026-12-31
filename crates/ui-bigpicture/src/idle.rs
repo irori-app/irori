@@ -12,7 +12,7 @@ use gpui_kit::{
     linear_color_stop, linear_gradient, rems,
 };
 use irori_core::GameInfo;
-use irori_core::big_picture_prefs::IdleScreen;
+use irori_settings_schema::big_picture_prefs::IdleScreen;
 use irori_ui::components::art_img;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;

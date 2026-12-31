@@ -21,7 +21,7 @@
 //! An optional Xbox (Microsoft) account (`xbox_account`) adds the
 //! account's minutes played, last played times, achievements and store art
 //! to those games, and lists the PC games it played that aren't installed.
-//! It is the store's [`irori_core::Store::login`]; the store itself needs none.
+//! It is the store's [`irori_core::Store<irori_settings_schema::GameSettings>::login`]; the store itself needs none.
 //!
 //! Everything is behind `iroriThirdPartyLaunchers`: while it is off the store
 //! lists nothing.
@@ -32,13 +32,11 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::process;
-use irori_core::{
-    Event, EventBus, GameInfo, Notice, NoticeLevel, Paths, Runner, SessionExpired, SettingsFn,
-    WineInstallation, json_store,
-};
+use irori_core::{Event, EventBus, GameInfo, Notice, NoticeLevel, Paths, Runner, SessionExpired};
+use irori_core_io::{json_store, process};
 use irori_launchers_data::xbox::{self, XboxGame};
 use irori_launchers_data::{InstalledGame, Launcher, OwnedGame, SignIn};
+use irori_settings_schema::{SettingsFn, WineInstallation};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use xbox_account::XboxAccount;
@@ -163,7 +161,7 @@ pub struct LaunchersStore {
     /// The account's expiry was announced.
     expiry_told: std::sync::atomic::AtomicBool,
     /// Watches local launcher state files/folders for installs, removals and logins.
-    watcher: Mutex<Option<(watch::WatchMap, irori_core::fs_watch::WatchGuard)>>,
+    watcher: Mutex<Option<(watch::WatchMap, irori_core_io::fs_watch::WatchGuard)>>,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     me: Weak<Self>,
 }

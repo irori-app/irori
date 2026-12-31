@@ -23,7 +23,6 @@ use context::HandlerContext;
 use log::{debug, error, info, warn};
 use protobuf::Message;
 use reqwest::Client;
-use sqlx::Acquire;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -400,7 +399,7 @@ async fn upload_changes(
     context: &HandlerContext,
     reqwest_client: &Client,
     user_info: Arc<UserInfo>,
-) -> Result<(), sqlx::Error> {
+) -> Result<(), rusqlite::Error> {
     // Make sure we are online
     if !context.is_online().await {
         return Ok(());
@@ -456,9 +455,7 @@ async fn upload_changes(
         match changed_achievements {
             Ok(achs) => {
                 let achs = achs.into_inner();
-                let db = context.db_connection().await;
-                let mut connection = db.acquire().await?;
-                let mut transaction = connection.begin().await?;
+                let mut synced_ids = Vec::new();
 
                 for achievement in achs.achievements {
                     debug!("Setting achievement {}", achievement.achievement_key());
@@ -472,14 +469,12 @@ async fn upload_changes(
                     .await;
                     match result {
                         Ok(()) => {
-                            // Update local entry with changed to false
                             let a_id: i64 = achievement.achievement_id().parse().map_err(
-                                |err: std::num::ParseIntError| sqlx::Error::Decode(err.into()),
+                                |err: std::num::ParseIntError| {
+                                    rusqlite::Error::ToSqlConversionFailure(Box::new(err))
+                                },
                             )?;
-                            sqlx::query("UPDATE achievement SET changed=0 WHERE id=$1")
-                                .bind(a_id)
-                                .execute(&mut *transaction)
-                                .await?;
+                            synced_ids.push(a_id);
                         }
                         Err(err) => {
                             log::error!(
@@ -489,7 +484,18 @@ async fn upload_changes(
                         }
                     }
                 }
-                transaction.commit().await?;
+                if !synced_ids.is_empty() {
+                    let db = context.db_connection().await;
+                    db.run(move |conn| {
+                        let tx = conn.transaction()?;
+                        for a_id in synced_ids {
+                            tx.execute("UPDATE achievement SET changed=0 WHERE id=?1", [a_id])?;
+                        }
+                        tx.commit()?;
+                        Ok(())
+                    })
+                    .await?;
+                }
                 context.set_updated_achievements(false).await;
                 info!("Uploaded achievements");
             }
@@ -504,9 +510,7 @@ async fn upload_changes(
         match changed_statistics {
             Ok(stats) => {
                 let stats = stats.into_inner();
-                let db = context.db_connection().await;
-                let mut connection = db.acquire().await?;
-                let mut transaction = connection.begin().await?;
+                let mut synced_ids = Vec::new();
 
                 for stat in stats {
                     debug!("Setting stat {}", stat.stat_id());
@@ -520,21 +524,30 @@ async fn upload_changes(
 
                     match result {
                         Ok(()) => {
-                            // Update local entry with changed to false
                             let a_id: i64 = stat.stat_id().parse().map_err(
-                                |err: std::num::ParseIntError| sqlx::Error::Decode(err.into()),
+                                |err: std::num::ParseIntError| {
+                                    rusqlite::Error::ToSqlConversionFailure(Box::new(err))
+                                },
                             )?;
-                            sqlx::query("UPDATE statistic SET changed=0 WHERE id=$1")
-                                .bind(a_id)
-                                .execute(&mut *transaction)
-                                .await?;
+                            synced_ids.push(a_id);
                         }
                         Err(err) => {
                             log::error!("Failed to upload statistic {} {err:?}", stat.stat_key());
                         }
                     }
                 }
-                transaction.commit().await?;
+                if !synced_ids.is_empty() {
+                    let db = context.db_connection().await;
+                    db.run(move |conn| {
+                        let tx = conn.transaction()?;
+                        for a_id in synced_ids {
+                            tx.execute("UPDATE statistic SET changed=0 WHERE id=?1", [a_id])?;
+                        }
+                        tx.commit()?;
+                        Ok(())
+                    })
+                    .await?;
+                }
                 context.set_updated_stats(false).await;
                 info!("Uploaded stats");
             }
@@ -549,9 +562,23 @@ async fn upload_changes(
 
         match changed_leaderboards {
             Ok(entries) => {
-                let mut connection = context.db_connection().await.acquire().await?;
-                let mut transaction = connection.begin().await?;
+                enum LeaderboardUpdate {
+                    Posted {
+                        id: i64,
+                        total_count: u32,
+                        rank: u32,
+                    },
+                    ConflictEntry {
+                        id: i64,
+                        score: u32,
+                        rank: u32,
+                    },
+                    ClearChanged {
+                        id: i64,
+                    },
+                }
 
+                let mut updates = Vec::new();
                 for (id, score, _rank, _entry_total_count, force, details) in entries {
                     let details = if details.is_empty() {
                         None
@@ -571,12 +598,11 @@ async fn upload_changes(
 
                     match result {
                         Ok(res) => {
-                            sqlx::query("UPDATE leaderboard SET changed=0,entry_total_count=$2,rank=$3 WHERE id=$1")
-                            .bind(id)
-                            .bind(res.leaderboard_entry_total_count)
-                            .bind(res.new_rank)
-                            .execute(&mut *transaction)
-                            .await?;
+                            updates.push(LeaderboardUpdate::Posted {
+                                id,
+                                total_count: res.leaderboard_entry_total_count,
+                                rank: res.new_rank,
+                            });
                         }
                         Err(err) => {
                             warn!("More details {}", err);
@@ -594,20 +620,16 @@ async fn upload_changes(
                                 match entries {
                                     Ok(entries) => {
                                         if let Some(entry) = entries.items.first() {
-                                            sqlx::query("UPDATE leaderboard SET changed=0, score=$2, rank=$3 WHERE id=$1")
-                                    .bind(id)
-                                    .bind(entry.score)
-                                    .bind(entry.rank)
-                                    .execute(&mut *transaction)
-                                    .await?;
+                                            updates.push(LeaderboardUpdate::ConflictEntry {
+                                                id,
+                                                score: entry.score,
+                                                rank: entry.rank,
+                                            });
                                         }
                                     }
                                     Err(err) => {
                                         error!("{}", err);
-                                        sqlx::query("UPDATE leaderboard SET changed=0 WHERE id=$1")
-                                            .bind(id)
-                                            .execute(&mut *transaction)
-                                            .await?;
+                                        updates.push(LeaderboardUpdate::ClearChanged { id });
                                     }
                                 }
                             }
@@ -615,7 +637,41 @@ async fn upload_changes(
                     }
                 }
 
-                transaction.commit().await?;
+                if !updates.is_empty() {
+                    let db = context.db_connection().await;
+                    db.run(move |conn| {
+                        let tx = conn.transaction()?;
+                        for update in updates {
+                            match update {
+                                LeaderboardUpdate::Posted {
+                                    id,
+                                    total_count,
+                                    rank,
+                                } => {
+                                    tx.execute(
+                                        "UPDATE leaderboard SET changed=0,entry_total_count=?2,rank=?3 WHERE id=?1",
+                                        rusqlite::params![id, total_count, rank],
+                                    )?;
+                                }
+                                LeaderboardUpdate::ConflictEntry { id, score, rank } => {
+                                    tx.execute(
+                                        "UPDATE leaderboard SET changed=0, score=?2, rank=?3 WHERE id=?1",
+                                        rusqlite::params![id, score, rank],
+                                    )?;
+                                }
+                                LeaderboardUpdate::ClearChanged { id } => {
+                                    tx.execute(
+                                        "UPDATE leaderboard SET changed=0 WHERE id=?1",
+                                        [id],
+                                    )?;
+                                }
+                            }
+                        }
+                        tx.commit()?;
+                        Ok(())
+                    })
+                    .await?;
+                }
                 info!("Leaderboards synced");
                 context.set_updated_leaderboards(false).await;
             }

@@ -12,8 +12,9 @@ use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems, uniform_list,
 };
-use irori_core::{SyncMode, util};
+use irori_core::util;
 use irori_services_backups::{BackupItem, GameBackups, RemoteBackupItem, newer_remote_backup};
+use irori_settings_schema::SyncMode;
 
 use irori_ui::i18n::{t, t_args};
 use irori_ui::state::backend;

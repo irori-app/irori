@@ -131,7 +131,7 @@ pub struct SteamControllerDaemon {
     status: Arc<RwLock<SteamHidStatus>>,
     worker: Mutex<Option<PlatformWorker>>,
     #[cfg(target_os = "linux")]
-    hotplug_watch: Mutex<Option<irori_core::fs_watch::WatchGuard>>,
+    hotplug_watch: Mutex<Option<irori_core_io::fs_watch::WatchGuard>>,
 }
 
 impl SteamControllerDaemon {
@@ -320,7 +320,7 @@ impl SteamControllerDaemon {
         if watch_slot.is_some() {
             return;
         }
-        let hub = irori_core::fs_watch::WatchHub::global();
+        let hub = irori_core_io::fs_watch::WatchHub::global();
         let status_ref = Arc::clone(&self.status);
         let result = hub
             .subscribe(move |ev| {
@@ -332,7 +332,7 @@ impl SteamControllerDaemon {
             .and_then(|mut g| {
                 g.watch(
                     std::path::Path::new("/dev"),
-                    irori_core::fs_watch::RecursiveMode::NonRecursive,
+                    irori_core_io::fs_watch::RecursiveMode::NonRecursive,
                 )?;
                 Ok(g)
             });
@@ -348,9 +348,8 @@ impl SteamControllerDaemon {
 /// udev after applying ACLs/permissions) trigger a sysfs re-probe, ignoring
 /// high-frequency `Access(Open/Close)` and `Modify(Data)` I/O noise.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn is_relevant_hidraw_event(ev: &irori_core::fs_watch::Event) -> bool {
-    use irori_core::fs_watch::EventKind;
-    use irori_core::fs_watch::notify::event::ModifyKind;
+pub(crate) fn is_relevant_hidraw_event(ev: &irori_core_io::fs_watch::Event) -> bool {
+    use irori_core_io::fs_watch::{EventKind, notify::event::ModifyKind};
 
     let relevant_kind = matches!(
         ev.kind,

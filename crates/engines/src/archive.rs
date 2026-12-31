@@ -5,8 +5,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ignore_progress;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ignore_progress};
 use irori_depot::archive::{self, ArchiveFormat, DmgCopyMode, DmgOptions, ExtractOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,7 +188,7 @@ mod tests {
                 "{links:?}"
             );
             assert!(!dir.path().join("deep/er/evil").exists());
-            irori_core::fs_guard::remove_dir_all(dir.path().join("deep")).unwrap();
+            irori_core_io::fs_guard::remove_dir_all(dir.path().join("deep")).unwrap();
         }
     }
 

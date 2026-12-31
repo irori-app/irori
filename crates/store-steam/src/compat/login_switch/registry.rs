@@ -243,14 +243,14 @@ pub(crate) fn write_registry_auto_login_user(steam_dir: &Path, account_name: &st
             if edited == text {
                 return Ok(false);
             }
-            irori_core::json_store::write_bytes(&backup, text.as_bytes())
+            irori_core_io::json_store::write_bytes(&backup, text.as_bytes())
                 .with_context(|| format!("Couldn't keep a copy of {}", reg_file.display()))?;
-            irori_core::json_store::write_bytes(&reg_file, edited.as_bytes())
+            irori_core_io::json_store::write_bytes(&reg_file, edited.as_bytes())
                 .with_context(|| format!("Couldn't save {}", reg_file.display()))?;
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let created = create_registry_vdf(account_name)?;
-            irori_core::json_store::write_bytes(&reg_file, created.as_bytes())
+            irori_core_io::json_store::write_bytes(&reg_file, created.as_bytes())
                 .with_context(|| format!("Couldn't save {}", reg_file.display()))?;
         }
         Err(e) => return Err(e).with_context(|| format!("Couldn't read {}", reg_file.display())),

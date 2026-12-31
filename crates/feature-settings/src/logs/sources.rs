@@ -7,8 +7,8 @@ use std::time::SystemTime;
 use gpui_kit::assets::IconName;
 use gpui_kit::{Hsla, SharedString};
 use irori_core::{GameId, Paths};
-use irori_ui::game_log::{LogSeveritySummary, rotated_log_path, summarize_log_file};
 use irori_ui::i18n::{t, t_args};
+use irori_ui_dialogs::game_log::{LogSeveritySummary, rotated_log_path, summarize_log_file};
 
 /// Maximum recent game log files listed in the sidebar rail.
 const MAX_RECENT_GAME_LOGS: usize = 12;
@@ -128,7 +128,7 @@ pub(super) async fn scan_sources(
 
     let crash_dir = logs_dir.to_path_buf();
     let reports =
-        irori_core::task::spawn_blocking(move || irori_core::crash::list_reports(&crash_dir))
+        irori_core::task::spawn_blocking(move || irori_core_io::crash::list_reports(&crash_dir))
             .await
             .unwrap_or_default();
     for (ix, report) in reports.into_iter().enumerate() {

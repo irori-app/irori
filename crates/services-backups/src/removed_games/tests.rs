@@ -5,11 +5,12 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use irori_core::{
     ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-    UpdateRequest, UserInfo, async_trait,
+    LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::Backend;
 use irori_services::field_rules::Field;
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use super::{RemovalReport, RemovedGamesServiceExt as _};
 use crate::tests::isolate_paths;
@@ -21,7 +22,7 @@ struct ListStore {
 }
 
 #[async_trait]
-impl Store for ListStore {
+impl Store<irori_settings_schema::GameSettings> for ListStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -106,7 +107,7 @@ fn backend(stores: Vec<(Runner, Vec<Arc<GameInfo>>)>) -> Backend {
         stores
             .into_iter()
             .map(|(runner, games)| {
-                let store: irori_core::DynStore = Arc::new(ListStore { runner, games });
+                let store: irori_settings_schema::DynStore = Arc::new(ListStore { runner, games });
                 store
             })
             .collect()

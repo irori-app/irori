@@ -461,7 +461,7 @@ impl BigPictureView {
                     }
                     // Only Play can hit saves that changed in both places.
                     Err(e)
-                        if irori_ui::save_conflict::resolve_launch_error(
+                        if irori_ui_dialogs::save_conflict::resolve_launch_error(
                             &id,
                             retry.clone(),
                             &e,

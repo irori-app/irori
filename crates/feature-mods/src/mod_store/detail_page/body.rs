@@ -103,14 +103,16 @@ impl ModStoreSection {
                     } else {
                         let key = format!("mod-detail-body:{}", detail.card.id);
                         let rich = match loaded.body_format {
-                            ModRichBodyFormat::BbCode => irori_ui::rich_text::rich_text_bbcode(
-                                key,
-                                body_text,
-                                Some(&self.images),
-                                cx,
-                            ),
+                            ModRichBodyFormat::BbCode => {
+                                irori_ui_dialogs::rich_text::rich_text_bbcode(
+                                    key,
+                                    body_text,
+                                    Some(&self.images),
+                                    cx,
+                                )
+                            }
                             ModRichBodyFormat::Markdown | ModRichBodyFormat::Html => {
-                                irori_ui::rich_text::rich_text_keyed(key, body_text)
+                                irori_ui_dialogs::rich_text::rich_text_keyed(key, body_text)
                             }
                         };
                         box_el = box_el.child(div().w_full().min_w_0().child(rich));
@@ -292,7 +294,7 @@ impl ModStoreSection {
                             .text_color(c.fg)
                             .child(t("manage.mod_store.detail.changelog")),
                     )
-                    .child(irori_ui::rich_text::rich_text_keyed(cl_key, cl)),
+                    .child(irori_ui_dialogs::rich_text::rich_text_keyed(cl_key, cl)),
             );
         }
         box_el.into_any_element()

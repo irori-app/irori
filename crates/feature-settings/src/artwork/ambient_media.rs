@@ -135,8 +135,8 @@ impl ArtworkPanel {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            let offer = b.ffmpeg_download_offer().await?;
-            b.download_ffmpeg(&offer).await
+            let offer = b.metadata.ffmpeg_download_offer().await?;
+            b.metadata.download_ffmpeg(&offer).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -150,11 +150,9 @@ impl ArtworkPanel {
                     );
                 } else {
                     let b = backend(cx);
-                    let st_task =
-                        irori_ui::state::run_infallible(
-                            cx,
-                            async move { b.ffmpeg_status(true).await },
-                        );
+                    let st_task = irori_ui::state::run_infallible(cx, async move {
+                        b.metadata.ffmpeg_status(true).await
+                    });
                     cx.spawn_in(window, async move |this, cx| {
                         if let Some(st) = st_task.await {
                             this.update_in(cx, |this, _, cx| {

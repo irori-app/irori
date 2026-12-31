@@ -9,7 +9,7 @@
 //! file that couldn't be copied), so stdout is parsed whatever the exit code.
 //!
 //! When Irori runs as a Flatpak, Ludusavi is looked up and run on the host
-//! (`irori_core::host`): the sandbox sees neither the host's programs nor
+//! (`irori_core_io::host`): the sandbox sees neither the host's programs nor
 //! other Flatpaks.
 
 use std::collections::BTreeMap;
@@ -17,8 +17,11 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::host;
-use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
+use irori_core_io::{
+    host,
+    process::{self, RunOptions},
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -762,7 +765,8 @@ struct BackupEntry {
 }
 
 fn parse_output(json: &str) -> Result<Output> {
-    irori_core::json_store::from_str(json).context("Ludusavi printed something Irori couldn’t read")
+    irori_core_io::json_store::from_str(json)
+        .context("Ludusavi printed something Irori couldn’t read")
 }
 
 /// Ranked titles from `find --api`. An unknown title is no match, not an

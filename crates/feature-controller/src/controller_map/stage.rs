@@ -14,7 +14,7 @@ use gpui_kit::{
     AnyElement, Context, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, div, img, rems,
 };
-use irori_core::controller_prefs::ControllerPrefs;
+use irori_settings_schema::controller_prefs::ControllerPrefs;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
 use irori_ui::gamepad::drawing::{self, Colours, Part, Shape};

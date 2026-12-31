@@ -9,8 +9,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
-use irori_core::{AppSettings, AureliaAuthRequired, Paths, host};
+use irori_core::{
+    AureliaAuthRequired, Paths,
+    cmd_spec::{CancellationToken, CommandSpec},
+};
+use irori_core_io::{
+    host,
+    process::{self, RunOptions},
+};
+use irori_settings_schema::AppSettings;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -179,7 +186,7 @@ fn extract_error(stdout: &str, stderr: &str, code: Option<i32>) -> anyhow::Error
         for line in stream.lines().rev() {
             let trimmed = line.trim();
             if trimmed.starts_with('{')
-                && let Ok(v) = irori_core::json_store::from_str::<Value>(trimmed)
+                && let Ok(v) = irori_core_io::json_store::from_str::<Value>(trimmed)
                 && let Some(msg) = v
                     .get("error")
                     .or_else(|| v.get("message"))
@@ -238,7 +245,7 @@ async fn run_json<T: serde::de::DeserializeOwned>(
     if output.code != Some(0) {
         return Err(extract_error(&output.stdout, &output.stderr, output.code));
     }
-    irori_core::json_store::from_str(output.stdout.trim())
+    irori_core_io::json_store::from_str(output.stdout.trim())
         .with_context(|| format!("Couldn't parse Aurelia JSON output for {what}"))
 }
 

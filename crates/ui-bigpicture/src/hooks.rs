@@ -7,12 +7,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, App, Global, Hsla, SharedString, Window};
-use irori_core::{GameId, GameInfo, GameSettings, InstallPlatform};
+use irori_core::{GameId, GameInfo, InstallPlatform};
 use irori_services::audio::AudioOutput;
 use irori_services::bluetooth::BluetoothStatus;
 use irori_services::displays::Display;
 use irori_services::game_window::{OpenWindow, WindowRef};
 use irori_services::wifi::WifiStatus;
+use irori_settings_schema::GameSettings;
 use irori_ui::gamepad::{GamepadInput, UinputStatus};
 
 use crate::colors::Colors;
@@ -135,7 +136,7 @@ pub struct BpHostSnapshot {
     pub page_game_id: Option<GameId>,
     pub page_game_settings: Option<GameSettings>,
     pub page_backups: Vec<PageBackupInfo>,
-    pub page_wine_builds: Vec<irori_core::WineInstallation>,
+    pub page_wine_builds: Vec<irori_settings_schema::WineInstallation>,
     pub page_sc_profiles: Vec<String>,
     pub power_actions: Vec<irori_services::PowerAction>,
     pub menu_items: Vec<MenuItem>,

@@ -2,8 +2,8 @@
 //! values travel through JSON in the environment, never through script text.
 use super::LauncherCommand;
 use anyhow::{Context as _, Result, ensure};
-use irori_core::process::{CommandSpec, RunOptions};
-use irori_core::{GameInfo, Paths};
+use irori_core::{CommandSpec, GameInfo, Paths};
+use irori_core_io::process::RunOptions;
 use md5::{Digest as _, Md5};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -72,7 +72,7 @@ async fn shell_link(
         l.launch_args(&game.id())
             .into_iter()
             .skip(1)
-            .map(|a| irori_core::process::windows_arg(&a))
+            .map(|a| irori_core::cmd_spec::windows_arg(&a))
             .collect::<Vec<_>>()
             .join(" ")
     });
@@ -94,19 +94,16 @@ if ($null -ne $d.program) {
   $link.Save()
 } elseif ($exists) { Write-Output 'owned' }
 "#;
-    let result = irori_core::process::run(
-        &CommandSpec::new("powershell.exe")
-            .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                SCRIPT,
-            ])
-            .env("IRORI_SHORTCUT", data.to_string()),
-        RunOptions::default(),
-    )
-    .await?;
+    let spec = CommandSpec::new("powershell.exe")
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            SCRIPT,
+        ])
+        .env("IRORI_SHORTCUT", data.to_string());
+    let result = irori_core_io::process::run(&spec, RunOptions::default()).await?;
     ensure!(
         result.success(),
         "Could not access Windows shortcut: {}",
@@ -270,7 +267,7 @@ pub async fn remove(game: &GameInfo) -> Result<Vec<PathBuf>> {
         #[cfg(windows)]
         let result = tokio::fs::remove_file(&path).await;
         #[cfg(target_os = "macos")]
-        let result = irori_core::fs_guard::remove_dir_all_async(&path).await;
+        let result = irori_core_io::fs_guard::remove_dir_all_async(&path).await;
         if result.is_ok() {
             removed.push(path);
         } else {
@@ -341,7 +338,7 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
             .ancestors()
             .find(|p| p.extension().is_some_and(|e| e == "app"))
         {
-            let result = irori_core::process::run(&CommandSpec::new("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
+            let result = irori_core_io::process::run(&CommandSpec::new("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
                 .arg("-f").arg(bundle), RunOptions::default()).await?;
             ensure!(
                 result.success(),
@@ -355,7 +352,7 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
         let command = std::iter::once(launcher.program.as_str())
             .chain(launcher.prefix_args.iter().map(String::as_str))
             .chain(std::iter::once("%1"))
-            .map(irori_core::process::windows_arg)
+            .map(irori_core::cmd_spec::windows_arg)
             .collect::<Vec<_>>()
             .join(" ");
         for (key, name, value) in [
@@ -374,7 +371,7 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
             } else {
                 spec.arg("/ve")
             };
-            let result = irori_core::process::run(&spec, RunOptions::default()).await?;
+            let result = irori_core_io::process::run(&spec, RunOptions::default()).await?;
             ensure!(
                 result.success(),
                 "Could not register Irori URL handler: {}",

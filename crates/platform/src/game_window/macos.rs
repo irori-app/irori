@@ -6,7 +6,8 @@
 use std::collections::HashSet;
 
 use anyhow::{Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 use super::{Minimized, OpenWindow, Raised, WindowRef, parse_macos_windows};
 use crate::audio::{GameProcess, session_pids};

@@ -1,6 +1,6 @@
 use gpui_kit::TestAppContext;
 use irori_core::GameInfo;
-use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
+use irori_settings_schema::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 use irori_ui::art::AmbientBlur;
 use irori_ui::components::{ambient_blur_for, library_backdrop_url};
 

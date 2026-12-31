@@ -12,13 +12,13 @@ use irori_services::screenscraper::RomMedia as _;
 pub fn media_task(cx: &App) -> Option<AnyElement> {
     use gpui_kit::component::button::{Button, ButtonVariants as _};
     let b = backend(cx);
-    let p = b.screenscraper_progress();
-    let (count, _) = b.media_review();
-    let failed = b.failed_media();
+    let p = b.metadata.screenscraper_progress();
+    let (count, _) = b.metadata.media_review();
+    let failed = b.metadata.failed_media();
     if !p.active && count == 0 && failed == 0 {
         return None;
     }
-    let paused = b.media_paused();
+    let paused = b.metadata.media_paused();
     let label = if p.quota_reached {
         t_args("library.scrape.quota", &[("remaining", "0"), ("max", "–")])
     } else if !b.is_online() {
@@ -69,7 +69,7 @@ pub fn media_task(cx: &App) -> Option<AnyElement> {
                     "{} ({failed})",
                     t("manage.downloads.history.retry")
                 ))
-                .on_click(|_, _, cx| backend(cx).retry_media()),
+                .on_click(|_, _, cx| backend(cx).metadata.retry_media()),
         );
     }
     if p.needs_login {
@@ -78,7 +78,7 @@ pub fn media_task(cx: &App) -> Option<AnyElement> {
                 .small()
                 .label(t("manage.accounts.login"))
                 .on_click(|_, w, cx| {
-                    let ids = backend(cx).pending_media_ids();
+                    let ids = backend(cx).metadata.pending_media_ids();
                     crate::hooks::open_scrape_dialog(ids, w, cx)
                 }),
         );
@@ -92,7 +92,7 @@ pub fn media_task(cx: &App) -> Option<AnyElement> {
                 } else {
                     t("manage.downloads.web.pause_one")
                 })
-                .on_click(move |_, _, cx| backend(cx).pause_media(!paused)),
+                .on_click(move |_, _, cx| backend(cx).metadata.pause_media(!paused)),
         );
     }
     Some(
@@ -102,7 +102,7 @@ pub fn media_task(cx: &App) -> Option<AnyElement> {
                     .small()
                     .ghost()
                     .label(t("manage.setup.media.stop"))
-                    .on_click(|_, _, cx| backend(cx).screenscraper_cancel()),
+                    .on_click(|_, _, cx| backend(cx).metadata.screenscraper_cancel()),
             )
         })
         .into_any_element(),

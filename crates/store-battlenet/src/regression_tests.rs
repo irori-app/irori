@@ -14,10 +14,10 @@ use irori_battlenet_api::detect::{DetectedInstall, DetectionSource};
 use irori_battlenet_api::product_db::{LocalProductRecord, encode_local_record};
 use irori_battlenet_api::{Region, TargetPlatform};
 use irori_core::{
-    AppSettings, Event, EventBus, GameSettings, HostPlatform, InstallPlatform, LaunchEnvironment,
-    LaunchOption, LaunchRequest, LoginApproval, OpContext, RemoveArgs, SettingsFn, Store as _,
-    WineKind, WineLaunch,
+    Event, EventBus, HostPlatform, InstallPlatform, LaunchEnvironment, LaunchOption, LoginApproval,
+    RemoveArgs, Store as _, WineKind, WineLaunch,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 
 use crate::adoption::{build_imported_record, parse_tags_locale_and_packs, record_from_detected};

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode};
 
 /// Maximum cached `(slot, scope_key, library_revision)` entries retained in memory.

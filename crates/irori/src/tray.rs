@@ -2,7 +2,7 @@
 //! "Save clip" while the replay buffer records.
 
 use futures::channel::mpsc::UnboundedSender;
-use irori_core::TrayIconMode;
+use irori_settings_schema::TrayIconMode;
 use irori_ui::Route;
 use irori_ui::i18n::t;
 use ksni::TrayMethods as _;

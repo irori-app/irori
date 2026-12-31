@@ -13,7 +13,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Runner, json_store};
+use irori_core::Runner;
+use irori_core_io::json_store;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::time::Instant as TokioInstant;
@@ -158,11 +159,11 @@ impl Client {
         {
             bail!("GameDB is in cooldown");
         }
-        irori_core::net::ensure_online()?;
+        irori_core_io::net::ensure_online()?;
         self.wait_pace().await;
 
         let url = format!("{}{route}", self.endpoints.base.trim_end_matches('/'));
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .get(&url)
             .timeout(TIMEOUT)
             .send()

@@ -17,10 +17,10 @@ use irori_services::LibrarySnapshot;
 use irori_ui::UiColors;
 use irori_ui::components::{EmptyState, GameCover, art_img, clip_mark, is_clip, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::journal::shot_url;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
 use irori_ui::surface::hover_wash;
 use irori_ui::{Route, models, navigate};
+use irori_ui_dialogs::journal::shot_url;
 
 use super::album_view::{PAD_REM, PeriodEmptySpec, capsule_pill, memories_shell};
 use super::hero::{
@@ -150,7 +150,15 @@ impl StatsView {
             let (gid, title) = games.into_iter().next()?;
             return Some(
                 base.on_click(move |_, w, cx| {
-                    irori_ui::journal::open_editor(gid.clone(), today, None, &title, &date, w, cx);
+                    irori_ui_dialogs::journal::open_editor(
+                        gid.clone(),
+                        today,
+                        None,
+                        &title,
+                        &date,
+                        w,
+                        cx,
+                    );
                 })
                 .into_any_element(),
             );
@@ -164,7 +172,7 @@ impl StatsView {
                             PopupMenuItem::new(title.clone())
                                 .icon(Icon::new(IconName::Gamepad2))
                                 .on_click(move |_, w, cx| {
-                                    irori_ui::journal::open_editor(
+                                    irori_ui_dialogs::journal::open_editor(
                                         gid.clone(),
                                         today,
                                         None,
@@ -302,7 +310,7 @@ impl StatsView {
         let (radius, hover) = (cx.theme().radius, cx.theme().list_hover);
         let title = game_title(&note.id, library);
         let mut facts = vec![text::long_date(note.day)];
-        facts.extend(irori_ui::journal::time_label(note.entry.time));
+        facts.extend(irori_ui_dialogs::journal::time_label(note.entry.time));
         if note.seconds > 0 {
             facts.push(t_args(
                 "library.stats.journal.played",
@@ -372,7 +380,7 @@ impl StatsView {
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .on_click(cx.listener(move |_, _, window, cx| {
-                irori_ui::journal::open_editor(
+                irori_ui_dialogs::journal::open_editor(
                     edit_id.clone(),
                     day,
                     Some(note_id.clone()),

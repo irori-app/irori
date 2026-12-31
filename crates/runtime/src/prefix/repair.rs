@@ -1,6 +1,6 @@
 //! Post-restore repair for unpacked Wine and Proton prefixes.
 //!
-//! Archive extraction strictly enforces [`irori_core::archive_guard`] so no
+//! Archive extraction strictly enforces [`irori_core_io::archive_guard`] so no
 //! untrusted archive can write or link outside the destination folder. After
 //! extraction succeeds, this module explicitly restores the safe host-specific
 //! links Wine expects (`dosdevices/c:`, `dosdevices/z:`, umu's `pfx -> .`,

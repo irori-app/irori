@@ -61,7 +61,7 @@ impl RommDetailPanel {
     pub(super) fn render_platform_options(
         &self,
         platform: &RommPlatformConfig,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pid = platform.platform_id;

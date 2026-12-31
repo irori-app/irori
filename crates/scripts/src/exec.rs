@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result};
-use irori_core::process::CancellationToken;
-use irori_core::task::spawn_blocking;
+use irori_core::{cmd_spec::CancellationToken, task::spawn_blocking};
 use irori_runtime::Cancelled;
 use serde_json::{Map, Value};
 
@@ -432,7 +431,7 @@ impl Runner<'_> {
                     let mut base = if merge {
                         std::fs::read_to_string(&p)
                             .ok()
-                            .and_then(|t| irori_core::json_store::from_str::<Value>(&t).ok())
+                            .and_then(|t| irori_core_io::json_store::from_str::<Value>(&t).ok())
                             .unwrap_or_else(|| Value::Object(Map::new()))
                     } else {
                         Value::Object(Map::new())
@@ -613,14 +612,14 @@ impl Runner<'_> {
             let (l, d, s) = (loc.to_string(), dst.clone(), staging.clone());
             self.with_fs(move |fs| {
                 fs.mkdir(&d, &l)?;
-                let _ = irori_core::fs_guard::remove_dir_all(&s);
+                let _ = irori_core_io::fs_guard::remove_dir_all(&s);
                 fs.mkdir(&s, &l)
             })
             .await?;
             let result = self.unpack(&archive, &staging, e.format.clone()).await;
             if let Err(err) = result {
                 let s = staging.clone();
-                let _ = spawn_blocking(move || irori_core::fs_guard::remove_dir_all(s)).await;
+                let _ = spawn_blocking(move || irori_core_io::fs_guard::remove_dir_all(s)).await;
                 return Err(err.context(format!(
                     "{loc}: could not extract {}",
                     archive
@@ -640,7 +639,7 @@ impl Runner<'_> {
                     let entry = entry?;
                     fs.move_tree(&entry.path(), &d.join(entry.file_name()), &l)?;
                 }
-                let _ = irori_core::fs_guard::remove_dir_all(&staging);
+                let _ = irori_core_io::fs_guard::remove_dir_all(&staging);
                 Ok(())
             })
             .await?;

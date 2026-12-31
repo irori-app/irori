@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement as _, KeyDownEvent,
     ParentElement as _, ScrollStrategy, Styled as _, Window, div,
 };
-use irori_core::settings::LibraryLayout;
+use irori_settings_schema::settings::LibraryLayout;
 use irori_ui::focus_zones::{self, ZoneSlot};
 use irori_ui::models;
 

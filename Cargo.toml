@@ -8,7 +8,7 @@ members = ["crates/*"]
 exclude = ["crates/comet", "crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "crates/zed-xim", "crates/xim-ctext", "fuzz"]
 
 [workspace.package]
-version = "1.7.0"
+version = "1.7.1"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
@@ -26,8 +26,11 @@ expect_used = "deny"
 string_slice = "deny"
 undocumented_unsafe_blocks = "deny"
 allow_attributes_without_reason = "deny"
+await_holding_lock = "deny"
 large_futures = "warn"
 needless_collect = "warn"
+cognitive_complexity = "warn"
+inefficient_to_string = "warn"
 
 [workspace.dependencies]
 # LOOT's own sorting library (GPL-3.0-or-later), for Bethesda load orders.
@@ -35,6 +38,9 @@ libloot = "0.29"
 # Embedded QuickJS runtime (pre-generated bindings, no libclang/bindgen) for irori-ext-host.
 rquickjs = "0.15"
 irori-core = { path = "crates/core" }
+irori-core-io = { path = "crates/core-io" }
+irori-service-types = { path = "crates/service-types" }
+irori-settings-schema = { path = "crates/settings-schema" }
 irori-packs = { path = "crates/packs" }
 irori-extensions = { path = "crates/extensions" }
 irori-helper-ipc = { path = "crates/helper-ipc" }
@@ -53,10 +59,11 @@ irori-launchers = { path = "crates/store-launchers" }
 irori-steam = { path = "crates/store-steam" }
 irori-sign-in = { path = "crates/sign-in" }
 irori-depot = { path = "crates/depot" }
+irori-test-server = { path = "crates/test-server" }
 irori-amazon-api = { path = "crates/amazon" }
 irori-epic-api = { path = "crates/epic" }
 irori-gog-api = { path = "crates/gog" }
-irori-gog-galaxy = { path = "crates/gog-galaxy", default-features = false }
+irori-gog-galaxy = { path = "crates/gog-galaxy" }
 irori-itch-api = { path = "crates/itch" }
 irori-gamejolt-api = { path = "crates/gamejolt" }
 irori-steam-api = { path = "crates/steam" }
@@ -66,7 +73,11 @@ irori-itch = { path = "crates/store-itch" }
 irori-gamejolt = { path = "crates/store-gamejolt" }
 irori-launchers-data = { path = "crates/launchers" }
 irori-services = { path = "crates/services" }
-irori-services-mods = { path = "crates/services-mods", default-features = false }
+irori-services-hardware = { path = "crates/services-hardware" }
+irori-services-metadata = { path = "crates/services-metadata" }
+irori-services-userdata = { path = "crates/services-userdata" }
+irori-services-web-downloads = { path = "crates/services-web-downloads" }
+irori-services-mods = { path = "crates/services-mods" }
 irori-services-discover = { path = "crates/services-discover" }
 irori-services-emulation = { path = "crates/services-emulation" }
 irori-services-backups = { path = "crates/services-backups" }
@@ -74,7 +85,9 @@ irori-services-media-tuning = { path = "crates/services-media-tuning" }
 irori-services-prefixes = { path = "crates/services-prefixes" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
+irori-ui-desktop = { path = "crates/ui-desktop" }
 irori-ui = { path = "crates/ui" }
+irori-ui-dialogs = { path = "crates/ui-dialogs" }
 irori-ui-bigpicture = { path = "crates/ui-bigpicture" }
 irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }
@@ -98,9 +111,9 @@ irori-backups-ui = { path = "crates/feature-backups-ui" }
 irori-bigpicture = { path = "crates/feature-bigpicture" }
 irori-bp-overlay = { path = "crates/feature-bp-overlay" }
 irori-bp-tuning = { path = "crates/feature-bp-tuning" }
-irori-bp-store = { path = "crates/feature-bp-store", default-features = false }
+irori-bp-store = { path = "crates/feature-bp-store" }
 irori-scripts = { path = "crates/scripts" }
-irori-mods = { path = "crates/mods", default-features = false }
+irori-mods = { path = "crates/mods" }
 irori-reshade = { path = "crates/reshade" }
 irori-app-update = { path = "crates/app-update" }
 irori-ludusavi = { path = "crates/ludusavi" }
@@ -132,8 +145,8 @@ gpui-kit = "0.8.0"
 anyhow = "1"
 thiserror = "2"
 async-trait = "0.1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "sync", "time", "signal"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "io-std", "net", "sync", "time", "signal"] }
+tokio-util = { version = "0.7", features = ["rt", "io-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 futures = "0.3"
@@ -175,9 +188,9 @@ plist = "1"
 rusqlite = { version = "0.39", features = ["bundled"] }
 serde_yaml_ng = "0.10"
 hex = "0.4"
-nix = { version = "0.32", features = ["signal", "process", "fs", "user"] }
+nix = { version = "0.32", features = ["signal", "process", "fs", "user", "poll"] }
 which = "8"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "ico", "bmp", "qoi"] }
 qrcode = { version = "0.15", default-features = false }
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
@@ -188,11 +201,16 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 sevenz-rust2 = { version = "0.24", default-features = false, features = ["util"] }
 open = "5"
 fuzzy-matcher = "0.3"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
 base64 = "0.22"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 mimalloc = { version = "0.1", default-features = false }
 criterion = { version = "0.5", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+raw-window-handle = "0.6"
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+tempfile = "3"
+windows-sys = "0.61"
 
 # GPUI's core and platform backends, gamepad backends, and Linux X11 XIM
 # crates with Irori's fixes; each crate's PATCHES.md lists them. Keep their
@@ -213,6 +231,15 @@ codegen-units = 1
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Keep host build scripts and proc-macros identical across helper builds,
+# PGO stage 1 (`--gen-lto thin`, `strip = "none"`), and PGO stage 3 (`fat` LTO),
+# and skip stripping throwaway build-time binaries on all release platforms.
+[profile.release.build-override]
+opt-level = 0
+codegen-units = 16
+strip = false
+debug = false
 
 # Optimize hot layout, font shaping/raster, image decoding, streaming
 # decompression, TLS crypto, and allocator crates for speed while keeping UI
@@ -268,9 +295,19 @@ opt-level = 3
 
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
+
+[profile.test]
+inherits = "dev"
+incremental = false
+
+[profile.test.package."*"]
+opt-level = 2
+debug = false
 
 # Native CI builds should fit hosted runners without spending time optimizing
 # the entire GPUI dependency tree or retaining large debug/incremental data.
@@ -279,18 +316,90 @@ inherits = "dev"
 opt-level = 0
 debug = 0
 incremental = false
-codegen-units = 256
+codegen-units = 16
 
 [profile.ci.package."*"]
 opt-level = 0
+codegen-units = 16
+
+# Pre-cached external CPU-hot leaf crates exercised heavily across the 7,100+
+# UI, 19-locale i18n, SVG icon, artwork, archive, and crypto tests. Workspace
+# `irori-*` crates stay at `opt-level = 0` with debug assertions and overflow
+# checks enabled.
+[profile.ci.package.taffy]
+opt-level = 2
+[profile.ci.package.cosmic-text]
+opt-level = 2
+[profile.ci.package.swash]
+opt-level = 2
+[profile.ci.package.skrifa]
+opt-level = 2
+[profile.ci.package.harfrust]
+opt-level = 2
+[profile.ci.package.resvg]
+opt-level = 2
+[profile.ci.package.usvg]
+opt-level = 2
+[profile.ci.package.tiny-skia]
+opt-level = 2
+[profile.ci.package.tiny-skia-path]
+opt-level = 2
+[profile.ci.package.image]
+opt-level = 2
+[profile.ci.package.png]
+opt-level = 2
+[profile.ci.package.zune-jpeg]
+opt-level = 2
+[profile.ci.package.zune-core]
+opt-level = 2
+[profile.ci.package.image-webp]
+opt-level = 2
+[profile.ci.package.fdeflate]
+opt-level = 2
+[profile.ci.package.gif]
+opt-level = 2
+[profile.ci.package.weezl]
+opt-level = 2
+[profile.ci.package.flate2]
+opt-level = 2
+[profile.ci.package.miniz_oxide]
+opt-level = 2
+[profile.ci.package.zlib-rs]
+opt-level = 2
+[profile.ci.package.zstd]
+opt-level = 2
+[profile.ci.package.zstd-safe]
+opt-level = 2
+[profile.ci.package.sha2]
+opt-level = 2
+[profile.ci.package.crc32fast]
+opt-level = 2
+[profile.ci.package.aes]
+opt-level = 2
+[profile.ci.package.aes-gcm]
+opt-level = 2
+[profile.ci.package.cbc]
+opt-level = 2
+[profile.ci.package.rsa]
+opt-level = 2
+[profile.ci.package.regex-automata]
+opt-level = 2
+[profile.ci.package.regex-syntax]
+opt-level = 2
 
 # Fast local contributor build with release-like runtime performance.
 [profile.quick]
 inherits = "release"
 lto = false
-codegen-units = 256
-incremental = true
-strip = false
+codegen-units = 64
+incremental = false
+debug = false
+strip = "debuginfo"
+
+# Opt-in full DWARF/PDB symbols for step-by-step GDB/LLDB/WinDbg debugging.
+[profile.dbg]
+inherits = "dev"
+debug = 2
 
 # Release speed with symbols, for `perf`/`heaptrack`.
 [profile.profiling]

@@ -1,8 +1,8 @@
 //! Manage declarative packs and inspect the local extension supervisor.
 use super::*;
 use gpui_kit::{PathPromptOptions, component::button::ButtonVariants as _};
-use irori_extensions::PackManifest;
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
+use irori_ui::extensions::PackManifest;
 use irori_ui::surface::{hairline, icon_halo, surface};
 use std::path::PathBuf;
 

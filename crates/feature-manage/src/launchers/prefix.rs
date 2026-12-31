@@ -20,21 +20,7 @@ pub(super) fn default_prefix_for(launcher: Launcher, cx: &App) -> PathBuf {
         .join(launcher.display_name())
 }
 
-/// Shorten a path inside the user's home directory to `~/...` while preserving
-/// exact round-trip expansion via `irori_core::paths::expand_home`.
-pub(super) fn shorten_home_path(path: &Path) -> String {
-    let home = irori_runtime::locations::home();
-    if !home.as_os_str().is_empty()
-        && home != Path::new("/")
-        && let Ok(rel) = path.strip_prefix(&home)
-    {
-        if rel.as_os_str().is_empty() {
-            return "~".to_string();
-        }
-        return format!("~/{}", rel.display());
-    }
-    path.display().to_string()
-}
+pub(super) use irori_core::paths::shorten_home as shorten_home_path;
 
 /// Resolve the user's prefix field into an optional custom override for
 /// [`LaunchersStore::set_up`]. Returns `None` when the field is empty or

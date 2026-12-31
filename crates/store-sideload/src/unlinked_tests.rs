@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::{AppSettings, EventBus, RemoveArgs, Runner, SettingsFn, Store as _};
+use irori_core::{EventBus, RemoveArgs, Runner, Store as _};
+use irori_settings_schema::{AppSettings, SettingsFn};
 
 use crate::{SideloadApp, SideloadPlatform, SideloadStore};
 

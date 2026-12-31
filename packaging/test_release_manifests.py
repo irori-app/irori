@@ -273,9 +273,14 @@ class WorkflowTests(unittest.TestCase):
 
         release = (self.root / ".github/workflows/release.yml").read_text()
         self.assertEqual(release.count("Build bundled aria2c (opt-in BitTorrent engine)"), 2)
-        self.assertIn("--with-appletls", release)
+        self.assertIn("scripts/build_aria2c.py", release)
         self.assertIn("squashfs-root/usr/bin/aria2c --version", release)
         self.assertIn("Irori.app/Contents/MacOS/aria2c", release)
+
+        aria2_script = (self.root / "scripts/build_aria2c.py").read_text(encoding="utf-8")
+        self.assertIn("--with-appletls", aria2_script)
+        self.assertIn("--with-openssl", aria2_script)
+        self.assertIn("60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b", aria2_script)
 
     def test_packages_and_workflows_ship_bnet_gamelogin_helper(self):
         cargo = (self.root / "crates/irori/Cargo.toml").read_text()

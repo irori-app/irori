@@ -137,7 +137,7 @@ mod tests {
                 &tree,
                 entry,
                 None,
-                &irori_core::AppSettings::default(),
+                &irori_settings_schema::AppSettings::default(),
             )
             .unwrap()
         };

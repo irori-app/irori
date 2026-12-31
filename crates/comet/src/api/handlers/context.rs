@@ -2,10 +2,10 @@ use std::collections::HashSet;
 
 use crate::api::gog::overlay::OverlayPeerMessage;
 use crate::constants::{self, AllowedClients, TokenStorage};
+use crate::db::gameplay::GameplayDb;
 use crate::workarounds::{QuotedSplit, StatAchievementWorkaround};
 use crate::{db, paths};
 use derive_getters::Getters;
-use sqlx::SqlitePool;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -43,7 +43,7 @@ pub struct HandlerContext {
     allowed_clients: AllowedClients,
     overlay_sender: broadcast::Sender<(u32, OverlayPeerMessage)>,
     #[getter(skip)]
-    db_connection: Mutex<Option<SqlitePool>>,
+    db_connection: Mutex<Option<GameplayDb>>,
     #[getter(skip)]
     state: Mutex<State>,
     #[getter(skip)]
@@ -182,33 +182,38 @@ impl HandlerContext {
         Ok(())
     }
 
-    pub async fn setup_database(&self, client_id: &str, user_id: &str) -> Result<(), sqlx::Error> {
+    pub async fn setup_database(
+        &self,
+        client_id: &str,
+        user_id: &str,
+    ) -> Result<(), rusqlite::Error> {
         let mut db_con = self.db_connection.lock().await;
         if db_con.is_some() {
             return Ok(());
         }
-        let pool = db::gameplay::setup_connection(client_id, user_id).await?;
-        let mut connection = pool.acquire().await?;
-        sqlx::query(db::gameplay::SETUP_QUERY)
-            .execute(&mut *connection)
-            .await?;
+        let db = db::gameplay::setup_connection(client_id, user_id).await?;
+        let locale = crate::LOCALE.clone();
+        db.run(move |conn| {
+            conn.execute_batch(db::gameplay::SETUP_QUERY)?;
+            // This may already exist, we don't care
+            let _ = conn.execute(
+                "INSERT INTO database_info VALUES ('language', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [&locale],
+            );
+            Ok(())
+        })
+        .await?;
 
-        // This may already exist, we don't care
-        let _ = sqlx::query("INSERT INTO database_info VALUES ('language', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-            .bind(crate::LOCALE.as_str())
-            .execute(&mut *connection)
-            .await;
-
-        *db_con = Some(pool);
+        *db_con = Some(db);
         Ok(())
     }
 
     #[cfg(test)]
-    pub async fn open_test_database(&self, pool: SqlitePool) {
-        *self.db_connection.lock().await = Some(pool);
+    pub async fn open_test_database(&self, db: GameplayDb) {
+        *self.db_connection.lock().await = Some(db);
     }
 
-    pub async fn db_connection(&self) -> SqlitePool {
+    pub async fn db_connection(&self) -> GameplayDb {
         let connection = self.db_connection.lock().await.clone();
         connection.expect("clients are identified after their database is open")
     }

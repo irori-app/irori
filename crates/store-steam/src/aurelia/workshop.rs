@@ -1,7 +1,7 @@
 //! Steam Workshop client adapter backed by the optional Aurelia CLI.
 
 use anyhow::{Context as _, Result};
-use irori_core::OpContext;
+use irori_settings_schema::OpContext;
 
 use crate::SteamStore;
 

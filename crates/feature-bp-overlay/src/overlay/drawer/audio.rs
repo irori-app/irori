@@ -103,9 +103,9 @@ impl OverlayDrawerView {
         let task = irori_ui::state::run_infallible(cx, async move {
             let wrote = if let Some((input, device)) = &switch {
                 let result = if *input {
-                    b.set_audio_input(device).await
+                    b.hw.set_audio_input(device).await
                 } else {
-                    b.set_audio_output(&id, device).await
+                    b.hw.set_audio_output(&id, device).await
                 };
                 if let Err(err) = result {
                     tracing::warn!(?err, "overlay audio device change failed");
@@ -116,11 +116,11 @@ impl OverlayDrawerView {
             } else {
                 false
             };
-            let levels = b.audio(&id).await.unwrap_or_default();
+            let levels = b.hw.audio(&id).await.unwrap_or_default();
             if menu {
                 return (levels, None, None);
             }
-            let (outputs, inputs) = futures::join!(b.audio_outputs(), b.audio_inputs());
+            let (outputs, inputs) = futures::join!(b.hw.audio_outputs(), b.hw.audio_inputs());
             let devices = (outputs.unwrap_or_default(), inputs.unwrap_or_default());
             let confirmed = switch.map(|(input, device)| {
                 wrote
@@ -187,20 +187,20 @@ impl OverlayDrawerView {
         self.devices.generation = self.devices.generation.wrapping_add(1);
         let task = irori_ui::run(cx, async move {
             if target == VolumeTarget::Microphone {
-                let inputs = b.audio_inputs().await?;
+                let inputs = b.hw.audio_inputs().await?;
                 anyhow::ensure!(
                     same_input(&inputs, expected.as_deref()),
                     "microphone changed"
                 );
-                let now = b.audio(&id).await?.microphone;
+                let now = b.hw.audio(&id).await?.microphone;
                 anyhow::ensure!(
                     now.is_some_and(|v| v.muted == volume.muted),
                     "microphone state changed"
                 );
             }
             match delta {
-                Some(step) => b.change_volume(&id, target, step).await,
-                None => b.toggle_mute(&id, target).await,
+                Some(step) => b.hw.change_volume(&id, target, step).await,
+                None => b.hw.toggle_mute(&id, target).await,
             }
         });
         cx.spawn(async move |this, cx| {

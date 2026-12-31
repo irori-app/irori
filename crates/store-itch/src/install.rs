@@ -13,10 +13,11 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    GameId, GameSettings, GameSettingsOverrides, InstallPlatform, InstallProgress, OpContext,
-    Outcome, Paths, Runner, Store as _, json_store, util,
+    GameId, InstallPlatform, InstallProgress, Outcome, Paths, Runner, Store as _, util,
 };
+use irori_core_io::json_store;
 use irori_itch_api::{Client, OwnedKey, Upload};
+use irori_settings_schema::{GameSettings, GameSettingsOverrides, OpContext};
 
 use crate::records::InstalledRecord;
 use crate::setup::{self, Setup};
@@ -70,12 +71,16 @@ fn progress_sink(ctx: &OpContext) -> irori_depot::ProgressFn {
 
 /// Bytes of every file under `dir` (blocking).
 pub(crate) fn folder_size(dir: &Path) -> u64 {
-    irori_core::store_helpers::dir_size(dir)
+    irori_core_io::store_helpers::dir_size(dir)
 }
 
 /// The game's effective settings: the caller's, else the defaults with its
 /// saved overrides (for the Wine build and prefix a setup program runs in).
-fn game_settings(id: &GameId, app: &irori_core::AppSettings, ctx: &OpContext) -> GameSettings {
+fn game_settings(
+    id: &GameId,
+    app: &irori_settings_schema::AppSettings,
+    ctx: &OpContext,
+) -> GameSettings {
     if let Some(settings) = &ctx.settings {
         return (**settings).clone();
     }
@@ -106,7 +111,7 @@ fn free_space(path: &Path) -> Option<u64> {
 /// Size of the file behind `url`, from a one-byte range request (for
 /// uploads whose size the API leaves out).
 async fn probe_size(url: &str) -> Result<u64> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .header(reqwest::header::RANGE, "bytes=0-0")
         .header(reqwest::header::ACCEPT_ENCODING, "identity")
@@ -283,7 +288,7 @@ impl ItchStore {
             )
             .await;
         if created_staging && !installer.starts_with(&staging) {
-            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
             if let Some(parent) = staging.parent() {
                 let _ = tokio::fs::remove_dir(parent).await;
             }
@@ -428,7 +433,7 @@ impl ItchStore {
         }
         let settings = (self.settings)();
         let finished = match irori_depot::download(
-            &irori_core::http::download_client(),
+            &irori_core_io::http::download_client(),
             irori_depot::Job {
                 root: &staging,
                 files: std::slice::from_ref(&entry),
@@ -522,7 +527,7 @@ impl ItchStore {
             m.insert(app.to_string(), record);
         })
         .await?;
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         if let Some(parent) = staging.parent() {
             let _ = tokio::fs::remove_dir(parent).await;
         }
@@ -541,7 +546,7 @@ impl ItchStore {
             (self.settings)(),
         );
         Self::blocking(move || {
-            irori_core::store_helpers::swap_install_dir(&new, &dir, "itch-old", &app)
+            irori_core_io::store_helpers::swap_install_dir(&new, &dir, "itch-old", &app)
         })
         .await?
     }
@@ -623,7 +628,7 @@ impl ItchStore {
     }
 
     async fn discard(&self, dir: &Path) {
-        irori_core::store_helpers::discard_dir_protected_async(
+        irori_core_io::store_helpers::discard_dir_protected_async(
             dir.to_path_buf(),
             (self.settings)(),
         )
@@ -648,7 +653,7 @@ fn resolve_detected_executable(
         )
     });
     let chosen =
-        irori_core::store_helpers::pick_updated_executable(install_dir, prev, detected, true);
+        irori_core_io::store_helpers::pick_updated_executable(install_dir, prev, detected, true);
     if chosen.user_chosen && chosen.source == irori_core::ExecutableSource::UserChosen {
         log_line(
             ctx,
@@ -682,5 +687,5 @@ async fn prune_empty_staging(staging: &Path) {
 
 /// `<parent>/.<name>.<suffix>` next to `dir`.
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
-    irori_core::store_helpers::sibling_dir(dir, suffix)
+    irori_core_io::store_helpers::sibling_dir(dir, suffix)
 }

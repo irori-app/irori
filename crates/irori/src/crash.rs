@@ -6,7 +6,8 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, BorrowAppContext as _, Global};
-use irori_core::{Paths, crash, util};
+use irori_core::{Paths, util};
+use irori_core_io::crash;
 use irori_services::DiagnosticEnv;
 
 struct PendingCrash(Option<PathBuf>);

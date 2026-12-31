@@ -8,7 +8,7 @@ use irori_ui::store_ports::launchers::XboxStatus;
 
 use super::launchers::{ImportState, Imports, Launcher};
 use super::store_is_signed_in;
-use irori_ui::store_cards::StoreCard;
+use irori_ui_dialogs::store_cards::StoreCard;
 
 /// Identifies one card in the `On this computer` section so the primary accent
 /// and initial keyboard/D-pad focus advance automatically as each local source

@@ -154,7 +154,7 @@ fn holding_the_button_shows_its_hint_then_opens_big_picture(cx: &mut TestAppCont
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
-        irori_ui_bigpicture::register_catalogs();
+        crate::i18n::register();
     });
     let model = cx.update(|cx| {
         let model = cx.new(|_| GamepadModel::default());
@@ -238,12 +238,12 @@ fn holding_the_button_shows_its_hint_then_opens_big_picture(cx: &mut TestAppCont
 
 #[test]
 fn back_and_start_are_read_while_a_game_runs_regardless_of_legacy_overlay_flag() {
-    let default_prefs = irori_core::settings::OverlayPrefs::default();
+    let default_prefs = irori_settings_schema::settings::OverlayPrefs::default();
     assert!(!default_prefs.enabled, "legacy overlay flag defaults off");
     // Only Windows needs the XInput background reader.
     assert_eq!(back_start_wanted(&default_prefs, true), cfg!(windows));
     assert!(!back_start_wanted(&default_prefs, false), "no game");
-    let off = irori_core::settings::OverlayPrefs {
+    let off = irori_settings_schema::settings::OverlayPrefs {
         back_start: false,
         ..default_prefs
     };
@@ -409,7 +409,7 @@ fn desktop_dispatch_routes_when_active_and_respects_gates(cx: &mut TestAppContex
     backend.settings.update_app(|s| {
         s.controller.desktop_navigation = true;
         s.controller.hide_pointer = false;
-        s.ui.big_picture_hold_button = irori_core::settings::HoldButton::Start;
+        s.ui.big_picture_hold_button = irori_settings_schema::settings::HoldButton::Start;
     });
     cx.update(|cx| nav::navigate(Route::Library, cx));
     cx.run_until_parked();
@@ -474,7 +474,7 @@ fn desktop_dispatch_routes_when_active_and_respects_gates(cx: &mut TestAppContex
         .statuses
         .set(&running_id, irori_core::StatusKind::Done);
     backend.settings.update_app(|s| {
-        s.ui.big_picture_hold_button = irori_core::settings::HoldButton::Guide;
+        s.ui.big_picture_hold_button = irori_settings_schema::settings::HoldButton::Guide;
     });
     cx.run_until_parked();
     cx.update(|cx| dispatch_input(GamepadInput::Guide, cx));
@@ -673,7 +673,7 @@ fn right_stick_scroll_and_y_search_route_cleanly(cx: &mut TestAppContext) {
 #[cfg(target_os = "linux")]
 #[test]
 fn guide_capture_follows_background_game_and_effective_shortcuts() {
-    use irori_core::settings::{OverlayPrefs, OverlayToggleTrigger};
+    use irori_settings_schema::settings::{OverlayPrefs, OverlayToggleTrigger};
     let mut prefs = OverlayPrefs::default();
     let off = Chords {
         clip: None,

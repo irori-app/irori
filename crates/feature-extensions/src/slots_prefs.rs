@@ -18,9 +18,9 @@ use gpui_kit::{
     ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, rems,
 };
-use irori_core::settings::PackSlotsPrefs;
 use irori_packs::{DiscoveredAssets, InstalledPack, PreviewMode, ThemeSeed, parse_hex_rgba};
 use irori_services::Backend;
+use irori_settings_schema::settings::PackSlotsPrefs;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant, ConfirmModalSpec, Pill, PillTone,
     SectionCard, heading_xs, muted_xs, open_confirm_modal, status_banner, title_sm,

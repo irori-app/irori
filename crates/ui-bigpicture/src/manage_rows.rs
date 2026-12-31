@@ -295,8 +295,8 @@ impl MediaPanel {
             }
             ManageRow::PauseMedia => {
                 let b = irori_ui::backend(cx);
-                let p = b.screenscraper_progress();
-                let action = if b.media_paused() {
+                let p = b.metadata.screenscraper_progress();
+                let action = if b.metadata.media_paused() {
                     t("manage.downloads.web.resume_one")
                 } else {
                     t("manage.downloads.web.pause_one")
@@ -320,6 +320,7 @@ impl MediaPanel {
             ManageRow::Review(i) => {
                 let b = irori_ui::backend(cx);
                 let label = b
+                    .metadata
                     .media_review()
                     .1
                     .and_then(|r| {

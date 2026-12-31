@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::log_cap;
-use irori_core::process;
 use irori_core::{
     Event, GameId, InstallPlatform, LaunchOption, LaunchRequest, SaveConflict, SaveDownloadFailed,
     SyncDirection, util,
 };
+use irori_core_io::{log_cap, process};
 use irori_runtime::Target;
+use irori_settings_schema::controller_prefs;
 use serde_json::Value;
 
 use crate::Backend;
@@ -239,10 +239,7 @@ impl Backend {
                 .controller
                 .sdl_gamecontrollerconfig_for_override(Some(settings.controller_profile.as_str()))
         {
-            irori_core::controller_prefs::merge_sdl_gamecontrollerconfig(
-                &mut environment.env,
-                &sdl_cfg,
-            );
+            controller_prefs::merge_sdl_gamecontrollerconfig(&mut environment.env, &sdl_cfg);
         }
         check_launch(&cancel)?;
         // prepare_launch refuses rather than leaving the sandbox out, so a
@@ -390,7 +387,7 @@ impl Backend {
         if !settings.hide_gpu.trim().is_empty()
             && plan.watch.is_none()
             && target.platform != InstallPlatform::Browser
-            && let Some(hidden) = self.hide_gpu_for_launch(id, &settings.hide_gpu).await
+            && let Some(hidden) = self.hw.hide_gpu_for_launch(id, &settings.hide_gpu).await
         {
             if let Some(note) = &hidden.note {
                 append_log(&log_file, note);
@@ -585,7 +582,7 @@ impl Backend {
             }
             restore_controllers(sc_controller, virtual_xbox_pad).await;
             if discord_active.load(std::sync::atomic::Ordering::Relaxed) {
-                b.presence.ended(&id);
+                b.hw.presence.ended(&id);
             }
             let install_path = game
                 .install_path()

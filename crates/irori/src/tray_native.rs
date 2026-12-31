@@ -4,7 +4,7 @@ use crate::ShellCommand;
 use crate::tray_icons::{TRAY_MENU_ICON_SIZE, TrayIconBitmap, TrayMenuIcons};
 use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry, truncate_tray_title};
 use futures::channel::mpsc::UnboundedSender;
-use irori_core::TrayIconMode;
+use irori_settings_schema::TrayIconMode;
 use irori_ui::Route;
 use irori_ui::i18n::t;
 use std::cell::RefCell;

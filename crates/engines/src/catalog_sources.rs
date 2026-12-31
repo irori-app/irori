@@ -13,7 +13,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::{Paths, json_store, util};
+use irori_core::{Paths, util};
+use irori_core_io::json_store;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -201,7 +202,7 @@ pub fn remove_subscription(id: &str) -> Result<()> {
     })?;
     let cache = subscription_cache_dir(id);
     if cache.is_dir()
-        && let Err(e) = irori_core::fs_guard::remove_dir_all(&cache)
+        && let Err(e) = irori_core_io::fs_guard::remove_dir_all(&cache)
     {
         tracing::debug!("removing subscription cache {}: {e}", cache.display());
     }
@@ -245,7 +246,7 @@ pub async fn sync_subscription_to(
     let (etag, lm) = read_meta(&meta_path, !cached.is_empty());
 
     match catalog::fetch_json::<Value>(
-        &irori_core::http::client(),
+        &irori_core_io::http::client(),
         &sub.url,
         etag.as_deref(),
         lm.as_deref(),
@@ -547,7 +548,7 @@ fn reviewed_catalog_rejects_oversize_files_and_invalid_json() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     fn sample_manifest(id: &str, name: &str) -> serde_json::Value {
         serde_json::json!({

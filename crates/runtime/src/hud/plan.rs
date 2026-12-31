@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use irori_core::process::CommandSpec;
-use irori_core::{AppSettings, GameId, GameSettings, InstallPlatform};
+use irori_core::{GameId, InstallPlatform, cmd_spec::CommandSpec};
+use irori_settings_schema::{AppSettings, GameSettings};
 
 /// Resolve the effective HUD configuration for an optional `game_id`, write any
 /// Irori-managed `MangoHud.conf` under `paths` (unless `write` is off, for a
@@ -18,8 +18,8 @@ pub async fn prepare_hud_plan_for_paths(
     gamescope_enabled: bool,
     write: bool,
 ) -> Result<super::launch_env::HudLaunchPlan> {
-    let backend = irori_core::HudBackend::current();
-    let resolved = irori_core::hud::resolve_effective_hud(
+    let backend = irori_settings_schema::HudBackend::current();
+    let resolved = irori_settings_schema::hud::resolve_effective_hud(
         &app.hud,
         &settings.game_hud,
         settings.show_mangohud,
@@ -34,14 +34,17 @@ pub async fn prepare_hud_plan_for_paths(
     let mut presets_file: Option<PathBuf> = None;
     let mut mangohud_dir: Option<PathBuf> = None;
     let mut mangohud_bin_path: Option<PathBuf> = None;
-    let standby_overlay_hud = backend == irori_core::HudBackend::MangoHud
+    let standby_overlay_hud = backend == irori_settings_schema::HudBackend::MangoHud
         && !deck_game_mode
-        && matches!(resolved, irori_core::ResolvedHud::Off)
+        && matches!(resolved, irori_settings_schema::ResolvedHud::Off)
         && app.overlay.enabled;
 
-    if backend == irori_core::HudBackend::MangoHud
+    if backend == irori_settings_schema::HudBackend::MangoHud
         && !deck_game_mode
-        && matches!(resolved, irori_core::ResolvedHud::MangoHudUserConfig)
+        && matches!(
+            resolved,
+            irori_settings_schema::ResolvedHud::MangoHudUserConfig
+        )
     {
         let linux_env =
             irori_core::task::spawn_blocking(super::hardware_linux::detect_linux_hud_env_effective)
@@ -50,9 +53,12 @@ pub async fn prepare_hud_plan_for_paths(
         mangohud_bin_path = linux_env.mangohud_bin_path;
         let host = crate::env::HostEnv::current();
         mangohud_dir = super::launch_env::user_mangohud_config_dir(&host);
-    } else if backend == irori_core::HudBackend::MangoHud
+    } else if backend == irori_settings_schema::HudBackend::MangoHud
         && !deck_game_mode
-        && (matches!(resolved, irori_core::ResolvedHud::MangoHudProfile(_)) || standby_overlay_hud)
+        && (matches!(
+            resolved,
+            irori_settings_schema::ResolvedHud::MangoHudProfile(_)
+        ) || standby_overlay_hud)
     {
         let standby_profile = standby_overlay_hud.then(|| {
             let mut p = app.hud.mangohud.clone();
@@ -60,7 +66,9 @@ pub async fn prepare_hud_plan_for_paths(
             p
         });
         let active_profile = match (&resolved, &standby_profile) {
-            (irori_core::ResolvedHud::MangoHudProfile(profile), _) => Some(profile.as_ref()),
+            (irori_settings_schema::ResolvedHud::MangoHudProfile(profile), _) => {
+                Some(profile.as_ref())
+            }
             (_, Some(profile)) => Some(profile),
             _ => None,
         };

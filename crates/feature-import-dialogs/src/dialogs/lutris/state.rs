@@ -122,7 +122,7 @@ pub fn refusal(script: &Script) -> Option<Refusal> {
         return Some(Refusal::NeedsGame(group.join(" | ")));
     }
     let runner = script.info.runner.as_str();
-    (!irori_services::scripts::runner_supported(runner))
+    (!irori_services_prefixes::scripts::runner_supported(runner))
         .then(|| Refusal::Runner(runner.to_string()))
 }
 
@@ -179,7 +179,7 @@ pub fn files_ready(consent: &Consent, picked: &BTreeMap<String, PathBuf>) -> boo
 pub struct ConsentChecks {
     pub shell_acknowledged: bool,
     pub outside: Vec<bool>,
-    pub sandbox: irori_core::SandboxSettings,
+    pub sandbox: irori_settings_schema::SandboxSettings,
 }
 
 impl ConsentChecks {

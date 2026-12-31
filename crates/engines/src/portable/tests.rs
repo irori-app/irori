@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use irori_core::AppSettings;
+use irori_settings_schema::AppSettings;
 
 use super::inplace::{detect_existing_protected, is_protected_rel, update_in_place};
 use super::*;
@@ -109,7 +109,7 @@ fn marker_and_link_preserves_dirs_and_root_files_across_versions() {
     // Prepare v2 and remove v1: both memcards and settings.ini survive in v2.
     let inst_v2 = managed_install(&v2_dir);
     prepare(&manifest, &inst_v2, &v2_dir, &engine_home, false, Os::Linux).unwrap();
-    irori_core::fs_guard::remove_dir_all(&v1_dir).unwrap();
+    irori_core_io::fs_guard::remove_dir_all(&v1_dir).unwrap();
     assert_eq!(
         std::fs::read(v2_dir.join("memcards/slot1.ps2")).unwrap(),
         b"save-data"

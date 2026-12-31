@@ -89,6 +89,10 @@ name = "action_macros"
 path = "tests/action_macros.rs"
 
 [[test]]
+name = "svg_stack"
+path = "tests/svg_stack.rs"
+
+[[test]]
 name = "memory_patches"
 path = "tests/memory_patches.rs"
 required-features = ["test-support"]
@@ -409,6 +413,10 @@ default-features = false
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies.pollster]
 version = "0.4.0"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies.stack_grower]
+version = "0.1"
+package = "stacker"
 
 [target.'cfg(target_family = "wasm")'.dependencies.getrandom]
 version = "0.3.4"

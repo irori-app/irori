@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import glob
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,28 @@ import subprocess
 import sys
 import tempfile
 import time
+
+DRIVER_THREAD_PREFIXES = (
+    "llvmpipe",
+    "gallium",
+    "disk$",
+    "xcb",
+    "lavapipe",
+    "mesa",
+    "swrast",
+    "radeonsi",
+    "iris",
+    "zink",
+)
+DEFAULT_CI_MAX_IRORI_WAKEUPS = 5.0
+DEFAULT_CI_MAX_IRORI_TICKS_PER_SEC = 5.0
+DEFAULT_CI_MAX_RSS_MIB = 1024.0
+
+
+def is_driver_thread(name: str) -> bool:
+    """Return True for Mesa/Vulkan/X11 software-driver worker threads filtered in CI."""
+    lower = name.strip().lower()
+    return any(lower.startswith(prefix) for prefix in DRIVER_THREAD_PREFIXES)
 
 
 @dataclass(frozen=True)
@@ -151,27 +174,48 @@ def compute_report(
 
     total_ticks = 0
     total_switches = 0
+    irori_ticks = 0
+    irori_switches = 0
+    irori_threads = 0
+    filtered_driver_threads = 0
     by_thread: list[dict] = []
+    irori_by_thread: list[dict] = []
     for tid, cur in after.items():
         prev = before.get(tid)
         dticks = max(0, cur.ticks - (prev.ticks if prev else 0))
         dsw = max(0, cur.ctxt_switches - (prev.ctxt_switches if prev else 0))
         total_ticks += dticks
         total_switches += dsw
-        if dsw > 0:
-            by_thread.append(
-                {
-                    "tid": tid,
-                    "name": cur.name,
-                    "wakeups_per_sec": round(dsw / elapsed_s, 2),
-                    "cpu_seconds": round(dticks / clk_tck, 4),
-                }
-            )
+        driver = is_driver_thread(cur.name)
+        if driver:
+            filtered_driver_threads += 1
+        else:
+            irori_threads += 1
+            irori_ticks += dticks
+            irori_switches += dsw
+        if dsw > 0 or dticks > 0:
+            entry = {
+                "tid": tid,
+                "name": cur.name,
+                "wakeups_per_sec": round(dsw / elapsed_s, 2),
+                "cpu_seconds": round(dticks / clk_tck, 4),
+                "ticks": dticks,
+                "driver": driver,
+            }
+            if dsw > 0:
+                by_thread.append(entry)
+            if not driver and (dsw > 0 or dticks > 0):
+                irori_by_thread.append(entry)
     by_thread.sort(key=lambda item: (-item["wakeups_per_sec"], item["name"], item["tid"]))
+    irori_by_thread.sort(key=lambda item: (-item["wakeups_per_sec"], -item["ticks"], item["name"], item["tid"]))
 
     cpu_seconds = total_ticks / clk_tck
     cpu_percent = (cpu_seconds / elapsed_s) * 100.0
     wakeups_per_sec = total_switches / elapsed_s
+    irori_cpu_seconds = irori_ticks / clk_tck
+    irori_cpu_percent = (irori_cpu_seconds / elapsed_s) * 100.0
+    irori_wakeups_per_sec = irori_switches / elapsed_s
+    irori_ticks_per_sec = irori_ticks / elapsed_s
 
     return {
         "elapsed_seconds": round(elapsed_s, 3),
@@ -179,10 +223,126 @@ def compute_report(
         "cpu_seconds": round(cpu_seconds, 4),
         "wakeups_per_sec": round(wakeups_per_sec, 2),
         "threads": len(after),
+        "irori_threads": irori_threads,
+        "filtered_driver_threads": filtered_driver_threads,
+        "irori_ticks": irori_ticks,
+        "irori_ticks_per_sec": round(irori_ticks_per_sec, 2),
+        "irori_cpu_seconds": round(irori_cpu_seconds, 4),
+        "irori_cpu_percent": round(irori_cpu_percent, 3),
+        "irori_wakeups_per_sec": round(irori_wakeups_per_sec, 2),
         "memory_mib": {k: round(v / 1024.0, 2) for k, v in sorted(mem_kib.items())},
         "gpu_vram_mib": gpu_mib,
         "top_threads": by_thread[:top_n],
+        "irori_top_threads": irori_by_thread[:top_n],
     }
+
+
+def evaluate_ci_deterministic(
+    report: dict,
+    *,
+    max_irori_wakeups: float = DEFAULT_CI_MAX_IRORI_WAKEUPS,
+    max_irori_ticks_per_sec: float = DEFAULT_CI_MAX_IRORI_TICKS_PER_SEC,
+    max_rss_mib: float = DEFAULT_CI_MAX_RSS_MIB,
+) -> tuple[list[str], list[str]]:
+    """Evaluate deterministic CI idle gate on Irori's own threads (filtering Mesa/X11 drivers).
+
+    Returns ``(errors, notices)``.
+    """
+    errors: list[str] = []
+    rss_mib = report.get("memory_mib", {}).get("Rss")
+    rss_str = f"{rss_mib:.1f} MiB" if isinstance(rss_mib, (int, float)) else "n/a"
+    notices = [
+        f"idle_cost telemetry: global_cpu={report['cpu_percent']:.2f}% rss={rss_str} "
+        f"irori_wakeups={report['irori_wakeups_per_sec']:.2f}/s "
+        f"irori_ticks={report['irori_ticks_per_sec']:.2f}/s "
+        f"(irori_threads={report['irori_threads']}, filtered_driver_threads={report['filtered_driver_threads']})"
+    ]
+    if report["irori_wakeups_per_sec"] > max_irori_wakeups:
+        errors.append(
+            f"Irori idle wakeups {report['irori_wakeups_per_sec']:.2f}/s exceed CI cap "
+            f"{max_irori_wakeups:.2f}/s (check for forgotten tokio::time::interval or polling loops)"
+        )
+    if report["irori_ticks_per_sec"] > max_irori_ticks_per_sec:
+        errors.append(
+            f"Irori idle CPU ticks {report['irori_ticks_per_sec']:.2f}/s exceed CI cap "
+            f"{max_irori_ticks_per_sec:.2f}/s"
+        )
+    if isinstance(rss_mib, (int, float)) and rss_mib > max_rss_mib:
+        errors.append(
+            f"Irori idle RSS {rss_mib:.1f} MiB exceeds anti-runaway cap {max_rss_mib:.1f} MiB"
+        )
+    return errors, notices
+
+
+def _find_lavapipe_icd() -> str | None:
+    """Return Mesa's software Vulkan (lavapipe) ICD manifest path when installed."""
+    candidates = sorted(glob.glob("/usr/share/vulkan/icd.d/lvp_icd.*.json"))
+    if candidates:
+        return candidates[0]
+    fallback = Path("/usr/share/vulkan/icd.d/lvp_icd.json")
+    return str(fallback) if fallback.is_file() else None
+
+
+def prepare_ci_deterministic_env(
+    irori_home: Path,
+    base_env: dict[str, str],
+    *,
+    seed_settings: bool = True,
+    lavapipe_icd: str | None = None,
+    has_dri: bool | None = None,
+) -> dict[str, str]:
+    """Isolate ``HOME``/``XDG_*``, disable startup network/motion noise, and bind lavapipe if headless."""
+    env = dict(base_env)
+    for key in list(env):
+        upper = key.upper()
+        if upper.startswith("MANGOHUD") or upper in (
+            "ENABLE_VKBASALT",
+            "OBS_VKCAPTURE",
+            "GALLIUM_HUD",
+        ):
+            env.pop(key, None)
+    # Strip Wayland so GPUI reliably binds Xvfb's DISPLAY under xvfb-run.
+    env.pop("WAYLAND_DISPLAY", None)
+
+    user_home = irori_home / "user"
+    runtime_dir = user_home / "runtime"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        runtime_dir.chmod(0o700)
+
+    env.update(
+        HOME=str(user_home),
+        XDG_CONFIG_HOME=str(user_home / ".config"),
+        XDG_DATA_HOME=str(user_home / ".local" / "share"),
+        XDG_CACHE_HOME=str(user_home / ".cache"),
+        XDG_STATE_HOME=str(user_home / ".local" / "state"),
+        XDG_RUNTIME_DIR=str(runtime_dir),
+        IRORI_HOME=str(irori_home),
+    )
+
+    if seed_settings:
+        cfg_dir = irori_home / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        settings_path = cfg_dir / "settings.json"
+        if not settings_path.exists():
+            settings = {
+                "checkForUpdatesOnStartup": False,
+                "iroriCheckForAppUpdates": False,
+                "iroriNetworkMode": "offline",
+                "iroriUi": {
+                    "reduceMotion": True,
+                },
+            }
+            settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+    dri_present = bool(glob.glob("/dev/dri/renderD*")) if has_dri is None else has_dri
+    if not dri_present and "VK_ICD_FILENAMES" not in env:
+        icd = lavapipe_icd if lavapipe_icd is not None else _find_lavapipe_icd()
+        if icd:
+            env["VK_ICD_FILENAMES"] = icd
+            env.setdefault("VK_DRIVER_FILES", icd)
+
+    return env
 
 
 def _parse_env_overrides(entries: list[str]) -> dict[str, str]:
@@ -221,6 +381,29 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--top", type=int, default=10, help="Number of busiest threads to show.")
     parser.add_argument("--max-cpu", type=float, default=None, help="Fail with exit 1 if cpu_percent exceeds this.")
     parser.add_argument("--max-wakeups", type=float, default=None, help="Fail with exit 1 if wakeups_per_sec exceeds this.")
+    parser.add_argument(
+        "--ci-deterministic",
+        action="store_true",
+        help="Filter Mesa/X11 driver threads and gate deterministically on Irori thread wakeups/ticks + anti-runaway RSS.",
+    )
+    parser.add_argument(
+        "--max-irori-wakeups",
+        type=float,
+        default=DEFAULT_CI_MAX_IRORI_WAKEUPS,
+        help="Wakeups/sec cap for Irori threads in --ci-deterministic mode.",
+    )
+    parser.add_argument(
+        "--max-irori-ticks",
+        type=float,
+        default=DEFAULT_CI_MAX_IRORI_TICKS_PER_SEC,
+        help="CPU ticks/sec cap for Irori threads in --ci-deterministic mode.",
+    )
+    parser.add_argument(
+        "--max-rss-mib",
+        type=float,
+        default=DEFAULT_CI_MAX_RSS_MIB,
+        help="Anti-runaway RSS MiB cap in --ci-deterministic mode.",
+    )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     args = parser.parse_args(argv)
 
@@ -243,9 +426,17 @@ def main(argv: list[str]) -> int:
         irori_home = args.irori_home.resolve()
         irori_home.mkdir(parents=True, exist_ok=True)
 
-    env = os.environ.copy()
-    env.update(extra_env)
-    env["IRORI_HOME"] = str(irori_home)
+    if args.ci_deterministic:
+        env = prepare_ci_deterministic_env(
+            irori_home,
+            os.environ,
+            seed_settings=args.irori_home is None,
+        )
+        env.update(extra_env)
+    else:
+        env = os.environ.copy()
+        env.update(extra_env)
+        env["IRORI_HOME"] = str(irori_home)
 
     log_path = irori_home / "idle-cost.log"
     clk_tck = int(os.sysconf("SC_CLK_TCK"))
@@ -300,15 +491,32 @@ def main(argv: list[str]) -> int:
             print(f"  {item['wakeups_per_sec']:6.1f}/s  {item['name']} (tid {item['tid']})")
 
     exceeded = False
+    is_gha = bool(os.environ.get("GITHUB_ACTIONS"))
+    notice_prefix = "::notice::" if is_gha else "notice: "
+    err_prefix = "::error::" if is_gha else "error: "
+
+    if args.ci_deterministic:
+        ci_errors, ci_notices = evaluate_ci_deterministic(
+            report,
+            max_irori_wakeups=args.max_irori_wakeups,
+            max_irori_ticks_per_sec=args.max_irori_ticks,
+            max_rss_mib=args.max_rss_mib,
+        )
+        for note in ci_notices:
+            print(f"{notice_prefix}{note}")
+        for err in ci_errors:
+            print(f"{err_prefix}{err}", file=sys.stderr)
+            exceeded = True
+
     if args.max_cpu is not None and report["cpu_percent"] > args.max_cpu:
         print(
-            f"error: idle CPU {report['cpu_percent']:.2f}% exceeds --max-cpu {args.max_cpu:.2f}%",
+            f"{err_prefix}idle CPU {report['cpu_percent']:.2f}% exceeds --max-cpu {args.max_cpu:.2f}%",
             file=sys.stderr,
         )
         exceeded = True
     if args.max_wakeups is not None and report["wakeups_per_sec"] > args.max_wakeups:
         print(
-            f"error: idle wakeups {report['wakeups_per_sec']:.1f}/s exceeds --max-wakeups {args.max_wakeups:.1f}/s",
+            f"{err_prefix}idle wakeups {report['wakeups_per_sec']:.1f}/s exceeds --max-wakeups {args.max_wakeups:.1f}/s",
             file=sys.stderr,
         )
         exceeded = True

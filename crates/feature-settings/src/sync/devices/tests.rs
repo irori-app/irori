@@ -4,7 +4,8 @@ use std::sync::OnceLock;
 use gpui_kit::{
     AppContext as _, TestAppContext, VisualTestContext, WindowOptions, component::WindowExt as _,
 };
-use irori_core::{Paths, SyncMode};
+use irori_core::Paths;
+use irori_settings_schema::SyncMode;
 use irori_services::Backend;
 use irori_services_backups::SyncDevice;
 use irori_ui::save_backups::ludusavi_panel;

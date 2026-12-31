@@ -188,7 +188,7 @@ impl RommDetailPanel {
 
     pub(super) fn render_download_folder_card(
         &self,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let folder = app.effective_romm_download_folder();

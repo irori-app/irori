@@ -137,10 +137,10 @@ pub(super) async fn remove(_address: &str) -> Result<()> {
 }
 
 pub(super) async fn open_settings() -> Result<()> {
-    let spec = irori_core::process::CommandSpec::new("rundll32.exe")
+    let spec = irori_core::cmd_spec::CommandSpec::new("rundll32.exe")
         .arg("url.dll,FileProtocolHandler")
         .arg("ms-settings:bluetooth");
-    irori_core::process::open_detached(&spec)
+    irori_core_io::process::open_detached(&spec)
         .await
         .context("opening Windows Bluetooth settings")
 }

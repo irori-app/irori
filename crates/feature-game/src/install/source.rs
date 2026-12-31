@@ -13,9 +13,9 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, Runner, StatusKind};
 use irori_ui::components::{ModalShellSpec, StoreLogo, open_modal_shell};
-use irori_ui::copies::{self, CopyAction};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
+use irori_ui_dialogs::copies::{self, CopyAction};
 
 struct Choice {
     id: GameId,

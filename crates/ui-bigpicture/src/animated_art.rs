@@ -8,7 +8,7 @@ use gpui_kit::{
     AnyElement, App, Hsla, Img, IntoElement as _, ObjectFit, ParentElement as _, Pixels, Rems,
     SharedString, Styled as _, StyledImage as _, div, img,
 };
-use irori_core::settings::AnimatedArtworkMode;
+use irori_settings_schema::settings::AnimatedArtworkMode;
 use irori_ui::animated_backdrop::animated_art_overlay;
 use irori_ui::art::AmbientBlur;
 use irori_ui::components::{ArtImage, art_loading, missing_art_fill, program_icon_cover};

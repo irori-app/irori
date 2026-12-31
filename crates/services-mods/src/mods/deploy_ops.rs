@@ -126,7 +126,7 @@ impl Svc<'_> {
                 created_at: irori_core::util::now_rfc3339(),
                 blocked: None,
             };
-            irori_core::json_store::write(&lib.manifest_file(), &manifest)?;
+            irori_core_io::json_store::write(&lib.manifest_file(), &manifest)?;
             match overlay::mount(&tool, &game_dir, lower, &lib.written_dir(), &lib.work_dir()).await
             {
                 Ok(()) => {
@@ -137,7 +137,7 @@ impl Svc<'_> {
                                 irori_mods::case_alias::create_case_aliases(&dir_for_aliases, &[])
                             })
                             .await?;
-                        irori_core::json_store::write(&lib.manifest_file(), &manifest)?;
+                        irori_core_io::json_store::write(&lib.manifest_file(), &manifest)?;
                     }
                     irori_services::games::append_log(
                         log,

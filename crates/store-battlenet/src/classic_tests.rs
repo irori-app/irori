@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use irori_battlenet_api::classic::installer::{build_test_stub, file_in_archive};
 use irori_battlenet_api::classic::{self, OWNER_FILE, PROGRAM, TOME, key, mpq};
 use irori_core::{
-    AppSettings, EventBus, GameSettings, HostPlatform, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchEnvironment, LaunchRequest, OpContext, Outcome, SettingsFn, Store as _,
-    WineKind, WineLaunch,
+    EventBus, HostPlatform, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchEnvironment,
+    Outcome, Store as _, WineKind, WineLaunch,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 

@@ -4,9 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{
-    GameInfo, InstallPlatform, InstallRequest, OpContext, Outcome, Runner, Store as _,
-};
+use irori_core::{GameInfo, InstallPlatform, InstallRequest, Outcome, Runner, Store as _};
+use irori_settings_schema::OpContext;
 
 use crate::ZoomStore;
 use crate::detect;
@@ -25,7 +24,7 @@ impl ZoomStore {
         let game = self
             .game(app_name)
             .with_context(|| format!("{app_name} is not in your ZOOM Platform library"))?;
-        let base = irori_core::store_helpers::resolve_install_base(
+        let base = irori_core_io::store_helpers::resolve_install_base(
             request,
             &Runner::Zoom,
             &(self.settings)(),

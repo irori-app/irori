@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use serde::Serialize;
 use serde_json::{Value, json};
 

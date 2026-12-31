@@ -1,7 +1,7 @@
 //! Performance HUD configurable color slot metadata and accessors.
 
 use gpui_kit::SharedString;
-use irori_core::ThemeHudColors;
+use irori_settings_schema::ThemeHudColors;
 use irori_ui::i18n::t;
 
 use super::chips::metric_tip;

@@ -11,11 +11,12 @@ use gpui_kit::{
     WindowOptions, px, size,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, StoreAccount, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, MAIN_ACCOUNT, Outcome, Paths, RemoveArgs, Runner, Store, StoreAccount,
+    UpdateRequest, UserInfo, async_trait,
 };
 use irori_services::{Backend, Permission, PowerAction, PowerSystem};
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
 use crate::AccountsView;
 
@@ -216,7 +217,7 @@ impl TestStore {
 }
 
 #[async_trait]
-impl Store for TestStore {
+impl Store<irori_settings_schema::GameSettings> for TestStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -522,7 +523,7 @@ fn accounts_page_caps_available_grid_columns_on_ultrawide(cx: &mut TestAppContex
 fn wait_for_settings_model(
     vcx: &mut VisualTestContext,
     msg: &str,
-    pred: impl Fn(&irori_core::AppSettings) -> bool,
+    pred: impl Fn(&irori_settings_schema::AppSettings) -> bool,
 ) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !vcx.update(|_, cx| pred(&irori_ui::models(cx).settings.read(cx).app)) {
@@ -898,7 +899,8 @@ fn accounts_battlenet_services_toggle_warns_and_opens_authorize_dialog(cx: &mut 
 /// them.
 #[gpui_kit::test]
 fn steam_card_reads_the_library_from_the_client(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
+    use irori_settings_schema::AppSettings;
 
     let dir = tempfile::tempdir().expect("temp dir").keep();
     let steam = dir.join("Steam");
@@ -960,7 +962,8 @@ fn steam_card_reads_the_library_from_the_client(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn steam_sync_playtime_button_imports_local_playtime(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus, GameId};
+    use irori_core::{EventBus, GameId};
+    use irori_settings_schema::AppSettings;
 
     let dir = tempfile::tempdir().expect("temp dir").keep();
     let steam = dir.join("Steam");
@@ -1070,8 +1073,9 @@ fn steam_sync_playtime_button_imports_local_playtime(cx: &mut TestAppContext) {
 #[cfg(not(windows))]
 #[gpui_kit::test]
 fn ea_card_recognizes_versioned_install_layout(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus, WineInstallation};
+    use irori_core::EventBus;
     use irori_launchers::{LauncherKind, LaunchersStore};
+    use irori_settings_schema::{AppSettings, WineInstallation};
 
     setup(cx);
     let dir = tempfile::tempdir().expect("temp dir").keep();
@@ -1146,8 +1150,9 @@ fn ea_card_recognizes_versioned_install_layout(cx: &mut TestAppContext) {
 #[cfg(not(windows))]
 #[gpui_kit::test]
 fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus, WineInstallation};
+    use irori_core::EventBus;
     use irori_launchers::{LauncherKind, LaunchersStore};
+    use irori_settings_schema::{AppSettings, WineInstallation};
 
     setup(cx);
     let dir = tempfile::tempdir().expect("temp dir").keep();
@@ -1271,8 +1276,9 @@ fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
 #[cfg(not(windows))]
 #[gpui_kit::test]
 fn launcher_detail_shows_editable_prefix_with_browse_and_reset(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
     use irori_launchers::LaunchersStore;
+    use irori_settings_schema::AppSettings;
 
     setup(cx);
     let dir = tempfile::tempdir().expect("temp dir").keep();
@@ -1391,7 +1397,8 @@ fn launcher_detail_shows_editable_prefix_with_browse_and_reset(cx: &mut TestAppC
 #[gpui_kit::test]
 fn steam_sign_in_view_renders_both_tabs_and_validates_api_key(cx: &mut TestAppContext) {
     use crate::login::steam::{Mode, SteamSignInView, SteamSignedIn};
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
+    use irori_settings_schema::AppSettings;
     use irori_steam::SteamStore;
 
     setup(cx);
@@ -1490,7 +1497,8 @@ fn steam_sign_in_view_renders_both_tabs_and_validates_api_key(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn steam_library_dialog_keeps_cancel_button_inside_footer(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
+    use irori_settings_schema::AppSettings;
 
     let dir = tempfile::tempdir().expect("temp dir").keep();
     let steam = dir.join("Steam");
@@ -1673,7 +1681,8 @@ fn stores_page_offers_steam_connect_without_false_connected_badge(cx: &mut TestA
 
 #[gpui_kit::test]
 fn steam_library_dialog_offers_installed_only_when_steam_local_is_off(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
+    use irori_settings_schema::AppSettings;
 
     let dir = tempfile::tempdir().expect("temp dir").keep();
     let steam = dir.join("Steam");

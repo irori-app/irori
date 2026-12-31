@@ -11,11 +11,11 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ignore_progress;
-use irori_core::process::CancellationToken;
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
-use irori_core::process::CommandSpec;
-use irori_core::{Paths, host};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core::install::ignore_progress;
+use irori_core::{Paths, cmd_spec::CancellationToken};
+use irori_core_io::host;
 use irori_runtime::download::{self, DigestKind};
 
 use super::model::Aria2Status;
@@ -115,7 +115,7 @@ pub async fn install_from(
         )),
         Err(err) => Err(err),
     };
-    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
     result.map(|()| program)
 }
 
@@ -133,7 +133,7 @@ fn write_version_marker(dest: &Path, version: &str) -> Result<()> {
         let _ = std::fs::remove_file(&partial);
         return Err(err).context("Couldn't write aria2 version marker");
     }
-    if let Err(err) = irori_core::fs_part::finalize_part(&partial, &marker) {
+    if let Err(err) = irori_core_io::fs_part::finalize_part(&partial, &marker) {
         let _ = std::fs::remove_file(&partial);
         return Err(err).context("Couldn't finalize aria2 version marker");
     }

@@ -340,7 +340,7 @@ impl DownloadsView {
         cx.notify();
         let b = backend(cx);
         let run_id = id.clone();
-        let task = irori_ui::run(cx, async move { b.install_web_download(&run_id).await });
+        let task = irori_ui::run(cx, async move { b.web.install_web_download(&run_id).await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -363,7 +363,7 @@ impl DownloadsView {
 fn retry_web(id: WebDownloadId, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
     let task = irori_ui::run(cx, async move {
-        irori_core::task::spawn_blocking(move || b.retry_web_download(&id)).await?
+        irori_core::task::spawn_blocking(move || b.web.retry_web_download(&id)).await?
     });
     window
         .spawn(cx, async move |cx| {
@@ -378,10 +378,9 @@ fn retry_web(id: WebDownloadId, window: &mut Window, cx: &mut App) {
 
 fn remove_web(id: WebDownloadId, delete_files: bool, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
-    let task = irori_ui::run(
-        cx,
-        async move { b.remove_web_download(&id, delete_files).await },
-    );
+    let task = irori_ui::run(cx, async move {
+        b.web.remove_web_download(&id, delete_files).await
+    });
     window
         .spawn(cx, async move |cx| {
             if let Err(err) = task.await {

@@ -1,7 +1,8 @@
 //! Backend integration and cached binary lookups for Steam Launch Options.
 
-use irori_core::{GameId, HudBackend, Runner};
+use irori_core::{GameId, Runner};
 use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::HudBackend;
 
 use crate::Backend;
 
@@ -31,7 +32,7 @@ impl Backend {
         };
 
         let has_gamemode_bin = cfg!(target_os = "linux")
-            && irori_core::host::find_program("gamemoderun")
+            && irori_core_io::host::find_program("gamemoderun")
                 .await
                 .is_some();
 
@@ -119,13 +120,13 @@ pub fn cached_mako_bin() -> Option<&'static str> {
 
 pub(super) fn steam_mangohud_will_load(
     is_linux: bool,
-    hud_backend: irori_core::HudBackend,
+    hud_backend: irori_settings_schema::HudBackend,
     resolved_hud: &super::ResolvedHud,
     mangohud_fps_cap: Option<u32>,
     vsync_override: bool,
 ) -> bool {
     is_linux
-        && hud_backend == irori_core::HudBackend::MangoHud
+        && hud_backend == irori_settings_schema::HudBackend::MangoHud
         && (matches!(
             resolved_hud,
             super::ResolvedHud::MangoHudProfile(_) | super::ResolvedHud::MangoHudUserConfig

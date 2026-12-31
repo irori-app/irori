@@ -183,7 +183,7 @@ fn offer_folder(folder: PathBuf, system: Option<String>, window: &mut Window, cx
                     let connected = if plan.is_empty() {
                         false
                     } else {
-                        let status = b.screenscraper_status().await;
+                        let status = b.metadata.screenscraper_status().await;
                         status.configured && status.username.is_some()
                     };
                     Ok((pc, roms, unknown, plan, connected))

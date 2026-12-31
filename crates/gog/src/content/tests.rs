@@ -211,15 +211,15 @@ async fn resolves_and_plans_non_global_dependency_depot_with_leading_slashes() {
     enc.write_all(depot_json.to_string().as_bytes()).unwrap();
     let depot_body = enc.finish().unwrap();
 
-    let server = irori_depot::test_server::TestServer::start(move |req| {
+    let server = irori_test_server::TestServer::start(move |req| {
         if req.path == format!("/content-system/v2/dependencies/meta/2f/d4/{manifest_hash}") {
-            irori_depot::test_server::Resp {
+            irori_test_server::Resp {
                 status: 200,
                 body: depot_body.clone(),
                 ..Default::default()
             }
         } else {
-            irori_depot::test_server::Resp::status(404)
+            irori_test_server::Resp::status(404)
         }
     });
     let client = Client::new(Endpoints {
@@ -297,22 +297,22 @@ async fn fetches_uncompressed_v1_meta_and_depot_with_leading_newline() {
     let meta_body = b"\n{\n  \"product\": {\n    \"rootGameID\": \"1441704976\",\n    \"timestamp\": 50078739,\n    \"installDirectory\": \"Return to Castle Wolfenstein\",\n    \"gameIDs\": [{\"gameID\": \"1441704976\", \"name\": {\"en\": \"Return to Castle Wolfenstein\"}}],\n    \"depots\": [{\"gameIDs\": [\"1441704976\"], \"languages\": [\"Neutral\"], \"manifest\": \"depot.json\", \"size\": \"1274800\"}]\n  },\n  \"version\": 1\n}".to_vec();
     let depot_body = b"\xEF\xBB\xBF\n{\n  \"version\": 1,\n  \"depot\": {\n    \"files\": [\n      {\"path\": \"1441704976/support.exe\", \"size\": 1274800, \"offset\": 0, \"hash\": \"abc\", \"support\": true}\n    ]\n  }\n}".to_vec();
 
-    let server = irori_depot::test_server::TestServer::start(move |req| {
+    let server = irori_test_server::TestServer::start(move |req| {
         if req.path == "/v1/repository.json" {
-            irori_depot::test_server::Resp {
+            irori_test_server::Resp {
                 status: 200,
                 body: meta_body.clone(),
                 ..Default::default()
             }
         } else if req.path == "/content-system/v1/manifests/1441704976/windows/50078739/depot.json"
         {
-            irori_depot::test_server::Resp {
+            irori_test_server::Resp {
                 status: 200,
                 body: depot_body.clone(),
                 ..Default::default()
             }
         } else {
-            irori_depot::test_server::Resp::status(404)
+            irori_test_server::Resp::status(404)
         }
     });
     let client = Client::new(Endpoints {

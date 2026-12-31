@@ -173,7 +173,7 @@ fn record(bytes: &[u8]) -> Option<Entry> {
 
 /// Builds small ISO 9660 images for tests: `(path, contents)` pairs, folders
 /// made from the paths. One sector per directory, so keep them small.
-#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
 pub fn build(files: &[(&str, &[u8])]) -> Vec<u8> {
     use std::collections::BTreeMap;
 

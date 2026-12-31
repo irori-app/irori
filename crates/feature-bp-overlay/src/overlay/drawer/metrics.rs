@@ -4,8 +4,8 @@
 #[cfg(any(target_os = "linux", test))]
 use gpui_kit::DevicePixels;
 use gpui_kit::{App, Bounds, DisplayId, Pixels, point, px, size};
-use irori_core::settings::OverlaySide;
 use irori_services::game_window::WindowRect;
+use irori_settings_schema::settings::OverlaySide;
 
 const DRAWER_WIDTH_REM: f32 = 30.;
 const BASE_REM_PX: f32 = 16.;

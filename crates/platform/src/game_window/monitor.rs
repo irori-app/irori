@@ -36,7 +36,7 @@ pub(super) fn game_window(
 }
 
 fn wayland_bounds(json: &str, pids: &HashSet<u32>) -> Option<WindowRect> {
-    let tree: Value = irori_core::json_store::from_str(json).ok()?;
+    let tree: Value = irori_core_io::json_store::from_str(json).ok()?;
     let mut nodes: Vec<&Value> = tree
         .as_array()
         .map_or_else(|| vec![&tree], |v| v.iter().collect());
@@ -114,7 +114,7 @@ pub async fn watch_wayland_game(
                 return Ok::<_, anyhow::Error>(platform::kwin_game_bounds(&pids).await);
             };
             // spawn_piped kills the query on timeout or when the drawer closes.
-            let mut child = irori_core::process::spawn_piped(spec)?;
+            let mut child = irori_core_io::process::spawn_piped(spec)?;
             let mut text = String::new();
             child
                 .stdout

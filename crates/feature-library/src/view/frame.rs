@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Context, Pixels, ScrollStrategy, SharedString, Size, Window, px, size};
-use irori_core::settings::{FocusSidebarMode, LibraryLayout};
 use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
 use irori_services::StoreFilter;
+use irori_settings_schema::settings::{FocusSidebarMode, LibraryLayout};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
@@ -666,8 +666,8 @@ impl LibraryView {
     pub(super) fn backdrop_url(&self, cx: &App) -> Option<String> {
         let prefs = &self.ui_prefs;
         let game = match prefs.library_background {
-            irori_core::settings::LibraryBackground::None => return None,
-            irori_core::settings::LibraryBackground::GameArt => {
+            irori_settings_schema::settings::LibraryBackground::None => return None,
+            irori_settings_schema::settings::LibraryBackground::GameArt => {
                 let b = backend(cx);
                 self.focused
                     .as_ref()
@@ -675,7 +675,7 @@ impl LibraryView {
                     .or_else(|| b.recent_games(false).into_iter().next())
                     .or_else(|| self.frame.games.first().cloned())
             }
-            irori_core::settings::LibraryBackground::Picture => None,
+            irori_settings_schema::settings::LibraryBackground::Picture => None,
         };
         irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)
     }

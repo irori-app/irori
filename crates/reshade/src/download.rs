@@ -23,9 +23,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ProgressSink;
-use irori_core::json_store;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::json_store;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use sha2::{Digest as _, Sha256};

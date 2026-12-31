@@ -52,6 +52,18 @@ Irori is a lightweight, native Rust and GPUI game launcher for Linux, macOS, and
 > [!TIP]
 > Thinking about a big new feature or architectural change? Start a thread in [GitHub Discussions](https://github.com/irori-app/irori/discussions) or chat with us on the [Irori Discord](https://discord.gg/SxqY7ExZxY) first so you do not spend hours building something that clashes with existing plans.
 
+### Extension-First vs Core Rust Boundary
+
+New optional capabilities default to out-of-process extensions (`irori-ext-host`) or declarative packs ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)) so the core workspace stays fast to build and easy to maintain over time. Existing first-party stores and features remain in Rust.
+
+| Extension or Pack (default for new integrations) | Core Rust (justify in the PR) |
+| --- | --- |
+| New game stores or launchers that do not need native OS FFI | Native OS/FFI integrations (Vulkan, Wayland/Win32, sandboxing, DRM/HDR, gamepad `evdev`/XInput) |
+| New metadata, wiki, or artwork providers | Wine, Proton, umu, and emulator execution engines |
+| New deals, news, or catalog feeds | Shared `crates/ui-kit` primitives and layout engines |
+| Optional game-card badges, game-page sections, sidebar pages, or Big Picture shelves | New `irori-ext-host` host API capabilities or hooks required by extensions |
+| Themes, palettes, icons, glyphs, sounds, and layout presets | Core data contracts, security boundaries, and offline persistence |
+
 ### Store integrations and vendored crates
 
 To keep the workspace maintainable and binary size predictable over time:
@@ -70,7 +82,7 @@ Irori uses Rust edition `2024` with the toolchain version pinned in `rust-toolch
 | 🪟 Windows | Visual Studio Build Tools (C++ workload) and the pinned Rust toolchain (`rust-toolchain.toml`). |
 | ❄️ Nix | Run `nix develop` for a ready-to-go shell with Rust, system libraries, `cargo-nextest`, `cargo-deny`, `cargo-machete`, `xvfb-run`, and `python3`. |
 
-Build and launch fast during local development with the `quick` profile:
+Build and launch fast during local development with the `quick` profile, or use `--profile dbg` when you need full GDB/LLDB/WinDbg symbols:
 
 ```bash
 cargo build --locked --profile quick -p irori -p irori-sign-in
@@ -78,7 +90,7 @@ cargo run --profile quick -p irori
 ```
 
 > [!TIP]
-> Point `IRORI_HOME` to a scratch directory (for example `IRORI_HOME=/tmp/irori-dev cargo run --profile quick -p irori`) so local experiments never touch your real game library, settings, or logins.
+> Point `IRORI_HOME` to a scratch directory (for example `IRORI_HOME=/tmp/irori-dev cargo run --profile quick -p irori`) so local experiments never touch your real game library, settings, or logins. Local `cargo clippy`, `cargo test`, and `rust-analyzer` share one unified `target/debug` cache (reserve `--profile ci` for GitHub Actions); share `CARGO_TARGET_DIR` across parallel git worktrees and reclaim stale hashes with `python3 scripts/prune_target.py --dry-run`.
 
 ## How a Pull Request Lands
 
@@ -109,14 +121,17 @@ Valid branch and PR types:
 | `docs` | Documentation only | `revert` | Reverting a previous change |
 | `test` | Tests only | | |
 
-Before marking a pull request ready for review, run the checks that match what you changed:
+Before marking a pull request ready for review, run the checks that match what you changed (use `python3 .github/scripts/ci_affected.py --local` to scope `clippy`/`test` to affected crates while iterating):
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
-cargo test --locked --workspace --no-fail-fast --profile ci
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace --no-fail-fast
 python3 .github/scripts/check_agent_docs.py
 python3 .github/scripts/check_architecture.py
+python3 .github/scripts/check_duplication.py
+python3 .github/scripts/check_unused_pub.py
+python3 .github/scripts/catalog.py --check-index
 python3 .github/scripts/check_security_domains.py
 python3 .github/scripts/pr_rules.py --check-i18n
 ```

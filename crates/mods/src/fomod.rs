@@ -419,7 +419,7 @@ fn file_list(node: Node) -> Result<Vec<FileItem>> {
         };
         for path in [&source, &destination] {
             if !path.is_empty()
-                && irori_core::archive_guard::relative_entry_path(Path::new(path)).is_none()
+                && irori_core_io::archive_guard::relative_entry_path(Path::new(path)).is_none()
             {
                 bail!("the installer names an unsafe path: {path}");
             }
@@ -680,12 +680,12 @@ pub fn install(root: &Path, items: &[FileItem], tree: &Path) -> Result<usize> {
 }
 
 fn copy_into(source: &Path, tree: &Path, rel: &str) -> Result<()> {
-    if irori_core::archive_guard::relative_entry_path(Path::new(rel)).is_none() {
+    if irori_core_io::archive_guard::relative_entry_path(Path::new(rel)).is_none() {
         bail!("the installer names an unsafe path: {rel}");
     }
     let target = join_rel(tree, rel);
     if let Some(parent) = target.parent() {
-        irori_core::archive_guard::ensure_no_symlinks(
+        irori_core_io::archive_guard::ensure_no_symlinks(
             tree,
             parent.strip_prefix(tree).unwrap_or(Path::new("")),
         )?;

@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 
-use irori_core::{AppSettings, GameSettings, LaunchEnvironment};
+use irori_core::LaunchEnvironment;
+use irori_settings_schema::{AppSettings, GameSettings};
 
 use super::*;
 
@@ -522,7 +523,7 @@ async fn renaming_windows_app_preserves_prefix_when_volume_unmounted() {
         .unwrap();
 
     // Simulate external drive unmounted: both prefixes root and executable disappear.
-    irori_core::fs_guard::remove_dir_all(root.join("unmounted")).unwrap();
+    irori_core_io::fs_guard::remove_dir_all(root.join("unmounted")).unwrap();
 
     let mut edited = store.app(&id.app_name).unwrap();
     edited.title = "Freelancer".into();
@@ -675,7 +676,7 @@ async fn flatpak_apps_launch_ignoring_target_exe_attach_watch_and_never_delete_f
             .is_empty()
     );
 
-    if cfg!(target_os = "linux") && !irori_core::host::is_flatpak() {
+    if cfg!(target_os = "linux") && !irori_core_io::host::is_flatpak() {
         let mut req = request();
         req.settings.target_exe = "/bin/false".into();
         req.environment.env.insert("MANGOHUD".into(), "1".into());

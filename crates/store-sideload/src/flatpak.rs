@@ -5,12 +5,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::flatpak::{
-    apply_flatpak_run_env, has_app_on_host, installed_app_ids_on_host, is_app_installed_locally,
-};
-use irori_core::host;
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 use irori_core::{GameWatch, LaunchEnvironment, LaunchPlan};
+use irori_core_io::{
+    flatpak::{
+        apply_flatpak_run_env, has_app_on_host, installed_app_ids_on_host, is_app_installed_locally,
+    },
+    host,
+};
 
 /// Build the `LaunchPlan` for a sideloaded Flatpak app.
 ///
@@ -96,7 +98,7 @@ pub(crate) async fn is_flatpak_available(app_id: &str) -> Result<bool> {
         if !host::can_spawn_host().await {
             anyhow::bail!(
                 "Irori's Flatpak needs permission to reach host Flatpaks. Run `{}` and restart Irori.",
-                irori_core::flatpak::FLATPAK_HOST_OVERRIDE_CMD
+                irori_core_io::flatpak::FLATPAK_HOST_OVERRIDE_CMD
             );
         }
         let installed = installed_app_ids_on_host().await;

@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use irori_core::WineInstallation;
+use irori_settings_schema::WineInstallation;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -503,11 +503,11 @@ pub fn cpu_supports_x86_64_v3() -> bool {
 
 /// Whether to install x86-64-v3 builds: as the setting says, or, left on
 /// automatic, when this processor runs them.
-pub fn wants_x86_64_v3(level: irori_core::ProtonCpuLevel) -> bool {
+pub fn wants_x86_64_v3(level: irori_settings_schema::ProtonCpuLevel) -> bool {
     match level {
-        irori_core::ProtonCpuLevel::Auto => cpu_supports_x86_64_v3(),
-        irori_core::ProtonCpuLevel::Baseline => false,
-        irori_core::ProtonCpuLevel::V3 => true,
+        irori_settings_schema::ProtonCpuLevel::Auto => cpu_supports_x86_64_v3(),
+        irori_settings_schema::ProtonCpuLevel::Baseline => false,
+        irori_settings_schema::ProtonCpuLevel::V3 => true,
     }
 }
 

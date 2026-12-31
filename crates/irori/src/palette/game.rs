@@ -7,8 +7,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::{GameInfo, HostPlatform, InstallPlatform, Runner, StatusKind, UserAction};
+use irori_core::{GameInfo, HostPlatform, InstallPlatform, Runner, StatusKind};
 use irori_services::PlayStatus;
+use irori_settings_schema::UserAction;
 use irori_ui::i18n::{t, t_args};
 
 /// Host and feature-gated capabilities of one game for palette action rows.
@@ -308,7 +309,7 @@ pub(super) struct GameFacts {
 pub(super) struct CopyRow {
     pub(super) id: irori_core::GameId,
     pub(super) label: SharedString,
-    pub(super) action: irori_ui::copies::CopyAction,
+    pub(super) action: irori_ui_dialogs::copies::CopyAction,
 }
 
 /// Every action of `game`, as the level → opens lists them: what it is
@@ -350,10 +351,10 @@ pub(super) fn level_rows(game: &GameInfo, facts: &GameFacts) -> Vec<(Entry, Pale
     }
     for copy in &facts.copies {
         let (icon, target) = match copy.action {
-            irori_ui::copies::CopyAction::Play => {
+            irori_ui_dialogs::copies::CopyAction::Play => {
                 (IconName::Play, PaletteTarget::Play(copy.id.clone()))
             }
-            irori_ui::copies::CopyAction::Install => (
+            irori_ui_dialogs::copies::CopyAction::Install => (
                 IconName::Download,
                 PaletteTarget::InstallCopy(copy.id.clone()),
             ),

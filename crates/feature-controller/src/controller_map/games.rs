@@ -20,11 +20,11 @@ use gpui_kit::{
     rems,
 };
 use irori_core::Paths;
-use irori_core::controller_prefs::{
-    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset, steam_env_prefix_for_profile_file,
-};
 use irori_services::steam_launch_compose::{
     SteamLaunchFeature, SteamLaunchScope, compose_steam_launch_for_settings,
+};
+use irori_settings_schema::controller_prefs::{
+    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset, steam_env_prefix_for_profile_file,
 };
 use irori_ui::components::{CapsuleBtnVariant, StoreLogo};
 use irori_ui::gamepad::{ControllerInfo, UinputStatus};
@@ -557,14 +557,14 @@ impl ButtonMapPanel {
             &app.game,
             &SteamLaunchScope::Global,
             self.has_mangohud_bin,
-            irori_ui::perf::steam_launch_bar::cached_mako_bin(),
+            irori_ui_dialogs::perf::steam_launch_bar::cached_mako_bin(),
             &[],
         );
         let extras: Vec<_> = comp
             .features
             .iter()
             .filter(|f| !matches!(f, SteamLaunchFeature::Controller(_)))
-            .map(irori_ui::perf::steam_launch_bar::feature_badge_label)
+            .map(irori_ui_dialogs::perf::steam_launch_bar::feature_badge_label)
             .collect();
         let hud_badge = (!extras.is_empty()).then(|| SharedString::from(extras.join(" · ")));
         let snippet = comp
@@ -677,7 +677,7 @@ impl ButtonMapPanel {
                     "failed to write controller profile file before opening Steam launch guide",
                     cx,
                 );
-                irori_ui::perf::open_steam_launch_guide_dialog(
+                irori_ui_dialogs::perf::open_steam_launch_guide_dialog(
                     None,
                     guide_snippet.clone(),
                     None,

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// Repair stale symlinks inside `prefix` using the process's recorded home
 /// relocation history.
 pub(super) fn repair_prefix_links(prefix: &Path) {
-    repair_prefix_links_with(prefix, irori_core::relocation::remap_home_path);
+    repair_prefix_links_with(prefix, irori_core_io::relocation::remap_home_path);
 }
 
 #[cfg(unix)]

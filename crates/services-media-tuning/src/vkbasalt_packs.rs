@@ -4,9 +4,8 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
 use irori_core::{GameId, Paths};
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
 use irori_reshade::GraphicsMod;
 use irori_reshade::shader_packs;
 pub use irori_reshade::shader_packs::{SHADER_PACKS, ShaderPackId, ShaderPackSpec};

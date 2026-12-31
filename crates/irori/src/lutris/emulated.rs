@@ -41,14 +41,14 @@ pub(super) async fn apply_emulated_import(
         skip(summary, "unavailable", None);
         return None;
     };
-    if irori_engines::systems::get(system).is_none() {
+    if irori_ui::engines::systems::get(system).is_none() {
         skip(summary, "systemNotSupported", Some(system.to_string()));
         return None;
     }
     match add_emulated_game(store, rom, system, name, game_id).await {
         Ok(id) => {
-            if irori_engines::EngineRef::parse(engine)
-                .is_some_and(|r| irori_engines::engine(&r.engine).is_some())
+            if irori_ui::engines::EngineRef::parse(engine)
+                .is_some_and(|r| irori_ui::engines::engine(&r.engine).is_some())
             {
                 backend.settings.set_game_value(
                     &id,

@@ -22,10 +22,11 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, SessionExpired, SettingsFn, Store, UpdateRequest, UserInfo,
+    InstallRequest, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, SessionExpired,
+    Store, UpdateRequest, UserInfo,
 };
 use irori_psn_api::{Client, Endpoints, PsnError, Title, Tokens, identity_from_jwt};
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 
 pub use records::Layout;
@@ -201,13 +202,13 @@ impl PsnStore {
 
     fn client(&self) -> Result<Client> {
         Ok(Client::with_http_and_endpoints(
-            irori_core::http::no_redirect_client(),
+            irori_core_io::http::no_redirect_client(),
             self.endpoints.clone(),
         ))
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        irori_core_io::store_helpers::blocking(f).await
     }
 
     async fn save_auth_and_update(&self, auth: Auth) -> Result<()> {
@@ -250,7 +251,7 @@ impl PsnStore {
 }
 
 #[async_trait]
-impl Store for PsnStore {
+impl Store<irori_settings_schema::GameSettings> for PsnStore {
     fn runner(&self) -> Runner {
         Runner::Psn
     }
@@ -291,8 +292,8 @@ impl Store for PsnStore {
         if !self.enabled() {
             bail!(TURNED_OFF);
         }
-        if irori_core::net::working_offline() {
-            bail!(irori_core::net::WorkingOffline);
+        if irori_core_io::net::working_offline() {
+            bail!(irori_core_io::net::WorkingOffline);
         }
         let client = self.client()?;
         let tokens = client
@@ -335,7 +336,7 @@ impl Store for PsnStore {
         if !self.enabled() || self.state.read().auth.is_none() {
             return Ok(());
         }
-        if irori_core::net::working_offline() {
+        if irori_core_io::net::working_offline() {
             return Ok(());
         }
         let client = self.client()?;

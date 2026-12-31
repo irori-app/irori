@@ -74,11 +74,12 @@ async fn load_fast_extras(
 ) -> page::PageExtras {
     let key = read_id.key();
     let wiki = match game.as_ref() {
-        Some(g) => b.cached_wiki_info(g).await,
+        Some(g) => b.metadata.cached_wiki_info(g).await,
         None => None,
     };
     let compat = match game.as_ref() {
         Some(g) => b
+            .metadata
             .cached_compat(g)
             .await
             .flatten()
@@ -103,7 +104,7 @@ async fn load_fast_extras(
         wiki.as_ref()
             .and_then(|w| w.howlongtobeat.as_ref())
             .map(|h| h.durations()),
-        b.hltb_times().minutes.get(&key).copied(),
+        b.metadata.hltb_times().minutes.get(&key).copied(),
     );
     let (wine_builds, ludusavi_opt, sc_controller) = futures::future::join3(
         b.wine_installations(),
@@ -304,13 +305,13 @@ impl BigPictureView {
         );
         let extra_task = irori_ui::run(cx, async move {
             Ok(match b_e.store(&id_e.runner) {
-                Some(_) => b_e.extra_info(&id_e).await.ok(),
+                Some(_) => b_e.metadata.extra_info(&id_e).await.ok(),
                 None => None,
             })
         });
         let wiki_task = irori_ui::run(cx, async move {
             Ok(match g_w.as_ref() {
-                Some(g) => b_w.wiki_info(g).await.ok(),
+                Some(g) => b_w.metadata.wiki_info(g).await.ok(),
                 None => None,
             })
         });

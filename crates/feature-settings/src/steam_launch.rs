@@ -34,7 +34,7 @@ use crate::steam_launch_bar::{
 };
 use crate::user_actions::make_input;
 use crate::widgets::{capsule_input_shell, muted};
-use irori_ui::perf::open_steam_launch_guide_dialog;
+use irori_ui_dialogs::perf::open_steam_launch_guide_dialog;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SteamLaunchSaved(pub(crate) Option<String>);

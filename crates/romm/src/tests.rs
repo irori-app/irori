@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use irori_depot::test_server::{Resp, TestServer, serve_bytes};
+use irori_test_server::{Resp, TestServer, serve_bytes};
 use serde_json::json;
 
 use crate::tls::{CertRejection, RommCertVerifier, extract_cert_rejection};

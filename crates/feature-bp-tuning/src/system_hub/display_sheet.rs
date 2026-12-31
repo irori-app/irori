@@ -266,7 +266,7 @@ impl BpTuningView {
         let b = irori_ui::backend(cx);
         let pref_for_task = preferred.clone();
         let task = irori_ui::run(cx, async move {
-            b.apply_preferred_display(pref_for_task, connector).await
+            b.hw.apply_preferred_display(pref_for_task, connector).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -490,7 +490,7 @@ impl BpTuningView {
                     .when_some(
                         match opt {
                             DisplayOption::Monitor(disp)
-                                if irori_ui::backend(cx).supports_display_mode_switch()
+                                if irori_ui::backend(cx).hw.supports_display_mode_switch()
                                     && !disp.connector.is_empty()
                                     && !disp.modes.is_empty() =>
                             {
@@ -610,7 +610,7 @@ impl BpTuningView {
             .when(
                 self.system_hub.mode_confirm.is_none() && self.system_hub.mode_picker.is_none(),
                 |d| {
-                    let mode_supported = irori_ui::backend(cx).supports_display_mode_switch();
+                    let mode_supported = irori_ui::backend(cx).hw.supports_display_mode_switch();
                     d.when(!wireframe_cards.is_empty(), |d| {
                         d.child(
                             h_flex()

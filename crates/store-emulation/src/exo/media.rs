@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use irori_core::archive_guard;
+use irori_core_io::archive_guard;
 
 /// Maximum local screenshots attached to a single game's `ExtraInfo`.
 const MAX_SCREENSHOTS: usize = 8;

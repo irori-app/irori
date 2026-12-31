@@ -34,11 +34,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use irori_core::{
-    Event, EventBus, GameInfo, Paths, Runner, SessionExpired, SettingsFn, Store as _, UserInfo,
-    util,
+    Event, EventBus, GameInfo, Paths, Runner, SessionExpired, Store as _, UserInfo, util,
 };
 use irori_epic_api::library::GameRecord;
 use irori_epic_api::{Client, Endpoints, Identity, Manifest, ManifestInfo, Session};
+use irori_settings_schema::SettingsFn;
 use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
 
@@ -154,7 +154,7 @@ pub struct EpicStore {
     extra_info: TimedCache,
     overrides: TimedCache,
     umu: TimedCache,
-    achievement_cache: irori_core::achievement_cache::AchievementCache,
+    achievement_cache: irori_core_io::achievement_cache::AchievementCache,
     builds: Mutex<HashMap<String, CachedBuild>>,
     service_status: Mutex<Option<(Instant, bool)>>,
     list_lock: tokio::sync::Mutex<()>,
@@ -214,7 +214,7 @@ impl EpicStore {
             extra_info: TimedCache::new(layout.extra_info_cache(), Some(SIX_HOURS)),
             overrides: TimedCache::new(layout.overrides_cache(), Some(SEVEN_DAYS)),
             umu: TimedCache::new(layout.umu_cache(), Some(SIX_HOURS)),
-            achievement_cache: irori_core::achievement_cache::AchievementCache::new(
+            achievement_cache: irori_core_io::achievement_cache::AchievementCache::new(
                 layout.cache.join("achievements.json"),
                 achievements::MAX_AGE_SECS,
             ),
@@ -234,7 +234,7 @@ impl EpicStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        irori_core_io::store_helpers::blocking(f).await
     }
 
     // ---- clients and sessions -----------------------------------------
@@ -243,7 +243,7 @@ impl EpicStore {
     /// publishes (its user agent and label; sign-in always uses the
     /// built-in client so tokens stay valid).
     async fn client(&self) -> Result<Client> {
-        let timeout = irori_core::net::timeout_or(irori_epic_api::DEFAULT_TIMEOUT);
+        let timeout = irori_core_io::net::timeout_or(irori_epic_api::DEFAULT_TIMEOUT);
         if let Some(c) = self.client.lock().clone() {
             // A changed `iroriNetworkTimeout` takes effect on the next call.
             if c.timeout() == timeout {

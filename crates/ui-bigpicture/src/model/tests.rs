@@ -953,7 +953,7 @@ fn page_pane_tabs_cycle_both_directions_with_unique_ids() {
 
 #[test]
 fn romm_games_install_to_romm_folder_and_transition_install_to_play() {
-    let app = irori_core::AppSettings {
+    let app = irori_settings_schema::AppSettings {
         default_install_path: "/games/pc".into(),
         romm_download_folder: "/mnt/roms/romm".into(),
         ..Default::default()

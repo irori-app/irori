@@ -11,11 +11,12 @@ use gpui_kit::{
     WindowOptions, div, px, rems, size,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths,
-    RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    InstalledInfo, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest,
+    UserInfo, async_trait,
 };
 use irori_services::Backend;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
 struct TestWinStore {
     runner: Runner,
@@ -23,7 +24,7 @@ struct TestWinStore {
 }
 
 #[async_trait]
-impl Store for TestWinStore {
+impl Store<irori_settings_schema::GameSettings> for TestWinStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -106,7 +107,7 @@ fn test_backend() -> Backend {
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
     backend
         .settings
-        .update_app(|a| *a = irori_core::AppSettings::default());
+        .update_app(|a| *a = irori_settings_schema::AppSettings::default());
     backend
 }
 
@@ -187,7 +188,7 @@ pub(crate) fn open_at_with_win_game<V: Render>(
     .expect("backend");
     backend
         .settings
-        .update_app(|a| *a = irori_core::AppSettings::default());
+        .update_app(|a| *a = irori_settings_schema::AppSettings::default());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while backend.game(&id).is_none() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(10));

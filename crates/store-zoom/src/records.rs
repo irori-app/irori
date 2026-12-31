@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::{InstallPlatform, InstalledInfo, Paths, Runner, json_store, store_helpers, util};
+use irori_core::{InstallPlatform, InstalledInfo, Paths, Runner, util};
+use irori_core_io::{json_store, store_helpers};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{FilesResponse, ZoomGame};

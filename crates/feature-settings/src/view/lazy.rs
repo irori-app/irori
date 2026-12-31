@@ -150,7 +150,7 @@ impl SettingsView {
             .is_some_and(|b| b.read(cx).has_active_work(cx))
             || self.storage.as_ref().is_some_and(|s| s.read(cx).cleaning())
             || self.hud.as_ref().is_some_and(|h| (h.has_active_work)(cx))
-            || irori_ui::wine_installs::has_running(cx)
+            || irori_ui_dialogs::wine_installs::has_running(cx)
     }
 
     pub(super) fn ensure_defaults_form(

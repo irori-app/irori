@@ -7,9 +7,9 @@ use gpui_kit::{
     size,
 };
 use irori_core::Paths;
-use irori_core::settings::PackSlotsPrefs;
 use irori_packs::{InstalledPack, PackManifest, ThemeModePref, ThemeSeed};
 use irori_services::Backend;
+use irori_settings_schema::settings::PackSlotsPrefs;
 use irori_ui::hooks::PackApplyCallbacks;
 
 use super::*;

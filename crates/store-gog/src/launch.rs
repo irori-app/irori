@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use irori_core::process::{CommandSpec, split_args, split_program_args};
 use irori_core::{
     DEFAULT_PREPARE_STEP_TIMEOUT, InstallPlatform, LaunchEnvironment, LaunchOption, LaunchPlan,
-    LaunchRequest, OpContext, PrepareMode, PrepareReport, PrepareRequest,
+    PrepareMode, PrepareReport,
+    cmd_spec::{CommandSpec, split_args, split_program_args},
 };
+use irori_settings_schema::{LaunchRequest, OpContext, PrepareRequest};
 
 use crate::installed::{CyberpunkConfig, InstalledRecord};
 use crate::manifest::{self, GameInfoFile};
@@ -608,7 +609,7 @@ impl GogStore {
     async fn galaxy_handoff_client(
         &self,
         rec: &InstalledRecord,
-        settings: &irori_core::GameSettings,
+        settings: &irori_settings_schema::GameSettings,
         has_override_exe: bool,
         without_wine: bool,
         offline: bool,
@@ -637,7 +638,7 @@ impl GogStore {
     pub(crate) async fn will_delegate_to_galaxy(
         &self,
         app_name: &str,
-        settings: &irori_core::GameSettings,
+        settings: &irori_settings_schema::GameSettings,
         offline: bool,
     ) -> bool {
         let Some(rec) = self.record(app_name) else {

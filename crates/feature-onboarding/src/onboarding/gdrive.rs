@@ -10,9 +10,9 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, Window, div, rems,
 };
-use irori_core::process::CancellationToken;
-use irori_core::{CopyMode, SyncMode};
+use irori_core::cmd_spec::CancellationToken;
 use irori_services_backups::BackupsServiceExt as _;
+use irori_settings_schema::{CopyMode, SyncMode};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, GoogleMark, google_sign_in_button};
 use irori_ui::i18n::{t, t_args};

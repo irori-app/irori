@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-use irori_core::archive_guard::relative_entry_path;
+use irori_core_io::archive_guard::relative_entry_path;
 use serde::{Deserialize, Serialize};
 
 use super::pe::{self, Machine};

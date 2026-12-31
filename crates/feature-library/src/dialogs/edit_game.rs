@@ -226,7 +226,7 @@ impl EditGameDialog {
             window,
             cx,
         );
-        let linked_steam_app = backend(cx).steam_link(&display).app_id();
+        let linked_steam_app = backend(cx).metadata.steam_link(&display).app_id();
         let store = irori_ui::art::art_store(cx);
         let ambient = irori_ui::ambient_media::controller(cx);
         let mut subscriptions = vec![
@@ -271,7 +271,10 @@ impl EditGameDialog {
         this.refresh_media_probes(cx);
         let b = backend(cx);
         let ff_task =
-            irori_ui::state::run_infallible(cx, async move { b.ffmpeg_status(false).await });
+            irori_ui::state::run_infallible(
+                cx,
+                async move { b.metadata.ffmpeg_status(false).await },
+            );
         cx.spawn(async move |this, cx| {
             if let Some(st) = ff_task.await {
                 this.update(cx, |this, cx| {
@@ -350,7 +353,7 @@ impl EditGameDialog {
         let query = Some(text(&self.title, cx))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| self.original.title.clone());
-        let (has_series, has_themes) = backend(cx).learned_series_and_themes(&self.id);
+        let (has_series, has_themes) = backend(cx).metadata.learned_series_and_themes(&self.id);
         let existing = ExistingMetadata {
             game_id: Some(self.id.clone()),
             linked_steam_app: self.pending_steam_link.or(self.linked_steam_app),
@@ -529,13 +532,13 @@ impl EditGameDialog {
             if let Some(app_id) = steam_link
                 && id.runner != Runner::Steam
             {
-                b.set_steam_link(&id, Some(app_id.to_string()));
+                b.metadata.set_steam_link(&id, Some(app_id.to_string()));
             }
             if let Some(igdb) = igdb_id {
-                b.set_igdb_match(&id, Some(igdb.to_string()));
+                b.metadata.set_igdb_match(&id, Some(igdb.to_string()));
             }
             if extra != irori_services::FetchedApply::default() {
-                b.apply_fetched_metadata(&id, extra).await;
+                b.metadata.apply_fetched_metadata(&id, extra).await;
             }
         })
         .detach();

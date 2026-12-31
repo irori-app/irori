@@ -276,11 +276,11 @@ fn windows_hid_path_filter_selects_only_valve_control_interfaces() {
 
 #[test]
 fn hidraw_watch_filter_accepts_hotplug_and_udev_attrib_and_ignores_io_noise() {
-    use irori_core::fs_watch::notify::event::{
-        AccessKind, AccessMode, CreateKind, DataChange, MetadataKind, ModifyKind, RemoveKind,
-        RenameMode,
+    use irori_core_io::fs_watch::{
+        Event, EventKind, notify::event::AccessKind, notify::event::AccessMode,
+        notify::event::CreateKind, notify::event::DataChange, notify::event::MetadataKind,
+        notify::event::ModifyKind, notify::event::RemoveKind, notify::event::RenameMode,
     };
-    use irori_core::fs_watch::{Event, EventKind};
     use std::path::PathBuf;
 
     let hidraw = PathBuf::from("/dev/hidraw3");

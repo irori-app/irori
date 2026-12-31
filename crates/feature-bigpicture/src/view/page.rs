@@ -23,11 +23,12 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::{ExtraInfo, settings::WineInstallation};
+use irori_core::ExtraInfo;
 use irori_services::GameAchievements;
 use irori_services_backups::GameBackups;
 use irori_services_discover::GameNewsResult;
 use irori_services_mods::GameModsSummary;
+use irori_settings_schema::settings::WineInstallation;
 use irori_ui::motion::rise_in;
 
 use super::{BigPictureView, Colors, PageView};
@@ -186,7 +187,6 @@ impl BigPictureView {
         let content: AnyElement = match view {
             PageView::Options => self.render_options_view(&game, state, c, m, window, cx),
             PageView::Hero => {
-                use gpui_kit::prelude::FluentBuilder as _;
                 let hero_scroll = self
                     .page
                     .as_ref()
@@ -197,10 +197,6 @@ impl BigPictureView {
                     .page
                     .as_ref()
                     .map_or(tabs::HeroTab::Overview, |p| p.active_hero_tab(news_enabled));
-                let narrow_tabs = (!show_log && m.width < NARROW_BELOW)
-                    .then(|| self.render_hero_tab_bar(false, c, cx))
-                    .flatten();
-
                 let body: AnyElement = if show_log || active_tab == tabs::HeroTab::Overview {
                     let header = self.render_page_header(&game, state, c, m, window, cx);
                     let lower = if show_log {
@@ -274,15 +270,7 @@ impl BigPictureView {
                         .into_any_element()
                 };
 
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .size_full()
-                    .when_some(narrow_tabs, |d, bar| {
-                        d.child(div().px(rems(m.gutter)).child(bar))
-                    })
-                    .child(body)
-                    .into_any_element()
+                body
             }
         };
 

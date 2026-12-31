@@ -9,6 +9,12 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
+irori-services-hardware.workspace = true
+irori-services-metadata.workspace = true
+irori-services-userdata.workspace = true
+irori-services-web-downloads.workspace = true
 irori-extensions.workspace = true
 irori-secrets.workspace = true
 irori-depot.workspace = true
@@ -16,21 +22,17 @@ irori-runtime.workspace = true
 irori-engines.workspace = true
 sysinfo.workspace = true
 irori-extras.workspace = true
-irori-scripts.workspace = true
 irori-mods.workspace = true
-irori-media-hls.workspace = true
 irori-app-update.workspace = true
-irori-web-downloads.workspace = true
 irori-file-achievements.workspace = true
 irori-troubleshoot.workspace = true
-irori-windows-sandbox.workspace = true
 irori-platform.workspace = true
 irori-gamepad.workspace = true
 # Steam's public achievement schema, for achievements games keep in their own
 # files (`file_achievements`).
 irori-steam-api.workspace = true
 anyhow.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio.workspace = true
 reqwest.workspace = true
 tokio-util.workspace = true
 # Watches the files a store writes on an unlock while a game runs.
@@ -40,24 +42,18 @@ serde.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
-discord-rich-presence = "1.1"
 once_cell.workspace = true
-fuzzy-matcher.workspace = true
 fs4.workspace = true
 dirs.workspace = true
-which.workspace = true
-plist.workspace = true
-# Art cache thumbnail/icon decoding (including local `.ico`).
-image = { workspace = true, features = ["ico"] }
 # The hidden-games PIN: a salted, stretched hash.
 sha2.workspace = true
 hex.workspace = true
 uuid.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+chrono.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 criterion.workspace = true
 zip.workspace = true
 

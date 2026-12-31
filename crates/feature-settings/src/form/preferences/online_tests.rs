@@ -273,7 +273,7 @@ fn integrations_preview_tracks_notices_but_retro_link_is_always_available(cx: &m
 fn downloads_provider_reset_is_independent_of_limit_and_disabling_hides_cleanup(
     cx: &mut TestAppContext,
 ) {
-    use irori_core::{AppSettings, DebridProvider};
+    use irori_settings_schema::{AppSettings, DebridProvider};
     let (h, view) = open(cx, |w, cx| {
         irori_ui::backend(cx).settings.update_app(|app| {
             app.ui.highlight_changed_settings = true;
@@ -342,7 +342,7 @@ fn downloads_provider_reset_is_independent_of_limit_and_disabling_hides_cleanup(
 
 #[gpui_kit::test]
 fn integration_resets_restore_five_details_and_keep_other_changes(cx: &mut TestAppContext) {
-    use irori_core::AppSettings;
+    use irori_settings_schema::AppSettings;
     let (h, view) = open(cx, |w, cx| {
         irori_ui::backend(cx).settings.update_app(|app| {
             app.ui.highlight_changed_settings = true;
@@ -470,7 +470,7 @@ fn search_reveals_the_provider_above_fold_on_short_windows(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn reset_connection_then_use_keyboard_without_losing_the_speed_limit(cx: &mut TestAppContext) {
-    use irori_core::net::NetworkMode;
+    use irori_core::NetworkMode;
     let (h, _view) = open(cx, |w, cx| {
         irori_ui::backend(cx).settings.update_app(|app| {
             app.ui.highlight_changed_settings = true;

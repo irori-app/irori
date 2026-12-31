@@ -2,7 +2,7 @@
 //! built-in gaming-only RSS presets and adds or removes custom RSS/Atom feeds.
 
 use super::gaming_cards::source_dot_color;
-use super::widgets::{dropdown_btn, menu_item, status_dot};
+use super::widgets::{dropdown_btn, menu_item};
 use crate::common::tonal_pill_surface;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::DropdownMenu as _;
@@ -17,10 +17,10 @@ use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    rems,
+    px, rems,
 };
 use irori_services_discover::{CustomFeed, PRESET_FEEDS, validate_feed_url};
-use irori_ui::components::CapsuleBtnVariant;
+use irori_ui::components::{CapsuleBtnVariant, status_dot};
 use irori_ui::i18n::t;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
@@ -508,7 +508,9 @@ impl NewsSection {
                 tonal_pill_surface(eid(format!("gaming-source-pill-{ix}")), active, primary, cx)
                     .keyboard_focusable(cx)
                     .flex_shrink_0()
-                    .when_some(dot_color, |pill, color| pill.child(status_dot(7., color)))
+                    .when_some(dot_color, |pill, color| {
+                        pill.child(status_dot(px(7.), color))
+                    })
                     .debug_selector(move || format!("gaming-source-pill-{ix}"))
                     .tooltip({
                         let full_label = label.clone();

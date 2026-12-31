@@ -6,13 +6,12 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use serde_json::Value;
 
-use irori_core::{
-    InstallPlatform, InstallProgress, OpContext, Outcome, PrepareStage, Preparing, util,
-};
+use irori_core::{InstallPlatform, InstallProgress, Outcome, PrepareStage, Preparing, util};
 use irori_depot::{Finished, Job, Verified};
 use irori_gog_api::content::{BuildMeta, Client, id_string};
 use irori_gog_api::linux::Installer;
 use irori_gog_api::plan::{self as gplan, BuildFiles, Plan, Selection};
+use irori_settings_schema::OpContext;
 
 use super::summary::{installer_downlink, linux_installers, pick_installer, platform_arg};
 use crate::GogStore;
@@ -76,7 +75,7 @@ fn exists_below(root: &Path, rel: &str) -> bool {
 /// Create the plan's folders and symbolic links below `dir`.
 fn finish_tree(dir: &Path, plan: &Plan) -> Result<()> {
     for d in &plan.dirs {
-        irori_core::archive_guard::ensure_no_symlinks(dir, Path::new(d))?;
+        irori_core_io::archive_guard::ensure_no_symlinks(dir, Path::new(d))?;
         let p = irori_depot::path::join(dir, d);
         std::fs::create_dir_all(&p).with_context(|| format!("creating {}", p.display()))?;
     }
@@ -85,13 +84,13 @@ fn finish_tree(dir: &Path, plan: &Plan) -> Result<()> {
         // of the game, and nothing may be placed through a link.
         let rel = Path::new(path);
         let parent = rel.parent().unwrap_or(Path::new(""));
-        irori_core::archive_guard::ensure_no_symlinks(dir, parent)?;
+        irori_core_io::archive_guard::ensure_no_symlinks(dir, parent)?;
         let p = irori_depot::path::join(dir, path);
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let _ = std::fs::remove_file(&p);
-        if !irori_core::archive_guard::check_symlink(dir, rel, Path::new(target))? {
+        if !irori_core_io::archive_guard::check_symlink(dir, rel, Path::new(target))? {
             continue;
         }
         #[cfg(unix)]

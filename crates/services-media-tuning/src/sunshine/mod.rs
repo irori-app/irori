@@ -26,7 +26,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, GameId, Paths, json_store};
+use irori_core::{Event, GameId, Paths};
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 
 pub use client::SunshineLogin;
@@ -203,15 +204,15 @@ fn login_file() -> PathBuf {
 /// computer's `irori` from `PATH`; locally it uses the shared external command
 /// (Flatpak, AppImage, `IRORI_LAUNCHER`, `irori` on NixOS/`PATH`, else the
 /// current executable).
-fn launcher(remote: bool) -> Option<irori_core::host::ExternalCommand> {
+fn launcher(remote: bool) -> Option<irori_core_io::host::ExternalCommand> {
     if remote {
-        return Some(irori_core::host::ExternalCommand {
+        return Some(irori_core_io::host::ExternalCommand {
             program: "irori".to_string(),
             args: Vec::new(),
             working_dir: None,
         });
     }
-    irori_core::host::external_command()
+    irori_core_io::host::external_command()
 }
 
 fn program(remote: bool) -> Option<String> {
@@ -219,7 +220,7 @@ fn program(remote: bool) -> Option<String> {
 }
 
 fn command_line(
-    launcher: &irori_core::host::ExternalCommand,
+    launcher: &irori_core_io::host::ExternalCommand,
     args: &[&str],
     flatpak_host: bool,
 ) -> Option<String> {
@@ -625,7 +626,7 @@ impl Svc {
 
 /// The port of Sunshine's web UI: the address's, the setting, else
 /// Sunshine's own.
-fn port(prefs: &irori_core::SunshinePrefs, install: Option<&SunshineInstall>) -> u16 {
+fn port(prefs: &irori_settings_schema::SunshinePrefs, install: Option<&SunshineInstall>) -> u16 {
     if let Ok(Some(address)) = remote::parse_address(&prefs.address) {
         return address.port;
     }
@@ -637,7 +638,7 @@ fn port(prefs: &irori_core::SunshinePrefs, install: Option<&SunshineInstall>) ->
 
 /// Sunshine runs on another computer.
 #[cfg(test)]
-fn is_remote(prefs: &irori_core::SunshinePrefs) -> bool {
+fn is_remote(prefs: &irori_settings_schema::SunshinePrefs) -> bool {
     remote::parse_address(&prefs.address).is_ok_and(|a| a.is_some_and(|a| !a.is_loopback()))
 }
 

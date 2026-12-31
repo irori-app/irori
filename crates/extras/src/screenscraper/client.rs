@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
+use irori_core::CancellationToken;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt as _;
 

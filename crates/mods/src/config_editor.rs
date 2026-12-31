@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 pub use validation::TomlLocation;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

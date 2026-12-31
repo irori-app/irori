@@ -37,7 +37,7 @@ impl SettingsForm {
             button::Button,
             menu::{DropdownMenu as _, PopupMenuItem},
         };
-        use irori_core::settings::DEFAULT_SHADER_CACHE_GIB;
+        use irori_settings_schema::DEFAULT_SHADER_CACHE_GIB;
         let path = spec.path;
         let current = self
             .value(path)
@@ -290,7 +290,7 @@ impl SettingsForm {
     }
 
     pub(crate) fn output_card(&self, links: Option<Div>, cx: &App) -> Div {
-        use irori_ui::displays::CapabilityTone;
+        use irori_ui_dialogs::displays::CapabilityTone;
         let mut card = group_panel(cx)
             .p_4()
             .gap_3()

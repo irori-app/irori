@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use crate::discover::{Target, TargetKind};
 use irori_core::AchievementSignal;
-use irori_core::fs_watch::WatchHub;
+use irori_core_io::fs_watch::WatchHub;
 
 mod paths;
 pub use self::paths::Batch;

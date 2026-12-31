@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Event, GameId, Notice, NoticeLevel, Runner, WineInstallation, WineKind, util};
+use irori_core::{Event, GameId, Notice, NoticeLevel, Runner, WineKind, util};
 pub use irori_runtime::prefix::PrefixBackupOptions;
 use irori_runtime::prefix::{
     ExternalSymlinkEntry, PREFIX_BACKUP_FORMAT, PREFIX_BACKUP_VERSION, PrefixBackupEstimate,
@@ -17,6 +17,7 @@ use irori_runtime::prefix::{
     recreate_external_symlinks, resolve_restore_link_target, scan_external_symlinks,
     stop_prefix_servers, unpack_prefix, validate_resolved_prefix_path,
 };
+use irori_settings_schema::WineInstallation;
 
 use crate::Svc;
 use crate::backup::game_id;
@@ -26,7 +27,7 @@ use irori_services::game_settings_io::{
     GAME_SETTINGS_FORMAT, GAME_SETTINGS_VERSION, GameSettingsExport,
 };
 use irori_services::local_tasks::{LocalTaskId, LocalTaskKind, LocalTaskState};
-use irori_services::storage::resolve;
+use irori_services::prefixes::resolve;
 
 /// Pre-backup inspection report for a Wine/Proton prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -489,7 +490,7 @@ impl Svc {
                             folder_name(&check_dest)
                         );
                     }
-                    irori_core::fs_guard::ensure_deletable(&check_dest, &app)?;
+                    irori_core_io::fs_guard::ensure_deletable(&check_dest, &app)?;
                 }
                 Ok(())
             })
@@ -680,7 +681,7 @@ impl Svc {
 }
 
 fn suggest_restore_destination(
-    app: &irori_core::AppSettings,
+    app: &irori_settings_schema::AppSettings,
     manifest: &PrefixManifest,
     archive: &Path,
 ) -> PathBuf {

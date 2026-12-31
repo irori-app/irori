@@ -24,10 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::relative_entry_path;
-use irori_core::install::ProgressSink;
-use irori_core::json_store;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::{archive_guard::relative_entry_path, json_store};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::Value;
@@ -495,14 +493,14 @@ pub async fn catalog(endpoints: &Endpoints, cache: &Path, fresh: bool) -> Result
             .context("Could not read RenoDX's list of mods")
     };
     let fetch_release = async move || {
-        if irori_core::github_releases::is_github(&release_url) {
+        if irori_core_io::github_releases::is_github(&release_url) {
             let cached_bytes = tokio::fs::read(&release_cache_path).await.ok();
             let check = if fresh {
-                irori_core::github_releases::CheckKind::Manual
+                irori_core_io::github_releases::CheckKind::Manual
             } else {
-                irori_core::github_releases::CheckKind::Automatic
+                irori_core_io::github_releases::CheckKind::Automatic
             };
-            match irori_core::github_releases::fetch_guarded_json(
+            match irori_core_io::github_releases::fetch_guarded_json(
                 &release_url,
                 "renodx:snapshot",
                 cached_bytes.is_some(),
@@ -511,11 +509,13 @@ pub async fn catalog(endpoints: &Endpoints, cache: &Path, fresh: bool) -> Result
             .await
             .context("Could not read RenoDX's release")?
             {
-                irori_core::github_releases::GuardedFetch::Unchanged => {
+                irori_core_io::github_releases::GuardedFetch::Unchanged => {
                     cached_bytes.context("RenoDX release cache missing after unchanged feed check")
                 }
-                irori_core::github_releases::GuardedFetch::Updated(body) => Ok(body.into_bytes()),
-                irori_core::github_releases::GuardedFetch::NotFound => {
+                irori_core_io::github_releases::GuardedFetch::Updated(body) => {
+                    Ok(body.into_bytes())
+                }
+                irori_core_io::github_releases::GuardedFetch::NotFound => {
                     bail!("RenoDX's snapshot release was not found on GitHub")
                 }
             }

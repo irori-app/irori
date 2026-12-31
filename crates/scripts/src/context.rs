@@ -25,7 +25,7 @@ pub struct Context {
     /// The desktop resolution for `$RESOLUTION…`.
     pub resolution: Option<(u32, u32)>,
     /// Folders a rollback must never delete (Irori's own, library roots);
-    /// see `irori_core::fs_guard::protected_dirs`.
+    /// see `irori_core_io::fs_guard::protected_dirs`.
     pub protected: Vec<PathBuf>,
     /// Where the script came from, recorded with the game.
     pub source_url: Option<String>,

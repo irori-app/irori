@@ -151,7 +151,7 @@ impl Ctx {
                     f.path
                 )));
             }
-            irori_core::fs_part::finalize_part_async(&finished, dest).await?;
+            irori_core_io::fs_part::finalize_part_async(&finished, dest).await?;
             let _ = tokio::fs::remove_file(&seg).await;
             Ok(())
         }
@@ -522,7 +522,7 @@ mod recycle_tests {
     use crate::adapt::{Gate, Hosts};
     use crate::plan::FileEntry;
     use crate::progress::Stats;
-    use crate::test_server::{TestServer, serve_bytes};
+    use irori_test_server::{TestServer, serve_bytes};
 
     /// Heroic #6018: after a slump, a stream stops and resumes where it was
     /// on a new connection, without counting as a failure, and the next
@@ -571,7 +571,7 @@ mod recycle_tests {
             strict_budget: false,
             segment_min_size: SEGMENT_MIN_SIZE,
             segment_target_size: SEGMENT_TARGET_SIZE,
-            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+            sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
         });
         let task = {
             let ctx = ctx.clone();
@@ -612,7 +612,7 @@ mod oversize_tests {
     use crate::adapt::{Gate, Hosts};
     use crate::plan::FileEntry;
     use crate::progress::Stats;
-    use crate::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     fn ctx_for(
         dir: &std::path::Path,
@@ -641,7 +641,7 @@ mod oversize_tests {
             strict_budget: false,
             segment_min_size,
             segment_target_size: SEGMENT_TARGET_SIZE,
-            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+            sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
         })
     }
 

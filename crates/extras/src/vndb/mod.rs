@@ -82,7 +82,7 @@ impl Client {
 
     async fn query(&self, body: &serde_json::Value) -> Result<Vec<VndbNovel>> {
         self.limiter.wait().await;
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .post(format!("{}/vn", self.api))
             .header("Accept", "application/json")
             .json(body)
@@ -220,7 +220,7 @@ pub async fn novel_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<O
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

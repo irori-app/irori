@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{InstallPlatform, OpContext, Outcome};
+use irori_core::{InstallPlatform, Outcome};
 use irori_recomp_api::{AssetKind, CatalogEntry};
+use irori_settings_schema::OpContext;
 
 use crate::byod;
 use crate::extract;
@@ -117,7 +118,7 @@ impl RecompStore {
             .await
         };
         if created_staging && !installer.starts_with(&staging) {
-            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
             if let Some(parent) = staging.parent() {
                 let _ = tokio::fs::remove_dir(parent).await;
             }

@@ -64,17 +64,17 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         install: irori_library::install_filter(cx),
         favourites: irori_library::favourites_only(cx),
         hidden: irori_library::hidden_mode(cx),
-        hidden_pin: (!irori_ui::hidden_lock::locked(cx))
-            .then(|| irori_ui::hidden_lock::pin_set(cx)),
+        hidden_pin: (!irori_ui_dialogs::hidden_lock::locked(cx))
+            .then(|| irori_ui_dialogs::hidden_lock::pin_set(cx)),
     };
-    let sync = models(cx).settings.read(cx).app.sync.mode != irori_core::SyncMode::Off;
+    let sync = models(cx).settings.read(cx).app.sync.mode != irori_settings_schema::SyncMode::Off;
     let replay = crate::active_replay_title(&irori_ui::backend(cx));
     let open_game = open.as_ref().map(|o| o.game.clone());
     let syncable = open_game
         .as_ref()
         .filter(|g| irori_game::offers_sync(g, cx))
         .cloned();
-    let with_trailer = open_game.filter(|g| irori_ui::trailer::has_trailer(&g.id(), cx));
+    let with_trailer = open_game.filter(|g| irori_ui_dialogs::trailer::has_trailer(&g.id(), cx));
     let mut targets = Vec::new();
     let items = Palette::items(
         replay.as_deref(),
@@ -275,7 +275,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             P::Downloads(command),
         );
     }
-    if let Some(latest) = irori_core::crash::list_reports(&irori_core::Paths::get().logs_dir())
+    if let Some(latest) = irori_core_io::crash::list_reports(&irori_core::Paths::get().logs_dir())
         .into_iter()
         .next()
     {
@@ -422,7 +422,11 @@ fn append_picked_and_artwork_commands(b: &mut super::commands::CmdList<'_>, cx: 
             b.push(arg_cmd(l, ("count", &count), k, i).window_only(), t);
         }
     }
-    if irori_ui::backend(cx).missing_artwork_backlog_count() > 0 {
+    if irori_ui::backend(cx)
+        .metadata
+        .missing_artwork_backlog_count()
+        > 0
+    {
         b.win(
             "shell.palette.find_library_artwork",
             "shell.palette.find_artwork_keywords",

@@ -326,7 +326,7 @@ fn game_row_shell(
                 .when_some(game, |el, g| {
                     el.child(
                         irori_ui::components::GameCover::new(g.clone())
-                            .shape(irori_core::settings::CoverShape::Banner)
+                            .shape(irori_settings_schema::settings::CoverShape::Banner)
                             .width(rems(3.15))
                             .height(rems(1.8))
                             .radius(px(5.)),

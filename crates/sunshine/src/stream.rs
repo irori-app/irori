@@ -4,7 +4,7 @@
 //! gamescope takes the client's resolution, frame rate and HDR unless its
 //! settings name their own.
 
-use irori_core::{EnvVar, GameSettings};
+use irori_settings_schema::{EnvVar, GameSettings};
 use serde::{Deserialize, Serialize};
 
 /// The streaming client a game was started for.
@@ -96,7 +96,7 @@ impl StreamClient {
 mod tests {
     use std::collections::HashMap;
 
-    use irori_core::GamescopeSettings;
+    use irori_settings_schema::GamescopeSettings;
 
     use super::*;
 

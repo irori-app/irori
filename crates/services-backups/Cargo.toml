@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-ludusavi.workspace = true
 irori-packs.workspace = true
 irori-runtime.workspace = true
@@ -16,10 +18,10 @@ irori-secrets.workspace = true
 irori-services.workspace = true
 irori-sync.workspace = true
 anyhow.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+chrono.workspace = true
 dirs.workspace = true
 hex.workspace = true
-image = { workspace = true, features = ["ico"] }
+image.workspace = true
 once_cell.workspace = true
 open.workspace = true
 parking_lot.workspace = true
@@ -32,7 +34,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 zip.workspace = true
 

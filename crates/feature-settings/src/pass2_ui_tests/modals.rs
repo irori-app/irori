@@ -13,7 +13,7 @@ use gpui_kit::{
     Context, ElementId, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
     Render, SharedString, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
 };
-use irori_services::storage::{
+use irori_services_prefixes::storage::{
     Cleanup, CleanupItem, CleanupKind, DiskUsage, Drive, Holding, ItemNote, StorageReport,
 };
 use irori_ui::components::{

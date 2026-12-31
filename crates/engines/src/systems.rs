@@ -283,7 +283,7 @@ static SYSTEMS: Lazy<Vec<System>> = Lazy::new(|| {
         tracing::error!("could not decompress bundled systems catalog");
         return Vec::new();
     };
-    match irori_core::json_store::from_str::<Catalog>(&raw) {
+    match irori_core_io::json_store::from_str::<Catalog>(&raw) {
         Ok(catalog) => catalog.systems,
         Err(e) => {
             tracing::error!("bundled systems catalog does not parse: {e}");
@@ -612,7 +612,7 @@ pub fn folder_title(system: &System, folder: &Path) -> Option<String> {
 /// `localizedParameters` named by `defaultLanguage` (inside it or at the top
 /// level), else `en-US`, else the first language listed.
 pub fn title_of_param_json(text: &str) -> Option<String> {
-    let json: serde_json::Value = irori_core::json_store::from_str(text).ok()?;
+    let json: serde_json::Value = irori_core_io::json_store::from_str(text).ok()?;
     let langs = json.get("localizedParameters")?.as_object()?;
     let default = langs
         .get("defaultLanguage")

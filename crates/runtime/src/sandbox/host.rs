@@ -71,7 +71,7 @@ impl HostLayout {
             x11_socket,
             env: host_env_with_saved_mangohud(
                 std::env::vars(),
-                irori_core::process::host_mangohud(),
+                irori_core::cmd_spec::host_mangohud(),
             ),
             env_program,
             xauthority,
@@ -245,7 +245,7 @@ pub(super) fn host_env_with_saved_mangohud(
         .filter(|(k, _)| {
             HOST_ENV.contains(&k.as_str())
                 || (HOST_ENV_PREFIXES.iter().any(|p| k.starts_with(p))
-                    && !irori_core::process::is_secret_var(k))
+                    && !irori_core::cmd_spec::is_secret_var(k))
         })
         .collect();
     if let Some(value) = saved_mangohud.and_then(|v| v.to_str())

@@ -24,12 +24,13 @@ use gpui_kit::{
     VisualTestContext, WindowBounds, WindowOptions, px, size,
 };
 use irori_core::{
-    Achievement, CloudSaveLocation, DlcInfo, DynStore, ExtraInfo, GameId, GameInfo, InstallInfo,
-    InstallInfoQuery, InstallPlatform, InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest,
-    LoginFlow, OpContext, Outcome, PrepareReport, PrepareStep, PrepareStepOutcome, RemoveArgs,
-    Requirement, Runner, Store, StoreAccount, UpdateRequest, UserInfo, Video, async_trait,
+    Achievement, CloudSaveLocation, DlcInfo, ExtraInfo, GameId, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, InstalledInfo, LaunchPlan, LoginFlow,
+    Outcome, PrepareReport, PrepareStep, PrepareStepOutcome, RemoveArgs, Requirement, Runner,
+    Store, StoreAccount, UpdateRequest, UserInfo, Video, async_trait,
 };
 use irori_services::{Backend, FirstLaunchOffer, LaunchParams};
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::components::{ConfirmModalSpec, open_confirm_modal};
 use irori_ui::hooks::GamePanel;
 use irori_ui::nav::{Route, navigator};
@@ -48,7 +49,7 @@ struct RichFakeStore {
 }
 
 #[async_trait]
-impl Store for RichFakeStore {
+impl Store<irori_settings_schema::GameSettings> for RichFakeStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -309,7 +310,7 @@ fn seed_offline_caches() {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1_700_000_000, |d| d.as_secs());
     let news_cache = paths.cache.join("news").join("steam-620.json");
-    let _ = irori_core::json_store::write(
+    let _ = irori_core_io::json_store::write(
         &news_cache,
         &serde_json::json!({
             "fetched_at": now,
@@ -330,7 +331,7 @@ fn seed_offline_caches() {
     );
     // Pre-seed fresh Thunderstore ecosystem cache so ModsPanel never fetches communities online.
     let ts_cache = paths.cache.join("thunderstore").join("ecosystem.json");
-    let _ = irori_core::json_store::write(
+    let _ = irori_core_io::json_store::write(
         &ts_cache,
         &serde_json::json!({
             "communities": [],

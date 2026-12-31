@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement, Role, SharedString,
     Styled, div, px,
 };
-use irori_core::SandboxSettings;
+use irori_settings_schema::SandboxSettings;
 use irori_ui::i18n::t;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;

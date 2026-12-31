@@ -11,7 +11,7 @@
 //! Every length, offset, and allocation is bounded so truncated or hostile
 //! files fail cleanly without panicking or exhausting memory. Blocking.
 
-#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
 pub mod builder;
 mod codecs;
 mod map;

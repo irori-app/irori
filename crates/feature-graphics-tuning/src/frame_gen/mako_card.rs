@@ -3,7 +3,7 @@
 //! `Advanced` compatibility & pacing disclosure.
 
 use gpui_kit::{AnyElement, Context, ElementId, IntoElement as _, SharedString};
-use irori_core::LsfgSettings;
+use irori_settings_schema::LsfgSettings;
 use irori_ui::components::SettingRow;
 use irori_ui::i18n::t;
 

@@ -4,15 +4,15 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{AnyElement, Context, Window};
 use irori_core::Runner;
-use irori_extensions::{
-    CallCancelledError, GamePageSlotPayload, GamePageSlotState, UiActionPayload, UiSlotKind,
-    fetch_game_page_sections, game_page_slot_payload, invoke_game_page_action,
-};
 use irori_ui::backend;
 use irori_ui::components::ext_slot::{
     apply_ext_slot_feedback, ext_slot_action_handler, render_ext_slot_widget,
 };
 use irori_ui::components::ui_slot_node_to_widget;
+use irori_ui::extensions::{
+    CallCancelledError, GamePageSlotPayload, GamePageSlotState, UiActionPayload, UiSlotKind,
+    fetch_game_page_sections, game_page_slot_payload, invoke_game_page_action,
+};
 use irori_ui::i18n::t;
 
 use super::GamePage;
@@ -155,7 +155,7 @@ impl GamePage {
 impl GamePage {
     pub(crate) fn set_ext_slot_sections_for_test(
         &mut self,
-        sections: Vec<irori_extensions::RenderedSlotSection>,
+        sections: Vec<irori_ui::extensions::RenderedSlotSection>,
     ) {
         self.ext_slots.set_sections(sections);
     }
