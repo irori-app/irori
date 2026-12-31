@@ -260,16 +260,58 @@ impl Cli {
         self.quick_launch && !rest.has_request()
     }
 
+    /// Whether this invocation only plays a game via `--launch` (not an
+    /// untrusted URL link that requires a confirmation prompt) and asks for
+    /// no other window action.
+    pub fn launch_only(&self) -> bool {
+        let rest = Cli {
+            launch: None,
+            ..self.clone()
+        };
+        self.launch.is_some() && !self.launch_from_link && !rest.has_request()
+    }
+
     /// Whether this invocation only plays a game and asks for no window
     /// (`--launch` with `--minimized`, `--tray` or `--no-gui`): the game
     /// starts and Irori stays out of sight, Big Picture included. A link's
     /// launch asks the user first, which takes the window.
     pub fn launch_without_window(&self) -> bool {
-        let rest = Cli {
-            launch: None,
-            ..self.clone()
-        };
-        self.minimized && self.launch.is_some() && !self.launch_from_link && !rest.has_request()
+        self.minimized && self.launch_only()
+    }
+
+    /// Whether this invocation should launch a game silently without opening
+    /// Irori's main window (either via `--minimized`/`--tray`/`--no-gui`, or
+    /// because the user enabled `hideWindowOnProtocolLaunch` for bare `--launch`).
+    pub fn launches_silently(&self, hide_window_on_protocol_launch: bool) -> bool {
+        self.launch_without_window() || (hide_window_on_protocol_launch && self.launch_only())
+    }
+
+    /// Whether a Linux tray startup failure should fall back to opening the
+    /// main window. Computed before `start_tray` (independent of `can_hide`).
+    pub fn open_on_tray_unavailable(
+        &self,
+        standalone_session: bool,
+        hide_window_on_protocol_launch: bool,
+    ) -> bool {
+        !standalone_session && !self.launches_silently(hide_window_on_protocol_launch)
+    }
+
+    /// Whether startup should skip opening the main window. Computed after
+    /// `start_tray` once Windows/macOS synchronous tray setup establishes
+    /// `can_hide`.
+    pub fn start_hidden(
+        &self,
+        standalone_session: bool,
+        can_hide: bool,
+        start_in_tray: bool,
+        hide_window_on_protocol_launch: bool,
+    ) -> bool {
+        !standalone_session
+            && (self.launches_silently(hide_window_on_protocol_launch)
+                || (can_hide
+                    && (((self.minimized || start_in_tray) && !self.has_request())
+                        || self.quick_launch_only()
+                        || self.open_launcher_only())))
     }
 
     /// Whether this invocation asks the running Irori for a clip or a

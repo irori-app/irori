@@ -25,6 +25,34 @@ fn the_tray_needs_close_to_tray_and_a_running_tray() {
 }
 
 #[test]
+fn trayless_silent_launch_quits_only_when_completely_idle() {
+    assert!(should_quit_after_silent_exit(
+        true, true, false, false, false, false
+    ));
+    // Stays resident when tray is available or still initializing.
+    assert!(!should_quit_after_silent_exit(
+        true, true, false, true, false, false
+    ));
+    assert!(!should_quit_after_silent_exit(
+        true, false, false, false, false, false
+    ));
+    // Never quits before the game exited, while a window is open, while
+    // another game is playing/finishing, or while downloads are active.
+    assert!(!should_quit_after_silent_exit(
+        false, true, false, false, false, false
+    ));
+    assert!(!should_quit_after_silent_exit(
+        true, true, true, false, false, false
+    ));
+    assert!(!should_quit_after_silent_exit(
+        true, true, false, false, true, false
+    ));
+    assert!(!should_quit_after_silent_exit(
+        true, true, false, false, false, true
+    ));
+}
+
+#[test]
 fn the_window_returns_once_every_game_it_hid_for_has_ended() {
     let a = GameId::new(Runner::Gog, "a");
     let b = GameId::new(Runner::Legendary, "b");

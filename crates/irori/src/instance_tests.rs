@@ -214,3 +214,45 @@ fn invocation_json_keeps_backwards_compatibility_without_activation_token() {
     .unwrap();
     assert_eq!(with_token.activation_token.as_deref(), Some("tok-9"));
 }
+
+#[test]
+fn forwards_silent_shortcut_launch_and_parses_without_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let primary = primary(dir.path());
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    serve(primary, rt.handle(), move |received| {
+        let _ = tx.send(received);
+    })
+    .unwrap();
+
+    let shortcut_args = vec![
+        "--launch".to_string(),
+        "gog/42".to_string(),
+        "--minimized".to_string(),
+    ];
+    assert!(matches!(
+        acquire_in(dir.path(), &shortcut_args, None).unwrap(),
+        Acquired::Forwarded(Forwarded::Sent)
+    ));
+    let received = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(received.args, shortcut_args);
+    let cli = crate::cli::Cli::parse(received.args);
+    assert!(cli.has_request());
+    assert!(cli.launch_without_window());
+    assert!(cli.launches_silently(false));
+    assert!(crate::cli::validate_forwarded_instance(&cli).is_ok());
+
+    // Re-invoking Irori without arguments asks the primary to show its window.
+    assert!(matches!(
+        acquire_in(dir.path(), &[], None).unwrap(),
+        Acquired::Forwarded(Forwarded::Sent)
+    ));
+    let show = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let show_cli = crate::cli::Cli::parse(show.args);
+    assert!(!show_cli.has_request());
+}

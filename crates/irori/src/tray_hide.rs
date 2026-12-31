@@ -89,28 +89,105 @@ pub fn cancel_reclaim(cx: &mut App) {
     }
 }
 
+/// Whether a headless silent-launch session should quit after a game exits:
+/// true only when Irori started hidden for a silent launch, a game has exited,
+/// initial tray setup settled with no tray icon, no main window is open, no
+/// games are still running or finishing, and no downloads are active.
+pub fn should_quit_after_silent_exit(
+    silent_launch_exited: bool,
+    tray_settled: bool,
+    has_window: bool,
+    has_tray: bool,
+    has_running_games: bool,
+    has_active_downloads: bool,
+) -> bool {
+    silent_launch_exited
+        && tray_settled
+        && !has_window
+        && !has_tray
+        && !has_running_games
+        && !has_active_downloads
+}
+
+/// Quit cleanly after a trayless silent game launch finishes its session and
+/// post-exit teardown, when no window, tray icon, running game, or active
+/// download remains.
+pub(crate) fn maybe_quit_after_silent_exit(
+    app: &Arc<Mutex<AppHandles>>,
+    tx: &futures::channel::mpsc::UnboundedSender<crate::ShellCommand>,
+    cx: &App,
+) {
+    let (silent_launch_exited, tray_settled, has_window, has_tray) = {
+        let handles = app.lock();
+        (
+            handles.silent_launch_started && handles.silent_game_exited,
+            handles.tray_settled,
+            handles.window.is_some(),
+            handles.tray.is_some(),
+        )
+    };
+    if !silent_launch_exited || !tray_settled || has_window || has_tray {
+        return;
+    }
+    let b = irori_ui::backend(cx);
+    let has_running =
+        !b.running_games().is_empty() || models(cx).statuses.read(cx).playing().next().is_some();
+    let has_downloads = !b.downloads().active.is_empty();
+    if should_quit_after_silent_exit(
+        silent_launch_exited,
+        tray_settled,
+        has_window,
+        has_tray,
+        has_running,
+        has_downloads,
+    ) && let Err(e) = tx.unbounded_send(crate::ShellCommand::Quit)
+    {
+        tracing::debug!("quitting after trayless silent game exit failed: {e}");
+    }
+}
+
 /// Make hiding to the tray available to the shell and bring the window back
 /// when the games it was hidden for end.
-pub fn install(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
+pub fn install(
+    app: Arc<Mutex<AppHandles>>,
+    tx: futures::channel::mpsc::UnboundedSender<crate::ShellCommand>,
+    cx: &mut App,
+) {
     cx.set_global(TrayHide(app.clone()));
     let statuses = models(cx).statuses.clone();
+    let (app_statuses, tx_statuses) = (app.clone(), tx.clone());
     cx.observe(&statuses, move |statuses, cx| {
         let hidden = {
-            let mut handles = app.lock();
+            let mut handles = app_statuses.lock();
             let restore = handles
                 .hidden
                 .as_ref()
                 .is_some_and(|hidden| should_restore(&hidden.games, statuses.read(cx).playing()));
-            if !restore {
+            if restore { handles.hidden.take() } else { None }
+        };
+        if let Some(hidden) = hidden {
+            crate::open_main_window(&app_statuses, cx);
+            nav::navigator(cx).update(cx, |n, cx| n.replace(hidden.route, cx));
+            return;
+        }
+        maybe_quit_after_silent_exit(&app_statuses, &tx_statuses, cx);
+    })
+    .detach();
+    let sessions = models(cx).sessions.clone();
+    cx.observe(&sessions, move |sessions, cx| {
+        // Read without draining so `shell.rs` still sees crash recovery entries
+        // if the user later opens the window while Irori stays in the tray.
+        if sessions.read(cx).exited.is_empty() {
+            return;
+        }
+        {
+            let mut handles = app.lock();
+            if !handles.silent_launch_started || handles.window.is_some() {
                 return;
             }
-            handles.hidden.take()
-        };
-        let Some(hidden) = hidden else {
-            return;
-        };
-        crate::open_main_window(&app, cx);
-        nav::navigator(cx).update(cx, |n, cx| n.replace(hidden.route, cx));
+            handles.silent_game_exited = true;
+        }
+        maybe_quit_after_silent_exit(&app, &tx, cx);
     })
     .detach();
 }

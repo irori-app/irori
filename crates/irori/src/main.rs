@@ -300,10 +300,17 @@ fn main() -> Result<()> {
         let app = Arc::new(Mutex::new(AppHandles::default()));
         #[cfg(unix)]
         install_unix_signal_quit(&backend, tx.clone());
-        if !irori_core::platform::in_standalone_session() {
-            start_tray(&backend, tx.clone(), app.clone(), cx);
+        let standalone = irori_core::platform::in_standalone_session();
+        if standalone {
+            app.lock().tray_settled = true;
+        } else {
+            let open_on_unavailable = cli.open_on_tray_unavailable(
+                standalone,
+                backend.settings.app().hide_window_on_protocol_launch,
+            );
+            start_tray(&backend, tx.clone(), app.clone(), open_on_unavailable, cx);
         }
-        tray_hide::install(app.clone(), cx);
+        tray_hide::install(app.clone(), tx.clone(), cx);
         let (show, window, launch, overlay, open, notify_launch) = (
             app.clone(),
             app.clone(),
@@ -316,7 +323,7 @@ fn main() -> Result<()> {
             quick_launch::ShellAccess {
                 show: std::rc::Rc::new(move |cx| open_main_window(&show, cx)),
                 window: std::rc::Rc::new(move || window.lock().window.map(Into::into)),
-                launch: std::rc::Rc::new(move |id, cx| launch_from_outside(id, &launch, cx)),
+                launch: std::rc::Rc::new(move |id, cx| launch_from_outside(id, false, &launch, cx)),
             },
             cx,
         );
@@ -333,7 +340,7 @@ fn main() -> Result<()> {
                     nav::navigate(route, cx);
                 }
             },
-            move |id, cx| launch_from_outside(id, &notify_launch, cx),
+            move |id, cx| launch_from_outside(id, false, &notify_launch, cx),
             cx,
         );
 
@@ -347,40 +354,51 @@ fn main() -> Result<()> {
             .await;
         });
 
-        // Steam's Game Mode has no tray to come back from. A game launched
-        // with no window asked for none: the game is what shows, and
-        // starting Irori again brings the window.
-        // The quick launcher alone opens no main window either, while a
-        // tray brings it back.
-        let can_hide = !irori_core::platform::in_steam_gamepad_ui()
-            && !irori_core::platform::in_standalone_session()
-            && ((cfg!(target_os = "linux") && !backend.settings.app().no_tray_icon)
-                || app.lock().tray.is_some());
-        let start_hidden = !irori_core::platform::in_standalone_session()
-            && (cli.launch_without_window()
-                || (can_hide
-                    && (((cli.minimized || backend.settings.app().start_in_tray)
-                        && !cli.has_request())
-                        || cli.quick_launch_only()
-                        || cli.open_launcher_only())));
-        if !start_hidden {
-            open_main_window(&app, cx);
-            let app_settings = backend.settings.app();
-            let game_mode = app_settings.ui.big_picture_in_game_mode
-                && irori_core::platform::in_steam_gamepad_ui();
-            if app_settings.start_in_console_mode
-                || game_mode
-                || irori_core::platform::in_standalone_session()
-            {
-                nav::navigate(Route::BigPicture, cx);
-            }
-        }
-        handle_cli(&cli, &app, cx);
-        listen(rx, tx.clone(), app.clone(), cx);
-        tray_hide::install_quit_on_close(app, cx);
+        finish_startup(&cli, &backend, app, rx, tx, cx);
     });
     instance::release();
     Ok(())
+}
+
+fn finish_startup(
+    cli: &Cli,
+    backend: &Backend,
+    app: Arc<Mutex<AppHandles>>,
+    rx: mpsc::UnboundedReceiver<ShellCommand>,
+    tx: mpsc::UnboundedSender<ShellCommand>,
+    cx: &mut App,
+) {
+    // Steam's Game Mode has no tray to come back from. A game launched
+    // with no window asked for none: the game is what shows, and
+    // starting Irori again brings the window.
+    // The quick launcher alone opens no main window either, while a
+    // tray brings it back.
+    let app_settings = backend.settings.app();
+    let standalone = irori_core::platform::in_standalone_session();
+    let can_hide = !irori_core::platform::in_steam_gamepad_ui()
+        && !standalone
+        && ((cfg!(target_os = "linux") && !app_settings.no_tray_icon) || app.lock().tray.is_some());
+    let hide_on_protocol = app_settings.hide_window_on_protocol_launch;
+    let start_hidden = cli.start_hidden(
+        standalone,
+        can_hide,
+        app_settings.start_in_tray,
+        hide_on_protocol,
+    );
+    if start_hidden && cli.launches_silently(hide_on_protocol) {
+        app.lock().silent_launch_started = true;
+    }
+    if !start_hidden {
+        open_main_window(&app, cx);
+        let game_mode =
+            app_settings.ui.big_picture_in_game_mode && irori_core::platform::in_steam_gamepad_ui();
+        if app_settings.start_in_console_mode || game_mode || standalone {
+            nav::navigate(Route::BigPicture, cx);
+        }
+    }
+    handle_cli(cli, &app, cx);
+    listen(rx, tx, app.clone(), cx);
+    tray_hide::install_quit_on_close(app, cx);
 }
 
 #[cfg(unix)]
@@ -436,6 +454,12 @@ struct AppHandles {
     tray: Option<tray::TrayHandle>,
     /// The window closed to the tray while these games play.
     hidden: Option<tray_hide::Hidden>,
+    /// Irori started hidden solely for a silent shortcut launch.
+    silent_launch_started: bool,
+    /// At least one game exited during a headless silent launch.
+    silent_game_exited: bool,
+    /// Initial tray startup attempt finished (attached or unavailable).
+    tray_settled: bool,
 }
 
 /// Log to stderr and the launcher log file. Headless commands (`gui = false`)
@@ -489,8 +513,12 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     // background workers are immediately available for the reopened window.
     tray_hide::cancel_reclaim(cx);
     // Opened for any reason, the window is no longer waiting in the tray
-    // for a game to end.
-    app.lock().hidden = None;
+    // for a game to end or running as a trayless silent-launch session.
+    {
+        let mut handles = app.lock();
+        handles.hidden = None;
+        handles.silent_launch_started = false;
+    }
     let existing = app.lock().window;
     if let Some(handle) = existing
         && handle
@@ -645,7 +673,13 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         if cli.launch_from_link {
             confirm_link_launch(id.clone(), app, cx);
         } else {
-            launch_from_outside(id.clone(), app, cx);
+            let silent = cli.launches_silently(
+                irori_ui::backend(cx)
+                    .settings
+                    .app()
+                    .hide_window_on_protocol_launch,
+            );
+            launch_from_outside(id.clone(), silent, app, cx);
         }
     }
 }
@@ -684,7 +718,7 @@ fn listen(
                 ShellCommand::Show => open_main_window(&app, cx),
                 ShellCommand::OpenRoute(route) => open_route(&app, route, cx),
                 ShellCommand::Quit => cx.quit(),
-                ShellCommand::Launch(id) => launch_from_outside(id, &app, cx),
+                ShellCommand::Launch(id) => launch_from_outside(id, false, &app, cx),
                 ShellCommand::BigPicture => open_route(&app, Route::BigPicture, cx),
                 ShellCommand::SaveClip => save_clip(&irori_ui::backend(cx)),
                 ShellCommand::QuickLaunch => quick_launch::toggle(cx),

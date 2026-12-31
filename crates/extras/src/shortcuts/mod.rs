@@ -1,8 +1,9 @@
 //! Launcher shortcuts for games: freedesktop entries on the desktop and in
 //! the application menu, Steam non-Steam-game shortcuts, and the icons they
-//! use. Every shortcut starts the game with `irori --launch <runner>/<app>`
-//! (Steam's with `--wait`, so Steam follows the whole session); the
-//! `irori://launch/<runner>/<app>` URL scheme is registered alongside.
+//! use. Desktop and menu shortcuts start the game silently with
+//! `irori --launch <runner>/<app> --minimized` (Steam's with `--wait`, so
+//! Steam follows the whole session); the `irori://launch/<runner>/<app>` URL
+//! scheme is registered alongside.
 //!
 //! A third-party launcher (Battle.net, the EA app…) gets desktop and menu
 //! shortcuts too ([`launcher_client`]): they open it through Irori with
@@ -77,10 +78,10 @@ impl LauncherCommand {
         irori_core_io::host::ExternalCommand::detect_or_default().into()
     }
 
-    /// Full argument list (program first) that launches `id`, or opens the
-    /// launcher of a [`launcher_client`] shortcut.
+    /// Full argument list (program first) that launches `id` silently, or opens
+    /// the launcher of a [`launcher_client`] shortcut.
     pub fn launch_args(&self, id: &GameId) -> Vec<String> {
-        let mut v = Vec::with_capacity(self.prefix_args.len() + 3);
+        let mut v = Vec::with_capacity(self.prefix_args.len() + 4);
         v.push(self.program.clone());
         v.extend(self.prefix_args.iter().cloned());
         match client_of(id) {
@@ -91,9 +92,31 @@ impl LauncherCommand {
             None => {
                 v.push("--launch".into());
                 v.push(launch_target(id));
+                v.push("--minimized".into());
             }
         }
         v
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn windows_shortcut_args(&self, id: &GameId) -> String {
+        self.launch_args(id)
+            .into_iter()
+            .skip(1)
+            .map(|a| irori_core::cmd_spec::windows_arg(&a))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn macos_launch_script(&self, id: &GameId) -> String {
+        let argv = self
+            .launch_args(id)
+            .iter()
+            .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!("#!/bin/sh\nexec {argv}\n")
     }
 }
 
@@ -427,73 +450,4 @@ fn is_dlc(game: &GameInfo) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_core::Runner;
-
-    #[test]
-    fn launcher_shortcuts_open_the_launcher() {
-        let l = LauncherCommand {
-            program: "/usr/bin/irori".into(),
-            prefix_args: vec![],
-            working_dir: "/".into(),
-        };
-        let client = launcher_client(
-            "battlenet",
-            "Battle.net",
-            Some(Path::new("/p/drive_c/Battle.net/Battle.net Launcher.exe")),
-        );
-        assert_eq!(client_of(&client.id()), Some("battlenet"));
-        assert_eq!(
-            l.launch_args(&client.id()),
-            ["/usr/bin/irori", "--open-launcher", "battlenet"]
-        );
-        assert_eq!(
-            icon::windows_program(&client).as_deref(),
-            Some(Path::new("/p/drive_c/Battle.net/Battle.net Launcher.exe"))
-        );
-        // A launcher's game is a game.
-        assert_eq!(
-            client_of(&GameId::new(Runner::Launchers, "battlenet:wow")),
-            None
-        );
-        assert_eq!(client_of(&GameId::new(Runner::Gog, "client:x")), None);
-    }
-
-    #[test]
-    fn launch_args() {
-        let l = LauncherCommand {
-            program: "flatpak".into(),
-            prefix_args: vec!["run".into(), "x.Irori".into()],
-            working_dir: "/".into(),
-        };
-        assert_eq!(
-            l.launch_args(&GameId::new(Runner::Zoom, "42")),
-            ["flatpak", "run", "x.Irori", "--launch", "zoom/42"]
-        );
-    }
-
-    #[test]
-    fn nixos_launcher_command_never_uses_nix_store_path() {
-        let resolved = irori_core_io::host::resolve_external_command(
-            None,
-            None,
-            None,
-            Some(Path::new(
-                "/nix/store/abcdef-irori-unwrapped-1.5.0/bin/.irori-wrapped",
-            )),
-            None,
-            Some(Path::new("/home/u")),
-            true,
-        )
-        .unwrap();
-        let launcher = LauncherCommand::from(resolved);
-        assert_eq!(launcher.program, "irori");
-        assert!(launcher.prefix_args.is_empty());
-        assert_eq!(launcher.working_dir, PathBuf::from("/home/u"));
-        assert_eq!(
-            launcher.launch_args(&GameId::new(Runner::Gog, "42")),
-            ["irori", "--launch", "gog/42"]
-        );
-    }
-}
+mod tests;

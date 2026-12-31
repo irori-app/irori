@@ -566,7 +566,7 @@ mod tests {
             s,
             "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Cyberpunk 2077\\\\x\n\
              Comment=Play Cyberpunk 2077\\\\x with Irori\n\
-             Exec=/usr/bin/irori --launch gog/1423049311\nIcon=/i/gog-1.png\n\
+             Exec=/usr/bin/irori --launch gog/1423049311 --minimized\nIcon=/i/gog-1.png\n\
              Terminal=false\nCategories=Game;\nX-Irori-Game=gog/1423049311\n"
         );
         assert_eq!(entry_game(&s), Some("gog/1423049311"));
@@ -679,16 +679,12 @@ mod tests {
         let foreign = desktop.join("Other.desktop");
         let missing = desktop.join("Missing.desktop");
 
-        std::fs::write(
-            &menu,
-            game_entry(&game, &launcher, Some(Path::new("/old.png"))),
-        )
-        .unwrap();
-        std::fs::write(
-            &desk,
-            game_entry(&game, &launcher, Some(Path::new("/old.png"))),
-        )
-        .unwrap();
+        let legacy_entry = "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Test Game\n\
+             Comment=Play Test Game with Irori\n\
+             Exec=/usr/bin/irori --launch gog/42\nIcon=/old.png\n\
+             Terminal=false\nCategories=Game;\nX-Irori-Game=gog/42\n";
+        std::fs::write(&menu, legacy_entry).unwrap();
+        std::fs::write(&desk, legacy_entry).unwrap();
         std::fs::write(&foreign, "[Desktop Entry]\nName=Other\nIcon=/keep.png\n").unwrap();
 
         let updated = refresh_existing_in(
@@ -701,16 +697,12 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(updated, 2);
-        assert!(
-            std::fs::read_to_string(&menu)
-                .unwrap()
-                .contains("Icon=/new-icon.png\n")
-        );
-        assert!(
-            std::fs::read_to_string(&desk)
-                .unwrap()
-                .contains("Icon=/new-icon.png\n")
-        );
+        let menu_after = std::fs::read_to_string(&menu).unwrap();
+        let desk_after = std::fs::read_to_string(&desk).unwrap();
+        assert!(menu_after.contains("Icon=/new-icon.png\n"));
+        assert!(menu_after.contains("Exec=/usr/bin/irori --launch gog/42 --minimized\n"));
+        assert!(desk_after.contains("Icon=/new-icon.png\n"));
+        assert!(desk_after.contains("Exec=/usr/bin/irori --launch gog/42 --minimized\n"));
         assert!(
             std::fs::read_to_string(&foreign)
                 .unwrap()
