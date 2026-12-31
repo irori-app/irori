@@ -167,7 +167,10 @@ class CiAffectedTests(unittest.TestCase):
                 _, packages = compute_cargo_scope(
                     REPO_ROOT, [f"crates/{path}"], event="pull_request"
                 )
-                self.assertTrue({host, "irori-packs", "irori-extensions-ui", "irori-ui-widgets"} <= set(packages))
+                self.assertTrue(
+                    {host, "irori-packs", "irori-extensions-ui", "irori-studio", "irori-ui-widgets"}
+                    <= set(packages)
+                )
 
     def test_live_repository_binary_only_crate_has_no_lib_targets(self) -> None:
         scope, affected = compute_cargo_scope(
@@ -178,8 +181,14 @@ class CiAffectedTests(unittest.TestCase):
         self.assertFalse(has_library_targets(REPO_ROOT, ["irori"]))
         # The shell itself is binary-only, but a shell edit also exercises
         # navigation in the shared Studio matrix and the offline contracts.
-        self.assertEqual(affected, ["irori", "irori-extensions-ui", "irori-packs", "irori-ui-widgets"])
-        self.assertEqual(scope, "-p irori -p irori-extensions-ui -p irori-packs -p irori-ui-widgets")
+        self.assertEqual(
+            affected,
+            ["irori", "irori-extensions-ui", "irori-packs", "irori-studio", "irori-ui-widgets"],
+        )
+        self.assertEqual(
+            scope,
+            "-p irori -p irori-extensions-ui -p irori-packs -p irori-studio -p irori-ui-widgets",
+        )
         self.assertTrue(has_library_targets(REPO_ROOT, affected))
 
     def test_live_repository_core_change_includes_ext_host_runtime_helper(self) -> None:

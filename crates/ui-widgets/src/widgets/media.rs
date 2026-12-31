@@ -54,7 +54,7 @@ fn validate(bytes: &[u8]) -> Result<image::DynamicImage> {
     }
     Ok(image::load_from_memory_with_format(bytes, f)?)
 }
-pub(super) fn import(file: &Path) -> Result<String> {
+pub fn import(file: &Path) -> Result<String> {
     let bytes = irori_packs::validate::read_bounded_no_symlink(file, 8 * 1024 * 1024)?;
     let first = validate(&bytes)?;
     let mut hash = std::collections::hash_map::DefaultHasher::new();

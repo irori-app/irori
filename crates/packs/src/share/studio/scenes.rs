@@ -2,8 +2,26 @@
 use super::*;
 use crate::scenes::{Scene, target};
 use crate::surfaces::template;
+use serde::Deserialize as _;
 use serde_json::Value;
 use std::sync::Arc;
+
+/// Returns true when `value` is a valid `composition.version: 2` scene for `id`.
+pub(super) fn is_valid_v2_scene(id: &str, value: &Value) -> bool {
+    let Some(tmpl) = template(id) else {
+        return false;
+    };
+    let Some(comp) = value.get("composition") else {
+        return false;
+    };
+    if comp.get("version").and_then(Value::as_u64) != Some(2) {
+        return false;
+    }
+    irori_pack_scenes::v2::CompositionV2::deserialize(comp)
+        .ok()
+        .and_then(|doc| doc.compile(tmpl).ok())
+        .is_some()
+}
 
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct Private {
@@ -14,6 +32,20 @@ pub(super) struct Private {
 impl Design {
     pub fn scenes_mut(&mut self) -> &mut crate::scenes::Project {
         Arc::make_mut(&mut self.scenes)
+    }
+
+    /// True when this design preserves one or more `composition.version: 2` scenes.
+    pub fn has_v2_scenes(&self) -> bool {
+        !self.preserved_v2.is_empty()
+    }
+
+    /// Sorted scene IDs of preserved `composition.version: 2` layouts.
+    pub fn v2_scene_ids(&self) -> Vec<&str> {
+        self.preserved_v2.keys().map(String::as_str).collect()
+    }
+
+    pub(super) fn preserve_v2_scene(&mut self, id: String, value: Value) {
+        Arc::make_mut(&mut self.preserved_v2).insert(id, value);
     }
 
     pub fn exclusions(&self) -> Vec<String> {
@@ -37,6 +69,9 @@ impl Design {
 
     pub(super) fn stored_scenes(&self) -> Result<BTreeMap<String, Value>> {
         let mut scenes = self.private.scenes.clone();
+        for (id, value) in self.preserved_v2.iter() {
+            scenes.insert(id.clone(), value.clone());
+        }
         for (id, scene) in self.scenes.iter() {
             ensure!(
                 !scenes.contains_key(id),
@@ -60,7 +95,12 @@ impl Design {
             fields,
             ..Default::default()
         };
+        let mut preserved_v2 = BTreeMap::new();
         for (id, value) in raw {
+            if is_valid_v2_scene(&id, &value) {
+                preserved_v2.insert(id, value);
+                continue;
+            }
             let future = ["motion", "composition", "cards", "widgets"]
                 .iter()
                 .any(|key| {
@@ -89,6 +129,7 @@ impl Design {
             scene.prepare(&id)?;
             self.scenes_mut().insert(id, scene);
         }
+        self.preserved_v2 = Arc::new(preserved_v2);
         self.private = Arc::new(private);
         Ok(())
     }
@@ -103,12 +144,14 @@ impl Design {
             return;
         };
         for (id, value) in raw {
-            if template(id).is_some()
-                && m.supports_surface(target(id))
-                && let Ok(scene) = serde_json::from_value::<Scene>(value.clone())
-                && scene.prepare(id).is_ok()
-            {
-                self.scenes_mut().insert(id.clone(), scene);
+            if template(id).is_some() && m.supports_surface(target(id)) {
+                if is_valid_v2_scene(id, value) {
+                    self.preserve_v2_scene(id.clone(), value.clone());
+                } else if let Ok(scene) = serde_json::from_value::<Scene>(value.clone())
+                    && scene.prepare(id).is_ok()
+                {
+                    self.scenes_mut().insert(id.clone(), scene);
+                }
             }
         }
     }
@@ -121,21 +164,29 @@ impl Design {
             exclusions.join(", ")
         );
         crate::scenes::check_project(&self.scenes)?;
-        let mut exported = BTreeMap::new();
-        for (id, scene) in self.scenes.iter() {
+        let mut exported: BTreeMap<String, Value> = BTreeMap::new();
+        for (id, value) in self.preserved_v2.iter() {
             if m.supports_surface(target(id)) {
-                exported.insert(id, scene);
+                exported.insert(id.clone(), value.clone());
+            }
+        }
+        for (id, scene) in self.scenes.iter() {
+            if m.supports_surface(target(id)) && !exported.contains_key(id) {
+                // Serialize f32 card dimensions using their shortest decimal form before
+                // widening into JSON numbers, just as the ZIP reader does.
+                let val = if scene.cards.is_some() {
+                    serde_json::from_slice(&serde_json::to_vec(scene)?)?
+                } else {
+                    serde_json::to_value(scene)?
+                };
+                exported.insert(id.clone(), val);
             }
         }
         if !exported.is_empty() {
-            // Serialize f32 card dimensions using their shortest decimal form before
-            // widening into JSON numbers, just as the ZIP reader does.
-            let value = if exported.values().any(|s| s.cards.is_some()) {
-                serde_json::from_slice(&serde_json::to_vec(&exported)?)?
-            } else {
-                serde_json::to_value(exported)?
-            };
-            m.extra.insert("scenes".into(), value);
+            m.extra.insert(
+                "scenes".into(),
+                Value::Object(exported.into_iter().collect()),
+            );
             ensure!(
                 serde_json::to_vec_pretty(m)?.len() <= crate::MAX_MANIFEST_BYTES,
                 "manifest too large"

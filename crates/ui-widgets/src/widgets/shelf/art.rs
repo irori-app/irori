@@ -160,8 +160,16 @@ impl Deck {
     }
     pub(super) fn title(&self, c: Card) -> SharedString {
         match c.kind {
-            Kind::Game(i, _) => self.games[i].title.clone().into(),
-            Kind::Widget(i) => caption(&self.panel.tiles[i].parts[0]),
+            Kind::Game(i, _) => self
+                .games
+                .get(i)
+                .map_or_else(SharedString::default, |g| g.title.clone().into()),
+            Kind::Widget(i) => self
+                .panel
+                .tiles
+                .get(i)
+                .and_then(|tile| tile.parts.first())
+                .map_or_else(SharedString::default, caption),
             Kind::Personal => match self.saved(c) {
                 Some(Place {
                     item: Item::Folder(name),
@@ -171,10 +179,11 @@ impl Deck {
                     if p.stats {
                         t("shell.nav.stats")
                     } else {
-                        self.map.targets.get(&p.target).map_or_else(
-                            || t("addons.widgets.media"),
-                            |&i| self.games[i].title.clone().into(),
-                        )
+                        self.map
+                            .targets
+                            .get(&p.target)
+                            .and_then(|&i| self.games.get(i))
+                            .map_or_else(|| t("addons.widgets.media"), |g| g.title.clone().into())
                     }
                 }
                 _ => t("addons.shelf.reserve"),
@@ -206,8 +215,10 @@ impl Deck {
             .justify_center();
         if let Some(still) = self.media_path(c, false) {
             let fit = if self.saved(c).is_some_and(|p| p.crop)
-                || matches!(c.kind, Kind::Widget(i) if self.panel.tiles[i].layout.fit==Fit::Cover)
-            {
+                || matches!(
+                    c.kind,
+                    Kind::Widget(i) if self.panel.tiles.get(i).is_some_and(|t| t.layout.fit == Fit::Cover)
+                ) {
                 ObjectFit::Cover
             } else {
                 ObjectFit::Contain
@@ -219,7 +230,9 @@ impl Deck {
         }
         match c.kind {
             Kind::Game(i, source) => {
-                let game = &self.games[i];
+                let Some(game) = self.games.get(i) else {
+                    return base;
+                };
                 let crop = self.saved(c).is_some_and(|p| p.crop);
                 let photo = if let Some(frame) = frame {
                     Some((img(frame), !crop))
@@ -322,7 +335,9 @@ impl Deck {
                         None
                     }
                 });
-                let mut tile = self.panel.tiles[i].clone();
+                let Some(mut tile) = self.panel.tiles.get(i).cloned() else {
+                    return base;
+                };
                 if tile.parts.iter().any(|p| p.source == Source::Media) {
                     tile.layout.motion = false
                 }
