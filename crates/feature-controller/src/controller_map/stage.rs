@@ -1,5 +1,6 @@
 //! Hero interactive controller diagram stage for `In-game remaps` and `Test`.
 
+mod live;
 mod overlays;
 
 use std::sync::Arc;
@@ -71,14 +72,26 @@ impl ButtonMapPanel {
         colours: &Colours,
         cx: &mut gpui_kit::App,
     ) -> Arc<Image> {
-        let key = (shape, colours.clone());
+        self.front_image(shape, colours, false, cx)
+    }
+
+    fn front_image(
+        &mut self,
+        shape: Shape,
+        colours: &Colours,
+        movable_sticks: bool,
+        cx: &mut gpui_kit::App,
+    ) -> Arc<Image> {
+        let key = (shape, colours.clone(), movable_sticks);
         if let Some(existing) = self.base_svgs.get(&key) {
             return Arc::clone(existing);
         }
-        let image = Arc::new(Image::from_bytes(
-            ImageFormat::Svg,
-            drawing::svg_base(shape, colours).into_bytes(),
-        ));
+        let svg = if movable_sticks {
+            drawing::live_base_svg(shape, colours)
+        } else {
+            drawing::svg_base(shape, colours)
+        };
+        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
         if self.base_svgs.len() >= 12 {
             let h = self.window_handle;
             let evicted: Vec<_> = self.base_svgs.drain().map(|(_, old)| old).collect();
@@ -90,6 +103,34 @@ impl ButtonMapPanel {
         }
         self.base_svgs.insert(key, Arc::clone(&image));
         image
+    }
+
+    /// Live input inside the Studio compatibility page uses the same shell
+    /// and sample as the tester without adding navigation targets.
+    pub(in crate::controller_map) fn studio_test_diagram(
+        &mut self,
+        kind: ControllerKind,
+        live: &LivePadSnapshot,
+        window: &gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let shape = Shape::of(kind);
+        let width = (stage_viewport_rems(window, 20.).0 * 0.32).clamp(9., 17.);
+        let height = width * drawing::HEIGHT / drawing::WIDTH;
+        let image = self.front_image(shape, &studio_svg_colours(cx), true, cx);
+        let mut keys = Vec::with_capacity(17);
+        self.live_keys(shape, (width, height), live, cx, &mut keys);
+        div()
+            .debug_selector(|| "studio-live-controller".into())
+            .image_cache(self.images.clone())
+            .relative()
+            .mx_auto()
+            .flex_shrink_0()
+            .w(rems(width))
+            .h(rems(height))
+            .child(img(image).size_full())
+            .children(keys)
+            .into_any_element()
     }
 
     /// A device preview is read-only. Pinning a key shows what the current game
@@ -362,12 +403,12 @@ impl ButtonMapPanel {
             (avail_w * 0.56).min(max_h).clamp(24.0, 42.0)
         } else {
             let max_w = (avail_w - 2.0 * wing_max_w - 4.0).max(20.5);
-            let max_h = (vis_h - 31.0).clamp(13.5, 27.5) * drawing::WIDTH / drawing::HEIGHT;
+            let max_h = (vis_h - 25.0).clamp(16.0, 27.5) * drawing::WIDTH / drawing::HEIGHT;
             max_w.min(max_h).clamp(20.5, 36.0)
         };
         let box_h = box_w * drawing::HEIGHT / drawing::WIDTH;
 
-        let cur_image = self.base_svg_image(shape, &colours, cx);
+        let cur_image = self.front_image(shape, &colours, is_test, cx);
         let spec = OverlaySpec {
             shape,
             size: (box_w, box_h),

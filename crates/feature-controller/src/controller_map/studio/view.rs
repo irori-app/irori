@@ -490,11 +490,8 @@ impl Studio {
         content.child(bindings::preview(layout, kind, cx))
     }
 
-    fn review(&self, kind: ControllerKind, cx: &App) -> Div {
+    fn review(&self, kind: ControllerKind, live: &LivePadSnapshot, cx: &App) -> Div {
         let colors = UiColors::of(cx);
-        let live = gamepad::model(cx)
-            .map(|m| m.read(cx).telemetry().clone())
-            .unwrap_or_default();
         let layout = &self.draft.layout;
         let badge = |support| {
             let (title, color) = match support {
@@ -533,7 +530,7 @@ impl Studio {
             .filter(|v| rows.iter().all(|(_, s)| s == v));
         let mut list = col().gap_1().children(common.map(badge));
         for (b, status) in rows {
-            let hits = draft::active(b, &live);
+            let hits = draft::active(b, live);
             let line = row_between()
                 .flex_wrap()
                 .gap_1()
@@ -541,7 +538,7 @@ impl Studio {
                 .py_1()
                 .when(hits.is_empty(), |r| r.child(bindings::binding(b, kind, cx)))
                 .when(!hits.is_empty(), |r| {
-                    r.bg(colors.primary.opacity(0.2))
+                    r.bg(colors.success.opacity(0.16))
                         .children(hits.iter().map(|h| bindings::binding(h, kind, cx)))
                 })
                 .when(common.is_none(), |r| r.child(badge(status)));
@@ -605,11 +602,15 @@ impl ButtonMapPanel {
             return div().into_any_element();
         };
         let kind = s.pad.display_kind(Self::actual_kind(cx));
-        let diagram = self
-            .studio
-            .as_ref()
-            .is_some_and(|s| s.page == Page::Edit)
-            .then(|| self.render_portable_stage(None, kind, w, cx));
+        let page = s.page;
+        let test = (page == Page::Test && s.keyboard.is_none()).then(|| {
+            let live = gamepad::model(cx)
+                .map(|m| m.read(cx).telemetry().clone())
+                .unwrap_or_default();
+            let diagram = self.studio_test_diagram(kind, &live, w, cx);
+            (diagram, live)
+        });
+        let diagram = (page == Page::Edit).then(|| self.render_portable_stage(None, kind, w, cx));
         let Some(s) = &self.studio else {
             return div().into_any_element();
         };
@@ -639,12 +640,17 @@ impl ButtonMapPanel {
                         .child(s.command(Item::Undo, kind, cx)),
                 ),
             )
-        } else if s.page == Page::Test {
+        } else if let Some((diagram, live)) = test {
             if s.has_text_field() {
                 form = form.child(s.text_entry(kind, cx))
             }
             form = form.children(s.items().into_iter().map(|i| s.row(i, kind, cx)));
-            Some(s.review(kind, cx))
+            Some(
+                col()
+                    .gap_2()
+                    .child(diagram)
+                    .child(s.review(kind, &live, cx)),
+            )
         } else {
             form = s.save_form(kind, cx);
             Some(s.save_summary(kind, cx))

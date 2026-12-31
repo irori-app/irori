@@ -280,6 +280,7 @@ impl OverlayPanel {
         let shape = Shape::of(shown);
         let studio_body = c.secondary.blend(c.fg.opacity(0.095));
         let colours = Colours {
+            light: !cx.theme().mode.is_dark(),
             body: hex(studio_body),
             outline: hex(c.border.blend(c.fg.opacity(0.24))),
             part: hex(c.muted_bg.blend(c.fg.opacity(0.055))),

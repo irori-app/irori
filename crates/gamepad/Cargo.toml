@@ -12,6 +12,7 @@ default = []
 steam-controller = ["dep:irori-steam-controller"]
 
 [dependencies]
+base64.workspace = true
 irori-core-io.workspace = true
 irori-settings-schema.workspace = true
 irori-steam-controller = { workspace = true, optional = true }

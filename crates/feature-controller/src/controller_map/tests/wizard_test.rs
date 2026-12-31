@@ -211,6 +211,7 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
         );
         assert_eq!(panel.read(cx).base_svgs.len(), 1);
     });
+    let sheet = cx.read(|cx| panel.read(cx).live_sheet.as_ref().unwrap().3.clone());
 
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |this, cx| {
@@ -237,6 +238,10 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
             "base SVG cache must hold only the single unified front view, got {}",
             p.base_svgs.len()
         );
+        assert!(std::sync::Arc::ptr_eq(
+            &sheet,
+            &p.live_sheet.as_ref().unwrap().3
+        ));
         assert_eq!(p.calibrate.tested_count(), 1);
         assert!((p.calibrate.left_trigger_peak() - 1.0).abs() < 1e-4);
     });

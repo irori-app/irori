@@ -212,6 +212,7 @@ pub(super) fn studio_svg_colours(cx: &App) -> Colours {
     let c = UiColors::of(cx);
     let body = c.secondary.blend(c.fg.opacity(0.095));
     Colours {
+        light: !cx.theme().mode.is_dark(),
         body: hex(body),
         outline: hex(c.border.blend(c.fg.opacity(0.24))),
         part: hex(c.muted_bg.blend(c.fg.opacity(0.055))),
@@ -388,7 +389,8 @@ pub struct ButtonMapPanel {
     pub(super) steam_bar_open: bool,
     pub(super) has_mangohud_bin: bool,
     pub(super) uinput_status: gamepad::UinputStatus,
-    pub(super) base_svgs: HashMap<(Shape, Colours), Arc<Image>>,
+    live_sheet: Option<(Shape, Hsla, Hsla, Arc<Image>)>,
+    pub(super) base_svgs: HashMap<(Shape, Colours, bool), Arc<Image>>,
     pub(super) window_handle: gpui_kit::AnyWindowHandle,
     calibrate: CalibrateState,
     telemetry_active: bool,
@@ -522,6 +524,9 @@ impl ButtonMapPanel {
         }
         let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| {
+            if let Some((_, _, _, img)) = this.live_sheet.take() {
+                irori_ui::art::drop_image_asset_in(img, window_handle, cx);
+            }
             for (_, img) in this.base_svgs.drain() {
                 irori_ui::art::drop_image_asset_in(img, window_handle, cx);
             }
@@ -548,6 +553,7 @@ impl ButtonMapPanel {
             steam_bar_open: false,
             has_mangohud_bin,
             uinput_status: backend(cx).uinput_status(),
+            live_sheet: None,
             base_svgs: HashMap::with_capacity(6),
             window_handle,
             calibrate: CalibrateState::default(),

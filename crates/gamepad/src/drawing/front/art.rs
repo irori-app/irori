@@ -144,21 +144,6 @@ pub(super) const DUALSENSE: &str = r##"<path d="M320 64 C240 64 181 53 127 60 Q7
 <path d="M305 295 H335 V301 H305Z" fill="#060a10"/>
 <circle cx="320" cy="297" r="4" stroke="#606e80" stroke-width="1.2" fill="#000"/>"##;
 
-pub(super) const XBOX: &str = r##"<path d="M320 66 C237 70 179 45 112 64 C51 83 8 258 13 342 C15 390 45 399 67 393 C97 384 139 314 165 295 Q185 278 229 280 H411 Q455 278 475 295 C501 314 543 384 573 393 C595 399 625 390 627 342 C632 258 589 83 528 64 C461 45 403 70 320 66Z" stroke="#697688" stroke-width="3" fill="url(#graphite)"/>
-<path d="M320 66 C237 70 179 45 112 64 C51 83 8 258 13 342 C15 390 45 399 67 393 C97 384 139 314 165 295 Q185 278 229 280 H411 Q455 278 475 295 C501 314 543 384 573 393 C595 399 625 390 627 342 C632 258 589 83 528 64 C461 45 403 70 320 66Z" fill="url(#carbon)" opacity=".8"/>
-<path d="M33 176 C21 255 103 319 166 293 C114 351 72 428 29 383 Q-5 349 33 176Z" stroke="#111722" stroke-width="2" fill="url(#grip)"/>
-<path d="M33 176 C21 255 103 319 166 293 C114 351 72 428 29 383 Q-5 349 33 176Z" fill="url(#knurl)"/>
-<path d="M53 149 Q70 91 102 75 Q132 55 198 64" fill="none" stroke="#a9b6cc" opacity=".36" stroke-width="3"/>
-<g transform="translate(640 0) scale(-1 1)">
-<path d="M33 176 C21 255 103 319 166 293 C114 351 72 428 29 383 Q-5 349 33 176Z" stroke="#111722" stroke-width="2" fill="url(#grip)"/>
-<path d="M33 176 C21 255 103 319 166 293 C114 351 72 428 29 383 Q-5 349 33 176Z" fill="url(#knurl)"/>
-<path d="M53 149 Q70 91 102 75 Q132 55 198 64" fill="none" stroke="#a9b6cc" opacity=".36" stroke-width="3"/>
-</g>
-<path d="M223 63 Q276 69 320 67 Q364 69 417 63 Q377 81 349 133 Q320 151 291 133 Q263 81 223 63Z" fill="url(#plastic)"/>
-<path d="M218 63 Q259 76 290 132 Q320 153 350 132 Q381 76 422 63" stroke="#151b29" fill="none" stroke-width="2"/>
-<path d="M262 276 H378" stroke="#848d9b" opacity=".18" stroke-width="2"/>
-<rect x="299" y="279" width="42" height="6" rx="3" fill="#080c13"/>"##;
-
 pub(super) const SWITCH: &str = r##"<path d="M320 66 C235 66 188 49 129 61 Q73 70 52 147 C3 319 14 389 61 395 Q96 399 132 335 C154 296 163 293 198 293 H442 C477 293 486 296 508 335 Q544 399 579 395 C626 389 637 319 588 147 Q567 70 511 61 C452 49 405 66 320 66Z" stroke="#697688" stroke-width="3" fill="url(#graphite)"/>
 <path d="M320 66 C235 66 188 49 129 61 Q73 70 52 147 C3 319 14 389 61 395 Q96 399 132 335 C154 296 163 293 198 293 H442 C477 293 486 296 508 335 Q544 399 579 395 C626 389 637 319 588 147 Q567 70 511 61 C452 49 405 66 320 66Z" fill="url(#carbon)" opacity=".8"/>
 <path d="M51 155 C35 222 106 275 167 297 C132 337 97 429 47 386 Q-4 354 51 155Z" stroke="#111722" stroke-width="2" fill="url(#grip)"/>
@@ -232,7 +217,7 @@ pub(super) const PS_START: &str = r##"<g transform="scale(1 1)">
 <path d="M-7 -6H7 M-7 0H7 M-7 6H7" fill="none" stroke="#f4f8ff" stroke-width="2.5" stroke-linecap="round"/>
 </g>"##;
 
-pub(super) const PS_GUIDE: &str = r##"<g transform="scale(1 1)">
+pub(super) const GUIDE: &str = r##"<g transform="scale(1 1)">
 <rect x="-26" y="-26" width="52" height="52" rx="26" fill="#070c15" stroke="#485265" stroke-width="1.8"/>
 <rect x="-23" y="-23" width="46" height="46" rx="23" fill="url(#metal)"/>
 </g>"##;
@@ -249,12 +234,6 @@ pub(super) const XBOX_START: &str = r##"<g transform="scale(1 0.86)">
 <path d="M-8 -6H8 M-8 0H8 M-8 6H8" fill="none" stroke="#f4f8ff" stroke-width="2.5" stroke-linecap="round"/>
 </g>"##;
 
-pub(super) const XBOX_GUIDE: &str = r##"<g transform="scale(1 1)">
-<rect x="-26" y="-26" width="52" height="52" rx="26" fill="#070c15" stroke="#485265" stroke-width="1.8"/>
-<rect x="-23" y="-23" width="46" height="46" rx="23" fill="url(#whiteKey)"/>
-<path d="M-12 -13 Q-8 -17 0 -11 Q8 -17 12 -13 Q7 -11 4 -7 Q15 5 14 11 Q9 4 0 -2 Q-9 4 -14 11 Q-15 5 -4 -7 Q-7 -11 -12 -13" fill="#172237"/>
-</g>"##;
-
 pub(super) const SWITCH_SELECT: &str = r##"<g transform="scale(1 0.86)">
 <rect x="-23" y="-26" width="46" height="52" rx="23" fill="#070c15" stroke="#485265" stroke-width="1.8"/>
 <rect x="-20" y="-23" width="40" height="46" rx="20" fill="url(#metal)"/>
@@ -265,11 +244,4 @@ pub(super) const SWITCH_START: &str = r##"<g transform="scale(1 0.86)">
 <rect x="-23" y="-26" width="46" height="52" rx="23" fill="#070c15" stroke="#485265" stroke-width="1.8"/>
 <rect x="-20" y="-23" width="40" height="46" rx="20" fill="url(#metal)"/>
 <path d="M-7 0H7 M0 -7V7" fill="none" stroke="#f4f8ff" stroke-width="4" stroke-linecap="round"/>
-</g>"##;
-
-pub(super) const SWITCH_GUIDE: &str = r##"<g transform="scale(1 1)">
-<rect x="-26" y="-26" width="52" height="52" rx="26" fill="#070c15" stroke="#485265" stroke-width="1.8"/>
-<rect x="-23" y="-23" width="46" height="46" rx="23" fill="url(#metal)"/>
-<path d="M-13 0 L0 -12 L13 0 H10 V10 H-10 V0Z" fill="#f5f8ff"/>
-<rect x="-3" y="2" width="6" height="9" fill="#263244"/>
 </g>"##;

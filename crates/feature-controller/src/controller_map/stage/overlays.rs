@@ -3,9 +3,8 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, div, px, relative,
-    rems,
+    AnyElement, App, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement, Stateful,
+    StatefulInteractiveElement as _, Styled as _, rems,
 };
 use irori_ui::gamepad::PadButton::{self, *};
 use irori_ui::gamepad::bindings::REBINDABLE;
@@ -14,7 +13,7 @@ use irori_ui::gamepad::telemetry::button_bit;
 use irori_ui::theme::UiColors;
 
 use super::super::calibrate::RumbleSide;
-use super::super::{ButtonMapPanel, PanelMode, abs_center, abs_rect, dot};
+use super::super::{ButtonMapPanel, PanelMode, abs_center, abs_rect};
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::OverlaySpec;
@@ -22,18 +21,13 @@ use super::OverlaySpec;
 #[derive(Clone, Copy)]
 struct OTheme {
     c: UiColors,
-    fg_p: Hsla,
     ring: Hsla,
 }
 
 impl OTheme {
     fn of(cx: &App) -> Self {
         let (c, t) = (UiColors::of(cx), cx.theme());
-        Self {
-            c,
-            fg_p: t.primary_foreground,
-            ring: t.ring,
-        }
+        Self { c, ring: t.ring }
     }
 
     fn style(
@@ -45,9 +39,9 @@ impl OTheme {
         thin: bool,
     ) -> Stateful<Div> {
         el.when(act, |d| {
-            d.bg(self.c.primary.opacity(0.32))
+            d.bg(self.c.primary.opacity(0.14))
                 .border_2()
-                .border_color(self.ring)
+                .border_color(self.c.primary)
         })
         .when(!act && rem, |d| {
             let d = d
@@ -75,58 +69,6 @@ fn key_rect(size: (f32, f32), shape: drawing::Shape, btn: PadButton) -> (f32, f3
         bw * size.0,
         bh * size.1,
     )
-}
-
-fn stick_well(
-    id: &'static str,
-    size: (f32, f32),
-    spot: (f32, f32),
-    d: f32,
-    xy: (f32, f32),
-    act: bool,
-    t: &OTheme,
-) -> AnyElement {
-    let (mag, puck_d) = (xy.0.hypot(xy.1), d * 0.46);
-    let travel = (d - puck_d) * 0.48;
-    let dot_c = if mag <= 0.04 {
-        t.c.success
-    } else if mag < 0.35 {
-        t.c.warning
-    } else {
-        t.c.primary
-    };
-    let (left, top, _, _) = centered(size, spot, d, d);
-    let cross = t.c.muted.opacity(0.22);
-    let puck = abs_center(
-        (d - puck_d) * 0.5 + xy.0.clamp(-1.0, 1.0) * travel,
-        (d - puck_d) * 0.5 + xy.1.clamp(-1.0, 1.0) * travel,
-        puck_d,
-        puck_d,
-    )
-    .rounded_full()
-    .bg(if act { t.c.primary } else { t.c.secondary })
-    .border_2()
-    .border_color(if act { t.ring } else { dot_c })
-    .child(dot(0.32, if act { t.fg_p } else { dot_c }));
-
-    abs_rect(left, top, d, d)
-        .id(id)
-        .rounded_full()
-        .bg(t.c.bg.opacity(0.72))
-        .border_1()
-        .border_color(if act { t.ring } else { t.c.border })
-        .child(
-            abs_rect(d * 0.12, d * 0.5, d * 0.76, 0.0)
-                .h(px(1.0))
-                .bg(cross),
-        )
-        .child(
-            abs_rect(d * 0.5, d * 0.12, 0.0, d * 0.76)
-                .w(px(1.0))
-                .bg(cross),
-        )
-        .child(puck)
-        .into_any_element()
 }
 
 impl ButtonMapPanel {
@@ -211,7 +153,7 @@ impl ButtonMapPanel {
     }
 
     pub(in crate::controller_map) fn build_front_overlays(
-        &self,
+        &mut self,
         spec: &OverlaySpec<'_>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -222,22 +164,6 @@ impl ButtonMapPanel {
             self.mode == PanelMode::Overview,
         );
         let t = OTheme::of(cx);
-        let key_rect = |btn| key_rect(size, shape, btn);
-        let is_act = |b: PadButton| {
-            active.contains(&Part::Button(b)) || (is_test && spec.live.is_pressed(b))
-        };
-        let is_rem = |b: PadButton| is_games && (spec.remapped_mask & button_bit(b)) != 0;
-        let hit_id = |b: PadButton| ElementId::Name(format!("ctrl-hit-{}", b.id()).into());
-        let pad_hit = |btn: PadButton, rect, ring_lit: bool, thin: bool, cx: &mut Context<Self>| {
-            let part = Part::Button(btn);
-            let inter = is_games || (is_overview && REBINDABLE.contains(&btn));
-            let base = self.hover_hit(hit_id(btn), part, rect, inter, cx);
-            self.game_click(
-                t.style(base, is_act(btn), is_rem(btn), ring_lit, thin),
-                btn,
-                cx,
-            )
-        };
         let mut out = Vec::with_capacity(28);
 
         if (is_test || is_overview)
@@ -269,28 +195,26 @@ impl ButtonMapPanel {
             }
         }
 
-        for (btn, raw) in [
-            (LeftTrigger, spec.live.left_trigger),
-            (RightTrigger, spec.live.right_trigger),
-        ] {
+        if is_test {
+            self.live_keys(shape, size, spec.live, cx, &mut out);
+            return out;
+        }
+        let key_rect = |btn| key_rect(size, shape, btn);
+        let is_act = |b: PadButton| active.contains(&Part::Button(b));
+        let is_rem = |b: PadButton| is_games && (spec.remapped_mask & button_bit(b)) != 0;
+        let hit_id = |b: PadButton| ElementId::Name(format!("ctrl-hit-{}", b.id()).into());
+        let pad_hit = |btn: PadButton, rect, ring_lit: bool, thin: bool, cx: &mut Context<Self>| {
             let part = Part::Button(btn);
-            let rect = key_rect(btn);
-            let hit = if is_test {
-                let val = raw.clamp(0.0, 1.0);
-                self.hover_hit(hit_id(btn), part, rect, false, cx)
-                    .when(val > 0.02, |d| d.border_1().border_color(t.c.success))
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .bottom_0()
-                            .h(relative(val))
-                            .bg(t.c.success.opacity(0.48)),
-                    )
-            } else {
-                pad_hit(btn, rect, false, false, cx)
-            };
+            let inter = is_games || (is_overview && REBINDABLE.contains(&btn));
+            let base = self.hover_hit(hit_id(btn), part, rect, inter, cx);
+            self.game_click(
+                t.style(base, is_act(btn), is_rem(btn), ring_lit, thin),
+                btn,
+                cx,
+            )
+        };
+        for btn in [LeftTrigger, RightTrigger] {
+            let hit = pad_hit(btn, key_rect(btn), false, false, cx);
             out.push(
                 hit.rounded_t(rems(0.70))
                     .rounded_b(rems(0.22))
@@ -322,33 +246,13 @@ impl ButtonMapPanel {
             out.push(hit.rounded(rems(radius)).into_any_element());
         }
 
-        let well_d = w * drawing::stick_radius_fraction().0 * 2.0;
-        for (is_left, sid, sp, cbtn, xy) in [
-            (
-                true,
-                "ctrl-hit-lstick",
-                Part::LeftStick,
-                LeftStickClick,
-                spec.live.left_stick,
-            ),
-            (
-                false,
-                "ctrl-hit-rstick",
-                Part::RightStick,
-                RightStickClick,
-                spec.live.right_stick,
-            ),
+        for (is_left, sid, sp, cbtn) in [
+            (true, "ctrl-hit-lstick", Part::LeftStick, LeftStickClick),
+            (false, "ctrl-hit-rstick", Part::RightStick, RightStickClick),
         ] {
-            let spot = drawing::spot(shape, sp);
-            let part = if is_games || is_test {
-                Part::Button(cbtn)
-            } else {
-                sp
-            };
+            let part = if is_games { Part::Button(cbtn) } else { sp };
             let (act, rem) = (is_act(cbtn) || active.contains(&sp), is_rem(cbtn));
-            if is_test {
-                out.push(stick_well(sid, size, spot, well_d, xy, act, &t));
-            } else if is_left || is_games {
+            if is_left || is_games {
                 let base = self
                     .hover_hit(sid, part, key_rect(cbtn), is_games, cx)
                     .rounded_full();
@@ -357,7 +261,7 @@ impl ButtonMapPanel {
             }
         }
 
-        if is_games || is_test {
+        if is_games {
             for dir in [DPadUp, DPadDown, DPadLeft, DPadRight] {
                 let rect = key_rect(dir);
                 out.push(

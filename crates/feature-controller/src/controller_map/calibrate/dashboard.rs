@@ -211,17 +211,6 @@ impl ButtonMapPanel {
             )
         };
 
-        let hdr = |btn, key, val: SharedString, vc, m_on: bool, bold: bool| {
-            let l = row()
-                .gap_1p5()
-                .min_w_0()
-                .child(neutral_pill_tag(calibration_cap_label(btn, shown), cx))
-                .child(txt_xs_bold(t(key), c.fg).min_w_0().truncate());
-            let r = txt_xs(val, vc)
-                .when(bold, |d| d.font_semibold())
-                .when(m_on, |d| d.font_family(mono.clone()));
-            row_between().gap_1p5().child(l).child(r)
-        };
         let t_stat = |key, pct: u32, vc| {
             row()
                 .gap_1()
@@ -268,14 +257,24 @@ impl ButtonMapPanel {
             } else {
                 c.bg.opacity(0.5)
             })
-            .child(hdr(
-                t_btn,
-                t_key,
-                format!("{t_pct}%").into(),
-                if t_act { c.success_fg } else { c.muted },
-                true,
-                true,
-            ))
+            .child(
+                row_between()
+                    .gap_1p5()
+                    .child(
+                        row()
+                            .gap_1p5()
+                            .min_w_0()
+                            .child(neutral_pill_tag(calibration_cap_label(t_btn, shown), cx))
+                            .child(txt_xs_bold(t(t_key), c.fg).min_w_0().truncate()),
+                    )
+                    .child(
+                        txt_xs_bold(
+                            format!("{t_pct}%"),
+                            if t_act { c.success_fg } else { c.muted },
+                        )
+                        .font_family(mono.clone()),
+                    ),
+            )
             .child(bar)
             .child(
                 row_between()
@@ -327,14 +326,13 @@ impl ButtonMapPanel {
             } else {
                 c.bg.opacity(0.5)
             })
-            .child(hdr(
-                s_btn,
-                s_key,
-                coord,
-                if s_act { c.fg } else { c.muted },
-                s_act,
-                false,
-            ))
+            .child(
+                row()
+                    .gap_1p5()
+                    .child(neutral_pill_tag(calibration_cap_label(s_btn, shown), cx))
+                    .child(txt_xs_bold(t(s_key), c.fg)),
+            )
+            .child(txt_xs(coord, if s_act { c.fg } else { c.muted }).font_family(mono.clone()))
             .child(render_stick_circularity_canvas(
                 s_tr.sectors,
                 s_xy,
@@ -418,9 +416,9 @@ impl ButtonMapPanel {
             .children(CALIBRATION_ORDER.into_iter().map(|btn| {
                 let bit = button_bit(btn);
                 let (bar_c, txt_c) = if (snap.pressed_mask & bit) != 0 {
-                    (c.primary, c.primary)
+                    (c.success, c.success)
                 } else if (self.calibrate.tested_mask & bit) != 0 {
-                    (c.success, c.fg)
+                    (c.success.opacity(0.4), c.fg)
                 } else {
                     (c.secondary, c.muted)
                 };

@@ -7,6 +7,8 @@
 
 mod front;
 
+pub use front::live::{Sprite, live_controls_svg};
+
 use super::input::{ControllerKind, PadButton};
 
 /// Width of the front drawing, in its own units.
@@ -51,14 +53,16 @@ pub enum Part {
 
 // The approved paths are in a 640-wide local frame. Preserve the public
 // 1000 × 674 canvas and its headroom for trigger focus rings.
-const ART_WIDTH: f32 = 640.0;
+pub const ART_WIDTH: f32 = 640.0;
 const SCALE: f32 = WIDTH / ART_WIDTH;
-const ART_TOP: f32 = 12.0;
+fn art_top(shape: Shape) -> f32 {
+    if shape == Shape::Offset { 7. } else { 12. }
+}
 
 fn direction_centre(shape: Shape) -> (f32, f32) {
     match shape {
         Shape::PlayStation => (137., 159.),
-        Shape::Offset => (225., 218.),
+        Shape::Offset => (223., 222.),
         Shape::SteamController => (165., 155.),
         Shape::Nintendo => (225., 222.),
     }
@@ -68,7 +72,11 @@ fn art_centre(shape: Shape, part: Part) -> (f32, f32) {
     use PadButton::*;
     let dual = shape == Shape::PlayStation;
     let steam = shape == Shape::SteamController;
-    let (fx, fy) = if steam {
+    let offset = shape == Shape::Offset;
+    let pitch = if offset { 49. } else { 46. };
+    let (fx, fy) = if offset {
+        (505., 149.)
+    } else if steam {
         (394., 258.)
     } else if dual {
         (503., 159.)
@@ -82,15 +90,24 @@ fn art_centre(shape: Shape, part: Part) -> (f32, f32) {
         Part::Button(b) => b,
     };
     match button {
+        Select if offset => (261., 148.),
+        Start if offset => (379., 148.),
+        Guide if offset => (320., 98.),
+        LeftStickClick if offset => (133., 149.),
+        RightStickClick if offset => (417., 222.),
+        LeftShoulder if offset => (144., 44.),
+        RightShoulder if offset => (496., 44.),
+        LeftTrigger if offset => (148., 17.),
+        RightTrigger if offset => (492., 17.),
         Select if steam => (268., 138.),
         Start if steam => (372., 138.),
         Guide if steam => (320., 130.),
         LeftStickClick if steam => (241., 254.),
         RightStickClick if steam => (475., 155.),
-        South => (fx, fy + 46.),
-        East => (fx + 46., fy),
-        West => (fx - 46., fy),
-        North => (fx, fy - 46.),
+        South => (fx, fy + pitch),
+        East => (fx + pitch, fy),
+        West => (fx - pitch, fy),
+        North => (fx, fy - pitch),
         LeftShoulder => (144., 53.),
         RightShoulder => (496., 53.),
         LeftTrigger => (144., 17.),
@@ -140,6 +157,12 @@ fn art_centre(shape: Shape, part: Part) -> (f32, f32) {
 fn art_size(shape: Shape, button: PadButton) -> (f32, f32) {
     use PadButton::*;
     match button {
+        LeftTrigger | RightTrigger if shape == Shape::Offset => (88., 24.),
+        LeftShoulder | RightShoulder if shape == Shape::Offset => (132., 30.),
+        LeftStickClick | RightStickClick if shape == Shape::Offset => (102., 102.),
+        Select | Start if shape == Shape::Offset => (38., 38.),
+        Guide if shape == Shape::Offset => (58., 58.),
+        DPadUp | DPadDown | DPadLeft | DPadRight if shape == Shape::Offset => (34., 34.),
         LeftTrigger | RightTrigger => (88., 34.),
         LeftShoulder | RightShoulder => (123., 35.),
         LeftStickClick | RightStickClick => (80., 80.),
@@ -160,7 +183,7 @@ pub fn button_size_fraction(shape: Shape, button: PadButton) -> (f32, f32) {
 /// The middle of `part`, in the drawing's units.
 pub fn centre(shape: Shape, part: Part) -> (f32, f32) {
     let (x, y) = art_centre(shape, part);
-    (x * SCALE, (y + ART_TOP) * SCALE)
+    (x * SCALE, (y + art_top(shape)) * SCALE)
 }
 
 /// Where `part` sits, as fractions of the drawing's width and height.
@@ -177,6 +200,8 @@ pub fn label_spot(shape: Shape, part: Part) -> (f32, f32) {
 /// Colours of the drawing, `#rrggbb`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Colours {
+    /// Use the white offset shell for the light UI theme.
+    pub light: bool,
     pub body: String,
     pub outline: String,
     pub part: String,
@@ -199,7 +224,12 @@ pub fn stick_radius_fraction() -> (f32, f32) {
 /// suitable for caching once per `(Shape, Colours)` while rendering active
 /// button halos, live trigger fills, and live sticks as GPU-composited overlays.
 pub fn svg_base(shape: Shape, colours: &Colours) -> String {
-    front::render(shape, colours, &[], &[], false)
+    front::render(shape, colours, &[], &[], false, false)
+}
+
+/// The tester composites its thumbsticks separately so the shell stays fixed.
+pub fn live_base_svg(shape: Shape, colours: &Colours) -> String {
+    front::render(shape, colours, &[], &[], false, true)
 }
 
 /// The drawing of a `shape` controller with `lit` parts softly highlighted,
@@ -212,7 +242,7 @@ pub fn svg(
     active: &[Part],
     chord_guide: bool,
 ) -> String {
-    front::render(shape, colours, lit, active, chord_guide)
+    front::render(shape, colours, lit, active, chord_guide, false)
 }
 
 #[cfg(test)]
@@ -241,6 +271,7 @@ mod tests {
 
     fn sample_colours() -> Colours {
         Colours {
+            light: false,
             body: "#202020".into(),
             outline: "#404040".into(),
             part: "#303030".into(),
@@ -248,6 +279,70 @@ mod tests {
             lit_stroke: "#6688cc".into(),
             active: "#3366ff".into(),
             ring: "#ffcc00".into(),
+        }
+    }
+
+    #[test]
+    fn offset_front_aligns_the_irori_guide_and_controls_with_the_shell() {
+        use PadButton::*;
+        let svg = svg_base(Shape::Offset, &sample_colours());
+        assert!(svg.contains("<title>Irori</title>"));
+        for (button, x, y) in [
+            (Guide, 320., 105.),
+            (LeftStickClick, 133., 156.),
+            (RightStickClick, 417., 229.),
+            (South, 505., 205.),
+            (DPadRight, 256., 229.),
+            (LeftTrigger, 148., 24.),
+            (RightShoulder, 496., 51.),
+        ] {
+            assert_eq!(
+                centre(Shape::Offset, Part::Button(button)),
+                (x * SCALE, y * SCALE)
+            );
+        }
+    }
+
+    #[test]
+    fn live_front_uses_empty_wells_and_separate_keys_in_both_themes() {
+        let dark = sample_colours();
+        let light = Colours {
+            light: true,
+            ..dark.clone()
+        };
+        let shape = Shape::Offset;
+        let shell = live_base_svg(shape, &dark);
+        assert_ne!(shell, live_base_svg(shape, &light));
+        assert_eq!(shell.matches("<image ").count(), 1);
+        assert_eq!(svg_base(shape, &dark).matches("<image ").count(), 3);
+        for shape in [
+            shape,
+            Shape::Nintendo,
+            Shape::PlayStation,
+            Shape::SteamController,
+        ] {
+            let sheet = live_controls_svg(shape, "#55aa77", "#111111");
+            assert_eq!(sheet.matches("<image ").count(), 2);
+            assert!(sheet.contains("<title>Irori</title>"));
+            assert_eq!(sheet.matches("fill=\"#55aa77\"").count(), 15);
+            let (w, h) = Sprite::SHEET;
+            for button in CALIBRATION_ORDER {
+                let sprite = Sprite::for_button(shape, button);
+                let (x, y) = sprite.source;
+                let (bw, bh) = sprite.size;
+                assert!(x >= 0. && y >= 0. && x + bw <= w as f32 && y + bh <= h as f32);
+                for other in CALIBRATION_ORDER {
+                    if other == button {
+                        continue;
+                    }
+                    let b = Sprite::for_button(shape, other);
+                    let (u, v) = b.source;
+                    assert!(
+                        x + bw <= u || y + bh <= v || u + b.size.0 <= x || v + b.size.1 <= y,
+                        "{button:?} bleeds into {other:?}"
+                    );
+                }
+            }
         }
     }
 
@@ -349,13 +444,19 @@ mod tests {
             Shape::Nintendo,
             Shape::SteamController,
         ] {
-            let (lsx, lsy) = centre(shape, Part::Button(PadButton::LeftShoulder));
-            let (ltx, lty) = centre(shape, Part::Button(PadButton::LeftTrigger));
-            let dist = ((lsx - ltx).powi(2) + (lsy - lty).powi(2)).sqrt();
-            assert!(
-                dist >= 55.0 && lty < lsy,
-                "{shape:?}: trigger must sit cleanly above shoulder (dist={dist})"
-            );
+            for (trigger, shoulder) in [
+                (PadButton::LeftTrigger, PadButton::LeftShoulder),
+                (PadButton::RightTrigger, PadButton::RightShoulder),
+            ] {
+                let bottom = spot(shape, Part::Button(trigger)).1
+                    + button_size_fraction(shape, trigger).1 / 2.;
+                let top = spot(shape, Part::Button(shoulder)).1
+                    - button_size_fraction(shape, shoulder).1 / 2.;
+                assert!(
+                    bottom <= top + f32::EPSILON,
+                    "{shape:?}: {trigger:?} overlaps {shoulder:?}"
+                );
+            }
         }
 
         let ps = svg(
