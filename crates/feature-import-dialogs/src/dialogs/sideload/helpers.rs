@@ -267,6 +267,82 @@ pub fn save_mode(editing: Option<&str>, provisional: Option<&str>) -> SaveMode {
     }
 }
 
+/// Effective editable fields for [`super::SideloadDialog::with_app`].
+pub(super) struct EffectiveSideloadFields {
+    pub title: String,
+    pub developer: Option<String>,
+    pub genres: Vec<String>,
+    pub cover: Option<String>,
+    pub background: Option<String>,
+    pub icon: Option<String>,
+}
+
+/// Resolve title, developer, genres, and artwork for `SideloadDialog`,
+/// preferring active `UserData::overrides` when `editing` an existing app.
+pub(super) fn effective_sideload_fields(
+    editing: bool,
+    existing: &SideloadApp,
+    overrides: Option<&GameOverrides>,
+) -> EffectiveSideloadFields {
+    if !editing {
+        return EffectiveSideloadFields {
+            title: existing.title.clone(),
+            developer: existing.developer.clone(),
+            genres: existing.genres.clone(),
+            cover: existing.cover_art.clone(),
+            background: existing.background_art.clone(),
+            icon: existing.icon_art.clone(),
+        };
+    }
+    let (cover, background, icon) = effective_sideload_art(existing, overrides);
+    EffectiveSideloadFields {
+        title: effective_sideload_title(existing, overrides),
+        developer: effective_sideload_developer(existing, overrides),
+        genres: effective_sideload_genres(existing, overrides),
+        cover,
+        background,
+        icon,
+    }
+}
+
+/// Effective title when editing an existing sideloaded app (preferring an active
+/// `GameOverrides::title` over `SideloadStore`'s stored title).
+pub(super) fn effective_sideload_title(
+    existing: &SideloadApp,
+    overrides: Option<&GameOverrides>,
+) -> String {
+    overrides
+        .and_then(|o| o.title.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| existing.title.clone())
+}
+
+/// Effective developer when editing an existing sideloaded app.
+pub(super) fn effective_sideload_developer(
+    existing: &SideloadApp,
+    overrides: Option<&GameOverrides>,
+) -> Option<String> {
+    overrides
+        .and_then(|o| o.developer.as_deref())
+        .or(existing.developer.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// Effective genres when editing an existing sideloaded app.
+pub(super) fn effective_sideload_genres(
+    existing: &SideloadApp,
+    overrides: Option<&GameOverrides>,
+) -> Vec<String> {
+    overrides
+        .and_then(|o| o.genres.as_ref())
+        .cloned()
+        .unwrap_or_else(|| existing.genres.clone())
+}
+
 /// Effective cover, background, and icon art when editing an existing sideloaded app.
 pub(super) fn effective_sideload_art(
     existing: &SideloadApp,
@@ -300,14 +376,30 @@ pub(super) fn effective_sideload_art(
 pub(super) fn sync_saved_sideload_overrides(
     overrides: &mut GameOverrides,
     modes: Option<Vec<GameMode>>,
+    saved_art: (bool, bool, bool),
 ) -> bool {
     let mut changed = overrides.game_modes != modes;
     if changed {
         overrides.game_modes = modes;
     }
+    changed |= overrides.title.take().is_some();
     changed |= overrides.art_cover.take().is_some();
     changed |= overrides.art_background.take().is_some();
     changed |= overrides.art_icon.take().is_some();
+    let (has_cover, has_bg, has_icon) = saved_art;
+    if has_cover {
+        changed |= overrides
+            .cleared_art
+            .remove(&irori_core::ArtSlotKind::Cover);
+    }
+    if has_bg {
+        changed |= overrides
+            .cleared_art
+            .remove(&irori_core::ArtSlotKind::Background);
+    }
+    if has_icon {
+        changed |= overrides.cleared_art.remove(&irori_core::ArtSlotKind::Icon);
+    }
     changed
 }
 

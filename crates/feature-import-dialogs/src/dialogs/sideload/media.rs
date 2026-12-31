@@ -16,11 +16,17 @@ pub(super) fn persist_sideload_overrides(
     b: &irori_services::Backend,
     id: &GameId,
     modes: Option<Vec<irori_core::GameMode>>,
+    saved_art: (bool, bool, bool),
     extra_art: (Option<String>, Option<String>, Option<String>),
     media: (Option<String>, Option<String>, Option<String>),
 ) {
     let mut own = game_overrides(b, id).unwrap_or_default();
-    let mut changed = sync_saved_sideload_overrides(&mut own, modes);
+    let clear_meta = irori_core::MetadataEdit {
+        developer: own.developer.is_some().then_some(None),
+        publisher: None,
+        genres: own.genres.is_some().then_some(None),
+    };
+    let mut changed = sync_saved_sideload_overrides(&mut own, modes, saved_art);
     let (sq, wide, logo) = extra_art;
     if let Some(u) = sq {
         own.art_square = Some(u);
@@ -52,6 +58,10 @@ pub(super) fn persist_sideload_overrides(
     }
     if changed {
         b.userdata.set_overrides(id, own);
+    }
+    if !clear_meta.is_empty() {
+        b.userdata
+            .set_metadata(std::slice::from_ref(id), &clear_meta);
     }
 }
 

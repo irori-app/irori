@@ -262,7 +262,13 @@ fn sync_now_playing_local_art(
         return;
     };
     entity.update(cx, |np, _| np.local_art_key = Some((url.clone(), rev)));
-    let path = url.strip_prefix("file://").unwrap_or(&url).to_string();
+    let Some(path) = irori_core_io::file_url::local_path(&url) else {
+        entity.update(cx, |np, cx| {
+            np.local_art = None;
+            cx.notify();
+        });
+        return;
+    };
     let b_decode = b.clone();
     let job = b.spawn(async move {
         let raw = tokio::fs::read(&path).await.ok()?;

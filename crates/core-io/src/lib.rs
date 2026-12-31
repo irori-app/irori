@@ -7,6 +7,7 @@ pub mod archive_guard;
 pub mod crash;
 pub mod display_size;
 pub mod exe_detect;
+pub mod file_url;
 pub mod flatpak;
 pub mod frame_gen_meta;
 pub mod fs_guard;

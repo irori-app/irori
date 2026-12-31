@@ -91,14 +91,7 @@ pub fn is_managed_sync_art(raw: &str) -> bool {
 
 /// Resolve a `file://` URL or filesystem path to a local [`PathBuf`].
 pub fn resolve_local_art_path(raw: &str) -> Option<PathBuf> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || is_web_url(trimmed) {
-        return None;
-    }
-    if trimmed.starts_with("file://") {
-        return reqwest::Url::parse(trimmed).ok()?.to_file_path().ok();
-    }
-    Some(irori_core::paths::expand_home(trimmed))
+    irori_core_io::file_url::local_path_expanding_home(raw)
 }
 
 /// Detect a supported raster image format from file bytes. Rejects SVG, text,

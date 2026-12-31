@@ -313,24 +313,70 @@ fn effective_sideload_art_prefers_overrides_over_store_values() {
 }
 
 #[test]
-fn saving_sideload_clears_cover_and_background_overrides_but_keeps_other_overrides() {
+fn effective_sideload_title_and_metadata_prefer_overrides_over_store_values() {
+    let existing = SideloadApp {
+        title: "Store Title".into(),
+        developer: Some("Store Dev".into()),
+        genres: vec!["RPG".into()],
+        ..Default::default()
+    };
+    assert_eq!(effective_sideload_title(&existing, None), "Store Title");
+    assert_eq!(
+        effective_sideload_developer(&existing, None).as_deref(),
+        Some("Store Dev")
+    );
+    assert_eq!(effective_sideload_genres(&existing, None), vec!["RPG"]);
+
+    let overrides = GameOverrides {
+        title: Some("  Override Title  ".into()),
+        developer: Some("Override Dev".into()),
+        genres: Some(vec!["Action".into(), "Indie".into()]),
+        ..Default::default()
+    };
+    assert_eq!(
+        effective_sideload_title(&existing, Some(&overrides)),
+        "Override Title"
+    );
+    assert_eq!(
+        effective_sideload_developer(&existing, Some(&overrides)).as_deref(),
+        Some("Override Dev")
+    );
+    assert_eq!(
+        effective_sideload_genres(&existing, Some(&overrides)),
+        vec!["Action", "Indie"]
+    );
+}
+
+#[test]
+fn saving_sideload_clears_title_and_art_overrides_but_keeps_other_overrides() {
     let mut overrides = GameOverrides {
+        title: Some("Stale Override Title".into()),
         art_cover: Some("/old/override-cover.png".into()),
         art_background: Some("/old/override-bg.png".into()),
         art_icon: Some("/old/override-icon.png".into()),
         art_wide: Some("/keep/wide.png".into()),
         art_logo: Some("/keep/logo.png".into()),
+        cleared_art: [
+            irori_core::ArtSlotKind::Cover,
+            irori_core::ArtSlotKind::Wide,
+        ]
+        .into_iter()
+        .collect(),
         game_modes: Some(vec![GameMode::Single]),
         ..Default::default()
     };
 
     assert!(sync_saved_sideload_overrides(
         &mut overrides,
-        Some(vec![GameMode::Single])
+        Some(vec![GameMode::Single]),
+        (true, false, false),
     ));
+    assert_eq!(overrides.title, None);
     assert_eq!(overrides.art_cover, None);
     assert_eq!(overrides.art_background, None);
     assert_eq!(overrides.art_icon, None);
+    assert!(!overrides.is_art_cleared(irori_core::ArtSlotKind::Cover));
+    assert!(overrides.is_art_cleared(irori_core::ArtSlotKind::Wide));
     assert_eq!(overrides.art_wide.as_deref(), Some("/keep/wide.png"));
     assert_eq!(overrides.art_logo.as_deref(), Some("/keep/logo.png"));
     assert_eq!(overrides.game_modes, Some(vec![GameMode::Single]));
@@ -338,7 +384,8 @@ fn saving_sideload_clears_cover_and_background_overrides_but_keeps_other_overrid
     // Calling again with identical state reports no changes.
     assert!(!sync_saved_sideload_overrides(
         &mut overrides,
-        Some(vec![GameMode::Single])
+        Some(vec![GameMode::Single]),
+        (true, false, false),
     ));
 }
 

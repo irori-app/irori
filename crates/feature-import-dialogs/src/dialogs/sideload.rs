@@ -74,7 +74,7 @@ pub(crate) use helpers::InstallerRun;
 pub(crate) use helpers::parse_env_vars;
 use helpers::{
     ArtUrlTarget, InstallerState, PendingLinks, active_accent, apply_pending_links,
-    effective_sideload_art, env_placeholder, is_unlinked_synced, path_str, persist_app,
+    effective_sideload_fields, env_placeholder, is_unlinked_synced, path_str, persist_app,
     persist_kind, platform_icon, platform_label, validate_for_kind,
 };
 pub use helpers::{SaveMode, save_mode};
@@ -277,25 +277,13 @@ impl SideloadDialog {
         let sandbox_default = b.settings.app().store_sandbox_for(&Runner::Sideload);
         let loaded =
             track::load_edit_settings(&b, editing.as_deref(), &existing.track, sandbox_default);
-        let (icov, ibg, iico) = if editing.is_some() {
-            effective_sideload_art(&existing, loaded.user_ov.as_ref())
-        } else {
-            (
-                existing.cover_art.clone(),
-                existing.background_art.clone(),
-                existing.icon_art.clone(),
-            )
-        };
+        let eff = effective_sideload_fields(editing.is_some(), &existing, loaded.user_ov.as_ref());
         let (opt_ph, img_ph) = (
             t("library.sideload.placeholder.optional"),
             t("library.sideload.placeholder.image"),
         );
         let mut inp = |ph, val, cx: &mut Context<Self>| labeled_input(ph, val, window, cx);
-        let title = inp(
-            t("library.sideload.placeholder.title"),
-            Some(existing.title.clone()),
-            cx,
-        );
+        let title = inp(t("library.sideload.placeholder.title"), Some(eff.title), cx);
         let executable = inp(
             "/path/to/game".into(),
             Some(opt_path(&existing.executable)),
@@ -349,18 +337,18 @@ impl SideloadDialog {
             cx,
         );
         let user_agent = inp(opt_ph.clone(), existing.custom_user_agent.clone(), cx);
-        let cover = inp(img_ph.clone(), icov, cx);
-        let background = inp(img_ph.clone(), ibg, cx);
+        let cover = inp(img_ph.clone(), eff.cover, cx);
+        let background = inp(img_ph.clone(), eff.background, cx);
         let draft_images = std::array::from_fn(|_| inp(img_ph.clone(), None, cx));
-        let icon = inp(img_ph, iico, cx);
-        let developer = inp(opt_ph.clone(), existing.developer.clone(), cx);
+        let icon = inp(img_ph, eff.icon, cx);
+        let developer = inp(opt_ph.clone(), eff.developer, cx);
         let publisher = inp(
             opt_ph.clone(),
             loaded.user_ov.as_ref().and_then(|o| o.publisher.clone()),
             cx,
         );
         let release_date = inp("2024-05-30".into(), existing.release_date.clone(), cx);
-        let genres = inp(opt_ph.clone(), Some(existing.genres.join(", ")), cx);
+        let genres = inp(opt_ph.clone(), Some(eff.genres.join(", ")), cx);
         let series = inp(opt_ph.clone(), None, cx);
         let themes = inp(opt_ph.clone(), None, cx);
         let description = cx.new(|cx| {
@@ -624,6 +612,11 @@ impl SideloadDialog {
         let task = irori_ui::run(cx, async move {
             let mut app = app;
             app.track = irori_ui::store_ports::sideload::SessionTrack::Auto;
+            let saved_art = (
+                app.cover_art.is_some(),
+                app.background_art.is_some(),
+                app.icon_art.is_some(),
+            );
             let added = matches!(mode, SaveMode::Add | SaveMode::Finish(_));
             let id = persist_app(store.as_ref(), mode, kind, app).await?;
             if !not_installed {
@@ -672,6 +665,7 @@ impl SideloadDialog {
                 &b,
                 &id,
                 modes,
+                saved_art,
                 pending_extra_art,
                 (preview_video, preview_audio, preview_audio_main_track),
             );
@@ -680,6 +674,7 @@ impl SideloadDialog {
                 b.metadata.apply_fetched_metadata(&id, pending_extra).await;
             }
             if !added {
+                b.rebuild_library();
                 b.refresh_game_shortcuts(&id).await;
                 return Ok(false);
             }

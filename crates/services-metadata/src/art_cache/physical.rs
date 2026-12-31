@@ -2,7 +2,7 @@
 //! PNG writing for emulated cartridge and disc art shown behind game logos.
 
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use image::{DynamicImage, GenericImageView as _, ImageFormat, ImageReader, RgbaImage};
@@ -127,17 +127,15 @@ pub async fn validate_manual_physical_source(source: &str) -> Result<()> {
         })
         .await?;
     }
-    if trimmed.contains("://") && !trimmed.starts_with("file://") {
+    if trimmed.contains("://")
+        && !trimmed
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("file://"))
+    {
         bail!("only https:// URLs or local PNG/WebP files are supported");
     }
-    let path = if let Some(p) = trimmed.strip_prefix("file://") {
-        PathBuf::from(p)
-    } else {
-        let p = Path::new(trimmed);
-        if !p.is_absolute() {
-            bail!("invalid local file path");
-        }
-        p.to_path_buf()
+    let Some(path) = irori_core_io::file_url::local_path(trimmed) else {
+        bail!("invalid local file path");
     };
     irori_core::task::spawn_blocking(move || {
         let meta = std::fs::metadata(&path).context("could not read file")?;

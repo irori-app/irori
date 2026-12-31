@@ -1617,3 +1617,137 @@ fn sideload_dialog_syncs_artwork_bidirectionally_with_userdata_overrides(cx: &mu
         Some("/local/override-logo.png")
     );
 }
+
+#[gpui_kit::test]
+fn editing_sideload_title_and_local_jpg_clears_stale_title_override_and_resolves_cover(
+    cx: &mut TestAppContext,
+) {
+    use irori_core::GameOverrides;
+
+    let _guard = UI_TEST_LOCK.lock();
+    let root = isolate_paths();
+    reset_isolated_root(&root);
+    cx.executor().allow_parking();
+
+    let cover_dir = root.join("data").join("My Covers #1");
+    std::fs::create_dir_all(&cover_dir).expect("mkdir cover dir");
+    let cover_jpg = cover_dir.join("custom box art.jpg");
+    std::fs::write(&cover_jpg, b"placeholder-jpg-bytes").expect("write cover file");
+
+    let slot: Arc<parking_lot::Mutex<Option<Arc<SideloadStore>>>> =
+        Arc::new(parking_lot::Mutex::new(None));
+    let slot_init = Arc::clone(&slot);
+    let backend = Backend::start_for_tests(move |bus, settings| {
+        let store = SideloadStore::new(bus, settings);
+        *slot_init.lock() = Some(Arc::clone(&store));
+        vec![store as DynStore]
+    })
+    .expect("backend starts");
+    let store = slot.lock().clone().expect("sideload store registered");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+        crate::install_sideload_store(crate::test_ports::sideload_port(store.clone()), cx);
+    });
+    let rt = backend.runtime();
+    let id = rt
+        .block_on(store.add_app(SideloadApp {
+            title: "Original Exe Name".into(),
+            platform: SideloadPlatform::Browser,
+            browser_url: Some("https://example.com/local-game".into()),
+            ..Default::default()
+        }))
+        .expect("app added");
+    backend.rebuild_library();
+
+    // Simulate an earlier standalone "Download metadata" run that wrote stale
+    // title/cover/developer/genres overrides into UserData.
+    backend.userdata.set_overrides(
+        &id,
+        GameOverrides {
+            title: Some("Default Fetched Title".into()),
+            art_cover: Some("https://example.invalid/old-online.jpg".into()),
+            cleared_art: [irori_core::ArtSlotKind::Cover].into_iter().collect(),
+            ..Default::default()
+        },
+    );
+    backend.userdata.set_metadata(
+        std::slice::from_ref(&id),
+        &irori_core::MetadataEdit {
+            developer: Some(Some("Fetched Studio".into())),
+            publisher: None,
+            genres: Some(Some(vec!["Fetched Genre".into()])),
+        },
+    );
+    backend.rebuild_library();
+    assert_eq!(
+        backend.game(&id).expect("game").title,
+        "Default Fetched Title"
+    );
+
+    let app_name = id.app_name.to_string();
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SideloadDialog::with_app(Some(app_name.clone()), None, window, cx))
+            })
+        })
+        .expect("window opens");
+    cx.run_until_parked();
+
+    let loaded = cx.read(|cx| dialog.read(cx).collect(cx));
+    assert_eq!(loaded.title, "Default Fetched Title");
+    assert_eq!(loaded.developer.as_deref(), Some("Fetched Studio"));
+
+    let cover_str = cover_jpg.to_string_lossy().into_owned();
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("My Custom Title", window, cx);
+            d.set_art_for_test(Some(&cover_str), None, window, cx);
+            d.save_for_test(window, cx);
+        });
+    })
+    .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.run_until_parked();
+        let game = backend.game(&id);
+        let ov = backend
+            .userdata
+            .snapshot()
+            .overrides
+            .get(&id.key())
+            .cloned();
+        if game.as_ref().is_some_and(|g| g.title == "My Custom Title")
+            && ov.as_ref().is_none_or(|o| {
+                o.title.is_none()
+                    && o.art_cover.is_none()
+                    && o.developer.is_none()
+                    && o.genres.is_none()
+                    && !o.is_art_cleared(irori_core::ArtSlotKind::Cover)
+            })
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sideload save did not update library title/cover and clear stale overrides"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let game = backend.game(&id).expect("updated library game");
+    assert_eq!(game.title, "My Custom Title");
+    let cover_url = game.art_cover.as_deref().expect("cover url published");
+    assert!(
+        cover_url.starts_with("file://"),
+        "expected file:// url, got {cover_url}"
+    );
+    assert_eq!(
+        irori_core_io::file_url::local_path(cover_url),
+        Some(cover_jpg),
+        "published file:// URL must resolve back to the local .jpg path"
+    );
+}

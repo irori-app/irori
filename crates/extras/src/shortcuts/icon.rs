@@ -115,17 +115,7 @@ async fn local_file_stamp(prefix: &str, path: &Path) -> Option<String> {
 
 /// Resolve a local path from a `file://` URL or filesystem path string.
 fn local_source_path(source: &str) -> Option<PathBuf> {
-    let source = source.trim();
-    if source.starts_with("http://")
-        || source.starts_with("https://")
-        || source.starts_with("data:")
-    {
-        return None;
-    }
-    Some(match source.strip_prefix("file://") {
-        Some(p) => PathBuf::from(util::decode_component(p).unwrap_or_else(|| p.to_string())),
-        None => irori_core::paths::expand_home(source),
-    })
+    irori_core_io::file_url::local_path_expanding_home(source)
 }
 
 /// Fingerprint of an image source (URL or local file with size + mtime).

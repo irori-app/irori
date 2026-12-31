@@ -101,11 +101,7 @@ pub fn download_url(url: &str) -> Cow<'_, str> {
 
 /// A local file referenced by a URL-ish string, if it is one.
 pub(crate) fn local_path(url: &str) -> Option<PathBuf> {
-    if let Some(p) = url.strip_prefix("file://") {
-        return Some(PathBuf::from(p));
-    }
-    let path = Path::new(url);
-    path.is_absolute().then(|| path.to_path_buf())
+    irori_core_io::file_url::local_path(url)
 }
 
 /// On-disk path of the downloaded original for `url`.
