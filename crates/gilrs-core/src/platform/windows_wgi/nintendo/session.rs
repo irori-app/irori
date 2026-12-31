@@ -21,9 +21,9 @@ use super::init::{UsbInitAction, UsbInitMachine};
 use super::{
     classify_transport, default_name, encode_rumble_into, encode_subcommand_into,
     encode_usb_proprietary_into, identify_model, is_gamepad_collection, parse_device_info_reply,
-    parse_input_report, refine_model_from_device_info, NintendoModel,
-    RawStickFilter, SpiCalParseResult, StickCalibration, CHARGING_GRIP_PID, NSO_SNES_PID,
-    REPORT_IN_USB_REPLY, SUBCMD_ENABLE_VIBRATION, USB_CMD_CLEAR_USB, USB_CMD_FORCE_USB,
+    parse_input_report, refine_model_from_device_info, ModelRefinement, NintendoModel,
+    RawStickFilter, SpiCalParseResult, StickCalibration, REPORT_IN_USB_REPLY,
+    SUBCMD_ENABLE_VIBRATION, USB_CMD_CLEAR_USB, USB_CMD_FORCE_USB,
 };
 use crate::PowerInfo;
 
@@ -119,34 +119,30 @@ impl NintendoInput {
             self.shared.init_in_progress.store(false, Ordering::Release);
         }
     }
-}
 
-impl HidInput for NintendoInput {
-    fn on_packet(&mut self, packet: &[u8], now: Instant) -> Option<ParsedReport> {
-        let was_vib = self.init.vibration_enabled();
-        self.init.on_packet(packet, now);
-        self.sync_init_state();
-        if let Some(dev_type) = parse_device_info_reply(packet) {
-            let cur = self.shared.model();
-            let refined = refine_model_from_device_info(self.product_id, cur, dev_type);
-            if refined != cur {
+    fn handle_device_info(&self, packet: &[u8]) {
+        let Some(dev_type) = parse_device_info_reply(packet) else {
+            return;
+        };
+        match refine_model_from_device_info(self.product_id, dev_type) {
+            ModelRefinement::Matched(refined) if refined != self.shared.model() => {
                 self.shared.set_model(refined);
-            } else if matches!(
-                (self.product_id, dev_type),
-                (CHARGING_GRIP_PID, d) if !matches!(d, 0x01..=0x03)
-            ) || matches!(
-                (self.product_id, dev_type),
-                (NSO_SNES_PID, d) if !matches!(d, 0x0B | 0x0D)
-            ) {
+            }
+            ModelRefinement::UnrecognizedDevType => {
                 debug!(
                     "Unrecognized Nintendo DeviceInfo dev_type 0x{dev_type:02X} for PID 0x{:04X}",
                     self.product_id
                 );
             }
+            ModelRefinement::Matched(_) | ModelRefinement::Unchanged => {}
         }
+    }
+
+    fn handle_spi_reply(&mut self, packet: &[u8]) {
         match self.cal.apply_spi_reply(packet) {
-            SpiCalParseResult::NotSpiReply | SpiCalParseResult::UserAbsent => {}
-            SpiCalParseResult::Loaded {
+            SpiCalParseResult::NotSpiReply
+            | SpiCalParseResult::UserAbsent
+            | SpiCalParseResult::Loaded {
                 any_rejected: false,
                 ..
             } => {}
@@ -159,13 +155,21 @@ impl HidInput for NintendoInput {
                     "Partially rejected Nintendo SPI calibration reply (loaded left={left}, right={right})"
                 );
             }
-            SpiCalParseResult::Nack => {
-                debug!("Nintendo SPI calibration read NACKed");
-            }
+            SpiCalParseResult::Nack => debug!("Nintendo SPI calibration read NACKed"),
             SpiCalParseResult::Malformed => {
                 debug!("Ignoring malformed or invalid Nintendo SPI calibration reply");
             }
         }
+    }
+}
+
+impl HidInput for NintendoInput {
+    fn on_packet(&mut self, packet: &[u8], now: Instant) -> Option<ParsedReport> {
+        let was_vib = self.init.vibration_enabled();
+        self.init.on_packet(packet, now);
+        self.sync_init_state();
+        self.handle_device_info(packet);
+        self.handle_spi_reply(packet);
         if !was_vib && self.init.vibration_enabled() {
             self.shared.vibration_enabled.store(true, Ordering::Release);
         }
@@ -199,51 +203,40 @@ impl HidInput for NintendoInput {
             self.sync_init_state();
             return;
         };
-        let model = self.shared.model();
-        match action {
+        let (label, opcode, res) = match action {
+            UsbInitAction::UsbCmd(_) if self.transport != Transport::Usb => {
+                self.sync_init_state();
+                return;
+            }
             UsbInitAction::UsbCmd(cmd) => {
-                if self.transport != Transport::Usb {
-                    self.sync_init_state();
-                    return;
-                }
                 let encoded = encode_usb_proprietary_into(&mut self.write_buf, cmd);
-                match write_encoded(sink, &self.write_buf, encoded, "USB init command") {
-                    Ok(()) if cmd == USB_CMD_FORCE_USB => {
-                        self.shared.we_forced_usb.store(true, Ordering::Release);
+                let res = write_encoded(sink, &self.write_buf, encoded, "USB init command");
+                if cmd == USB_CMD_FORCE_USB {
+                    match res {
+                        Ok(()) => self.shared.we_forced_usb.store(true, Ordering::Release),
+                        Err(SessionWriteError::Sink(err)) => {
+                            warn!("Failed to send Nintendo USB 0x80 0x04 force-USB command: {err:?}");
+                        }
+                        Err(SessionWriteError::BufferTooSmall) => {}
                     }
-                    Ok(()) => {}
-                    Err(SessionWriteError::BufferTooSmall) => {
-                        warn!(
-                            "Nintendo output buffer ({} bytes) too small for USB init command 0x{cmd:02X}; disabling init",
-                            self.write_buf.len()
-                        );
-                        self.disable_init();
-                        return;
-                    }
-                    Err(SessionWriteError::Sink(err)) if cmd == USB_CMD_FORCE_USB => {
-                        warn!(
-                            "Failed to send Nintendo USB 0x80 0x04 force-USB command: {err:?}"
-                        );
-                    }
-                    Err(SessionWriteError::Sink(_)) => {}
                 }
+                ("USB init command", cmd, res)
             }
             UsbInitAction::Subcmd { subcmd, args } => {
                 let s = self.shared.next_seq();
-                let encoded =
-                    encode_subcommand_into(&mut self.write_buf, model, subcmd, args, s);
-                if matches!(
-                    write_encoded(sink, &self.write_buf, encoded, "init subcommand"),
-                    Err(SessionWriteError::BufferTooSmall)
-                ) {
-                    warn!(
-                        "Nintendo output buffer ({} bytes) too small for init subcommand 0x{subcmd:02X}; disabling init",
-                        self.write_buf.len()
-                    );
-                    self.disable_init();
-                    return;
-                }
+                let model = self.shared.model();
+                let encoded = encode_subcommand_into(&mut self.write_buf, model, subcmd, args, s);
+                let res = write_encoded(sink, &self.write_buf, encoded, "init subcommand");
+                ("init subcommand", subcmd, res)
             }
+        };
+        if matches!(res, Err(SessionWriteError::BufferTooSmall)) {
+            warn!(
+                "Nintendo output buffer ({} bytes) too small for {label} 0x{opcode:02X}; disabling init",
+                self.write_buf.len()
+            );
+            self.disable_init();
+            return;
         }
         self.sync_init_state();
     }

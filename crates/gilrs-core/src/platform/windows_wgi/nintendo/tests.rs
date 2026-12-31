@@ -75,32 +75,40 @@ fn identifies_refines_collections_and_transport() {
     assert_eq!(default_name(0x2069), "Nintendo Controller");
 
     assert_eq!(
-        refine_model_from_device_info(CHARGING_GRIP_PID, NintendoModel::SwitchPro, 0x01),
-        NintendoModel::JoyConLeft
+        refine_model_from_device_info(CHARGING_GRIP_PID, 0x01),
+        ModelRefinement::Matched(NintendoModel::JoyConLeft)
     );
     assert_eq!(
-        refine_model_from_device_info(CHARGING_GRIP_PID, NintendoModel::SwitchPro, 0x02),
-        NintendoModel::JoyConRight
+        refine_model_from_device_info(CHARGING_GRIP_PID, 0x02),
+        ModelRefinement::Matched(NintendoModel::JoyConRight)
     );
     assert_eq!(
-        refine_model_from_device_info(CHARGING_GRIP_PID, NintendoModel::JoyConLeft, 0x03),
-        NintendoModel::SwitchPro
+        refine_model_from_device_info(CHARGING_GRIP_PID, 0x03),
+        ModelRefinement::Matched(NintendoModel::SwitchPro)
     );
     assert_eq!(
-        refine_model_from_device_info(NSO_SNES_PID, NintendoModel::NsoGenesis, 0x0B),
-        NintendoModel::NsoSnes
+        refine_model_from_device_info(CHARGING_GRIP_PID, 0xFF),
+        ModelRefinement::UnrecognizedDevType
     );
     assert_eq!(
-        refine_model_from_device_info(NSO_SNES_PID, NintendoModel::NsoSnes, 0x0D),
-        NintendoModel::NsoGenesis
+        refine_model_from_device_info(NSO_SNES_PID, 0x0B),
+        ModelRefinement::Matched(NintendoModel::NsoSnes)
     );
     assert_eq!(
-        refine_model_from_device_info(NSO_N64_PID, NintendoModel::SwitchPro, 0x03),
-        NintendoModel::NsoN64
+        refine_model_from_device_info(NSO_SNES_PID, 0x0D),
+        ModelRefinement::Matched(NintendoModel::NsoGenesis)
     );
     assert_eq!(
-        refine_model_from_device_info(SWITCH_PRO_PID, NintendoModel::SwitchPro, 0x01),
-        NintendoModel::SwitchPro
+        refine_model_from_device_info(NSO_SNES_PID, 0xFF),
+        ModelRefinement::UnrecognizedDevType
+    );
+    assert_eq!(
+        refine_model_from_device_info(NSO_N64_PID, 0x03),
+        ModelRefinement::Matched(NintendoModel::NsoN64)
+    );
+    assert_eq!(
+        refine_model_from_device_info(SWITCH_PRO_PID, 0x01),
+        ModelRefinement::Unchanged
     );
 
     assert!(is_gamepad_collection(0x01, 0x04, 12));

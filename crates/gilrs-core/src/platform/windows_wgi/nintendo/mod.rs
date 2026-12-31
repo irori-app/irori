@@ -197,16 +197,27 @@ pub(crate) fn is_nintendo_vid_pid(vendor_id: u16, product_id: u16) -> bool {
     identify_model(vendor_id, product_id).is_some()
 }
 
-/// Refine an initial model from a `0x02` DeviceInfo `dev_type` (`0x200E` Grip slots, BT `0x2017` SNES/Genesis aliases; pins `0x2019` to N64); returns `current` if unrecognized.
-fn refine_model_from_device_info(pid: u16, current: NintendoModel, dev_type: u8) -> NintendoModel {
+/// Outcome of checking a `0x02` DeviceInfo `dev_type` against a product ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModelRefinement {
+    Matched(NintendoModel),
+    Unchanged,
+    UnrecognizedDevType,
+}
+
+/// Refine an initial model from a `0x02` DeviceInfo `dev_type` (`0x200E` Grip slots,
+/// BT `0x2017` SNES/Genesis aliases; pins `0x2019` to N64).
+fn refine_model_from_device_info(pid: u16, dev_type: u8) -> ModelRefinement {
     match (pid, dev_type) {
-        (NSO_N64_PID, _) => NintendoModel::NsoN64,
-        (CHARGING_GRIP_PID, 0x01) => NintendoModel::JoyConLeft,
-        (CHARGING_GRIP_PID, 0x02) => NintendoModel::JoyConRight,
-        (CHARGING_GRIP_PID, 0x03) => NintendoModel::SwitchPro,
-        (NSO_SNES_PID, 0x0B) => NintendoModel::NsoSnes,
-        (NSO_SNES_PID, 0x0D) => NintendoModel::NsoGenesis,
-        _ => current,
+        (NSO_N64_PID, _) => ModelRefinement::Matched(NintendoModel::NsoN64),
+        (CHARGING_GRIP_PID, 0x01) => ModelRefinement::Matched(NintendoModel::JoyConLeft),
+        (CHARGING_GRIP_PID, 0x02) => ModelRefinement::Matched(NintendoModel::JoyConRight),
+        (CHARGING_GRIP_PID, 0x03) => ModelRefinement::Matched(NintendoModel::SwitchPro),
+        (CHARGING_GRIP_PID, _) => ModelRefinement::UnrecognizedDevType,
+        (NSO_SNES_PID, 0x0B) => ModelRefinement::Matched(NintendoModel::NsoSnes),
+        (NSO_SNES_PID, 0x0D) => ModelRefinement::Matched(NintendoModel::NsoGenesis),
+        (NSO_SNES_PID, _) => ModelRefinement::UnrecognizedDevType,
+        _ => ModelRefinement::Unchanged,
     }
 }
 
@@ -322,11 +333,10 @@ impl StickCalibration {
     /// Parse a `0x21` `SUBCMD_SPI_READ` reply (`0x8010` user / `0x603D` factory) into `self`,
     /// rejecting invalid entries and keeping user over factory.
     fn apply_spi_reply(&mut self, buf: &[u8]) -> SpiCalParseResult {
-        if buf.len() < 15 || buf[0] != REPORT_IN_SUBCMD_REPLY || buf[14] != SUBCMD_SPI_READ {
-            return SpiCalParseResult::NotSpiReply;
-        }
-        if buf[13] & 0x80 == 0 {
-            return SpiCalParseResult::Nack;
+        match classify_subcmd_reply(buf, SUBCMD_SPI_READ) {
+            SubcmdReply::Other => return SpiCalParseResult::NotSpiReply,
+            SubcmdReply::Nack => return SpiCalParseResult::Nack,
+            SubcmdReply::Ack => {}
         }
         if buf.len() < 20 {
             return SpiCalParseResult::Malformed;
@@ -448,13 +458,26 @@ fn unpack_stick_cal(p: &[u8], is_left: bool) -> Option<[AxisCal; 2]> {
     ])
 }
 
-fn is_subcmd_ack(buf: &[u8], subcmd: u8) -> bool {
-    buf.len() >= 15 && buf[0] == REPORT_IN_SUBCMD_REPLY && buf[13] & 0x80 != 0 && buf[14] == subcmd
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SubcmdReply {
+    Other,
+    Nack,
+    Ack,
+}
+
+fn classify_subcmd_reply(buf: &[u8], subcmd: u8) -> SubcmdReply {
+    if buf.len() < 15 || buf[0] != REPORT_IN_SUBCMD_REPLY || buf[14] != subcmd {
+        SubcmdReply::Other
+    } else if buf[13] & 0x80 == 0 {
+        SubcmdReply::Nack
+    } else {
+        SubcmdReply::Ack
+    }
 }
 
 /// Extract `dev_type` from a `0x21` `SUBCMD_DEVICE_INFO` ACK, or `None` if invalid or `< 18` bytes.
 fn parse_device_info_reply(buf: &[u8]) -> Option<u8> {
-    if !is_subcmd_ack(buf, SUBCMD_DEVICE_INFO) {
+    if classify_subcmd_reply(buf, SUBCMD_DEVICE_INFO) != SubcmdReply::Ack {
         return None;
     }
     buf.get(17).copied()
@@ -648,6 +671,22 @@ fn parse_full(
     }
 }
 
+/// Map an 8-way POV hat (`0` = Up clockwise to `7` = Up-Left) to full-scale Joy-Con stick axes.
+fn hat_to_joycon_stick(hat: u8) -> (i32, i32) {
+    let m = i32::MAX;
+    match hat {
+        0 => (0, -m),
+        1 => (m, -m),
+        2 => (m, 0),
+        3 => (m, m),
+        4 => (0, m),
+        5 => (-m, m),
+        6 => (-m, 0),
+        7 => (-m, -m),
+        _ => (0, 0),
+    }
+}
+
 fn parse_simple(
     model: NintendoModel,
     buf: &[u8],
@@ -664,18 +703,7 @@ fn parse_simple(
                 SIMPLE_JCR_B1
             };
             state.buttons = map_bits(b0, SIMPLE_FACE) | map_bits(b1, b1_tbl);
-            let m = i32::MAX;
-            (state.left_x, state.left_y) = match hat {
-                0 => (0, -m),
-                1 => (m, -m),
-                2 => (m, 0),
-                3 => (m, m),
-                4 => (0, m),
-                5 => (-m, m),
-                6 => (-m, 0),
-                7 => (-m, -m),
-                _ => (0, 0),
-            };
+            (state.left_x, state.left_y) = hat_to_joycon_stick(hat);
         }
         NintendoModel::SwitchPro
         | NintendoModel::NsoSnes

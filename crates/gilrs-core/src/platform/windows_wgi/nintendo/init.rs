@@ -11,9 +11,9 @@
 use std::time::{Duration, Instant};
 
 use super::{
-    is_subcmd_ack, REPORT_IN_FULL, REPORT_IN_SUBCMD_REPLY, REPORT_IN_USB_REPLY,
-    SUBCMD_DEVICE_INFO, SUBCMD_ENABLE_VIBRATION, SUBCMD_PLAYER_LED, SUBCMD_SET_INPUT_MODE,
-    SUBCMD_SPI_READ, USB_CMD_FORCE_USB, USB_CMD_HANDSHAKE,
+    classify_subcmd_reply, SubcmdReply, REPORT_IN_FULL, REPORT_IN_USB_REPLY, SUBCMD_DEVICE_INFO,
+    SUBCMD_ENABLE_VIBRATION, SUBCMD_PLAYER_LED, SUBCMD_SET_INPUT_MODE, SUBCMD_SPI_READ,
+    USB_CMD_FORCE_USB, USB_CMD_HANDSHAKE,
 };
 
 pub(super) const PEEK_TIMEOUT: Duration = Duration::from_millis(80);
@@ -230,16 +230,13 @@ impl UsbInitMachine {
             }
             InitPhase::SubcmdAwaitAck { step, .. } => {
                 let (subcmd, args, _) = step.spec();
-                if buf.len() >= 15
-                    && buf[0] == REPORT_IN_SUBCMD_REPLY
-                    && buf[14] == subcmd
-                    && buf[13] & 0x80 == 0
-                {
-                    debug!("Nintendo init subcommand {step:?} (0x{subcmd:02X}) NACKed");
-                    return;
-                }
-                if !is_subcmd_ack(buf, subcmd) {
-                    return;
+                match classify_subcmd_reply(buf, subcmd) {
+                    SubcmdReply::Other => return,
+                    SubcmdReply::Nack => {
+                        debug!("Nintendo init subcommand {step:?} (0x{subcmd:02X}) NACKed");
+                        return;
+                    }
+                    SubcmdReply::Ack => {}
                 }
                 if subcmd == SUBCMD_SPI_READ && buf.get(15..19) != args.get(0..4) {
                     return;
