@@ -20,7 +20,7 @@ mod toolbar;
 mod views;
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -31,9 +31,9 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ListAlignment, ListState, ParentElement as _, Pixels, Render, SharedString, Styled as _,
-    Subscription, Task, Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ListAlignment, ListState, ParentElement as _, Pixels, Render, SharedString,
+    Styled as _, Subscription, Task, Window, div, px, rems,
 };
 use irori_settings_schema::settings::RecompStorePrefs;
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
@@ -57,10 +57,10 @@ pub(crate) use actions::{
 pub(crate) use detail::open_detail_dialog;
 #[cfg(test)]
 pub(crate) use folders::open_recomp_folders_dialog;
-use query::{ShowcaseKind, StoreSnapshot};
+use query::StoreSnapshot;
 
 const PAGE: usize = 40;
-const FEATURED_LIMIT: usize = 3;
+const FEATURED_LIMIT: usize = 6;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 const MIN_POSTER_CARD_REM: f32 = 11.0;
 const MIN_WIDE_CARD_REM: f32 = 16.5;
@@ -72,7 +72,7 @@ enum LoadState {
     Unavailable,
 }
 
-type ListLayoutKey = (ViewMode, usize, usize, ShowcaseKind, bool, usize, bool);
+type ListLayoutKey = (ViewMode, usize, usize, bool, usize);
 
 #[derive(PartialEq, Eq)]
 struct ReadyCacheKey {
@@ -99,9 +99,6 @@ pub(super) struct CachedReadyView {
     pub total: usize,
     pub remaining: usize,
     pub active_filters: bool,
-    pub dedupe_featured: bool,
-    pub showcase_kind: ShowcaseKind,
-    pub featured_total: usize,
     pub visible_featured: Vec<DisplayGroup>,
     pub shown: Vec<DisplayGroup>,
 }
@@ -113,6 +110,10 @@ pub(crate) struct RecompsSection {
     catalog_evicted: bool,
     groups: Vec<DisplayGroup>,
     soon_groups: Vec<DisplayGroup>,
+    banners: BTreeMap<String, Vec<String>>,
+    banner_order: Vec<String>,
+    hero_index: usize,
+    hero_focus: FocusHandle,
     origin_names: HashMap<String, String>,
     origin_counts: Vec<(String, String, usize)>,
     selected_origins: Vec<String>,
@@ -227,6 +228,10 @@ impl RecompsSection {
             catalog_evicted: false,
             groups: Vec::new(),
             soon_groups: Vec::new(),
+            banners: BTreeMap::new(),
+            banner_order: Vec::new(),
+            hero_index: 0,
+            hero_focus: cx.focus_handle(),
             origin_names: HashMap::new(),
             origin_counts: Vec::new(),
             selected_origins: Vec::new(),
@@ -257,7 +262,7 @@ impl RecompsSection {
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             grid_width: Rc::new(Cell::new(px(0.))),
             list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            list_key: (ViewMode::Grid, 0, 0, ShowcaseKind::Popular, false, 0, false),
+            list_key: (ViewMode::Grid, 0, 0, false, 0),
             list_count: 0,
             language: irori_ui::i18n::LanguageStamp::new(),
             _search_debounce: None,
@@ -278,6 +283,9 @@ impl RecompsSection {
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.groups.clear();
         self.soon_groups.clear();
+        self.banners.clear();
+        self.banner_order.clear();
+        self.hero_index = 0;
         self.origin_names.clear();
         self.origin_counts.clear();
         self.ready_cache = None;
@@ -449,6 +457,9 @@ impl RecompsSection {
             .retain(|id| origin_counts.iter().any(|(key, _, _)| key == id));
         self.groups = groups;
         self.soon_groups = soon_groups;
+        self.banners = cat.banners.clone();
+        self.banner_order = cat.banner_order.clone();
+        self.hero_index = 0;
         self.catalog_warnings = cat.warnings.clone();
         if self.soon_groups.is_empty() {
             self.coming_soon_only = false;
@@ -459,6 +470,13 @@ impl RecompsSection {
         self.ready_cache = None;
         self.load = LoadState::Ready;
         self.schedule_copy_scan(window, cx);
+    }
+
+    pub(super) fn set_hero_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.hero_index != index {
+            self.hero_index = index;
+            cx.notify();
+        }
     }
 
     fn set_hovered(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
@@ -529,31 +547,12 @@ impl RecompsSection {
             .filter(|g| snap.group_is_favorite(g))
             .count();
         let active_filters = self.has_active_filters();
-        let (showcase_kind, all_featured) = if !active_filters && self.sort == RecompSort::Popular {
+        let visible_featured = if !active_filters && self.sort == RecompSort::Popular {
             self.showcase_groups(&snap)
         } else {
-            (ShowcaseKind::Popular, Vec::new())
+            Vec::new()
         };
-        let featured_total = all_featured.len();
-        let visible_featured: Vec<DisplayGroup> = all_featured
-            .into_iter()
-            .take(FEATURED_LIMIT)
-            .cloned()
-            .collect();
-        let featured_ids: HashSet<&str> = visible_featured
-            .iter()
-            .map(|g| g.primary.id.as_str())
-            .collect();
-        let all_filtered = self.filtered_groups(&snap);
-        let dedupe_featured = !featured_ids.is_empty() && all_filtered.len() > featured_ids.len();
-        let filtered: Vec<&DisplayGroup> = if dedupe_featured {
-            all_filtered
-                .into_iter()
-                .filter(|g| !featured_ids.contains(g.primary.id.as_str()))
-                .collect()
-        } else {
-            all_filtered
-        };
+        let filtered = self.filtered_groups(&snap);
         let total = filtered.len();
         let remaining = total.saturating_sub(self.visible);
         let shown: Vec<DisplayGroup> = filtered.into_iter().take(self.visible).cloned().collect();
@@ -565,9 +564,6 @@ impl RecompsSection {
             total,
             remaining,
             active_filters,
-            dedupe_featured,
-            showcase_kind,
-            featured_total,
             visible_featured,
             shown,
         });

@@ -17,7 +17,7 @@ use crate::common::{cap_btn, card_grid_columns, muted_sm};
 
 use super::actions::ViewMode;
 use super::cards::render_poster_card;
-use super::featured::{HeroCardCtx, render_hero_card};
+use super::featured::{HeroCarouselCtx, SlideSelectFn, render_hero_carousel};
 use super::toolbar::render_catalog_header;
 use super::views::{render_list_row, render_wide_card};
 use super::{CachedReadyView, MIN_POSTER_CARD_REM, MIN_WIDE_CARD_REM, PAGE, RecompsSection};
@@ -29,38 +29,49 @@ fn render_list_header_item(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let hovered_id = view_entity.read(cx).hovered_card.clone();
-    let featured_cards: Vec<AnyElement> = cached
-        .visible_featured
-        .iter()
-        .map(|g| {
-            let origin = view_entity.read(cx).origin_label(&g.primary);
-            let is_hovered = hovered_id.as_deref() == Some(g.primary.id.as_str());
-            render_hero_card(
-                HeroCardCtx {
-                    group: g,
-                    origin_label: origin,
-                    showcase_kind: cached.showcase_kind,
-                    snap: &cached.snap,
-                    is_hovered,
-                },
-                hover_cb(g.primary.id.clone(), weak_view.clone()),
-                window,
-                cx,
-            )
-        })
-        .collect();
-    let (warning_banner, ext_banner, banner, featured_header) =
-        view_entity.update(cx, |this, cx| {
-            (
-                this.render_catalog_warnings_banner(cx),
-                this.render_external_import_banner(cx),
-                this.render_discovered_banner(cx),
-                (!featured_cards.is_empty()).then(|| {
-                    this.render_featured_header(cached.showcase_kind, cached.featured_total, cx)
-                }),
-            )
-        });
+    let (hero_index, available_width, hero_focus, origin_label) = {
+        let state = view_entity.read(cx);
+        let len = cached.visible_featured.len();
+        let idx = if len == 0 { 0 } else { state.hero_index % len };
+        let origin = cached
+            .visible_featured
+            .get(idx)
+            .and_then(|g| state.origin_label(&g.primary));
+        (
+            idx,
+            state.grid_width.get(),
+            state.hero_focus.clone(),
+            origin,
+        )
+    };
+    let weak_select = weak_view.clone();
+    let on_select: SlideSelectFn = Rc::new(move |idx, _, cx| {
+        if let Err(e) = weak_select.update(cx, |this, cx| this.set_hero_index(idx, cx)) {
+            tracing::debug!("recomps section dropped before slide change: {e:#}");
+        }
+    });
+    let hero_carousel = (!cached.visible_featured.is_empty()).then(|| {
+        render_hero_carousel(
+            HeroCarouselCtx {
+                slides: &cached.visible_featured,
+                active_idx: hero_index,
+                origin_label,
+                snap: &cached.snap,
+                available_width,
+                focus_handle: &hero_focus,
+            },
+            on_select,
+            window,
+            cx,
+        )
+    });
+    let (warning_banner, ext_banner, banner) = view_entity.update(cx, |this, cx| {
+        (
+            this.render_catalog_warnings_banner(cx),
+            this.render_external_import_banner(cx),
+            this.render_discovered_banner(cx),
+        )
+    });
     v_flex()
         .w_full()
         .gap_4()
@@ -69,17 +80,7 @@ fn render_list_header_item(
         .children(warning_banner)
         .children(ext_banner)
         .children(banner)
-        .when(!featured_cards.is_empty(), |col| {
-            col.child(
-                v_flex().w_full().gap_3().children(featured_header).child(
-                    h_flex().w_full().gap_3().children(
-                        featured_cards
-                            .into_iter()
-                            .map(|card| div().flex_1().min_w_0().child(card)),
-                    ),
-                ),
-            )
-        })
+        .children(hero_carousel)
         .child(render_catalog_header(cached.total, cx))
         .into_any_element()
 }
@@ -163,11 +164,9 @@ impl RecompsSection {
         let next_key = (
             layout,
             cols,
-            cached.featured_total,
-            cached.showcase_kind,
+            cached.visible_featured.len(),
             has_banner,
             cached.total,
-            cached.dedupe_featured,
         );
         if self.list_key != next_key {
             self.list_key = next_key;
