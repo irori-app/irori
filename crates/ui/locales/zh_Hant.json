@@ -198,6 +198,7 @@
   "ui.import.summary.title": "已從 {launcher} 匯入",
   "ui.import.summary.warnings": "Irori 無法讀取的 {launcher} 檔案",
   "ui.import.summary.wine_build": "{launcher} 使用的是 {build}，此處未安裝。如果遊戲無法啟動，請在其設定中選擇其他版本。",
+  "ui.itch_app.reason.not_playable": "不是可遊玩的桌面遊戲（例如網頁遊戲、原聲帶或電子書）。",
   "ui.journal.about_capture": "這則筆記關於這張擷取畫面。",
   "ui.journal.bad_time": "請輸入時間，例如 21:40；若是全天，請留空。",
   "ui.journal.cancel": "取消",

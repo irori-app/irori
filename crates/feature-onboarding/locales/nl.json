@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Winkelaccounts, geïnstalleerde games en instellingen",
   "manage.onboarding.sources.heroic_signed_in": "{stores} ingelogd",
   "manage.onboarding.sources.import_short": "Importeren",
+  "manage.onboarding.sources.itch_detail": "Geïnstalleerde games en speeltijd uit de itch-app",
   "manage.onboarding.sources.lutris_detail": "Games, favorieten, categorieën en speeltijd",
   "manage.onboarding.sources.on_this_computer": "Op deze computer",
   "manage.onboarding.sources.playnite_detail": "Games, artwork en speeltijd",

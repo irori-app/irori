@@ -36,6 +36,7 @@ pub fn skip_reason(skip: &LutrisSkip) -> SharedString {
         "noInstallFolder" => t("ui.playnite.reason.no_install_folder"),
         "folderMissing" => t_args("ui.playnite.reason.folder_missing", &[("path", &detail)]),
         "storeGameMissing" => t_args("ui.import.reason.store_game_missing", &[("store", &detail)]),
+        "notPlayable" => t("ui.itch_app.reason.not_playable"),
         _ => t_args("ui.lutris.reason.failed", &[("error", &detail)]),
     }
 }
@@ -220,6 +221,7 @@ mod tests {
             "noInstallFolder",
             "folderMissing",
             "storeGameMissing",
+            "notPlayable",
             "failed",
         ] {
             let text = skip_reason(&LutrisSkip {

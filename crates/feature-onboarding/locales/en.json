@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Store accounts, installed games and settings",
   "manage.onboarding.sources.heroic_signed_in": "{stores} signed in",
   "manage.onboarding.sources.import_short": "Import",
+  "manage.onboarding.sources.itch_detail": "Installed games and playtime from the itch app",
   "manage.onboarding.sources.lutris_detail": "Games, favorites, categories and playtime",
   "manage.onboarding.sources.on_this_computer": "On this computer",
   "manage.onboarding.sources.playnite_detail": "Games, artwork and playtime",

@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "ストアアカウント、インストール済みゲーム、設定",
   "manage.onboarding.sources.heroic_signed_in": "{stores}にサインイン済み",
   "manage.onboarding.sources.import_short": "インポート",
+  "manage.onboarding.sources.itch_detail": "itch アプリのインストール済みゲームとプレイ時間",
   "manage.onboarding.sources.lutris_detail": "ゲーム、お気に入り、カテゴリー、プレイ時間",
   "manage.onboarding.sources.on_this_computer": "このコンピューター上",
   "manage.onboarding.sources.playnite_detail": "ゲーム、アートワーク、プレイ時間",

@@ -561,6 +561,7 @@ fn importer_details_keep_folder_and_supported_sync_actions(cx: &mut gpui_kit::Te
                 ExternalLauncher::Scummvm => importer!("scummvm"),
                 ExternalLauncher::Bottles => importer!("bottles"),
                 ExternalLauncher::Playnite => importer!("playnite"),
+                ExternalLauncher::Itch => importer!("itch"),
             };
             vcx.update(|_, cx| view.update(cx, |this,cx| {
                 this.importers.insert(source, ImporterProbe {

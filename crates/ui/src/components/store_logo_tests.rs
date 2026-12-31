@@ -40,5 +40,6 @@ fn stores_without_a_mark_keep_their_text() {
     );
     assert_eq!(StoreLogo::of_engine("scummvm"), Some(StoreLogo::Scummvm));
     assert_eq!(StoreLogo::of_importer("scummvm"), Some(StoreLogo::Scummvm));
+    assert_eq!(StoreLogo::of_importer("itch"), Some(StoreLogo::Itch));
     assert_eq!(StoreLogo::of_engine("duckstation"), None);
 }

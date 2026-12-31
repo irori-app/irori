@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "Bottles 프리픽스에 설치된 프로그램을 가져옵니다.",
   "manage.importers.blurb.faugus": "Faugus Launcher에 설정된 Windows 게임과 프리픽스를 가져옵니다.",
   "manage.importers.blurb.heroic": "Heroic에서 Epic, GOG, Amazon, ZOOM 및 직접 추가한 게임을 가져옵니다.",
+  "manage.importers.blurb.itch": "공식 itch 데스크톱 앱에서 설치된 게임과 플레이 시간을 가져옵니다.",
   "manage.importers.blurb.lutris": "Lutris에서 설치된 Wine, 네이티브 Linux 및 에뮬레이터 게임을 가져옵니다.",
   "manage.importers.blurb.playnite": "Playnite에서 설치된 PC 게임과 메타데이터를 가져옵니다.",
   "manage.importers.blurb.scummvm": "ScummVM에 구성된 게임을 가져오고 저장된 대상으로 실행합니다.",

@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "Importă programele instalate din prefixele tale Bottles.",
   "manage.importers.blurb.faugus": "Importă jocurile Windows și prefixele configurate în Faugus Launcher.",
   "manage.importers.blurb.heroic": "Importă jocuri Epic, GOG, Amazon, ZOOM și jocuri personalizate din Heroic.",
+  "manage.importers.blurb.itch": "Importă jocurile instalate și timpul de joc din aplicația desktop oficială itch.",
   "manage.importers.blurb.lutris": "Importă jocuri Wine instalate, jocuri native Linux și jocuri emulate din Lutris.",
   "manage.importers.blurb.playnite": "Importă jocuri PC instalate și metadate din Playnite.",
   "manage.importers.blurb.scummvm": "Importă jocurile configurate în ScummVM și le lansează după ținta salvată.",

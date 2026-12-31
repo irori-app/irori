@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Účty obchodů, nainstalované hry a nastavení",
   "manage.onboarding.sources.heroic_signed_in": "Přihlášeno: {stores}",
   "manage.onboarding.sources.import_short": "Importovat",
+  "manage.onboarding.sources.itch_detail": "Nainstalované hry a odehraný čas z aplikace itch",
   "manage.onboarding.sources.lutris_detail": "Hry, oblíbené, kategorie a odehraný čas",
   "manage.onboarding.sources.on_this_computer": "Na tomto počítači",
   "manage.onboarding.sources.playnite_detail": "Hry, obaly a odehraný čas",

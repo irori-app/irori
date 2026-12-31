@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Butikskonton, installerade spel och inställningar",
   "manage.onboarding.sources.heroic_signed_in": "{stores} inloggade",
   "manage.onboarding.sources.import_short": "Importera",
+  "manage.onboarding.sources.itch_detail": "Installerade spel och speltid från itch-appen",
   "manage.onboarding.sources.lutris_detail": "Spel, favoriter, kategorier och speltid",
   "manage.onboarding.sources.on_this_computer": "På den här datorn",
   "manage.onboarding.sources.playnite_detail": "Spel, omslag och speltid",

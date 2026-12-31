@@ -69,6 +69,7 @@ pub enum Launcher {
     Bottles,
     Faugus,
     Playnite,
+    Itch,
     Scummvm,
 }
 
@@ -80,6 +81,7 @@ impl Launcher {
             ExternalLauncherKind::Bottles => Launcher::Bottles,
             ExternalLauncherKind::Faugus => Launcher::Faugus,
             ExternalLauncherKind::Playnite => Launcher::Playnite,
+            ExternalLauncherKind::Itch => Launcher::Itch,
             ExternalLauncherKind::Scummvm => Launcher::Scummvm,
         }
     }
@@ -91,6 +93,7 @@ impl Launcher {
             Launcher::Bottles => ExternalLauncherKind::Bottles,
             Launcher::Faugus => ExternalLauncherKind::Faugus,
             Launcher::Playnite => ExternalLauncherKind::Playnite,
+            Launcher::Itch => ExternalLauncherKind::Itch,
             Launcher::Scummvm => ExternalLauncherKind::Scummvm,
         }
     }
@@ -121,6 +124,7 @@ impl Launcher {
             Launcher::Bottles => hooks::import_from_bottles(cx),
             Launcher::Faugus => hooks::import_from_faugus(cx),
             Launcher::Playnite => hooks::import_from_playnite(cx),
+            Launcher::Itch => hooks::import_from_itch(cx),
             Launcher::Scummvm => {
                 return cx.spawn(async move |_| {
                     Ok(ImportOutcome::Launcher(LutrisSummary {
@@ -566,8 +570,12 @@ mod tests {
         ));
 
         // Syncing newly detected launchers preserves completed states and adds new ones.
-        imports.sync_detected(&[Launcher::Heroic, Launcher::Lutris]);
+        imports.sync_detected(&[Launcher::Heroic, Launcher::Lutris, Launcher::Itch]);
         assert!(imports.state(Launcher::Lutris).is_some());
+        assert!(matches!(
+            imports.state(Launcher::Itch),
+            Some(ImportState::Idle)
+        ));
         assert!(matches!(
             imports.state(Launcher::Bottles),
             Some(ImportState::Done(_))

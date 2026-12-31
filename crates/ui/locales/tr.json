@@ -198,6 +198,7 @@
   "ui.import.summary.title": "{launcher} kaynağından içe aktarıldı",
   "ui.import.summary.warnings": "Irori’nin okuyamadığı {launcher} dosyaları",
   "ui.import.summary.wine_build": "{launcher}, burada kurulu olmayan {build} sürümünü kullanıyordu. Oyun açılmazsa ayarlarından başka bir sürüm seçin.",
+  "ui.itch_app.reason.not_playable": "Oynanabilir bir masaüstü oyunu değil (örneğin tarayıcı oyunu, oyun müziği veya kitap).",
   "ui.journal.about_capture": "Bu not bu kayıtla ilgili.",
   "ui.journal.bad_time": "21:40 gibi bir saat yazın veya tüm gün için boş bırakın.",
   "ui.journal.cancel": "İptal",

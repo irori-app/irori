@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Conturi de magazine, jocuri instalate și setări",
   "manage.onboarding.sources.heroic_signed_in": "{stores} conectate",
   "manage.onboarding.sources.import_short": "Importă",
+  "manage.onboarding.sources.itch_detail": "Jocuri instalate și timp de joc din aplicația itch",
   "manage.onboarding.sources.lutris_detail": "Jocuri, favorite, categorii și timp de joc",
   "manage.onboarding.sources.on_this_computer": "Pe acest computer",
   "manage.onboarding.sources.playnite_detail": "Jocuri, coperte și timp de joc",

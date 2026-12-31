@@ -23,6 +23,7 @@ mod headless;
 mod helpers;
 mod icons;
 mod instance;
+mod itch_app;
 mod launcher_sync;
 mod lutris;
 #[cfg(not(target_os = "linux"))]

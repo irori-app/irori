@@ -198,6 +198,7 @@
   "ui.import.summary.title": "{launcher} からインポートしました",
   "ui.import.summary.warnings": "Irori が読み込めなかった {launcher} のファイル",
   "ui.import.summary.wine_build": "{launcher} は {build} を使っていましたが、ここにはインストールされていません。起動しない場合はゲームの設定で別のビルドを選んでください。",
+  "ui.itch_app.reason.not_playable": "プレイ可能なデスクトップゲームではありません（ブラウザーゲーム、サウンドトラック、書籍など）。",
   "ui.journal.about_capture": "このメモはこのキャプチャについてです。",
   "ui.journal.bad_time": "21:40 のように時刻を入力するか、終日の場合は空欄のままにしてください。",
   "ui.journal.cancel": "キャンセル",

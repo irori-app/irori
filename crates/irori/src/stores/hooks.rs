@@ -7,6 +7,8 @@ use irori_ui::hooks::Hooks;
 #[cfg(feature = "store-emulation")]
 use irori_ui::hooks::RommSyncSummary;
 
+#[cfg(feature = "store-itch")]
+use super::ITCH;
 #[cfg(feature = "store-emulation")]
 use super::{EMULATION, SETTINGS};
 use super::{SIDELOAD, import_from_heroic};
@@ -68,6 +70,16 @@ pub fn hooks(backend: &irori_services::Backend) -> Hooks {
             let b = irori_ui::backend(cx);
             irori_ui::run(cx, async move {
                 crate::playnite::import(&b, SIDELOAD.get().cloned()).await
+            })
+        })),
+        import_from_itch: Some(Arc::new(|cx| {
+            let b = irori_ui::backend(cx);
+            irori_ui::run(cx, async move {
+                #[cfg(feature = "store-itch")]
+                let itch = ITCH.get().map(|m| m.store_for(""));
+                #[cfg(not(feature = "store-itch"))]
+                let itch = None;
+                crate::itch_app::import(&b, itch, SIDELOAD.get().cloned()).await
             })
         })),
         game_panel: Some(Arc::new(crate::routing::game_panel)),

@@ -16,6 +16,7 @@ pub mod github_releases;
 pub mod home_rename;
 pub mod host;
 pub mod http;
+pub mod itch_app;
 pub mod json_store;
 pub mod live_file;
 pub mod log_cap;

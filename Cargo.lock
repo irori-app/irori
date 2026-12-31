@@ -5588,12 +5588,14 @@ dependencies = [
  "irori-test-server",
  "parking_lot",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "tar",
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "zip",
 ]
 

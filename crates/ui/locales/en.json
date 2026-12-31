@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Imported from {launcher}",
   "ui.import.summary.warnings": "{launcher} files Irori couldn’t read",
   "ui.import.summary.wine_build": "{launcher} used {build}, which isn’t installed here. Choose another build in the game’s settings if it doesn’t start.",
+  "ui.itch_app.reason.not_playable": "Not a playable desktop game (for example a browser game, soundtrack, or book).",
   "ui.journal.about_capture": "This note is about this capture.",
   "ui.journal.bad_time": "Type a time such as 21:40, or leave it empty for the whole day.",
   "ui.journal.cancel": "Cancel",

@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "Bottles のプレフィックスからインストール済みプログラムをインポートします。",
   "manage.importers.blurb.faugus": "Faugus Launcher で設定された Windows ゲームとプレフィックスをインポートします。",
   "manage.importers.blurb.heroic": "Heroic から Epic、GOG、Amazon、ZOOM、および手動追加されたゲームをインポートします。",
+  "manage.importers.blurb.itch": "公式 itch デスクトップアプリからインストール済みゲームとプレイ時間をインポートします。",
   "manage.importers.blurb.lutris": "Lutris からインストール済みの Wine、ネイティブ Linux、エミュレーターゲームをインポートします。",
   "manage.importers.blurb.playnite": "Playnite からインストール済みの PC ゲームとメタデータをインポートします。",
   "manage.importers.blurb.scummvm": "ScummVM に登録されたゲームを取り込み、保存済みのターゲットで起動します。",

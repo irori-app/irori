@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Mağaza hesapları, yüklü oyunlar ve ayarlar",
   "manage.onboarding.sources.heroic_signed_in": "{stores} oturumu açıldı",
   "manage.onboarding.sources.import_short": "İçe aktar",
+  "manage.onboarding.sources.itch_detail": "itch uygulamasındaki yüklü oyunlar ve oynama süresi",
   "manage.onboarding.sources.lutris_detail": "Oyunlar, favoriler, kategoriler ve oynama süresi",
   "manage.onboarding.sources.on_this_computer": "Bu bilgisayarda",
   "manage.onboarding.sources.playnite_detail": "Oyunlar, görseller ve oynama süresi",
