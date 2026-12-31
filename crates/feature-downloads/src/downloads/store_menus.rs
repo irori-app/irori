@@ -33,17 +33,14 @@ use irori_ui::{Route, i18n::t, navigate};
 impl DownloadsView {
     pub(super) fn store_menu(&self, id: GameId, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
-        let folder = self
-            .queue
-            .current
-            .as_ref()
+        let row = self.find_active_store_row(&id);
+        let folder = row
             .and_then(|c| store_folder(&c.item.kind))
             .and_then(|p| folder_url(&p));
         let install =
-            self.queue.current.as_ref().is_some_and(|row| {
-                matches!(row.item.kind, irori_services::DownloadKind::Install(_))
-            });
-        Button::new("store-more")
+            row.is_some_and(|r| matches!(r.item.kind, irori_services::DownloadKind::Install(_)));
+        let btn_id = format!("store-more-{}", id.key());
+        Button::new(btn_id)
             .ghost()
             .small()
             .rounded_full()
@@ -72,12 +69,9 @@ impl DownloadsView {
                         let target = target.clone();
                         move |_, _, cx| {
                             if view.upgrade().is_some_and(|v| {
-                                v.read(cx).queue.current.as_ref().is_some_and(|c| {
-                                    c.item.id == target
-                                        && matches!(
-                                            c.item.kind,
-                                            irori_services::DownloadKind::Install(_)
-                                        ) == install
+                                v.read(cx).find_active_store_row(&target).is_some_and(|c| {
+                                    matches!(c.item.kind, irori_services::DownloadKind::Install(_))
+                                        == install
                                 })
                             }) {
                                 let id = target.clone();
@@ -96,14 +90,13 @@ impl DownloadsView {
                         .on_click(move |_, window, cx| {
                             if let Some(view) = view.upgrade() {
                                 view.update(cx, |this, cx| {
-                                    if this.queue.current.as_ref().is_some_and(|c| {
-                                        c.item.id == target
-                                            && matches!(
-                                                c.item.kind,
-                                                irori_services::DownloadKind::Install(_)
-                                            )
+                                    if this.find_active_store_row(&target).is_some_and(|c| {
+                                        matches!(
+                                            c.item.kind,
+                                            irori_services::DownloadKind::Install(_)
+                                        )
                                     }) {
-                                        this.confirm_cancel(window, cx)
+                                        this.confirm_cancel_for(&target, window, cx)
                                     }
                                 });
                             }
@@ -118,10 +111,22 @@ impl DownloadsView {
         &self,
         prioritize_id: GameId,
         remove_id: GameId,
+        slots_full: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
         let view = cx.entity().downgrade();
-        Button::new("waiting-actions")
+        let btn_id = format!("waiting-actions-{}", prioritize_id.key());
+        let promote_label = if slots_full {
+            t("manage.downloads.queue.move_to_top")
+        } else {
+            t("manage.downloads.queue.download_now")
+        };
+        let promote_icon = if slots_full {
+            IconName::ArrowUp
+        } else {
+            IconName::Play
+        };
+        Button::new(btn_id)
             .ghost()
             .small()
             .rounded_full()
@@ -132,8 +137,8 @@ impl DownloadsView {
                 let remove = remove_id.clone();
                 let view = view.clone();
                 menu.item(
-                    PopupMenuItem::new(t("manage.downloads.queue.download_now"))
-                        .icon(IconName::Play)
+                    PopupMenuItem::new(promote_label.clone())
+                        .icon(promote_icon)
                         .on_click(move |_, _, cx| {
                             let id = start.clone();
                             backend_op(cx, move |b| b.prioritize_download(&id));

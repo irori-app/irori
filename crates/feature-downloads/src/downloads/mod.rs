@@ -3,6 +3,7 @@
 //! updates, Irori self-update banner, offline files and finished history.
 
 mod actions;
+mod active_store;
 mod add_dialog;
 mod add_dialog_debrid;
 mod add_dialog_parts;
@@ -144,6 +145,7 @@ pub(super) fn section_header(title: irori_ui::components::SectionTitle) -> gpui_
 /// settings, art and status models.
 pub struct DownloadsView {
     featured_link: Option<WebDownloadId>,
+    featured_store: Option<GameId>,
     detail_open: bool,
     telemetry_open: bool,
     focus: FocusHandle,
@@ -225,6 +227,7 @@ impl DownloadsView {
         ];
         let mut view = Self {
             featured_link: None,
+            featured_store: None,
             detail_open: false,
             telemetry_open: false,
             focus: cx.focus_handle(),
@@ -272,9 +275,17 @@ impl DownloadsView {
         let dl = m.downloads.read(cx);
         let downloads = &dl.queue;
         let web = &dl.web;
-        self.queue = QueuePresentation::build(downloads, |id| {
-            snapshot.get(id).cloned().or_else(|| b.game(id))
-        });
+        self.queue =
+            QueuePresentation::build_with_featured(downloads, self.featured_store.as_ref(), |id| {
+                snapshot.get(id).cloned().or_else(|| b.game(id))
+            });
+        if self
+            .featured_store
+            .as_ref()
+            .is_some_and(|id| !self.queue.running.iter().any(|r| &r.item.id == id))
+        {
+            self.featured_store = None;
+        }
         let pending_games = game_updates
             .iter()
             .filter(|id| !downloads.active.iter().any(|i| &i.id == *id))
@@ -295,48 +306,7 @@ impl DownloadsView {
     }
 
     fn sample_speed(&mut self, cx: &mut Context<Self>) -> bool {
-        let id = self
-            .queue
-            .current
-            .as_ref()
-            .filter(|c| !c.paused)
-            .map(|c| c.item.id.clone());
-        let progress = id
-            .as_ref()
-            .and_then(|id| models(cx).statuses.read(cx).get(id))
-            .and_then(|s| s.progress);
-        let (web_active, web_speed, web_bytes_done) = {
-            let web = &models(cx).downloads.read(cx).web;
-            let transferring =
-                !web.paused && web.active.iter().any(|w| w.state.is_network_active());
-            let bytes = web
-                .active
-                .iter()
-                .fold(0u64, |acc, w| acc.saturating_add(w.bytes_done));
-            (transferring, web.total_speed, bytes)
-        };
-        let changed = self.speeds.record_combined(
-            id.as_ref(),
-            progress,
-            web_active,
-            web_speed,
-            web_bytes_done,
-        );
-        // From the averaged rate, not the latest reading, so the times
-        // shown hold still while the speed wobbles.
-        self.estimates = if id.is_some() && !self.queue.paused {
-            let rate = self.speeds.average_download();
-            let sizes: Vec<u64> = self
-                .queue
-                .waiting
-                .iter()
-                .map(|r| r.item.download_size)
-                .collect();
-            queue::estimate(queue::current_left(progress, rate), &sizes, rate)
-        } else {
-            Estimates::default()
-        };
-        changed
+        self.sample_multi_speed(cx)
     }
 
     fn all_active_paused(&self, web: &irori_services::WebDownloadSnapshot) -> bool {
@@ -416,11 +386,9 @@ impl DownloadsView {
                 t_args("manage.downloads.local.active_other", &[("count", &count)])
             });
         }
-        let store_running_count =
-            usize::from(self.queue.current.as_ref().is_some_and(|c| !c.paused));
+        let store_running_count = self.queue.running.len();
         let total_running = store_running_count + web_running_count;
-        let total_active =
-            usize::from(self.queue.current.is_some()) + self.queue.waiting.len() + web.active.len();
+        let total_active = self.queue.total_active() + web.active.len();
         let (also_running, waiting) = if total_running > 0 {
             (
                 total_running.saturating_sub(1),
@@ -537,7 +505,7 @@ impl Render for DownloadsView {
                     .child(self.render_active_web_row(item, 0, web.paused, cx))
                     .into_any_element()
             });
-        let current = self.render_current(window, cx);
+        let current = self.render_active_store(window, cx);
         let telemetry = self.render_telemetry(window, cx);
         let web_active = self.render_web_active(&web, cx);
         let local_tasks = self.render_local_tasks(cx);

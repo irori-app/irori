@@ -4,6 +4,7 @@ mod system;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
+use irori_core::GameId;
 use irori_settings_schema::big_picture_prefs::BigPicturePrefs;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -344,6 +345,79 @@ impl QuickAccessDrawer {
         }
     }
 
+    pub(super) fn insert_concurrent_download_rows(rows: &mut Vec<QuickRow>, cx: &App) {
+        let running_store: Vec<GameId> = models(cx)
+            .downloads
+            .read(cx)
+            .queue
+            .running()
+            .take(3)
+            .map(|i| i.id.clone())
+            .collect();
+        if running_store.len() >= 2
+            && let Some(pos) = rows.iter().position(|r| *r == QuickRow::ToggleDownloads)
+        {
+            for (offset, id) in running_store.into_iter().enumerate() {
+                rows.insert(pos + offset, QuickRow::DownloadItem(id));
+            }
+        }
+    }
+
+    pub(super) fn toggle_download_item(id: GameId, cx: &App) {
+        let is_running = models(cx)
+            .downloads
+            .read(cx)
+            .queue
+            .active
+            .iter()
+            .any(|i| i.id == id && i.state == irori_services::DownloadState::Running);
+        let b = irori_ui::backend(cx);
+        irori_ui::state::run_infallible(cx, async move {
+            if is_running {
+                b.pause_download(&id);
+            } else {
+                b.resume_download(&id);
+            }
+        })
+        .detach();
+    }
+
+    fn download_item_spec(id: &GameId, cx: &App) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        let models = models(cx);
+        let dl = models.downloads.read(cx);
+        let item = dl.queue.active.iter().find(|i| &i.id == id);
+        let paused = item.is_none_or(|i| i.state != irori_services::DownloadState::Running);
+        let title = item
+            .map(|i| i.title.clone())
+            .unwrap_or_else(|| id.app_name.to_string());
+        let progress = models
+            .statuses
+            .read(cx)
+            .get(id)
+            .and_then(|s| s.progress)
+            .or_else(|| item.and_then(|i| i.progress))
+            .and_then(|p| p.percent);
+        let (icon, action) = if paused {
+            (I::Play, t("bigpicture.menu.resume_downloads"))
+        } else {
+            (I::Pause, t("bigpicture.menu.pause_downloads"))
+        };
+        spec(
+            format!("bp-qa-dl-{}", id.key()),
+            icon,
+            title.into(),
+            A::Download {
+                game: Some(id.clone()),
+                action,
+                percent: progress
+                    .filter(|v| v.is_finite())
+                    .map(|v| v.round().clamp(0., 100.) as u32),
+            },
+        )
+    }
+
     fn download_spec(cx: &App) -> RowSpec {
         use IconName as I;
         use QuickAccessory as A;
@@ -357,6 +431,9 @@ impl QuickAccessDrawer {
         let icon = if paused { I::Play } else { I::Pause };
         let models = models(cx);
         let dl = models.downloads.read(cx);
+        if dl.queue.running_count() >= 2 {
+            return spec("bp-qa-toggle-dl", icon, action, A::Chevron);
+        }
         let (title, game, progress) =
             if let Some(item) = dl.queue.current().filter(|_| paused || !store_paused) {
                 let progress = models
@@ -685,6 +762,7 @@ impl QuickAccessDrawer {
             | QuickRow::OpenWifi
             | QuickRow::OpenBluetooth
             | QuickRow::OpenDisplay => self.system_quick_row_spec(snap, row, settings, cx),
+            QuickRow::DownloadItem(id) => Self::download_item_spec(id, cx),
             QuickRow::ToggleDownloads => Self::download_spec(cx),
             QuickRow::RefreshLibrary => spec(
                 "bp-qa-refresh",

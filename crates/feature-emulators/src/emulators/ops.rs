@@ -122,6 +122,7 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
         }),
         log_file: None,
         settings: None,
+        rate_limiter: None,
     };
     ops.update(cx, |o, cx| {
         o.running.insert(

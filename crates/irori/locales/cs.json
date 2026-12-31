@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Kleslo na vaši cílovou cenu.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Stažení {title} se nezdařilo",
+  "shell.notice.download_space_short": "Na disku {disk} není dost místa (s aktivními stahováními je potřeba {needed}, volných {free})",
   "shell.notice.downloads_finished": "Stahování dokončeno",
   "shell.notice.downloads_paused": "Stahování pozastaveno",
   "shell.notice.downloads_paused_message": "Jste offline. Stahování bude pokračovat po obnovení připojení.",

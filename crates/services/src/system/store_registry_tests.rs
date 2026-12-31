@@ -23,8 +23,10 @@ struct MockExtStore {
     display_name: String,
     init_calls: AtomicUsize,
     install_started: Arc<Notify>,
+    install_started_count: AtomicUsize,
     install_release: Arc<Notify>,
     install_finished: Arc<AtomicBool>,
+    install_finished_count: AtomicUsize,
     after_exit_calls: AtomicUsize,
     sync_saves_calls: AtomicUsize,
     cloud_saves: bool,
@@ -38,8 +40,10 @@ impl MockExtStore {
             display_name: format!("Ext {ext_id}"),
             init_calls: AtomicUsize::new(0),
             install_started: Arc::new(Notify::new()),
+            install_started_count: AtomicUsize::new(0),
             install_release: Arc::new(Notify::new()),
             install_finished: Arc::new(AtomicBool::new(false)),
+            install_finished_count: AtomicUsize::new(0),
             after_exit_calls: AtomicUsize::new(0),
             sync_saves_calls: AtomicUsize::new(0),
             cloud_saves: false,
@@ -135,15 +139,18 @@ impl Store<irori_settings_schema::GameSettings> for MockExtStore {
     }
 
     async fn install(&self, _: &str, _: &InstallRequest, ctx: OpContext) -> Result<Outcome> {
+        self.install_started_count.fetch_add(1, Ordering::SeqCst);
         self.install_started.notify_waiters();
         tokio::select! {
             _ = ctx.cancel.cancelled() => {
                 // Simulate cleanup delay so unregister_store must actually await completion.
                 tokio::time::sleep(Duration::from_millis(40)).await;
+                self.install_finished_count.fetch_add(1, Ordering::SeqCst);
                 self.install_finished.store(true, Ordering::SeqCst);
                 Ok(Outcome::Abort)
             }
             _ = self.install_release.notified() => {
+                self.install_finished_count.fetch_add(1, Ordering::SeqCst);
                 self.install_finished.store(true, Ordering::SeqCst);
                 Ok(Outcome::Done)
             }
@@ -351,6 +358,60 @@ fn unregister_store_defers_while_running_and_cancels_and_awaits_active_downloads
 }
 
 #[test]
+fn unregister_store_cancels_and_awaits_multiple_concurrent_downloads() {
+    crate::tests::isolate_paths();
+    let store = MockExtStore::new("community.dlmulti");
+    let runner = store.runner();
+    let store_clone = store.clone();
+    let backend = Backend::start_for_tests(move |_, _| vec![store_clone]).unwrap();
+
+    backend.rt.block_on(async {
+        assert!(
+            backend
+                .wait_until_stores_ready(Duration::from_secs(5))
+                .await
+        );
+        backend
+            .settings
+            .update_app(|s| s.max_concurrent_downloads = 2);
+        backend.enqueue_install(
+            GameId::new(runner.clone(), "dl1"),
+            "Download 1".into(),
+            Default::default(),
+            100,
+        );
+        backend.enqueue_install(
+            GameId::new(runner.clone(), "dl2"),
+            "Download 2".into(),
+            Default::default(),
+            100,
+        );
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while store.install_started_count.load(Ordering::SeqCst) < 2 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "both concurrent downloads should start"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(store.install_finished_count.load(Ordering::SeqCst), 0);
+
+        let result = backend
+            .stores_registry()
+            .unregister_store(&runner)
+            .await
+            .unwrap();
+        assert_eq!(result, UnregisterStoreResult::Unregistered);
+        assert_eq!(
+            store.install_finished_count.load(Ordering::SeqCst),
+            2,
+            "unregister_store must await all active downloads for the store"
+        );
+        assert!(backend.store(&runner).is_none());
+    });
+}
+
+#[test]
 fn finish_session_uses_retained_store_for_after_exit_and_cloud_saves_after_removal() {
     crate::tests::isolate_paths();
     let runner = Runner::extension("community.session").unwrap();
@@ -368,8 +429,10 @@ fn finish_session_uses_retained_store_for_after_exit_and_cloud_saves_after_remov
         display_name: "Ext session".into(),
         init_calls: AtomicUsize::new(0),
         install_started: Arc::new(Notify::new()),
+        install_started_count: AtomicUsize::new(0),
         install_release: Arc::new(Notify::new()),
         install_finished: Arc::new(AtomicBool::new(false)),
+        install_finished_count: AtomicUsize::new(0),
         after_exit_calls: AtomicUsize::new(0),
         sync_saves_calls: AtomicUsize::new(0),
         cloud_saves: true,

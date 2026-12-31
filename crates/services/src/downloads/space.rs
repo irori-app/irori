@@ -5,86 +5,38 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use irori_core::GameId;
+#[cfg(test)]
+use irori_core::{GameId, InstallProgress};
+pub use irori_services_userdata::service_types::downloads::QueueDisk;
+#[cfg(test)]
+use irori_services_userdata::service_types::downloads::reserved_bytes_on_disk;
+pub(crate) use irori_services_userdata::service_types::downloads::{
+    SpaceShortfall, check_start_space, per_disk, queue_needs, remaining_bytes,
+};
 
 use crate::Backend;
+#[cfg(test)]
 use crate::downloads::{DownloadItem, DownloadKind, DownloadState};
 use crate::drives::{
     DetectedDrive, extra_drives_for_snapshot, resolve_disk_label, snapshot_system_disks,
 };
 use crate::web_downloads::{WebDownload, WebDownloadState};
 
-/// One disk the queue downloads to, or an install drive shown when idle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QueueDisk {
-    /// The first folder on this disk (or mount root for an auto-detected drive).
-    pub folder: PathBuf,
-    /// Formatted disk label (for example `C: System`, `D: Asgard`,
-    /// `/ · Reletech P400 EVO 2TB`, `/mnt/Asgard`), when resolved.
-    pub label: Option<String>,
-    /// Bytes the queue still downloads there.
-    pub needed: u64,
-    /// Bytes free there, when they could be read.
-    pub free: Option<u64>,
-    /// Total disk capacity in bytes, when it could be read.
-    pub total: Option<u64>,
-}
-
-impl QueueDisk {
-    /// The disk holds less than the queue still downloads to it.
-    pub fn is_short(&self) -> bool {
-        self.free.is_some_and(|free| free < self.needed)
-    }
-
-    /// Concise display label for the UI: the resolved disk name when known,
-    /// otherwise the folder path.
-    pub fn display_label(&self) -> String {
-        self.label
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| self.folder.display().to_string())
-    }
-}
-
-/// The folder and the bytes each waiting or running install still downloads.
-/// Updates (whose size stores tell only while they run), offline installers
-/// and installs of unknown size need nothing that can be told. The running
-/// item counts only what is left of it, from `percent_done`.
-pub(crate) fn queue_needs(
-    active: &[DownloadItem],
-    percent_done: impl Fn(&GameId) -> Option<f32>,
-) -> Vec<(PathBuf, u64)> {
+/// Remaining bytes of active running web/BitTorrent downloads for start-time admission.
+pub(crate) fn web_running_needs(active: &[WebDownload]) -> Vec<(PathBuf, u64)> {
     active
         .iter()
         .filter_map(|item| {
-            let DownloadKind::Install(req) = &item.kind else {
-                return None;
-            };
-            if item.download_size == 0 || req.installer.is_some() || req.path.as_os_str().is_empty()
+            if item.destination.as_os_str().is_empty()
+                || item.bytes_total == 0
+                || !item.state.is_network_active()
             {
                 return None;
             }
-            let left = match item.state {
-                DownloadState::Running | DownloadState::Paused => {
-                    remaining(item.download_size, percent_done(&item.id))
-                }
-                _ => item.download_size,
-            };
-            Some((req.path.clone(), left))
+            let left = item.remaining_bytes();
+            (left > 0).then(|| (item.destination.clone(), left))
         })
         .collect()
-}
-
-/// Bytes still to download of `total`, `percent` of it done.
-fn remaining(total: u64, percent: Option<f32>) -> u64 {
-    match percent {
-        Some(p) if p > 0.0 => {
-            let left = f64::from(100.0 - p.clamp(0.0, 100.0)) / 100.0;
-            (total as f64 * left).round() as u64
-        }
-        _ => total,
-    }
 }
 
 /// Remaining bytes of active web and BitTorrent downloads with a known size.
@@ -112,37 +64,8 @@ pub(crate) fn web_queue_needs(active: &[WebDownload]) -> Vec<(PathBuf, u64)> {
         .collect()
 }
 
-/// Add the needs up per disk, in the order the queue reaches each disk.
-/// `disk_of` names the disk a folder is on (two folders on one disk share a
-/// name) and its `(free, total)` bytes; a folder whose disk can't be told is a
-/// disk of its own with its space unknown.
-pub(crate) fn per_disk(
-    needs: Vec<(PathBuf, u64)>,
-    disk_of: impl Fn(&Path) -> Option<(String, Option<u64>, Option<u64>)>,
-) -> Vec<QueueDisk> {
-    let mut disks: Vec<(String, QueueDisk)> = Vec::new();
-    for (folder, bytes) in needs {
-        let (key, free, total) =
-            disk_of(&folder).unwrap_or_else(|| (folder.display().to_string(), None, None));
-        match disks.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, disk)) => disk.needed = disk.needed.saturating_add(bytes),
-            None => disks.push((
-                key,
-                QueueDisk {
-                    folder,
-                    label: None,
-                    needed: bytes,
-                    free,
-                    total,
-                },
-            )),
-        }
-    }
-    disks.into_iter().map(|(_, disk)| disk).collect()
-}
-
 /// The disk holding `path` (its nearest existing folder) and its `(free, total)` bytes.
-fn this_disk(path: &Path) -> Option<(String, Option<u64>, Option<u64>)> {
+pub(crate) fn this_disk(path: &Path) -> Option<(String, Option<u64>, Option<u64>)> {
     let existing = path.ancestors().find(|p| p.is_dir())?;
     let free = fs4::available_space(existing).ok();
     let total = fs4::total_space(existing).ok();
@@ -215,14 +138,12 @@ impl Backend {
     /// there. Reads the disks, so call it off the UI thread, and only when
     /// the queue changes.
     pub fn download_disks(&self) -> Vec<QueueDisk> {
-        let active = self.downloads().active;
-        let mut needs = queue_needs(&active, |id| {
-            self.statuses
-                .get(id)
-                .and_then(|s| s.progress)
-                .or_else(|| active.iter().find(|i| &i.id == id).and_then(|i| i.progress))
-                .and_then(|p| p.percent)
-        });
+        let active = self.downloads().active.clone();
+        let mut needs = queue_needs(
+            &active,
+            |id| self.statuses.get(id).and_then(|s| s.progress),
+            |id| self.game(id).and_then(|g| g.install_path()),
+        );
         needs.extend(web_queue_needs(&self.web.web_downloads().active));
         if needs.is_empty() {
             return Vec::new();
@@ -278,6 +199,7 @@ mod tests {
                 ..Default::default()
             }),
             state,
+            user_paused: false,
             added_at: 0,
             started_at: None,
             finished_at: None,
@@ -302,7 +224,16 @@ mod tests {
             update,
             offline,
         ];
-        let needs = queue_needs(&active, |id| (id.app_name.as_ref() == "a").then_some(25.0));
+        let needs = queue_needs(
+            &active,
+            |id| {
+                (id.app_name.as_ref() == "a").then_some(InstallProgress {
+                    percent: Some(25.0),
+                    ..Default::default()
+                })
+            },
+            |_| None,
+        );
         assert_eq!(
             needs,
             vec![
@@ -414,5 +345,65 @@ mod tests {
             total: Some(20),
         };
         assert_eq!(disk.display_label(), "/games");
+    }
+
+    #[test]
+    fn concurrent_running_needs_and_start_space_reservation() {
+        let gib = 1024u64 * 1024 * 1024;
+        let active = vec![
+            install("a", "/mnt/vol1/a", 80 * gib, DownloadState::Running),
+            install("b", "/mnt/vol1/b", 40 * gib, DownloadState::Running),
+            install("c", "/mnt/vol1/c", 20 * gib, DownloadState::Queued),
+        ];
+        let needs = queue_needs(
+            &active,
+            |id| match id.app_name.as_ref() {
+                "a" => Some(InstallProgress {
+                    bytes_done: Some(10 * gib),
+                    bytes_total: Some(80 * gib),
+                    ..Default::default()
+                }),
+                "b" => Some(InstallProgress {
+                    percent: Some(50.0),
+                    ..Default::default()
+                }),
+                _ => None,
+            },
+            |_| None,
+        );
+        assert_eq!(
+            needs,
+            vec![
+                (PathBuf::from("/mnt/vol1/a"), 70 * gib),
+                (PathBuf::from("/mnt/vol1/b"), 20 * gib),
+                (PathBuf::from("/mnt/vol1/c"), 20 * gib),
+            ]
+        );
+
+        let disk_of = |p: &Path| {
+            if p.starts_with("/mnt/vol1") {
+                Some(("dev0".to_string(), Some(100 * gib), Some(500 * gib)))
+            } else if p.starts_with("/mnt/vol2") {
+                Some(("dev1".to_string(), Some(100 * gib), Some(500 * gib)))
+            } else {
+                None
+            }
+        };
+        let admitted = vec![(PathBuf::from("/mnt/vol1/a"), 70 * gib)];
+        assert_eq!(
+            reserved_bytes_on_disk(Path::new("/mnt/vol1/b"), &admitted, &[], |p| {
+                disk_of(p).map(|(k, _, _)| k)
+            }),
+            70 * gib
+        );
+        // Same mount: 70 GiB reserved + 50 GiB needed > 100 GiB free -> Err.
+        let err = check_start_space(Path::new("/mnt/vol1/b"), 50 * gib, &admitted, &[], disk_of)
+            .unwrap_err();
+        assert_eq!(err.needed, 120 * gib);
+        assert_eq!(err.free, 100 * gib);
+        // Different mount: 0 reserved + 50 GiB <= 100 GiB free -> Ok.
+        assert!(
+            check_start_space(Path::new("/mnt/vol2/c"), 50 * gib, &admitted, &[], disk_of,).is_ok()
+        );
     }
 }

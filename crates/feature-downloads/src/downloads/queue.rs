@@ -92,12 +92,17 @@ impl HistoryFilter {
 /// Everything the downloads page renders about the queue.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct QueuePresentation {
+    /// Featured store download shown in the spotlight hero card (one of
+    /// `running`, or the paused head when nothing runs).
     pub current: Option<CurrentRow>,
+    /// Every currently running store download in queue order.
+    pub running: Vec<CurrentRow>,
     pub waiting: Vec<QueueRow>,
     pub history: Vec<HistoryRow>,
     pub paused: bool,
-    /// Added to a waiting position to get the backend's reorder index: the
-    /// backend counts a paused current item as movable, a running one not.
+    /// Added to a waiting position to get the backend's reorder index: when no
+    /// downloads run and a paused head occupies `current`, waiting rows start
+    /// after index 0.
     index_offset: usize,
 }
 
@@ -109,24 +114,56 @@ pub(crate) enum Step {
 }
 
 impl QueuePresentation {
-    /// Derive the presentation from a queue snapshot. `lookup` resolves a game
-    /// for its art; items whose game is unknown (redistributables, games of a
-    /// store that is gone) still get a row with their queued title, so every
-    /// store's items are visible.
+    /// Derive the presentation from a queue snapshot.
+    #[cfg(test)]
     pub fn build(
         snapshot: &DownloadQueueSnapshot,
+        lookup: impl Fn(&GameId) -> Option<Arc<GameInfo>>,
+    ) -> Self {
+        Self::build_with_featured(snapshot, None, lookup)
+    }
+
+    /// Derive the presentation from a queue snapshot, spotlighting `featured`
+    /// when it is among the currently running downloads.
+    pub fn build_with_featured(
+        snapshot: &DownloadQueueSnapshot,
+        featured: Option<&GameId>,
         lookup: impl Fn(&GameId) -> Option<Arc<GameInfo>>,
     ) -> Self {
         let game_of = |item: &DownloadItem| {
             lookup(&item.id).unwrap_or_else(|| placeholder_game(&item.id, &item.title))
         };
-        let current = snapshot.current().map(|item| CurrentRow {
-            item: item.clone(),
-            game: game_of(item),
-            paused: item.state == DownloadState::Paused || snapshot.paused,
-        });
-        let skip = usize::from(current.is_some());
-        let waiting_items: Vec<&DownloadItem> = snapshot.active.iter().skip(skip).collect();
+        let running: Vec<CurrentRow> = snapshot
+            .active
+            .iter()
+            .filter(|i| i.state == DownloadState::Running)
+            .map(|item| CurrentRow {
+                item: item.clone(),
+                game: game_of(item),
+                paused: snapshot.paused,
+            })
+            .collect();
+        let current = if !running.is_empty() {
+            featured
+                .and_then(|id| running.iter().find(|r| &r.item.id == id))
+                .or_else(|| running.first())
+                .cloned()
+        } else {
+            snapshot.current().map(|item| CurrentRow {
+                item: item.clone(),
+                game: game_of(item),
+                paused: item.state == DownloadState::Paused || snapshot.paused,
+            })
+        };
+        let paused_head_id = running
+            .is_empty()
+            .then(|| current.as_ref().map(|c| c.item.id.clone()))
+            .flatten();
+        let waiting_items: Vec<&DownloadItem> = snapshot
+            .active
+            .iter()
+            .filter(|i| i.state != DownloadState::Running && Some(&i.id) != paused_head_id.as_ref())
+            .collect();
         let count = waiting_items.len();
         let waiting = waiting_items
             .into_iter()
@@ -147,22 +184,30 @@ impl QueuePresentation {
                 game: game_of(item),
             })
             .collect();
-        let index_offset = usize::from(
-            current
-                .as_ref()
-                .is_some_and(|c| c.item.state != DownloadState::Running),
-        );
+        let index_offset = usize::from(paused_head_id.is_some());
         Self {
             current,
+            running,
             waiting,
             history,
-            paused: snapshot.paused,
+            paused: snapshot.is_all_paused(),
             index_offset,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.current.is_none() && self.waiting.is_empty() && self.history.is_empty()
+        self.current.is_none()
+            && self.running.is_empty()
+            && self.waiting.is_empty()
+            && self.history.is_empty()
+    }
+
+    pub fn total_active(&self) -> usize {
+        if !self.running.is_empty() {
+            self.running.len() + self.waiting.len()
+        } else {
+            usize::from(self.current.is_some()) + self.waiting.len()
+        }
     }
 
     /// The store history rows `filter` keeps, most recent first.
@@ -171,7 +216,7 @@ impl QueuePresentation {
     }
 
     pub fn has_active(&self) -> bool {
-        self.current.is_some() || !self.waiting.is_empty()
+        self.current.is_some() || !self.running.is_empty() || !self.waiting.is_empty()
     }
 
     /// Backend reorder index that moves `id` one step, or `None` when it is
@@ -233,6 +278,57 @@ pub(crate) fn current_left(
         _ => None,
     };
     by_bytes.or(p.eta_secs)
+}
+
+/// Chain estimates across `slots` concurrent download lanes: each waiting item
+/// starts on whichever active lane finishes first, and takes `size / per_slot_rate`.
+pub(crate) fn estimate_multi(
+    featured_left: Option<u64>,
+    running_left: &[Option<u64>],
+    waiting: &[u64],
+    total_rate: Option<u64>,
+    slots: usize,
+) -> Estimates {
+    let lanes_n = slots.max(1).min(running_left.len().max(1));
+    if lanes_n <= 1 {
+        return estimate(featured_left, waiting, total_rate);
+    }
+    let known: Vec<u64> = running_left.iter().copied().flatten().collect();
+    if known.len() < running_left.len() {
+        return Estimates {
+            current: featured_left,
+            starts: vec![None; waiting.len()],
+            done: None,
+        };
+    }
+    let mut lanes = known;
+    let per_slot_rate = total_rate
+        .filter(|&r| r > 0)
+        .map(|r| (r / lanes.len() as u64).max(1));
+    let mut starts = Vec::with_capacity(waiting.len());
+    let mut unknown_hit = false;
+    for &size in waiting {
+        if unknown_hit {
+            starts.push(None);
+            continue;
+        }
+        let Some((min_ix, &earliest)) = lanes.iter().enumerate().min_by_key(|&(_, v)| *v) else {
+            starts.push(None);
+            unknown_hit = true;
+            continue;
+        };
+        starts.push(Some(earliest));
+        match per_slot_rate {
+            Some(rate) if size > 0 => lanes[min_ix] = earliest.saturating_add(size.div_ceil(rate)),
+            _ => unknown_hit = true,
+        }
+    }
+    let done = (!unknown_hit).then(|| lanes.into_iter().max()).flatten();
+    Estimates {
+        current: featured_left,
+        starts,
+        done,
+    }
 }
 
 /// Chain the estimates: each waiting download starts when the one before it
@@ -304,6 +400,7 @@ pub(crate) mod tests {
             title: app.to_uppercase(),
             kind: DownloadKind::Install(InstallRequest::default()),
             state,
+            user_paused: false,
             added_at: 100,
             started_at: None,
             finished_at: None,
@@ -331,13 +428,15 @@ pub(crate) mod tests {
     #[test]
     fn running_item_is_current_and_pinned() {
         let snap = DownloadQueueSnapshot {
-            active: vec![
-                item(Runner::Gog, "a", DownloadState::Running),
-                item(Runner::Zoom, "b", DownloadState::Queued),
-                item(Runner::Sideload, "c", DownloadState::Queued),
-            ],
-            finished: vec![],
-            paused: false,
+            view: irori_services::DownloadQueueView {
+                active: vec![
+                    item(Runner::Gog, "a", DownloadState::Running),
+                    item(Runner::Zoom, "b", DownloadState::Queued),
+                    item(Runner::Sideload, "c", DownloadState::Queued),
+                ],
+                finished: vec![],
+                paused: false,
+            },
             ..Default::default()
         };
         let p = QueuePresentation::build(&snap, known);
@@ -361,13 +460,15 @@ pub(crate) mod tests {
     #[test]
     fn paused_current_offsets_backend_index() {
         let snap = DownloadQueueSnapshot {
-            active: vec![
-                item(Runner::Gog, "a", DownloadState::Paused),
-                item(Runner::Gog, "b", DownloadState::Queued),
-                item(Runner::Gog, "c", DownloadState::Queued),
-            ],
-            finished: vec![],
-            paused: true,
+            view: irori_services::DownloadQueueView {
+                active: vec![
+                    item(Runner::Gog, "a", DownloadState::Paused),
+                    item(Runner::Gog, "b", DownloadState::Queued),
+                    item(Runner::Gog, "c", DownloadState::Queued),
+                ],
+                finished: vec![],
+                paused: true,
+            },
             ..Default::default()
         };
         let p = QueuePresentation::build(&snap, known);
@@ -386,13 +487,15 @@ pub(crate) mod tests {
     #[test]
     fn queue_without_current_and_drag_targets() {
         let snap = DownloadQueueSnapshot {
-            active: vec![
-                item(Runner::Gog, "a", DownloadState::Queued),
-                item(Runner::Nile, "b", DownloadState::Queued),
-                item(Runner::Legendary, "c", DownloadState::Queued),
-            ],
-            finished: vec![],
-            paused: true,
+            view: irori_services::DownloadQueueView {
+                active: vec![
+                    item(Runner::Gog, "a", DownloadState::Queued),
+                    item(Runner::Nile, "b", DownloadState::Queued),
+                    item(Runner::Legendary, "c", DownloadState::Queued),
+                ],
+                finished: vec![],
+                paused: true,
+            },
             ..Default::default()
         };
         let p = QueuePresentation::build(&snap, known);
@@ -425,13 +528,15 @@ pub(crate) mod tests {
         let mut update = item(Runner::Gog, "u", DownloadState::Done);
         update.kind = DownloadKind::Update(UpdateRequest::default());
         let snap = DownloadQueueSnapshot {
-            active: vec![],
-            finished: vec![
-                failed,
-                update,
-                item(Runner::Gog, "c", DownloadState::Canceled),
-            ],
-            paused: false,
+            view: irori_services::DownloadQueueView {
+                active: vec![],
+                finished: vec![
+                    failed,
+                    update,
+                    item(Runner::Gog, "c", DownloadState::Canceled),
+                ],
+                paused: false,
+            },
             ..Default::default()
         };
         let p = QueuePresentation::build(&snap, known);
@@ -487,12 +592,15 @@ pub(crate) mod tests {
             }))
         };
         let snap = DownloadQueueSnapshot {
-            finished: vec![
-                item(Runner::Gog, "done", DownloadState::Done),
-                item(Runner::Gog, "failed", DownloadState::Failed),
-                item(Runner::Gog, "gone", DownloadState::Done),
-                item(Runner::Gog, "canceled", DownloadState::Canceled),
-            ],
+            view: irori_services::DownloadQueueView {
+                finished: vec![
+                    item(Runner::Gog, "done", DownloadState::Done),
+                    item(Runner::Gog, "failed", DownloadState::Failed),
+                    item(Runner::Gog, "gone", DownloadState::Done),
+                    item(Runner::Gog, "canceled", DownloadState::Canceled),
+                ],
+                ..Default::default()
+            },
             ..Default::default()
         };
         let p = QueuePresentation::build(&snap, installed);
@@ -512,5 +620,45 @@ pub(crate) mod tests {
             .collect();
         // A failed download and a game uninstalled since offer no Play.
         assert_eq!(playable, ["done"]);
+    }
+
+    #[test]
+    fn multi_slot_presentation_and_estimates() {
+        let mut paused_c = item(Runner::Zoom, "c", DownloadState::Paused);
+        paused_c.user_paused = true;
+        let snap = DownloadQueueSnapshot {
+            view: irori_services::DownloadQueueView {
+                active: vec![
+                    item(Runner::Gog, "a", DownloadState::Running),
+                    item(Runner::Nile, "b", DownloadState::Running),
+                    paused_c,
+                    item(Runner::Legendary, "d", DownloadState::Queued),
+                ],
+                finished: vec![],
+                paused: false,
+            },
+            ..Default::default()
+        };
+        let p = QueuePresentation::build_with_featured(&snap, Some(&id(Runner::Nile, "b")), known);
+        assert_eq!(p.running.len(), 2);
+        assert_eq!(p.current.as_ref().unwrap().item.id, id(Runner::Nile, "b"));
+        assert_eq!(p.waiting.len(), 2);
+        assert_eq!(p.waiting[0].item.id, id(Runner::Zoom, "c"));
+        assert_eq!(p.waiting[1].item.id, id(Runner::Legendary, "d"));
+        assert_eq!(
+            p.step_target(&id(Runner::Legendary, "d"), Step::Up),
+            Some(0)
+        );
+
+        // 2 lanes: slot 0 finishes in 20s, slot 1 in 60s; total rate 200 B/s (100/lane).
+        let est = estimate_multi(
+            Some(20),
+            &[Some(20), Some(60)],
+            &[1_000, 1_000],
+            Some(200),
+            2,
+        );
+        assert_eq!(est.starts, vec![Some(20), Some(30)]);
+        assert_eq!(est.done, Some(60));
     }
 }

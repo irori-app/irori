@@ -201,6 +201,10 @@ impl Backend {
 
     pub async fn uninstall(&self, id: &GameId, args: RemoveArgs) -> Result<()> {
         self.ensure_managed(id)?;
+        anyhow::ensure!(
+            !self.is_queued(id),
+            "Cancel or finish the active download for this game before uninstalling"
+        );
         // An added game whose program is gone is not installed, yet removing
         // it from the library must still work. So must removing an emulation
         // entry that was never downloaded (a RomM game): the store forgets it
@@ -295,6 +299,10 @@ impl Backend {
         cancel: CancellationToken,
     ) -> Result<()> {
         self.ensure_managed(id)?;
+        anyhow::ensure!(
+            !self.is_queued(id),
+            "Cancel or finish the active download for this game before repairing"
+        );
         let game = self.installed_game(id)?;
         let store = self.store(&id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Repairing);

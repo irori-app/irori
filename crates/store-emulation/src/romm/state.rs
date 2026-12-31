@@ -152,6 +152,7 @@ pub struct RommState {
     pub(crate) covers_dir: PathBuf,
     pub(crate) auth: RwLock<Option<RommAuth>>,
     pub(crate) catalog: RwLock<RommCatalogFile>,
+    pub(crate) catalog_lock: tokio::sync::Mutex<()>,
     pub(crate) sync_lock: tokio::sync::Mutex<()>,
     pub(crate) syncing: AtomicBool,
     pub(crate) epoch: AtomicU64,
@@ -165,6 +166,7 @@ impl RommState {
             covers_dir: cache_dir.join("romm").join("covers"),
             auth: RwLock::new(None),
             catalog: RwLock::new(RommCatalogFile::default()),
+            catalog_lock: tokio::sync::Mutex::new(()),
             sync_lock: tokio::sync::Mutex::new(()),
             syncing: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
@@ -327,6 +329,19 @@ impl RommState {
 
     /// Persist `catalog` atomically to `<config_dir>/romm.json`.
     pub(crate) async fn save_catalog(&self) -> Result<()> {
+        let _guard = self.catalog_lock.lock().await;
+        self.save_catalog_locked().await
+    }
+
+    /// Mutate `catalog` and persist atomically under `catalog_lock` so
+    /// concurrent installs cannot overwrite each other on disk.
+    pub(crate) async fn update_catalog(&self, f: impl FnOnce(&mut RommCatalogFile)) -> Result<()> {
+        let _guard = self.catalog_lock.lock().await;
+        f(&mut self.catalog.write());
+        self.save_catalog_locked().await
+    }
+
+    async fn save_catalog_locked(&self) -> Result<()> {
         let snapshot = self.catalog.read().clone();
         let path = self.catalog_file.clone();
         irori_core::task::spawn_blocking(move || json_store::write(&path, &snapshot))

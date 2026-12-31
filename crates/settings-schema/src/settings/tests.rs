@@ -853,6 +853,22 @@ fn web_download_prefs_default_round_trip_and_folder_fallbacks() {
     let zero: WebDownloadPrefs = serde_json::from_str(r#"{"maxConcurrent": 0}"#).unwrap();
     assert_eq!(zero.clamped_max_concurrent(), 5);
 
+    // Store concurrent downloads (`iroriMaxConcurrentDownloads`): default 2, clamped 1..=3.
+    let default_store: AppSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(default_store.max_concurrent_downloads, 2);
+    assert_eq!(default_store.clamped_max_concurrent_downloads(), 2);
+    let zero_store: AppSettings =
+        serde_json::from_str(r#"{"iroriMaxConcurrentDownloads": 0}"#).unwrap();
+    assert_eq!(zero_store.clamped_max_concurrent_downloads(), 2);
+    let high_store: AppSettings =
+        serde_json::from_str(r#"{"iroriMaxConcurrentDownloads": 99}"#).unwrap();
+    assert_eq!(high_store.clamped_max_concurrent_downloads(), 3);
+    let one_store: AppSettings =
+        serde_json::from_str(r#"{"iroriMaxConcurrentDownloads": 1}"#).unwrap();
+    assert_eq!(one_store.clamped_max_concurrent_downloads(), 1);
+    let store_json = serde_json::to_value(&one_store).unwrap();
+    assert_eq!(store_json["iroriMaxConcurrentDownloads"], 1);
+
     let json = serde_json::to_value(&custom).unwrap();
     assert_eq!(
         json["iroriWebDownloads"]["defaultFolder"],

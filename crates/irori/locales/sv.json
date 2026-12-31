@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Sjönk till ditt målpris.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Nedladdningen av {title} misslyckades",
+  "shell.notice.download_space_short": "För lite ledigt utrymme på {disk} ({needed} krävs med aktiva nedladdningar, {free} ledigt)",
   "shell.notice.downloads_finished": "Nedladdningarna är klara",
   "shell.notice.downloads_paused": "Nedladdningar pausade",
   "shell.notice.downloads_paused_message": "Du är offline. Nedladdningarna fortsätter när anslutningen är tillbaka.",

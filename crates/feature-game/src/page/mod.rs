@@ -769,7 +769,7 @@ impl GamePage {
             PrimaryAction::Play => self.play(self.selected_option.clone(), window, cx),
             PrimaryAction::Update => ops::queue_update(&self.id, cx),
             PrimaryAction::Stop => self.run_pending("stop", ops::stop(&self.id, window, cx), cx),
-            PrimaryAction::Resume => ops::resume_downloads(cx),
+            PrimaryAction::Resume => ops::resume_download(&self.id, cx),
             PrimaryAction::Queued => ops::cancel_download(&self.id, true, cx),
             PrimaryAction::Missing => ops::change_install_location(&self.id, window, cx),
             PrimaryAction::Downloading { .. }

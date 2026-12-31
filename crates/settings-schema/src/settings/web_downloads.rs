@@ -8,6 +8,29 @@ use serde::{Deserialize, Serialize};
 /// (`iroriWebDownloads.maxConcurrent`).
 pub const DEFAULT_WEB_DOWNLOAD_CONCURRENT: u32 = 5;
 
+/// Default concurrent store installs/updates (`iroriMaxConcurrentDownloads`).
+pub const DEFAULT_MAX_CONCURRENT_DOWNLOADS: u32 = 2;
+/// Minimum configurable concurrent store installs/updates.
+pub const MIN_CONCURRENT_DOWNLOADS: u32 = 1;
+/// Maximum configurable concurrent store installs/updates.
+pub const MAX_CONCURRENT_DOWNLOADS: u32 = 3;
+
+pub(super) const fn default_max_concurrent_downloads() -> u32 {
+    DEFAULT_MAX_CONCURRENT_DOWNLOADS
+}
+
+impl super::AppSettings {
+    /// Effective concurrent store download slot limit (`1..=3`, treating `0` as default `2`).
+    pub fn clamped_max_concurrent_downloads(&self) -> usize {
+        if self.max_concurrent_downloads == 0 {
+            DEFAULT_MAX_CONCURRENT_DOWNLOADS as usize
+        } else {
+            self.max_concurrent_downloads
+                .clamp(MIN_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_DOWNLOADS) as usize
+        }
+    }
+}
+
 /// Optional cloud debrid provider for resolving `.torrent` files and `magnet:`
 /// links over direct HTTPS (`iroriWebDownloads.debridProvider`). Unknown values
 /// written by newer versions deserialize as [`DebridProvider::Off`].

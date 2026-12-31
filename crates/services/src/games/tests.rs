@@ -928,7 +928,7 @@ fn install_with_defaults_allows_ubisoft_and_ea_and_rejects_unsupported_third_par
     let queued: Vec<String> = b
         .downloads()
         .active
-        .into_iter()
+        .iter()
         .map(|i| i.id.app_name.to_string())
         .collect();
     assert!(queued.contains(&"ubi-fc2".to_string()));

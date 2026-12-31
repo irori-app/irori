@@ -1,6 +1,7 @@
 use super::*;
 use crate::downloads::queue::tests::item;
 use irori_core::Runner;
+use irori_services::DownloadState;
 
 fn progress(percent: f32, speed: u64, eta: u64) -> Option<InstallProgress> {
     Some(InstallProgress {
@@ -14,11 +15,14 @@ fn progress(percent: f32, speed: u64, eta: u64) -> Option<InstallProgress> {
 #[test]
 fn running_download_with_others_waiting() {
     let queue = DownloadQueueSnapshot {
-        active: vec![
-            item(Runner::Gog, "a", DownloadState::Running),
-            item(Runner::Gog, "b", DownloadState::Queued),
-            item(Runner::Gog, "c", DownloadState::Queued),
-        ],
+        view: irori_services::DownloadQueueView {
+            active: vec![
+                item(Runner::Gog, "a", DownloadState::Running),
+                item(Runner::Gog, "b", DownloadState::Queued),
+                item(Runner::Gog, "c", DownloadState::Queued),
+            ],
+            ..Default::default()
+        },
         ..Default::default()
     };
     let s = Indicator::new(&queue, progress(42.7, 3 * SPEED_STEP + 5, 125), 4);
@@ -38,11 +42,14 @@ fn running_download_with_others_waiting() {
 #[test]
 fn paused_and_idle_queues() {
     let paused = DownloadQueueSnapshot {
-        active: vec![
-            item(Runner::Gog, "a", DownloadState::Paused),
-            item(Runner::Gog, "b", DownloadState::Queued),
-        ],
-        paused: true,
+        view: irori_services::DownloadQueueView {
+            active: vec![
+                item(Runner::Gog, "a", DownloadState::Paused),
+                item(Runner::Gog, "b", DownloadState::Queued),
+            ],
+            paused: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let s = Indicator::new(&paused, progress(50.0, SPEED_STEP, 60), 5);
@@ -91,7 +98,10 @@ fn aggregates_web_downloads_alone_and_with_store_queue() {
     assert_eq!(web_only.badge().as_deref(), Some("58%"));
 
     let queue = DownloadQueueSnapshot {
-        active: vec![item(Runner::Gog, "a", DownloadState::Running)],
+        view: irori_services::DownloadQueueView {
+            active: vec![item(Runner::Gog, "a", DownloadState::Running)],
+            ..Default::default()
+        },
         ..Default::default()
     };
     let both = Indicator::from_snapshots(&queue, &web, progress(40.0, 3 * SPEED_STEP, 90), 0);
@@ -102,8 +112,11 @@ fn aggregates_web_downloads_alone_and_with_store_queue() {
     assert_eq!(both.waiting, 0);
 
     let paused_store = DownloadQueueSnapshot {
-        active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
-        paused: true,
+        view: irori_services::DownloadQueueView {
+            active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
+            paused: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let paused_store_running_web =
@@ -292,7 +305,10 @@ fn surfaces_active_local_tasks_alone_and_alongside_store_downloads() {
     assert_eq!(alone.badge().as_deref(), Some("50%"));
 
     let queue = DownloadQueueSnapshot {
-        active: vec![item(Runner::Gog, "a", DownloadState::Running)],
+        view: irori_services::DownloadQueueView {
+            active: vec![item(Runner::Gog, "a", DownloadState::Running)],
+            ..Default::default()
+        },
         ..Default::default()
     };
     let with_store = Indicator::from_all_snapshots(
@@ -311,8 +327,11 @@ fn surfaces_active_local_tasks_alone_and_alongside_store_downloads() {
     assert!(!with_store.paused);
 
     let paused_store = DownloadQueueSnapshot {
-        active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
-        paused: true,
+        view: irori_services::DownloadQueueView {
+            active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
+            paused: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let with_paused_store = Indicator::from_all_snapshots(
@@ -399,15 +418,21 @@ fn pill_mode_distinguishes_idle_updates_running_paused_and_countdown() {
     assert_eq!(updates.pill_mode(), PillMode::Updates);
 
     let running_queue = DownloadQueueSnapshot {
-        active: vec![item(Runner::Gog, "a", DownloadState::Running)],
+        view: irori_services::DownloadQueueView {
+            active: vec![item(Runner::Gog, "a", DownloadState::Running)],
+            ..Default::default()
+        },
         ..Default::default()
     };
     let running = Indicator::new(&running_queue, progress(64.2, 4 * SPEED_STEP, 30), 2);
     assert_eq!(running.pill_mode(), PillMode::Running { percent: 64 });
 
     let paused_queue = DownloadQueueSnapshot {
-        active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
-        paused: true,
+        view: irori_services::DownloadQueueView {
+            active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
+            paused: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let paused = Indicator::new(&paused_queue, None, 2);
@@ -509,4 +534,48 @@ fn downloads_pill_shows_primary_dot_only_when_updates_are_pending(
             cx.notify();
         });
     });
+}
+
+#[test]
+fn indicator_aggregates_concurrent_store_downloads() {
+    let queue = DownloadQueueSnapshot {
+        view: irori_services::DownloadQueueView {
+            active: vec![
+                item(Runner::Gog, "a", DownloadState::Running),
+                item(Runner::Nile, "b", DownloadState::Running),
+                item(Runner::Zoom, "c", DownloadState::Queued),
+            ],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let s = Indicator::from_all_snapshots_with(
+        &queue,
+        &WebDownloadSnapshot::default(),
+        &LocalTaskSnapshot::default(),
+        |id| match id.app_name.as_ref() {
+            "a" => Some(InstallProgress {
+                percent: Some(50.0),
+                bytes_done: Some(500),
+                bytes_total: Some(1_000),
+                download_speed: Some(2 * SPEED_STEP),
+                ..Default::default()
+            }),
+            "b" => Some(InstallProgress {
+                percent: Some(10.0),
+                bytes_done: Some(100),
+                bytes_total: Some(1_000),
+                download_speed: Some(3 * SPEED_STEP),
+                ..Default::default()
+            }),
+            _ => None,
+        },
+        0,
+    );
+    assert_eq!(s.active_stores.len(), 2);
+    assert_eq!(s.also_running, 1);
+    assert_eq!(s.waiting, 1);
+    assert_eq!(s.speed, Some(5 * SPEED_STEP));
+    assert_eq!(s.percent, Some(30));
+    assert_eq!(s.badge().as_deref(), Some("30%"));
 }

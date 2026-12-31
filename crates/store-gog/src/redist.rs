@@ -140,7 +140,7 @@ impl GogStore {
             let exists = |_: bool, rel: &str| irori_depot::path::join(&root, rel).is_file();
             gplan::plan(&new, old.as_ref(), &exists)?
         };
-        let settings = (self.settings)();
+        let opts = self.redist_depot_options(client, ctx);
         let finished = irori_depot::download(
             &Client::download_client()?,
             irori_depot::Job {
@@ -148,15 +148,7 @@ impl GogStore {
                 files: &plan.game,
                 remove: &plan.remove_game,
             },
-            &irori_depot::Options {
-                workers: 0,
-                max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
-                journal: Some(self.paths.resume_file(crate::library::REDIST_APP)),
-                signer: Some(irori_depot::Signer(Arc::new(gplan::Signer::new(
-                    client.clone(),
-                )))),
-                ..Default::default()
-            },
+            &opts,
             crate::install::progress_sink(ctx),
             &ctx.cancel,
         )
@@ -171,6 +163,23 @@ impl GogStore {
         };
         save_json(self.paths.redist_record(), record).await?;
         Ok(Outcome::Done)
+    }
+
+    fn redist_depot_options(&self, client: &Client, ctx: &OpContext) -> irori_depot::Options {
+        let settings = (self.settings)();
+        irori_depot::Options {
+            workers: 0,
+            max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
+            journal: Some(self.paths.resume_file(crate::library::REDIST_APP)),
+            signer: Some(irori_depot::Signer(Arc::new(gplan::Signer::new(
+                client.clone(),
+            )))),
+            rate_limiter: ctx
+                .rate_limiter
+                .clone()
+                .map(irori_depot::SharedRateLimiter::from_hook),
+            ..Default::default()
+        }
     }
 
     /// Make sure `deps` (and the script interpreter) are downloaded.

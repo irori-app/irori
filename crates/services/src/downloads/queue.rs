@@ -1,180 +1,37 @@
-//! Download queue: one install/update runs at a time, the rest wait in order.
-//! The queue survives restarts; an interrupted download resumes (stores
-//! continue partial downloads).
+//! Download queue: up to `iroriMaxConcurrentDownloads` (1..=3, default 2)
+//! installs/updates run concurrently, the rest wait in order. The queue
+//! survives restarts; interrupted downloads resume where stores left off.
 
+#[path = "state.rs"]
+mod state;
+
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use irori_core::{
-    CancellationToken, Event, GameId, InstallProgress, InstallRequest, Notice, NoticeLevel,
-    Outcome, Paths, RemoveArgs, StatusKind, UpdateRequest, util,
-};
-use irori_core_io::json_store;
-pub use irori_services_userdata::service_types::downloads::{
-    DownloadItem, DownloadKind, DownloadState,
+    CancellationToken, Event, GameId, Notice, NoticeLevel, Outcome, Paths, RemoveArgs, Runner,
+    StatusKind, UpdateRequest, util,
 };
 use irori_settings_schema::OpContext;
-use serde::{Deserialize, Serialize};
 
-use crate::download_power::{PowerCountdown, WhenDone};
-use crate::{Backend, PowerAction};
+pub use state::{
+    DownloadItem, DownloadKind, DownloadQueueSnapshot, DownloadQueueView, DownloadState, QueueDisk,
+};
+pub(crate) use state::{
+    QueueState, Running, STOP_GRACE, StopReason, finished_notice, is_install_phase_failure,
+    paused_snapshot, split_bandwidth_budget, stop_within,
+};
 
-const FINISHED_LIMIT: usize = 100;
-
-/// Read-only view for the UI.
-#[derive(Debug, Clone, Default)]
-pub struct DownloadQueueSnapshot {
-    /// Running or paused item first, then queued items in order.
-    pub active: Vec<DownloadItem>,
-    /// Most recent first.
-    pub finished: Vec<DownloadItem>,
-    pub paused: bool,
-    /// What the computer does once the queue is done (this run only).
-    pub when_done: Option<PowerAction>,
-    /// The countdown to it, once the queue is done.
-    pub countdown: Option<PowerCountdown>,
-}
-
-impl DownloadQueueSnapshot {
-    pub fn current(&self) -> Option<&DownloadItem> {
-        self.active
-            .first()
-            .filter(|i| matches!(i.state, DownloadState::Running | DownloadState::Paused))
-    }
-
-    /// Where a waiting item stands in line, from 1: the place it takes once
-    /// the running download is done. A paused download is first in line;
-    /// the running one, and games not in the queue, have none.
-    pub fn queue_place(&self, id: &GameId) -> Option<usize> {
-        let ix = self.active.iter().position(|i| &i.id == id)?;
-        let running = usize::from(
-            self.active
-                .first()
-                .is_some_and(|i| i.state == DownloadState::Running),
-        );
-        (ix + 1).checked_sub(running).filter(|place| *place > 0)
-    }
-}
-
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct QueueState {
-    pub(crate) active: Vec<DownloadItem>,
-    finished: Vec<DownloadItem>,
-    pub(crate) paused: bool,
-    #[serde(skip)]
-    pub(crate) running: Option<Running>,
-    /// Never written: a forgotten "power off" must not outlive the run.
-    #[serde(skip)]
-    pub(crate) when_done: WhenDone,
-}
-
-pub(crate) struct Running {
-    pub(crate) id: GameId,
-    pub(crate) cancel: CancellationToken,
-    /// Why the run was interrupted.
-    pub(crate) stop: Option<StopReason>,
-    /// Signaled once `run_download` finishes tearing down this download.
-    pub(crate) done: tokio::sync::watch::Sender<bool>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StopReason {
-    Pause,
-    Cancel { keep_files: bool },
-}
-
-fn paused_snapshot(progress: InstallProgress) -> InstallProgress {
-    InstallProgress {
-        percent: progress.percent,
-        bytes_done: progress.bytes_done,
-        bytes_total: progress.bytes_total,
-        ..Default::default()
-    }
-}
-
-fn file() -> std::path::PathBuf {
-    Paths::get().state_dir().join("downloads.json")
-}
-
-impl QueueState {
-    pub(crate) fn load() -> Self {
-        Self::load_from(&file())
-    }
-
-    pub(crate) fn load_from(path: &std::path::Path) -> Self {
-        let mut s: QueueState = json_store::read_or_default(path);
-        for item in &mut s.active {
-            if item.state == DownloadState::Running {
-                item.state = DownloadState::Queued;
-            }
-        }
-        if s.active.is_empty() {
-            s.paused = false;
-        }
-        s
-    }
-
-    pub(crate) fn save(&self) {
-        if let Err(e) = json_store::write(&file(), self) {
-            tracing::error!("saving download queue: {e:#}");
-        }
-    }
-
-    fn snapshot(&self) -> DownloadQueueSnapshot {
-        DownloadQueueSnapshot {
-            active: self.active.clone(),
-            finished: self.finished.clone(),
-            paused: self.paused,
-            when_done: self.when_done.choice,
-            countdown: self.when_done.countdown(),
-        }
-    }
-
-    pub(crate) fn finish(
-        &mut self,
-        mut item: DownloadItem,
-        state: DownloadState,
-        error: Option<String>,
-    ) {
-        item.state = state;
-        item.error = error;
-        item.finished_at = Some(util::unix_now());
-        item.progress = None;
-        self.finished.insert(0, item);
-        self.finished.truncate(FINISHED_LIMIT);
-    }
-
-    /// Put `id` at the front of `active`, unpause the queue, and pause any
-    /// other running download so the worker switches to `id` next.
-    fn prioritize(&mut self, id: &GameId) -> bool {
-        let Some(pos) = self.active.iter().position(|i| &i.id == id) else {
-            return false;
-        };
-        if pos == 0 && !self.paused && self.running.as_ref().is_some_and(|r| &r.id == id) {
-            return false;
-        }
-        if pos > 0 {
-            let item = self.active.remove(pos);
-            self.active.insert(0, item);
-        }
-        self.paused = false;
-        if let Some(r) = self.running.as_mut()
-            && &r.id != id
-        {
-            r.stop = Some(StopReason::Pause);
-            r.cancel.cancel();
-        }
-        true
-    }
-}
+use crate::Backend;
+use crate::download_space::{self, SpaceShortfall};
 
 impl Backend {
     pub fn downloads(&self) -> DownloadQueueSnapshot {
         self.downloads.lock().snapshot()
     }
 
-    /// Whether a game is queued or downloading.
+    /// Whether a game is queued, paused, or downloading.
     pub fn is_queued(&self, id: &GameId) -> bool {
         self.downloads.lock().active.iter().any(|i| &i.id == id)
     }
@@ -182,7 +39,13 @@ impl Backend {
     /// Queue an install. An already-installed game is refused: reinstalling
     /// over a live install would replace its store records (use repair or
     /// modify instead).
-    pub fn enqueue_install(&self, id: GameId, title: String, request: InstallRequest, size: u64) {
+    pub fn enqueue_install(
+        &self,
+        id: GameId,
+        title: String,
+        request: irori_core::InstallRequest,
+        size: u64,
+    ) {
         if self.game(&id).is_some_and(|g| g.is_installed) {
             tracing::warn!("refusing to install {id}: already installed");
             self.bus.notice(
@@ -215,6 +78,7 @@ impl Backend {
                 title,
                 kind,
                 state: DownloadState::Queued,
+                user_paused: false,
                 added_at: util::unix_now(),
                 started_at: None,
                 finished_at: None,
@@ -244,12 +108,15 @@ impl Backend {
         }
     }
 
-    /// Pause the queue; the running download stops and resumes later.
+    /// Pause the entire store download queue; running downloads stop and
+    /// resume later when [`Self::resume_downloads`] is called.
     pub fn pause_downloads(&self) {
         let mut q = self.downloads.lock();
         q.paused = true;
-        if let Some(r) = q.running.as_mut() {
-            r.stop = Some(StopReason::Pause);
+        for r in q.running.values_mut() {
+            r.stop = Some(StopReason::Pause {
+                user_initiated: false,
+            });
             r.cancel.cancel();
         }
         q.save();
@@ -257,21 +124,85 @@ impl Backend {
         self.bus.emit(Event::DownloadQueueChanged);
     }
 
+    /// Resume the store download queue and any individually paused items.
     pub fn resume_downloads(&self) {
         {
             let mut q = self.downloads.lock();
             q.paused = false;
+            for item in &mut q.active {
+                item.user_paused = false;
+                if item.state == DownloadState::Paused
+                    && !self.is_extension_download_held(&item.id.runner)
+                {
+                    item.state = DownloadState::Queued;
+                }
+            }
             q.save();
         }
         self.bus.emit(Event::DownloadQueueChanged);
         self.downloads_wake.notify_one();
     }
 
-    /// Remove a queued item, or stop the running one. `keep_files` keeps the
-    /// partial download so a later install can resume it.
+    /// Pause one store download without affecting other active slots.
+    pub fn pause_download(&self, id: &GameId) {
+        let mut changed = false;
+        {
+            let mut q = self.downloads.lock();
+            if let Some(r) = q.running.get_mut(id) {
+                r.stop = Some(StopReason::Pause {
+                    user_initiated: true,
+                });
+                r.cancel.cancel();
+                changed = true;
+            } else if let Some(item) = q.active.iter_mut().find(|i| &i.id == id)
+                && item.state != DownloadState::Paused
+            {
+                item.state = DownloadState::Paused;
+                item.user_paused = true;
+                q.save();
+                changed = true;
+            }
+        }
+        if changed {
+            self.bus.emit(Event::DownloadQueueChanged);
+        }
+    }
+
+    /// Resume one paused store download without disturbing other active or
+    /// individually paused downloads.
+    pub fn resume_download(&self, id: &GameId) {
+        {
+            let mut q = self.downloads.lock();
+            let Some(pos) = q.active.iter().position(|i| &i.id == id) else {
+                return;
+            };
+            if q.active[pos].state == DownloadState::Running || q.running.contains_key(id) {
+                return;
+            }
+            if q.paused {
+                q.paused = false;
+                for item in &mut q.active {
+                    if &item.id != id && item.state != DownloadState::Running {
+                        item.user_paused = true;
+                        item.state = DownloadState::Paused;
+                    }
+                }
+            }
+            q.active[pos].user_paused = false;
+            if q.active[pos].state == DownloadState::Paused {
+                q.active[pos].state = DownloadState::Queued;
+            }
+            q.save();
+        }
+        self.bus.emit(Event::DownloadQueueChanged);
+        self.downloads_wake.notify_one();
+    }
+
+    /// Remove a queued/paused item, or stop one running download without
+    /// affecting other active slots. `keep_files` keeps partial files for resume.
     pub fn cancel_download(&self, id: &GameId, keep_files: bool) {
         let mut q = self.downloads.lock();
-        if let Some(r) = q.running.as_mut().filter(|r| &r.id == id) {
+        if let Some(r) = q.running.get_mut(id) {
             r.stop = Some(StopReason::Cancel { keep_files });
             r.cancel.cancel();
             return;
@@ -287,8 +218,6 @@ impl Backend {
             drop(q);
             self.statuses.clear(id);
             self.bus.emit(Event::DownloadQueueChanged);
-            // A paused download, or one a restart left waiting, may have
-            // written files already: they go as a running one's would.
             if install && !keep_files {
                 let b = self.clone();
                 let id = id.clone();
@@ -316,28 +245,21 @@ impl Backend {
         }
     }
 
-    /// Move a queued item to `index` within the waiting items (the running item
-    /// keeps its place).
+    /// Move a waiting item to `index` among the waiting items (running items
+    /// keep their slots).
     pub fn reorder_download(&self, id: &GameId, index: usize) {
         let mut q = self.downloads.lock();
-        let first_movable = usize::from(q.running.is_some() && !q.active.is_empty());
-        let Some(pos) = q.active.iter().position(|i| &i.id == id) else {
-            return;
-        };
-        if pos < first_movable {
+        if !q.reorder_waiting(id, index) {
             return;
         }
-        let item = q.active.remove(pos);
-        let target = (index + first_movable).min(q.active.len());
-        q.active.insert(target, item);
         q.save();
         drop(q);
         self.bus.emit(Event::DownloadQueueChanged);
     }
 
-    /// Move `id` to the front of the active queue and start downloading it now.
-    /// If another item is running, it pauses cleanly (retaining its committed
-    /// progress) and drops to the top of the waiting list.
+    /// Move `id` to the front of waiting items and wake the worker without
+    /// cancelling other running downloads. Starts immediately if a concurrency
+    /// slot is open; otherwise claims the very next freed slot.
     pub fn prioritize_download(&self, id: &GameId) {
         let mut q = self.downloads.lock();
         if !q.prioritize(id) {
@@ -360,15 +282,12 @@ impl Backend {
     /// Queue a failed download of `id` again, as it was asked for. `false`
     /// when its last download didn't fail (or is no longer in the history).
     pub fn retry_download(&self, id: &GameId) -> bool {
-        // Check library state before locking the queue to keep lock order
-        // consistent with `enqueue_install`.
         let already_installed = self.game(id).is_some_and(|g| g.is_installed);
         {
             let mut q = self.downloads.lock();
             if q.active.iter().any(|i| &i.id == id) {
                 return false;
             }
-            // Most recent first: a later success makes the failure moot.
             let Some(failed) = q
                 .finished
                 .iter()
@@ -392,6 +311,7 @@ impl Backend {
                 title: item.title,
                 kind: item.kind,
                 state: DownloadState::Queued,
+                user_paused: false,
                 added_at: util::unix_now(),
                 started_at: None,
                 finished_at: None,
@@ -415,6 +335,7 @@ impl Backend {
         self.bus.emit(Event::DownloadQueueChanged);
     }
 
+    /// Event-driven multi-slot download coordinator (`1..=3` concurrent slots).
     pub(crate) async fn download_worker(&self) {
         if !self.stores_ready() {
             let mut rx = self.stores_ready_tx.subscribe();
@@ -424,16 +345,37 @@ impl Backend {
             }
         }
         loop {
-            let (next, paused_changed) = {
+            let made_progress = self.admit_and_spawn_slots().await;
+            if !made_progress {
+                self.downloads_wake.notified().await;
+            }
+        }
+    }
+
+    /// Sequentially admit eligible queued items in strict queue order under
+    /// `space_admit_lock` (never holding `self.downloads` across `.await`) and
+    /// spawn each admitted slot concurrently onto `irori-io`.
+    async fn admit_and_spawn_slots(&self) -> bool {
+        let _admit = self.space_admit_lock.lock().await;
+        let mut skipped: HashSet<GameId> = HashSet::new();
+        let mut made_progress = false;
+        loop {
+            let limit = self.settings.app().clamped_max_concurrent_downloads();
+            let (candidate, admitted_store, paused_changed) = {
                 let mut q = self.downloads.lock();
-                // Working offline holds the queue; switching back wakes it.
-                if q.paused || q.running.is_some() || self.working_offline() {
-                    (None, false)
+                if q.paused || self.working_offline() || q.running.len() >= limit {
+                    (None, Vec::new(), false)
                 } else {
+                    let q_ref = &mut *q;
+                    let steam_running = q_ref.running.keys().any(|id| id.runner == Runner::Steam);
                     let mut paused_changed = false;
                     let mut chosen = None;
-                    for item in &mut q.active {
-                        if !matches!(item.state, DownloadState::Queued | DownloadState::Paused) {
+                    for item in &mut q_ref.active {
+                        if skipped.contains(&item.id)
+                            || item.user_paused
+                            || q_ref.running.contains_key(&item.id)
+                            || !matches!(item.state, DownloadState::Queued | DownloadState::Paused)
+                        {
                             continue;
                         }
                         if self.is_extension_download_held(&item.id.runner) {
@@ -443,41 +385,212 @@ impl Backend {
                             }
                             continue;
                         }
-                        item.state = DownloadState::Running;
-                        item.progress = None;
-                        item.started_at.get_or_insert(util::unix_now());
-                        let item = item.clone();
-                        let cancel = CancellationToken::new();
-                        let (done, _) = tokio::sync::watch::channel(false);
-                        q.running = Some(Running {
-                            id: item.id.clone(),
+                        if item.id.runner == Runner::Steam && steam_running {
+                            continue;
+                        }
+                        if self.has_conflicting_game_op(&item.id) {
+                            continue;
+                        }
+                        chosen = Some(item.clone());
+                        break;
+                    }
+                    if paused_changed {
+                        q_ref.save();
+                    }
+                    let admitted = if chosen.is_some() {
+                        self.admitted_running_needs(q_ref)
+                    } else {
+                        Vec::new()
+                    };
+                    (chosen, admitted, paused_changed)
+                }
+            };
+            if paused_changed && candidate.is_none() {
+                self.bus.emit(Event::DownloadQueueChanged);
+            }
+            let Some(cand) = candidate else {
+                break;
+            };
+            if let Err(shortfall) = self.admit_disk_space(&cand, admitted_store).await {
+                self.fail_space_shortfall(&cand, shortfall);
+                made_progress = true;
+                continue;
+            }
+            let started = {
+                let mut q = self.downloads.lock();
+                let q_ref = &mut *q;
+                if q_ref.paused || self.working_offline() || q_ref.running.len() >= limit {
+                    None
+                } else if let Some(item) = q_ref.active.iter_mut().find(|i| {
+                    i.id == cand.id
+                        && !i.user_paused
+                        && !q_ref.running.contains_key(&i.id)
+                        && matches!(i.state, DownloadState::Queued | DownloadState::Paused)
+                }) {
+                    item.state = DownloadState::Running;
+                    item.progress = None;
+                    item.started_at.get_or_insert(util::unix_now());
+                    let item = item.clone();
+                    let cancel = CancellationToken::new();
+                    let (done, _) = tokio::sync::watch::channel(false);
+                    q_ref.running.insert(
+                        item.id.clone(),
+                        Running {
                             cancel: cancel.clone(),
                             stop: None,
                             done,
-                        });
-                        chosen = Some((item, cancel));
-                        break;
-                    }
-                    if chosen.is_some() || paused_changed {
-                        q.save();
-                    }
-                    (chosen, paused_changed)
+                            admitted: true,
+                        },
+                    );
+                    q_ref.save();
+                    Some((item, cancel))
+                } else {
+                    skipped.insert(cand.id.clone());
+                    None
                 }
             };
-            if paused_changed && next.is_none() {
+            if let Some((item, cancel)) = started {
+                made_progress = true;
                 self.bus.emit(Event::DownloadQueueChanged);
-            }
-            match next {
-                Some((item, cancel)) => {
-                    self.bus.emit(Event::DownloadQueueChanged);
-                    self.reconcile_bandwidth_limits();
-                    self.run_download(item, cancel).await;
-                    self.reconcile_bandwidth_limits();
-                    self.queue_ran();
-                }
-                None => self.downloads_wake.notified().await,
+                self.reconcile_bandwidth_limits();
+                let b = self.clone();
+                self.spawn(async move {
+                    Box::pin(b.run_download(item, cancel)).await;
+                });
             }
         }
+        made_progress
+    }
+
+    fn has_conflicting_game_op(&self, id: &GameId) -> bool {
+        self.statuses.get(id).is_some_and(|s| {
+            matches!(
+                s.kind,
+                StatusKind::Playing
+                    | StatusKind::Launching
+                    | StatusKind::Repairing
+                    | StatusKind::Uninstalling
+                    | StatusKind::Moving
+            )
+        })
+    }
+
+    fn admitted_running_needs(&self, q: &QueueState) -> Vec<(PathBuf, u64)> {
+        q.active
+            .iter()
+            .filter(|item| q.running.get(&item.id).is_some_and(|r| r.admitted))
+            .filter_map(|item| {
+                let progress = self
+                    .statuses
+                    .get(&item.id)
+                    .and_then(|s| s.progress)
+                    .or(item.progress);
+                let path = match &item.kind {
+                    DownloadKind::Install(req)
+                        if req.installer.is_none() && !req.path.as_os_str().is_empty() =>
+                    {
+                        req.path.clone()
+                    }
+                    DownloadKind::Update(_) => self.game(&item.id)?.install_path()?.to_path_buf(),
+                    _ => return None,
+                };
+                let left = download_space::remaining_bytes(item, progress);
+                (left > 0).then_some((path, left))
+            })
+            .collect()
+    }
+
+    async fn admit_disk_space(
+        &self,
+        item: &DownloadItem,
+        admitted_store: Vec<(PathBuf, u64)>,
+    ) -> Result<(), SpaceShortfall> {
+        let DownloadKind::Install(req) = &item.kind else {
+            return Ok(());
+        };
+        if item.download_size == 0 || req.installer.is_some() || req.path.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let progress = self
+            .statuses
+            .get(&item.id)
+            .and_then(|s| s.progress)
+            .or(item.progress);
+        let needed = download_space::remaining_bytes(item, progress);
+        if needed == 0 {
+            return Ok(());
+        }
+        let web_needs = download_space::web_running_needs(&self.web.web_downloads().active);
+        let path = req.path.clone();
+        #[cfg(test)]
+        let probe = self.downloads.lock().disk_probe.clone();
+        self.spawn_blocking(move || {
+            #[cfg(test)]
+            if let Some(probe) = probe {
+                return download_space::check_start_space(
+                    &path,
+                    needed,
+                    &admitted_store,
+                    &web_needs,
+                    |p| probe(p),
+                );
+            }
+            download_space::check_start_space(
+                &path,
+                needed,
+                &admitted_store,
+                &web_needs,
+                download_space::this_disk,
+            )
+        })
+        .await
+        .unwrap_or(Ok(()))
+    }
+
+    fn fail_space_shortfall(&self, item: &DownloadItem, shortfall: SpaceShortfall) {
+        let needed = util::format_bytes(shortfall.needed);
+        let free = util::format_bytes(shortfall.free);
+        let err = format!(
+            "Not enough free space on {} ({needed} needed with active downloads, {free} free)",
+            shortfall.disk_label
+        );
+        {
+            let mut q = self.downloads.lock();
+            if let Some(pos) = q
+                .active
+                .iter()
+                .position(|i| i.id == item.id && !q.running.contains_key(&i.id))
+            {
+                let removed = q.active.remove(pos);
+                if q.active.is_empty() {
+                    q.paused = false;
+                }
+                q.finish(removed, DownloadState::Failed, Some(err.clone()));
+                q.save();
+            } else {
+                return;
+            }
+        }
+        self.statuses.clear(&item.id);
+        self.bus.notice(
+            Notice::new(
+                NoticeLevel::Error,
+                format!("{} failed to download", item.title),
+            )
+            .keys(
+                "shell.notice.download_failed",
+                Some("shell.notice.download_space_short"),
+                &[
+                    ("title", &item.title),
+                    ("disk", &shortfall.disk_label),
+                    ("needed", &needed),
+                    ("free", &free),
+                ],
+            )
+            .game(item.id.clone()),
+        );
+        self.bus.emit(Event::DownloadQueueChanged);
+        self.queue_ran();
     }
 
     async fn run_download(&self, item: DownloadItem, cancel: CancellationToken) {
@@ -524,7 +637,7 @@ impl Backend {
             }
         };
 
-        let running = self.downloads.lock().running.take();
+        let running = self.downloads.lock().running.remove(&id);
         let (stop, done_tx) = match running {
             Some(r) => (r.stop, Some(r.done)),
             None => (None, None),
@@ -548,14 +661,17 @@ impl Backend {
         let after = {
             let mut q = self.downloads.lock();
             let pos = q.active.iter().position(|i| i.id == id);
-            let (after, state, error) = match (stop, outcome) {
-                _ if held_extension => (After::Paused, DownloadState::Paused, None),
-                (Some(StopReason::Pause), _) => (After::Paused, DownloadState::Paused, None),
+            let (after, state, user_paused, error) = match (stop, outcome) {
+                _ if held_extension => (After::Paused, DownloadState::Paused, false, None),
+                (Some(StopReason::Pause { user_initiated }), _) => {
+                    (After::Paused, DownloadState::Paused, user_initiated, None)
+                }
                 (Some(StopReason::Cancel { keep_files }), _) => (
                     After::Canceled {
                         delete_files: !keep_files,
                     },
                     DownloadState::Canceled,
+                    false,
                     None,
                 ),
                 (None, Outcome::Abort) => (
@@ -563,16 +679,21 @@ impl Backend {
                         delete_files: false,
                     },
                     DownloadState::Canceled,
+                    false,
                     None,
                 ),
-                (None, Outcome::Done) => (After::Done, DownloadState::Done, None),
-                (None, Outcome::Error(e)) => {
-                    (After::Failed(e.clone()), DownloadState::Failed, Some(e))
-                }
+                (None, Outcome::Done) => (After::Done, DownloadState::Done, false, None),
+                (None, Outcome::Error(e)) => (
+                    After::Failed(e.clone()),
+                    DownloadState::Failed,
+                    false,
+                    Some(e),
+                ),
             };
             if let Some(p) = pos {
                 if state == DownloadState::Paused {
                     q.active[p].state = DownloadState::Paused;
+                    q.active[p].user_paused = user_paused;
                     q.active[p].progress = paused_progress;
                 } else {
                     let it = q.active.remove(p);
@@ -622,15 +743,19 @@ impl Backend {
         if let Some(done) = done_tx {
             done.send_replace(true);
         }
+        self.reconcile_bandwidth_limits();
         self.bus.emit(Event::DownloadQueueChanged);
+        self.downloads_wake.notify_one();
+        self.queue_ran();
     }
 
-    /// Operation context wired to the status registry.
+    /// Operation context wired to the status registry and shared bandwidth limiter.
     pub fn op_context(&self, id: &GameId, cancel: CancellationToken) -> OpContext {
         let statuses = self.statuses.clone();
         let progress_id = id.clone();
         let step_statuses = self.statuses.clone();
         let step_id = id.clone();
+        let limiter = self.rate_limiter.clone();
         OpContext {
             progress: Arc::new(move |p| statuses.progress(&progress_id, p)),
             cancel,
@@ -639,90 +764,15 @@ impl Backend {
             log_file: (!self.settings.app().disable_logs)
                 .then(|| Paths::get().operation_log_file(id)),
             settings: Some(Arc::new(self.settings.game(id))),
+            rate_limiter: Some(Arc::new(move |n| {
+                if n == 0 {
+                    limiter.limit()
+                } else {
+                    limiter.reserve(n).as_nanos().min(u64::MAX as u128) as u64
+                }
+            })),
         }
     }
-}
-
-/// How long a pause or cancel waits for the store to stop on its own.
-const STOP_GRACE: Duration = Duration::from_secs(15);
-
-/// Run `work` until it finishes, or until `grace` after `cancel` fired. A
-/// store that misses the cancel (stuck fetching a manifest, a request with no
-/// timeout) must not hold up the whole queue; dropping the future stops it.
-pub(crate) async fn stop_within<T>(
-    work: impl Future<Output = T>,
-    cancel: &CancellationToken,
-    grace: Duration,
-) -> Option<T> {
-    tokio::select! {
-        biased;
-        result = work => Some(result),
-        () = async {
-            cancel.cancelled().await;
-            tokio::time::sleep(grace).await;
-        } => None,
-    }
-}
-
-/// Split a total download speed cap (`0` = unlimited) across the native `depot`
-/// engine and `aria2c` so their combined throughput stays within `1x` cap.
-pub(crate) fn split_bandwidth_budget(
-    total_cap: u64,
-    depot_active: bool,
-    aria2_active: bool,
-) -> (u64, u64) {
-    if total_cap == 0 {
-        return (0, 0);
-    }
-    if depot_active && aria2_active {
-        let depot = (total_cap / 2).max(1);
-        let aria2 = total_cap.saturating_sub(depot).max(1);
-        (depot, aria2)
-    } else {
-        (total_cap, total_cap)
-    }
-}
-
-/// Whether a failed download-queue operation had already moved past
-/// downloading into installing/extracting/running an installer.
-fn is_install_phase_failure(kind: &DownloadKind, last_step: Option<&str>) -> bool {
-    if !matches!(kind, DownloadKind::Install(_)) {
-        return false;
-    }
-    let Some(step) = last_step.map(str::trim).filter(|s| !s.is_empty()) else {
-        return false;
-    };
-    let lower = step.to_ascii_lowercase();
-    !lower.starts_with("download")
-        && !lower.starts_with("fetch")
-        && !lower.starts_with("checking")
-        && !lower.starts_with("verif")
-        && !lower.starts_with("prepar")
-}
-
-/// The notice of a finished install or update: what it was, and how big
-/// when the store said.
-fn finished_notice(item: &DownloadItem) -> Notice {
-    let (verb, key) = match item.kind {
-        DownloadKind::Install(_) => ("installed", "shell.notice.installed"),
-        DownloadKind::Update(_) => ("updated", "shell.notice.updated"),
-    };
-    let notice = Notice::new(NoticeLevel::Success, format!("{} {verb}", item.title));
-    let notice = if item.download_size > 0 {
-        let size = util::format_bytes(item.download_size);
-        notice.keys(
-            key,
-            Some("shell.notice.ready_to_play_size"),
-            &[("title", &item.title), ("size", &size)],
-        )
-    } else {
-        notice.keys(
-            key,
-            Some("shell.notice.ready_to_play"),
-            &[("title", &item.title)],
-        )
-    };
-    notice.game(item.id.clone())
 }
 
 #[cfg(test)]

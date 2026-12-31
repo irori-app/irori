@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Cena spadła do ustawionego progu.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Nie udało się pobrać {title}",
+  "shell.notice.download_space_short": "Za mało wolnego miejsca na {disk} (wymagane {needed} z aktywnymi pobraniami, wolne {free})",
   "shell.notice.downloads_finished": "Pobieranie zakończone",
   "shell.notice.downloads_paused": "Pobieranie wstrzymane",
   "shell.notice.downloads_paused_message": "Jesteś offline. Pobieranie zostanie wznowione po przywróceniu połączenia.",

@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "已降至您設定的目標價格。",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "{title} 下載失敗",
+  "shell.notice.download_space_short": "{disk} 可用空間不足（含進行中的下載共需 {needed}，剩餘 {free}）",
   "shell.notice.downloads_finished": "下載已完成",
   "shell.notice.downloads_paused": "下載已暫停",
   "shell.notice.downloads_paused_message": "你目前處於離線狀態。恢復連線後將繼續下載。",

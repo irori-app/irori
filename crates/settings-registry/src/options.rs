@@ -516,6 +516,10 @@ pub(super) const NEEDS_PREVIEW_SOUND: &[Condition] = &[
     ),
 ];
 
+/// `iroriMaxConcurrentDownloads`: simultaneous store installs/updates (`1..=3`).
+pub(super) const CONCURRENT_DOWNLOADS: &[ChoiceOption] =
+    &[num_raw(1, "1"), num_raw(2, "2"), num_raw(3, "3")];
+
 /// `iroriWineDpi`: Windows DPI (`LogPixels`) applied to Linux Wine/Proton prefixes.
 pub(super) const WINE_DPI: &[ChoiceOption] = &[
     num_opt(0, "settings.option.wine_dpi.default"),

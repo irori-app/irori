@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Доповнює відсутні описи, жанри та зображення під час відкриття гри.",
   "settings.field.mangohud_hidden.help": "MangoHud завантажується з грою, але не показується; оверлей у грі покаже його, коли потрібно.",
   "settings.field.mangohud_hidden.label": "Запускати MangoHud прихованим",
+  "settings.field.max_concurrent_downloads.label": "Одночасні завантаження",
+  "settings.field.max_concurrent_downloads.tip": "Скільки встановлень або оновлень із магазинів можуть завантажуватися одночасно (від 1 до 3).",
   "settings.field.max_download_speed.label": "Обмеження швидкості завантаження",
   "settings.field.max_download_speed.tip": "Обмежує швидкість завантаження в КБ/с (наприклад, 5000 КБ/с це приблизно 5 МБ/с), щоб браузер і голосові дзвінки не гальмували під час завантаження.",
   "settings.field.max_recent_games.label": "Ліміт нещодавніх ігор",

@@ -113,6 +113,9 @@ serde_flat::define_app_settings! {
     pub max_workers: u32,
     /// Download bandwidth limit in KiB/s (0 = unlimited).
     pub max_download_speed: u32,
+    /// Maximum concurrent store installs/updates (`1..=3`, default `2`). Irori-only.
+    #[serde(rename = "iroriMaxConcurrentDownloads", default = "super::web_downloads::default_max_concurrent_downloads")]
+    pub max_concurrent_downloads: u32,
     pub minimize_on_launch: bool,
     pub start_in_console_mode: bool,
     pub start_in_tray: bool,
@@ -689,6 +692,7 @@ impl Default for AppSettings {
             max_recent_games: 8,
             max_workers: 0,
             max_download_speed: 0,
+            max_concurrent_downloads: super::DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             minimize_on_launch: false,
             start_in_console_mode: false,
             start_in_tray: false,

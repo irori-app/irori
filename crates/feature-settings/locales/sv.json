@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Fyller i saknade beskrivningar, genrer och bilder när du öppnar ett spel.",
   "settings.field.mangohud_hidden.help": "MangoHud läses in med spelet utan att visas; överlägget i spelet visar det när du vill.",
   "settings.field.mangohud_hidden.label": "Starta MangoHud dolt",
+  "settings.field.max_concurrent_downloads.label": "Samtidiga nedladdningar",
+  "settings.field.max_concurrent_downloads.tip": "Hur många butiksinstallationer eller uppdateringar som kan laddas ner samtidigt (1 till 3).",
   "settings.field.max_download_speed.label": "Gräns för nedladdningshastighet",
   "settings.field.max_download_speed.tip": "Begränsar nedladdningshastigheten i KB/s (till exempel är 5000 KB/s ungefär 5 MB/s) så att surf och röstsamtal flyter på medan du laddar ner.",
   "settings.field.max_recent_games.label": "Gräns för senaste spel",

@@ -230,12 +230,13 @@ impl GamePage {
                 } else {
                     "game.hero.cancel_install"
                 };
+                let pause_id = id.clone();
                 row.child(
                     large_pill("primary-action", t("game.hero.pause"))
                         .outline()
                         .icon(IconName::Pause)
                         .tooltip(t("game.hero.pause_tooltip"))
-                        .on_click(|_, _, cx| ops::pause_downloads(cx)),
+                        .on_click(move |_, _, cx| ops::pause_download(&pause_id, cx)),
                 )
                 .child(cancel_download_btn(id, t(cancel_key), update))
             }
@@ -252,25 +253,16 @@ impl GamePage {
                     game.is_installed,
                 )),
             PrimaryAction::Queued => {
-                let position = models(cx)
-                    .downloads
-                    .read(cx)
-                    .queue
-                    .active
-                    .iter()
-                    .position(|i| i.id == self.id);
+                let place = models(cx).downloads.read(cx).queue.queue_place(&self.id);
                 row.child(
                     large_pill("primary-action", t("game.action.remove_from_queue"))
                         .outline()
                         .icon(IconName::X)
                         .on_click(run_primary),
                 )
-                .when_some(position, |r, p| {
+                .when_some(place, |r, p| {
                     r.child(sm(
-                        t_args(
-                            "game.hero.queue_position",
-                            &[("position", &(p + 1).to_string())],
-                        ),
+                        t_args("game.hero.queue_position", &[("position", &p.to_string())]),
                         cx.theme().muted_foreground,
                     ))
                 })

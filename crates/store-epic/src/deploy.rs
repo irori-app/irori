@@ -131,12 +131,16 @@ fn remove_empty_dirs(dir: &Path, keep_root: bool) {
 }
 
 impl EpicStore {
-    fn depot_options(&self, app: &str) -> irori_depot::Options {
+    fn depot_options(&self, app: &str, ctx: &OpContext) -> irori_depot::Options {
         let settings = (self.settings)();
         irori_depot::Options {
             workers: 0,
             max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
             journal: Some(self.layout.resume_file(app)),
+            rate_limiter: ctx
+                .rate_limiter
+                .clone()
+                .map(irori_depot::SharedRateLimiter::from_hook),
             ..Default::default()
         }
     }
@@ -392,7 +396,7 @@ impl EpicStore {
             ctx,
         } = d;
         let client = self.client().await?;
-        let mut opts = self.depot_options(app);
+        let mut opts = self.depot_options(app, ctx);
         if use_signed_url {
             opts.signer = Some(irori_depot::Signer(Arc::new(ChunkSigner::new(
                 client.clone(),

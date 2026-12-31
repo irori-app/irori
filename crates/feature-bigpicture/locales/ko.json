@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent}% · {count}개 대기 중",
   "bigpicture.downloads.queued_one": "{title} · {count}개 대기 중",
   "bigpicture.downloads.queued_other": "{title} · {count}개 대기 중",
+  "bigpicture.downloads.running_multi": "{count}개 다운로드 중 · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "{count}개 다운로드 중",
   "bigpicture.drawer.media_activity": "미디어 및 활동",
   "bigpicture.drawer.mods": "모드",
   "bigpicture.drawer.power": "전원",

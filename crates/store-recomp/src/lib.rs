@@ -117,6 +117,7 @@ pub struct RecompStore {
     auto_discover_roms: bool,
     local_achievements: AchievementCache,
     state: RwLock<State>,
+    files_lock: tokio::sync::Mutex<()>,
 }
 
 impl RecompStore {
@@ -131,6 +132,7 @@ impl RecompStore {
             auto_discover_roms: true,
             local_achievements,
             state: RwLock::new(State::default()),
+            files_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -146,6 +148,7 @@ impl RecompStore {
             auto_discover_roms: false,
             local_achievements,
             state: RwLock::new(State::default()),
+            files_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -399,6 +402,7 @@ impl RecompStore {
         &self,
         f: impl FnOnce(&mut records::InstalledMap),
     ) -> Result<()> {
+        let _guard = self.files_lock.lock().await;
         let snapshot = {
             let mut s = self.state.write();
             f(&mut s.installed);

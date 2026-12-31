@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent}% · у черзі: {count}",
   "bigpicture.downloads.queued_one": "{title} · у черзі: {count}",
   "bigpicture.downloads.queued_other": "{title} · у черзі: {count}",
+  "bigpicture.downloads.running_multi": "Завантажується {count} · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "Завантажується {count}",
   "bigpicture.drawer.media_activity": "Медіа та активність",
   "bigpicture.drawer.mods": "Моди",
   "bigpicture.drawer.power": "Живлення",

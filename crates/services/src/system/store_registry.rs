@@ -146,26 +146,25 @@ impl Backend {
     /// partial files) and cancel + await completion of any currently running
     /// download for `runner` before unregistering its store.
     pub(crate) async fn cancel_and_await_store_downloads(&self, runner: &Runner) {
-        let (wait_rx, cleared_ids, changed) = {
+        let (wait_rxs, cleared_ids, changed) = {
             let mut q = self.downloads.lock();
-            let running_id = q
-                .running
-                .as_ref()
-                .filter(|r| &r.id.runner == runner)
-                .map(|r| r.id.clone());
-            let mut wait_rx = None;
+            let mut running_ids: HashSet<GameId> = HashSet::new();
+            let mut wait_rxs = Vec::new();
             let mut changed = false;
-            if let Some(r) = q.running.as_mut().filter(|r| &r.id.runner == runner) {
-                r.stop = Some(crate::downloads::StopReason::Cancel { keep_files: true });
-                r.cancel.cancel();
-                wait_rx = Some(r.done.subscribe());
-                changed = true;
+            for (id, r) in &mut q.running {
+                if &id.runner == runner {
+                    r.stop = Some(crate::downloads::StopReason::Cancel { keep_files: true });
+                    r.cancel.cancel();
+                    wait_rxs.push(r.done.subscribe());
+                    running_ids.insert(id.clone());
+                    changed = true;
+                }
             }
             let mut cleared_ids = Vec::new();
             let mut idx = 0;
             while idx < q.active.len() {
                 let item = &q.active[idx];
-                if &item.id.runner == runner && running_id.as_ref() != Some(&item.id) {
+                if &item.id.runner == runner && !running_ids.contains(&item.id) {
                     let removed = q.active.remove(idx);
                     cleared_ids.push(removed.id.clone());
                     q.finish(removed, crate::downloads::DownloadState::Canceled, None);
@@ -180,7 +179,7 @@ impl Backend {
             if changed {
                 q.save();
             }
-            (wait_rx, cleared_ids, changed)
+            (wait_rxs, cleared_ids, changed)
         };
         for id in &cleared_ids {
             self.statuses.clear(id);
@@ -188,13 +187,13 @@ impl Backend {
         if changed {
             self.bus.emit(Event::DownloadQueueChanged);
         }
-        if let Some(mut rx) = wait_rx
-            && rx.wait_for(|&done| done).await.is_err()
-        {
-            tracing::debug!(
-                runner = runner.id(),
-                "download completion channel closed before signaling"
-            );
+        for mut rx in wait_rxs {
+            if rx.wait_for(|&done| done).await.is_err() {
+                tracing::debug!(
+                    runner = runner.id(),
+                    "download completion channel closed before signaling"
+                );
+            }
         }
     }
 }

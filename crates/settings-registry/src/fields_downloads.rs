@@ -1,7 +1,7 @@
-use super::options::{NEEDS_AUTO_EXTRACT, NEEDS_BITTORRENT};
+use super::options::{CONCURRENT_DOWNLOADS, NEEDS_AUTO_EXTRACT, NEEDS_BITTORRENT};
 use super::types::{
     CustomKind,
-    FieldKind::{self, Custom, Panel, Text, Toggle},
+    FieldKind::{self, Choice, Custom, Panel, Text, Toggle},
     FieldSection::General,
     FieldSpec, PanelKind, TextKind, app,
 };
@@ -21,6 +21,22 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.max_download_speed.tip")
     .keywords(&["bandwidth", "speed", "limit", "throttle", "download", "kib"]),
+    app(
+        "iroriMaxConcurrentDownloads",
+        "settings.field.max_concurrent_downloads.label",
+        General,
+        "settings.group.downloads",
+        Choice(CONCURRENT_DOWNLOADS),
+    )
+    .tooltip("settings.field.max_concurrent_downloads.tip")
+    .keywords(&[
+        "concurrent",
+        "parallel",
+        "simultaneous",
+        "queue",
+        "download",
+        "slots",
+    ]),
     // ---- General: Web downloads & torrents ----
     web(
         "iroriWebDownloads.defaultFolder",

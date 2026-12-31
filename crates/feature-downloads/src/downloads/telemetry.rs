@@ -106,15 +106,7 @@ impl DownloadsView {
         if !self.queue.has_active() && web.active.is_empty() {
             return None;
         }
-        let store = self
-            .queue
-            .current
-            .as_ref()
-            .filter(|c| !c.paused)
-            .and_then(|c| models(cx).statuses.read(cx).get(&c.item.id))
-            .and_then(|s| s.progress)
-            .and_then(|p| p.download_speed)
-            .unwrap_or_default();
+        let (_, store, _, _) = super::active_store::aggregate_store_rates(&self.queue.running, cx);
         let rate = store.saturating_add(if web.paused { 0 } else { web.total_speed });
         let samples = recent_bar_samples(&self.speeds);
         let peak = samples.iter().copied().max().unwrap_or(0);
@@ -240,25 +232,15 @@ impl DownloadsView {
     }
 
     fn render_speed_bento_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let store_id = self
-            .queue
-            .current
-            .as_ref()
-            .filter(|c| !c.paused)
-            .map(|c| c.item.id.clone());
-        let store_speed = store_id
-            .as_ref()
-            .and_then(|id| models(cx).statuses.read(cx).get(id))
-            .and_then(|s| s.progress)
-            .and_then(|p| p.download_speed)
-            .unwrap_or(0);
+        let (store_active, store_speed, _, _) =
+            super::active_store::aggregate_store_rates(&self.queue.running, cx);
         let (web_transferring, web_speed) = {
             let web = &models(cx).downloads.read(cx).web;
             let transferring =
                 !web.paused && web.active.iter().any(|w| w.state.is_network_active());
             (transferring, if transferring { web.total_speed } else { 0 })
         };
-        if store_id.is_none() && !web_transferring {
+        if !store_active && !web_transferring {
             return None;
         }
 

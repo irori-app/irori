@@ -296,6 +296,7 @@ impl GogStore {
     }
 
     pub(crate) async fn set_pending(&self, app_name: &str, pending: Option<PendingInstall>) {
+        let _g = self.install_lock.lock().await;
         let map = {
             let mut st = self.state.write();
             match pending {
@@ -308,7 +309,6 @@ impl GogStore {
             tracing::warn!("{e:#}");
         }
     }
-
     /// Private branch password of a game (empty when none).
     pub async fn private_branch_password(&self, app_name: &str) -> String {
         self.private_branches()

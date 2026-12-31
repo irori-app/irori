@@ -359,6 +359,11 @@ async fn execute_download_plan_with_mode(
         max_bytes_per_sec: u64::from(exec.app.max_download_speed).saturating_mul(1024),
         journal: exec.journal_path,
         retries: if allow_http_loopback { 1 } else { 5 },
+        rate_limiter: exec
+            .ctx
+            .rate_limiter
+            .clone()
+            .map(irori_depot::SharedRateLimiter::from_hook),
         allow_unknown_size: false,
         strict_budget: true,
         ..Default::default()

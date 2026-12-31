@@ -158,6 +158,10 @@ impl EpicStore {
             },
             &irori_depot::Options {
                 journal: Some(self.layout.resume_file(overlay::APP_NAME)),
+                rate_limiter: ctx
+                    .rate_limiter
+                    .clone()
+                    .map(irori_depot::SharedRateLimiter::from_hook),
                 ..Default::default()
             },
             Arc::new(move |p: irori_depot::Progress| {

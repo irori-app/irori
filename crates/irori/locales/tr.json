@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Hedef fiyat uyarınıza düştü.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "{title} indirilemedi",
+  "shell.notice.download_space_short": "{disk} üzerinde yeterli boş alan yok (etkin indirmelerle {needed} gerekli, {free} boş)",
   "shell.notice.downloads_finished": "İndirmeler tamamlandı",
   "shell.notice.downloads_paused": "İndirmeler duraklatıldı",
   "shell.notice.downloads_paused_message": "Çevrimdışısın. Bağlantı geri geldiğinde indirmeler devam eder.",

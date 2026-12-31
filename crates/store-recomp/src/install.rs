@@ -37,6 +37,23 @@ pub(crate) struct InstallMeta {
     pub(crate) listed_version: Option<String>,
 }
 
+fn direct_depot_options(
+    settings: &irori_settings_schema::AppSettings,
+    url: String,
+    ctx: &OpContext,
+) -> irori_depot::Options {
+    irori_depot::Options {
+        workers: 0,
+        max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
+        signer: Some(irori_depot::Signer(Arc::new(DirectUrlSigner(url)))),
+        rate_limiter: ctx
+            .rate_limiter
+            .clone()
+            .map(irori_depot::SharedRateLimiter::from_hook),
+        ..Default::default()
+    }
+}
+
 struct DirectUrlSigner(String);
 
 impl irori_depot::UrlSigner for DirectUrlSigner {
@@ -242,7 +259,7 @@ impl RecompStore {
             digest,
             Vec::new(),
         );
-        let settings = (self.settings)();
+        let opts = direct_depot_options(&(self.settings)(), asset.download_url.clone(), ctx);
         let finished = match irori_depot::download(
             &irori_core_io::http::download_client(),
             irori_depot::Job {
@@ -250,14 +267,7 @@ impl RecompStore {
                 files: std::slice::from_ref(&depot_entry),
                 remove: &[],
             },
-            &irori_depot::Options {
-                workers: 0,
-                max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
-                signer: Some(irori_depot::Signer(Arc::new(DirectUrlSigner(
-                    asset.download_url.clone(),
-                )))),
-                ..Default::default()
-            },
+            &opts,
             progress_sink(ctx),
             &ctx.cancel,
         )

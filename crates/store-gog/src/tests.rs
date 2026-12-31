@@ -504,3 +504,24 @@ async fn init_treats_unreadable_sealed_auth_as_signed_out_and_marks_unreadable()
     );
     assert!(!irori_secrets::unreadable_logins());
 }
+
+#[tokio::test]
+async fn concurrent_set_pending_preserves_both_records() {
+    let f = fixture();
+    let p1 = crate::installed::PendingInstall {
+        install_path: f.root.join("game-a").to_string_lossy().into_owned(),
+        platform: irori_core::InstallPlatform::Linux,
+    };
+    let p2 = crate::installed::PendingInstall {
+        install_path: f.root.join("game-b").to_string_lossy().into_owned(),
+        platform: irori_core::InstallPlatform::Windows,
+    };
+    tokio::join!(
+        f.store.set_pending("app-a", Some(p1)),
+        f.store.set_pending("app-b", Some(p2)),
+    );
+    let saved: std::collections::HashMap<String, crate::installed::PendingInstall> =
+        json_store::read_or_default(&f.store.paths.pending_file());
+    assert!(saved.contains_key("app-a"));
+    assert!(saved.contains_key("app-b"));
+}

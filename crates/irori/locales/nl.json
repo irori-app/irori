@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Gedaald naar je doelprijs.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Downloaden van {title} mislukt",
+  "shell.notice.download_space_short": "Onvoldoende vrije ruimte op {disk} ({needed} nodig met actieve downloads, {free} vrij)",
   "shell.notice.downloads_finished": "Downloads voltooid",
   "shell.notice.downloads_paused": "Downloads gepauzeerd",
   "shell.notice.downloads_paused_message": "Je bent offline. Downloads gaan verder zodra de verbinding terug is.",

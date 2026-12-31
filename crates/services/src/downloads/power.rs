@@ -118,7 +118,8 @@ impl Backend {
         let (action, length) = {
             let q = self.downloads.lock();
             let w = &q.when_done;
-            let all_empty = q.active.is_empty() && !files_active && !web_active;
+            let all_empty =
+                q.active.is_empty() && q.running.is_empty() && !files_active && !web_active;
             let any_paused = q.paused || web_paused;
             if !countdown_due(w.choice, all_empty, any_paused, w.countdown.is_some()) {
                 return;

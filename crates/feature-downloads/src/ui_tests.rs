@@ -86,6 +86,7 @@ fn queued(runner: Runner, app: &str, state: DownloadState) -> DownloadItem {
         title: format!("Game {app}"),
         kind: DownloadKind::Install(InstallRequest::default()),
         state,
+        user_paused: false,
         added_at: 0,
         started_at: None,
         finished_at: None,
@@ -192,13 +193,15 @@ fn downloads_show_items_of_every_store_in_queue_order(cx: &mut TestAppContext) {
         let downloads = models(cx).downloads.clone();
         downloads.update(cx, |d, cx| {
             d.queue = DownloadQueueSnapshot {
-                active: vec![
-                    queued(Runner::Gog, "a", DownloadState::Running),
-                    queued(Runner::Zoom, "b", DownloadState::Queued),
-                    queued(Runner::Sideload, "c", DownloadState::Queued),
-                ],
-                finished: vec![queued(Runner::Nile, "d", DownloadState::Failed)],
-                paused: false,
+                view: irori_services::DownloadQueueView {
+                    active: vec![
+                        queued(Runner::Gog, "a", DownloadState::Running),
+                        queued(Runner::Zoom, "b", DownloadState::Queued),
+                        queued(Runner::Sideload, "c", DownloadState::Queued),
+                    ],
+                    finished: vec![queued(Runner::Nile, "d", DownloadState::Failed)],
+                    paused: false,
+                },
                 ..Default::default()
             };
             cx.notify();
@@ -282,11 +285,14 @@ fn downloads_header_wraps_cleanly_in_narrow_window(cx: &mut TestAppContext) {
         let downloads = models(cx).downloads.clone();
         downloads.update(cx, |d, cx| {
             d.queue = DownloadQueueSnapshot {
-                active: vec![
-                    queued(Runner::Gog, "a", DownloadState::Running),
-                    queued(Runner::Zoom, "b", DownloadState::Queued),
-                ],
-                paused: false,
+                view: irori_services::DownloadQueueView {
+                    active: vec![
+                        queued(Runner::Gog, "a", DownloadState::Running),
+                        queued(Runner::Zoom, "b", DownloadState::Queued),
+                    ],
+                    paused: false,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             cx.notify();
@@ -357,9 +363,11 @@ fn downloads_history_only_shows_idle_banner_and_opens_game_page(cx: &mut TestApp
         let downloads = models(cx).downloads.clone();
         downloads.update(cx, |d, cx| {
             d.queue = DownloadQueueSnapshot {
-                active: Vec::new(),
-                finished: vec![queued(Runner::Gog, "dawn", DownloadState::Done)],
-                paused: false,
+                view: irori_services::DownloadQueueView {
+                    active: Vec::new(),
+                    finished: vec![queued(Runner::Gog, "dawn", DownloadState::Done)],
+                    paused: false,
+                },
                 ..Default::default()
             };
             cx.notify();
@@ -862,4 +870,68 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
         !vcx.read(|cx| models(cx).app_update.read(cx).restarting),
         "restarting must clear after a failed restart"
     );
+}
+
+#[gpui_kit::test]
+fn downloads_page_renders_two_concurrent_store_downloads_cleanly(cx: &mut TestAppContext) {
+    setup(cx);
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| DownloadsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    let id_a = GameId::new(Runner::Gog, "a");
+    let id_b = GameId::new(Runner::Zoom, "b");
+    let id_c = GameId::new(Runner::Sideload, "c");
+    vcx.update(|window, cx| {
+        let downloads = models(cx).downloads.clone();
+        downloads.update(cx, |d, cx| {
+            d.queue = DownloadQueueSnapshot {
+                view: irori_services::DownloadQueueView {
+                    active: vec![
+                        queued(Runner::Gog, "a", DownloadState::Running),
+                        queued(Runner::Zoom, "b", DownloadState::Running),
+                        queued(Runner::Sideload, "c", DownloadState::Queued),
+                    ],
+                    finished: vec![],
+                    paused: false,
+                },
+                ..Default::default()
+            };
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).queue_for_tests().running.len()),
+        2
+    );
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).queue_for_tests().waiting.len()),
+        1
+    );
+    assert!(
+        vcx.debug_bounds("active-store-zoom:b").is_some(),
+        "second concurrent store download renders as a compact active row"
+    );
+    assert!(
+        vcx.debug_bounds("queue-sideload:c").is_some(),
+        "third queued store download renders in Up next"
+    );
+    let _ = (id_a, id_b, id_c);
 }

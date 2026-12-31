@@ -609,6 +609,7 @@ impl XboxStore {
         // The package streams share one limiter; the setting applies to the
         // next bytes read, so a changed limit takes effect on the next install.
         irori_msixvc::bandwidth::set_limit_kib((self.settings)().max_download_speed);
+        irori_msixvc::bandwidth::set_external_hook(ctx.rate_limiter.clone());
         let (url, version) = self.package_url(content_id).await?;
         let download = irori_msixvc::http_client()?;
         let remote = match install::Remote::open(&download, &url, &dir).await {

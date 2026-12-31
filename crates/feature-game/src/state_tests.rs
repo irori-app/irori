@@ -159,6 +159,7 @@ fn inputs_from_queue() {
         title: game.title.clone(),
         kind: DownloadKind::Install(Default::default()),
         state: DownloadState::Running,
+        user_paused: false,
         added_at: 0,
         started_at: None,
         finished_at: None,
@@ -172,6 +173,50 @@ fn inputs_from_queue() {
         PrimaryAction::from_inputs(&i),
         PrimaryAction::Downloading { update: false }
     );
+
+    let second = GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "2".into(),
+        title: "Game 2".into(),
+        installable: true,
+        ..Default::default()
+    };
+    let third = GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "3".into(),
+        title: "Game 3".into(),
+        installable: true,
+        ..Default::default()
+    };
+    queue.active.push(DownloadItem {
+        id: second.id(),
+        title: second.title.clone(),
+        kind: DownloadKind::Install(Default::default()),
+        state: DownloadState::Running,
+        user_paused: false,
+        added_at: 0,
+        started_at: None,
+        finished_at: None,
+        download_size: 0,
+        error: None,
+        progress: None,
+    });
+    queue.active.push(DownloadItem {
+        id: third.id(),
+        title: third.title.clone(),
+        kind: DownloadKind::Install(Default::default()),
+        state: DownloadState::Queued,
+        user_paused: false,
+        added_at: 0,
+        started_at: None,
+        finished_at: None,
+        download_size: 0,
+        error: None,
+        progress: None,
+    });
+    assert_eq!(queue.queue_place(&game.id()), None);
+    assert_eq!(queue.queue_place(&second.id()), None);
+    assert_eq!(queue.queue_place(&third.id()), Some(1));
 }
 
 #[test]

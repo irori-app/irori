@@ -341,6 +341,7 @@ impl GogStore {
         &self,
         journal: Option<PathBuf>,
         signer: Option<&Client>,
+        ctx: &OpContext,
     ) -> irori_depot::Options {
         let settings = (self.settings)();
         irori_depot::Options {
@@ -348,6 +349,10 @@ impl GogStore {
             max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
             journal,
             signer: signer.map(|c| irori_depot::Signer(Arc::new(gplan::Signer::new(c.clone())))),
+            rate_limiter: ctx
+                .rate_limiter
+                .clone()
+                .map(irori_depot::SharedRateLimiter::from_hook),
             ..Default::default()
         }
     }
@@ -421,7 +426,7 @@ impl GogStore {
                     files: &d.plan.support,
                     remove: &d.plan.remove_support,
                 },
-                &self.depot_options(None, d.client.as_ref()),
+                &self.depot_options(None, d.client.as_ref(), ctx),
                 irori_depot::ignore_progress(),
                 &ctx.cancel,
             )
@@ -437,7 +442,11 @@ impl GogStore {
                 files: &d.plan.game,
                 remove: &d.plan.remove_game,
             },
-            &self.depot_options(Some(self.paths.resume_file(app_name)), d.client.as_ref()),
+            &self.depot_options(
+                Some(self.paths.resume_file(app_name)),
+                d.client.as_ref(),
+                ctx,
+            ),
             progress_sink(ctx),
             &ctx.cancel,
         )

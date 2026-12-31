@@ -1298,3 +1298,23 @@ async fn romm_sync_preserves_raw_animated_gif_and_webp_cover_bytes() {
         webp_bytes
     );
 }
+
+#[tokio::test]
+async fn concurrent_update_catalog_preserves_both_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = crate::romm::state::RommState::new(dir.path(), dir.path());
+    let (r1, r2) = tokio::join!(
+        state.update_catalog(|c| {
+            c.excluded_ids.insert(101);
+        }),
+        state.update_catalog(|c| {
+            c.excluded_ids.insert(202);
+        }),
+    );
+    r1.unwrap();
+    r2.unwrap();
+    let persisted: crate::romm::state::RommCatalogFile =
+        irori_core_io::json_store::read_or_default(&dir.path().join("romm.json"));
+    assert!(persisted.excluded_ids.contains(&101));
+    assert!(persisted.excluded_ids.contains(&202));
+}

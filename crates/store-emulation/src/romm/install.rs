@@ -140,25 +140,26 @@ pub(crate) async fn install(
         return Ok(Outcome::Abort);
     };
 
-    {
-        let mut catalog = store.romm.catalog.write();
-        if let Some(target) = catalog
-            .entries
-            .iter_mut()
-            .find(|e| e.app_name == entry.app_name)
-        {
-            target.path = installed.primary_path;
-            target.discs = installed.discs;
-            target.size = installed.total_size;
-            target.root = base_dir;
-            if let Some(meta) = target.romm.as_mut() {
-                meta.installed = true;
-                meta.installed_files = installed.installed_files;
-                meta.owned_dir = installed.owned_dir;
+    store
+        .romm
+        .update_catalog(|catalog| {
+            if let Some(target) = catalog
+                .entries
+                .iter_mut()
+                .find(|e| e.app_name == entry.app_name)
+            {
+                target.path = installed.primary_path;
+                target.discs = installed.discs;
+                target.size = installed.total_size;
+                target.root = base_dir;
+                if let Some(meta) = target.romm.as_mut() {
+                    meta.installed = true;
+                    meta.installed_files = installed.installed_files;
+                    meta.owned_dir = installed.owned_dir;
+                }
             }
-        }
-    }
-    store.romm.save_catalog().await?;
+        })
+        .await?;
     store.republish();
     Ok(Outcome::Done)
 }

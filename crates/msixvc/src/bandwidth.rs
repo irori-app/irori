@@ -1,19 +1,50 @@
 //! One aggregate payload limit for all HTTP streams in this downloader process.
 use std::{
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, RwLock},
     time::Duration,
 };
 use tokio::sync::{Mutex, watch};
+
+type ExternalHook = Arc<dyn Fn(u64) -> u64 + Send + Sync>;
+
 static SHARED: OnceLock<Arc<Limiter>> = OnceLock::new();
+static EXTERNAL: OnceLock<RwLock<Option<ExternalHook>>> = OnceLock::new();
+
 fn shared() -> &'static Arc<Limiter> {
     SHARED.get_or_init(|| Arc::new(Limiter::new(0)))
 }
+
+fn external_slot() -> &'static RwLock<Option<ExternalHook>> {
+    EXTERNAL.get_or_init(|| RwLock::new(None))
+}
+
+/// Register (or clear) an external aggregate bandwidth reservation hook so
+/// `msixvc` shares one global cap with sibling download engines.
+pub fn set_external_hook(hook: Option<ExternalHook>) {
+    let mut guard = external_slot().write().unwrap_or_else(|e| e.into_inner());
+    *guard = hook;
+}
+
 pub fn set_limit_kib(kib: u32) {
     shared()
         .speed
         .send_replace(u64::from(kib.min(1_048_576)) * 1024);
 }
 pub(crate) async fn acquire(bytes: usize) {
+    if bytes == 0 {
+        return;
+    }
+    let hook = external_slot()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Some(hook) = hook {
+        let wait = Duration::from_nanos(hook(bytes as u64));
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        return;
+    }
     shared().acquire(bytes).await;
 }
 struct Limiter {

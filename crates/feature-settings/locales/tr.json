@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Bir oyunu açtığınızda eksik açıklamaları, türleri ve görselleri tamamlar.",
   "settings.field.mangohud_hidden.help": "MangoHud oyunla birlikte görünmeden yüklenir; oyun içi katman istediğinizde onu gösterir.",
   "settings.field.mangohud_hidden.label": "MangoHud’u gizli başlat",
+  "settings.field.max_concurrent_downloads.label": "Eşzamanlı indirmeler",
+  "settings.field.max_concurrent_downloads.tip": "Aynı anda indirilebilecek mağaza kurulumu veya güncelleme sayısı (1 ila 3).",
   "settings.field.max_download_speed.label": "İndirme hızı sınırı",
   "settings.field.max_download_speed.tip": "İndirirken web’de gezinmenin veya sesli sohbetlerin akıcı kalması için indirme hızını KB/sn cinsinden sınırlar (örneğin 5000 KB/sn yaklaşık 5 MB/sn’dir).",
   "settings.field.max_recent_games.label": "Son oyun sınırı",

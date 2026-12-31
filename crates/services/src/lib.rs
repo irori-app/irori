@@ -159,8 +159,7 @@ pub use artwork_fill::{
 pub use audio::{GameAudio, Volume, VolumeTarget};
 pub use backup_paths::Remap;
 pub use download_power::{DOWNLOADS_FINISHED_NOTICE, POWER_COUNTDOWN, PowerCountdown};
-pub use download_space::QueueDisk;
-pub use downloads::{DownloadItem, DownloadKind, DownloadQueueSnapshot, DownloadState};
+pub use downloads::*;
 pub use drives::{
     DetectedDrive, InstallDriveProbe, detect_extra_drives, drive_label, probe_install_drives,
 };
@@ -267,6 +266,7 @@ pub struct Inner {
     library_rebuild: Mutex<()>,
     downloads: Mutex<downloads::QueueState>,
     downloads_wake: Notify,
+    space_admit_lock: tokio::sync::Mutex<()>,
     local_tasks: Mutex<local_tasks::LocalTasksState>,
     files: Mutex<files::FilesState>,
     files_wake: Notify,
@@ -502,6 +502,7 @@ impl Backend {
             library_rebuild: Mutex::new(()),
             downloads: Mutex::new(downloads::QueueState::load()),
             downloads_wake: Notify::new(),
+            space_admit_lock: tokio::sync::Mutex::new(()),
             local_tasks: Mutex::new(local_tasks::LocalTasksState::default()),
             files: Mutex::new(files::FilesState::default()),
             files_wake: Notify::new(),
@@ -1056,7 +1057,7 @@ impl Backend {
     fn pause_downloads_while_offline(&self, was_online: bool, online: bool) {
         if was_online && !online {
             let mut paused_any = false;
-            if !self.downloads().paused && self.downloads().current().is_some() {
+            if !self.downloads().paused && self.downloads().running_count() > 0 {
                 self.auto_paused.store(true, Ordering::Relaxed);
                 self.pause_downloads();
                 paused_any = true;

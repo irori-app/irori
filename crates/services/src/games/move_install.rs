@@ -62,6 +62,10 @@ impl Backend {
     /// but leftovers.
     async fn move_install_quietly(&self, id: &GameId, new_base: &Path) -> Result<bool> {
         self.ensure_managed(id)?;
+        anyhow::ensure!(
+            !self.is_queued(id),
+            "Cancel or finish the active download for this game before moving"
+        );
         let game = self.installed_game(id)?;
         let store = self.store(&id.runner).context("store not available")?;
         let src = game.install_path().context("unknown install location")?;

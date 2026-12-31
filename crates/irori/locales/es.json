@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Bajó hasta tu precio objetivo.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Error al descargar {title}",
+  "shell.notice.download_space_short": "No hay suficiente espacio libre en {disk} (se necesitan {needed} con las descargas activas, {free} libres)",
   "shell.notice.downloads_finished": "Descargas terminadas",
   "shell.notice.downloads_paused": "Descargas en pausa",
   "shell.notice.downloads_paused_message": "Estás sin conexión. Las descargas se reanudarán cuando vuelva la conexión.",

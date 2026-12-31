@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent}% · {count} in wachtrij",
   "bigpicture.downloads.queued_one": "{title} · {count} in wachtrij",
   "bigpicture.downloads.queued_other": "{title} · {count} in wachtrij",
+  "bigpicture.downloads.running_multi": "{count} actief · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "{count} actief",
   "bigpicture.drawer.media_activity": "Media & Activiteit",
   "bigpicture.drawer.mods": "Mods",
   "bigpicture.drawer.power": "Energie",

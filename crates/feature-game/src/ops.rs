@@ -283,13 +283,14 @@ pub fn cancel_download(id: &GameId, keep_files: bool, cx: &mut App) {
     backend(cx).cancel_download(id, keep_files);
 }
 
-/// Pause the download queue (the running download stops and resumes later).
-pub fn pause_downloads(cx: &mut App) {
-    backend(cx).pause_downloads();
+/// Pause one store download (other active slots keep running).
+pub fn pause_download(id: &GameId, cx: &mut App) {
+    backend(cx).pause_download(id);
 }
 
-pub fn resume_downloads(cx: &mut App) {
-    backend(cx).resume_downloads();
+/// Resume one paused store download without disturbing other paused items.
+pub fn resume_download(id: &GameId, cx: &mut App) {
+    backend(cx).resume_download(id);
 }
 
 /// Verify installed files and redownload broken ones.

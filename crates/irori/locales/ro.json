@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "A scăzut la prețul tău țintă.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Descărcarea {title} a eșuat",
+  "shell.notice.download_space_short": "Spațiu liber insuficient pe {disk} (sunt necesari {needed} cu descărcările active, {free} liberi)",
   "shell.notice.downloads_finished": "Descărcări terminate",
   "shell.notice.downloads_paused": "Descărcări în pauză",
   "shell.notice.downloads_paused_message": "Ești offline. Descărcările se reiau când revine conexiunea.",

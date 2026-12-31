@@ -95,7 +95,6 @@
   "crates/store-gamejolt/src/install.rs::pipeline": 225,
   "crates/store-gog/src/lib.rs::with_endpoints": 228,
   "crates/store-gog/src/redist.rs::prepare_prefix": 213,
-  "crates/store-recomp/src/install.rs::pipeline": 207,
   "crates/store-steam/src/aurelia/launch.rs::build_aurelia_launch_options": 241,
   "crates/store-xbox/src/install/mod.rs::write_files": 228,
   "crates/troubleshoot/src/analysis.rs::diagnose": 400,
