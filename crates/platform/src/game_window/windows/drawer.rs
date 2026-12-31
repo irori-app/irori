@@ -254,3 +254,39 @@ fn bounds(rect: RECT) -> Option<WindowRect> {
         height: height as u32,
     })
 }
+
+impl DrawerTarget {
+    /// Trust only the launch and foreground window pair already bound to the drawer.
+    pub fn capture_pid(&self, source: &impl GameWindowSource) -> Option<u32> {
+        (source.window_session(&self.game) == Some(self.started)
+            && identity(self.window.hwnd as HWND) == Some(self.window))
+        .then_some(self.window.pid)
+    }
+
+    /// Our own passive, non-activating tool window. No changes to the game.
+    pub fn passive_popup(
+        &self,
+        popup: NonZeroIsize,
+        rect: WindowRect,
+        source: &impl GameWindowSource,
+    ) -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongW, SetWindowLongW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+            WS_EX_TRANSPARENT,
+        };
+        if !own_popup(popup) || self.focus(source, None) != DrawerFocus::Game {
+            return false;
+        }
+        let hwnd = popup.get() as HWND;
+        let mask = (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED) as i32;
+        // SAFETY: validated our live GPUI popup on its owning thread. GWL_EXSTYLE is a DWORD.
+        unsafe {
+            let old = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            SetWindowLongW(hwnd, GWL_EXSTYLE, old | mask);
+            if GetWindowLongW(hwnd, GWL_EXSTYLE) & mask != mask {
+                return false;
+            }
+        }
+        self.place(popup, rect, source, true)
+    }
+}

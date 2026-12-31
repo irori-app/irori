@@ -5,6 +5,7 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{Context, Div, ParentElement as _, SharedString, Styled as _};
 use gpui_kit::{div, rems};
 use irori_ui::{backend, components::CapsuleBtn, i18n::t};
+use irori_ui_dialogs::perf::frame_preview::{FramePreview, rendered_frame};
 use irori_ui_dialogs::perf::perf_domain::active_frame_gen_method;
 
 impl GameSettingsView {
@@ -178,35 +179,27 @@ impl GameSettingsView {
     fn frame_preview(&self, row: Div, cx: &Context<Self>) -> Div {
         let form = self.form.read(cx);
         let game = backend(cx).settings.game(&self.id);
-        use irori_ui_dialogs::perf::perf_domain::FrameGenMethod as Method;
-        let method = active_frame_gen_method(&game.lsfg, &game.afmf, game.smooth_motion);
-        let mult = match method {
-            Method::Mako if game.lsfg.adaptive_mode => {
-                game.lsfg.adaptive_max_multiplier.clamp(2, 5) as u32
-            }
-            Method::Mako => game.lsfg.multiplier.clamp(2, 5) as u32,
-            Method::LsfgVk => game.lsfg.multiplier.clamp(2, 8) as u32,
-            Method::Afmf | Method::SmoothMotion => 2,
-            Method::Off
-                if form
-                    .optiscaler_panel()
-                    .and_then(|o| (o.active_fg_display)(cx))
-                    .is_some() =>
-            {
-                return row;
-            }
-            Method::Off => 1,
-        };
         let hz = form.display_hz();
-        let adaptive = method == Method::Mako && game.lsfg.adaptive_mode;
-        let cap = if adaptive && !game.lsfg.adaptive_target_refresh_rate && game.lsfg.target_fps > 0
+        let sample = FramePreview::new(
+            &game.lsfg,
+            &game.afmf,
+            game.smooth_motion,
+            self.preview_fps,
+            hz,
+        );
+        if sample.multiplier == 1
+            && form
+                .optiscaler_panel()
+                .and_then(|o| (o.active_fg_display)(cx))
+                .is_some()
         {
-            let target = u32::from(game.lsfg.target_fps);
-            Some(hz.map_or(target, |rate| rate.min(target)))
-        } else {
-            hz
-        };
-        let output = preview_rate(self.preview_fps, mult, cap);
+            return row;
+        }
+        let FramePreview {
+            multiplier: mult,
+            adaptive,
+            output,
+        } = sample;
         let th = cx.theme();
         let label = t("settings.hud.simulation");
         let title = hz.map_or_else(|| label.to_string(), |hz| format!("{label} · {hz} Hz"));
@@ -284,29 +277,4 @@ impl GameSettingsView {
             .child(preview)
             .child(row)
     }
-}
-
-fn rendered_frame(index: u32, base: u32, output: u32) -> bool {
-    output <= base || (index * base) % output < base
-}
-
-#[test]
-fn preview_bars_respect_capped_output() {
-    for (base, output, count) in [(60, 120, 12), (60, 90, 16), (90, 60, 24), (60, 60, 24)] {
-        assert_eq!(
-            (0..24).filter(|&n| rendered_frame(n, base, output)).count(),
-            count
-        );
-    }
-}
-
-fn preview_rate(base: u32, mult: u32, hz: Option<u32>) -> u32 {
-    (base * mult).min(hz.unwrap_or(u32::MAX))
-}
-
-#[test]
-fn simulation_tracks_the_monitor_without_writing_a_cap() {
-    assert_eq!(preview_rate(60, 2, Some(180)), 120);
-    assert_eq!(preview_rate(60, 2, Some(75)), 75);
-    assert_eq!(preview_rate(45, 3, None), 135);
 }

@@ -14,6 +14,32 @@ pub async fn overlay_mangohud(
     backend
         .clone()
         .spawn_blocking(move || {
+            #[cfg(windows)]
+            {
+                let rtss = crate::Svc(backend.clone()).rtss();
+                anyhow::ensure!(
+                    backend.session_started(&id) == Some(started),
+                    "Session changed"
+                );
+                let current = rtss.session_state(&id);
+                if let Some((expected, next)) = change {
+                    anyhow::ensure!(
+                        current == Some(expected)
+                            && !next.limits
+                            && next.fps_limit == expected.fps_limit
+                            && backend.session_started(&id) == Some(started),
+                        "RTSS state changed"
+                    );
+                    let result = rtss.set_session_state(&id, next)?;
+                    anyhow::ensure!(
+                        result == next && rtss.session_state(&id) == Some(next),
+                        "RTSS visibility unconfirmed"
+                    );
+                    return Ok(Some(result));
+                }
+                Ok(current)
+            }
+            #[cfg(not(windows))]
             edit_session(&id, change, || {
                 backend.session_started(&id) == Some(started)
             })
@@ -22,6 +48,7 @@ pub async fn overlay_mangohud(
         .context("MangoHud session unavailable")?
 }
 
+#[cfg(not(windows))]
 fn edit_session(
     id: &GameId,
     change: Option<(MangoState, MangoState)>,

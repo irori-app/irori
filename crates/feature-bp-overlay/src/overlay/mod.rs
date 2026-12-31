@@ -64,9 +64,11 @@ pub fn install_show_irori(show: impl Fn(&mut App) + 'static, cx: &mut App) {
 
 /// Start global in-game keyboard shortcuts on Windows/macOS.
 pub(crate) fn install(cx: &mut App) {
+    #[cfg(any(windows, target_os = "linux"))]
+    drawer::native::install(cx);
     #[cfg(any(target_os = "macos", windows))]
     hotkey::install(cx);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     let _ = cx;
 }
 

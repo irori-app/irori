@@ -4,15 +4,45 @@
 
 mod audio;
 mod chrome;
+mod dashboard;
+mod display;
 mod favorites;
 mod game_panes;
 mod live;
 mod metrics;
+mod monitor;
+#[cfg(any(windows, target_os = "linux"))]
+pub(super) mod native;
+// Other targets compile the interactive drawer only in headless view tests.
+#[cfg(not(any(windows, target_os = "linux")))]
+mod native {
+    use super::{App, Context, GameId, OverlayDrawerView};
+    pub(super) fn released(_: &mut App) {}
+    pub(super) fn failed(_: &GameId, _: &App) -> bool {
+        false
+    }
+    pub(super) fn watch(
+        view: &mut OverlayDrawerView,
+        enabled: bool,
+        _: &mut Context<OverlayDrawerView>,
+    ) {
+        if !enabled && view.sampling {
+            view.reset_samples()
+        }
+        view.sampling = enabled;
+    }
+}
 mod navigation;
+pub(super) mod panel;
 mod perf_pane;
+mod perf_quick;
+mod profiles;
 mod render;
 mod rows;
+mod session_profile;
+mod shortcuts;
 pub(crate) mod state;
+mod studio;
 #[cfg(any(target_os = "linux", test))]
 mod surface;
 mod system_panes;
@@ -20,6 +50,7 @@ mod system_panes;
 mod tests;
 #[cfg(target_os = "linux")]
 mod tracking;
+mod visuals;
 #[cfg(windows)]
 mod windows;
 
@@ -246,14 +277,24 @@ pub(crate) fn toggle_or_try_open(game: GameId, cx: &mut App) -> bool {
 pub struct OverlayDrawerView {
     pub(super) game_id: GameId,
     pub(super) game_title: String,
-    cover_url: Option<String>,
+    sample: irori_services_media_tuning::performance::SystemSample,
+    sampling: bool,
+    draft: profiles::Draft,
+    history: monitor::History,
+    sample_fps: u32,
+    simulate_off: bool,
     favorites: Vec<favorites::Favorite>,
+    quick: shortcuts::Selection,
     pub(super) side: OverlaySide,
     pub(super) stack: DrawerStack,
     pub(super) scroll: ScrollHandle,
     last_layout: Option<(gpui_kit::Size<gpui_kit::Pixels>, gpui_kit::Pixels)>,
     pub(super) focus: FocusHandle,
-    pub(super) restart_needed: bool,
+    launch: std::sync::Arc<irori_services_media_tuning::performance::LaunchPerformance>,
+    layers: Option<irori_services::frame_gen::FrameGenToolStatus>,
+    layer_probe: Option<gpui_kit::Task<()>>,
+    edited_slots: studio::EditedSlots,
+    hud_preview: Option<bool>,
     pub(super) osk: OskState,
     pub(super) osk_text: String,
     pub(super) physical_keyboard: bool,
@@ -356,7 +397,6 @@ impl OverlayDrawerView {
         crate::i18n::register();
         let backend = irori_ui::backend(cx);
         let game = backend.game(&game_id);
-        let cover_url = game.as_ref().and_then(|g| g.cover_art()).map(str::to_owned);
         let game_title = game
             .map(|g| g.title.clone())
             .unwrap_or_else(|| game_id.app_name.to_string());
@@ -364,7 +404,7 @@ impl OverlayDrawerView {
         let side = app.overlay.side;
         let game_settings = live::profile(&game_id, cx);
         let live = live::LiveControls::new(backend.session_started(&game_id));
-        let mut subs = Vec::new();
+        let mut subs = vec![cx.on_release(|_, cx| native::released(cx))];
         if let Some(art) = irori_ui::art::try_art_store(cx) {
             subs.push(cx.observe(&art, |_, _, cx| cx.notify()));
         }
@@ -404,20 +444,46 @@ impl OverlayDrawerView {
             subs.push(cx.observe(&pad_model, |_, _, cx| cx.notify()));
         }
         let session_launched = backend.playing_for(&game_id).is_some();
-        let hud_active_at_open = game_settings.show_mangohud;
+        let launch =
+            irori_services_media_tuning::performance::launch_performance(&backend, &game_id)
+                .unwrap_or_else(|| {
+                    std::sync::Arc::new(
+                        irori_services_media_tuning::performance::LaunchPerformance::from(
+                            &game_settings,
+                        ),
+                    )
+                });
+        let hud_active_at_open = launch.hud;
+        let app = backend.settings.app();
+        let prefs = &app.overlay;
+        let favorites = favorites::Favorite::from_saved(
+            prefs
+                .game_favorites
+                .get(&game_id.key())
+                .or(prefs.favorites.as_ref())
+                .map(Vec::as_slice),
+        );
         let mut view = Self {
             game_id,
             game_title,
-            cover_url,
-            favorites: favorites::Favorite::from_saved(
-                backend.settings.app().overlay.favorites.as_deref(),
-            ),
+            favorites,
+            quick: Default::default(),
             side,
             stack: DrawerStack::new(DrawerTab::Menu),
             scroll: ScrollHandle::new(),
             last_layout: None,
             focus: cx.focus_handle(),
-            restart_needed: false,
+            sample: Default::default(),
+            sampling: false,
+            draft: Default::default(),
+            history: Default::default(),
+            sample_fps: 30,
+            simulate_off: false,
+            launch,
+            layers: None,
+            layer_probe: None,
+            edited_slots: Default::default(),
+            hud_preview: None,
             osk: OskState::default(),
             osk_text: String::new(),
             physical_keyboard: false,
@@ -475,6 +541,7 @@ impl OverlayDrawerView {
         view.refresh_gamescope_live(cx);
         view.sync_session(None, cx);
         view.refresh_steam_hud_probe(cx);
+        view.check_layers(cx);
         view.refresh_gamescope_integration(cx);
         view
     }

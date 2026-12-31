@@ -25,7 +25,11 @@ impl BpTuningView {
 
     fn finish_perf_mutation(&mut self, restart_needed: bool, cx: &mut Context<Self>) {
         if restart_needed {
-            self.host.set_enhancer_restart(true, cx);
+            let needed = self
+                .perf_studio
+                .as_ref()
+                .is_none_or(|st| st.restart_available(cx));
+            self.host.set_enhancer_restart(needed, cx);
         }
         self.recompute_steam_sync_status(cx);
         cx.notify();

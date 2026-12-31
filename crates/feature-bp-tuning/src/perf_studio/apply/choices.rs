@@ -5,10 +5,10 @@ use irori_settings_schema::{HudOrientation, HudPreset};
 
 use super::super::descriptors::{find_percent_slider, find_str_choice};
 use super::super::{
-    AFMF_MIN_FPS, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS, LSFG_MULTIPLIERS, MAKO_TARGET_FPS,
+    AFMF_MIN_FPS, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS, MAKO_TARGET_FPS,
     OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode, STUDIO_HUD_POSITIONS,
     STUDIO_HUD_PRESETS, active_frame_gen_method, apply_frame_gen_method, apply_opti_fsr4,
-    fps_cap_options, visible_frame_gen_methods,
+    fps_cap_options, frame_multipliers, visible_frame_gen_methods,
 };
 use super::mark_custom_preset;
 use crate::BpTuningView;
@@ -140,7 +140,9 @@ impl BpTuningView {
                 }
             }
             PerfChoiceRow::LsfgMultiplier => self.apply_perf_opt(
-                LSFG_MULTIPLIERS.get(ix).copied(),
+                frame_multipliers(&self.perf_snapshot(cx).lsfg)
+                    .get(ix)
+                    .copied(),
                 false,
                 |g, v| g.lsfg.multiplier = v,
                 cx,

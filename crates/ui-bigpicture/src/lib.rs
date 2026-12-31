@@ -42,6 +42,7 @@ pub mod overlay_state;
 pub mod pack_ambient;
 pub mod pack_runtime;
 pub mod page_helpers;
+pub mod performance;
 pub mod power_menu;
 pub mod quick_types;
 pub mod row_helpers;

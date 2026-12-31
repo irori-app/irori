@@ -58,7 +58,7 @@ impl LiveControls {
 
 impl OverlayDrawerView {
     pub(super) fn trial_allowed(&self) -> bool {
-        self.live.hud.is_some_and(|m| m.limits)
+        self.live.hud.is_some_and(|m| m.limits || cfg!(windows))
             && (!self.gamescope_live.available || self.gamescope_live.fps_limit == 0)
     }
 
@@ -67,37 +67,36 @@ impl OverlayDrawerView {
             match row {
                 DrawerRow::TrialFps => {
                     draft.fps_limit =
-                        step_slice(&[Some(30), Some(45), Some(60)], draft.fps_limit, step)
+                        step_slice(&fps_cap_options(draft.fps_limit), draft.fps_limit, step)
                 }
                 DrawerRow::TrialHud => draft.visible = !draft.visible,
                 _ => return,
             }
+            self.draft.preset = super::profiles::Preset::Custom;
             cx.notify();
         }
     }
 
     pub(super) fn open_trial(&mut self, cx: &mut Context<Self>) {
-        if !self.trial_allowed() {
-            return;
-        }
-        self.live.trial = Some(MangoState {
-            limits: true,
-            visible: false,
-            fps_limit: Some(45),
-        });
+        self.set_preset(super::profiles::Preset::Balanced, cx);
         self.stack.push(DrawerPane::QuickTrial);
         self.scroll.scroll_to_item(0);
         cx.notify();
     }
 
     pub(super) fn apply_trial(&mut self, cx: &mut Context<Self>) {
-        let Some(draft) = self.live.trial else {
+        let Some(mut draft) = self.live.trial else {
             return;
         };
+        if let Some(current) = self.live.hud.filter(|s| !s.limits) {
+            draft = MangoState {
+                visible: draft.visible,
+                ..current
+            };
+        }
         if self.live.busy || self.live.gs_busy {
             return;
         }
-        self.go_back(cx);
         if !self.trial_allowed() || self.live.started.is_none() {
             self.set_status(t("bigpicture.quick.live_failed"), true, cx);
         } else if self.live.hud != Some(draft) {
@@ -151,11 +150,28 @@ impl OverlayDrawerView {
                     Ok(state) => {
                         if let Some((_, undo)) = edit {
                             this.live.undo = if undo { None } else { old };
-                            this.status_banner = None;
+                            this.status_banner = (this.stack.current() == DrawerPane::QuickTrial)
+                                .then(|| {
+                                    let label = if undo {
+                                        t("bigpicture.overlay.drawer.restored")
+                                    } else {
+                                        t("bigpicture.perf.active_now")
+                                    };
+                                    (
+                                        format!(
+                                            "{} · {}",
+                                            label,
+                                            t("bigpicture.quick.this_session")
+                                        )
+                                        .into(),
+                                        false,
+                                    )
+                                });
                         } else if old != state {
-                            this.live.undo = None;
+                            this.live.undo = this.session_undo(state, cx);
                         }
                         this.live.hud = state;
+                        this.remember_session(cx);
                     }
                     Err(err) => {
                         tracing::debug!(?err, "session control unavailable");
@@ -167,7 +183,16 @@ impl OverlayDrawerView {
                         }
                     }
                 }
-                this.restore_focus(focus, cx);
+                let target = if focus == Some(DrawerRow::UndoSession) && this.live.undo.is_none() {
+                    if this.stack.current() == DrawerPane::QuickTrial && this.trial_allowed() {
+                        Some(DrawerRow::ApplyTrial)
+                    } else {
+                        Some(DrawerRow::OpenTrial)
+                    }
+                } else {
+                    focus
+                };
+                this.restore_focus(target, cx);
                 cx.notify();
             })
             .ok();

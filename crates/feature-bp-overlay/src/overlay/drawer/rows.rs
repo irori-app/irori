@@ -8,22 +8,24 @@ use irori_ui_dialogs::perf::perf_domain::active_opti_fsr4;
 
 use super::OverlayDrawerView;
 use super::perf_pane::{
-    fps_limit_label, frame_gen_label, hud_orientation_label, hud_position_label, hud_preset_label,
-    opti_fsr4_label, vkbasalt_summary,
+    fps_limit_label, frame_gen_label, hud_orientation_label, opti_fsr4_label, vkbasalt_summary,
 };
 use super::state::DrawerRow;
 use super::system_panes::{overlay_side_label, overlay_trigger_label};
 use irori_ui_bigpicture::media::active_media_player;
 use irori_ui_bigpicture::quick_types::{confirm_button_label, glyph_style_label};
 use irori_ui_bigpicture::row_helpers::label_only;
+use irori_ui_bigpicture::{performance::QuickChoice, types::hud_preset_label};
+use irori_ui_dialogs::perf::perf_domain::frame_multipliers;
 
 pub(super) enum RowAccessory {
     None,
+    Choices(QuickChoice),
     Chevron(Option<SharedString>),
     Toggle(bool),
     Stepper(SharedString),
     Badge(SharedString),
-    VolumeBar { percent: u32, muted: bool },
+    Level { percent: u32, muted: bool },
     Check(bool),
 }
 
@@ -37,7 +39,7 @@ pub(super) struct DrawerRowSpec {
 }
 
 impl DrawerRowSpec {
-    fn plain(id: impl Into<SharedString>, icon: IconName, label: SharedString) -> Self {
+    pub(super) fn plain(id: impl Into<SharedString>, icon: IconName, label: SharedString) -> Self {
         Self {
             id: id.into(),
             icon,
@@ -48,7 +50,7 @@ impl DrawerRowSpec {
         }
     }
 
-    fn chevron(
+    pub(super) fn chevron(
         id: impl Into<SharedString>,
         icon: IconName,
         label: SharedString,
@@ -60,14 +62,19 @@ impl DrawerRowSpec {
         }
     }
 
-    fn toggle(id: impl Into<SharedString>, icon: IconName, label: SharedString, on: bool) -> Self {
+    pub(super) fn toggle(
+        id: impl Into<SharedString>,
+        icon: IconName,
+        label: SharedString,
+        on: bool,
+    ) -> Self {
         Self {
             accessory: RowAccessory::Toggle(on),
             ..Self::plain(id, icon, label)
         }
     }
 
-    fn stepper(
+    pub(super) fn stepper(
         id: impl Into<SharedString>,
         icon: IconName,
         label: SharedString,
@@ -79,7 +86,7 @@ impl DrawerRowSpec {
         }
     }
 
-    fn badge(
+    pub(super) fn badge(
         id: impl Into<SharedString>,
         icon: IconName,
         label: SharedString,
@@ -97,6 +104,7 @@ impl OverlayDrawerView {
         use IconName as I;
         let app = &models(cx).settings.read(cx).app;
         match row {
+            DrawerRow::Panel(control) => self.panel_spec(*control, cx),
             DrawerRow::Resume => DrawerRowSpec {
                 accent: true,
                 ..DrawerRowSpec::chevron(
@@ -179,22 +187,23 @@ impl OverlayDrawerView {
                 danger: true,
                 ..DrawerRowSpec::plain("ov-confirm-end", I::Power, self.stack.current().title())
             },
+            DrawerRow::Plan(action) => self.plan_spec(*action),
             DrawerRow::OpenTrial => DrawerRowSpec::chevron(
                 "ov-trial",
                 I::Gauge,
                 t("bigpicture.overlay.drawer.quick_trial"),
-                None,
+                Some(super::profiles::Preset::ALL.len().to_string().into()),
             ),
             DrawerRow::TrialFps => DrawerRowSpec::stepper(
                 "ov-trial-fps",
                 I::Gauge,
-                t("bigpicture.overlay.drawer.session_cap"),
+                t("bigpicture.perf.fps_limit"),
                 fps_limit_label(self.live.trial.and_then(|h| h.fps_limit)),
             ),
             DrawerRow::TrialHud => DrawerRowSpec::stepper(
                 "ov-trial-hud",
                 I::Eye,
-                SharedString::new_static("MangoHud"),
+                super::panel::external(),
                 t(if self.live.trial.is_some_and(|h| h.visible) {
                     "bigpicture.overlay.drawer.visible"
                 } else {
@@ -204,8 +213,12 @@ impl OverlayDrawerView {
             DrawerRow::ApplyTrial => DrawerRowSpec::badge(
                 "ov-apply-trial",
                 I::Play,
-                t("bigpicture.transfer.apply"),
-                t("bigpicture.quick.this_session"),
+                t("bigpicture.overlay.drawer.try_now"),
+                if cfg!(windows) {
+                    super::panel::external()
+                } else {
+                    "HUD · FPS".into()
+                },
             ),
             DrawerRow::SessionFps => DrawerRowSpec::stepper(
                 "ov-session-cap",
@@ -216,7 +229,7 @@ impl OverlayDrawerView {
             DrawerRow::SessionHud => DrawerRowSpec::stepper(
                 "ov-session-hud",
                 I::Eye,
-                SharedString::new_static("MangoHud"),
+                super::panel::external(),
                 t(if self.live.hud.is_some_and(|h| h.visible) {
                     "bigpicture.overlay.drawer.visible"
                 } else {
@@ -246,6 +259,8 @@ impl OverlayDrawerView {
             DrawerRow::PromoteMods => {
                 DrawerRowSpec::chevron("ov-nav-mods", I::Layers, t("bigpicture.drawer.mods"), None)
             }
+            DrawerRow::Studio(key) => self.studio_spec(*key, cx),
+            DrawerRow::Quick(setting) => self.quick_spec(*setting, cx),
             DrawerRow::PerfHudToggle
             | DrawerRow::PerfHudPreset
             | DrawerRow::PerfFpsLimit
@@ -284,11 +299,11 @@ impl OverlayDrawerView {
                 t("bigpicture.perf.hud"),
                 snap.hud_enabled,
             ),
-            DrawerRow::PerfHudPreset => DrawerRowSpec::stepper(
+            DrawerRow::PerfHudPreset => DrawerRowSpec::choices(
                 "ov-perf-hud-preset",
                 I::SlidersHorizontal,
-                t("bigpicture.perf.preset"),
                 hud_preset_label(snap.hud_profile.preset),
+                QuickChoice::Preset(snap.hud_profile.preset),
             ),
             DrawerRow::PerfFpsLimit => DrawerRowSpec::stepper(
                 "ov-perf-fps-limit",
@@ -299,8 +314,12 @@ impl OverlayDrawerView {
             DrawerRow::OpenHudFps => DrawerRowSpec::chevron(
                 "ov-open-hud-fps",
                 I::LayoutGrid,
-                format!("{} · FPS", t("bigpicture.overlay.drawer.hud_layout")).into(),
-                Some(fps_limit_label(snap.hud_profile.fps_limit)),
+                t("bigpicture.overlay.drawer.hud_layout"),
+                Some(if snap.hud_enabled {
+                    hud_preset_label(snap.hud_profile.preset)
+                } else {
+                    t("bigpicture.perf.inactive")
+                }),
             ),
             DrawerRow::PerfHudOrientation => DrawerRowSpec::stepper(
                 "ov-perf-hud-orient",
@@ -308,11 +327,11 @@ impl OverlayDrawerView {
                 t("bigpicture.perf.orientation"),
                 hud_orientation_label(snap.hud_profile.orientation),
             ),
-            DrawerRow::PerfHudPosition => DrawerRowSpec::stepper(
+            DrawerRow::PerfHudPosition => DrawerRowSpec::choices(
                 "ov-perf-hud-pos",
                 I::Monitor,
                 t("bigpicture.perf.position"),
-                hud_position_label(snap.hud_profile.position),
+                QuickChoice::Position(snap.hud_profile.position),
             ),
             DrawerRow::GsFpsLimit => DrawerRowSpec::stepper(
                 "ov-gs-fps-limit",
@@ -385,11 +404,11 @@ impl OverlayDrawerView {
                 t("bigpicture.perf.method"),
                 frame_gen_label(&snap),
             ),
-            DrawerRow::FgLsfgMultiplier => DrawerRowSpec::stepper(
+            DrawerRow::FgLsfgMultiplier => DrawerRowSpec::choices(
                 "ov-fg-mult",
                 I::Scaling,
                 t("bigpicture.perf.multiplier"),
-                format!("{}x", snap.lsfg.multiplier.max(2)).into(),
+                QuickChoice::Multiplier(snap.lsfg.multiplier, frame_multipliers(&snap.lsfg)),
             ),
             DrawerRow::OpenPostFx => DrawerRowSpec::chevron(
                 "ov-open-postfx",
@@ -426,7 +445,7 @@ impl OverlayDrawerView {
                 ..DrawerRowSpec::plain(
                     "ov-save-restart",
                     I::RotateCw,
-                    t("bigpicture.quick.save_and_restart"),
+                    t("bigpicture.perf.relaunch_game"),
                 )
             },
             _ => DrawerRowSpec::plain("ov-unknown", I::Info, SharedString::default()),
@@ -458,7 +477,7 @@ impl OverlayDrawerView {
                     );
                 };
                 DrawerRowSpec {
-                    accessory: RowAccessory::VolumeBar {
+                    accessory: RowAccessory::Level {
                         percent: pct.min(100),
                         muted: false,
                     },
@@ -487,7 +506,7 @@ impl OverlayDrawerView {
                     };
                 };
                 DrawerRowSpec {
-                    accessory: RowAccessory::VolumeBar {
+                    accessory: RowAccessory::Level {
                         percent: vol.percent.min(100),
                         muted: vol.muted,
                     },
@@ -510,7 +529,7 @@ impl OverlayDrawerView {
                     };
                 };
                 DrawerRowSpec {
-                    accessory: RowAccessory::VolumeBar {
+                    accessory: RowAccessory::Level {
                         percent: vol.percent.min(100),
                         muted: vol.muted,
                     },
@@ -538,7 +557,7 @@ impl OverlayDrawerView {
                 DrawerRowSpec {
                     accessory: self.game_audio.microphone.map_or_else(
                         || RowAccessory::Badge(t("bigpicture.overlay.output_unavailable")),
-                        |vol| RowAccessory::VolumeBar {
+                        |vol| RowAccessory::Level {
                             percent: vol.percent.min(100),
                             muted,
                         },
@@ -622,7 +641,7 @@ impl OverlayDrawerView {
             DrawerRow::Brightness => DrawerRowSpec {
                 accessory: self.brightness.map_or_else(
                     || RowAccessory::Badge(t("bigpicture.overlay.output_unavailable")),
-                    |level| RowAccessory::VolumeBar {
+                    |level| RowAccessory::Level {
                         percent: u32::from(level),
                         muted: false,
                     },
@@ -745,42 +764,5 @@ impl OverlayDrawerView {
             t("bigpicture.overlay.drawer.controller_profile"),
             val,
         )
-    }
-
-    fn display_summary_row_spec(&self, cx: &App) -> DrawerRowSpec {
-        #[cfg(target_os = "linux")]
-        let output = cx
-            .try_global::<super::DrawerGlobal>()
-            .and_then(|g| g.open.as_ref())
-            .map(|open| open.meta.metrics.bounds);
-        #[cfg(not(target_os = "linux"))]
-        let output = None;
-        let summary = output
-            .or_else(|| cx.primary_display().map(|d| d.visible_bounds()))
-            .map(|bounds| {
-                let sz = bounds.size;
-                format!(
-                    "{}x{} · {}",
-                    f32::from(sz.width).round() as u32,
-                    f32::from(sz.height).round() as u32,
-                    cx.compositor_name()
-                )
-            })
-            .unwrap_or_else(|| cx.compositor_name().to_owned());
-        if irori_ui::backend(cx).hw.supports_display_mode_switch() {
-            DrawerRowSpec::chevron(
-                "ov-sys-display",
-                IconName::Monitor,
-                t("bigpicture.overlay.drawer.display"),
-                Some(SharedString::from(summary)),
-            )
-        } else {
-            DrawerRowSpec::badge(
-                "ov-sys-display",
-                IconName::Monitor,
-                t("bigpicture.overlay.drawer.display"),
-                SharedString::from(summary),
-            )
-        }
     }
 }

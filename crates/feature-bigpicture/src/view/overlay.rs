@@ -17,7 +17,7 @@ use super::tab_rail::{bp_modal_backdrop, bp_sheet_box};
 use super::{BigPictureView, Colors, Overlay};
 use crate::layout::Metrics;
 use irori_ui::gamepad::GamepadInput;
-use irori_ui_bigpicture::hooks::SystemSheet;
+use irori_ui_bigpicture::{hooks::SystemSheet, performance::display_hz};
 
 /// Step a clamped vertical list index on `Up` / `Down`.
 pub(super) fn step_index(ix: usize, len: usize, input: GamepadInput) -> Option<usize> {
@@ -186,6 +186,7 @@ impl BigPictureView {
         &self,
         c: Colors,
         m: Metrics,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let overlay = self.overlay.clone()?;
@@ -235,7 +236,7 @@ impl BigPictureView {
             Overlay::PerfStudio => self
                 .tuning
                 .as_ref()
-                .map(|t| t.render_perf_studio(c, m, cx))
+                .map(|t| t.render_perf_studio(c, m, display_hz(window, cx), cx))
                 .unwrap_or_else(|| div().into_any_element()),
             Overlay::HudCustomizer => self
                 .tuning

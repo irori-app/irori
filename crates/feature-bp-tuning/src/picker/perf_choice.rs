@@ -11,10 +11,10 @@ use crate::perf_studio::rows::{
     gamescope_resolution_label, hud_position_label, spoof_label, vsync_label,
 };
 use crate::perf_studio::{
-    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS, LSFG_MULTIPLIERS,
-    MAKO_TARGET_FPS, OPTI_SPOOF_STATES, OptiFsr4Mode, PerfRow, STUDIO_HUD_POSITIONS,
-    STUDIO_HUD_PRESETS, active_frame_gen_method, active_opti_fsr4, fps_cap_options,
-    frame_gen_method_label, hud_preset_label,
+    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS, MAKO_TARGET_FPS,
+    OPTI_SPOOF_STATES, OptiFsr4Mode, PerfRow, STUDIO_HUD_POSITIONS, STUDIO_HUD_PRESETS,
+    active_frame_gen_method, active_opti_fsr4, fps_cap_options, frame_gen_method_label,
+    frame_multipliers, hud_preset_label,
 };
 use irori_ui_bigpicture::quick_types::BG_FPS_CAPS;
 use irori_ui_bigpicture::row_helpers::slice_index;
@@ -32,7 +32,7 @@ pub(crate) trait PerfChoiceRowExt: Sized {
     fn from_perf_row(row: &PerfRow) -> Option<Self>;
     fn title(self) -> SharedString;
     fn current_index(self, snap: &PerfSnapshot) -> usize;
-    fn option_labels(self) -> Vec<SharedString>;
+    fn option_labels(self, snap: &PerfSnapshot) -> Vec<SharedString>;
 }
 
 impl PerfChoiceRowExt for PerfChoiceRow {
@@ -114,7 +114,7 @@ impl PerfChoiceRowExt for PerfChoiceRow {
                 &FrameGenMethod::LINUX_STUDIO,
                 &active_frame_gen_method(lsfg, &snap.afmf),
             ),
-            Self::LsfgMultiplier => slice_index(&LSFG_MULTIPLIERS, &lsfg.multiplier.clamp(2, 4)),
+            Self::LsfgMultiplier => slice_index(frame_multipliers(lsfg), &lsfg.multiplier),
             Self::MakoTargetFps => slice_index(&MAKO_TARGET_FPS, &lsfg.target_fps.max(60)),
             Self::AfmfMinFps => slice_index(&AFMF_MIN_FPS, &snap.afmf.min_fps),
             Self::GamescopeUpscale => str_slice_index(
@@ -152,7 +152,7 @@ impl PerfChoiceRowExt for PerfChoiceRow {
         }
     }
 
-    fn option_labels(self) -> Vec<SharedString> {
+    fn option_labels(self, snap: &PerfSnapshot) -> Vec<SharedString> {
         if let Some(spec) = find_str_choice(self) {
             return map_opts(spec.options, spec.format);
         }
@@ -170,7 +170,9 @@ impl PerfChoiceRowExt for PerfChoiceRow {
                 t_list(&["bigpicture.perf.vertical", "bigpicture.perf.horizontal"])
             }
             Self::FgMethod => map_opts(&FrameGenMethod::LINUX_STUDIO, frame_gen_method_label),
-            Self::LsfgMultiplier => vec!["2x".into(), "3x".into(), "4x".into()],
+            Self::LsfgMultiplier => {
+                map_opts(frame_multipliers(&snap.lsfg), |m| format!("{m}×").into())
+            }
             Self::MakoTargetFps => map_opts(&MAKO_TARGET_FPS, |f| format!("{f} FPS").into()),
             Self::AfmfMinFps => map_opts(&AFMF_MIN_FPS, |f| {
                 if f == 0 {

@@ -97,7 +97,7 @@ impl Monitor {
         })
     }
 
-    fn game_bounds(&self, pids: &HashSet<u32>) -> Option<WindowRect> {
+    fn game_client(&self, pids: &HashSet<u32>) -> Option<(u32, WindowRect)> {
         let active = self.property(self.root, self.active, AtomEnum::WINDOW);
         let list = self
             .conn
@@ -109,7 +109,7 @@ impl Monitor {
         if windows.is_empty() {
             windows = self.conn.query_tree(self.root).ok()?.reply().ok()?.children;
         }
-        game_window(windows.into_iter().filter_map(|win| {
+        let mut candidates = windows.into_iter().filter_map(|win| {
             if win == self.popup
                 || !pids.contains(&self.property(win, self.pid, AtomEnum::CARDINAL)?)
             {
@@ -119,8 +119,19 @@ impl Monitor {
             if attr.map_state != MapState::VIEWABLE {
                 return None;
             }
-            Some((Some(win) == active, self.bounds(win)?))
-        }))
+            let bounds = self.bounds(win)?;
+            (bounds.width > 0 && bounds.height > 0).then_some((win, bounds))
+        });
+        let first = candidates.next()?;
+        if active == Some(first.0) {
+            return Some(first);
+        }
+        let Some(second) = candidates.next() else {
+            return Some(first);
+        };
+        std::iter::once(second)
+            .chain(candidates)
+            .find(|(id, _)| Some(*id) == active)
     }
 
     fn place(
@@ -144,7 +155,7 @@ impl Monitor {
             .collect();
         let primary = monitors.iter().position(|m| m.primary);
         let game = (outputs.len() > 1 && !pids.is_empty())
-            .then(|| self.game_bounds(pids))
+            .then(|| self.game_client(pids).map(|(_, bounds)| bounds))
             .flatten();
         let surface = self.bounds(self.popup).context("drawer gone")?;
         let output = target(&outputs, game, surface, primary).context("no active output")?;
@@ -283,5 +294,99 @@ mod tests {
         assert_eq!(target(&outputs, None, second, Some(1)), Some(second));
         assert_eq!(target(&[main], Some(second), second, Some(0)), Some(main));
         assert_eq!(target(&[], None, second, None), None);
+    }
+}
+
+/// Optional Present events for the tracked game only. Dropping the connection
+/// also drops the subscription. Never infer frames from the monitor refresh rate.
+pub struct PresentationStream {
+    active: u32,
+    root: u32,
+    conn: RustConnection,
+    window: u32,
+    previous: Option<u64>,
+}
+
+impl PresentationStream {
+    pub fn open(source: &impl GameWindowSource, game: &GameId) -> Option<Self> {
+        let pids = platform::game_pids(&source.window_process(game)?);
+        if pids.is_empty() {
+            return None;
+        }
+        let monitor = Monitor::connect(0).ok()?;
+        let (window, _) = monitor.game_client(&pids)?;
+        let conn = monitor.conn;
+        use x11rb::protocol::present::{ConnectionExt as _, EventMask as PresentMask};
+        conn.present_query_version(1, 0).ok()?.reply().ok()?;
+        conn.present_select_input(
+            conn.generate_id().ok()?,
+            window,
+            PresentMask::COMPLETE_NOTIFY,
+        )
+        .ok()?
+        .check()
+        .ok()?;
+        Some(Self {
+            conn,
+            window,
+            previous: None,
+            active: monitor.active,
+            root: monitor.root,
+        })
+    }
+
+    /// Drain a bounded batch from the worker thread. Ignore skipped requests
+    /// and timing-only notifications, which do not correspond to a displayed frame.
+    pub fn drain_ms(&mut self) -> Result<Vec<f32>> {
+        use x11rb::protocol::present::{CompleteKind, CompleteMode};
+        let mut times = Vec::new();
+        for _ in 0..4096 {
+            let Some(event) = self.conn.poll_for_event()? else {
+                break;
+            };
+            if let Event::PresentCompleteNotify(frame) = event
+                && frame.window == self.window
+                && frame.kind == CompleteKind::PIXMAP
+                && frame.mode != CompleteMode::SKIP
+                && let Some(prev) = self.previous.replace(frame.ust)
+                && let Some(delta) = frame
+                    .ust
+                    .checked_sub(prev)
+                    .filter(|n| (51..5_000_000).contains(n))
+            {
+                times.push(delta as f32 / 1000.);
+            }
+        }
+        if times.is_empty() {
+            self.previous = None
+        }
+        Ok(times)
+    }
+}
+
+impl PresentationStream {
+    /// Read on the same worker connection as Present. Bare X servers may lack EWMH.
+    pub fn foreground(&self) -> Option<bool> {
+        let active = self
+            .conn
+            .get_property(false, self.root, self.active, AtomEnum::WINDOW, 0, 1)
+            .ok()?
+            .reply()
+            .ok()?
+            .value32()
+            .and_then(|mut values| values.next())
+            .or_else(|| Some(self.conn.get_input_focus().ok()?.reply().ok()?.focus))?;
+        Some(active == self.window)
+    }
+    /// Remove the entire mouse input region of our passive popup.
+    pub fn pass_pointer(popup: u32) -> Result<()> {
+        use x11rb::protocol::{
+            shape::{ConnectionExt as _, SK, SO},
+            xproto::ClipOrdering,
+        };
+        let (conn, _) = x11rb::connect(None)?;
+        conn.shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, popup, 0, 0, &[])?
+            .check()?;
+        Ok(())
     }
 }

@@ -40,8 +40,11 @@ impl OverlayDrawerView {
         window.set_rem_size(rem);
 
         let c = Colors::base(cx).console_panel(cx);
-        let compact = visible.height < rem * 36.;
         let pane = self.stack.current();
+        self.reconcile_monitor(cx);
+        let short = visible.height < rem * 55.;
+        let compact = visible.height < rem * 36.
+            || (short && matches!(pane, DrawerPane::HudFps | DrawerPane::FrameGen));
         let items = self.current_items(cx);
         self.stack.clamp_focus(items.len());
         let focused_ix = self.stack.focused_row();
@@ -58,126 +61,132 @@ impl OverlayDrawerView {
         let kind = active_kind(cx);
 
         let header = self.render_header(pane, c, cx);
-        let identity = pane.is_root().then(|| self.render_identity(compact, c, cx));
+        let identity = (pane.is_root() || pane == DrawerPane::QuickTrial)
+            .then(|| self.dashboard(short || !pane.is_root(), c, cx));
         let tab_rail = pane.is_root().then(|| self.render_tab_rail(kind, c, cx));
         let hud_warning = self.render_hud_warning(pane, c);
+        let preview = self.hero(pane, short, c, window, cx);
+        let tip = (!short)
+            .then(|| self.focused_tip(items.get(focused_ix).map(|i| &i.row), c, cx))
+            .flatten();
         let body = self.render_pane_body(pane, &items, focused_ix, c, cx);
         let status = self.render_status_banner(c);
         let footer = self.render_footer(pane, kind, c, cx);
 
-        let mut panel =
-            div()
-                .id("irori-ingame-overlay-drawer")
-                .track_focus(&self.focus)
-                .debug_selector(|| "overlay-panel".into())
-                .size_full()
-                .when(
-                    matches!(pane, DrawerPane::AudioOutputs | DrawerPane::Microphone),
-                    |d| {
-                        let height = 10.5
-                            + items.len().max(1) as f32 * 3.25
-                            + if pane == DrawerPane::Microphone {
-                                2.5
-                            } else {
-                                0.
-                            };
-                        d.max_h(rems(height + if status.is_some() { 3.5 } else { 0. }))
-                    },
-                )
-                .flex()
-                .flex_col()
-                .bg(bp_modal_surface(c, 0.94, 0.96, cx))
-                .border_color(c.foreground.opacity(0.14))
-                .border_1()
-                .overflow_hidden()
-                .p(rems(if compact { 0.5 } else { 1.0625 }))
-                .gap(rems(if compact { 0.375 } else { 0.8125 }))
-                .child(header)
-                .children(tab_rail)
-                .children(identity)
-                .when(pane == DrawerPane::Root(DrawerTab::Controllers), |d| {
-                    d.children(self.controller_info(c, cx))
-                })
-                .when(pane == DrawerPane::Favorites, |d| {
-                    let blocked = items
-                        .get(focused_ix)
-                        .is_some_and(|item| self.pin_blocked(&item.row));
-                    let accent = if blocked { c.primary } else { c.foreground };
-                    d.child(
-                        bp_h_box(
-                            0.75,
-                            accent.opacity(0.08),
-                            accent.opacity(if blocked { 0.52 } else { 0.1 }),
-                        )
-                        .p_3()
-                        .child(
-                            div().min_w_0().text_sm().text_color(c.foreground).child(t(
-                                if blocked {
-                                    "bigpicture.overlay.drawer.favorites_full"
-                                } else {
-                                    "bigpicture.overlay.drawer.favorites_hint"
-                                },
-                            )),
-                        ),
+        let mut panel = div()
+            .id("irori-ingame-overlay-drawer")
+            .track_focus(&self.focus)
+            .debug_selector(|| "overlay-panel".into())
+            .size_full()
+            .when(
+                matches!(pane, DrawerPane::AudioOutputs | DrawerPane::Microphone),
+                |d| {
+                    let height = 10.5
+                        + items.len().max(1) as f32 * 3.25
+                        + if pane == DrawerPane::Microphone {
+                            2.5
+                        } else {
+                            0.
+                        };
+                    d.max_h(rems(height + if status.is_some() { 3.5 } else { 0. }))
+                },
+            )
+            .flex()
+            .flex_col()
+            .bg(bp_modal_surface(c, 0.94, 0.96, cx))
+            .border_color(c.foreground.opacity(0.14))
+            .border_1()
+            .overflow_hidden()
+            .p(rems(if compact { 0.5 } else { 1.0625 }))
+            .gap(rems(if compact {
+                0.375
+            } else if pane == DrawerPane::Root(DrawerTab::Menu) {
+                0.6
+            } else {
+                0.8125
+            }))
+            .child(header)
+            .children(tab_rail)
+            .children(identity)
+            .when(pane == DrawerPane::Root(DrawerTab::Controllers), |d| {
+                d.children(self.controller_info(c, cx))
+            })
+            .when(pane == DrawerPane::Favorites, |d| {
+                let blocked = items
+                    .get(focused_ix)
+                    .is_some_and(|item| self.pin_blocked(&item.row));
+                let accent = if blocked { c.primary } else { c.foreground };
+                d.child(
+                    bp_h_box(
+                        0.75,
+                        accent.opacity(0.08),
+                        accent.opacity(if blocked { 0.52 } else { 0.1 }),
                     )
-                })
-                .when_some(self.mode_confirm.as_ref(), |d, confirm| {
-                    d.child(
-                        bp_h_box(0.75, c.primary.opacity(0.12), c.primary.opacity(0.32))
-                            .p_3()
-                            .gap_2()
-                            .text_color(c.foreground)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(confirm.display_label.clone()),
-                            )
-                            .child(div().font_bold().child(confirm.applied.plain())),
-                    )
-                })
-                .when(matches!(pane, DrawerPane::EndSession(_)), |d| {
-                    d.child(
-                        div()
-                            .truncate()
-                            .text_size(rems(1.1875))
-                            .font_bold()
-                            .text_color(c.foreground)
-                            .child(self.game_title.clone()),
-                    )
+                    .p_3()
                     .child(
-                        bp_h_box(0.6, c.danger.opacity(0.12), c.danger.opacity(0.5))
-                            .p_3()
+                        div()
+                            .min_w_0()
                             .text_sm()
                             .text_color(c.foreground)
-                            .child(t("bigpicture.quick.unsaved")),
-                    )
-                })
-                .when(
-                    pane == DrawerPane::Root(DrawerTab::Performance) && self.live.hud.is_none(),
-                    |d| {
-                        d.child(div().text_xs().text_color(c.muted_foreground).child(t(
-                            if self.live.busy {
-                                "bigpicture.overlay.drawer.loading"
+                            .child(t(if blocked {
+                                "bigpicture.overlay.drawer.favorites_full"
                             } else {
-                                "bigpicture.quick.no_session_hud"
-                            },
-                        )))
-                    },
+                                "bigpicture.overlay.drawer.favorites_hint"
+                            })),
+                    ),
                 )
-                .when(pane == DrawerPane::HudFps, |d| {
-                    d.child(
-                        div()
-                            .text_xs()
-                            .text_color(c.muted_foreground)
-                            .child(t("bigpicture.perf.live_reload_note")),
-                    )
-                })
-                .children(hud_warning)
-                .child(body)
-                .children(status)
-                .child(footer);
+            })
+            .when_some(self.mode_confirm.as_ref(), |d, confirm| {
+                d.child(
+                    bp_h_box(0.75, c.primary.opacity(0.12), c.primary.opacity(0.32))
+                        .p_3()
+                        .gap_2()
+                        .text_color(c.foreground)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(confirm.display_label.clone()),
+                        )
+                        .child(div().font_bold().child(confirm.applied.plain())),
+                )
+            })
+            .when(matches!(pane, DrawerPane::EndSession(_)), |d| {
+                d.child(
+                    div()
+                        .truncate()
+                        .text_size(rems(1.1875))
+                        .font_bold()
+                        .text_color(c.foreground)
+                        .child(self.game_title.clone()),
+                )
+                .child(
+                    bp_h_box(0.6, c.danger.opacity(0.12), c.danger.opacity(0.5))
+                        .p_3()
+                        .text_sm()
+                        .text_color(c.foreground)
+                        .child(t("bigpicture.quick.unsaved")),
+                )
+            })
+            .children(self.session_note(pane, hud_warning.is_some() || preview.is_some(), c, cx))
+            .when(
+                matches!(
+                    pane,
+                    DrawerPane::FrameGen | DrawerPane::Root(DrawerTab::Performance)
+                ),
+                |d| {
+                    d.when_some(self.readiness().warning(), |d, warning| {
+                        d.child(warning_banner(warning, c, "overlay-framegen-warning"))
+                    })
+                },
+            )
+            .children(hud_warning)
+            .children(preview)
+            .child(body)
+            .children(tip)
+            .children(status)
+            .child(footer);
 
         if self.physical_keyboard && pane.is_keyboard() {
             panel = panel.capture_key_down(cx.listener(
@@ -233,6 +242,54 @@ impl OverlayDrawerView {
         })
     }
 
+    fn session_note(
+        &self,
+        pane: DrawerPane,
+        has_warning: bool,
+        c: Colors,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let unavailable = || {
+            if cfg!(windows) {
+                format!("RTSS · {}", t("bigpicture.overlay.output_unavailable")).into()
+            } else {
+                t("bigpicture.quick.no_session_hud")
+            }
+        };
+        let note = match pane {
+            DrawerPane::QuickTrial if !self.trial_allowed() => unavailable(),
+            DrawerPane::Root(DrawerTab::Performance) if self.live.hud.is_none() => {
+                if self.live.busy {
+                    t("bigpicture.overlay.drawer.loading")
+                } else {
+                    unavailable()
+                }
+            }
+            DrawerPane::HudFps if self.live.hud.is_some() && !has_warning => {
+                if self.live.hud.is_some_and(|state| state.visible) {
+                    format!(
+                        "{} · {}",
+                        t("bigpicture.perf.active_now"),
+                        irori_ui_bigpicture::types::hud_preset_label(
+                            self.perf_snapshot(cx).hud_profile.preset
+                        )
+                    )
+                    .into()
+                } else {
+                    t("bigpicture.perf.live_reload_note")
+                }
+            }
+            _ => return None,
+        };
+        Some(
+            div()
+                .text_sm()
+                .text_color(c.muted_foreground)
+                .child(note)
+                .into_any_element(),
+        )
+    }
+
     fn render_hud_warning(&self, pane: DrawerPane, c: Colors) -> Option<AnyElement> {
         if !matches!(
             pane,
@@ -241,14 +298,16 @@ impl OverlayDrawerView {
             return None;
         }
         if self.hud_needs_steam_launch_options() {
-            Some(hud_warning_banner(
+            Some(warning_banner(
                 t("bigpicture.overlay.drawer.steam_hud_needs_launch_options"),
                 c,
+                "overlay-hud-warning",
             ))
-        } else if self.hud_needs_session_restart() {
-            Some(hud_warning_banner(
+        } else if self.hud_pending() {
+            Some(warning_banner(
                 t("bigpicture.overlay.drawer.session_hud_needs_restart"),
                 c,
+                "overlay-hud-warning",
             ))
         } else {
             None
@@ -288,14 +347,27 @@ impl OverlayDrawerView {
                     .child(row_el)
                     .child(self.render_cap_choices(&item.row, c, cx))
                     .into_any_element()
+            } else if matches!(item.row, DrawerRow::SaveAndRestart(_)) {
+                v_flex()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .child(row_el)
+                    .child(
+                        div()
+                            .px_2()
+                            .text_sm()
+                            .text_color(c.muted_foreground)
+                            .child(self.restart_reasons()),
+                    )
+                    .into_any_element()
             } else {
                 row_el
             };
             match item.section {
                 Some(section) => v_flex()
                     .flex_shrink_0()
-                    .gap_2p5()
-                    .when(ix > 0, |d| d.pt_3())
+                    .gap_1p5()
+                    .when(ix > 0, |d| d.pt_2())
                     .child(
                         div()
                             .px_2()
@@ -328,6 +400,7 @@ impl OverlayDrawerView {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .gap_1p5()
+            .when(pane == DrawerPane::Root(DrawerTab::Menu), |d| d.gap_1())
             .children(row_els)
             .children(extra.map(|el| div().pt_1().child(el)));
         v_flex()
@@ -408,6 +481,24 @@ impl OverlayDrawerView {
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if *row == DrawerRow::Plan(super::profiles::Action::Choose) {
+            return self.profile_picker(row_ix, focused, c, cx);
+        }
+        if row == &DrawerRow::QuickBar {
+            return self.quick_strip(row_ix, focused, c, cx);
+        }
+        if self.stack.current() == DrawerPane::Root(DrawerTab::Audio)
+            && matches!(
+                row,
+                DrawerRow::SystemVolume | DrawerRow::GameVolume | DrawerRow::MediaVolume
+            )
+            && let Some(level) = self.audio_level(row_ix, row, focused, c, cx)
+        {
+            return level;
+        }
+        if let Some(visual) = self.visual_row(row_ix, row, focused, c, cx) {
+            return visual;
+        }
         let spec = self.row_spec(row, cx);
         let row_click = row.clone();
         let expanded = focused
@@ -422,19 +513,36 @@ impl OverlayDrawerView {
             self.stack.current() == DrawerPane::Root(DrawerTab::Menu),
             c,
         );
-        let icon_color = if spec.danger {
+        let native = row == &DrawerRow::Panel(super::panel::Control::Open);
+        let icon_color = if native && !focused {
+            c.green
+        } else if spec.danger {
             c.danger
         } else if focused || spec.accent {
             c.primary
         } else {
             c.muted_foreground
         };
+        let size = match self.stack.current() {
+            DrawerPane::Root(DrawerTab::Menu) if *row != DrawerRow::Resume => 2.58,
+            DrawerPane::Root(DrawerTab::Performance)
+                if matches!(
+                    row,
+                    DrawerRow::OpenHudFps | DrawerRow::OpenFrameGen | DrawerRow::OpenTrial
+                ) =>
+            {
+                3.65
+            }
+            DrawerPane::Root(DrawerTab::Controllers | DrawerTab::System | DrawerTab::Audio) => 3.58,
+            DrawerPane::NativePanel | DrawerPane::QuickTrial => 3.5,
+            _ => 2.875,
+        };
         let base = h_flex()
             .id(spec.id)
             .role(Role::MenuItem)
             .aria_selected(focused)
             .w_full()
-            .h(rems(2.875))
+            .h(rems(size))
             .flex_shrink_0()
             .px_3()
             .gap_2p5()
@@ -446,6 +554,10 @@ impl OverlayDrawerView {
             .text_size(rems(1.0625));
 
         bp_selectable_style(base, focused, spec.danger, c)
+            .when(native && !focused, |d| {
+                d.bg(c.green.opacity(0.085))
+                    .border_color(c.green.opacity(0.28))
+            })
             .when(expanded, |d| d.border_0().bg(c.background.opacity(0.)))
             .when(spec.accent && !focused, |d| {
                 d.bg(c.primary.opacity(0.14))
@@ -466,7 +578,10 @@ impl OverlayDrawerView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .when(*row == DrawerRow::GamescopeIntegration, |d| {
+                        d.line_clamp(2).text_size(rems(0.92))
+                    })
+                    .when(*row != DrawerRow::GamescopeIntegration, |d| d.truncate())
                     .font_semibold()
                     .child(spec.label),
             )
@@ -475,16 +590,22 @@ impl OverlayDrawerView {
     }
 }
 
-fn hud_warning_banner(msg: SharedString, c: Colors) -> AnyElement {
-    bp_h_box(0.6, c.danger.opacity(0.14), c.danger.opacity(0.45))
-        .debug_selector(|| "overlay-hud-warning".into())
+fn warning_banner(msg: SharedString, c: Colors, selector: &'static str) -> AnyElement {
+    let ink = if selector == "overlay-framegen-warning" {
+        c.yellow
+    } else {
+        c.danger
+    };
+    bp_h_box(0.6, ink.opacity(0.09), ink.opacity(0.32))
+        .flex_shrink_0()
+        .debug_selector(move || selector.into())
         .p_2p5()
         .gap_2()
         .items_start()
         .child(
             Icon::new(IconName::TriangleAlert)
                 .size(rems(1.0))
-                .text_color(c.danger)
+                .text_color(ink)
                 .flex_shrink_0(),
         )
         .child(
@@ -556,10 +677,20 @@ fn render_accessory(
     };
     match accessory {
         RowAccessory::None => None,
+        RowAccessory::Choices(choice) => {
+            let target = row.clone();
+            Some(choice.render(
+                c,
+                cx.listener(move |this, delta: &isize, _, cx| {
+                    this.stack.set_focused_row(row_ix);
+                    this.step_perf_row(&target, *delta, cx);
+                }),
+            ))
+        }
         RowAccessory::Chevron(text) => Some(value(text, false)),
         RowAccessory::Toggle(on) => Some(bp_toggle_pill(on, c).into_any_element()),
         RowAccessory::Stepper(val) => Some(value(Some(val), true)),
-        RowAccessory::VolumeBar { percent, muted } if compact => Some(value(
+        RowAccessory::Level { percent, muted } if compact => Some(value(
             Some(if muted {
                 t("bigpicture.overlay.muted")
             } else {
@@ -570,7 +701,7 @@ fn render_accessory(
         RowAccessory::Badge(val) => {
             Some(bp_chip(val, c.foreground.opacity(0.08), c.muted_foreground).into_any_element())
         }
-        RowAccessory::VolumeBar { percent, muted } => {
+        RowAccessory::Level { percent, muted } => {
             let adjustable = !muted || *row != DrawerRow::InputVolume;
             Some(
                 h_flex()

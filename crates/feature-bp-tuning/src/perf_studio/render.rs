@@ -8,25 +8,22 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_ui::components::StoreLogo;
+mod layout;
 use irori_ui::i18n::t;
 use irori_ui::motion::rise_in;
 
 use super::actions::PerfSnapshot;
 use super::preview::render_perf_preview;
 use super::rows::{RowControl, section_heading_before};
-use super::{PerfRow, PerfScope, PerfTab};
+use super::{PerfRow, PerfTab};
 use crate::BpTuningView;
-use irori_ui::gamepad::GamepadInput;
 use irori_ui_bigpicture::Colors;
-use irori_ui_bigpicture::glyphs::{active_kind, glyph};
 use irori_ui_bigpicture::layout::Metrics;
 use irori_ui_bigpicture::row_helpers::{
     bp_h_box, bp_muted, bp_subtext, bp_toggle_pill, bp_trunc, bp_v_box,
 };
 use irori_ui_bigpicture::tab_rail::{
-    TabRailItem, bp_header_pill_btn, bp_modal_backdrop, bp_modal_surface, bp_section_cap,
-    bp_stepper_control, render_tab_rail,
+    bp_modal_backdrop, bp_modal_surface, bp_section_cap, bp_stepper_control,
 };
 
 impl BpTuningView {
@@ -34,158 +31,21 @@ impl BpTuningView {
         &self,
         c: Colors,
         m: Metrics,
+        hz: Option<u32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(st) = self.perf_studio.as_ref() else {
             return div().into_any_element();
         };
         let is_dark = c.background.l < 0.5;
-        let kind = active_kind(cx);
         let snap = self.perf_snapshot(cx);
         let rows = self.perf_studio_rows(cx);
         let active_ix = st.ix.min(rows.len().saturating_sub(1));
         let has_running = !irori_ui::backend(cx).running_games().is_empty();
 
-        let scope_label: SharedString = match &st.scope {
-            PerfScope::Global => t("bigpicture.perf.scope_global"),
-            PerfScope::Game(_, title) => SharedString::from(title.clone()),
-        };
-        let scope_icon = match &st.scope {
-            PerfScope::Game(id, _) => StoreLogo::of_runner(&id.runner)
-                .map(|logo| logo.icon().small().text_color(c.primary).into_any_element())
-                .unwrap_or_else(|| {
-                    Icon::new(IconName::Gamepad2)
-                        .small()
-                        .text_color(c.primary)
-                        .into_any_element()
-                }),
-            PerfScope::Global => Icon::new(IconName::Globe)
-                .small()
-                .text_color(c.primary)
-                .into_any_element(),
-        };
-        let can_switch_scope = st.candidate_game.is_some()
-            || irori_ui::models(cx)
-                .library
-                .read(cx)
-                .snapshot
-                .games
-                .iter()
-                .any(|g| g.is_installed && !g.runner().is_read_only());
-
-        let scope_pill = bp_h_box(
-            999.0,
-            c.primary.opacity(if is_dark { 0.2 } else { 0.14 }),
-            c.primary.opacity(0.55),
-        )
-        .w_auto()
-        .id("bp-perf-scope")
-        .px_3()
-        .h(rems(2.15))
-        .gap_2()
-        .when(can_switch_scope, |d| {
-            d.cursor_pointer()
-                .hover(|s| s.bg(c.primary.opacity(0.28)))
-                .child(glyph(GamepadInput::Search, kind, c, cx))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.perf_studio_toggle_scope(cx);
-                    this.refocus(window, cx);
-                }))
-        })
-        .child(scope_icon)
-        .child(
-            div()
-                .max_w(rems(18.0))
-                .truncate()
-                .text_sm()
-                .font_semibold()
-                .child(scope_label),
-        )
-        .when(can_switch_scope, |d| {
-            d.child(
-                Icon::new(IconName::ChevronDown)
-                    .xsmall()
-                    .text_color(c.primary),
-            )
-        });
-
-        let header = h_flex()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .gap_3()
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .min_w_0()
-                    .child(Icon::new(IconName::Gauge).text_color(c.primary))
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_bold()
-                            .child(t("bigpicture.perf.title")),
-                    )
-                    .child(scope_pill),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(bp_header_pill_btn(
-                        "bp-perf-reset",
-                        Some(IconName::RotateCcw),
-                        Some(t("bigpicture.perf.reset")),
-                        Some(glyph(GamepadInput::Alt, kind, c, cx)),
-                        c,
-                        Box::new(cx.listener(|this, _, window, cx| {
-                            this.perf_studio_reset_tab(cx);
-                            this.refocus(window, cx);
-                        })),
-                    ))
-                    .child(bp_header_pill_btn(
-                        "bp-perf-close",
-                        Some(IconName::X),
-                        None,
-                        None,
-                        c,
-                        Box::new(cx.listener(|this, _, window, cx| {
-                            this.close_perf_studio(cx);
-                            this.refocus(window, cx);
-                        })),
-                    )),
-            );
-
-        let tab_items: Vec<TabRailItem> = PerfTab::visible(has_running)
-            .iter()
-            .copied()
-            .map(|tab| TabRailItem {
-                id: SharedString::from(format!("bp-perf-tab-{tab:?}")),
-                label: tab.label(),
-                icon: Some(Icon::new(tab.icon())),
-                badge: None,
-                active: st.tab == tab,
-                on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                    if let Some(st) = this.perf_studio.as_mut() {
-                        st.tab = tab;
-                        st.ix = 0;
-                        st.scroll.scroll_to_item(0);
-                        st.status_msg = None;
-                    }
-                    this.refocus(window, cx);
-                    cx.notify();
-                })),
-            })
-            .collect();
-        let tab_rail = render_tab_rail(
-            "bp-perf-tabs",
-            tab_items,
-            2.35,
-            c.background.opacity(if is_dark { 0.55 } else { 0.65 }),
-            kind,
-            c,
-            cx,
-        );
+        let compact = layout::compact(m.width, m.height);
+        let header = self.performance_header(st, &snap, m, c, cx);
+        let tab_rail = self.performance_tabs(st, has_running, compact, c, cx);
 
         // Keep one direct child per `PerfRow` so `st.scroll.scroll_to_item(st.ix)`
         // maps 1:1 to every navigable row even when section headings appear above it.
@@ -205,13 +65,14 @@ impl BpTuningView {
                     let row_el = self.render_perf_row(
                         i,
                         row,
-                        i == active_ix && st.steam_confirm.is_none(),
+                        (i == active_ix && st.steam_confirm.is_none(), m.width < 45.),
                         &snap,
                         c,
                         cx,
                     );
                     match heading {
                         Some(title) => v_flex()
+                            .flex_shrink_0()
                             .w_full()
                             .gap_1p5()
                             .child(
@@ -230,7 +91,7 @@ impl BpTuningView {
                 .collect()
         };
 
-        let left_col = v_flex()
+        let controls = v_flex()
             .id("bp-perf-controls")
             .track_scroll(&st.scroll)
             .flex_1()
@@ -241,18 +102,41 @@ impl BpTuningView {
             .overflow_y_scroll()
             .children(list_items);
 
-        let right_col = div()
-            .w(rems(22.5))
-            .max_w(rems((m.width * 0.35).max(16.0)))
-            .flex_shrink_0()
-            .h_full()
-            .child(render_perf_preview(st, &snap, c));
-
-        let show_restart = has_running && self.host.read_snapshot(cx).enhancer_restart_needed;
+        let visual = matches!(st.tab, PerfTab::Hud | PerfTab::FrameGen);
+        let hint = rows.get(active_ix).and_then(|row| match row {
+            PerfRow::HudPreset => Some(irori_ui_bigpicture::types::hud_preset_desc(
+                snap.hud_profile.preset,
+            )),
+            PerfRow::SampleFps => Some(t("bigpicture.perf.sample_hint")),
+            PerfRow::LsfgFlowScale => Some(t("bigpicture.perf.flow_hint")),
+            _ => irori_ui_bigpicture::options_ui::perf_row_subtitle(row),
+        });
+        let preview = (!compact || st.preview_only).then(|| {
+            div()
+                .when(st.preview_only, |d| d.flex_1().max_w(rems(54.0)))
+                .when(!st.preview_only, |d| {
+                    d.w(rems(if visual { 31.0 } else { 22.5 }))
+                        .max_w(rems(m.width * 0.39))
+                        .flex_shrink_0()
+                })
+                .h_full()
+                .child(render_perf_preview(st, &snap, c, hz, hint, cx))
+        });
+        let summary = (compact && !st.preview_only && visual)
+            .then(|| super::preview::compact_summary(st, &snap, hz, c));
+        let show_restart = has_running && st.restart_available(cx);
         let footer = self.render_perf_footer(st, show_restart, c, is_dark, cx);
 
-        let modal_w = (m.width * 0.86).clamp(48.0, 78.0).min(m.width - 2.0);
-        let modal_h = (m.height * 0.84).clamp(26.0, 45.0).min(m.height - 4.0);
+        let modal_w = if compact {
+            m.width - 1.6
+        } else {
+            (m.width * 0.90).clamp(48., 82.)
+        };
+        let modal_h = if compact {
+            m.height - 3.5
+        } else {
+            (m.height * 0.85).min(46.)
+        };
         let modal = bp_v_box(
             1.1,
             bp_modal_surface(c, 0.90, 0.96, cx),
@@ -264,19 +148,28 @@ impl BpTuningView {
         .relative()
         .w(rems(modal_w))
         .h(rems(modal_h))
-        .p_6()
-        .gap_4()
+        .p(rems(if compact { 0.75 } else { 1.4 }))
+        .gap(rems(if compact { 0.55 } else { 0.9 }))
         .shadow_2xl()
         .child(header)
         .child(tab_rail)
+        .children(summary)
         .child(
             h_flex()
                 .flex_1()
                 .min_h_0()
                 .w_full()
                 .gap_4()
-                .child(left_col)
-                .child(right_col),
+                .justify_center()
+                .map(|d| {
+                    if st.preview_only {
+                        d.children(preview)
+                    } else if visual {
+                        d.children(preview).child(controls)
+                    } else {
+                        d.child(controls).children(preview)
+                    }
+                }),
         )
         .children(footer)
         .when_some(self.render_perf_scope_picker(c, cx), |d, picker| {
@@ -443,7 +336,7 @@ impl BpTuningView {
                             .cursor_pointer()
                             .hover(|s| s.opacity(0.9))
                             .child(Icon::new(IconName::RotateCw).small())
-                            .child(t("bigpicture.quick.save_and_restart"))
+                            .child(t("bigpicture.perf.relaunch_game"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.perf_studio_restart_game(cx);
                                 this.refocus(window, cx);
@@ -454,16 +347,50 @@ impl BpTuningView {
         )
     }
 
+    fn quick_control(
+        &self,
+        ix: usize,
+        row: &PerfRow,
+        snap: &PerfSnapshot,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        use irori_ui_bigpicture::performance::{QuickChoice, text_color};
+        let choice = match row {
+            PerfRow::LsfgModel => QuickChoice::Model(snap.lsfg.normalized_lsfg_model()),
+            PerfRow::HudPreset => QuickChoice::Preset(snap.hud_profile.preset),
+            PerfRow::HudTextColor => QuickChoice::Ink(text_color(&snap.hud_profile, cx)),
+            PerfRow::HudPosition => QuickChoice::Position(snap.hud_profile.position),
+            PerfRow::SampleFps => QuickChoice::Base(self.perf_studio.as_ref()?.sample_fps),
+            PerfRow::LsfgMultiplier => {
+                QuickChoice::Multiplier(snap.lsfg.multiplier, super::frame_multipliers(&snap.lsfg))
+            }
+            _ => return None,
+        };
+        let row = row.clone();
+        Some(choice.render(
+            c,
+            cx.listener(move |this, step: &isize, window, cx| {
+                if let Some(st) = this.perf_studio.as_mut() {
+                    st.ix = ix;
+                }
+                this.perf_studio_apply_row(row.clone(), *step, cx);
+                this.refocus(window, cx);
+            }),
+        ))
+    }
+
     fn render_perf_row(
         &self,
         ix: usize,
         row: &PerfRow,
-        focused: bool,
+        state: (bool, bool),
         snap: &PerfSnapshot,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_dark = c.background.l < 0.5;
+        let (focused, stacked) = state;
         let (label, control) = self.perf_row_meta(row, snap);
         let is_steam_apply = matches!(row, PerfRow::SteamApply);
         let is_rtss_status = matches!(row, PerfRow::RtssStatus);
@@ -482,64 +409,85 @@ impl BpTuningView {
         };
         let row_click = row.clone();
 
-        let control_el: AnyElement = match control {
-            RowControl::Toggle(on) | RowControl::DisabledToggle { on, .. } => bp_toggle_pill(on, c)
-                .px_3()
-                .h(rems(1.75))
-                .flex()
-                .items_center()
-                .into_any_element(),
-            RowControl::Stepper { label: val, fill } => {
-                bp_stepper_control(val, fill.map(|pct| (4.5, pct)), focused, c)
-            }
-            RowControl::Action {
-                label: badge,
-                installed,
-            } => {
-                let (bg, fg, icon) = if is_rtss_status {
-                    let has_path = self
-                        .perf_studio
-                        .as_ref()
-                        .is_some_and(|s| s.rtss_status.detected_path.is_some());
-                    let ic = if has_path {
-                        IconName::ExternalLink
+        let control_el: AnyElement = if let Some(strip) = self.quick_control(ix, row, snap, c, cx) {
+            strip
+        } else {
+            match control {
+                RowControl::Toggle(on) | RowControl::DisabledToggle { on, .. } => {
+                    bp_toggle_pill(on, c)
+                        .px_3()
+                        .h(rems(1.75))
+                        .flex()
+                        .items_center()
+                        .into_any_element()
+                }
+                RowControl::Stepper { label: val, fill } => {
+                    bp_stepper_control(val, fill.map(|pct| (4.5, pct)), focused, c)
+                }
+                RowControl::Action {
+                    label: badge,
+                    installed,
+                } => {
+                    let (bg, fg, icon) = if is_rtss_status {
+                        let has_path = self
+                            .perf_studio
+                            .as_ref()
+                            .is_some_and(|s| s.rtss_status.detected_path.is_some());
+                        let ic = if has_path {
+                            IconName::ExternalLink
+                        } else {
+                            IconName::RefreshCw
+                        };
+                        if installed {
+                            (c.primary.opacity(0.18), c.primary, ic)
+                        } else {
+                            (c.primary, c.primary_foreground, ic)
+                        }
+                    } else if installed {
+                        (c.primary.opacity(0.18), c.primary, IconName::Check)
                     } else {
-                        IconName::RefreshCw
-                    };
-                    if installed {
-                        (c.primary.opacity(0.18), c.primary, ic)
-                    } else {
+                        let ic = if *row == PerfRow::HudCustomize {
+                            IconName::SlidersHorizontal
+                        } else if is_steam_apply {
+                            IconName::RefreshCw
+                        } else {
+                            IconName::Download
+                        };
                         (c.primary, c.primary_foreground, ic)
-                    }
-                } else if installed {
-                    (c.primary.opacity(0.18), c.primary, IconName::Check)
-                } else {
-                    let ic = if is_steam_apply {
-                        IconName::RefreshCw
-                    } else {
-                        IconName::Download
                     };
-                    (c.primary, c.primary_foreground, ic)
-                };
-                h_flex()
-                    .flex_shrink_0()
-                    .px_3()
-                    .h(rems(1.85))
-                    .gap_1p5()
-                    .items_center()
-                    .rounded_full()
-                    .bg(bg)
-                    .text_xs()
-                    .font_bold()
-                    .text_color(fg)
-                    .child(Icon::new(icon).xsmall())
-                    .child(badge)
-                    .into_any_element()
+                    h_flex()
+                        .flex_shrink_0()
+                        .px_3()
+                        .h(rems(1.85))
+                        .gap_1p5()
+                        .items_center()
+                        .rounded_full()
+                        .bg(bg)
+                        .text_xs()
+                        .font_bold()
+                        .text_color(fg)
+                        .child(Icon::new(icon).xsmall())
+                        .child(badge)
+                        .into_any_element()
+                }
             }
         };
 
         let is_disabled = disabled_reason.is_some();
-        let sub_line = disabled_reason.or(rtss_subtitle);
+        let sub_line = disabled_reason.or(rtss_subtitle).or_else(|| {
+            (*row == PerfRow::HudPreset).then(|| super::hud_preset_label(snap.hud_profile.preset))
+        });
+        let has_subtitle = sub_line.is_some();
+        let stacked = stacked
+            && matches!(
+                row,
+                PerfRow::HudPreset
+                    | PerfRow::HudPosition
+                    | PerfRow::HudTextColor
+                    | PerfRow::LsfgModel
+                    | PerfRow::LsfgMultiplier
+                    | PerfRow::SampleFps
+            );
         let label_el: AnyElement = match sub_line {
             Some(reason) => v_flex()
                 .flex_1()
@@ -586,10 +534,14 @@ impl BpTuningView {
             .when(!focused && (is_steam_apply || is_rtss_status), |d| {
                 d.font_semibold()
             })
-            .min_h(rems(if is_disabled || is_rtss_status {
-                3.5
-            } else {
-                2.8
+            // The scroll container can shrink every child to its minimum.
+            // Account for both the label and the control in a stacked row.
+            .flex_shrink_0()
+            .min_h(rems(match (stacked, has_subtitle) {
+                (true, true) => 6.25,
+                (true, false) => 5.25,
+                (false, true) => 3.6,
+                (false, false) => 2.9,
             }))
             .px_4()
             .py_1p5()
@@ -599,8 +551,18 @@ impl BpTuningView {
             .cursor_pointer()
             .when(is_disabled && !focused, |d| d.opacity(0.62))
             .when_some(hover_bg, |d, hb| d.hover(move |s| s.bg(hb)))
-            .child(label_el)
-            .child(control_el)
+            .map(|d| {
+                if stacked {
+                    d.flex_col()
+                        .items_start()
+                        .gap_1()
+                        .py_2()
+                        .child(div().w_full().flex_shrink_0().child(label_el))
+                        .child(control_el)
+                } else {
+                    d.child(label_el).child(control_el)
+                }
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(st) = this.perf_studio.as_mut() {
                     st.ix = ix;

@@ -44,7 +44,8 @@ impl BpTuningView {
         let rows = HudCustomRow::visible(p.orientation);
         let row_count = rows.len();
         let active_ix = st.ix.min(row_count.saturating_sub(1));
-        let metric_count = active_hud_metric_count(p);
+        let metric_count = active_hud_metric_count(p).to_string();
+        let heading = bp_icon_cap(IconName::Monitor, t("bigpicture.perf.preview"), c);
         let is_wide = PageLayout::of(m.width) == PageLayout::Wide;
 
         let list_children: Vec<AnyElement> =
@@ -179,15 +180,11 @@ impl BpTuningView {
                 .w_full()
                 .justify_between()
                 .items_center()
-                .child(bp_icon_cap(
-                    IconName::Monitor,
-                    t("bigpicture.perf.preview"),
-                    c,
-                ))
+                .child(heading)
                 .child(bp_pill(
                     t_args(
                         "bigpicture.perf.hud_metric_count",
-                        &[("count", &metric_count.to_string())],
+                        &[("count", &metric_count)],
                     ),
                     c.primary,
                 )),
@@ -196,8 +193,9 @@ impl BpTuningView {
         .child(render_hud_preview_stage(
             &snap,
             c,
-            is_dark,
+            self.perf_studio.as_ref().and_then(|st| st.scope.game_id()),
             if is_wide { 14.5 } else { 9.5 },
+            cx,
         ))
         .child(bp_muted_xs(t("bigpicture.perf.hud_custom_note"), c))
         .child(

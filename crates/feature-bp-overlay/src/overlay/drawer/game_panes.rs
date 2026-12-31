@@ -25,17 +25,22 @@ use irori_ui_bigpicture::row_helpers::{
 impl OverlayDrawerView {
     pub(super) fn menu_root_items(&self) -> Vec<DrawerItem> {
         let mut items = vec![DrawerItem::plain(DrawerRow::Resume)];
-        let mut quick = self.session_shortcuts();
-        let captures_pinned = quick.iter().any(|item| item.row == DrawerRow::OpenCaptures);
-        if let Some(item) = quick.first_mut() {
-            item.section = Some(SectionHeader::Favorites);
-            items.extend(quick);
+        let pins = self.visible_pins();
+        let captures_pinned = pins.contains(&super::favorites::Favorite::Captures);
+        if !pins.is_empty() {
+            items.push(DrawerItem::headed(
+                SectionHeader::Favorites,
+                DrawerRow::QuickBar,
+            ));
         } else {
             items.push(DrawerItem::headed(
                 SectionHeader::Favorites,
                 DrawerRow::EditFavorites,
             ));
         }
+        items.push(DrawerItem::plain(DrawerRow::Panel(
+            super::panel::Control::Open,
+        )));
         let tools = [
             DrawerRow::OpenCaptures,
             DrawerRow::OpenAchievements,

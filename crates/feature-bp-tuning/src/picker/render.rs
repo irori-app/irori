@@ -336,7 +336,7 @@ impl BpTuningView {
             .gap_1p5()
             .children(rows);
 
-        let hud_preset_preview = is_hud_preset.then(|| self.hud_preview(active_ix, c, is_dark, cx));
+        let hud_preset_preview = is_hud_preset.then(|| self.hud_preview(active_ix, c, cx));
 
         let wide_preview = hud_preset_preview.is_some() && m.width >= 60.0;
         let dialog = bp_modal_shell(
@@ -396,13 +396,7 @@ impl BpTuningView {
         bp_centered_overlay("bp-picker-in", dialog.into_any_element())
     }
 
-    fn hud_preview(
-        &self,
-        active_ix: usize,
-        c: Colors,
-        is_dark: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn hud_preview(&self, active_ix: usize, c: Colors, cx: &mut Context<Self>) -> AnyElement {
         let mut preview_snap = self.perf_snapshot(cx);
         let hovered_preset = STUDIO_HUD_PRESETS
             .get(active_ix)
@@ -422,8 +416,9 @@ impl BpTuningView {
                 super::super::perf_studio::preview::render_hud_preview_stage(
                     &preview_snap,
                     c,
-                    is_dark,
+                    self.perf_studio.as_ref().and_then(|st| st.scope.game_id()),
                     15.5,
+                    cx,
                 ),
             )
             .child(bp_muted_xs(hud_preset_desc(hovered_preset), c))

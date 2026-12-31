@@ -350,6 +350,12 @@ pub struct OverlayPrefs {
     /// Ordered quick controls. None follows the defaults, an empty list hides them all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favorites: Option<Vec<String>>,
+    /// Per-game overrides keyed like game settings. An empty list deliberately hides the strip.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_favorites: BTreeMap<String, Vec<String>>,
+    pub panel: super::NativeHud,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_panels: BTreeMap<String, super::NativeHud>,
 }
 
 impl Default for OverlayPrefs {
@@ -367,6 +373,9 @@ impl Default for OverlayPrefs {
             back_start: true,
             chords: BTreeMap::new(),
             favorites: None,
+            game_favorites: BTreeMap::new(),
+            panel: Default::default(),
+            game_panels: BTreeMap::new(),
         }
     }
 }

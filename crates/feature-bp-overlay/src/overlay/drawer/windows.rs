@@ -14,7 +14,7 @@ use super::metrics::DisplayMetrics;
 use super::*;
 
 pub(super) struct Surface {
-    target: DrawerTarget,
+    pub(super) target: DrawerTarget,
     hwnd: NonZeroIsize,
     _watch: Task<()>,
 }
@@ -77,7 +77,7 @@ fn finish(restore: bool, cx: &mut App) {
     .detach();
 }
 
-fn hwnd(window: &Window) -> Option<NonZeroIsize> {
+pub(super) fn hwnd(window: &Window) -> Option<NonZeroIsize> {
     match raw_window_handle::HasWindowHandle::window_handle(window)
         .ok()?
         .as_raw()

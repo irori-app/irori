@@ -27,7 +27,7 @@ pub trait MediaTuningServiceExt {
         &self,
         id: &GameId,
     ) -> impl Future<Output = Result<hex_patch::HexGameStatus>> + Send;
-    fn frame_gen_status(&self) -> impl Future<Output = FrameGenToolStatus> + Send;
+    fn frame_gen_status(&self) -> impl Future<Output = Option<FrameGenToolStatus>> + Send;
     fn install_frame_gen_tool(
         &self,
         kind: FrameGenInstallKind,
@@ -254,7 +254,7 @@ impl MediaTuningServiceExt for Backend {
     async fn hex_patch_status(&self, id: &GameId) -> Result<hex_patch::HexGameStatus> {
         Svc(self.clone()).hex_patch_status(id).await
     }
-    async fn frame_gen_status(&self) -> FrameGenToolStatus {
+    async fn frame_gen_status(&self) -> Option<FrameGenToolStatus> {
         Svc(self.clone()).frame_gen_status().await
     }
     async fn install_frame_gen_tool(&self, kind: FrameGenInstallKind) -> Result<String> {

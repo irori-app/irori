@@ -20,6 +20,9 @@ impl OverlayDrawerView {
             DrawerItem::plain(DrawerRow::ConfirmButton),
             DrawerItem::plain(DrawerRow::HidePointer),
             DrawerItem::plain(DrawerRow::ControllerProfileInfo),
+            DrawerItem::headed(SectionHeader::Favorites, DrawerRow::OverlayTrigger),
+            DrawerItem::plain(DrawerRow::Panel(super::panel::Control::VolumeKeys)),
+            DrawerItem::plain(DrawerRow::EditFavorites),
         ];
         if irori_services::bluetooth::DISCONNECTS
             && let Some(pads) = gamepad::model(cx)
@@ -52,6 +55,8 @@ impl OverlayDrawerView {
             DrawerItem::plain(DrawerRow::OfflineMode),
             DrawerItem::plain(DrawerRow::OverlaySide),
             DrawerItem::plain(DrawerRow::OverlayTrigger),
+            DrawerItem::plain(DrawerRow::Panel(super::panel::Control::Open)),
+            DrawerItem::plain(DrawerRow::Panel(super::panel::Control::Compatibility)),
             DrawerItem::plain(DrawerRow::OpenBigPicture),
         ]);
         items
@@ -578,7 +583,6 @@ impl OverlayDrawerView {
             irori_ui::state::enqueue(cx, async move {
                 b.settings.set_game(&game_id, &effective);
             });
-            self.restart_needed = true;
             cx.notify();
         }
     }

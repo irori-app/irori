@@ -582,8 +582,9 @@ impl BpTuningView {
                 )
             }
             PickerKind::PerfChoice { row } => {
-                let cur = row.current_index(&self.perf_snapshot(cx));
-                row.option_labels()
+                let snap = self.perf_snapshot(cx);
+                let cur = row.current_index(&snap);
+                row.option_labels(&snap)
                     .into_iter()
                     .enumerate()
                     .map(|(ix, label)| {

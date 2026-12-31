@@ -143,6 +143,14 @@ fn open(volume: Volume, cx: &mut App) -> Result<(AnyWindowHandle, Entity<LevelVi
 
 /// Show `volume` over the game (again), for [`SHOWN_FOR`].
 pub(crate) fn show(volume: Volume, cx: &mut App) {
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(game) = super::running_game(cx) {
+        let panel = super::drawer::panel::settings(&game, cx);
+        if panel.compatibility || !panel.notices || super::window::covered_by_exclusive_fullscreen()
+        {
+            return;
+        }
+    }
     let hide = cx.spawn(async move |cx| {
         cx.background_executor().timer(SHOWN_FOR).await;
         cx.update(|cx| {

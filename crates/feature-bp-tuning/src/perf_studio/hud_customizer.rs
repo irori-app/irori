@@ -23,6 +23,7 @@ use irori_ui_bigpicture::Overlay;
 /// Live state for `Overlay::HudCustomizer`.
 #[derive(Default)]
 pub struct HudCustomizerState {
+    from_studio: bool,
     pub ix: usize,
     pub scroll: ScrollHandle,
 }
@@ -398,16 +399,19 @@ pub(crate) fn active_hud_metric_count(p: &MangoHudProfile) -> usize {
 
 impl BpTuningView {
     pub(crate) fn open_hud_customizer(&mut self, cx: &mut Context<Self>) {
-        self.hud_customizer = Some(HudCustomizerState::default());
+        self.hud_customizer = Some(HudCustomizerState {
+            from_studio: self.current_overlay(cx) == Some(Overlay::PerfStudio),
+            ..Default::default()
+        });
         self.set_overlay(Some(Overlay::HudCustomizer), cx);
         self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::MenuOpen, cx);
         cx.notify();
     }
 
     pub(crate) fn close_hud_customizer(&mut self, cx: &mut Context<Self>) {
-        self.hud_customizer = None;
+        let from_studio = self.hud_customizer.take().is_some_and(|s| s.from_studio);
         if self.current_overlay(cx) == Some(Overlay::HudCustomizer) {
-            self.set_overlay(None, cx);
+            self.set_overlay(from_studio.then_some(Overlay::PerfStudio), cx);
         }
         self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::Back, cx);
         cx.notify();

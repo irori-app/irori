@@ -1,16 +1,18 @@
-//! Framed 16:9 MangoHud live preview stage shared by Perf Studio and HUD Customizer.
+//! Sample HUD over the scoped game artwork, with identical layout in the studio and drawer.
 
 use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, rems,
 };
-use irori_settings_schema::{HudOrientation, HudPosition};
+use irori_settings_schema::{HudOrientation, HudPosition, MangoHudProfile, ThemeHudColors};
 use irori_ui::i18n::t;
 
-use super::super::actions::PerfSnapshot;
-use irori_ui_bigpicture::Colors;
-use irori_ui_bigpicture::row_helpers::bp_chip;
+use super::choices::{hex_color, palette};
+use crate::Colors;
+use crate::row_helpers::bp_chip;
+use irori_ui_dialogs::perf::PerfSnapshot;
 
 /// Sample vertical offsets (top margin in px inside a 16px plot) matching
 /// MangoHud's jagged green frametime waveform.
@@ -19,19 +21,25 @@ const FRAMETIME_WAVE_TOP_PX: [f32; 28] = [
     8.0, 8.0, 7.0, 8.0, 5.0, 10.0, 7.0, 8.0, 8.0,
 ];
 
+// Intrinsic sample coordinates scale with the same rem as the surrounding controls.
+fn unit(value: f32) -> gpui_kit::Rems {
+    rems(value / 16.)
+}
+
 fn hud_line_row(
     horizontal: bool,
     k: &'static str,
     v: SharedString,
     col: gpui_kit::Hsla,
+    text: gpui_kit::Hsla,
 ) -> gpui_kit::Div {
     h_flex()
-        .when(horizontal, |d| d.gap(px(3.0)))
+        .when(horizontal, |d| d.gap(unit(3.0)))
         .when(!horizontal, |d| d.gap_2().justify_between())
         .when(!k.is_empty(), |d| {
             d.child(div().text_color(col).font_bold().child(k))
         })
-        .child(div().text_color(gpui_kit::white()).child(v))
+        .child(div().text_color(text).child(v))
 }
 
 fn hud_vertical_graph(
@@ -42,14 +50,14 @@ fn hud_vertical_graph(
 ) -> gpui_kit::Div {
     v_flex()
         .w_full()
-        .pt(px(2.0))
-        .gap(px(1.5))
+        .pt(unit(2.0))
+        .gap(unit(1.5))
         .child(
             h_flex()
                 .w_full()
                 .justify_between()
                 .gap_1()
-                .text_size(px((font_px * 0.85).max(6.5)))
+                .text_size(unit((font_px * 0.85).max(6.5)))
                 .child(div().text_color(col_fps).font_semibold().child("FT"))
                 .child(
                     div()
@@ -60,41 +68,34 @@ fn hud_vertical_graph(
         .child(
             h_flex()
                 .w_full()
-                .h(px(11.0))
+                .h(unit(11.0))
                 .items_start()
                 .bg(gpui_kit::white().opacity(0.08))
-                .rounded(px(2.0))
+                .rounded(unit(2.0))
                 .children(FRAMETIME_WAVE_TOP_PX.iter().take(20).map(|&top| {
                     div()
                         .flex_1()
                         .h_full()
-                        .pt(px((top * 0.65).clamp(1.0, 9.0)))
-                        .child(div().w_full().h(px(1.5)).bg(graph_color))
+                        .pt(unit((top * 0.65).clamp(1.0, 9.0)))
+                        .child(div().w_full().h(unit(1.5)).bg(graph_color))
                 })),
         )
 }
 
-/// Reusable simulated 16:9 MangoHud viewport stage used by both `Overlay::PerfStudio`
-/// and the 2-column `Overlay::HudCustomizer` modal.
-pub(crate) fn render_hud_preview_stage(
-    snap: &PerfSnapshot,
-    c: Colors,
-    is_dark: bool,
-    height_rems: f32,
-) -> AnyElement {
-    let p = &snap.hud_profile;
-    let sim_fps = p.fps_limit.filter(|&v| v > 0).unwrap_or(120);
-    let sim_ms = 1000.0_f32 / (sim_fps as f32);
-
-    let hsl = |h: f32, s, l| gpui_kit::hsla(h / 360.0, s, l, 1.0);
-    let col_gpu = hsl(142.0, 0.58, 0.50);
-    let col_vram = hsl(286.0, 0.48, 0.62);
-    let col_cpu = hsl(202.0, 0.66, 0.56);
-    let col_ram = hsl(332.0, 0.52, 0.62);
-    let col_fps = hsl(42.0, 0.85, 0.64);
-    let col_wine = hsl(8.0, 0.72, 0.64);
-    let col_bat = hsl(28.0, 0.84, 0.66);
-    let col_neutral = hsl(214.0, 0.20, 0.76);
+fn sample_lines(
+    p: &MangoHudProfile,
+    colors: &ThemeHudColors,
+    sim_fps: u32,
+    sim_ms: f32,
+) -> Vec<(&'static str, SharedString, gpui_kit::Hsla)> {
+    let col_gpu = hex_color(&colors.gpu_color);
+    let col_vram = hex_color(&colors.vram_color);
+    let col_cpu = hex_color(&colors.cpu_color);
+    let col_ram = hex_color(&colors.ram_color);
+    let col_fps = hex_color(&colors.engine_color);
+    let col_wine = hex_color(&colors.io_color);
+    let col_bat = hex_color(&colors.battery_color);
+    let col_neutral = hex_color(&colors.text_color);
 
     let mut lines: Vec<(&'static str, SharedString, gpui_kit::Hsla)> = Vec::new();
     let push_joined = |lines: &mut Vec<(&'static str, SharedString, gpui_kit::Hsla)>,
@@ -167,7 +168,7 @@ pub(crate) fn render_hud_preview_stage(
     if p.device_battery || p.gamepad_battery {
         lines.push(("BAT", SharedString::new_static("84%"), col_bat));
     }
-    let minimal_fps_frametime = p.is_minimal_fps_frametime();
+
     if p.fps || p.frametime {
         let fps_val: SharedString = match (p.fps, p.frametime || p.frame_timing) {
             (true, true) => format!("{sim_fps} FPS {sim_ms:.1}ms").into(),
@@ -175,7 +176,11 @@ pub(crate) fn render_hud_preview_stage(
             _ => format!("{sim_fps} FPS").into(),
         };
         lines.push((
-            if minimal_fps_frametime { "" } else { "DXVK" },
+            if p.is_minimal_fps_frametime() {
+                ""
+            } else {
+                "DXVK"
+            },
             fps_val,
             col_fps,
         ));
@@ -192,15 +197,38 @@ pub(crate) fn render_hud_preview_stage(
         lines.push(("FPS", format!("{sim_fps}").into(), col_fps));
     }
 
+    lines
+}
+
+pub fn render_hud_preview_stage(
+    snap: &PerfSnapshot,
+    c: Colors,
+    id: Option<&irori_core::GameId>,
+    height_rems: f32,
+    cx: &mut App,
+) -> AnyElement {
+    let p = &snap.hud_profile;
+    let sim_fps = p.fps_limit.filter(|&v| v > 0).unwrap_or(120);
+    let sim_ms = 1000.0_f32 / (sim_fps as f32);
+
+    let colors = palette(p, cx);
+    let lines = sample_lines(p, &colors, sim_fps, sim_ms);
+    let col_fps = hex_color(&colors.engine_color);
+    let col_neutral = hex_color(&colors.text_color);
+    let minimal_fps_frametime = p.is_minimal_fps_frametime();
+
     // Keep the simulated overlay compact inside the 16:9 mini-screen so corner
     // placement (`Position`) and `Font size` scaling remain immediately clear.
-    let font_px = (8.2 * p.font_scale.clamp(0.75, 1.50)).round().max(6.5);
+    let line_count = lines.len().max(1) as f32;
+    let available = (height_rems - 2.0 - if p.frame_timing { 1.7 } else { 0.0 }).max(2.0);
+    let font_px = (if line_count <= 3. { 14.0 } else { 11.5 } * p.font_scale.clamp(0.75, 1.50))
+        .min((available * 13.0 / line_count - 1.0).max(6.0));
     let alpha = p.background_alpha.clamp(0.0, 1.0);
     let corner_px = f32::from(p.round_corners.min(10));
     let horizontal = p.orientation == HudOrientation::Horizontal;
     let compact = p.hud_compact;
     let show_graph = p.frame_timing;
-    let graph_color = hsl(135.0, 0.78, 0.56);
+    let graph_color = hex_color(&colors.frametime_color);
     let minmax: SharedString =
         format!("{:.1}-{:.1}ms", (sim_ms * 0.72).max(0.1), sim_ms * 1.38).into();
 
@@ -209,8 +237,8 @@ pub(crate) fn render_hud_preview_stage(
             div()
                 .flex_1()
                 .h_full()
-                .pt(px(map_top(top)))
-                .child(div().w_full().h(px(1.5)).bg(graph_color))
+                .pt(unit(map_top(top)))
+                .child(div().w_full().h(unit(1.5)).bg(graph_color))
         })
     };
 
@@ -218,36 +246,62 @@ pub(crate) fn render_hud_preview_stage(
         h_flex()
             .flex_wrap()
             .items_center()
-            .gap(px(if compact { 4.0 } else { 6.0 }))
-            .py(px(if compact { 2.0 } else { 3.5 }))
-            .line_height(px(font_px * 1.18))
+            .gap(unit(if compact { 4.0 } else { 6.0 }))
+            .py(unit(if compact { 2.0 } else { 3.5 }))
+            .line_height(unit(font_px * 1.18))
     } else {
         v_flex()
             .when(!minimal_fps_frametime, |d| {
                 d.min_w(rems(if compact { 6.6 } else { 7.8 }))
             })
-            .gap(px(if compact { 0.5 } else { 1.5 }))
-            .py(px(if compact { 3.0 } else { 5.0 }))
-            .line_height(px(font_px * 1.16))
+            .gap(unit(if compact { 0.5 } else { 1.5 }))
+            .py(unit(if compact { 3.0 } else { 5.0 }))
+            .line_height(unit(font_px * 1.16))
     };
 
     let hud_box = base_hud
-        .px(px(if compact { 5.0 } else { 7.0 }))
-        .rounded(px(corner_px))
-        .bg(gpui_kit::black().opacity(alpha))
+        .px(unit(if compact { 5.0 } else { 7.0 }))
+        .rounded(unit(corner_px))
+        .max_w_full()
+        .max_h_full()
+        .overflow_hidden()
+        .bg(hex_color(&colors.background_color).opacity(alpha))
         .border_1()
         .border_color(gpui_kit::white().opacity(if alpha > 0.08 { 0.18 } else { 0.0 }))
-        .text_size(px(font_px))
-        .children(
-            lines
-                .into_iter()
-                .map(|(k, v, col)| hud_line_row(horizontal, k, v, col)),
-        )
+        .text_size(unit(font_px))
+        .when(minimal_fps_frametime, |d| {
+            d.child(
+                h_flex()
+                    .items_baseline()
+                    .gap_1()
+                    .text_color(col_neutral)
+                    .child(
+                        div()
+                            .text_size(unit(font_px * 1.75))
+                            .line_height(unit(font_px * 2.))
+                            .font_bold()
+                            .child(sim_fps.to_string()),
+                    )
+                    .child(div().font_semibold().child("FPS"))
+                    .child(
+                        div()
+                            .text_size(unit(font_px * 0.85))
+                            .child(format!("{sim_ms:.1} ms")),
+                    ),
+            )
+        })
+        .when(!minimal_fps_frametime, |d| {
+            d.children(
+                lines
+                    .into_iter()
+                    .map(|(k, v, col)| hud_line_row(horizontal, k, v, col, col_neutral)),
+            )
+        })
         .when(show_graph && horizontal, |d| {
             d.child(
                 h_flex()
-                    .w(px(34.0))
-                    .h(px(10.0))
+                    .w(unit(34.0))
+                    .h(unit(10.0))
                     .items_start()
                     .children(wave_bars(12, |top| (top - 3.0).max(1.0))),
             )
@@ -257,26 +311,8 @@ pub(crate) fn render_hud_preview_stage(
         })
         .into_any_element();
 
-    // Contrasting simulated game-scene backdrop (bright sky-to-horizon bands)
-    // so `Background opacity` (0%..100%) and corner `Position` are obvious.
-    let bands = [
-        (214.0, 0.36, if is_dark { 0.24 } else { 0.34 }, None),
-        (34.0, 0.42, if is_dark { 0.28 } else { 0.38 }, Some(0.24)),
-        (222.0, 0.26, if is_dark { 0.16 } else { 0.24 }, Some(0.32)),
-    ];
-    let scene_backdrop = v_flex()
-        .absolute()
-        .inset_0()
-        .size_full()
-        .children(bands.into_iter().map(|(hue, sat, lum, frac)| {
-            div()
-                .w_full()
-                .when_some(frac, |d, f| d.h(rems(height_rems * f)))
-                .when(frac.is_none(), |d| d.flex_1())
-                .bg(hsl(hue, sat, lum))
-        }));
-
     div()
+        .debug_selector(|| "bp-hud-sample".into())
         .relative()
         .w_full()
         .h(rems(height_rems))
@@ -284,7 +320,8 @@ pub(crate) fn render_hud_preview_stage(
         .border_2()
         .border_color(c.foreground.opacity(0.16))
         .overflow_hidden()
-        .child(scene_backdrop)
+        .flex_shrink_0()
+        .child(super::scene(id, c, 0.9, cx))
         .child(
             div()
                 .relative()

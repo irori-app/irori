@@ -16,6 +16,7 @@ mod hooks;
 pub use irori_services::logo_art;
 pub mod optiscaler;
 pub mod overlay;
+pub mod performance;
 pub mod renodx;
 pub mod replay;
 pub mod reshade;
