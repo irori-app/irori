@@ -6,7 +6,7 @@
 // copied, modified, or distributed except according to those terms.
 
 //! Irori patch: shared protocol traits, pure types, and diffing helpers for
-//! the Windows native HID backend (`hid.rs`, `playstation.rs`, `nintendo/mod.rs`).
+//! the Windows native HID backend (`hid.rs`, `gamepad.rs`, `playstation.rs`, `nintendo/`).
 
 use std::fmt::Debug;
 use std::time::Instant;
@@ -119,10 +119,19 @@ pub(crate) struct HidDeviceInfo {
     pub(crate) output_report_len: u16,
 }
 
+/// Typed failure returned by [`HidReportSink::write_report`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HidWriteError {
+    Disconnected,
+    TimedOut,
+    ShortWrite,
+    Io,
+}
+
 /// Transport-independent sink for outbound HID output reports.
 pub(crate) trait HidReportSink {
-    /// Write one raw output report; returns `true` if the write succeeded.
-    fn write_report(&mut self, report: &[u8]) -> bool;
+    /// Write one raw output report, returning an error class on failure.
+    fn write_report(&mut self, report: &[u8]) -> Result<(), HidWriteError>;
 }
 
 /// Vendor-specific outbound rumble and disconnect teardown handler.
@@ -156,6 +165,7 @@ pub(crate) struct HidSession {
     pub(crate) default_name: &'static str,
     pub(crate) initial_power: u8,
     pub(crate) needs_write_for_init: bool,
+    pub(crate) supports_rumble: bool,
     pub(crate) input: Box<dyn HidInput>,
     pub(crate) output: Box<dyn HidOutput>,
 }
@@ -185,7 +195,7 @@ pub(crate) fn map_bits(byte: u8, table: &[(u8, u16)]) -> u16 {
 
 /// Axis identifier emitted by [`diff_state_deltas`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HidAxis {
+enum HidAxis {
     LeftX,
     LeftY,
     RightX,
@@ -196,7 +206,7 @@ pub(crate) enum HidAxis {
 
 /// Pure control delta between two [`HidState`] snapshots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StateDelta {
+enum StateDelta {
     Axis(HidAxis, i32),
     Button(u16, bool),
 }
@@ -220,7 +230,7 @@ const ALL_BUTTON_BITS: [u16; 15] = [
 ];
 
 /// Emit only changed axes and button edges between `old` and `new`.
-pub(crate) fn diff_state_deltas(old: &HidState, new: &HidState, mut emit: impl FnMut(StateDelta)) {
+fn diff_state_deltas(old: &HidState, new: &HidState, mut emit: impl FnMut(StateDelta)) {
     let axes = [
         (old.left_x, new.left_x, HidAxis::LeftX),
         (old.left_y, new.left_y, HidAxis::LeftY),
@@ -326,8 +336,19 @@ mod tests {
         for invalid in [0x03u8, 0x0F, 0x75, 0xE5, 0xFF] {
             assert_eq!(PackedPower::decode(invalid), PowerInfo::Unknown);
         }
-        assert_eq!(decode_hat_dpad(1), BTN_BIT_DPAD_UP | BTN_BIT_DPAD_RIGHT);
-        assert_eq!(decode_hat_dpad(8), 0);
+        for (hat, expected) in [
+            (0u8, BTN_BIT_DPAD_UP),
+            (1, BTN_BIT_DPAD_UP | BTN_BIT_DPAD_RIGHT),
+            (2, BTN_BIT_DPAD_RIGHT),
+            (3, BTN_BIT_DPAD_DOWN | BTN_BIT_DPAD_RIGHT),
+            (4, BTN_BIT_DPAD_DOWN),
+            (5, BTN_BIT_DPAD_DOWN | BTN_BIT_DPAD_LEFT),
+            (6, BTN_BIT_DPAD_LEFT),
+            (7, BTN_BIT_DPAD_UP | BTN_BIT_DPAD_LEFT),
+            (8, 0),
+        ] {
+            assert_eq!(decode_hat_dpad(hat), expected, "hat={hat}");
+        }
         assert_eq!(
             map_bits(
                 0x05,
@@ -458,5 +479,32 @@ mod tests {
             EventType::ButtonPressed(EvCode(nec::BTN_DPAD_LEFT)),
         ];
         assert_eq!(events, expected);
+
+        events.clear();
+        diff_state(&full, &HidState::NEUTRAL, |e| events.push(e));
+        let expected_released = vec![
+            EventType::AxisValueChanged(0, EvCode(nec::AXIS_LSTICKX)),
+            EventType::AxisValueChanged(0, EvCode(nec::AXIS_LSTICKY)),
+            EventType::AxisValueChanged(0, EvCode(nec::AXIS_RSTICKX)),
+            EventType::AxisValueChanged(0, EvCode(nec::AXIS_RSTICKY)),
+            EventType::AxisValueChanged(0, EvCode(nec::AXIS_LT2)),
+            EventType::AxisValueChanged(0, EvCode(nec::AXIS_RT2)),
+            EventType::ButtonReleased(EvCode(nec::BTN_WEST)),
+            EventType::ButtonReleased(EvCode(nec::BTN_SOUTH)),
+            EventType::ButtonReleased(EvCode(nec::BTN_EAST)),
+            EventType::ButtonReleased(EvCode(nec::BTN_NORTH)),
+            EventType::ButtonReleased(EvCode(nec::BTN_LT)),
+            EventType::ButtonReleased(EvCode(nec::BTN_RT)),
+            EventType::ButtonReleased(EvCode(nec::BTN_SELECT)),
+            EventType::ButtonReleased(EvCode(nec::BTN_START)),
+            EventType::ButtonReleased(EvCode(nec::BTN_MODE)),
+            EventType::ButtonReleased(EvCode(nec::BTN_LTHUMB)),
+            EventType::ButtonReleased(EvCode(nec::BTN_RTHUMB)),
+            EventType::ButtonReleased(EvCode(nec::BTN_DPAD_UP)),
+            EventType::ButtonReleased(EvCode(nec::BTN_DPAD_RIGHT)),
+            EventType::ButtonReleased(EvCode(nec::BTN_DPAD_DOWN)),
+            EventType::ButtonReleased(EvCode(nec::BTN_DPAD_LEFT)),
+        ];
+        assert_eq!(events, expected_released);
     }
 }

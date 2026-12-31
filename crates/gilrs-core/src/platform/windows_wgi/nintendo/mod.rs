@@ -8,13 +8,12 @@
 //! Irori patch: pure Nintendo Switch-protocol (`VID 0x057E`) HID codec for Windows.
 //!
 //! Handles `0x3F`/`0x30`/`0x21` reports, SPI stick calibration, zero-alloc LRA
-//! output framing, and the non-blocking USB init state machine ([`UsbInitMachine`]).
+//! output framing, and the non-blocking USB init state machine ([`init::UsbInitMachine`]).
 
+mod init;
 mod session;
 
 pub(crate) use session::open_session;
-
-use std::time::{Duration, Instant};
 
 use super::hid_common::{
     decode_hat_dpad, map_bits, HidState, ParsedReport, Transport, BTN_BIT_DPAD_DOWN,
@@ -24,42 +23,39 @@ use super::hid_common::{
 };
 use crate::PowerInfo;
 
-pub(crate) const NINTENDO_VENDOR_ID: u16 = 0x057E;
-pub(crate) const JOYCON_LEFT_PID: u16 = 0x2006;
-pub(crate) const JOYCON_RIGHT_PID: u16 = 0x2007;
-pub(crate) const SWITCH_PRO_PID: u16 = 0x2009;
-pub(crate) const CHARGING_GRIP_PID: u16 = 0x200E;
-pub(crate) const NSO_SNES_PID: u16 = 0x2017;
-pub(crate) const NSO_N64_PID: u16 = 0x2019;
-pub(crate) const NSO_GENESIS_PID: u16 = 0x201E;
+const NINTENDO_VENDOR_ID: u16 = 0x057E;
+const JOYCON_LEFT_PID: u16 = 0x2006;
+const JOYCON_RIGHT_PID: u16 = 0x2007;
+const SWITCH_PRO_PID: u16 = 0x2009;
+const CHARGING_GRIP_PID: u16 = 0x200E;
+const NSO_SNES_PID: u16 = 0x2017;
+const NSO_N64_PID: u16 = 0x2019;
+const NSO_GENESIS_PID: u16 = 0x201E;
 
-pub(crate) const REPORT_OUT_SUBCMD: u8 = 0x01;
-pub(crate) const REPORT_OUT_RUMBLE: u8 = 0x10;
-pub(crate) const REPORT_OUT_USB_CMD: u8 = 0x80;
-pub(crate) const REPORT_IN_SUBCMD_REPLY: u8 = 0x21;
-pub(crate) const REPORT_IN_FULL: u8 = 0x30;
-pub(crate) const REPORT_IN_SIMPLE: u8 = 0x3F;
-pub(crate) const REPORT_IN_USB_REPLY: u8 = 0x81;
+const REPORT_OUT_SUBCMD: u8 = 0x01;
+const REPORT_OUT_RUMBLE: u8 = 0x10;
+const REPORT_OUT_USB_CMD: u8 = 0x80;
+const REPORT_IN_SUBCMD_REPLY: u8 = 0x21;
+const REPORT_IN_FULL: u8 = 0x30;
+const REPORT_IN_SIMPLE: u8 = 0x3F;
+const REPORT_IN_USB_REPLY: u8 = 0x81;
 
-pub(crate) const USB_CMD_HANDSHAKE: u8 = 0x02;
-pub(crate) const USB_CMD_FORCE_USB: u8 = 0x04;
-pub(crate) const USB_CMD_CLEAR_USB: u8 = 0x05;
-pub(crate) const SUBCMD_DEVICE_INFO: u8 = 0x02;
-pub(crate) const SUBCMD_SET_INPUT_MODE: u8 = 0x03;
-pub(crate) const SUBCMD_SPI_READ: u8 = 0x10;
-pub(crate) const SUBCMD_PLAYER_LED: u8 = 0x30;
-pub(crate) const SUBCMD_ENABLE_VIBRATION: u8 = 0x48;
+const USB_CMD_HANDSHAKE: u8 = 0x02;
+const USB_CMD_FORCE_USB: u8 = 0x04;
+const USB_CMD_CLEAR_USB: u8 = 0x05;
+const SUBCMD_DEVICE_INFO: u8 = 0x02;
+const SUBCMD_SET_INPUT_MODE: u8 = 0x03;
+const SUBCMD_SPI_READ: u8 = 0x10;
+const SUBCMD_PLAYER_LED: u8 = 0x30;
+const SUBCMD_ENABLE_VIBRATION: u8 = 0x48;
 
 const SPI_USER_CAL_ADDR: u32 = 0x8010;
 const SPI_FACTORY_CAL_ADDR: u32 = 0x603D;
 const MIN_INPUT_LEN: usize = 12;
 const RAW_JITTER_HYSTERESIS: u16 = 4;
 const SIMPLE_JITTER_HYSTERESIS: u16 = RAW_JITTER_HYSTERESIS << 4;
-const PEEK_TIMEOUT: Duration = Duration::from_millis(80);
-const ACK_TIMEOUT: Duration = Duration::from_millis(150);
-const PACE_DELAY: Duration = Duration::from_millis(20);
-const FORCE_USB_DELAY: Duration = Duration::from_millis(25);
 
+/// 101-step logarithmic amplitude lookup table matching Linux `hid-nintendo`.
 #[rustfmt::skip]
 const RUMBLE_THRESHOLDS: [u16; 101] = [
     0, 514, 775, 921, 1096, 1303, 1550, 1843, 2192, 2606, 3100, 3686, 4383, 5213, 6199,
@@ -145,40 +141,24 @@ const SIMPLE_JCR_B1: &[(u8, u16)] = &[
     (0x10, BTN_BIT_MODE),
 ];
 
-/// `(subcmd_id, args, max_retries)` sequence issued after USB handshake and `0x80 0x04`.
-const INIT_SUBCMDS: &[(u8, &[u8], u8)] = &[
-    (SUBCMD_DEVICE_INFO, &[], 1),
-    (SUBCMD_SPI_READ, &[0x10, 0x80, 0x00, 0x00, 0x18], 1),
-    (SUBCMD_SPI_READ, &[0x3D, 0x60, 0x00, 0x00, 0x12], 1),
-    (SUBCMD_ENABLE_VIBRATION, &[0x01], 1),
-    (SUBCMD_SET_INPUT_MODE, &[REPORT_IN_FULL], 1),
-    (SUBCMD_PLAYER_LED, &[0x01], 0),
-];
-
 /// Supported Nintendo Switch-protocol controller models handled over Win32 HID.
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NintendoModel {
-    SwitchPro,
-    JoyConLeft,
-    JoyConRight,
-    NsoSnes,
-    NsoN64,
-    NsoGenesis,
+enum NintendoModel {
+    SwitchPro = 0,
+    JoyConLeft = 1,
+    JoyConRight = 2,
+    NsoSnes = 3,
+    NsoN64 = 4,
+    NsoGenesis = 5,
 }
 
 impl NintendoModel {
-    fn to_u8(self) -> u8 {
-        match self {
-            Self::SwitchPro => 0,
-            Self::JoyConLeft => 1,
-            Self::JoyConRight => 2,
-            Self::NsoSnes => 3,
-            Self::NsoN64 => 4,
-            Self::NsoGenesis => 5,
-        }
+    const fn to_u8(self) -> u8 {
+        self as u8
     }
 
-    fn from_u8(v: u8) -> Self {
+    const fn from_u8(v: u8) -> Self {
         match v {
             1 => Self::JoyConLeft,
             2 => Self::JoyConRight,
@@ -188,10 +168,15 @@ impl NintendoModel {
             _ => Self::SwitchPro,
         }
     }
+
+    /// Whether this controller model has physical rumble actuators.
+    const fn supports_rumble(self) -> bool {
+        !matches!(self, Self::NsoSnes | Self::NsoGenesis)
+    }
 }
 
 /// Map `(vendor_id, product_id)` to a supported model (`0x200E` Grip defaults to `SwitchPro` until refined); returns `None` if unsupported.
-pub(crate) fn identify_model(vendor_id: u16, product_id: u16) -> Option<NintendoModel> {
+fn identify_model(vendor_id: u16, product_id: u16) -> Option<NintendoModel> {
     if vendor_id != NINTENDO_VENDOR_ID {
         return None;
     }
@@ -212,11 +197,7 @@ pub(crate) fn is_nintendo_vid_pid(vendor_id: u16, product_id: u16) -> bool {
 }
 
 /// Refine an initial model from a `0x02` DeviceInfo `dev_type` (`0x200E` Grip slots, BT `0x2017` SNES/Genesis aliases; pins `0x2019` to N64); returns `current` if unrecognized.
-pub(crate) fn refine_model_from_device_info(
-    pid: u16,
-    current: NintendoModel,
-    dev_type: u8,
-) -> NintendoModel {
+fn refine_model_from_device_info(pid: u16, current: NintendoModel, dev_type: u8) -> NintendoModel {
     match (pid, dev_type) {
         (NSO_N64_PID, _) => NintendoModel::NsoN64,
         (CHARGING_GRIP_PID, 0x01) => NintendoModel::JoyConLeft,
@@ -229,7 +210,7 @@ pub(crate) fn refine_model_from_device_info(
 }
 
 /// Fallback product name when `HidD_GetProductString` is unavailable.
-pub(crate) fn default_name(product_id: u16) -> &'static str {
+fn default_name(product_id: u16) -> &'static str {
     match product_id {
         SWITCH_PRO_PID => "Nintendo Switch Pro Controller",
         JOYCON_LEFT_PID => "Nintendo Switch Joy-Con (L)",
@@ -243,12 +224,12 @@ pub(crate) fn default_name(product_id: u16) -> &'static str {
 }
 
 /// Whether a HID collection is a Nintendo joystick/gamepad (`0x01`/`0x04` or `0x05`) with `input_report_len >= 12`.
-pub(crate) fn is_gamepad_collection(usage_page: u16, usage: u16, input_report_len: u16) -> bool {
+fn is_gamepad_collection(usage_page: u16, usage: u16, input_report_len: u16) -> bool {
     usage_page == 0x01 && matches!(usage, 0x04 | 0x05) && input_report_len >= MIN_INPUT_LEN as u16
 }
 
 /// Classify USB vs Bluetooth from `InputReportByteLength` and a lowercased Win32 HID interface path.
-pub(crate) fn classify_transport(input_report_len: u16, path_lower: &str) -> Transport {
+fn classify_transport(input_report_len: u16, path_lower: &str) -> Transport {
     if input_report_len > 64
         || path_lower.contains("bth")
         || path_lower.contains("{00001124-0000-1000-8000-00805f9b34fb}")
@@ -315,7 +296,7 @@ impl AxisCal {
 
 /// Dual-stick calibration for both `0x30` (12-bit) and `0x3F` (16-bit) modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StickCalibration {
+struct StickCalibration {
     full: [[AxisCal; 2]; 2],
     simple: [[AxisCal; 2]; 2],
     user_loaded: [bool; 2],
@@ -333,14 +314,14 @@ impl Default for StickCalibration {
 
 impl StickCalibration {
     /// Whether valid user SPI calibration is loaded for both sticks (allows skipping factory SPI read).
-    pub(crate) fn both_user_loaded(&self) -> bool {
+    fn both_user_loaded(&self) -> bool {
         self.user_loaded[0] && self.user_loaded[1]
     }
 }
 
 /// Suppresses resting noise on 60-120 Hz `0x30` (12-bit) and `0x3F` (16-bit) streams without a deadzone.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct RawStickFilter {
+struct RawStickFilter {
     full: [Option<u16>; 4],
     simple: [Option<u16>; 4],
 }
@@ -385,6 +366,7 @@ fn unpack_stick_cal(p: &[u8], is_left: bool) -> Option<[AxisCal; 2]> {
         unpack_12bit_pair([b0, b1, b2]),
         unpack_12bit_pair([c0, c1, c2]),
     );
+    // Switch SPI stores left stick as (max, center, min) and right stick as (center, min, max).
     let ((cx, cy), (mnx, mny), (mxx, mxy)) = if is_left { (b, c, a) } else { (a, b, c) };
     Some([
         AxisCal::from_12bit(cx, mnx, mxx)?,
@@ -397,44 +379,96 @@ fn is_subcmd_ack(buf: &[u8], subcmd: u8) -> bool {
 }
 
 /// Extract `dev_type` from a `0x21` `SUBCMD_DEVICE_INFO` ACK, or `None` if invalid or `< 18` bytes.
-pub(crate) fn parse_device_info_reply(buf: &[u8]) -> Option<u8> {
+fn parse_device_info_reply(buf: &[u8]) -> Option<u8> {
     if !is_subcmd_ack(buf, SUBCMD_DEVICE_INFO) {
         return None;
     }
     buf.get(17).copied()
 }
 
-/// Parse a `0x21` `SUBCMD_SPI_READ` ACK (`0x8010` user / `0x603D` factory) into `cal`, rejecting invalid entries and keeping user over factory; returns `true` if updated.
-pub(crate) fn parse_spi_calibration_reply(buf: &[u8], cal: &mut StickCalibration) -> bool {
-    if buf.len() < 20 || !is_subcmd_ack(buf, SUBCMD_SPI_READ) {
-        return false;
+/// Outcome of attempting to decode a `0x21` `SUBCMD_SPI_READ` calibration reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpiCalParseResult {
+    NotSpiReply,
+    Nack,
+    UserAbsent,
+    Loaded {
+        left: bool,
+        right: bool,
+        any_rejected: bool,
+    },
+    Malformed,
+}
+
+/// Parse a `0x21` `SUBCMD_SPI_READ` reply (`0x8010` user / `0x603D` factory) into `cal`,
+/// rejecting invalid entries and keeping user over factory.
+fn parse_spi_calibration_reply(buf: &[u8], cal: &mut StickCalibration) -> SpiCalParseResult {
+    if buf.len() < 15 || buf[0] != REPORT_IN_SUBCMD_REPLY || buf[14] != SUBCMD_SPI_READ {
+        return SpiCalParseResult::NotSpiReply;
+    }
+    if buf[13] & 0x80 == 0 {
+        return SpiCalParseResult::Nack;
+    }
+    if buf.len() < 20 {
+        return SpiCalParseResult::Malformed;
     }
     let addr = u32::from_le_bytes([buf[15], buf[16], buf[17], buf[18]]);
     let Some(data) = buf.get(20..20 + usize::from(buf[19])) else {
-        return false;
+        return SpiCalParseResult::Malformed;
     };
-    let mut updated = false;
     if addr == SPI_USER_CAL_ADDR && data.len() >= 22 {
+        let mut saw_magic = false;
+        let mut loaded = [false; 2];
+        let mut any_rejected = false;
         for (i, off) in [(0, 0), (1, 11)] {
+            // `[0xB2, 0xA1]` is Nintendo's user-calibration presence magic.
             if data[off] == 0xB2 && data[off + 1] == 0xA1 {
+                saw_magic = true;
                 if let Some(pair) = unpack_stick_cal(&data[off + 2..off + 11], i == 0) {
                     cal.full[i] = pair;
                     cal.user_loaded[i] = true;
-                    updated = true;
+                    loaded[i] = true;
+                } else {
+                    any_rejected = true;
                 }
             }
         }
+        if !saw_magic {
+            SpiCalParseResult::UserAbsent
+        } else if !loaded[0] && !loaded[1] && any_rejected {
+            SpiCalParseResult::Malformed
+        } else {
+            SpiCalParseResult::Loaded {
+                left: loaded[0],
+                right: loaded[1],
+                any_rejected,
+            }
+        }
     } else if addr == SPI_FACTORY_CAL_ADDR && data.len() >= 18 {
+        let mut loaded = [false; 2];
+        let mut any_rejected = false;
         for i in 0..2 {
             if !cal.user_loaded[i] {
                 if let Some(pair) = unpack_stick_cal(&data[i * 9..i * 9 + 9], i == 0) {
                     cal.full[i] = pair;
-                    updated = true;
+                    loaded[i] = true;
+                } else {
+                    any_rejected = true;
                 }
             }
         }
+        if !loaded[0] && !loaded[1] && any_rejected {
+            SpiCalParseResult::Malformed
+        } else {
+            SpiCalParseResult::Loaded {
+                left: loaded[0],
+                right: loaded[1],
+                any_rejected,
+            }
+        }
+    } else {
+        SpiCalParseResult::Malformed
     }
-    updated
 }
 
 /// N64 (`0x2019`) requires zero-amplitude neutral to avoid startup buzz.
@@ -446,6 +480,8 @@ fn neutral_side(model: NintendoModel) -> [u8; 4] {
     }
 }
 
+/// Encode one LRA side using fixed 320 Hz HF (`0x00`) and 160 Hz LF (`0x40`) carriers
+/// matching `neutral_side` and Linux `hid-nintendo`, indexed via [`RUMBLE_THRESHOLDS`].
 fn encode_rumble_side(model: NintendoModel, strong: u16, weak: u16) -> [u8; 4] {
     if strong == 0 && weak == 0 {
         return neutral_side(model);
@@ -459,7 +495,7 @@ fn encode_rumble_side(model: NintendoModel, strong: u16, weak: u16) -> [u8; 4] {
     let hf_amp = (idx(weak) * 2) as u8;
     let lf_i = idx(strong);
     let lf_hi = if lf_i % 2 == 0 { 0x00 } else { 0x80 };
-    [0x74, hf_amp, 0x3D | lf_hi, (0x40 + lf_i / 2) as u8]
+    [0x00, hf_amp | 0x01, 0x40 | lf_hi, (0x40 + lf_i / 2) as u8]
 }
 
 fn fill_pair(dst: &mut [u8], side: [u8; 4]) {
@@ -467,28 +503,28 @@ fn fill_pair(dst: &mut [u8], side: [u8; 4]) {
     dst[6..10].copy_from_slice(&side);
 }
 
-/// Write a zero-padded `0x80` USB command into `dst`; returns `dst.len()`, or `0` (leaving `dst` untouched) if `dst.len() < 2`.
-pub(crate) fn encode_usb_proprietary_into(dst: &mut [u8], cmd: u8) -> usize {
+/// Write a zero-padded `0x80` USB command into `dst`; returns `false` (leaving `dst` untouched) if `dst.len() < 2`.
+fn encode_usb_proprietary_into(dst: &mut [u8], cmd: u8) -> bool {
     if dst.len() < 2 {
-        return 0;
+        return false;
     }
     dst.fill(0);
     dst[0] = REPORT_OUT_USB_CMD;
     dst[1] = cmd;
-    dst.len()
+    true
 }
 
-/// Write a zero-padded `0x01` subcommand with neutral rumble and `pkt_seq & 0x0F` into `dst`; returns `dst.len()`, or `0` (untouched) if `dst.len() < 11 + args.len()`.
-pub(crate) fn encode_subcommand_into(
+/// Write a zero-padded `0x01` subcommand with neutral rumble and `pkt_seq & 0x0F` into `dst`; returns `false` (untouched) if `dst.len() < 11 + args.len()`.
+fn encode_subcommand_into(
     dst: &mut [u8],
     model: NintendoModel,
     subcmd: u8,
     args: &[u8],
     pkt_seq: u8,
-) -> usize {
+) -> bool {
     let end = 11 + args.len();
     if dst.len() < end {
-        return 0;
+        return false;
     }
     dst.fill(0);
     dst[0] = REPORT_OUT_SUBCMD;
@@ -496,175 +532,25 @@ pub(crate) fn encode_subcommand_into(
     fill_pair(dst, neutral_side(model));
     dst[10] = subcmd;
     dst[11..end].copy_from_slice(args);
-    dst.len()
+    true
 }
 
-/// Write a zero-padded `0x10` LRA rumble report (`pkt_seq & 0x0F`; `(0, 0)` = neutral) into `dst`; returns `dst.len()`, or `0` (untouched) if `dst.len() < 10`.
-pub(crate) fn encode_rumble_into(
+/// Write a zero-padded `0x10` LRA rumble report (`pkt_seq & 0x0F`; `(0, 0)` = neutral) into `dst`; returns `false` (untouched) if `dst.len() < 10`.
+fn encode_rumble_into(
     dst: &mut [u8],
     model: NintendoModel,
     strong: u16,
     weak: u16,
     pkt_seq: u8,
-) -> usize {
+) -> bool {
     if dst.len() < 10 {
-        return 0;
+        return false;
     }
     dst.fill(0);
     dst[0] = REPORT_OUT_RUMBLE;
     dst[1] = pkt_seq & 0x0F;
     fill_pair(dst, encode_rumble_side(model, strong, weak));
-    dst.len()
-}
-
-/// Outbound command emitted by [`UsbInitMachine`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UsbInitAction {
-    UsbCmd(u8),
-    Subcmd { subcmd: u8, args: &'static [u8] },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum InitPhase {
-    Peek,
-    Handshake,
-    ForceUsb,
-    Subcmd(usize),
-    Done,
-}
-
-/// Non-blocking peek-then-ACK-paced USB init state machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct UsbInitMachine {
-    phase: InitPhase,
-    sent: bool,
-    retries: u8,
-    deadline: Instant,
-    vibration_enabled: bool,
-}
-
-impl UsbInitMachine {
-    /// Start a USB init sequence beginning with the 80 ms passive peek window.
-    pub(crate) fn new_usb(now: Instant) -> Self {
-        Self {
-            phase: InitPhase::Peek,
-            sent: false,
-            retries: 0,
-            deadline: now + PEEK_TIMEOUT,
-            vibration_enabled: false,
-        }
-    }
-
-    /// Create an already-completed no-op machine (`next_deadline()` is `None`), used for Bluetooth.
-    pub(crate) fn new_passive() -> Self {
-        Self {
-            phase: InitPhase::Done,
-            sent: false,
-            retries: 0,
-            deadline: Instant::now(),
-            vibration_enabled: false,
-        }
-    }
-
-    /// Whether `SUBCMD_ENABLE_VIBRATION` has been ACKed during init.
-    pub(crate) fn vibration_enabled(&self) -> bool {
-        self.vibration_enabled
-    }
-
-    /// Next instant [`Self::poll_due`] must be called, or `None` once init completes or gives up.
-    pub(crate) fn next_deadline(&self) -> Option<Instant> {
-        (self.phase != InitPhase::Done).then_some(self.deadline)
-    }
-
-    /// Advance timer-driven transitions at `now` and return the next command to send (skipping factory SPI when `both_user_cal` is `true`).
-    pub(crate) fn poll_due(&mut self, now: Instant, both_user_cal: bool) -> Option<UsbInitAction> {
-        match self.phase {
-            InitPhase::Peek if now >= self.deadline => {
-                self.set(InitPhase::Handshake, true, 0, now + ACK_TIMEOUT);
-                Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
-            }
-            InitPhase::Handshake if self.sent && now >= self.deadline => {
-                if self.retries < 1 {
-                    self.set(InitPhase::Handshake, true, 1, now + ACK_TIMEOUT);
-                    Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
-                } else {
-                    self.phase = InitPhase::Done;
-                    None
-                }
-            }
-            InitPhase::ForceUsb if !self.sent => {
-                self.set(InitPhase::ForceUsb, true, 0, now + FORCE_USB_DELAY);
-                Some(UsbInitAction::UsbCmd(USB_CMD_FORCE_USB))
-            }
-            InitPhase::ForceUsb if now >= self.deadline => self.send_subcmd(0, 0, now),
-            InitPhase::Subcmd(idx) if !self.sent && now >= self.deadline => {
-                let target = if idx == 2 && both_user_cal { 3 } else { idx };
-                self.send_subcmd(target, 0, now)
-            }
-            InitPhase::Subcmd(idx) if self.sent && now >= self.deadline => {
-                if INIT_SUBCMDS.get(idx).is_some_and(|s| self.retries < s.2) {
-                    self.send_subcmd(idx, self.retries + 1, now)
-                } else {
-                    self.advance_subcmd(idx, now);
-                    None
-                }
-            }
-            _ => None,
-        }
-    }
-
-    /// Feed an inbound packet at `now` to abort init on `0x30` during peek or advance on matching ACKs.
-    pub(crate) fn on_packet(&mut self, buf: &[u8], now: Instant) {
-        let Some(&id) = buf.first() else { return };
-        match self.phase {
-            InitPhase::Peek if id == REPORT_IN_FULL => self.phase = InitPhase::Done,
-            InitPhase::Handshake
-                if self.sent
-                    && id == REPORT_IN_USB_REPLY
-                    && buf.get(1) == Some(&USB_CMD_HANDSHAKE) =>
-            {
-                self.set(InitPhase::ForceUsb, false, 0, now);
-            }
-            InitPhase::Subcmd(idx) if self.sent => {
-                let Some(&(subcmd, args, _)) = INIT_SUBCMDS.get(idx) else {
-                    return;
-                };
-                if !is_subcmd_ack(buf, subcmd) {
-                    return;
-                }
-                if subcmd == SUBCMD_SPI_READ && buf.get(15..19) != args.get(0..4) {
-                    return;
-                }
-                if subcmd == SUBCMD_ENABLE_VIBRATION {
-                    self.vibration_enabled = true;
-                }
-                self.advance_subcmd(idx, now);
-            }
-            _ => {}
-        }
-    }
-
-    fn set(&mut self, phase: InitPhase, sent: bool, retries: u8, deadline: Instant) {
-        self.phase = phase;
-        self.sent = sent;
-        self.retries = retries;
-        self.deadline = deadline;
-    }
-
-    fn send_subcmd(&mut self, idx: usize, retries: u8, now: Instant) -> Option<UsbInitAction> {
-        let &(subcmd, args, _) = INIT_SUBCMDS.get(idx)?;
-        self.set(InitPhase::Subcmd(idx), true, retries, now + ACK_TIMEOUT);
-        Some(UsbInitAction::Subcmd { subcmd, args })
-    }
-
-    fn advance_subcmd(&mut self, idx: usize, now: Instant) {
-        let next = if idx + 1 < INIT_SUBCMDS.len() {
-            InitPhase::Subcmd(idx + 1)
-        } else {
-            InitPhase::Done
-        };
-        self.set(next, false, 0, now + PACE_DELAY);
-    }
+    true
 }
 
 fn decode_battery(bat_con: u8, transport: Transport) -> PowerInfo {
@@ -684,7 +570,7 @@ fn decode_battery(bat_con: u8, transport: Transport) -> PowerInfo {
 }
 
 /// Parse one `0x30`/`0x21` (`power: Some`) or `0x3F` (`power: None`) report, updating `cal` and `jitter`; returns `None` if `< 12` bytes or unrecognized.
-pub(crate) fn parse_input_report(
+fn parse_input_report(
     model: NintendoModel,
     transport: Transport,
     buf: &[u8],

@@ -454,7 +454,7 @@ impl HidOutput for PlayStationOutput {
             seq,
             self.output_report_len,
         );
-        sink.write_report(&report)
+        sink.write_report(&report).is_ok()
     }
 }
 
@@ -474,6 +474,7 @@ pub(crate) fn open_session(info: HidDeviceInfo, path_lower: &str) -> Option<HidS
         default_name: default_name(info.product_id),
         initial_power,
         needs_write_for_init: false,
+        supports_rumble: true,
         input: Box::new(PlayStationInput { model, transport }),
         output: Box::new(PlayStationOutput {
             model,
@@ -813,9 +814,12 @@ mod tests {
     fn opens_session_and_routes_input_and_rumble() {
         struct MockSink(Vec<Vec<u8>>);
         impl HidReportSink for MockSink {
-            fn write_report(&mut self, report: &[u8]) -> bool {
+            fn write_report(
+                &mut self,
+                report: &[u8],
+            ) -> Result<(), super::super::hid_common::HidWriteError> {
                 self.0.push(report.to_vec());
-                true
+                Ok(())
             }
         }
         let info = HidDeviceInfo {
