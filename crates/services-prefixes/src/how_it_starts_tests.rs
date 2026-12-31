@@ -50,16 +50,18 @@ fn without_a_known_program_the_command_names_the_folder() {
 
 #[test]
 fn flatpak_preview_command_places_cwd_before_app_id_and_args_after() {
-    let (prog, args) = flatpak_preview_command(
+    let native = assemble_flatpak_preview(
+        LaunchPreview::default(),
         "org.prismlauncher.PrismLauncher",
         "/tmp/prism-cwd",
         vec!["--launch".into(), "Survival".into()],
         false,
+        true,
     );
-    assert_eq!(prog, PathBuf::from("flatpak"));
     assert_eq!(
-        args,
+        native.command,
         vec![
+            "flatpak",
             "run",
             "--cwd=/tmp/prism-cwd",
             "org.prismlauncher.PrismLauncher",
@@ -68,20 +70,127 @@ fn flatpak_preview_command_places_cwd_before_app_id_and_args_after() {
         ]
     );
 
-    let (host_prog, host_args) = flatpak_preview_command(
+    let host = assemble_flatpak_preview(
+        LaunchPreview::default(),
         "org.flatpak.Builder",
         "/tmp/builder-cwd",
         vec!["--version".into()],
         true,
+        true,
     );
-    assert_eq!(host_prog, PathBuf::from("flatpak-spawn"));
     assert_eq!(
-        host_args,
+        host.command,
         vec![
+            "flatpak-spawn",
             "--host",
+            "--watch-bus",
+            "--directory=/tmp/builder-cwd",
             "flatpak",
             "run",
             "--cwd=/tmp/builder-cwd",
+            "org.flatpak.Builder",
+            "--version",
+        ]
+    );
+}
+
+#[test]
+fn flatpak_preview_avoids_double_flatpak_spawn_with_host_gamescope_and_wraps_gamemode_inside_host()
+{
+    let host_gamescope_preview = LaunchPreview {
+        wrappers: vec![
+            vec![
+                "flatpak-spawn".into(),
+                "--host".into(),
+                "--watch-bus".into(),
+                "--env=FOO=1".into(),
+                "/usr/bin/gamescope".into(),
+                "-f".into(),
+                "--".into(),
+            ],
+            vec!["/usr/bin/mangohud".into()],
+            vec!["gamemoderun".into()],
+        ],
+        sandboxed: true,
+        ..Default::default()
+    };
+    let how = assemble_flatpak_preview(
+        host_gamescope_preview.clone(),
+        "com.hypixel.HytaleLauncher",
+        "/tmp/hytale",
+        vec!["--fullscreen".into()],
+        true,
+        true,
+    );
+    assert!(!how.sandboxed);
+    assert_eq!(
+        how.command,
+        vec![
+            "flatpak-spawn",
+            "--host",
+            "--watch-bus",
+            "--env=FOO=1",
+            "--directory=/tmp/hytale",
+            "/usr/bin/gamescope",
+            "-f",
+            "--",
+            "gamemoderun",
+            "flatpak",
+            "run",
+            "--cwd=/tmp/hytale",
+            "com.hypixel.HytaleLauncher",
+            "--fullscreen",
+        ]
+    );
+
+    let watched = assemble_flatpak_preview(
+        host_gamescope_preview,
+        "com.hypixel.HytaleLauncher",
+        "/tmp/hytale",
+        vec![],
+        true,
+        false,
+    );
+    assert_eq!(
+        watched.command,
+        vec![
+            "flatpak-spawn",
+            "--host",
+            "--env=FOO=1",
+            "--directory=/tmp/hytale",
+            "/usr/bin/gamescope",
+            "-f",
+            "--",
+            "gamemoderun",
+            "flatpak",
+            "run",
+            "--cwd=/tmp/hytale",
+            "com.hypixel.HytaleLauncher",
+        ]
+    );
+
+    let gamemode_only = assemble_flatpak_preview(
+        LaunchPreview {
+            wrappers: vec![vec!["gamemoderun".into()]],
+            ..Default::default()
+        },
+        "org.flatpak.Builder",
+        "/tmp/builder",
+        vec!["--version".into()],
+        true,
+        true,
+    );
+    assert_eq!(
+        gamemode_only.command,
+        vec![
+            "flatpak-spawn",
+            "--host",
+            "--watch-bus",
+            "--directory=/tmp/builder",
+            "gamemoderun",
+            "flatpak",
+            "run",
+            "--cwd=/tmp/builder",
             "org.flatpak.Builder",
             "--version",
         ]
