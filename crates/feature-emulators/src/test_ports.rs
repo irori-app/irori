@@ -23,6 +23,7 @@ fn from_source(s: irori_recomp::CatalogSource) -> CatalogSource {
     match s {
         irori_recomp::CatalogSource::RecompLauncher => CatalogSource::RecompLauncher,
         irori_recomp::CatalogSource::Quiver => CatalogSource::Quiver,
+        irori_recomp::CatalogSource::Unbaked => CatalogSource::Unbaked,
     }
 }
 
@@ -30,6 +31,7 @@ fn to_source(s: CatalogSource) -> irori_recomp::CatalogSource {
     match s {
         CatalogSource::RecompLauncher => irori_recomp::CatalogSource::RecompLauncher,
         CatalogSource::Quiver => irori_recomp::CatalogSource::Quiver,
+        CatalogSource::Unbaked => irori_recomp::CatalogSource::Unbaked,
     }
 }
 
@@ -107,6 +109,15 @@ pub(crate) fn recomp_entry(e: &irori_recomp::CatalogEntry) -> Arc<CatalogEntry> 
                 verified: b.verified,
             })
             .collect(),
+        sources: e.effective_sources().into_iter().map(from_source).collect(),
+        source_links: e
+            .effective_sources()
+            .into_iter()
+            .filter_map(|s| e.page_url_for(s).map(|u| (from_source(s), u)))
+            .collect(),
+        unbaked_slug: e.unbaked.as_ref().map(|u| u.slug.clone()),
+        unbaked_native_build: e.unbaked.as_ref().is_some_and(|u| u.native_build),
+        archived: e.archived,
     })
 }
 
@@ -165,6 +176,13 @@ impl RecompPort for TestRecomp {
     async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>> {
         let cat = self.0.refresh_catalog(force).await?;
         Ok(from_catalog(&cat, self.0.catalog_warnings()))
+    }
+    async fn resolve_unbaked_projects(&self, slug: &str) -> Result<Vec<CatalogEntry>> {
+        let projects = self.0.resolve_unbaked_projects(slug).await?;
+        Ok(projects
+            .iter()
+            .map(|e| Arc::unwrap_or_clone(recomp_entry(e)))
+            .collect())
     }
     fn set_preferred_source(&self, app: &str, source: CatalogSource) {
         self.0.set_preferred_source(app, to_source(source));

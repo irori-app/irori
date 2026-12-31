@@ -16,6 +16,7 @@ pub const DEFAULT_CATALOG_URL: &str = "https://recomplauncher.com/pc-catalog.jso
 pub enum CatalogSource {
     RecompLauncher,
     Quiver,
+    Unbaked,
 }
 
 impl CatalogSource {
@@ -23,6 +24,7 @@ impl CatalogSource {
         match self {
             Self::RecompLauncher => "RecompLauncher",
             Self::Quiver => "Quiver",
+            Self::Unbaked => "unbaked.games",
         }
     }
 }
@@ -308,6 +310,11 @@ pub struct CatalogEntry {
     pub player_note: Option<String>,
     pub repo_url: Option<String>,
     pub builds: Vec<CatalogBuildOption>,
+    pub sources: Vec<CatalogSource>,
+    pub source_links: Vec<(CatalogSource, String)>,
+    pub unbaked_slug: Option<String>,
+    pub unbaked_native_build: bool,
+    pub archived: bool,
 }
 
 fn non_empty(s: Option<&str>) -> Option<&str> {
@@ -427,6 +434,7 @@ pub trait RecompPort: Send + Sync {
     fn catalog_snapshot(&self) -> Option<Arc<Catalog>>;
     fn clear_catalog_cache(&self);
     async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>>;
+    async fn resolve_unbaked_projects(&self, slug: &str) -> Result<Vec<CatalogEntry>>;
     fn set_preferred_source(&self, app: &str, source: CatalogSource);
 
     fn recomp_status(&self, app: &str) -> Option<RecompStatus>;

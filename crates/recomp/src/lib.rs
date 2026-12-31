@@ -14,6 +14,7 @@ pub mod manifest;
 pub mod match_asset;
 pub mod merge;
 pub mod quiver;
+pub mod unbaked;
 
 use std::time::Duration;
 
@@ -24,15 +25,19 @@ use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
 pub use catalog::{
     AboutInfo, BootFiles, BootKind, BootSpec, Catalog, CatalogEntry, CatalogSource, FileDigest,
     FileMode, GroupedEntry, HandheldInfo, Origin, QuiverInfo, StartIs, SupportInfo, TitleGroup,
+    UnbakedInfo,
 };
 pub use external_launchers::{
     ExternalInstallEntry, is_clean_abs_path, parse_quiver_installs, parse_recomplauncher_library,
 };
 pub use manifest::{Manifest, ManifestInput, ManifestStart, safe_rel_path};
 pub use match_asset::{Arch, AssetKind, Os, PickedAsset, ReleaseAsset, classify_asset, pick_asset};
-pub use merge::merge_catalogs;
+pub use merge::merge_all_catalogs;
 pub use quiver::{
     DEFAULT_QUIVER_API_URL, QuiverAsset, QuiverRelease, fetch_quiver_catalog, fetch_quiver_release,
+};
+pub use unbaked::{
+    DEFAULT_UNBAKED_API_URL, UnbakedFetchStatus, fetch_unbaked_catalog, fetch_unbaked_game_projects,
 };
 
 /// Default PC recompilation catalog feed served by RecompLauncher.

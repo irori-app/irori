@@ -1,4 +1,5 @@
 //! Draft platform and availability filters. Closing the dialog discards the draft.
+use super::actions::is_installable_candidate;
 use super::popovers::native_filter_label;
 use super::query::{FilterState, StoreSnapshot, matching_groups};
 use super::toolbar::count_chip;
@@ -17,9 +18,16 @@ use irori_ui::components::{
     open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::recomp::CatalogSource;
 use irori_ui::style::{max_h_scroll, visible_size};
 use irori_ui::theme::UiColors;
 use std::rc::Rc;
+
+const ALL_SOURCES: [CatalogSource; 3] = [
+    CatalogSource::RecompLauncher,
+    CatalogSource::Quiver,
+    CatalogSource::Unbaked,
+];
 
 const FILTER_WIDTH: f32 = 64.;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,37 +108,94 @@ fn logo_id(id: &str) -> &str {
     }
 }
 
-#[derive(Default)]
-struct Counts {
-    by_origin: std::collections::HashMap<String, usize>,
-    all: usize,
+struct GroupFacts {
+    origin: Option<String>,
+    native: bool,
+    installable: bool,
+    sources: Vec<CatalogSource>,
 }
-impl Counts {
-    fn add(&mut self, g: &super::DisplayGroup) {
-        self.all += 1;
-        if let Some(id) = g.primary.origin.as_deref() {
-            *self.by_origin.entry(id.to_ascii_lowercase()).or_default() += 1;
+
+impl GroupFacts {
+    fn from_group(g: &super::DisplayGroup) -> Self {
+        let mut sources = Vec::new();
+        let mut installable = false;
+        for e in std::iter::once(&g.primary).chain(g.alternatives.iter()) {
+            if is_installable_candidate(e) {
+                installable = true;
+            }
+            for &s in &e.sources {
+                if !sources.contains(&s) {
+                    sources.push(s);
+                }
+            }
+        }
+        Self {
+            origin: g.primary.origin.as_deref().map(str::to_ascii_lowercase),
+            native: super::is_native_on_host(&g.primary),
+            installable,
+            sources,
         }
     }
 }
 
+#[derive(Default)]
+struct Counts {
+    by_origin: std::collections::HashMap<String, usize>,
+    by_source: std::collections::HashMap<CatalogSource, usize>,
+    all: usize,
+}
+impl Counts {
+    fn compute(
+        facts: &[GroupFacts],
+        native_only: bool,
+        installable_only: bool,
+        selected_sources: &[CatalogSource],
+    ) -> Self {
+        let mut out = Self::default();
+        for f in facts {
+            if native_only && !f.native {
+                continue;
+            }
+            if installable_only && !f.installable {
+                continue;
+            }
+            for &s in &f.sources {
+                *out.by_source.entry(s).or_default() += 1;
+            }
+            if !selected_sources.is_empty()
+                && !f.sources.iter().any(|s| selected_sources.contains(s))
+            {
+                continue;
+            }
+            out.all += 1;
+            if let Some(id) = &f.origin {
+                *out.by_origin.entry(id.clone()).or_default() += 1;
+            }
+        }
+        out
+    }
+}
+
 struct Filters {
-    available: Counts,
-    compatible: Counts,
-    upcoming: Counts,
+    available_facts: Vec<GroupFacts>,
+    upcoming_facts: Vec<GroupFacts>,
     parent: WeakEntity<RecompsSection>,
     search: Entity<InputState>,
     _sub: Subscription,
     origins: Vec<String>,
+    sources: Vec<CatalogSource>,
     native: bool,
+    installable_only: bool,
     soon: bool,
     category: Category,
 }
 impl RecompsSection {
     pub(super) fn render_filters_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let count = self.selected_origins.len()
+            + self.selected_sources.len()
             + usize::from(self.coming_soon_only)
-            + usize::from(self.native_only && !self.coming_soon_only);
+            + usize::from(self.native_only && !self.coming_soon_only)
+            + usize::from(!self.installable_only && !self.coming_soon_only);
         let label = if count == 0 {
             t("manage.recomps.filters.title")
         } else {
@@ -157,31 +222,29 @@ impl RecompsSection {
     }
     fn open_filters(&self, w: &mut Window, cx: &mut Context<Self>) {
         let parent = cx.entity().downgrade();
-        // Compute counts once per dialog, not on each search keystroke or hover.
+        // Snapshot lightweight group facts once per dialog, not on each search keystroke or hover.
         let snap = StoreSnapshot::capture(cx, &self.detected_copies, &self.favorites);
         let filter = FilterState {
             selected_origins: &[],
+            selected_sources: &[],
             query: &self.query,
             sort: self.sort,
             native_only: false,
+            installable_only: false,
         };
-        let mut available = Counts::default();
-        let mut compatible = Counts::default();
-        let mut upcoming = Counts::default();
+        let mut available_facts = Vec::new();
+        let mut upcoming_facts = Vec::new();
         for g in matching_groups(&self.groups, &self.origin_names, &filter) {
             if (self.ready_only && !snap.group_has_copy(g))
                 || (self.favorites_only && !snap.group_is_favorite(g))
             {
                 continue;
             }
-            available.add(g);
-            if super::is_native_on_host(&g.primary) {
-                compatible.add(g);
-            }
+            available_facts.push(GroupFacts::from_group(g));
         }
         for g in matching_groups(&self.soon_groups, &self.origin_names, &filter) {
             if !self.favorites_only || snap.group_is_favorite(g) {
-                upcoming.add(g);
+                upcoming_facts.push(GroupFacts::from_group(g));
             }
         }
         let view = cx.new(|cx| {
@@ -194,14 +257,15 @@ impl RecompsSection {
                 }
             });
             Filters {
-                available,
-                compatible,
-                upcoming,
+                available_facts,
+                upcoming_facts,
                 parent,
                 search,
                 _sub: sub,
                 origins: self.selected_origins.clone(),
+                sources: self.selected_sources.clone(),
                 native: self.native_only,
+                installable_only: self.installable_only,
                 soon: self.coming_soon_only,
                 category: Category::All,
             }
@@ -220,11 +284,13 @@ impl Filters {
         self.parent
             .update(cx, |page, cx| {
                 page.selected_origins = self.origins.clone();
+                page.selected_sources = self.sources.clone();
                 page.coming_soon_only = self.soon;
                 if self.soon {
                     page.ready_only = false;
                 }
                 page.native_only = self.native;
+                page.installable_only = self.installable_only;
                 page.visible = PAGE;
                 page.persist_prefs(cx);
                 cx.notify();
@@ -254,6 +320,15 @@ impl Filters {
                 cx,
             )),
         );
+        if !self.soon {
+            tools = tools.child(self.tab(
+                "recomp-installable-only",
+                t("manage.recomps.filter.installable_only"),
+                self.installable_only,
+                |s| s.installable_only = !s.installable_only,
+                cx,
+            ));
+        }
         if soon_count > 0 {
             tools = tools.child(self.tab(
                 "recomp-scope-soon",
@@ -280,6 +355,48 @@ impl Filters {
         }
         tools
     }
+    fn source_row(&self, summary: &Counts, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let c = UiColors::of(cx);
+        let pills: Vec<AnyElement> = ALL_SOURCES
+            .into_iter()
+            .filter_map(|src| {
+                let count = summary.by_source.get(&src).copied().unwrap_or(0);
+                let active = self.sources.contains(&src);
+                if count == 0 && !active {
+                    return None;
+                }
+                let sel = format!("recomp-source-{src:?}").to_ascii_lowercase();
+                Some(
+                    tonal_pill_surface(ElementId::Name(sel.clone().into()), active, c.primary, cx)
+                        .debug_selector(move || sel.clone())
+                        .child(SharedString::new_static(src.label()))
+                        .child(count_chip(count, c.fg.opacity(0.08), cx))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.sources.contains(&src) {
+                                this.sources.retain(|s| *s != src);
+                            } else {
+                                this.sources.push(src);
+                            }
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                )
+            })
+            .collect();
+        if pills.len() < 2 && self.sources.is_empty() {
+            return None;
+        }
+        Some(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(heading_xs(t("manage.recomps.filters.sources"), cx))
+                .children(pills)
+                .into_any_element(),
+        )
+    }
     fn tab(
         &self,
         id: &'static str,
@@ -303,24 +420,29 @@ impl Render for Filters {
         let Some(parent) = self.parent.upgrade() else {
             return div().into_any_element();
         };
-        let page = parent.read(cx);
+        let (soon_count, mut origins) = {
+            let page = parent.read(cx);
+            (page.soon_groups.len(), page.origin_counts.clone())
+        };
         let c = UiColors::of(cx);
         let query = self.search.read(cx).value().trim().to_lowercase();
-        let soon_count = page.soon_groups.len();
         let summary = if self.soon {
-            &self.upcoming
-        } else if self.native {
-            &self.compatible
+            Counts::compute(&self.upcoming_facts, false, false, &self.sources)
         } else {
-            &self.available
+            Counts::compute(
+                &self.available_facts,
+                self.native,
+                self.installable_only,
+                &self.sources,
+            )
         };
+        let source_row = self.source_row(&summary, cx);
         let counts = &summary.by_origin;
         let total = if self.origins.is_empty() {
             summary.all
         } else {
             self.origins.iter().filter_map(|k| counts.get(k)).sum()
         };
-        let mut origins = page.origin_counts.clone();
         if self.soon {
             origins.retain(|(id, _, _)| counts.contains_key(id) || self.origins.contains(id));
         }
@@ -456,6 +578,7 @@ impl Render for Filters {
             .w_full()
             .gap_3()
             .child(tools)
+            .children(source_row)
             .child(tabs)
             .child(max_h_scroll("recomp-platform-scroll", cap, list))
             .child(
@@ -467,7 +590,9 @@ impl Render for Filters {
                         t("manage.recomps.action.clear_filters"),
                         cx.listener(|this, _, w, cx| {
                             this.origins.clear();
+                            this.sources.clear();
                             this.native = false;
+                            this.installable_only = true;
                             this.soon = false;
                             this.category = Category::All;
                             this.search.update(cx, |s, cx| s.set_value("", w, cx));

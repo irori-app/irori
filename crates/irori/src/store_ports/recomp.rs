@@ -23,6 +23,7 @@ fn from_source(s: irori_recomp::CatalogSource) -> CatalogSource {
     match s {
         irori_recomp::CatalogSource::RecompLauncher => CatalogSource::RecompLauncher,
         irori_recomp::CatalogSource::Quiver => CatalogSource::Quiver,
+        irori_recomp::CatalogSource::Unbaked => CatalogSource::Unbaked,
     }
 }
 
@@ -30,6 +31,7 @@ fn to_source(s: CatalogSource) -> irori_recomp::CatalogSource {
     match s {
         CatalogSource::RecompLauncher => irori_recomp::CatalogSource::RecompLauncher,
         CatalogSource::Quiver => irori_recomp::CatalogSource::Quiver,
+        CatalogSource::Unbaked => irori_recomp::CatalogSource::Unbaked,
     }
 }
 
@@ -90,6 +92,15 @@ fn from_entry(e: &irori_recomp::CatalogEntry) -> Arc<CatalogEntry> {
             verified: b.verified,
         })
         .collect();
+    let raw_sources = e.effective_sources();
+    let sources: Vec<CatalogSource> = raw_sources.iter().copied().map(from_source).collect();
+    let source_links: Vec<(CatalogSource, String)> = raw_sources
+        .into_iter()
+        .filter_map(|s| e.page_url_for(s).map(|u| (from_source(s), u)))
+        .collect();
+    let unbaked: Option<&irori_recomp::UnbakedInfo> = e.unbaked.as_ref();
+    let unbaked_slug = unbaked.map(|u| u.slug.clone());
+    let unbaked_native_build = unbaked.is_some_and(|u| u.native_build);
     Arc::new(clone_fields!(e => CatalogEntry {
         id, name, game, title, origin, repo, gitlab, server, version, tag, released, size,
         downloads, stars, blurb, adds, description, needs, author, icon, cover, hero, logo,
@@ -102,6 +113,11 @@ fn from_entry(e: &irori_recomp::CatalogEntry) -> Arc<CatalogEntry> {
         player_note: e.boot.as_ref().and_then(|b| b.player_note.clone()),
         repo_url: e.repo_url(),
         builds,
+        sources,
+        source_links,
+        unbaked_slug,
+        unbaked_native_build,
+        archived: e.archived,
     }))
 }
 
@@ -161,6 +177,13 @@ impl RecompPort for RecompPortImpl {
     async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>> {
         let catalog = self.0.refresh_catalog(force).await?;
         Ok(from_catalog(&catalog, self.0.catalog_warnings()))
+    }
+    async fn resolve_unbaked_projects(&self, slug: &str) -> Result<Vec<CatalogEntry>> {
+        let projects = self.0.resolve_unbaked_projects(slug).await?;
+        Ok(projects
+            .iter()
+            .map(|e| Arc::unwrap_or_clone(from_entry(e)))
+            .collect())
     }
     fn set_preferred_source(&self, app: &str, source: CatalogSource) {
         self.0.set_preferred_source(app, to_source(source));

@@ -1,6 +1,7 @@
 //! Disk-cached catalog fetching (`ETag` / `If-Modified-Since`) and rate-limit
 //! guarded GitHub release resolution.
 
+mod feeds;
 mod web_release;
 
 use std::io::BufReader;
@@ -15,12 +16,13 @@ use irori_core_io::{
 };
 use irori_recomp_api::{
     Catalog, CatalogEntry, CatalogSource, DEFAULT_CATALOG_URL, DEFAULT_QUIVER_API_URL, FetchStatus,
-    Os, QuiverAsset, QuiverRelease, ReleaseAsset, merge_catalogs,
+    Os, QuiverAsset, QuiverRelease, ReleaseAsset, merge_all_catalogs,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::records::Layout;
 
+pub(crate) use feeds::{fetch_unbaked_projects_cached, unbaked_api_url};
 pub use web_release::{
     resolve_direct_assets_entry, resolve_direct_catalog_asset, resolve_web_release,
 };
@@ -51,9 +53,9 @@ pub struct LoadedCatalog {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct HttpValidators {
-    etag: Option<String>,
-    last_modified: Option<String>,
+pub(super) struct HttpValidators {
+    pub(super) etag: Option<String>,
+    pub(super) last_modified: Option<String>,
 }
 
 /// Minimal parsed GitHub release record stored in the per-repo cache.
@@ -105,13 +107,12 @@ fn file_age_secs(path: &Path) -> Option<u64> {
 /// streaming `catalog.json` directly from disk to keep peak memory low.
 pub fn load_cached(layout: &Layout) -> Option<Catalog> {
     let rl = load_cached_rl(layout);
-    let quiver = load_cached_quiver(layout);
-    match (rl, quiver) {
-        (Some(primary), Some(q)) => Some(merge_catalogs(primary, q)),
-        (Some(primary), None) => Some(merge_catalogs(primary, Vec::new())),
-        (None, Some(q)) if !q.is_empty() => Some(merge_catalogs(Catalog::default(), q)),
-        _ => None,
+    let quiver = load_cached_quiver(layout).unwrap_or_default();
+    let unbaked = feeds::load_cached_unbaked(layout).unwrap_or_default();
+    if rl.is_none() && quiver.is_empty() && unbaked.is_empty() {
+        return None;
     }
+    Some(merge_all_catalogs(rl.unwrap_or_default(), quiver, unbaked))
 }
 
 fn load_cached_rl(layout: &Layout) -> Option<Catalog> {
@@ -153,7 +154,7 @@ pub fn catalog_url(layout: &Layout, configured: &str) -> String {
 /// Effective Quiver API base URL: enabled by default when using the default
 /// RecompLauncher catalog URL, disabled when a custom catalog URL is set
 /// (unless overridden explicitly in `layout.quiver_api_url` for tests).
-pub fn quiver_api_url(layout: &Layout, configured_rl_url: &str) -> Option<String> {
+pub(crate) fn quiver_api_url(layout: &Layout, configured_rl_url: &str) -> Option<String> {
     if let Some(over) = &layout.quiver_api_url {
         let trimmed = over.trim();
         return (!trimmed.is_empty()).then(|| trimmed.to_owned());
@@ -166,20 +167,30 @@ pub fn quiver_api_url(layout: &Layout, configured_rl_url: &str) -> Option<String
     is_default.then(|| DEFAULT_QUIVER_API_URL.to_owned())
 }
 
-/// Refresh RecompLauncher and Quiver catalogs in parallel, merging both feeds
-/// and falling back gracefully if one feed is temporarily unreachable.
+/// Refresh RecompLauncher, Quiver, and `unbaked.games` catalogs in parallel,
+/// merging all feeds and falling back gracefully if any feed is unreachable.
 pub async fn fetch_or_cached_merged(
     layout: &Layout,
     rl_url: &str,
     quiver_url: Option<&str>,
+    unbaked_url: Option<&str>,
     force: bool,
 ) -> Result<LoadedCatalog> {
-    let (rl_res, quiver_res) = tokio::join!(fetch_or_cached_rl(layout, rl_url, force), async {
-        match quiver_url {
-            Some(url) => Some(fetch_or_cached_quiver(layout, url, force).await),
-            None => None,
-        }
-    });
+    let (rl_res, quiver_res, unbaked_res) = tokio::join!(
+        fetch_or_cached_rl(layout, rl_url, force),
+        async {
+            match quiver_url {
+                Some(url) => Some(fetch_or_cached_quiver(layout, url, force).await),
+                None => None,
+            }
+        },
+        async {
+            match unbaked_url {
+                Some(url) => Some(feeds::fetch_or_cached_unbaked(layout, url, force).await),
+                None => None,
+            }
+        },
+    );
 
     let mut warnings = Vec::new();
     let rl_cat = match rl_res {
@@ -203,24 +214,34 @@ pub async fn fetch_or_cached_merged(
         }
         None => Vec::new(),
     };
-
-    match (rl_cat, quiver_entries.is_empty()) {
-        (Some(primary), _) => Ok(LoadedCatalog {
-            catalog: Arc::new(merge_catalogs(primary, quiver_entries)),
-            warnings,
-        }),
-        (None, false) => Ok(LoadedCatalog {
-            catalog: Arc::new(merge_catalogs(Catalog::default(), quiver_entries)),
-            warnings,
-        }),
-        (None, true) => {
-            let reason = warnings
-                .first()
-                .map(|w| w.message.clone())
-                .unwrap_or_else(|| "could not reach any Recomp catalog".to_owned());
-            bail!("{reason}");
+    let unbaked_entries = match unbaked_res {
+        Some(Ok(entries)) => entries,
+        Some(Err(e)) => {
+            warnings.push(CatalogWarning {
+                source: CatalogSource::Unbaked,
+                message: format!("{e:#}"),
+            });
+            Vec::new()
         }
+        None => Vec::new(),
+    };
+
+    if rl_cat.is_none() && quiver_entries.is_empty() && unbaked_entries.is_empty() {
+        let reason = warnings
+            .first()
+            .map(|w| w.message.clone())
+            .unwrap_or_else(|| "could not reach any Recomp catalog".to_owned());
+        bail!("{reason}");
     }
+
+    Ok(LoadedCatalog {
+        catalog: Arc::new(merge_all_catalogs(
+            rl_cat.unwrap_or_default(),
+            quiver_entries,
+            unbaked_entries,
+        )),
+        warnings,
+    })
 }
 
 /// Refresh the RecompLauncher catalog when stale or forced, falling back to the
@@ -443,7 +464,7 @@ pub async fn fetch_quiver_release_cached(
     }
 }
 
-fn touch_mtime(path: &Path) -> Result<()> {
+pub(super) fn touch_mtime(path: &Path) -> Result<()> {
     let file = std::fs::OpenOptions::new().write(true).open(path)?;
     file.set_modified(SystemTime::now())?;
     Ok(())

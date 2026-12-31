@@ -268,6 +268,7 @@ impl RecompsSection {
             match item.launcher {
                 irori_ui::store_ports::recomp::CatalogSource::RecompLauncher => has_rl = true,
                 irori_ui::store_ports::recomp::CatalogSource::Quiver => has_q = true,
+                _ => {}
             }
         }
         if count == 0 {
@@ -471,7 +472,9 @@ impl RecompsSection {
     pub(super) fn has_active_filters(&self) -> bool {
         !self.query.trim().is_empty()
             || !self.selected_origins.is_empty()
+            || !self.selected_sources.is_empty()
             || self.native_only
+            || !self.installable_only
             || self.ready_only
             || self.favorites_only
             || self.coming_soon_only
@@ -483,7 +486,9 @@ impl RecompsSection {
         self._search_debounce = None;
         self.query.clear();
         self.selected_origins.clear();
+        self.selected_sources.clear();
         self.native_only = false;
+        self.installable_only = true;
         self.ready_only = false;
         self.favorites_only = false;
         self.coming_soon_only = false;
@@ -510,9 +515,11 @@ impl RecompsSection {
         };
         let filter = FilterState {
             selected_origins: &self.selected_origins,
+            selected_sources: &self.selected_sources,
             query: &self.query,
             sort: self.sort,
             native_only: !self.coming_soon_only && self.native_only,
+            installable_only: !self.coming_soon_only && self.installable_only,
         };
         let mut out = filter_and_sort(source, &self.origin_names, &filter);
         if self.ready_only && !self.coming_soon_only {
@@ -549,7 +556,7 @@ impl RecompsSection {
         let mut ranked: Vec<&DisplayGroup> = self
             .groups
             .iter()
-            .filter(|g| !snap.group_has_installed(g))
+            .filter(|g| !snap.group_has_installed(g) && !g.primary.builds.is_empty())
             .collect();
         ranked.sort_by(|a, b| {
             is_console_entry(&b.primary)
@@ -580,6 +587,7 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
     };
     let credits = is_default.then(|| {
         h_flex()
+            .flex_wrap()
             .items_center()
             .gap_1()
             .child(cap_btn_xs(
@@ -595,6 +603,13 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
                 Some(IconName::ExternalLink),
                 t("manage.recomps.quiver_credit"),
                 |_, _, cx| cx.open_url("https://quiverlauncher.com"),
+            ))
+            .child(cap_btn_xs(
+                "recomp-unbaked-credit",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::ExternalLink),
+                t("manage.recomps.unbaked_credit"),
+                |_, _, cx| cx.open_url("https://unbaked.games/games/?p=pc"),
             ))
     });
     row_between()

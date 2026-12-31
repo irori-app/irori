@@ -478,3 +478,179 @@ async fn discovers_and_imports_quiver_v3_default_location_with_null_install_path
     assert_eq!(rec.version, "1.0.2");
     assert!(rec.kept_by_external().is_some());
 }
+
+#[tokio::test]
+async fn three_feed_merge_handles_partial_failure_and_installs_resolved_unbaked_project() {
+    let zip_bytes = make_zip(&[("dhewm3.exe", b"MZfake-pe-binary")]);
+    let zip_len = zip_bytes.len() as u64;
+    let zip_sha = sha256_hex(&zip_bytes);
+    let zip_srv = zip_bytes.clone();
+    let sha_srv = zip_sha.clone();
+
+    let server = TestServer::start(move |req| {
+        if req.path == "/pc-catalog.json" {
+            return Resp::json(serde_json::json!({
+                "origins": [{"id": "n64", "name": "Nintendo 64"}],
+                "apps": [{
+                    "id": "shipwright",
+                    "name": "Ship of Harkinian",
+                    "game": "Ocarina of Time",
+                    "origin": "n64",
+                    "repo": "HarbourMasters/Shipwright",
+                    "systems": ["windows", "linux"]
+                }]
+            }));
+        }
+        if req.path.starts_with("/quiver/") {
+            return Resp::status(500);
+        }
+        if req.path == "/unbaked/games.json" {
+            return Resp::json(serde_json::json!({
+                "games": [
+                    {
+                        "slug": "ocarina-of-time",
+                        "title": "Ocarina of Time",
+                        "platform": "N64",
+                        "year": 1998,
+                        "methods": ["Matching decomp"],
+                        "has_public_code": true,
+                        "native_build": true,
+                        "stars": 6500,
+                        "runs_on": ["Windows", "Linux"]
+                    },
+                    {
+                        "slug": "doom-3",
+                        "title": "Doom 3",
+                        "platform": "PC",
+                        "year": 2004,
+                        "methods": ["Source port"],
+                        "has_public_code": true,
+                        "native_build": true,
+                        "stars": 2600,
+                        "runs_on": ["Windows", "Linux"]
+                    }
+                ]
+            }));
+        }
+        if req.path == "/unbaked/games/doom-3.json" {
+            return Resp::json(serde_json::json!({
+                "slug": "doom-3",
+                "title": "Doom 3",
+                "platform": "PC",
+                "year": 2004,
+                "projects": [
+                    {
+                        "name": "dhewm3",
+                        "url": "https://github.com/dhewm/dhewm3",
+                        "methods": ["Source port"],
+                        "stars": 2600,
+                        "runs_on": ["Windows", "Linux"],
+                        "license": "GPL-3.0",
+                        "archived": false,
+                        "description": "Doom 3 native PC port"
+                    }
+                ]
+            }));
+        }
+        if req.path == "/dhewm/dhewm3/releases/latest" {
+            return Resp {
+                status: 302,
+                headers: vec![("Location".into(), "/dhewm/dhewm3/releases/tag/1.5.4".into())],
+                ..Default::default()
+            };
+        }
+        if req.path == "/dhewm/dhewm3/releases/tag/1.5.4" {
+            return Resp::status(200);
+        }
+        if req.path == "/dhewm/dhewm3/releases/expanded_assets/1.5.4" {
+            let html = format!(
+                "<ul><li><a href=\"/dhewm/dhewm3/releases/download/1.5.4/dhewm3-win64.zip\">dhewm3-win64.zip</a><span>sha256:{sha_srv}</span></li></ul>"
+            );
+            return Resp {
+                status: 200,
+                headers: vec![("Content-Type".into(), "text/html".into())],
+                body: html.into_bytes(),
+                ..Default::default()
+            };
+        }
+        if req.path == "/dhewm/dhewm3/releases/download/1.5.4/dhewm3-win64.zip" {
+            return Resp {
+                status: 200,
+                headers: vec![
+                    ("Content-Type".into(), "application/zip".into()),
+                    ("Content-Length".into(), zip_len.to_string()),
+                ],
+                body: if req.method.eq_ignore_ascii_case("HEAD") {
+                    Vec::new()
+                } else {
+                    zip_srv.clone()
+                },
+                ..Default::default()
+            };
+        }
+        Resp::status(404)
+    });
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("irori-test").join("unbaked-merge-install");
+    let games_dir = root.join("games");
+    std::fs::create_dir_all(&games_dir).unwrap();
+
+    let layout = Layout {
+        config: root.join("config"),
+        cache: root.join("cache"),
+        data: root.join("data"),
+        catalog_url: Some(server.url("/pc-catalog.json")),
+        quiver_api_url: Some(server.url("/quiver")),
+        unbaked_api_url: Some(server.url("/unbaked")),
+        github_api_base: Some(server.url("")),
+        ..Layout::default()
+    };
+
+    // Custom catalog URL without explicit unbaked_api_url disables default unbaked feed.
+    let custom_layout = Layout {
+        catalog_url: Some(server.url("/pc-catalog.json")),
+        ..Layout::default()
+    };
+    assert!(crate::catalog::unbaked_api_url(&custom_layout, "").is_none());
+
+    let store = RecompStore::with_layout(
+        EventBus::new(),
+        Arc::new(|| Arc::new(AppSettings::default())),
+        layout,
+    );
+    store.init().await.unwrap();
+    let cat = store.refresh_catalog(true).await.unwrap();
+
+    // Quiver 500 surfaces as a non-fatal warning while RL + unbaked merge cleanly.
+    let warnings = store.catalog_warnings();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].source, CatalogSource::Quiver);
+    assert_eq!(cat.apps.len(), 2, "Ocarina of Time merged, Doom 3 appended");
+    let soh = cat.find("shipwright").unwrap();
+    assert!(soh.sources.contains(&CatalogSource::Unbaked));
+    assert!(cat.find("unbaked:doom-3").is_some());
+
+    // Lazy project resolution caches GitHub PC project and enables 1-click install.
+    let projects = store.resolve_unbaked_projects("doom-3").await.unwrap();
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].id, "unbaked-proj:doom-3:0");
+    assert!(store.game("unbaked-proj:doom-3:0").is_some());
+
+    let req = InstallRequest {
+        path: games_dir,
+        platform: InstallPlatform::Windows,
+        ..Default::default()
+    };
+    assert!(
+        store
+            .install("unbaked-proj:doom-3:0", &req, OpContext::detached())
+            .await
+            .unwrap()
+            .is_done()
+    );
+    let installed = store.record("unbaked-proj:doom-3:0").unwrap();
+    assert!(installed.installed);
+    assert_eq!(installed.catalog_source, Some(CatalogSource::Unbaked));
+    assert_eq!(installed.effective_source(), CatalogSource::Unbaked);
+}

@@ -40,7 +40,8 @@ use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{CapsuleBtnVariant, PillTone, status_banner};
 use irori_ui::i18n::t;
 use irori_ui::store_ports::recomp::{
-    Catalog, CatalogWarning, CopyScanQuery, DetectedCopy, ExternalRecomp, InstalledPcGame,
+    Catalog, CatalogSource, CatalogWarning, CopyScanQuery, DetectedCopy, ExternalRecomp,
+    InstalledPcGame,
 };
 use irori_ui::surface::{icon_halo, surface};
 use irori_ui::theme::UiColors;
@@ -82,9 +83,11 @@ struct ReadyCacheKey {
     copies_gen: u64,
     favs_gen: u64,
     selected_origins: Vec<String>,
+    selected_sources: Vec<CatalogSource>,
     query: String,
     sort: RecompSort,
     native_only: bool,
+    installable_only: bool,
     ready_only: bool,
     favorites_only: bool,
     coming_soon_only: bool,
@@ -116,9 +119,11 @@ pub(crate) struct RecompsSection {
     origin_names: HashMap<String, String>,
     origin_counts: Vec<(String, String, usize)>,
     selected_origins: Vec<String>,
+    selected_sources: Vec<CatalogSource>,
     query: String,
     sort: RecompSort,
     native_only: bool,
+    installable_only: bool,
     ready_only: bool,
     favorites_only: bool,
     coming_soon_only: bool,
@@ -230,9 +235,11 @@ impl RecompsSection {
             origin_names: HashMap::new(),
             origin_counts: Vec::new(),
             selected_origins: Vec::new(),
+            selected_sources: Vec::new(),
             query: String::new(),
             sort: saved.sort,
             native_only: saved.native_only,
+            installable_only: true,
             ready_only: false,
             favorites_only: false,
             coming_soon_only: false,
@@ -492,12 +499,14 @@ impl RecompsSection {
                 && k.favs_gen == self.favs_gen
                 && k.sort == self.sort
                 && k.native_only == self.native_only
+                && k.installable_only == self.installable_only
                 && k.ready_only == self.ready_only
                 && k.favorites_only == self.favorites_only
                 && k.coming_soon_only == self.coming_soon_only
                 && k.visible == self.visible
                 && k.query == self.query
                 && k.selected_origins == self.selected_origins
+                && k.selected_sources == self.selected_sources
         }) {
             return Rc::clone(cached);
         }
@@ -508,9 +517,11 @@ impl RecompsSection {
             copies_gen: self.copies_gen,
             favs_gen: self.favs_gen,
             selected_origins: self.selected_origins.clone(),
+            selected_sources: self.selected_sources.clone(),
             query: self.query.clone(),
             sort: self.sort,
             native_only: self.native_only,
+            installable_only: self.installable_only,
             ready_only: self.ready_only,
             favorites_only: self.favorites_only,
             coming_soon_only: self.coming_soon_only,
