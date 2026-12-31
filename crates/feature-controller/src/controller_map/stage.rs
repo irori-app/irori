@@ -192,7 +192,7 @@ impl ButtonMapPanel {
         let (available, height) = stage_viewport_rems(window, 20.);
         let max_width = (height - 22.).clamp(11., 22.) * drawing::WIDTH / drawing::HEIGHT;
         let w = if self.studio.is_some() {
-            (available * 0.5).clamp(13., 18.)
+            (available * 0.32).clamp(9., 19.)
         } else {
             (available * 0.62).min(max_width).clamp(20., 32.)
         };

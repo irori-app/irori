@@ -438,7 +438,12 @@ impl ButtonMapPanel {
                 .placeholder(t("settings.controller_map.games.profile_name_placeholder"))
         });
         let mut subscriptions = vec![
-            cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.observe(&settings, |panel, model, cx| {
+                if let Some(s) = &mut panel.studio {
+                    s.refresh_map(&model.read(cx).app.controller);
+                }
+                cx.notify()
+            }),
             cx.observe(&selected, |this, _, cx| {
                 this.preview_button = None;
                 cx.notify()
@@ -470,7 +475,14 @@ impl ButtonMapPanel {
             ),
         ];
         if let Some(model) = gamepad::model(cx) {
-            subscriptions.push(cx.observe(&model, |this, model, cx| {
+            subscriptions.push(cx.observe_in(&model, window, |this, model, w, cx| {
+                if let Some(studio) = &mut this.studio {
+                    let live = model.read(cx).telemetry().clone();
+                    if studio.on_snapshot(&live, w, cx) {
+                        cx.notify();
+                    }
+                    return;
+                }
                 if this.mode == PanelMode::Test && this.telemetry_active {
                     this.calibrate.absorb(model.read(cx).telemetry());
                 }

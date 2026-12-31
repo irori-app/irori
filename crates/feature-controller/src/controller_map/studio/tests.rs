@@ -202,7 +202,6 @@ fn controller_studio_gamepad_creates_and_assigns_without_changing_global(cx: &mu
         );
     });
     press(RightShoulder, cx);
-    press(RightShoulder, cx);
     press(South, cx);
     press(South, cx);
     cx.read(|cx| {
@@ -228,13 +227,28 @@ fn controller_studio_gamepad_creates_and_assigns_without_changing_global(cx: &mu
     wait_for(&view, cx, |s| !s.busy && s.custom());
     let saved = cx.read(|cx| view.read(cx).studio.as_ref().unwrap().draft.layout.clone());
     assert_ne!(saved.name, blank(&Preferences::default()).name);
-    for _ in 0..3 {
-        press(DPadDown, cx)
-    }
+    cx.read(|cx| {
+        assert_eq!(
+            backend(cx)
+                .settings
+                .game_string_override(&game, "iroriUniversalProfile")
+                .as_deref(),
+            Some(saved.id.as_str())
+        )
+    });
+    // The primary button now opens local linking; it cannot link, run a
+    // trial or save a second copy merely because A was pressed again.
     press(South, cx);
-    press(South, cx);
-    wait_for(&view, cx, |s| !s.busy);
-    press(DPadDown, cx);
+    cx.read(|cx| {
+        let s = view.read(cx).studio.as_ref().unwrap();
+        assert_eq!(s.page, Page::Test);
+        assert_eq!(s.destination, local_platform());
+        assert_eq!(s.items()[s.cursor], Item::Link);
+        assert!(!s.busy && s.trial.is_none() && s.confirm.is_none());
+    });
+    press(Start, cx);
+    press(DPadUp, cx);
+    press(DPadUp, cx);
     press(South, cx);
     let raw = cx.update(|cx| cx.read_from_clipboard().unwrap().text().unwrap());
     assert_eq!(
@@ -319,4 +333,161 @@ fn controller_studio_cancel_and_release_do_not_save_or_keep_the_device(cx: &mut 
                 .is_empty()
         );
     });
+}
+
+#[gpui_kit::test]
+fn controller_studio_sticks_navigate_once_detect_and_never_edit_a_preview(cx: &mut TestAppContext) {
+    let (handle, _) = open_host(cx);
+    let view = cx
+        .update_window(handle, |_, w, cx| open_editor(None, None, w, cx))
+        .unwrap();
+    wait_for(&view, cx, |s| s.library.is_some());
+    let snap = |y: f32, x: f32| LivePadSnapshot {
+        left_stick: (0., y),
+        right_stick: (x, 0.),
+        ..Default::default()
+    };
+    cx.update_window(handle, |_, w, cx| {
+        view.update(cx, |panel, cx| {
+            let s = panel.studio.as_mut().unwrap();
+            s.motion.prime(&snap(1., 0.));
+            for v in [0.9, 0.4, 0.8] {
+                s.on_snapshot(&snap(v, 0.), w, cx);
+            }
+            assert_eq!(s.cursor, 0);
+            for v in [0., 1., 0.8, 0.4, 0.85] {
+                s.on_snapshot(&snap(v, 0.), w, cx);
+            }
+            assert_eq!(s.cursor, 1);
+            s.listening = true;
+            s.on_snapshot(&snap(0., -1.), w, cx);
+            assert_eq!(s.draft.input, "stick.right");
+            assert!(!s.listening);
+            assert_eq!(s.items()[s.cursor], Item::Action);
+            s.go(Page::Test);
+            s.move_cursor(1);
+            let platform = s.destination;
+            for v in [-1., 0., 1.] {
+                s.on_snapshot(&snap(v, 0.), w, cx);
+            }
+            assert_eq!(s.items()[s.cursor], Item::Platform);
+            assert_eq!(s.destination, platform);
+            assert!(s.trial.is_none());
+            s.destination = 0;
+            assert_eq!(s.items(), [Item::Preview, Item::Platform]);
+        })
+    })
+    .unwrap();
+    press(PadButton::East, cx);
+}
+
+#[gpui_kit::test]
+fn controller_studio_keeps_the_requested_profile_across_discard_confirmation(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _) = open_host(cx);
+    let view = cx
+        .update_window(handle, |_, w, cx| open_editor(None, None, w, cx))
+        .unwrap();
+    wait_for(&view, cx, |s| s.library.is_some());
+    cx.update_window(handle, |_, w, cx| {
+        view.update(cx, |panel, cx| {
+            let s = panel.studio.as_mut().unwrap();
+            s.apply(Item::Action, 1, w, cx);
+            assert!(s.dirty(cx));
+            s.apply(Item::Profile, -1, w, cx);
+            assert_eq!(s.confirm, Some(Item::Profile));
+            assert!(s.dirty(cx));
+        })
+    })
+    .unwrap();
+    press(PadButton::South, cx);
+    cx.read(|cx| {
+        let s = view.read(cx).studio.as_ref().unwrap();
+        assert_eq!(s.draft.base.id, DESK);
+        assert!(!s.dirty(cx));
+    });
+    press(PadButton::East, cx);
+}
+
+#[gpui_kit::test]
+fn controller_studio_confirmed_game_copy_preserves_shared_profile_and_native_overrides(
+    cx: &mut TestAppContext,
+) {
+    use PadButton::*;
+    let (handle, _) = open_host(cx);
+    let game = GameId::new(Runner::Gog, "studio-confirm-copy");
+    let other = GameId::new(Runner::Gog, "studio-consumer");
+    let mut source = Preferences::default().resolve(DESK).unwrap();
+    source.id = "shared-template".into();
+    source.name = "Shared".into();
+    cx.update(|cx| {
+        let b = backend(cx);
+        b.settings.update_app(|app| {
+            let p = &mut app.controller.universal;
+            assert!(p.insert(serde_json::json!(&source)));
+            p.active = source.id.clone();
+        });
+        b.settings.assign_controller_layout(&game, &source.id);
+        b.settings.assign_controller_layout(&other, &source.id);
+        b.settings
+            .set_game_value(&game, "iroriControllerProfile", Some("native".into()));
+    });
+    cx.run_until_parked();
+    let view = cx
+        .update_window(handle, |_, w, cx| {
+            open_editor(Some(game.clone()), None, w, cx)
+        })
+        .unwrap();
+    wait_for(&view, cx, |s| s.library.is_some());
+    cx.read(|cx| assert!(view.read(cx).studio.as_ref().unwrap().assigned(cx)));
+    for btn in [DPadDown, DPadDown, DPadDown, DPadRight, Start, South] {
+        press(btn, cx)
+    }
+    cx.read(|cx| {
+        let s = view.read(cx).studio.as_ref().unwrap();
+        assert_eq!(s.confirm, Some(Item::Assign));
+        assert!(!s.busy);
+        assert_eq!(
+            backend(cx)
+                .settings
+                .app()
+                .controller
+                .universal
+                .profiles
+                .len(),
+            1
+        );
+    });
+    press(East, cx);
+    cx.read(|cx| assert!(view.read(cx).studio.as_ref().unwrap().confirm.is_none()));
+    press(South, cx);
+    press(South, cx);
+    wait_for(&view, cx, |s| !s.busy && s.draft.base.id != source.id);
+    cx.read(|cx| {
+        let s = view.read(cx).studio.as_ref().unwrap();
+        assert!(s.assigned(cx));
+        let b = backend(cx);
+        let p = &b.settings.app().controller.universal;
+        assert_eq!(p.active, source.id);
+        assert_eq!(p.resolve(&source.id).as_ref(), Some(&source));
+        assert_ne!(s.draft.base.bindings, source.bindings);
+        for (id, expected) in [(&game, &s.draft.base.id), (&other, &source.id)] {
+            assert_eq!(
+                b.settings
+                    .game_string_override(id, "iroriUniversalProfile")
+                    .as_ref(),
+                Some(expected)
+            );
+        }
+        assert_eq!(
+            b.settings
+                .game_string_override(&game, "iroriControllerProfile")
+                .as_deref(),
+            Some("native")
+        );
+        b.settings.remove_game(&game);
+        b.settings.remove_game(&other);
+    });
+    press(East, cx);
 }

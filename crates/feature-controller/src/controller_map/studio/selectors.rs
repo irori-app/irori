@@ -82,6 +82,7 @@ impl Studio {
         cx: &Context<ButtonMapPanel>,
     ) -> Div {
         let id = format!("studio-{item:?}");
+        let arrows = matches!(item, Item::Adjustment | Item::Share);
         let arrow = |delta: i32| {
             let (icon, key) = if delta < 0 {
                 (IconName::ChevronLeft, "settings.logs.source.app_previous")
@@ -106,6 +107,9 @@ impl Studio {
             .small()
             .rounded(CAPSULE_RADIUS)
             .label(value.clone())
+            .when(!arrows && !matches!(item, Item::Key(_)), |b| {
+                b.icon(IconName::ChevronDown)
+            })
             .tooltip(value)
             .min_w_0()
             .max_w(rems(17.))
@@ -157,8 +161,8 @@ impl Studio {
             .min_w_0()
             .rounded_full()
             .bg(UiColors::of(cx).muted_bg.opacity(0.65))
-            .child(arrow(-1))
+            .when(arrows, |r| r.child(arrow(-1)))
             .child(center)
-            .child(arrow(1))
+            .when(arrows, |r| r.child(arrow(1)))
     }
 }

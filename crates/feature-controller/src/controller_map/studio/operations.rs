@@ -48,6 +48,7 @@ impl Studio {
                     let mut data = Library {
                         games,
                         used: Default::default(),
+                        overrides: Default::default(),
                     };
                     let mut initial = None;
                     let overrides = b.settings.disk_game_overrides();
@@ -67,6 +68,10 @@ impl Studio {
                             initial = key.clone();
                         }
                         let mode = field("iroriControllerBackend");
+                        if !mode.is_empty() || key.is_some() {
+                            data.overrides
+                                .insert(index, (mode.to_string(), key.clone().unwrap_or_default()));
+                        }
                         if let Some(profile) = key
                             .or_else(|| {
                                 use irori_settings_schema::controller_prefs::universal::{
@@ -96,6 +101,8 @@ impl Studio {
                 {
                     if let Some(id) = initial
                         && !s.chose_profile
+                        && !s.busy
+                        && s.confirm.is_none()
                         && !s.dirty(cx)
                         && let Some(layout) = ButtonMapPanel::prefs(cx).universal.resolve(&id)
                     {
@@ -185,6 +192,17 @@ impl Studio {
         w.close_dialog(cx);
     }
 
+    fn game_override(&self) -> Option<&(String, String)> {
+        self.library.as_ref()?.overrides.get(&self.game_index()?)
+    }
+    pub(super) fn assigned(&self, cx: &App) -> bool {
+        !self.dirty(cx)
+            && !self.draft.base.id.is_empty()
+            && self
+                .game_override()
+                .is_some_and(|(mode, id)| mode == "auto" && *id == self.draft.base.id)
+    }
+
     pub(super) fn disabled(&self, item: Item, cx: &App) -> bool {
         if self.trial.is_some() {
             return !matches!(item, Item::Trial | Item::Close);
@@ -194,7 +212,12 @@ impl Studio {
         }
         match item {
             Item::Undo => !self.draft.can_undo(),
-            Item::Assign => self.game.is_none() || self.library.is_none(),
+            Item::Assign => {
+                self.game_index().is_none()
+                    || (self.assigned(cx) && self.local.matching(&self.draft.layout).is_some())
+                    || self.draft.layout.bindings.is_empty()
+                    || self.name.read(cx).value().trim().is_empty()
+            }
             Item::Save | Item::Copy => {
                 self.draft.layout.bindings.is_empty()
                     || self.library.is_none()
@@ -242,27 +265,34 @@ impl Studio {
         }
         match item {
             Item::Profile => {
-                if self.dirty(cx) && !confirmed {
-                    self.confirm = Some(item);
-                    return;
-                }
                 let mut keys = vec![String::new()];
                 keys.extend(layout_choices(p, false).into_iter().map(|(id, _)| id));
                 let i = keys
                     .iter()
                     .position(|id| *id == self.draft.base.id)
                     .unwrap_or(0);
-                let Some(id) = keys.get(step(i, keys.len(), delta)) else {
-                    return;
+                // Confirm the actual selection, even for a multi-step mouse menu
+                // selection or when the library changes before confirmation.
+                let selected_id = if confirmed && delta == 0 {
+                    self.pending_profile.take()
+                } else {
+                    keys.get(step(i, keys.len(), delta)).cloned()
                 };
+                let Some(id) = selected_id else { return };
+                if self.dirty(cx) && (!confirmed || delta != 0) {
+                    self.pending_profile = Some(id);
+                    self.confirm = Some(item);
+                    return;
+                }
                 let selected = if id.is_empty() {
                     blank(p)
                 } else {
-                    let Some(layout) = p.resolve(id) else { return };
+                    let Some(layout) = p.resolve(&id) else { return };
                     layout
                 };
                 self.chose_profile = true;
                 self.draft = Draft::new(selected);
+                self.scroll.scroll_to_top_of_item(0);
                 self.reset_name(w, cx);
             }
             Item::Source => {
@@ -292,9 +322,13 @@ impl Studio {
             Item::Undo => {
                 self.draft.undo();
                 self.cursor = 2;
-                self.scroll.scroll_to_item(3);
+                self.focus_item();
             }
-            Item::Platform => self.destination = step(self.destination, 4, delta),
+            Item::Platform => {
+                self.destination = step(self.destination, 4, delta);
+                self.details.scroll_to_top_of_item(0);
+                self.focus_item();
+            }
             Item::Device => {
                 self.device = step(self.device, self.devices.targets.len(), delta);
                 self.checked = None;
@@ -316,11 +350,11 @@ impl Studio {
                 }
                 let creating = item == Item::Copy || !self.custom();
                 if !creating && !confirmed {
-                    self.scroll.scroll_to_bottom();
+                    self.details.scroll_to_top_of_item(0);
                     self.confirm = Some(item);
                     return;
                 }
-                self.persist_layout(creating, w, cx);
+                self.persist_layout(creating, None, w, cx);
             }
             Item::Backup => {
                 if !confirmed {
@@ -331,19 +365,46 @@ impl Studio {
                 self.backup(cx)
             }
             Item::Share => self.share(delta, w, cx),
-            Item::Assign | Item::Link | Item::Trial => {
+            Item::Assign if self.assigned(cx) => {
+                // An association never authorizes an external device. Take the
+                // user to the correct local target and wait for explicit input.
+                self.destination = local_platform();
+                self.go(Page::Test);
+                if let Some(i) = self.items().iter().position(|i| *i == Item::Link) {
+                    self.cursor = i;
+                    self.focus_item();
+                }
+            }
+            Item::Assign => {
+                let (Some(id), Some(index)) = (self.game.clone(), self.game_index()) else {
+                    return;
+                };
+                if !confirmed
+                    && (self.game_override().is_some() || self.origin.as_ref() != Some(&id))
+                {
+                    self.confirm = Some(item);
+                    return;
+                }
+                if self.dirty(cx) || self.draft.base.id.is_empty() {
+                    // Using a draft for one game must never update every consumer
+                    // of its source profile. Shared edits use the separate Save action.
+                    self.persist_layout(true, Some((id, index)), w, cx);
+                } else {
+                    self.assign(cx)
+                }
+            }
+            Item::Link | Item::Trial => {
                 if self.dirty(cx)
                     || p.resolve(&self.draft.base.id).as_ref() != Some(&self.draft.layout)
                 {
                     self.notice = Some(t("settings.controller_map.studio.save_first"));
                     return;
                 }
-                if !confirmed {
+                if !confirmed && (item == Item::Trial || !self.linked(cx)) {
                     self.confirm = Some(item);
                     return;
                 }
                 match item {
-                    Item::Assign => self.assign(cx),
                     Item::Link => self.link(cx),
                     _ => self.trial(cx),
                 }
@@ -364,7 +425,13 @@ impl Studio {
         !matches!(self.draft.base.id.as_str(), "" | DESK | SWAP)
     }
 
-    fn persist_layout(&mut self, create: bool, w: &mut Window, cx: &mut Context<ButtonMapPanel>) {
+    fn persist_layout(
+        &mut self,
+        create: bool,
+        game: Option<(GameId, usize)>,
+        w: &mut Window,
+        cx: &mut Context<ButtonMapPanel>,
+    ) {
         let mut next = self.draft.layout.clone();
         next.name = self.name.read(cx).value().trim().to_owned();
         if next.bindings.is_empty() || next.name.is_empty() || next.name.len() > 128 {
@@ -373,6 +440,7 @@ impl Studio {
         }
         let base = self.draft.base.clone();
         let backend = backend(cx).clone();
+        let index = game.as_ref().map(|(_, i)| *i);
         self.busy = true;
         let task = irori_ui::run(cx, async move {
             let mut saved = None;
@@ -395,6 +463,11 @@ impl Studio {
                     p.revise(&base, &next)
                 };
             });
+            if let Some((id, _)) = game
+                && let Some(layout) = &saved
+            {
+                backend.settings.assign_controller_layout(&id, &layout.id);
+            }
             Ok(saved)
         });
         cx.spawn_in(w, async move |view, cx| {
@@ -412,10 +485,14 @@ impl Studio {
                         }
                         s.draft = Draft::new(saved);
                         s.reset_name(w, cx);
-                        s.notice = Some(t_args(
-                            "settings.controller_map.games.profile_created_toast",
-                            &[("profile", &s.draft.base.name)],
-                        ));
+                        if let Some(index) = index {
+                            s.mark_assigned(index)
+                        } else {
+                            s.notice = Some(t_args(
+                                "settings.controller_map.games.profile_created_toast",
+                                &[("profile", &s.draft.base.name)],
+                            ));
+                        }
                     } else {
                         s.notice = Some(t("settings.controller_map.universal.conflict"))
                     }
@@ -425,6 +502,18 @@ impl Studio {
             .ok();
         })
         .detach();
+    }
+
+    fn mark_assigned(&mut self, index: usize) {
+        if let Some(data) = &mut self.library {
+            for used in data.used.values_mut() {
+                used.retain(|&i| i != index);
+            }
+            let id = &self.draft.base.id;
+            data.used.entry(id.clone()).or_default().push(index);
+            data.overrides.insert(index, ("auto".into(), id.clone()));
+        }
+        self.notice = Some(t("settings.controller_map.studio.assigned"));
     }
 
     fn assign(&mut self, cx: &mut Context<ButtonMapPanel>) {
@@ -455,20 +544,11 @@ impl Studio {
             view.update(cx, |panel, cx| {
                 if let Some(s) = &mut panel.studio {
                     s.busy = false;
-                    if ok && let Some(data) = &mut s.library {
-                        for used in data.used.values_mut() {
-                            used.retain(|&i| i != index);
-                        }
-                        data.used
-                            .entry(s.draft.base.id.clone())
-                            .or_default()
-                            .push(index);
-                    }
-                    s.notice = Some(if ok {
-                        t("settings.controller_map.studio.assigned")
+                    if ok {
+                        s.mark_assigned(index)
                     } else {
-                        t("settings.controller_map.universal.conflict")
-                    });
+                        s.notice = Some(t("settings.controller_map.universal.conflict"))
+                    }
                     cx.notify();
                 }
             })

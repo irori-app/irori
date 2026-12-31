@@ -6,7 +6,7 @@ use irori_ui_dialogs::controller_ui::osk::{OskKey, OskLayer, OskOutcome, OskStat
 impl Studio {
     pub(super) fn has_text_field(&self) -> bool {
         self.page == Page::Save
-            || (self.page == Page::Check && cfg!(windows) && self.destination == 2)
+            || (self.page == Page::Test && cfg!(windows) && self.destination == 2)
     }
 
     pub(super) fn toggle_keyboard(&mut self) {
@@ -17,6 +17,7 @@ impl Studio {
         self.sharing.conflict = None;
         self.keyboard = self.keyboard.is_none().then(OskState::for_password);
         self.scroll.scroll_to_top_of_item(0);
+        self.key_scroll.scroll_to_top_of_item(0);
     }
 
     pub(super) fn type_key(
@@ -41,6 +42,11 @@ impl Studio {
             OskOutcome::CloseToGrid => self.keyboard = None,
             _ => {}
         }
+        if let Some(osk) = self.keyboard {
+            self.key_scroll.scroll_to_item(osk.row);
+        } else {
+            self.focus_item();
+        }
         cx.notify();
     }
 
@@ -54,7 +60,7 @@ impl Studio {
             .icon(IconName::Keyboard)
             .small()
             .ghost()
-            .label(kind.glyph(GamepadInput::Search))
+            .label(self.shortcut(kind, GamepadInput::Search))
             .disabled(self.busy)
             .tooltip(t("settings.controller_map.overview.col_keyboard"))
             .on_click(cx.listener(|p, _, _, cx| {
