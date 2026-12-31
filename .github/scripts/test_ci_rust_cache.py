@@ -282,6 +282,34 @@ class CiRustCacheCleanTests(unittest.TestCase):
             self.assertTrue((reg_src / "libsqlite3-sys-0.37.0").is_dir())
             self.assertFalse((reg_src / "image-0.25.0").exists())
 
+    def test_load_kept_packages_uses_utf8_offline_host_filtered_metadata(self) -> None:
+        calls: list[tuple[list[str], str | None]] = []
+
+        def fake_check_output(cmd: list[str], **kwargs: object) -> str:
+            calls.append((cmd, kwargs.get("encoding")))  # type: ignore[arg-type]
+            if "--no-deps" in cmd:
+                return '{"workspace_members": ["ws#irori"]}'
+            return (
+                '{"packages": ['
+                '{"id": "ws#irori", "name": "irori", "targets": []},'
+                '{"id": "path#gpui-pre", "name": "gpui-pre", "targets": []}'
+                ']}'
+            )
+
+        with mock.patch.object(ci_rust_cache.subprocess, "check_output", side_effect=fake_check_output):
+            kept = ci_rust_cache.load_kept_packages(
+                Path("."), host_triple="x86_64-pc-windows-msvc"
+            )
+        self.assertEqual([p["name"] for p in kept], ["gpui-pre"])
+        self.assertEqual(len(calls), 2)
+        for cmd, enc in calls:
+            self.assertEqual(enc, "utf-8")
+            self.assertIn("--locked", cmd)
+            self.assertIn("--offline", cmd)
+        self.assertIn("--filter-platform", calls[1][0])
+        self.assertIn("x86_64-pc-windows-msvc", calls[1][0])
+        self.assertNotIn("--all-features", calls[1][0])
+
 
 if __name__ == "__main__":
     unittest.main()

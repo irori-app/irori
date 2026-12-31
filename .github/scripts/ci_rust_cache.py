@@ -71,14 +71,31 @@ def _normalize_runner_arch(env: dict[str, str]) -> str:
     return raw.strip().upper() or "UNKNOWN"
 
 
-def _rustc_identity() -> str:
-    out = subprocess.check_output(["rustc", "-vV"], text=True, stderr=subprocess.DEVNULL)
+def _rustc_fields() -> dict[str, str]:
+    out = subprocess.check_output(
+        ["rustc", "-vV"],
+        text=True,
+        encoding="utf-8",
+        stderr=subprocess.DEVNULL,
+    )
     fields: dict[str, str] = {}
     for line in out.splitlines():
         if ":" in line:
             k, v = line.split(":", 1)
             fields[k.strip()] = v.strip()
+    return fields
+
+
+def _rustc_identity() -> str:
+    fields = _rustc_fields()
     return f"{fields.get('release', '')}|{fields.get('host', '')}|{fields.get('commit-hash', '')}"
+
+
+def _rustc_host_triple() -> str:
+    host = _rustc_fields().get("host", "")
+    if not host:
+        raise RuntimeError("could not determine host target triple from `rustc -vV`")
+    return host
 
 
 def _env_fingerprint(rustc_id: str, env: dict[str, str]) -> str:
@@ -222,28 +239,41 @@ def compute_cache_keys(
     return key, restore_key
 
 
-def load_kept_packages(root: Path) -> list[dict]:
+def load_kept_packages(root: Path, *, host_triple: str | None = None) -> list[dict]:
     """Return metadata for every non-workspace package (external + vendored exclude)."""
     clean_env = dict(os.environ)
     clean_env.pop("CARGO_ENCODED_RUSTFLAGS", None)
     clean_env.pop("RUSTFLAGS", None)
 
+    active_host = _rustc_host_triple() if host_triple is None else host_triple
+
     ws_meta = json.loads(
         subprocess.check_output(
-            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+            ["cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1"],
             cwd=root,
             env=clean_env,
             text=True,
+            encoding="utf-8",
         )
     )
     active_ids = set(ws_meta.get("workspace_members") or ())
 
     full_meta = json.loads(
         subprocess.check_output(
-            ["cargo", "metadata", "--all-features", "--format-version", "1"],
+            [
+                "cargo",
+                "metadata",
+                "--locked",
+                "--offline",
+                "--filter-platform",
+                active_host,
+                "--format-version",
+                "1",
+            ],
             cwd=root,
             env=clean_env,
             text=True,
+            encoding="utf-8",
         )
     )
     return [
