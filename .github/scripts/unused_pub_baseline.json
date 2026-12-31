@@ -97,7 +97,6 @@
   "crates/core/src/util.rs::sort_by_erased": 1,
   "crates/core/src/util.rs::sort_slice": 1,
   "crates/core/src/util.rs::sort_unstable_by_erased": 1,
-  "crates/depot/src/archive.rs::detect_format": 1,
   "crates/depot/src/archive.rs::strip_components": 1,
   "crates/depot/src/asset_download.rs::parse_sha512sum": 1,
   "crates/depot/src/asset_download.rs::sha512_file": 1,

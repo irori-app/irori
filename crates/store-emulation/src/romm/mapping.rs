@@ -9,7 +9,17 @@
 use irori_engines::systems;
 use irori_romm_api::Platform;
 
-/// Map a RomM [`Platform`] to an Irori `system.id` from `assets/engines/systems.json`.
+/// Mapping target of RomM's Windows platform (`win`): its games are PC games,
+/// listed and played as such, so it is no emulation system.
+pub const PC_TARGET: &str = "windows";
+
+/// Whether a RomM platform can be mapped to `id`: a system, or [`PC_TARGET`].
+pub(crate) fn is_target(id: &str) -> bool {
+    id == PC_TARGET || systems::get(id).is_some()
+}
+
+/// Map a RomM [`Platform`] to an Irori `system.id` from
+/// `assets/engines/systems.json`, or to [`PC_TARGET`].
 pub fn map_platform(platform: &Platform) -> Option<String> {
     // Disambiguate Windows 3.x before Libretro matching because both `dos` and
     // `win3x` declare `"libretro": "DOS"`.
@@ -30,9 +40,9 @@ pub fn map_platform(platform: &Platform) -> Option<String> {
     for raw in &candidates {
         let slug = normalize_slug(raw);
         if let Some(id) = curated_slug(&slug)
-            && let Some(sys) = systems::get(id)
+            && is_target(id)
         {
-            return Some(sys.id.clone());
+            return Some(id.to_string());
         }
     }
 
@@ -288,6 +298,9 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         | "neogeo-mvs" | "neo-geo-aes" | "neo-geo-mvs" | "cps" | "cps1" | "cps2" | "cps3"
         | "capcom-play-system" | "model2" | "model3" => "arcade",
         "dos" | "msdos" | "ms-dos" | "pc-dos" | "ibm-pc-dos" => "dos",
+        "win" | "windows" | "pc" | "pc-windows" | "microsoft-windows" | "pc-microsoft-windows" => {
+            PC_TARGET
+        }
         "win3x" | "windows-3x" | "windows-3-x" | "windows-3-1" | "win31" | "exowin3x" => "win3x",
         "win9x" | "windows-9x" | "windows-95" | "windows-98" | "win95" | "win98" | "exowin9x" => {
             "win9x"

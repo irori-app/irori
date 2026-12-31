@@ -116,12 +116,13 @@ pub(crate) enum ShufflePrimary {
 }
 
 pub(crate) fn shuffle_primary_action(game: &GameInfo, missing: bool) -> Option<ShufflePrimary> {
-    let sideload = game.runner() == Runner::Sideload;
+    let no_download = game.runner() == Runner::Sideload
+        && !irori_ui_dialogs::library_model::romm::is_romm_pc_game(&game.id());
     let browser =
         game.browser_url.is_some() || game.installed_platform() == Some(InstallPlatform::Browser);
     if game.is_installed && (!missing || browser) {
         Some(ShufflePrimary::Play)
-    } else if game.installable && !sideload {
+    } else if game.installable && !no_download {
         Some(ShufflePrimary::Install)
     } else {
         None

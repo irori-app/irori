@@ -85,7 +85,7 @@ pub struct GameState {
     pub unavailable: bool,
     /// An entry of the ROM library.
     pub rom: bool,
-    /// A RomM-backed ROM entry (`Runner::Emulation` + `romm:` prefix).
+    /// A game listed by RomM: a ROM, or a PC game (then also `sideload`).
     pub romm: bool,
     /// Whether RomM is enabled and connected.
     pub romm_configured: bool,
@@ -124,9 +124,9 @@ pub fn primary(state: &GameState) -> Option<GameCommand> {
     }
     if state.installed {
         Some(GameCommand::Play)
-    } else if state.sideload && !state.browser {
+    } else if state.sideload && !state.browser && !state.romm {
         Some(GameCommand::Locate)
-    } else if state.installable && !state.sideload {
+    } else if state.installable && (!state.sideload || state.romm) {
         Some(GameCommand::Install)
     } else {
         None
@@ -208,13 +208,15 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
 
     let mut danger = Vec::new();
     // An added or kept Recomp game whose files are gone can still be removed.
-    let removable = state.installed || state.sideload || state.recomp;
+    // A PC game from RomM leaves with "Remove from library" instead.
+    let removable = state.installed || state.sideload && !state.romm || state.recomp;
     if !state.viewer_mode && removable && managed && !busy && !playing {
         danger.push(Uninstall);
     }
     // A store game leaves the library only while it is not installed.
     let store_game = !state.sideload && !state.rom && !state.recomp;
-    if !state.viewer_mode && (state.romm || store_game && !state.installed) && !busy && !playing {
+    let listed = state.romm && (state.rom || !state.installed);
+    if !state.viewer_mode && (listed || store_game && !state.installed) && !busy && !playing {
         danger.push(RemoveFromLibrary);
     }
 
