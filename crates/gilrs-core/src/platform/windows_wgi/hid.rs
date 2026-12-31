@@ -38,8 +38,8 @@ use windows::Win32::Devices::HumanInterfaceDevice::{
     PHIDP_PREPARSED_DATA,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_DEVICE_NOT_CONNECTED, ERROR_GEN_FAILURE, ERROR_IO_INCOMPLETE,
-    ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_DEVICE_NOT_CONNECTED, ERROR_GEN_FAILURE, ERROR_IO_PENDING, GENERIC_READ,
+    GENERIC_WRITE, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -108,15 +108,13 @@ impl HidEvent {
     }
 }
 
+/// Thread-safe Win32 handle wrapper closed on drop.
 #[derive(Debug)]
 struct OwnedHandle(HANDLE);
 
-// SAFETY: Win32 `HANDLE` values are process-wide kernel handles; closing is
-// serialized in `Drop`.
+// SAFETY: Win32 file and event handles can be closed or signalled across threads.
 unsafe impl Send for OwnedHandle {}
-// SAFETY: `OwnedHandle` holds an immutable process-wide kernel handle with no interior
-// mutability; `CloseHandle` runs only in `Drop(&mut self)`, and any concurrent Win32 call
-// on a shared `&OwnedHandle` is unsafe and must uphold thread safety at the call site.
+// SAFETY: Win32 event handles support thread-safe `SetEvent`.
 unsafe impl Sync for OwnedHandle {}
 
 impl Drop for OwnedHandle {
@@ -196,92 +194,48 @@ fn classify_write_err(e: &WinError) -> HidWriteError {
     }
 }
 
-fn check_written_len(written: u32, expected: usize) -> Result<(), HidWriteError> {
-    if written as usize == expected {
-        Ok(())
-    } else {
-        debug!("Short HID write: wrote {written} of {expected} bytes");
-        Err(HidWriteError::ShortWrite)
-    }
-}
-
 impl HidReportSink for RawHidWriter {
     fn write_report(&mut self, report: &[u8]) -> Result<(), HidWriteError> {
-        // SAFETY: `self.event.0` is an owned, valid manual-reset Win32 event; `&mut self`
-        // serializes overlapped writes so no other operation shares `self.event.0`.
-        if let Err(e) = unsafe { ResetEvent(self.event.0) } {
-            warn!("ResetEvent(hid write) failed: {e}");
-            return Err(HidWriteError::Io);
-        }
+        // SAFETY: resets event before initiating an overlapped write.
+        let _ = unsafe { ResetEvent(self.event.0) };
         let mut ov = OVERLAPPED {
             hEvent: self.event.0,
             ..Default::default()
         };
         let mut written = 0u32;
-        // SAFETY: `self.handle.0` is a valid `GENERIC_WRITE | FILE_FLAG_OVERLAPPED` handle;
-        // `report` and `ov` remain alive until completion or cancellation below.
-        // `lpNumberOfBytesWritten` is `None` per MSDN for `FILE_FLAG_OVERLAPPED` handles.
-        let res = unsafe { WriteFile(self.handle.0, Some(report), None, Some(&mut ov)) };
+        // SAFETY: `report` and `ov` stay alive until the write finishes or is cancelled below.
+        let res = unsafe {
+            WriteFile(
+                self.handle.0,
+                Some(report),
+                Some(&mut written),
+                Some(&mut ov),
+            )
+        };
         match res {
-            Ok(()) => {
-                // SAFETY: `WriteFile` completed synchronously; `ov` holds the result.
-                match unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, false) } {
-                    Ok(()) => check_written_len(written, report.len()),
-                    Err(e) => {
-                        debug!("GetOverlappedResult(sync hid write) failed: {e}");
-                        Err(classify_write_err(&e))
-                    }
-                }
-            }
+            Ok(()) => Ok(()),
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
-                // SAFETY: `self.event.0` is an owned, valid Win32 event handle.
+                // SAFETY: `self.event.0` is a valid event handle.
                 let waited = unsafe { WaitForSingleObject(self.event.0, RUMBLE_WRITE_TIMEOUT_MS) };
                 if waited == WAIT_OBJECT_0 {
-                    // SAFETY: `ov` and `written` are still alive and belong to the pending write.
-                    match unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, false) } {
-                        Ok(()) => check_written_len(written, report.len()),
-                        Err(e) => {
-                            debug!("GetOverlappedResult(hid write) failed: {e}");
-                            if e.code() == ERROR_IO_INCOMPLETE.to_hresult() {
-                                // SAFETY: cancel pending IRP before `report`, `ov`, and `written` drop.
-                                let _ = unsafe { CancelIoEx(self.handle.0, Some(&ov)) };
-                                // SAFETY: wait until kernel releases `report`, `ov`, and `written`.
-                                let _ = unsafe {
-                                    GetOverlappedResult(self.handle.0, &ov, &mut written, true)
-                                };
-                            }
-                            Err(classify_write_err(&e))
-                        }
-                    }
+                    // SAFETY: overlapped write completed.
+                    unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, false) }
+                        .map_err(|e| classify_write_err(&e))
                 } else {
                     if waited == WAIT_TIMEOUT {
                         debug!("Timed out writing HID output report");
-                    } else {
-                        debug!(
-                            "WaitForSingleObject(hid write) failed: {waited:?} ({})",
-                            WinError::from_thread()
-                        );
                     }
-                    // SAFETY: cancel pending IRP before `report`, `ov`, and `written` drop.
+                    // SAFETY: cancel and wait for cancellation before `report` and `ov` drop.
                     let _ = unsafe { CancelIoEx(self.handle.0, Some(&ov)) };
-                    // SAFETY: wait until kernel releases `report`, `ov`, and `written`.
-                    match unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, true) } {
-                        Ok(()) => check_written_len(written, report.len()),
-                        Err(e) if classify_write_err(&e) == HidWriteError::Disconnected => {
-                            Err(HidWriteError::Disconnected)
-                        }
-                        Err(_) => Err(if waited == WAIT_TIMEOUT {
-                            HidWriteError::TimedOut
-                        } else {
-                            HidWriteError::Io
-                        }),
-                    }
+                    let _ = unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, true) };
+                    Err(if waited == WAIT_TIMEOUT {
+                        HidWriteError::TimedOut
+                    } else {
+                        HidWriteError::Io
+                    })
                 }
             }
-            Err(e) => {
-                debug!("WriteFile(hid) failed: {e}");
-                Err(classify_write_err(&e))
-            }
+            Err(e) => Err(classify_write_err(&e)),
         }
     }
 }
@@ -317,12 +271,10 @@ impl HidRumbleSlot {
         }
     }
 
-    /// Lock-free check for whether an active write handle is attached (becomes `false` on disconnect).
     pub(crate) fn is_supported(&self) -> bool {
-        self.supported.load(Ordering::Acquire)
+        self.supported.load(Ordering::Relaxed)
     }
 
-    /// Write a rumble update if connected (no-op when disconnected or unsupported).
     pub(crate) fn set_ff_state(&self, strong: u16, weak: u16) {
         if let Ok(mut guard) = self.writer.lock() {
             if let Some(writer) = guard.as_mut() {
@@ -334,13 +286,7 @@ impl HidRumbleSlot {
     }
 
     fn with_sink<R>(&self, f: impl FnOnce(&mut dyn HidReportSink) -> R) -> Option<R> {
-        let mut guard = match self.writer.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => {
-                warn!("HidRumbleSlot mutex poisoned during init");
-                poisoned.into_inner()
-            }
-        };
+        let mut guard = self.writer.lock().ok()?;
         let writer = guard.as_mut()?;
         Some(f(&mut writer.io))
     }
@@ -348,13 +294,7 @@ impl HidRumbleSlot {
     fn disconnect(&self) {
         self.supported.store(false, Ordering::Release);
         // Drop the lock guard before dropping `writer` so teardown I/O never blocks under the mutex.
-        let writer = match self.writer.lock() {
-            Ok(mut guard) => guard.take(),
-            Err(poisoned) => {
-                warn!("HidRumbleSlot mutex poisoned during disconnect");
-                poisoned.into_inner().take()
-            }
-        };
+        let writer = self.writer.lock().ok().and_then(|mut guard| guard.take());
         drop(writer);
     }
 }
@@ -371,9 +311,9 @@ struct OpenHidDevice {
     input: Box<dyn HidInput>,
 }
 
-// SAFETY: `read_buf` and `overlapped` are heap-allocated (`Box`), so moving `OpenHidDevice`
-// preserves their addresses; event-based Win32 overlapped I/O is not thread-affine;
-// `cancel_pending`/`Drop` uses cross-thread `CancelIoEx`; and `input: Box<dyn HidInput>` is `Send`.
+// SAFETY: `OpenHidDevice` is only moved once into the worker thread before any
+// overlapped I/O is armed (`in_flight == false`), after which it stays exclusively
+// on the worker thread until dropped.
 unsafe impl Send for OpenHidDevice {}
 
 impl OpenHidDevice {
@@ -381,15 +321,15 @@ impl OpenHidDevice {
         if !self.in_flight {
             return;
         }
-        // SAFETY: cancels the pending overlapped read before `read_buf`/`overlapped` are dropped.
+        // SAFETY: cancels in-flight overlapped read and waits until the kernel stops
+        // touching `self.overlapped` and `self.read_buf`.
         let _ = unsafe { CancelIoEx(self.read_handle.0, Some(self.overlapped.as_ref())) };
-        let mut bytes = 0u32;
-        // SAFETY: waits until the kernel releases `read_buf` and `overlapped`.
+        let mut transferred = 0u32;
         let _ = unsafe {
             GetOverlappedResult(
                 self.read_handle.0,
                 self.overlapped.as_ref(),
-                &mut bytes,
+                &mut transferred,
                 true,
             )
         };
@@ -397,90 +337,55 @@ impl OpenHidDevice {
     }
 
     /// Arm an overlapped `ReadFile`, draining any synchronously ready packets
-    /// up to [`MAX_SYNC_PACKETS_PER_TURN`]. Returns `false` on error or disconnect.
+    /// up to [`MAX_SYNC_PACKETS_PER_TURN`]. Returns `false` if the device
+    /// disconnected.
     fn arm_read(&mut self, tx: &Sender<BackendEvent>) -> bool {
         if self.in_flight {
             return true;
         }
         for _ in 0..MAX_SYNC_PACKETS_PER_TURN {
-            // SAFETY: `self.read_event.0` is a valid open manual-reset Win32 event handle.
-            if let Err(e) = unsafe { ResetEvent(self.read_event.0) } {
-                warn!(
-                    "ResetEvent(hid read) failed for {:?}: {e}",
-                    self.descriptor.name
-                );
-                return false;
-            }
+            // SAFETY: resets event before initiating the next overlapped read.
+            let _ = unsafe { ResetEvent(self.read_event.0) };
             *self.overlapped = OVERLAPPED {
                 hEvent: self.read_event.0,
                 ..Default::default()
             };
+            let mut read_len = 0u32;
             // SAFETY: `self.read_buf` and `self.overlapped` stay heap-pinned until
-            // completed or cancelled in `cancel_pending`/`Drop`; `lpNumberOfBytesRead`
-            // is `None` per MSDN for `FILE_FLAG_OVERLAPPED` handles.
+            // completed or cancelled in `cancel_pending`/`Drop`.
             let res = unsafe {
                 ReadFile(
                     self.read_handle.0,
                     Some(&mut self.read_buf),
-                    None,
+                    Some(&mut read_len),
                     Some(self.overlapped.as_mut()),
                 )
             };
             match res {
                 Ok(()) => {
-                    let mut read_len = 0u32;
-                    // SAFETY: `ReadFile` completed synchronously; `self.overlapped` holds the result.
-                    if let Err(e) = unsafe {
-                        GetOverlappedResult(
-                            self.read_handle.0,
-                            self.overlapped.as_ref(),
-                            &mut read_len,
-                            false,
-                        )
-                    } {
-                        if e.code() != ERROR_DEVICE_NOT_CONNECTED.to_hresult() {
-                            debug!(
-                                "GetOverlappedResult(sync hid read) failed for {:?}: {e}",
-                                self.descriptor.name
-                            );
-                        }
-                        return false;
-                    }
                     self.process_packet(read_len as usize, tx);
                 }
                 Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                     self.in_flight = true;
                     return true;
                 }
-                Err(e) => {
-                    if e.code() != ERROR_DEVICE_NOT_CONNECTED.to_hresult() {
-                        debug!("ReadFile(hid) failed for {:?}: {e}", self.descriptor.name);
-                    }
-                    return false;
-                }
+                Err(_) => return false,
             }
         }
-        // Hit `MAX_SYNC_PACKETS_PER_TURN` without going pending; signal the event so
-        // `WaitForMultipleObjects` immediately re-enters `complete_read -> arm_read`.
+        // Re-signal so `WaitForMultipleObjects` continues draining if >16 packets arrived synchronously.
         // SAFETY: `self.read_event.0` is a valid open manual-reset Win32 event handle.
-        if let Err(e) = unsafe { SetEvent(self.read_event.0) } {
-            warn!(
-                "SetEvent(read_event) failed for HID device {:?}: {e}",
-                self.descriptor.name
-            );
-            return false;
-        }
+        let _ = unsafe { SetEvent(self.read_event.0) };
         true
     }
 
-    /// Complete a signalled overlapped read and re-arm. Returns `false` on error or disconnect.
+    /// Complete a signalled overlapped read and re-arm. Returns `false` on disconnect.
     fn complete_read(&mut self, tx: &Sender<BackendEvent>) -> bool {
         if !self.in_flight {
             return self.arm_read(tx);
         }
+        self.in_flight = false;
         let mut bytes = 0u32;
-        // SAFETY: `self.read_event` was signalled by `WaitForMultipleObjects`; leave
-        // `self.in_flight = true` on error so `Drop` cancels any still-pending IRP.
+        // SAFETY: `self.read_event` was signalled by `WaitForMultipleObjects`.
         let ok = unsafe {
             GetOverlappedResult(
                 self.read_handle.0,
@@ -489,16 +394,9 @@ impl OpenHidDevice {
                 false,
             )
         };
-        if let Err(e) = ok {
-            if e.code() != ERROR_DEVICE_NOT_CONNECTED.to_hresult() {
-                debug!(
-                    "GetOverlappedResult(hid read) failed for {:?}: {e}",
-                    self.descriptor.name
-                );
-            }
+        if ok.is_err() {
             return false;
         }
-        self.in_flight = false;
         self.process_packet(bytes as usize, tx);
         self.arm_read(tx)
     }
@@ -533,20 +431,16 @@ impl Drop for OpenHidDevice {
     }
 }
 
-struct PnpRegistration {
-    handle: HCMNOTIFICATION,
-    // Keep `rescan_event` alive until after `CM_Unregister_Notification` returns in `Drop`.
-    _rescan_event: Arc<OwnedHandle>,
-}
+struct PnpRegistration(HCMNOTIFICATION);
 
 // SAFETY: `HCMNOTIFICATION` is an opaque PnP registration handle unregistered on Drop.
 unsafe impl Send for PnpRegistration {}
 
 impl Drop for PnpRegistration {
     fn drop(&mut self) {
-        if !self.handle.is_invalid() {
+        if !self.0.is_invalid() {
             // SAFETY: waits for any in-flight `hid_pnp_callback` to finish before returning.
-            let _ = unsafe { CM_Unregister_Notification(self.handle) };
+            let _ = unsafe { CM_Unregister_Notification(self.0) };
         }
     }
 }
@@ -580,18 +474,16 @@ impl HidWorker {
     pub(crate) fn spawn(
         tx: Sender<BackendEvent>,
     ) -> Result<(Self, Vec<HidDeviceDescriptor>), String> {
-        // SAFETY: creates a manual-reset unnamed Win32 event handle for worker stop.
-        let stop_event = Arc::new(OwnedHandle(
-            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
-                .map_err(|e| format!("CreateEventW(stop) failed: {e}"))?,
-        ));
-        // SAFETY: creates a manual-reset unnamed Win32 event handle for PnP rescans.
-        let rescan_event = Arc::new(OwnedHandle(
-            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
-                .map_err(|e| format!("CreateEventW(rescan) failed: {e}"))?,
-        ));
+        // SAFETY: creates manual-reset unnamed Win32 event handles.
+        let stop_raw = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
+            .map_err(|e| format!("CreateEventW(stop) failed: {e}"))?;
+        let rescan_raw = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
+            .map_err(|e| format!("CreateEventW(rescan) failed: {e}"))?;
 
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_event = Arc::new(OwnedHandle(stop_raw));
+        let rescan_event = Arc::new(OwnedHandle(rescan_raw));
+
         let mut initial_devices = Vec::new();
         enumerate_hid_devices(&mut initial_devices, &HashSet::new());
         let initial_descriptors: Vec<HidDeviceDescriptor> = initial_devices
@@ -599,7 +491,7 @@ impl HidWorker {
             .map(|d| d.descriptor.clone())
             .collect();
 
-        let pnp_reg = register_hid_pnp_notification(Arc::clone(&rescan_event));
+        let pnp_reg = register_hid_pnp_notification(rescan_event.0);
         let worker_stop_flag = Arc::clone(&stop_flag);
         let worker_stop_event = Arc::clone(&stop_event);
         let worker_rescan_event = Arc::clone(&rescan_event);
@@ -667,7 +559,7 @@ unsafe extern "system" fn hid_pnp_callback(
     0
 }
 
-fn register_hid_pnp_notification(rescan_event: Arc<OwnedHandle>) -> Option<PnpRegistration> {
+fn register_hid_pnp_notification(rescan_event: HANDLE) -> Option<PnpRegistration> {
     // SAFETY: queries the Windows HID interface class GUID.
     let hid_guid = unsafe { HidD_GetHidGuid() };
     let filter = CM_NOTIFY_FILTER {
@@ -682,21 +574,18 @@ fn register_hid_pnp_notification(rescan_event: Arc<OwnedHandle>) -> Option<PnpRe
         },
     };
     let mut handle = HCMNOTIFICATION::default();
-    // SAFETY: registers PnP notification with `rescan_event.0` as context; `PnpRegistration`
-    // owns an `Arc` clone so `rescan_event` cannot drop before `CM_Unregister_Notification`.
+    // SAFETY: registers PnP notification with `rescan_event.0` as context; unregistered
+    // before `rescan_event` closes.
     let status = unsafe {
         CM_Register_Notification(
             &filter,
-            Some(rescan_event.0 .0 as *const c_void),
+            Some(rescan_event.0 as *const c_void),
             Some(hid_pnp_callback),
             &mut handle,
         )
     };
     if status == CR_SUCCESS {
-        Some(PnpRegistration {
-            handle,
-            _rescan_event: rescan_event,
-        })
+        Some(PnpRegistration(handle))
     } else {
         debug!("CM_Register_Notification failed ({status:?}); relying on WGI arrival wakeups");
         None
@@ -711,6 +600,7 @@ fn run_hid_worker(
     mut devices: Vec<OpenHidDevice>,
     tx: Sender<BackendEvent>,
 ) {
+    // Arm initial overlapped reads for devices discovered in `HidWorker::spawn`.
     arm_all_or_disconnect(&mut devices, &tx);
 
     let mut handles: Vec<HANDLE> = Vec::with_capacity(2 + MAX_HID_DEVICES);
@@ -724,7 +614,7 @@ fn run_hid_worker(
 
         let timeout_ms = advance_inits(&mut devices);
 
-        // SAFETY: `handles` contains 2..=10 valid open Win32 event handles.
+        // SAFETY: `handles` contains 2..=10 valid Win32 event handles.
         let waited = unsafe { WaitForMultipleObjects(&handles, false, timeout_ms) };
         if stop_flag.load(Ordering::Acquire) || waited == WAIT_OBJECT_0 {
             break;
@@ -734,34 +624,25 @@ fn run_hid_worker(
         }
         if waited.0 == WAIT_OBJECT_0.0 + 1 {
             // SAFETY: resets rescan event before scanning so concurrent arrivals re-signal it.
-            if let Err(e) = unsafe { ResetEvent(rescan_event.0) } {
-                warn!("ResetEvent(rescan_event) failed in gilrs-hid: {e}");
-                while !devices.is_empty() {
-                    remove_and_disconnect(&mut devices, 0, &tx);
-                }
-                break;
-            }
+            let _ = unsafe { ResetEvent(rescan_event.0) };
             rescan_devices(&mut devices, &tx);
             continue;
         }
         let base = WAIT_OBJECT_0.0 + 2;
-        if let Some(idx) = waited
-            .0
-            .checked_sub(base)
-            .map(|i| i as usize)
-            .filter(|&i| i < devices.len())
-        {
-            if !devices[idx].complete_read(&tx) {
-                remove_and_disconnect(&mut devices, idx, &tx);
+        if waited.0 >= base {
+            let idx = (waited.0 - base) as usize;
+            if let Some(dev) = devices.get_mut(idx) {
+                if !dev.complete_read(&tx) {
+                    let removed = devices.remove(idx);
+                    let _ = tx.send(BackendEvent::Hid(HidEvent::new(
+                        removed.descriptor.clone(),
+                        EventType::Disconnected,
+                    )));
+                }
             }
         } else {
-            warn!(
-                "WaitForMultipleObjects failed in gilrs-hid: {waited:?} ({})",
-                WinError::from_thread()
-            );
-            while !devices.is_empty() {
-                remove_and_disconnect(&mut devices, 0, &tx);
-            }
+            // Unexpected wait failure: avoid spinning by exiting cleanly.
+            warn!("WaitForMultipleObjects failed in gilrs-hid: {waited:?}");
             break;
         }
     }
@@ -799,21 +680,17 @@ fn advance_inits(devices: &mut [OpenHidDevice]) -> u32 {
     })
 }
 
-fn remove_and_disconnect(devices: &mut Vec<OpenHidDevice>, idx: usize, tx: &Sender<BackendEvent>) {
-    let removed = devices.remove(idx);
-    let _ = tx.send(BackendEvent::Hid(HidEvent::new(
-        removed.descriptor.clone(),
-        EventType::Disconnected,
-    )));
-}
-
 fn arm_all_or_disconnect(devices: &mut Vec<OpenHidDevice>, tx: &Sender<BackendEvent>) {
     let mut i = 0;
     while i < devices.len() {
         if devices[i].arm_read(tx) {
             i += 1;
         } else {
-            remove_and_disconnect(devices, i, tx);
+            let removed = devices.remove(i);
+            let _ = tx.send(BackendEvent::Hid(HidEvent::new(
+                removed.descriptor.clone(),
+                EventType::Disconnected,
+            )));
         }
     }
 }
@@ -823,7 +700,11 @@ fn rescan_devices(devices: &mut Vec<OpenHidDevice>, tx: &Sender<BackendEvent>) {
     let mut i = 0;
     while i < devices.len() {
         if !present.contains(&devices[i].path_lower) {
-            remove_and_disconnect(devices, i, tx);
+            let removed = devices.remove(i);
+            let _ = tx.send(BackendEvent::Hid(HidEvent::new(
+                removed.descriptor.clone(),
+                EventType::Disconnected,
+            )));
         } else {
             i += 1;
         }
@@ -924,21 +805,16 @@ fn present_hid_paths() -> HashSet<String> {
 
 fn enumerate_hid_devices(out: &mut Vec<OpenHidDevice>, known: &HashSet<String>) {
     for_each_hid_interface_path(|path_wide, path_lower| {
-        if known.contains(&path_lower) {
+        if out.len() >= MAX_HID_DEVICES || known.contains(&path_lower) {
             return;
         }
-        if let Some(dev) = try_open_hid_device(path_wide, path_lower, out.len() >= MAX_HID_DEVICES)
-        {
+        if let Some(dev) = try_open_hid_device(path_wide, path_lower) {
             out.push(dev);
         }
     });
 }
 
-fn try_open_hid_device(
-    path_wide: &[u16],
-    path_lower: String,
-    at_limit: bool,
-) -> Option<OpenHidDevice> {
+fn try_open_hid_device(path_wide: &[u16], path_lower: String) -> Option<OpenHidDevice> {
     // Open read-only first so restricted write permissions never block input detection.
     // SAFETY: `path_wide` is NUL-terminated UTF-16.
     let raw_handle = unsafe {
@@ -968,21 +844,10 @@ fn try_open_hid_device(
     if !is_supported_vid_pid(attrs.VendorID, attrs.ProductID) {
         return None;
     }
-    if at_limit {
-        warn!(
-            "HID device limit ({MAX_HID_DEVICES}) reached; skipping {:04X}:{:04X}",
-            attrs.VendorID, attrs.ProductID
-        );
-        return None;
-    }
 
     let mut preparsed = PHIDP_PREPARSED_DATA::default();
     // SAFETY: retrieves HID preparsed data, freed below.
     if !unsafe { HidD_GetPreparsedData(read_handle.0, &mut preparsed) } {
-        warn!(
-            "HidD_GetPreparsedData failed for {:04X}:{:04X}",
-            attrs.VendorID, attrs.ProductID
-        );
         return None;
     }
     let mut caps = HIDP_CAPS::default();
@@ -991,10 +856,6 @@ fn try_open_hid_device(
     // SAFETY: frees preparsed data allocated by `HidD_GetPreparsedData`.
     let _ = unsafe { HidD_FreePreparsedData(preparsed) };
     if caps_status.is_err() {
-        warn!(
-            "HidP_GetCaps failed for {:04X}:{:04X}: {caps_status:?}",
-            attrs.VendorID, attrs.ProductID
-        );
         return None;
     }
 
@@ -1008,31 +869,17 @@ fn try_open_hid_device(
     };
     let mut session = open_hid_session(info, &path_lower)?;
 
-    // Discard stale buffered reports from before this handle opened.
+    // Discard stale buffered reports from before this handle opened so they do not
+    // abort Nintendo's 80 ms USB peek window.
     // SAFETY: `read_handle.0` is an open HID device handle.
-    if !unsafe { HidD_FlushQueue(read_handle.0) } {
-        debug!(
-            "HidD_FlushQueue failed for {:04X}:{:04X}: {}",
-            attrs.VendorID,
-            attrs.ProductID,
-            WinError::from_thread()
-        );
-    }
+    let _ = unsafe { HidD_FlushQueue(read_handle.0) };
 
     let name =
         read_product_string(read_handle.0).unwrap_or_else(|| session.default_name.to_owned());
 
     // SAFETY: creates a manual-reset unnamed Win32 event for overlapped reads.
-    let read_event = match unsafe { CreateEventW(None, true, false, PCWSTR::null()) } {
-        Ok(e) => OwnedHandle(e),
-        Err(e) => {
-            warn!(
-                "CreateEventW(hid read) failed for {:04X}:{:04X}: {e}",
-                attrs.VendorID, attrs.ProductID
-            );
-            return None;
-        }
-    };
+    let read_ev_raw = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
+    let read_event = OwnedHandle(read_ev_raw);
 
     let io = RawHidWriter::open(path_wide, session.needs_write_for_init);
     if io.is_none() {

@@ -124,7 +124,6 @@ pub(crate) struct HidDeviceInfo {
 pub(crate) enum HidWriteError {
     Disconnected,
     TimedOut,
-    ShortWrite,
     Io,
 }
 
