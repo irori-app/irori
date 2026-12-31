@@ -61,6 +61,25 @@ pub(super) struct DeferredPlayStart {
     pub guard: Option<StatusGuard>,
 }
 
+/// Whether `DeferredPlayStart::activate` should politely close Steam's main
+/// window back to the system tray once a launched Steam game starts on Linux.
+#[cfg(any(target_os = "linux", test))]
+fn should_auto_close_steam_window(
+    is_linux: bool,
+    reset_clock: bool,
+    runner: &irori_core::Runner,
+    isolated: bool,
+    enabled: bool,
+    in_gamepad_ui: bool,
+) -> bool {
+    is_linux
+        && reset_clock
+        && *runner == irori_core::Runner::Steam
+        && !isolated
+        && enabled
+        && !in_gamepad_ui
+}
+
 impl DeferredPlayStart {
     /// Transition the session to `Playing`, record launch recency, and start
     /// Discord Rich Presence. When `reset_clock` is true (deferred external
@@ -108,9 +127,55 @@ impl DeferredPlayStart {
         }
     }
 
-    pub(super) fn into_callback(self) -> Box<dyn FnOnce() + Send> {
-        Box::new(move || self.activate(true))
+    pub(super) fn into_callback(
+        self,
+        session_ended: CancellationToken,
+    ) -> Box<dyn FnOnce() + Send> {
+        Box::new(move || {
+            let backend = self.backend.clone();
+            let runner = self.id.runner.clone();
+            self.activate(true);
+            maybe_auto_close_steam_window(backend, runner, session_ended);
+        })
     }
+}
+
+#[cfg(target_os = "linux")]
+fn maybe_auto_close_steam_window(
+    backend: Backend,
+    runner: irori_core::Runner,
+    session_ended: CancellationToken,
+) {
+    if should_auto_close_steam_window(
+        true,
+        true,
+        &runner,
+        backend.isolated,
+        backend.settings.app().steam_auto_close_window,
+        irori_core::platform::in_steam_gamepad_ui(),
+    ) {
+        let spawn_backend = backend.clone();
+        spawn_backend.spawn(async move {
+            let exclude_pids =
+                irori_core::task::spawn_blocking(move || backend.running_game_pids())
+                    .await
+                    .unwrap_or_default();
+            let closed =
+                irori_platform::game_window::close_steam_main_window(exclude_pids, session_ended)
+                    .await;
+            if closed > 0 {
+                tracing::debug!(closed, "auto-closed Steam main window after game start");
+            }
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn maybe_auto_close_steam_window(
+    _backend: Backend,
+    _runner: irori_core::Runner,
+    _session_ended: CancellationToken,
+) {
 }
 
 /// Inputs for [`wait_for_session`].
@@ -129,12 +194,14 @@ pub(super) struct SessionFollow<'a> {
 /// Wait for a launched game session to end, following either its watch/folder
 /// probe or handoff descendants. Returns `(exit_status, record_session)`.
 pub(super) async fn wait_for_session(mut follow: SessionFollow<'_>) -> (Option<ExitStatus>, bool) {
+    let session_ended = CancellationToken::new();
     let result = match follow.probe {
         Some(probe) if follow.child.is_watchable() => {
+            let cancel_on_exit = session_ended.clone();
             let on_started = follow
                 .deferred_start
                 .take()
-                .map(DeferredPlayStart::into_callback);
+                .map(|start| start.into_callback(cancel_on_exit));
             let outcome = crate::follow::follow_with_start(
                 follow.child,
                 probe,
@@ -165,6 +232,74 @@ pub(super) async fn wait_for_session(mut follow: SessionFollow<'_>) -> (Option<E
             (status, true)
         }
     };
+    session_ended.cancel();
     drop(follow.deferred_start);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_core::Runner;
+
+    use super::should_auto_close_steam_window;
+
+    #[test]
+    fn steam_auto_close_window_guard_checks_all_conditions() {
+        assert!(should_auto_close_steam_window(
+            true,
+            true,
+            &Runner::Steam,
+            false,
+            true,
+            false
+        ));
+        assert!(!should_auto_close_steam_window(
+            false,
+            true,
+            &Runner::Steam,
+            false,
+            true,
+            false
+        ));
+        assert!(!should_auto_close_steam_window(
+            true,
+            false,
+            &Runner::Steam,
+            false,
+            true,
+            false
+        ));
+        assert!(!should_auto_close_steam_window(
+            true,
+            true,
+            &Runner::Gog,
+            false,
+            true,
+            false
+        ));
+        assert!(!should_auto_close_steam_window(
+            true,
+            true,
+            &Runner::Steam,
+            true,
+            true,
+            false
+        ));
+        assert!(!should_auto_close_steam_window(
+            true,
+            true,
+            &Runner::Steam,
+            false,
+            false,
+            false
+        ));
+        assert!(!should_auto_close_steam_window(
+            true,
+            true,
+            &Runner::Steam,
+            false,
+            true,
+            true
+        ));
+    }
 }

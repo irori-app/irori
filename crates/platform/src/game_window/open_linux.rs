@@ -322,6 +322,32 @@ pub(super) async fn list_open() -> Vec<OpenWindow> {
     Vec::new()
 }
 
+/// List candidate open windows for politely closing Steam's main window on
+/// Linux: Hyprland, Sway, then X11/XWayland (`x11rb`). Intentionally skips
+/// KWin's `/WindowsRunner` because Steam runs under XWayland and Plasma 6's
+/// `/WindowsRunner` `0_<uuid>` matches activate/raise windows rather than
+/// closing them cleanly.
+pub(super) async fn list_steam_candidate_windows() -> Vec<OpenWindow> {
+    let own_pid = std::process::id();
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+        && let Ok(json) = tool("hyprctl", &["clients", "-j"]).await
+    {
+        return parse_hyprland_windows(&json, own_pid);
+    }
+    if std::env::var_os("SWAYSOCK").is_some()
+        && let Ok(json) = tool("swaymsg", &["-t", "get_tree"]).await
+    {
+        return parse_sway_windows(&json, own_pid);
+    }
+    if std::env::var_os("DISPLAY").is_some()
+        && let Ok(Ok(windows)) =
+            irori_core::task::spawn_blocking(move || list_x11_windows(own_pid)).await
+    {
+        return windows;
+    }
+    Vec::new()
+}
+
 pub(super) async fn focus_open(id: &WindowRef) -> Result<()> {
     match id {
         WindowRef::Hyprland(addr) => {

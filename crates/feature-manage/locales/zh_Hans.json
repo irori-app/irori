@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "在 Irori 中直接管理 Steam 游戏。",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "请自行承担使用风险。非官方 Steam 客户端不在 Valve 服务条款范围内，Irori 与 Aurelia 作者均不对安装损坏、数据丢失或账号封禁与停用承担责任。切勿用于带 VAC 或反作弊的游戏。",
+  "manage.steam.auto_close_window.tip": "启动的游戏开始运行后，将 Steam 主窗口关闭回系统托盘，同时保持 Steam 在后台运行。",
+  "manage.steam.auto_close_window.title": "自动关闭窗口",
   "manage.steam.china.tip": "以蒸汽平台模式 (-steamchina) 启动 Steam 游戏并打开 Steam 链接。如果 Steam 已在运行，请先重启。",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 项",

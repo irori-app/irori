@@ -372,6 +372,21 @@ fn steam_silent_launch_defaults_on_and_round_trips() {
 }
 
 #[test]
+fn steam_auto_close_window_defaults_off_and_round_trips() {
+    let defaults = AppSettings::default();
+    assert!(!defaults.steam_auto_close_window);
+    let serialized_default = serde_json::to_string(&defaults).expect("serializes");
+    assert!(!serialized_default.contains("iroriSteamAutoCloseWindow"));
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(!legacy.steam_auto_close_window);
+    let on: AppSettings = serde_json::from_str(r#"{"iroriSteamAutoCloseWindow":true}"#)
+        .expect("steam_auto_close_window parses");
+    assert!(on.steam_auto_close_window);
+    let serialized = serde_json::to_string(&on).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamAutoCloseWindow":true"#));
+}
+
+#[test]
 fn steam_china_defaults_off_and_round_trips() {
     let defaults = AppSettings::default();
     assert!(!defaults.steam_china);

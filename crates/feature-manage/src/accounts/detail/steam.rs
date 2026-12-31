@@ -43,6 +43,11 @@ fn steam_info_box(
 /// Debounce delay for persisting typed Steam client flags before blur/Enter.
 const STEAM_ARGS_SAVE_DEBOUNCE: Duration = Duration::from_millis(400);
 
+/// Whether the Linux Steam auto-close window toggle is shown on this host.
+pub(crate) fn auto_close_window_visible(is_linux: bool) -> bool {
+    is_linux
+}
+
 impl AccountsView {
     pub(in crate::accounts) fn sync_steam_client_args(
         &self,
@@ -153,6 +158,30 @@ impl AccountsView {
                 }),
                 cx,
             ))
+            .when(
+                auto_close_window_visible(cfg!(target_os = "linux")),
+                |col| {
+                    col.child(toggle_row(
+                        (
+                            "steam-auto-close-window-switch",
+                            "steam-auto-close-window-tip",
+                        ),
+                        (
+                            t("manage.steam.auto_close_window.title"),
+                            t("manage.steam.auto_close_window.tip"),
+                        ),
+                        app.steam_auto_close_window,
+                        (true, true),
+                        Box::new(|val, _, cx| {
+                            let on = *val;
+                            backend_op(cx, move |b| {
+                                b.settings.update_app(|s| s.steam_auto_close_window = on);
+                            });
+                        }),
+                        cx,
+                    ))
+                },
+            )
             .child(toggle_row(
                 ("steam-china-switch", "steam-china-tip"),
                 (t("manage.steam.china.title"), t("manage.steam.china.tip")),
@@ -744,5 +773,16 @@ impl AccountsView {
             }
             .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::auto_close_window_visible;
+
+    #[test]
+    fn auto_close_window_toggle_visibility_is_linux_only() {
+        assert!(auto_close_window_visible(true));
+        assert!(!auto_close_window_visible(false));
     }
 }

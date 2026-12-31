@@ -62,6 +62,10 @@ pub use geometry::WindowRect;
 
 #[cfg(target_os = "linux")]
 mod open_linux;
+#[cfg(any(target_os = "linux", test))]
+mod steam_window;
+#[cfg(target_os = "linux")]
+pub use steam_window::close_steam_main_window;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod platform;
