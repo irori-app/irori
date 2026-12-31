@@ -140,10 +140,10 @@ impl WikiInfo {
     }
 }
 
-static SPECIAL_CHARS: Lazy<Regex> = lazy_regex::lazy_regex!(r#"[:|/*?<>\\&{}%$@`!™+'"®]"#);
+static SPECIAL_CHARS: Lazy<Regex> = lazy_regex::lazy_regex!(r#"[:|/*?<>\\&{}%$@`!™+'"®©]"#);
 
 /// Title with characters that break wiki searches removed (`: | / * ? < > \
-/// & { } % $ @ \` ! ™ + ' " ®`).
+/// & { } % $ @ \` ! ™ + ' " ® ©`).
 pub fn clean_title(title: &str) -> String {
     SPECIAL_CHARS.replace_all(title, "").into_owned()
 }
@@ -1362,7 +1362,7 @@ pub(crate) fn strip_edition_suffix(title: &str) -> String {
     let mut s = title.trim().to_string();
     loop {
         let trimmed = s
-            .trim_end_matches([' ', '-', ':', '–', '—', '™', '®'])
+            .trim_end_matches([' ', '-', ':', '–', '—', '™', '®', '©'])
             .trim();
         let lower = trimmed.to_ascii_lowercase();
         let matched = EDITION_SUFFIXES.iter().find_map(|&suf| {
@@ -1381,7 +1381,7 @@ pub(crate) fn strip_edition_suffix(title: &str) -> String {
             return trimmed.to_string();
         };
         let next = prefix
-            .trim_end_matches([' ', '-', ':', '–', '—', '™', '®'])
+            .trim_end_matches([' ', '-', ':', '–', '—', '™', '®', '©'])
             .trim();
         if next.is_empty() {
             return trimmed.to_string();

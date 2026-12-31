@@ -4,6 +4,8 @@ use super::*;
 fn alternate_edition_search_preserves_identity() {
     let title = "Hades - Deluxe Edition";
     assert_eq!(alternate_query(title), Some("Hades"));
+    assert_eq!(alternate_query("Hades™ - Deluxe Edition®"), Some("Hades"));
+    assert_eq!(alternate_query("Hades - Deluxe Edition©"), Some("Hades"));
     let items = parse_search(&serde_json::json!({"data":[{"game_id":1,"game_name":"Hades"}]}));
     assert!(best_match(&items, title, None).is_none());
 }
@@ -63,6 +65,21 @@ fn titles_match_across_accents_and_trademarks() {
     assert_eq!(fold("Ōkami HD"), "okamihd");
     assert_eq!(fold("Ведьмак 3"), "ведьмак3");
     assert_eq!(fold("™"), "");
+}
+
+#[test]
+fn sanitize_query_strips_trademark_and_copyright_marks() {
+    assert_eq!(
+        sanitize_query("Assassin's Creed® Origins™ ©"),
+        "Assassin's Creed Origins"
+    );
+    assert_eq!(
+        sanitize_query("Diablo®\u{a0}II: Resurrected™"),
+        "Diablo II: Resurrected"
+    );
+    assert_eq!(sanitize_query("Star™Wars"), "StarWars");
+    assert_eq!(sanitize_query("Game © 2024"), "Game 2024");
+    assert_eq!(sanitize_query("® ™ ©"), "");
 }
 
 #[test]
