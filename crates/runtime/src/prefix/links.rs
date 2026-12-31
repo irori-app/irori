@@ -6,6 +6,10 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core_io::archive_guard;
+pub use irori_core_io::prefix_links::is_ignored_external_symlink;
+use irori_core_io::prefix_links::{
+    is_wine_managed_rel, is_wine_runtime_target, is_wine_system_subtree,
+};
 use serde::{Deserialize, Serialize};
 
 use super::create::validate_resolved_prefix_path;
@@ -78,55 +82,6 @@ fn rel_to_slash_string(rel: &Path) -> String {
         .join("/")
 }
 
-/// Returns `true` for standard Wine-managed symlinks (`dosdevices/*`, umu's
-/// `pfx` self-link, and default `drive_c/users/<user>/{Desktop,Documents,...}`
-/// XDG links) that should not be presented as user-created linked folders.
-fn is_wine_managed_symlink(rel: &Path) -> bool {
-    let parts: Vec<String> = rel
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(os) => Some(os.to_string_lossy().to_ascii_lowercase()),
-            _ => None,
-        })
-        .collect();
-    if parts.as_slice() == ["pfx"] {
-        return true;
-    }
-    let tail = if parts.first().map(String::as_str) == Some("pfx") {
-        parts.get(1..).unwrap_or(&[])
-    } else {
-        parts.as_slice()
-    };
-    if tail.first().map(String::as_str) == Some("dosdevices") {
-        return true;
-    }
-    // `drive_c/users/<user>/<shell_folder>`
-    if tail.len() == 4
-        && tail.first().map(String::as_str) == Some("drive_c")
-        && tail.get(1).map(String::as_str) == Some("users")
-    {
-        const SHELL_DIRS: &[&str] = &[
-            "desktop",
-            "documents",
-            "downloads",
-            "music",
-            "pictures",
-            "videos",
-            "templates",
-            "my documents",
-            "my music",
-            "my pictures",
-            "my videos",
-        ];
-        if let Some(leaf) = tail.get(3).map(String::as_str)
-            && SHELL_DIRS.contains(&leaf)
-        {
-            return true;
-        }
-    }
-    false
-}
-
 /// Resolve `link_target` relative to `link_parent` lexically (without requiring
 /// the target to exist) to test whether it points outside `canon_prefix`.
 fn resolve_link_target(link_parent: &Path, link_target: &Path) -> PathBuf {
@@ -148,19 +103,9 @@ fn resolve_link_target(link_parent: &Path, link_target: &Path) -> PathBuf {
     normalized
 }
 
-fn points_outside_prefix(canon_prefix: &Path, link_abs: &Path, link_target: &Path) -> bool {
-    let parent = link_abs.parent().unwrap_or(canon_prefix);
-    let resolved = if let Ok(canon_target) = fs::canonicalize(link_abs) {
-        canon_target
-    } else {
-        resolve_link_target(parent, link_target)
-    };
-    !resolved.starts_with(canon_prefix)
-}
-
-/// Scan `prefix` for user-created symlinks pointing outside `prefix` without
-/// following symlinks. Wine's own `dosdevices/*` and standard user shell folder
-/// links are filtered out.
+/// Scan `prefix` for user-created external directory symlinks without following
+/// symlinks. Live file symlinks, Wine/Proton system subtrees, and runtime
+/// targets are filtered out.
 pub fn scan_external_symlinks(prefix: &Path) -> Vec<LinkedFolderInfo> {
     if !prefix.is_dir() {
         return Vec::new();
@@ -197,32 +142,40 @@ pub fn scan_external_symlinks(prefix: &Path) -> Vec<LinkedFolderInfo> {
                 continue;
             };
             if meta.file_type().is_symlink() {
-                if is_wine_managed_symlink(&rel) {
+                if is_wine_managed_rel(&rel) {
+                    continue;
+                }
+                let target_is_dir = fs::metadata(&abs).ok().map(|m| m.is_dir());
+                if target_is_dir == Some(false) {
                     continue;
                 }
                 let Ok(raw_target) = fs::read_link(&abs) else {
                     continue;
                 };
-                if points_outside_prefix(&canon_prefix, &abs, &raw_target) {
-                    let target_display = if raw_target.is_absolute() {
-                        raw_target.clone()
-                    } else {
-                        resolve_link_target(abs.parent().unwrap_or(&canon_prefix), &raw_target)
-                    };
-                    let broken = fs::metadata(&abs).is_err();
-                    found.push(LinkedFolderInfo {
-                        rel_path: rel_to_slash_string(&rel),
-                        abs_link: prefix.join(&rel),
-                        target: target_display,
-                        broken,
-                    });
-                }
-            } else if meta.is_dir() {
-                // Skip Wine's dosdevices directory entirely.
-                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                if name == "dosdevices" {
+                let parent = abs.parent().unwrap_or(&canon_prefix);
+                let target_display = if raw_target.is_absolute() {
+                    raw_target.clone()
+                } else {
+                    resolve_link_target(parent, &raw_target)
+                };
+                let resolved = if target_is_dir.is_some() {
+                    fs::canonicalize(&abs).unwrap_or_else(|_| target_display.clone())
+                } else {
+                    target_display.clone()
+                };
+                if resolved.starts_with(&canon_prefix)
+                    || is_ignored_external_symlink(&rel, &target_display, target_is_dir)
+                    || is_wine_runtime_target(&resolved)
+                {
                     continue;
                 }
+                found.push(LinkedFolderInfo {
+                    rel_path: rel_to_slash_string(&rel),
+                    abs_link: prefix.join(&rel),
+                    target: target_display,
+                    broken: target_is_dir.is_none(),
+                });
+            } else if meta.is_dir() && !is_wine_system_subtree(&rel) {
                 stack.push((rel, depth + 1));
             }
         }

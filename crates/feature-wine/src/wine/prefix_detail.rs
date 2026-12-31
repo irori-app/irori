@@ -9,6 +9,7 @@ mod settings_section;
 mod tools_section;
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
@@ -21,8 +22,8 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window,
-    div, rems,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Size, Styled as _, Subscription,
+    Task, Window, div, px, rems,
 };
 use irori_core::util::format_bytes;
 use irori_services_prefixes::{DeletePrefixOutcome, PrefixDetail, PrefixServiceExt as _};
@@ -76,6 +77,8 @@ pub struct PrefixDetailView {
     pub(super) link_rel_input: Entity<InputState>,
     pub(super) link_target_input: Entity<InputState>,
     pub(super) adding_link: bool,
+    pub(super) link_sizes: Rc<Vec<Size<Pixels>>>,
+    pub(super) link_sizes_key: (usize, Pixels),
     pub(super) tool_busy: Option<SharedString>,
     load_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
@@ -159,6 +162,8 @@ impl PrefixDetailView {
             link_rel_input,
             link_target_input,
             adding_link: false,
+            link_sizes: Rc::new(Vec::new()),
+            link_sizes_key: (0, px(0.)),
             tool_busy: None,
             load_task: None,
             _subs: subs,
@@ -595,7 +600,7 @@ impl Render for PrefixDetailView {
                 .min_w_0()
                 .gap_4()
                 .child(self.render_tools_section(&detail, cx))
-                .child(self.render_links_section(&detail, cx))
+                .child(self.render_links_section(&detail, window, cx))
                 .child(self.render_backups_section(&detail, cx));
 
             let grid = if two_col {

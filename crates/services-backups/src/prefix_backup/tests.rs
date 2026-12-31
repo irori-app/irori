@@ -400,3 +400,84 @@ fn prefix_backup_records_external_symlinks_and_restore_recreates_only_on_opt_in(
         external_mods
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn backup_and_restore_ignore_wine_file_symlinks_including_legacy_manifests() {
+    crate::tests::isolate_paths();
+    let tmp = tempfile::tempdir().unwrap();
+    let external_mods = tmp.path().join("ExternalMods");
+    let host_dll = tmp.path().join("host-wine/kernel32.dll");
+    std::fs::create_dir_all(&external_mods).unwrap();
+    std::fs::create_dir_all(host_dll.parent().unwrap()).unwrap();
+    std::fs::write(&host_dll, b"dll").unwrap();
+
+    let src_prefix = tmp.path().join("WineFilesPrefix");
+    std::fs::create_dir_all(src_prefix.join("drive_c/windows/system32")).unwrap();
+    std::fs::create_dir_all(src_prefix.join("drive_c/Program Files")).unwrap();
+    std::fs::write(
+        src_prefix.join("system.reg"),
+        "WINE REGISTRY Version 2\n#arch=win64\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        &host_dll,
+        src_prefix.join("drive_c/windows/system32/kernel32.dll"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        &host_dll,
+        src_prefix.join("drive_c/Program Files/extra.dll"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&external_mods, src_prefix.join("drive_c/Mods")).unwrap();
+
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let rt = b.runtime();
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+
+    let inspection = rt
+        .block_on(b.inspect_prefix_for_backup(&src_prefix))
+        .unwrap();
+    assert_eq!(inspection.external_symlinks.len(), 1);
+    assert_eq!(inspection.external_symlinks[0].rel_path, "drive_c/Mods");
+
+    // Simulate a legacy pre-fix backup archive whose manifest already recorded Wine/file symlinks.
+    let legacy_archive = tmp.path().join("legacy.tar.zst");
+    let legacy_manifest = irori_runtime::prefix::PrefixManifest {
+        layout: "flat".into(),
+        original_path: src_prefix.display().to_string(),
+        external_symlinks: vec![
+            irori_runtime::ExternalSymlinkEntry {
+                rel_path: "drive_c/windows/system32/kernel32.dll".into(),
+                target: "/nix/store/old-wine/lib/wine/x86_64-windows/kernel32.dll".into(),
+            },
+            irori_runtime::ExternalSymlinkEntry {
+                rel_path: "drive_c/Program Files/extra.dll".into(),
+                target: host_dll.display().to_string(),
+            },
+            irori_runtime::ExternalSymlinkEntry {
+                rel_path: "drive_c/Mods".into(),
+                target: external_mods.display().to_string(),
+            },
+        ],
+        ..Default::default()
+    };
+    irori_runtime::prefix::pack_prefix(
+        &src_prefix,
+        &legacy_archive,
+        &legacy_manifest,
+        &[],
+        &PrefixBackupOptions::default(),
+        &irori_core::cmd_spec::CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+
+    let plan = rt
+        .block_on(b.inspect_prefix_archive(&legacy_archive))
+        .unwrap();
+    assert_eq!(plan.external_symlinks.len(), 1);
+    assert_eq!(plan.external_symlinks[0].rel_path, "drive_c/Mods");
+    assert!(plan.external_symlinks[0].target_exists);
+}
