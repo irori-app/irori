@@ -48,7 +48,9 @@ pub use byod::{RecompFilesMissing, RomCandidate};
 pub use catalog::CatalogWarning;
 pub use copy_match::{CopyScanQuery, DetectedCopy, DetectedSource, InstalledPcGame};
 pub use import_external::{ExternalRecomp, ImportedExternalRecomp};
-pub use irori_recomp_api::{Catalog, CatalogEntry, CatalogSource, FileMode, GroupedEntry};
+pub use irori_recomp_api::{
+    Catalog, CatalogEntry, CatalogSource, FileMode, GroupedEntry, UnbakedInfo,
+};
 pub use launch::RecompExecutableMissing;
 pub use quiver_resolve::{CatalogBuildOption, build_options_for};
 pub use records::{BroughtRecord, ByodState, InstalledRecord, Layout, LinkKind, ReleaseManifest};
@@ -90,6 +92,7 @@ struct State {
     catalog: Option<Arc<Catalog>>,
     warnings: Vec<CatalogWarning>,
     preferred_sources: HashMap<String, CatalogSource>,
+    unbaked_projects: HashMap<String, CatalogEntry>,
     installed: records::InstalledMap,
     games: Vec<Arc<GameInfo>>,
     by_app: HashMap<String, Arc<GameInfo>>,
@@ -187,17 +190,26 @@ impl RecompStore {
     /// Release the in-memory storefront catalog while keeping installed ports
     /// and their composed library entries intact.
     pub fn clear_catalog_cache(&self) {
-        self.state.write().catalog = None;
+        let mut s = self.state.write();
+        s.catalog = None;
+        s.unbaked_projects.clear();
     }
 
-    /// Fetch or refresh the merged RecompLauncher + Quiver catalog on demand
-    /// (called lazily when the user opens `Stores -> Recomp` or clicks Reload).
+    /// Fetch or refresh the merged RecompLauncher + Quiver + unbaked.games
+    /// catalog on demand (called lazily when opening `Stores -> Recomp`).
     pub async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>> {
         let configured = (self.settings)().recomps_catalog_url.clone();
         let rl_url = catalog::catalog_url(&self.layout, &configured);
         let q_url = catalog::quiver_api_url(&self.layout, &configured);
-        let loaded =
-            catalog::fetch_or_cached_merged(&self.layout, &rl_url, q_url.as_deref(), force).await?;
+        let u_url = catalog::unbaked_api_url(&self.layout, &configured);
+        let loaded = catalog::fetch_or_cached_merged(
+            &self.layout,
+            &rl_url,
+            q_url.as_deref(),
+            u_url.as_deref(),
+            force,
+        )
+        .await?;
         {
             let mut s = self.state.write();
             s.catalog = Some(loaded.catalog.clone());
@@ -213,15 +225,35 @@ impl RecompStore {
         Ok(loaded.catalog)
     }
 
-    pub(crate) async fn resolve_entry(&self, app: &str) -> Result<CatalogEntry> {
-        if let Some(found) = self
-            .state
-            .read()
-            .catalog
-            .as_ref()
-            .and_then(|c| c.find(app).cloned())
+    /// Lazily resolve upstream project entries for one `unbaked.games` game `slug`,
+    /// caching installable GitHub PC project entries in memory so `Store::game`
+    /// and `Store::install` work seamlessly when the user picks a project.
+    pub async fn resolve_unbaked_projects(&self, slug: &str) -> Result<Vec<CatalogEntry>> {
+        let configured = (self.settings)().recomps_catalog_url.clone();
+        let base_url = catalog::unbaked_api_url(&self.layout, &configured)
+            .context("unbaked.games catalog is disabled for custom catalog URLs")?;
+        let projects =
+            catalog::fetch_unbaked_projects_cached(&self.layout, &base_url, slug).await?;
         {
-            return Ok(found);
+            let mut s = self.state.write();
+            for entry in &projects {
+                if entry.github_repo().is_some() && !entry.systems.is_empty() {
+                    s.unbaked_projects.insert(entry.id.clone(), entry.clone());
+                }
+            }
+        }
+        Ok(projects)
+    }
+
+    pub(crate) async fn resolve_entry(&self, app: &str) -> Result<CatalogEntry> {
+        {
+            let s = self.state.read();
+            if let Some(found) = s.unbaked_projects.get(app).cloned() {
+                return Ok(found);
+            }
+            if let Some(found) = s.catalog.as_ref().and_then(|c| c.find(app).cloned()) {
+                return Ok(found);
+            }
         }
         // Fallback: try refreshing catalog once, or synthesize from installed record.
         if let Ok(cat) = self.refresh_catalog(false).await
@@ -495,6 +527,9 @@ impl Store<irori_settings_schema::GameSettings> for RecompStore {
         let s = self.state.read();
         if let Some(g) = s.by_app.get(app_name) {
             return Some(g.clone());
+        }
+        if let Some(entry) = s.unbaked_projects.get(app_name) {
+            return Some(Arc::new(records::catalog_game_info(entry, None)));
         }
         let entry = s.catalog.as_ref()?.find(app_name)?;
         Some(Arc::new(records::catalog_game_info(entry, None)))

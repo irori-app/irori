@@ -163,6 +163,7 @@ pub(crate) fn read_external_entries(
     match launcher {
         CatalogSource::RecompLauncher => parse_recomplauncher_library(data_dir),
         CatalogSource::Quiver => parse_quiver_installs(data_dir),
+        CatalogSource::Unbaked => Vec::new(),
     }
 }
 
@@ -231,6 +232,7 @@ fn match_catalog_entry<'a>(
         CatalogSource::Quiver => cat
             .find(&format!("quiver:{}", entry.id))
             .or_else(|| cat.find(&entry.id)),
+        CatalogSource::Unbaked => None,
     };
     by_id.or_else(|| entry.repo.as_deref().and_then(|r| cat.find_by_repo(r)))
 }
@@ -311,6 +313,7 @@ impl RecompStore {
                             let prefix = match launcher {
                                 CatalogSource::RecompLauncher => "rl",
                                 CatalogSource::Quiver => "quiver",
+                                CatalogSource::Unbaked => "unbaked",
                             };
                             format!("{prefix}:{}", entry.id)
                         }
@@ -343,6 +346,7 @@ impl RecompStore {
                         match launcher {
                             CatalogSource::RecompLauncher => "recomplauncher",
                             CatalogSource::Quiver => "quiver",
+                            CatalogSource::Unbaked => "unbaked",
                         },
                         entry.id
                     );

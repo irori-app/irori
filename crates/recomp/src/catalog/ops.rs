@@ -196,6 +196,10 @@ impl CatalogEntry {
         }
         if self.quiver.is_some() && self.id.starts_with("quiver:") {
             vec![CatalogSource::Quiver]
+        } else if self.unbaked.is_some()
+            && (self.id.starts_with("unbaked:") || self.id.starts_with("unbaked-proj:"))
+        {
+            vec![CatalogSource::Unbaked]
         } else {
             vec![CatalogSource::RecompLauncher]
         }
@@ -226,6 +230,12 @@ impl CatalogEntry {
                 .map(|q| q.slug.trim())
                 .filter(|s| !s.is_empty())
                 .map(|slug| format!("https://quiverlauncher.com/apps/{slug}")),
+            CatalogSource::Unbaked => self
+                .unbaked
+                .as_ref()
+                .map(|u| u.slug.trim())
+                .filter(|s| !s.is_empty())
+                .map(|slug| format!("https://unbaked.games/games/{slug}/")),
         }
     }
 
@@ -438,9 +448,17 @@ impl Catalog {
             return Some(redirected.as_ref());
         }
         let quiver_id = id.strip_prefix("quiver:").unwrap_or(id);
-        self.apps
+        if let Some(found) = self
+            .apps
             .iter()
             .find(|a| a.quiver.as_ref().is_some_and(|q| q.catalog_id == quiver_id))
+        {
+            return Some(found.as_ref());
+        }
+        let unbaked_slug = id.strip_prefix("unbaked:").unwrap_or(id);
+        self.apps
+            .iter()
+            .find(|a| a.unbaked.as_ref().is_some_and(|u| u.slug == unbaked_slug))
             .map(Arc::as_ref)
     }
 

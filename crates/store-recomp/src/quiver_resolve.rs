@@ -84,6 +84,16 @@ impl RecompStore {
             });
         }
 
+        let github_source = preferred_source
+            .filter(|&s| s != CatalogSource::Quiver)
+            .or_else(|| {
+                entry
+                    .effective_sources()
+                    .into_iter()
+                    .find(|&s| s != CatalogSource::Quiver)
+            })
+            .unwrap_or(CatalogSource::RecompLauncher);
+
         if let Some((owner, repo)) = entry.github_repo() {
             if let Some((release, asset, kind)) =
                 catalog::resolve_direct_catalog_asset(&self.layout, &entry, os, boot_kind).await
@@ -93,7 +103,7 @@ impl RecompStore {
                     release,
                     asset,
                     kind,
-                    source: CatalogSource::RecompLauncher,
+                    source: github_source,
                     listed_version: None,
                 });
             }
@@ -123,7 +133,7 @@ impl RecompStore {
                     release,
                     asset,
                     kind,
-                    source: CatalogSource::RecompLauncher,
+                    source: github_source,
                     listed_version: None,
                 });
             }
@@ -135,7 +145,7 @@ impl RecompStore {
                     release,
                     asset,
                     kind,
-                    source: CatalogSource::RecompLauncher,
+                    source: github_source,
                     listed_version: None,
                 });
             }
@@ -151,7 +161,7 @@ impl RecompStore {
                             release,
                             asset: picked.asset.clone(),
                             kind: picked.kind,
-                            source: CatalogSource::RecompLauncher,
+                            source: github_source,
                             listed_version: None,
                         });
                     }
@@ -216,24 +226,30 @@ impl RecompStore {
         let configured = (self.settings)().recomps_catalog_url.clone();
         let rl_url = catalog::catalog_url(&self.layout, &configured);
         let q_url = catalog::quiver_api_url(&self.layout, &configured);
-        let catalog =
-            match catalog::fetch_or_cached_merged(&self.layout, &rl_url, q_url.as_deref(), false)
-                .await
-            {
-                Ok(loaded) => {
-                    let mut s = self.state.write();
-                    s.warnings = loaded.warnings;
-                    if s.catalog.is_some() {
-                        s.catalog = Some(loaded.catalog.clone());
-                        s.recompose();
-                    }
-                    Some(loaded.catalog)
+        let u_url = catalog::unbaked_api_url(&self.layout, &configured);
+        let catalog = match catalog::fetch_or_cached_merged(
+            &self.layout,
+            &rl_url,
+            q_url.as_deref(),
+            u_url.as_deref(),
+            false,
+        )
+        .await
+        {
+            Ok(loaded) => {
+                let mut s = self.state.write();
+                s.warnings = loaded.warnings;
+                if s.catalog.is_some() {
+                    s.catalog = Some(loaded.catalog.clone());
+                    s.recompose();
                 }
-                Err(e) => {
-                    tracing::debug!("refreshing Recomp catalog for update check: {e:#}");
-                    self.state.read().catalog.clone()
-                }
-            };
+                Some(loaded.catalog)
+            }
+            Err(e) => {
+                tracing::debug!("refreshing Recomp catalog for update check: {e:#}");
+                self.state.read().catalog.clone()
+            }
+        };
         let mut updatable = Vec::new();
         for (app, rec) in installed {
             if rec.version == "imported" || rec.version == "offline" {
@@ -358,6 +374,23 @@ pub fn build_options_for(entry: &CatalogEntry) -> Vec<CatalogBuildOption> {
                 platform,
                 version: quiver.version.clone().unwrap_or_default(),
                 verified: true,
+            });
+        }
+    }
+
+    if sources.contains(&CatalogSource::Unbaked)
+        && !sources.contains(&CatalogSource::RecompLauncher)
+        && entry.github_repo().is_some()
+    {
+        for &(sys, _, platform) in &platforms {
+            if !entry.systems.iter().any(|s| s.eq_ignore_ascii_case(sys)) {
+                continue;
+            }
+            out.push(CatalogBuildOption {
+                source: CatalogSource::Unbaked,
+                platform,
+                version: entry.version.clone().unwrap_or_default(),
+                verified: false,
             });
         }
     }

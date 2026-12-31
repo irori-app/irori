@@ -19,6 +19,8 @@ pub struct Layout {
     pub catalog_url: Option<String>,
     /// Optional Quiver API base URL override for tests (`Some("")` disables Quiver).
     pub quiver_api_url: Option<String>,
+    /// Optional unbaked.games API base URL override for tests (`Some("")` disables unbaked).
+    pub unbaked_api_url: Option<String>,
     /// Optional GitHub API base override (e.g. `http://127.0.0.1:PORT`) for tests.
     pub github_api_base: Option<String>,
     /// Optional external launcher data directories override for tests.
@@ -34,6 +36,7 @@ impl Layout {
             data: paths.data.join("recomp-data"),
             catalog_url: None,
             quiver_api_url: None,
+            unbaked_api_url: None,
             github_api_base: None,
             external_launcher_dirs: None,
         }
@@ -68,6 +71,19 @@ impl Layout {
         self.cache
             .join("quiver-releases")
             .join(format!("{key}.json"))
+    }
+
+    pub fn unbaked_catalog_file(&self) -> PathBuf {
+        self.cache.join("unbaked-catalog.json")
+    }
+
+    pub fn unbaked_tag_file(&self) -> PathBuf {
+        self.cache.join("unbaked.tag.json")
+    }
+
+    pub fn unbaked_game_cache_file(&self, slug: &str) -> PathBuf {
+        let key = irori_core::paths::sanitize(slug);
+        self.cache.join("unbaked-games").join(format!("{key}.json"))
     }
 
     pub fn release_cache_file(&self, owner: &str, repo: &str) -> PathBuf {

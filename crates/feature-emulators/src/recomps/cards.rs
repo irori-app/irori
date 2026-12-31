@@ -19,8 +19,8 @@ use irori_ui::theme::UiColors;
 use crate::common::{muted_xs, row_between, title_sm, wrapped_tooltip};
 
 use super::actions::{
-    CardMenuSpec, build_card_menu, neutral_pill, recomp_cta_button, runtime_dot_label,
-    toggle_recomp_favorite,
+    CardMenuSpec, build_card_menu, is_info_only, neutral_pill, recomp_cta_button,
+    runtime_dot_label, toggle_recomp_favorite,
 };
 use super::detail::open_detail_dialog;
 use super::query::{GroupState, StoreSnapshot, original_game_subtitle, short_origin_label};
@@ -317,6 +317,65 @@ pub(super) fn card_context_menu(
     }
 }
 
+fn poster_bottom_pill(
+    entry: &CatalogEntry,
+    state: GroupState<'_>,
+    pending_setup: bool,
+    show_overlay: bool,
+    c: &UiColors,
+) -> Option<AnyElement> {
+    if show_overlay {
+        return None;
+    }
+    if entry.soon {
+        return Some(
+            tinted_overlay_pill(
+                rgba(0x42300ce6),
+                c.warning.opacity(0.55),
+                rgb(0xfde68a),
+                None,
+                t("manage.recomps.badge.coming_soon"),
+            )
+            .into_any_element(),
+        );
+    }
+    if state.status == CardStatus::Installed {
+        let (bg, border_c, fg, icon, label) = if pending_setup {
+            (
+                rgba(0x42300ce6),
+                c.warning.opacity(0.55),
+                rgb(0xfde68a),
+                IconName::TriangleAlert,
+                t("manage.recomps.badge.setup_needed"),
+            )
+        } else {
+            (
+                rgba(0x0f3a25e6),
+                c.success.opacity(0.58),
+                rgb(0x86efac),
+                IconName::Check,
+                t("manage.recomps.badge.installed"),
+            )
+        };
+        return Some(tinted_overlay_pill(bg, border_c, fg, Some(icon), label).into_any_element());
+    }
+    if is_info_only(entry) {
+        return Some(
+            tinted_overlay_pill(
+                rgba(0x0c2740e6),
+                c.info.opacity(0.55),
+                rgb(0x93c5fd),
+                None,
+                t("manage.recomps.badge.directory"),
+            )
+            .into_any_element(),
+        );
+    }
+    state
+        .detected_copy
+        .map(|copy| overlay_copy_pill("copy-ok", &entry.id, copy, c.success))
+}
+
 /// Library-style 2:3 vertical cover poster tile (default catalog view).
 pub(crate) fn render_poster_card(
     group: &DisplayGroup,
@@ -351,49 +410,15 @@ pub(crate) fn render_poster_card(
         meta_dot_label(c.warning, c.warning, t("manage.recomps.badge.coming_soon"))
     } else if pending_setup {
         meta_dot_label(c.warning, c.warning, t("manage.recomps.badge.setup_needed"))
+    } else if is_info_only(entry) {
+        meta_dot_label(c.info, c.muted, t("manage.recomps.badge.directory"))
     } else if let Some((native, label)) = runtime_dot_label(entry) {
         meta_dot_label(if native { c.success } else { c.warning }, c.muted, label)
     } else {
         div().flex_1().into_any_element()
     };
 
-    let bottom_pill: Option<AnyElement> = if show_overlay {
-        None
-    } else if entry.soon {
-        Some(
-            tinted_overlay_pill(
-                rgba(0x42300ce6),
-                c.warning.opacity(0.55),
-                rgb(0xfde68a),
-                None,
-                t("manage.recomps.badge.coming_soon"),
-            )
-            .into_any_element(),
-        )
-    } else if state.status == CardStatus::Installed {
-        let (bg, border_c, fg, icon, label) = if pending_setup {
-            (
-                rgba(0x42300ce6),
-                c.warning.opacity(0.55),
-                rgb(0xfde68a),
-                IconName::TriangleAlert,
-                t("manage.recomps.badge.setup_needed"),
-            )
-        } else {
-            (
-                rgba(0x0f3a25e6),
-                c.success.opacity(0.58),
-                rgb(0x86efac),
-                IconName::Check,
-                t("manage.recomps.badge.installed"),
-            )
-        };
-        Some(tinted_overlay_pill(bg, border_c, fg, Some(icon), label).into_any_element())
-    } else {
-        state
-            .detected_copy
-            .map(|copy| overlay_copy_pill("copy-ok", &entry.id, copy, c.success))
-    };
+    let bottom_pill = poster_bottom_pill(entry, state, pending_setup, show_overlay, &c);
 
     v_flex()
         .id(ElementId::Name(card_selector.clone().into()))

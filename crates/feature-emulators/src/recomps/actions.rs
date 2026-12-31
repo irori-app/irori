@@ -242,6 +242,14 @@ pub(crate) fn inline_fav_button(
     if small { btn.small() } else { btn.xsmall() }
 }
 
+pub(crate) fn is_info_only(entry: &CatalogEntry) -> bool {
+    !entry.soon && entry.builds.is_empty()
+}
+
+pub(crate) fn is_installable_candidate(entry: &CatalogEntry) -> bool {
+    !entry.builds.is_empty() || entry.unbaked_native_build
+}
+
 fn entry_needs_copy(entry: &CatalogEntry) -> bool {
     entry.requirement_text().is_some()
         || !matches!(entry.file_mode(), FileMode::None | FileMode::Unknown)
@@ -266,6 +274,14 @@ pub(crate) fn status_indicator(
             c.warning,
             Some(IconName::TriangleAlert),
             t("manage.recomps.badge.setup_needed"),
+            cx,
+        );
+    }
+    if is_info_only(entry) {
+        return badge_pill(
+            c.info,
+            Some(IconName::Info),
+            t("manage.recomps.badge.directory"),
             cx,
         );
     }
@@ -343,6 +359,29 @@ pub(crate) fn recomp_cta_button(
             .loading(true)
             .label(t("manage.recomps.action.installing"))
             .into_any_element(),
+        CardStatus::Available if is_info_only(entry) => {
+            if entry.unbaked_slug.is_some() {
+                return style(Button::new(btn_id).outline())
+                    .icon(IconName::Info)
+                    .label(t("manage.recomps.action.details"))
+                    .into_any_element();
+            }
+            let url = entry
+                .repo_url()
+                .or_else(|| entry.source_links.first().map(|(_, u)| u.clone()))
+                .or_else(|| entry.about.as_ref().and_then(|a| a.url.clone()));
+            style(Button::new(btn_id).outline())
+                .icon(IconName::ExternalLink)
+                .label(t("manage.recomps.action.repository"))
+                .disabled(url.is_none())
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(u) = url.as_deref().and_then(irori_ui::web_url) {
+                        cx.open_url(&u);
+                    }
+                })
+                .into_any_element()
+        }
         CardStatus::Available => {
             let e = entry.clone();
             let base = if primary_install {
@@ -512,7 +551,7 @@ pub(crate) fn build_card_menu(mut menu: PopupMenu, spec: CardMenuSpec, cx: &App)
                         .on_click(move |_, _, cx| navigate(Route::Game(page_id.clone()), cx)),
                 );
         }
-        CardStatus::Available if spec.active_entry.soon => {}
+        CardStatus::Available if spec.active_entry.soon || is_info_only(&spec.active_entry) => {}
         CardStatus::Available => {
             let (entry_install, opts_id) = (spec.active_entry.clone(), id.clone());
             menu = menu

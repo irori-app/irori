@@ -24,6 +24,7 @@ use de::{
 pub enum CatalogSource {
     RecompLauncher,
     Quiver,
+    Unbaked,
 }
 
 impl CatalogSource {
@@ -31,8 +32,22 @@ impl CatalogSource {
         match self {
             Self::RecompLauncher => "RecompLauncher",
             Self::Quiver => "Quiver",
+            Self::Unbaked => "unbaked.games",
         }
     }
+}
+
+/// unbaked.games metadata attached to a catalog entry (standalone or merged).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UnbakedInfo {
+    pub slug: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub toolchains: Vec<String>,
+    #[serde(default)]
+    pub native_build: bool,
 }
 
 /// Quiver-specific metadata attached to a catalog entry (standalone or merged).
@@ -309,6 +324,9 @@ pub struct CatalogEntry {
     /// Quiver-specific verified release and executable metadata, when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiver: Option<QuiverInfo>,
+    /// unbaked.games index metadata, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unbaked: Option<UnbakedInfo>,
 }
 
 /// Structured startup and BYOD file instructions from `pc-catalog.json`.

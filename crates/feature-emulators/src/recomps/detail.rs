@@ -1,6 +1,7 @@
 //! Detail and version-switcher dialog for a grouped PC recompilation.
 
 mod sections;
+mod unbaked;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -28,7 +29,9 @@ use crate::common::{
     tonal_pill_surface,
 };
 
-use super::actions::{badge_pill, inline_fav_button, is_recomp_favorite, neutral_pill};
+use super::actions::{
+    badge_pill, inline_fav_button, is_info_only, is_recomp_favorite, neutral_pill,
+};
 use super::cards::render_art_or_monogram;
 use super::query::{
     build_facts_line, clean_why, entry_rating, format_downloads, truncate_ellipsis,
@@ -37,6 +40,7 @@ use super::{
     CardStatus, DisplayGroup, card_status, compat_tag, format_stars, is_recomp_installed,
     recomp_store, trigger_one_click_install,
 };
+use unbaked::UnbakedProjectsState;
 
 const MAX_FEATURE_CHIPS: usize = 8;
 
@@ -57,19 +61,22 @@ pub(crate) fn open_detail_dialog(
     let view = cx.new(|cx| {
         let art = art_store(cx);
         let settings = models(cx).settings.clone();
-        RecompDetailDialog {
+        let mut dialog = RecompDetailDialog {
             group,
             origin_label,
             detected_copy,
             selected_ix: initial_ix,
             expanded_desc: false,
             expanded_features: false,
+            unbaked_state: UnbakedProjectsState::Idle,
             images: irori_ui::art::LruImageCache::new(12, cx),
             _subs: vec![
                 cx.observe(&art, |_, _, cx| cx.notify()),
                 cx.observe(&settings, |_, _, cx| cx.notify()),
             ],
-        }
+        };
+        dialog.maybe_load_unbaked_projects(window, cx);
+        dialog
     });
     let (view_body, view_footer) = (view.clone(), view);
     let spec = ModalShellSpec {
@@ -101,6 +108,7 @@ struct RecompDetailDialog {
     selected_ix: usize,
     expanded_desc: bool,
     expanded_features: bool,
+    unbaked_state: UnbakedProjectsState,
     images: gpui_kit::Entity<irori_ui::art::LruImageCache>,
     _subs: Vec<Subscription>,
 }
@@ -206,6 +214,9 @@ impl RecompDetailDialog {
                 .flatten()
                 .map(|label| neutral_pill(label, cx)),
         );
+        for src in &entry.sources {
+            meta_pills.push(neutral_pill(SharedString::new_static(src.label()), cx));
+        }
 
         let facts_line = build_facts_line(entry);
         let adds_line = entry
@@ -429,6 +440,7 @@ impl RecompDetailDialog {
                             this.selected_ix = ix;
                             this.expanded_desc = false;
                             this.expanded_features = false;
+                            this.maybe_load_unbaked_projects(w, cx);
                             w.refresh();
                             cx.notify();
                         }))
@@ -473,11 +485,37 @@ impl RecompDetailDialog {
                 .into_any_element(),
             );
         }
+        if let Some((src, url)) = entry
+            .source_links
+            .iter()
+            .find(|(s, _)| *s == irori_ui::store_ports::recomp::CatalogSource::Unbaked)
+            .and_then(|(s, u)| web_url(u).map(|w| (*s, w)))
+        {
+            actions.push(
+                cap_btn(
+                    "recomp-detail-unbaked",
+                    CapsuleBtnVariant::Outline,
+                    Some(IconName::ExternalLink),
+                    SharedString::new_static(src.label()),
+                    move |_, _, cx| cx.open_url(&url),
+                )
+                .into_any_element(),
+            );
+        }
         if entry.soon && !installed {
             actions.push(badge_pill(
                 UiColors::of(cx).warning,
                 Some(IconName::Clock),
                 t("manage.recomps.badge.coming_soon"),
+                cx,
+            ));
+            return modal_footer(None, actions, cx);
+        }
+        if is_info_only(&entry) && !installed {
+            actions.push(badge_pill(
+                UiColors::of(cx).info,
+                Some(IconName::Info),
+                t("manage.recomps.badge.directory"),
                 cx,
             ));
             return modal_footer(None, actions, cx);
@@ -574,8 +612,9 @@ impl Render for RecompDetailDialog {
             .pr_2()
             .child(self.render_hero_header(&entry, window, cx))
             .children(self.render_variants_section(&entry, cx))
+            .children(self.render_unbaked_projects_section(&entry, cx))
             .children(self.render_features_section(&entry, cx))
-            .when(!entry.soon || installed, |col| {
+            .when((!entry.soon && !is_info_only(&entry)) || installed, |col| {
                 col.child(self.render_requirement_strip(&entry, installed, cx))
             })
     }

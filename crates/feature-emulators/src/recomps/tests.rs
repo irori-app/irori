@@ -399,3 +399,195 @@ fn stores_recomp_detects_local_copy_showcase_and_favorites_filter(cx: &mut TestA
         });
     });
 }
+
+#[gpui_kit::test]
+fn unbaked_installable_only_default_and_lazy_detail_resolution(cx: &mut TestAppContext) {
+    crate::ui_tests::setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let _settings_guard = crate::ui_tests::write_settings_lock();
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().join("recomp-unbaked-ui");
+    let layout = Layout {
+        config: root.join("config"),
+        cache: root.join("cache"),
+        data: root.join("data"),
+        catalog_url: Some("http://127.0.0.1:9/pc-catalog.json".into()),
+        quiver_api_url: Some(String::new()),
+        unbaked_api_url: Some("http://127.0.0.1:9/unbaked".into()),
+        ..Layout::default()
+    };
+    std::fs::create_dir_all(layout.cache.join("unbaked-games")).expect("cache dirs");
+    let rl_catalog = serde_json::json!({
+        "catalogVersion": 1,
+        "origins": [{"id": "n64", "name": "Nintendo 64"}],
+        "apps": [{
+            "id": "shipwright",
+            "name": "Ship of Harkinian",
+            "origin": "n64",
+            "repo": "HarbourMasters/Shipwright",
+            "stars": 5000,
+            "systems": ["linux", "windows", "macos"]
+        }]
+    });
+    std::fs::write(
+        layout.catalog_file(),
+        serde_json::to_vec(&rl_catalog).unwrap(),
+    )
+    .expect("write rl cache");
+
+    let unbaked_index = serde_json::json!([
+        {
+            "id": "unbaked:doom-3",
+            "name": "Doom 3",
+            "game": "Doom 3",
+            "origin": "pc",
+            "stars": 2600,
+            "systems": ["windows", "linux", "macos"],
+            "tags": ["Source port"],
+            "sources": ["unbaked"],
+            "unbaked": {
+                "slug": "doom-3",
+                "methods": ["Source port"],
+                "toolchains": [],
+                "native_build": true
+            }
+        },
+        {
+            "id": "unbaked:de-blob",
+            "name": "de Blob",
+            "game": "de Blob",
+            "origin": "wii",
+            "stars": 54,
+            "systems": ["windows", "linux", "macos"],
+            "tags": ["Decomp"],
+            "sources": ["unbaked"],
+            "unbaked": {
+                "slug": "de-blob",
+                "methods": ["Decomp"],
+                "toolchains": [],
+                "native_build": false
+            }
+        }
+    ]);
+    std::fs::write(
+        layout.unbaked_catalog_file(),
+        serde_json::to_vec(&unbaked_index).unwrap(),
+    )
+    .expect("write unbaked index cache");
+
+    let doom3_projects = serde_json::json!([
+        {
+            "id": "unbaked-proj:doom-3:0",
+            "name": "dhewm3",
+            "game": "Doom 3",
+            "origin": "pc",
+            "repo": "dhewm/dhewm3",
+            "stars": 2600,
+            "systems": ["windows", "linux", "macos"],
+            "license": "GPL-3.0",
+            "blurb": "Doom 3 PC source port",
+            "tags": ["Source port"],
+            "sources": ["unbaked"],
+            "unbaked": {
+                "slug": "doom-3",
+                "methods": ["Source port"],
+                "toolchains": [],
+                "native_build": true
+            }
+        },
+        {
+            "id": "unbaked-proj:doom-3:1",
+            "name": "doom3-source",
+            "game": "Doom 3",
+            "origin": "pc",
+            "repo": "id-Software/DOOM-3",
+            "stars": 4200,
+            "systems": [],
+            "license": "GPL-3.0",
+            "tags": ["Source release"],
+            "sources": ["unbaked"],
+            "unbaked": {
+                "slug": "doom-3",
+                "methods": ["Source release"],
+                "toolchains": [],
+                "native_build": false
+            }
+        }
+    ]);
+    std::fs::write(
+        layout.unbaked_game_cache_file("doom-3"),
+        serde_json::to_vec(&doom3_projects).unwrap(),
+    )
+    .expect("write doom-3 projects cache");
+
+    let store = RecompStore::with_layout(
+        EventBus::new(),
+        Arc::new(|| Arc::new(AppSettings::default())),
+        layout,
+    );
+    let rt = tokio::runtime::Runtime::new().expect("rt");
+    rt.block_on(store.init()).expect("disk-only init");
+    rt.block_on(store.refresh_catalog(false))
+        .expect("load cached catalog");
+
+    cx.update(|cx| {
+        install_recomp_store(crate::test_ports::recomp_port(store), cx);
+        backend(cx).settings.update_app(|s| {
+            s.recomps = true;
+            s.ui.recomps = Default::default();
+        });
+    });
+
+    let mut inner: Option<gpui_kit::Entity<RecompsSection>> = None;
+    let (handle, _root) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            let child = cx.new(|cx| RecompsSection::new(window, cx));
+            inner = Some(child.clone());
+            cx.new(|cx| gpui_kit::component::Root::new(child, window, cx))
+        })
+        .expect("window opens")
+    });
+    let view = inner.expect("recomps section created");
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1280.), px(900.)));
+    vcx.run_until_parked();
+    wait_for_selector(&mut vcx, "recomp-card-unbaked:doom-3");
+
+    // Default installable_only = true shows unbaked PC-build game, hides pure decomp row,
+    // and does NOT mark Filters as active (no Clear Filters bar button).
+    assert!(vcx.debug_bounds("recomp-card-unbaked:doom-3").is_some());
+    assert!(vcx.debug_bounds("recomp-card-unbaked:de-blob").is_none());
+    assert!(vcx.debug_bounds("recomp-clear-filters-bar").is_none());
+    vcx.read(|cx| {
+        assert!(!view.read(cx).has_active_filters());
+    });
+
+    // Unchecking Installable only in Filters reveals the pure decomp row.
+    click(&mut vcx, "recomp-filters-trigger");
+    click(&mut vcx, "recomp-installable-only");
+    click(&mut vcx, "recomp-apply");
+    assert!(vcx.debug_bounds("recomp-card-unbaked:de-blob").is_some());
+    assert!(vcx.debug_bounds("recomp-clear-filters-bar").is_some());
+
+    // Clear filters restores default installable_only = true.
+    click(&mut vcx, "recomp-clear-filters-bar");
+    assert!(vcx.debug_bounds("recomp-card-unbaked:de-blob").is_none());
+
+    // Clicking the unbaked PC-build card opens RecompDetailDialog and lazily resolves
+    // projects: dhewm3 gets Install + Repository, source-only gets Repository only.
+    click(&mut vcx, "recomp-card-unbaked:doom-3");
+    wait_for_selector(&mut vcx, "unbaked-proj-install-0");
+    assert!(vcx.debug_bounds("unbaked-proj-repo-0").is_some());
+    assert!(vcx.debug_bounds("unbaked-proj-install-0").is_some());
+    assert!(vcx.debug_bounds("unbaked-proj-repo-1").is_some());
+    assert!(vcx.debug_bounds("unbaked-proj-install-1").is_none());
+
+    // Restore shared test settings.
+    vcx.update(|_, cx| {
+        backend(cx).settings.update_app(|s| {
+            s.recomps = true;
+            s.ui.recomps = Default::default();
+        });
+    });
+}

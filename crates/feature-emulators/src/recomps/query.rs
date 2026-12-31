@@ -8,9 +8,9 @@ use gpui_kit::{App, SharedString};
 use irori_core::Runner;
 use irori_ui::i18n::t_args;
 use irori_ui::models;
-use irori_ui::store_ports::recomp::CatalogEntry;
-use irori_ui::store_ports::recomp::DetectedCopy;
+use irori_ui::store_ports::recomp::{CatalogEntry, CatalogSource, DetectedCopy};
 
+use super::actions::is_installable_candidate;
 use super::{CardStatus, DisplayGroup, RecompSort, is_native_on_host, recomp_store};
 
 /// Whether the top hero showcase displays library-compatible ports or falls
@@ -144,9 +144,11 @@ impl StoreSnapshot {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FilterState<'a> {
     pub selected_origins: &'a [String],
+    pub selected_sources: &'a [CatalogSource],
     pub query: &'a str,
     pub sort: RecompSort,
     pub native_only: bool,
+    pub installable_only: bool,
 }
 
 pub(crate) fn is_console_entry(entry: &CatalogEntry) -> bool {
@@ -422,6 +424,18 @@ pub(super) fn matching_groups<'a>(
             {
                 return false;
             }
+            if !filter.selected_sources.is_empty()
+                && !group_variants(g).any(|e| {
+                    e.sources
+                        .iter()
+                        .any(|s| filter.selected_sources.contains(s))
+                })
+            {
+                return false;
+            }
+            if filter.installable_only && !group_variants(g).any(|e| is_installable_candidate(e)) {
+                return false;
+            }
             if filter.native_only && !is_native_on_host(&g.primary) {
                 return false;
             }
@@ -578,9 +592,11 @@ mod tests {
     fn default_filter<'a>() -> FilterState<'a> {
         FilterState {
             selected_origins: &[],
+            selected_sources: &[],
             query: "",
             sort: RecompSort::Popular,
             native_only: false,
+            installable_only: false,
         }
     }
 
@@ -658,5 +674,94 @@ mod tests {
         assert!(resolved.is_favorite);
         assert!(snap.group_has_installed(&groups[0]));
         assert!(!snap.group_has_installed(&groups[1]));
+    }
+
+    #[test]
+    fn installable_only_and_source_filters_handle_unbaked_and_directory_entries() {
+        use irori_core::InstallPlatform;
+        use irori_ui::store_ports::recomp::CatalogBuildOption;
+
+        let origins = HashMap::from([
+            ("n64".into(), "Nintendo 64".into()),
+            ("pc".into(), "PC".into()),
+            ("wii".into(), "Wii".into()),
+        ]);
+        let rl_installable = CatalogEntry {
+            id: "shipwright".into(),
+            name: "Ship of Harkinian".into(),
+            origin: Some("n64".into()),
+            systems: vec!["windows".into(), "linux".into()],
+            sources: vec![CatalogSource::RecompLauncher, CatalogSource::Unbaked],
+            builds: vec![CatalogBuildOption {
+                source: CatalogSource::RecompLauncher,
+                platform: InstallPlatform::Windows,
+                version: "9.3.1".into(),
+                verified: true,
+            }],
+            ..Default::default()
+        };
+        let unbaked_pc = CatalogEntry {
+            id: "unbaked:doom-3".into(),
+            name: "Doom 3".into(),
+            origin: Some("pc".into()),
+            systems: vec!["windows".into(), "linux".into()],
+            sources: vec![CatalogSource::Unbaked],
+            unbaked_slug: Some("doom-3".into()),
+            unbaked_native_build: true,
+            ..Default::default()
+        };
+        let unbaked_decomp = CatalogEntry {
+            id: "unbaked:de-blob".into(),
+            name: "de Blob".into(),
+            origin: Some("wii".into()),
+            systems: vec!["windows".into()],
+            sources: vec![CatalogSource::Unbaked],
+            unbaked_slug: Some("de-blob".into()),
+            unbaked_native_build: false,
+            ..Default::default()
+        };
+        let groups = vec![
+            DisplayGroup {
+                title: "Ocarina of Time".into(),
+                why: None,
+                primary: Arc::new(rl_installable),
+                alternatives: Vec::new(),
+            },
+            DisplayGroup {
+                title: "Doom 3".into(),
+                why: None,
+                primary: Arc::new(unbaked_pc),
+                alternatives: Vec::new(),
+            },
+            DisplayGroup {
+                title: "de Blob".into(),
+                why: None,
+                primary: Arc::new(unbaked_decomp),
+                alternatives: Vec::new(),
+            },
+        ];
+
+        // Default installable_only = true keeps RL installable + unbaked native_build,
+        // hiding pure decomp/directory rows.
+        let mut f = default_filter();
+        f.installable_only = true;
+        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &f)
+            .into_iter()
+            .map(|g| g.primary.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["unbaked:doom-3", "shipwright"]);
+
+        // Disabling installable_only reveals directory/decomp rows.
+        f.installable_only = false;
+        assert_eq!(filter_and_sort(&groups, &origins, &f).len(), 3);
+
+        // Source filter isolates entries tagged with RecompLauncher.
+        let rl_only = [CatalogSource::RecompLauncher];
+        f.selected_sources = &rl_only;
+        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &f)
+            .into_iter()
+            .map(|g| g.primary.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["shipwright"]);
     }
 }

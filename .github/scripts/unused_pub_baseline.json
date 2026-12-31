@@ -2174,7 +2174,6 @@
   "crates/store-recomp/src/catalog.rs::fetch_quiver_release_cached": 1,
   "crates/store-recomp/src/catalog.rs::load_cached": 1,
   "crates/store-recomp/src/catalog.rs::parse_github_releases": 1,
-  "crates/store-recomp/src/catalog.rs::quiver_api_url": 1,
   "crates/store-recomp/src/catalog/web_release.rs::resolve_direct_assets_entry": 1,
   "crates/store-recomp/src/catalog/web_release.rs::resolve_direct_catalog_asset": 1,
   "crates/store-recomp/src/catalog/web_release.rs::resolve_web_release": 1,
