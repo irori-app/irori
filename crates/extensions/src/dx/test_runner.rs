@@ -97,6 +97,22 @@ fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
         }
     }
     let dir = first_positional(&args, &flags, "irori ext test").map_err(anyhow::Error::msg)?;
+    // Only the explicit test command can execute a ZIP. Keep check and install passive.
+    let _staging;
+    let dir = if dir.is_file() {
+        if !dir
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("zip"))
+        {
+            bail!("ext test expects a project directory or a .zip archive");
+        }
+        _staging = tempfile::tempdir()?;
+        let dest = _staging.path().join("project");
+        crate::inventory::extract_extension_zip(&dir, &dest)?;
+        dest
+    } else {
+        dir
+    };
     let checked = validate_extension_dir(&dir, false);
     if !checked.is_ok() {
         bail!("{}", validate::format_human_ext_report(&checked));

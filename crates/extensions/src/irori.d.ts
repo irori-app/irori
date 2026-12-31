@@ -82,6 +82,10 @@ declare namespace irori {
     id: string;
     name: string;
     game_keys: string[];
+    /** Follow game_keys order while this collection alone is selected. */
+    ranked?: boolean;
+    /** Permit other desktop panels to display this summary without sharing game keys with scripts. */
+    public?: boolean;
     /** Optional chart values. Up to 28 integers between 0 and 65535. */
     series?: number[];
     /** Optional unsigned count and one line of plain text, at most 64 characters. */
@@ -160,6 +164,13 @@ declare namespace irori {
     | { type: "metric"; label: string; value: string }
     | { type: "progress"; label?: string; value: number }
     | { type: "list"; children: UiSlotNode[] }
+    | { type: "transfer" }
+    | { type: "chart"; label: string; values: number[] }
+    | { type: "table"; headers: string[]; rows: string[][] }
+    | { type: "cover"; collection: string; index: number; hero?: boolean }
+    | { type: "summary"; source: string; collection: string }
+    | { type: "shortcut"; source: string; command: string }
+    | { type: "guide"; label: string; steps: string[]; action_id: string }
     | { type: "grid"; columns: 1 | 2 | 3 | 4; children: UiSlotNode[] }
     | { type: "toggle"; label: string; checked: boolean; action_id: string }
     | { type: "input" | "command"; label: string; action_id: string }

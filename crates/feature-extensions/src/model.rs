@@ -74,6 +74,10 @@ impl AddonsSnapshot {
                 q.is_empty()
                     || ext.manifest.name.to_lowercase().contains(&q)
                     || ext.manifest.id.to_lowercase().contains(&q)
+                    || ext.manifest.commands.iter().any(|cmd| {
+                        cmd.label.to_lowercase().contains(&q)
+                            || cmd.labels.values().any(|v| v.to_lowercase().contains(&q))
+                    })
                     || crate::view::runtime::destinations(&ext.manifest)
                         .to_lowercase()
                         .contains(&q)

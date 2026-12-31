@@ -76,7 +76,7 @@ impl WorkerFactory for ProcessWorkerFactory {
 pub(crate) async fn spawn_worker_for_probe(
     bin: &std::path::Path,
     probe: &SandboxProbe,
-) -> Result<SpawnedWorker> {
+) -> Result<(SpawnedWorker, &'static str)> {
     let uses_os_sandbox = matches!(
         plan_worker_sandbox(probe, bin),
         SandboxPlan::LinuxBwrap { .. }
@@ -92,7 +92,7 @@ pub(crate) async fn spawn_worker_for_probe(
             .call("ping", json!({}), WRAPPER_HANDSHAKE_TIMEOUT)
             .await
         {
-            Ok(_) => return Ok(worker),
+            Ok(_) => return Ok((worker, "os_wrapper")),
             Err(err) => {
                 tracing::warn!(
                     error = %err,
@@ -111,11 +111,11 @@ pub(crate) async fn spawn_worker_for_probe(
                         format!("spawn hardened fallback extension host {}", bin.display())
                     })?,
                 );
-                return attach_rpc_pipes(fallback);
+                return Ok((attach_rpc_pipes(fallback)?, "process_hardening"));
             }
         }
     }
-    Ok(worker)
+    Ok((worker, "process_hardening"))
 }
 
 fn attach_rpc_pipes(mut proc: SandboxedProcess) -> Result<SpawnedWorker> {

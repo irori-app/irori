@@ -136,6 +136,12 @@ pub struct ExtensionCollectionResult {
     /// Matched game keys (`"<runner>:<app_name>"`).
     #[serde(default)]
     pub game_keys: Vec<String>,
+    /// Opt in to stable ordering when this is the only selected collection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ranked: bool,
+    /// Make summary data available to declarative desktop widgets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub public: bool,
     /// Optional desktop sparkline from this provider. Each point is an unsigned count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<u16>,
@@ -204,6 +210,8 @@ mod tests {
             id: "short".into(),
             name: "Short Games".into(),
             game_keys: vec!["steam:620".into()],
+            ranked: true,
+            public: false,
             series: vec![1, 2],
             metric: Some(3),
             caption: Some("Played".into()),

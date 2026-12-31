@@ -11,9 +11,15 @@ use irori_ui::components::{
 #[derive(Clone, PartialEq, Eq)]
 pub struct SidebarCommand {
     pub label: String,
-    ext: String,
-    id: String,
+    pub(super) ext: String,
+    pub(super) id: String,
     revision: u64,
+}
+
+impl SidebarCommand {
+    pub(crate) fn matches_command(&self, ext: &str, id: &str) -> bool {
+        self.ext == ext && self.id == id
+    }
 }
 
 fn cached(cx: &App) -> Option<Arc<[RenderedSlotSection]>> {
@@ -93,14 +99,15 @@ pub fn run_palette_command(command: SidebarCommand, w: &mut Window, cx: &mut App
     );
 }
 
-fn control(ext: &str, id: &str, cx: &App) -> Option<UiSlotNode> {
+pub(super) fn control(ext: &str, id: &str, cx: &App) -> Option<UiSlotNode> {
     let sections = cached(cx)?;
     let item = sections.iter().find(|s| s.ext_id == ext)?;
     item.node
         .controls()
         .into_iter()
         .find(|c| match c {
-            UiSlotNode::Input { action_id, .. }
+            UiSlotNode::Guide { action_id, .. }
+            | UiSlotNode::Input { action_id, .. }
             | UiSlotNode::Toggle { action_id, .. }
             | UiSlotNode::Command { action_id, .. }
             | UiSlotNode::Button { action_id, .. } => action_id == id,
@@ -128,7 +135,7 @@ pub(super) fn click(
     }
 }
 
-fn valid_query(value: &str) -> bool {
+pub(super) fn valid_query(value: &str) -> bool {
     !value.trim().is_empty() && value.chars().count() <= 256 && !value.chars().any(char::is_control)
 }
 
@@ -197,7 +204,7 @@ fn prompt(
     w.defer(cx, move |w, cx| focus.update(cx, |s, cx| s.focus(w, cx)));
 }
 
-fn dispatch(
+pub(super) fn dispatch(
     ext_id: String,
     action_id: String,
     value: Option<Value>,

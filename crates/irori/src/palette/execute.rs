@@ -285,6 +285,8 @@ fn open_game_mods_sheet(id: irori_core::GameId, window: &mut Window, cx: &mut Ap
 }
 
 fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
+    #[cfg(feature = "feature-extensions")]
+    irori_extensions_ui::slot_host::desk_keys::restore_library(cx);
     f(cx);
     navigate_clear_addon(Route::Library, cx);
 }

@@ -18,9 +18,13 @@ Review the author and requested access. A cover search may need a website. A sim
 
 Use the switch in **Installed** to turn an extension off. Open its details to check permissions, change available options or copy a diagnostic report.
 
+If your version shows **Irori picks**, choose an example and select **Review and install**. Pulse shows playtime. Backlog finds unplayed games. Insights opens Steam reviews and requirements. Bridge compares library snapshots. Community adds Irori release notes to News. Each is optional.
+
 ## Your first badge
 
-Start with [Build a badge](#badge). You'll edit one line of JavaScript. The **Community Lantern** label will appear on your game covers.
+If you see **Create an extension**, choose a starter and a new folder. Edit `index.js` in a text editor. Select **Test offline** to try your code with sample data, then **Test and pack** to save a tested ZIP. Use these buttons only with code you trust.
+
+Prefer the terminal? Start with [Build a badge](#badge). You'll edit one line of JavaScript. The **Community Lantern** label will appear on your game covers.
 
 Check `irori --help` first. Irori 1.7.1 includes three starters. If your build lists `ext test`, you can also run the tutorial without opening your library. If it lists `ext doctor`, run `irori ext doctor --probe` to check the helper.
 
@@ -42,6 +46,6 @@ Check `irori --help` first. Irori 1.7.1 includes three starters. If your build l
 
 ## Share your work
 
-Keep personal files, account details and test data outside the project folder. Include only files you can share. Check your ZIP in a fresh profile before sending it to anyone. A successful local check does not publish your extension. See the [release guide](https://github.com/irori-app/irori/blob/main/docs/EXTENSIONS.md#24-preparing-a-release-or-withdrawal) for review and withdrawal.
+To suggest a small example, follow the [community guide](https://github.com/irori-app/irori/tree/main/examples/extensions/community). Keep personal files, account details and test data outside the project folder. Include only files you can share. Check your ZIP in a fresh profile before sending it to anyone. A successful local check does not publish your extension. See the [release guide](https://github.com/irori-app/irori/blob/main/docs/EXTENSIONS.md#24-preparing-a-release-or-withdrawal) for review and withdrawal.
 
 ## Quick guides

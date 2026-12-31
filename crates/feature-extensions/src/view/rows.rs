@@ -24,6 +24,30 @@ use crate::model::{pack_targets_bigpicture, pack_targets_desktop, status_label_k
 use super::AddonsView;
 
 impl AddonsView {
+    fn extension_name(
+        &self,
+        ext: &InstalledExtensionInfo,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let selected_id = ext.manifest.id.clone();
+        let item = ext.clone();
+        Button::new(ElementId::Name(format!("extension-name-{ix}").into()))
+            .ghost()
+            .small()
+            .label(ext.manifest.name.clone())
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.selected = Some(selected_id.clone());
+                cx.notify();
+                if this.tab != crate::model::AddonsTab::Extensions
+                    || crate::slots_prefs::viewport_width_rems(w) < 67.
+                {
+                    crate::catalog::details::extension(item.clone(), w, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
     pub(super) fn render_extension_row(
         &self,
         ext: &InstalledExtensionInfo,
@@ -86,14 +110,7 @@ impl AddonsView {
                                     .flex_wrap()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(ext.manifest.name.clone()),
-                                    )
+                                    .child(self.extension_name(ext, ix, cx))
                                     .child(Pill::tonal(
                                         t(if is_store {
                                             "settings.addons.kind.store_adapter"

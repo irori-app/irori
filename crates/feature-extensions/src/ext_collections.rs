@@ -25,6 +25,9 @@ fn build_inputs(snapshot: &LibrarySnapshot, user: &UserData) -> Vec<CollectionFi
     snapshot
         .games
         .iter()
+        .filter(|g| {
+            !g.store_hidden && (user.hidden.is_empty() || !user.hidden.contains(&g.id().key()))
+        })
         .map(|g| {
             let id = g.id();
             let key = id.key();
@@ -86,7 +89,21 @@ async fn evaluate_inputs(
     results
         .into_iter()
         .map(|r| {
+            let thumbnails = r.game_keys.iter().take(8).cloned().collect();
+            let ranks = if r.ranked {
+                r.game_keys
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, k)| (k, i))
+                    .collect()
+            } else {
+                Default::default()
+            };
             let mut collection = ExtCollection::new(r.ext_id, r.id, r.name, r.game_keys);
+            collection.thumbnails = thumbnails;
+            collection.public = r.public;
+            collection.ranks = ranks;
             collection.series = r.series;
             collection.metric = r.metric;
             collection.caption = r.caption;
@@ -242,6 +259,15 @@ pub fn ensure(cx: &mut App) -> Entity<ExtCollectionsState> {
     state
 }
 
+pub(crate) fn sync_registered_extensions(cx: &mut App) {
+    if let Some(driver) = cx
+        .try_global::<ExtCollectionsGlobal>()
+        .map(|global| global._driver.clone())
+    {
+        driver.update(cx, |driver, cx| driver.refresh_if_needed(cx));
+    }
+}
+
 pub(crate) fn retry(cx: &mut App) {
     if let Some(driver) = cx
         .try_global::<ExtCollectionsGlobal>()
@@ -311,6 +337,17 @@ mod tests {
         let edited = build_inputs(&library, &user);
         assert_ne!(input_revision(&edited, 1), tagged);
         assert_ne!(input_revision(&edited, 1), input_revision(&edited, 2));
+    }
+
+    #[test]
+    fn hidden_titles_never_enter_a_collection_payload() {
+        let mut library = sample_library();
+        let mut user = UserData::default();
+        user.hidden.insert(library.games[0].id().key());
+        assert!(build_inputs(&library, &user).is_empty());
+        user.hidden.clear();
+        Arc::make_mut(&mut library.games[0]).store_hidden = true;
+        assert!(build_inputs(&library, &user).is_empty());
     }
 
     #[gpui_kit::test]

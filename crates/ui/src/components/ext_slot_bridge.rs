@@ -38,7 +38,15 @@ pub fn ui_slot_node_to_widget(node: &N) -> Option<W> {
         N::Card { title, children } => W::card(title.as_deref().map(s), map(children)),
         N::Row { children } => W::row(map(children)),
         N::Column { children } => W::column(map(children)),
-        N::Icon { .. } | N::Shelf { .. } => return None,
+        N::Transfer
+        | N::Chart { .. }
+        | N::Summary { .. }
+        | N::Shortcut { .. }
+        | N::Cover { .. }
+        | N::Table { .. }
+        | N::Guide { .. }
+        | N::Icon { .. }
+        | N::Shelf { .. } => return None,
     })
 }
 

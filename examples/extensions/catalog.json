@@ -1,0 +1,103 @@
+{
+  "irori.backlog": {
+    "api_version": "1",
+    "events": [
+      "collection.filter",
+      "ui.slot"
+    ],
+    "name": "Irori Backlog",
+    "permissions": {
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "2a3fb4e27e95ccfa7cd2fdc6894ffda936dc92195666ded22bcba5373afbb0bf",
+      "index.js": "e11d4a80a328cedacd8dddb99741f7935c0a4085ab5fec77aad66cc3a70f87ad"
+    },
+    "source": "official/backlog",
+    "version": "1.0.0"
+  },
+  "irori.bridge": {
+    "api_version": "1",
+    "events": [
+      "ui.slot"
+    ],
+    "name": "Irori Bridge",
+    "permissions": {
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "753434e7eef190a37beed467de971f5e82a618e1d8bcdee4c679fadf8c5ba05f",
+      "index.js": "98004df6bd9dbb8e37dd916fc63be60b503f1711e9c5060a8a9fbb33306f3245"
+    },
+    "source": "official/bridge",
+    "version": "1.0.0"
+  },
+  "irori.community": {
+    "api_version": "1",
+    "events": [
+      "feed.items"
+    ],
+    "name": "Irori Community",
+    "permissions": {
+      "hosts": [
+        "https://api.github.com",
+        "https://github.com"
+      ]
+    },
+    "sha256": {
+      "extension.json": "5520a58596d0c8e6ae0faec163d170be4f20423d79e70a4d7ca26c6dc4198c76",
+      "index.js": "e47105a3f11fda1f15b62de71286b4d89c3d3a2fdf339673289285ae28208210"
+    },
+    "source": "official/community",
+    "version": "1.0.0"
+  },
+  "irori.insights": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Insights",
+    "permissions": {
+      "hosts": [
+        "https://store.steampowered.com"
+      ],
+      "library_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "5317069436f69bd71722baf96c3d89a2396f85179a6b008e5d086dbad116a622",
+      "index.js": "a24529544895f7204b88c0e4cc9ba58759c93ee21e5e254c715403ba908a9862"
+    },
+    "source": "official/insights",
+    "version": "1.0.0"
+  },
+  "irori.pulse": {
+    "api_version": "1",
+    "events": [
+      "collection.filter",
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Pulse",
+    "permissions": {
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "ef9ce8913fa2ff13a8c0c05f966bac9ab719c00a7b2a78da1c5066743782bd61",
+      "index.js": "e22dd37eebb10ac06fb9cd3d8ca456cadf9efd32c29c00a54cc2a3a8352a6656"
+    },
+    "source": "official/pulse",
+    "version": "1.0.0"
+  }
+}

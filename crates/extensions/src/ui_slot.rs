@@ -76,6 +76,34 @@ pub enum UiSlotNode {
         /// Normalized progress value in `[0.0, 1.0]`.
         value: f32,
     },
+    Transfer,
+    Chart {
+        label: String,
+        values: Vec<u16>,
+    },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Summary {
+        source: String,
+        collection: String,
+    },
+    Shortcut {
+        source: String,
+        command: String,
+    },
+    Cover {
+        collection: String,
+        index: u8,
+        #[serde(default)]
+        hero: bool,
+    },
+    Guide {
+        label: String,
+        steps: Vec<String>,
+        action_id: String,
+    },
     List {
         children: Vec<UiSlotNode>,
     },
@@ -142,7 +170,8 @@ impl UiSlotNode {
     pub fn controls(&self) -> Vec<&Self> {
         fn visit<'a>(node: &'a UiSlotNode, out: &mut Vec<&'a UiSlotNode>) {
             match node {
-                UiSlotNode::Command { .. }
+                UiSlotNode::Guide { .. }
+                | UiSlotNode::Command { .. }
                 | UiSlotNode::Toggle { .. }
                 | UiSlotNode::Input { .. }
                 | UiSlotNode::Button { .. } => out.push(node),
@@ -197,7 +226,8 @@ pub fn validate_slot_tree(slot: UiSlotKind, root: &UiSlotNode) -> Result<()> {
         let mut special = std::collections::BTreeSet::new();
         for node in root.controls() {
             match node {
-                UiSlotNode::Command { action_id, .. }
+                UiSlotNode::Guide { action_id, .. }
+                | UiSlotNode::Command { action_id, .. }
                 | UiSlotNode::Toggle { action_id, .. }
                 | UiSlotNode::Input { action_id, .. } => {
                     if !seen.insert(action_id) {
@@ -330,6 +360,56 @@ fn validate_node(
     }
 }
 
+fn desktop_control(slot: UiSlotKind, node: &UiSlotNode, count: &mut usize) -> Result<()> {
+    if slot != UiSlotKind::SidebarPage {
+        bail!("desktop controls require sidebar_page");
+    }
+    let short = |s: &str| {
+        !s.trim().is_empty() && s.chars().count() <= 80 && !s.chars().any(char::is_control)
+    };
+    let extra = match node {
+        UiSlotNode::Transfer => 0,
+        UiSlotNode::Chart { label, values } if short(label) && (1..=28).contains(&values.len()) => {
+            0
+        }
+        UiSlotNode::Table { headers, rows }
+            if (1..=4).contains(&headers.len())
+                && rows.len() <= 16
+                && headers.iter().all(|s| short(s))
+                && rows
+                    .iter()
+                    .all(|row| row.len() == headers.len() && row.iter().all(|s| short(s))) =>
+        {
+            rows.len()
+        }
+        UiSlotNode::Summary { source, collection } if short(source) && short(collection) => 0,
+        UiSlotNode::Cover {
+            collection, index, ..
+        } if *index < 8 && short(collection) => 0,
+        UiSlotNode::Shortcut { source, command } if short(source) => {
+            validate_action_id(command)?;
+            0
+        }
+        UiSlotNode::Guide {
+            label,
+            steps,
+            action_id,
+        } if short(label) && (1..=6).contains(&steps.len()) => {
+            validate_action_id(action_id)?;
+            for step in steps {
+                validate_text("guide.step", step)?;
+            }
+            steps.len()
+        }
+        _ => bail!("invalid desktop control: check labels, rows, values and limits"),
+    };
+    *count += extra;
+    if *count > MAX_SLOT_NODES {
+        bail!("desktop controls exceed the node budget");
+    }
+    Ok(())
+}
+
 fn validate_section_node(
     slot: UiSlotKind,
     node: &UiSlotNode,
@@ -358,6 +438,13 @@ fn validate_section_node(
                 bail!("progress.value must be finite within 0.0..=1.0");
             }
         }
+        UiSlotNode::Transfer
+        | UiSlotNode::Chart { .. }
+        | UiSlotNode::Table { .. }
+        | UiSlotNode::Summary { .. }
+        | UiSlotNode::Cover { .. }
+        | UiSlotNode::Shortcut { .. }
+        | UiSlotNode::Guide { .. } => desktop_control(slot, node, node_count)?,
         UiSlotNode::Command { label, action_id }
         | UiSlotNode::Toggle {
             label, action_id, ..
@@ -667,3 +754,7 @@ mod interactive_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "ui_slot_desktop_tests.rs"]
+mod desktop_tests;

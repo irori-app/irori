@@ -59,22 +59,22 @@ async fn check_file(path: &Path) -> Result<(), HostFailure> {
     Ok(())
 }
 
-async fn boot(path: Result<PathBuf>) -> Result<SpawnedWorker> {
+async fn boot(path: Result<PathBuf>) -> Result<(SpawnedWorker, &'static str)> {
     let path = path.context(HostFailure::Startup)?;
     check_file(&path).await?;
-    let worker = match spawn_worker_for_probe(&path, &crate::sandbox::SandboxProbe::detect()).await
-    {
-        Ok(worker) => worker,
-        Err(e) => {
-            let reason = check_file(&path).await.err().unwrap_or_else(|| {
-                match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
-                    Some(std::io::ErrorKind::PermissionDenied) => HostFailure::NotExecutable,
-                    _ => HostFailure::Startup,
-                }
-            });
-            return Err(e.context(reason));
-        }
-    };
+    let (worker, isolation) =
+        match spawn_worker_for_probe(&path, &crate::sandbox::SandboxProbe::detect()).await {
+            Ok(worker) => worker,
+            Err(e) => {
+                let reason = check_file(&path).await.err().unwrap_or_else(|| {
+                    match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+                        Some(std::io::ErrorKind::PermissionDenied) => HostFailure::NotExecutable,
+                        _ => HostFailure::Startup,
+                    }
+                });
+                return Err(e.context(reason));
+            }
+        };
     // No untrusted bundle has been loaded at this point.
     let reply = worker
         .client
@@ -84,7 +84,7 @@ async fn boot(path: Result<PathBuf>) -> Result<SpawnedWorker> {
         v.get("ok").and_then(Value::as_bool) == Some(true)
             && v.get("loaded").and_then(Value::as_u64) == Some(0)
     }) {
-        return Ok(worker);
+        return Ok((worker, isolation));
     }
     close(worker).await;
     Err(HostFailure::Protocol.into())
@@ -107,7 +107,7 @@ impl Health {
         }
         #[cfg(test)]
         self.probes.fetch_add(1, Ordering::Relaxed);
-        let result = boot(path).await;
+        let result = boot(path).await.map(|(worker, _)| worker);
         let mut state = self.fault.lock();
         if let Err(e) = &result {
             let reason = e
@@ -142,6 +142,12 @@ impl ExtHostManager {
     /// Inspect the sibling file only. Does not load extension code.
     pub async fn check_installation(&self) -> Result<()> {
         Ok(check_file(&self.resolve_binary()?).await?)
+    }
+    /// CLI-only probe. Report which launcher actually answered the handshake.
+    pub(crate) async fn probe_mode(&self) -> Result<&'static str> {
+        let (worker, mode) = boot(self.resolve_binary()).await?;
+        close(worker).await;
+        Ok(mode)
     }
     /// User-triggered probe. Never executes a project or consumes a grant.
     pub async fn check_host(&self) -> Result<()> {

@@ -22,8 +22,8 @@ pub(super) fn run(args: &[String], capabilities: bool) -> Result<ExtCliOutput> {
             "events": ["metadata.resolve", "artwork.search", "feed.items", "collection.filter",
                 "launch.before", "ui.slot", "ui.action", "store.*"],
             "command_targets": ["palette", "game_menu"],
-            "sidebar_controls": ["list", "grid", "input", "toggle", "command"],
-            "collection_fields": ["game_keys", "series", "metric", "caption"],
+            "sidebar_controls": ["list", "grid", "input", "toggle", "command","chart","table","summary","cover","shortcut","guide","transfer"],
+            "collection_fields": ["game_keys", "series", "metric", "caption", "ranked", "public"],
             "slots": ["game_card_badge", "game_page_section", "sidebar_page", "bigpicture_shelf"],
             "limits": {
                 "max_nodes": crate::ui_slot::MAX_SLOT_NODES,
@@ -44,22 +44,25 @@ pub(super) fn run(args: &[String], capabilities: bool) -> Result<ExtCliOutput> {
         .build()?;
     let check = rt.block_on(async {
         if probe {
-            host.check_host().await
+            host.probe_mode().await
         } else {
-            host.check_installation().await
+            host.check_installation().await.map(|()| "not_probed")
         }
     });
+    let isolation = check.as_ref().ok().copied();
     let failure = check.err().map(|e| {
         e.downcast_ref::<HostFailure>()
             .copied()
             .unwrap_or(HostFailure::Startup)
     });
     let output = if json_mode {
-        json!({"version":version,"platform":std::env::consts::OS,"ok":failure.is_none(),"probe":probe,"failure":failure}).to_string()
+        json!({"version":version,"platform":std::env::consts::OS,"ok":failure.is_none(),"probe":probe,"failure":failure,"isolation":isolation}).to_string()
     } else if let Some(e) = failure {
         format!(
             "{e}. Install the complete Irori package for your platform, then run irori ext doctor --probe."
         )
+    } else if isolation == Some("process_hardening") {
+        "Warning: the helper answered using process hardening only. No OS sandbox wrapper was confirmed.".to_owned()
     } else if probe {
         "OK: irori-ext-host answered without loading any extension.".to_owned()
     } else {
@@ -79,7 +82,7 @@ mod tests {
         let report = super::run(&["--json".into()], false).unwrap();
         let fields: serde_json::Value = serde_json::from_str(&report.stdout).unwrap();
         assert_eq!(fields["probe"], false);
-        assert_eq!(fields.as_object().unwrap().len(), 5);
+        assert_eq!(fields.as_object().unwrap().len(), 6);
         assert!(super::run(&["--probe".into()], true).is_err());
         let caps = super::run(&[], true).unwrap();
         let data: serde_json::Value = serde_json::from_str(&caps.stdout).unwrap();

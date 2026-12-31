@@ -5,8 +5,11 @@
 //!
 //! `game_page_section` is owned directly by `crates/feature-game/src/page/ext_slots.rs`.
 
+mod bridge;
 mod cache;
 mod commands;
+pub mod desk_keys;
+mod desktop;
 pub use commands::{SidebarCommand, palette_commands, run_palette_command};
 
 use std::collections::HashSet;
@@ -588,6 +591,11 @@ pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
 struct SidebarSlotPageView {
     ext_id: String,
     title: SharedString,
+    bridge: Option<Entity<bridge::Transfer>>,
+    fields:
+        std::collections::HashMap<String, (String, Entity<gpui_kit::component::input::InputState>)>,
+    fields_rev: u64,
+    _data: Subscription,
     action_cancel: Option<CancellationToken>,
     _sub: Subscription,
 }
@@ -613,30 +621,10 @@ impl SidebarSlotPageView {
 
         commands::click(self.ext_id.clone(), action_id, cancel, window, cx);
     }
-
-    fn render_section(
-        &self,
-        section: &RenderedSlotSection,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let widget = ui_slot_node_to_widget(&section.node)?;
-        let weak = cx.entity().downgrade();
-        let cb = ext_slot_action_handler(move |action_id, window, cx| {
-            if let Some(entity) = weak.upgrade() {
-                entity.update(cx, |this, cx| this.dispatch_action(action_id, window, cx));
-            }
-        });
-        Some(render_ext_slot_widget(
-            &section.ext_id,
-            &widget,
-            Some(cb),
-            cx,
-        ))
-    }
 }
 
 impl Render for SidebarSlotPageView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rev = current_library_revision(cx);
         let cached = if is_ext_suppressed(cx) {
             None
@@ -653,7 +641,16 @@ impl Render for SidebarSlotPageView {
         let content = cached
             .as_deref()
             .and_then(|list| list.iter().find(|sec| sec.ext_id == self.ext_id))
-            .and_then(|sec| self.render_section(sec, cx))
+            .map(|sec| {
+                let version=backend(cx).ext_host.extension_revision();
+                if self.fields_rev!=version{ self.fields.clear();self.bridge=None;self.fields_rev=version; }
+                if !self.fields.is_empty(){
+                    let controls=sec.node.controls();
+                    self.fields.retain(|key,(text,_)|controls.iter().any(|ctrl|matches!(ctrl,UiSlotNode::Input{action_id,label} if action_id==key && label==text)));
+                }
+                let mut position=0;
+                self.panel(&sec.node,&mut position,window,cx)
+            })
             .unwrap_or_else(|| {
                 let msg = if loading {
                     t("shell.addons.slot.loading")
@@ -667,7 +664,10 @@ impl Render for SidebarSlotPageView {
             CapsuleBtnVariant::Outline,
             None,
             t("shell.addons.slot.refresh"),
-            move |_, _, cx| refresh_slot_now(UiSlotKind::SidebarPage, None, "", cx),
+            move |_, _, cx| {
+                crate::ext_collections::retry(cx);
+                refresh_slot_now(UiSlotKind::SidebarPage, None, "", cx);
+            },
         );
         v_flex()
             .size_full()
@@ -681,6 +681,7 @@ impl Render for SidebarSlotPageView {
                     .child(
                         row_between()
                             .child(heading_xs(self.title.clone(), cx))
+                            .child(desk_keys::replace_control(self.ext_id.clone(), cx))
                             .child(refresh),
                     )
                     .child(content),
@@ -711,7 +712,13 @@ pub fn sidebar_pages(cx: &App) -> Vec<AddonSidebarEntry> {
                     cx.new(|cx| {
                         let model = install_slot_host(cx);
                         let _sub = cx.observe(&model, |_, _, cx| cx.notify());
+                        let data = crate::ext_collections::ensure(cx);
+                        cx.defer(crate::ext_collections::sync_registered_extensions);
                         SidebarSlotPageView {
+                            bridge: None,
+                            fields: Default::default(),
+                            fields_rev: 0,
+                            _data: cx.observe(&data, |_, _, cx| cx.notify()),
                             ext_id,
                             title,
                             action_cancel: None,

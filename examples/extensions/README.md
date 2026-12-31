@@ -2,6 +2,8 @@
 
 Let's put a **Ready** badge on a game cover. You need Irori and a text editor. Everything in this example works offline.
 
+**Prefer buttons?** Open **Stores → Addons → Create an extension** if available. Pick a starter, choose a new folder and edit `index.js`. Use **Test offline** to try your code with sample data. **Test and pack** tests the ZIP and saves it under a new name outside the project. Both buttons run code. Only use them with projects you trust.
+
 ## 1. Create a badge
 
 Open a terminal in a folder where you keep projects. Run these commands one at a time.
@@ -30,9 +32,10 @@ Prefer to try it with a made-up game? If `irori --help` lists `ext test`, run `i
 ```sh
 irori ext build community.lantern
 irori ext check community.lantern.irori-ext.zip --hub
+irori ext test community.lantern.irori-ext.zip --event ui.slot
 ```
 
-Share only the checked ZIP. Keep personal files and credentials out of the project folder. To install a trusted ZIP, open **Settings → Addons → Installed → Install file**. Review what it asks for. You can turn it off on the same screen.
+Only run the last command on your own or trusted code in a build with `ext test`. Share only the checked ZIP. Keep personal files and credentials out of the project folder. To install a trusted ZIP, open **Settings → Addons → Installed → Install file**. Review what it asks for. You can turn it off on the same screen.
 
 ## If nothing appears
 
@@ -41,6 +44,8 @@ Check that Irori has fully quit before starting the preview. If the app says the
 ![The missing helper warning in Addons with Retry and Copy diagnostics](../../docs/images/extensions/repair.webp)
 
 ## Try another idea
+
+Try [five optional extensions](official/README.md) or [share a small example](community/README.md).
 
 | Example | What it does | What it needs |
 | --- | --- | --- |

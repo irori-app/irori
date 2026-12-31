@@ -216,3 +216,24 @@ fn sidebar_fixtures_never_expose_a_game_and_badges_cannot_handle_actions() {
     std::fs::write(&file, serde_json::to_vec(&m).unwrap()).unwrap();
     assert!(execute(&args, test_host()).is_err());
 }
+
+#[test]
+fn offline_runner_tests_the_archive_and_rejects_bad_nodes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("community.demo");
+    handle_ext_new(&path, ExtensionKind::UiSlot).unwrap();
+    let zip = tmp.path().join("sample.zip");
+    let args = [zip.display().to_string()];
+    crate::dx::handle_ext_build_to(&path, Some(&zip)).unwrap();
+    assert_eq!(
+        execute(&args, test_host()).unwrap()["results"]["ui.slot"]["type"],
+        "badge"
+    );
+    std::fs::write(
+        path.join("index.js"),
+        r#"irori.registerHook("ui.slot",()=>({type:"badje"}));"#,
+    )
+    .unwrap();
+    crate::dx::handle_ext_build_to(&path, Some(&zip)).unwrap();
+    assert!(format!("{:#}", execute(&args, test_host()).unwrap_err()).contains("badje"));
+}

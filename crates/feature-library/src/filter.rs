@@ -1291,6 +1291,21 @@ pub(crate) fn apply_with_ext(
     if let Some(px) = prefixes {
         games.retain(|g| px.retains_game(&g.id(), filter.prefix.as_deref()));
     }
+    // A ranked preset is reversible. Preserve the user's sort for mixed selections.
+    if filter.ext_collections.len() == 1
+        && filter.categories.is_empty()
+        && filter.smart_categories.is_empty()
+        && let Some(col) = ext_collections
+            .iter()
+            .find(|c| filter.ext_collections.contains(&c.key) && !c.ranks.is_empty())
+    {
+        games.sort_by_key(|g| {
+            col.ranks
+                .get(g.key_str().as_str())
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
+    }
     games
 }
 

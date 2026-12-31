@@ -237,3 +237,48 @@ fn view_filter_and_chips_handle_extension_collections() {
     assert!(f.ext_collections.is_empty());
     assert!(!f.has_categories());
 }
+
+#[test]
+fn ranked_collection_reorders_only_while_selected() {
+    let library = sample_library();
+    let user = UserData::default();
+    let categories = CategoryIndex::build(
+        IndexKey::default(),
+        &library,
+        &user,
+        &irori_services::smart_categories::Inputs::default(),
+        &chrono::Local,
+    );
+    let mut preset = ExtCollection::new(
+        "test.ranked",
+        "games",
+        "Played",
+        ["legendary:hades".to_owned(), "steam:620".to_owned()],
+    );
+    preset.ranks = [
+        ("steam:620".to_owned(), 0),
+        ("legendary:hades".to_owned(), 1),
+    ]
+    .into();
+    let key = preset.key.clone();
+    let columns = [preset];
+    let empty = HashSet::new();
+    let achievements = AchievementIndex::default();
+    let ctx = ExtFilterCtx {
+        stores: &[],
+        library: &library,
+        user: &user,
+        categories: &categories,
+        updates: &empty,
+        missing: &empty,
+        achievements: &achievements,
+        prefixes: None,
+        ext_collections: &columns,
+    };
+    let mut f = ViewFilter::default();
+    let before = apply_with_ext(&f, &ctx);
+    f.ext_collections.insert(key.clone());
+    assert_eq!(titles(&apply_with_ext(&f, &ctx)), ["Portal 2", "Hades"]);
+    f.ext_collections.remove(&key);
+    assert_eq!(titles(&apply_with_ext(&f, &ctx)), titles(&before));
+}

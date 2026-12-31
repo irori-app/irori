@@ -252,6 +252,8 @@ fn parse_extension_collections(
             id,
             name,
             game_keys,
+            ranked: obj.get("ranked").and_then(Value::as_bool) == Some(true),
+            public: obj.get("public").and_then(Value::as_bool) == Some(true),
             metric: obj
                 .get("metric")
                 .and_then(Value::as_u64)

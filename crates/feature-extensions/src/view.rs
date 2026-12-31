@@ -2,8 +2,10 @@
 //! and Functional Extensions / Custom Store Adapters.
 
 mod actions;
+mod gallery;
 mod rows;
 pub(crate) mod runtime;
+mod workshop;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Entity};
 use irori_ui::{components::icon_capsule, i18n::LanguageStamp};
@@ -48,6 +50,7 @@ pub(crate) fn refresh_signal(cx: &mut gpui_kit::App) -> gpui_kit::Entity<u64> {
 /// ephemeral `--ext-dev` session extension that does not touch `settings.json`).
 pub(crate) fn notify_addons_changed(cx: &mut gpui_kit::App) {
     crate::slot_host::refresh_potential_slots(cx);
+    crate::ext_collections::sync_registered_extensions(cx);
     notify_inventory_changed(cx);
 }
 
@@ -65,6 +68,8 @@ pub struct AddonsView {
     query: Entity<InputState>,
     language: LanguageStamp,
     checking: bool,
+    featured: Option<usize>,
+    selected: Option<String>,
     pub(super) tab: AddonsTab,
     pub(super) snapshot: AddonsSnapshot,
     pub(super) loading: bool,
@@ -94,6 +99,8 @@ impl AddonsView {
             query,
             language: LanguageStamp::new(),
             checking: false,
+            featured: None,
+            selected: None,
             browse: None,
             tab: AddonsTab::All,
             snapshot: AddonsSnapshot::default(),
@@ -160,6 +167,7 @@ impl AddonsView {
     ) -> crate::consent_modal::OnAddonsChanged {
         let weak = cx.entity().downgrade();
         Rc::new(move |window, cx| {
+            crate::ext_collections::sync_registered_extensions(cx);
             if let Err(e) = weak.update(cx, |this, cx| this.refresh_snapshot(window, cx)) {
                 tracing::debug!("addons view dropped before callback reload: {e:#}");
             }
@@ -200,7 +208,7 @@ impl AddonsView {
                 .rounded(CAPSULE_RADIUS)
                 .icon(IconName::BookOpen)
                 .label(t("settings.addons.runtime.create"))
-                .on_click(|_, w, cx| crate::help::show_guide(crate::help::Topic::Badge, w, cx)),
+                .on_click(|_, w, cx| workshop::open_studio(w, cx)),
         )
     }
     fn filter_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -239,6 +247,44 @@ impl AddonsView {
     }
 }
 
+impl AddonsView {
+    fn extension_section(
+        &self,
+        extensions: &[&irori_extensions::InstalledExtensionInfo],
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rows: Vec<AnyElement> = extensions
+            .iter()
+            .enumerate()
+            .map(|(ix, ext)| self.render_extension_row(ext, ix, cx))
+            .collect();
+        let rows = SectionCard::new()
+            .id("addons-extensions-card".into())
+            .debug_selector("addons-extensions-card".into())
+            .first(true)
+            .title(t("settings.addons.section.extensions"))
+            .rows(rows);
+        let active = extensions
+            .iter()
+            .find(|ext| Some(&ext.manifest.id) == self.selected.as_ref())
+            .or_else(|| extensions.first());
+        if wide
+            && self.tab == AddonsTab::Extensions
+            && let Some(ext) = active
+        {
+            h_flex()
+                .w_full()
+                .gap_3()
+                .items_start()
+                .child(div().flex_1().min_w_0().child(rows))
+                .child(self.details(ext, cx))
+                .into_any_element()
+        } else {
+            rows.into_any_element()
+        }
+    }
+}
 impl Render for AddonsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hairline = hairline_color(cx);
@@ -289,6 +335,14 @@ impl Render for AddonsView {
             ));
         }
 
+        let wide = crate::slots_prefs::viewport_width_rems(window) >= 67.;
+        if !self.loading
+            && !self.snapshot.suppressed
+            && self.tab != AddonsTab::Packs
+            && query.trim().is_empty()
+        {
+            body = body.child(self.gallery(wide, cx));
+        }
         if extensions.is_empty() && packs.is_empty() && !self.loading {
             let filtered = !query.trim().is_empty();
             let title = if filtered {
@@ -332,19 +386,7 @@ impl Render for AddonsView {
             body = body.child(empty);
         } else {
             if !extensions.is_empty() {
-                let rows: Vec<AnyElement> = extensions
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, ext)| self.render_extension_row(ext, ix, cx))
-                    .collect();
-                body = body.child(
-                    SectionCard::new()
-                        .id("addons-extensions-card".into())
-                        .debug_selector("addons-extensions-card".into())
-                        .first(true)
-                        .title(t("settings.addons.section.extensions"))
-                        .rows(rows),
-                );
+                body = body.child(self.extension_section(&extensions, wide, cx));
             }
             if !packs.is_empty() {
                 let rows: Vec<AnyElement> = packs

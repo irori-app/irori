@@ -3,6 +3,8 @@
 //! `crates/irori/src/headless.rs` (Pilar 2.4).
 
 mod diagnostics;
+pub mod projects;
+pub mod snapshot;
 mod test_runner;
 mod validate;
 
@@ -299,7 +301,11 @@ pub fn handle_ext_check(path: &Path, hub: bool, json: bool) -> Result<ExtCliOutp
         serde_json::to_string_pretty(&report).context("serialize extension validation report")?
             + "\n"
     } else {
-        validate::format_human_ext_report(&report)
+        let mut message = validate::format_human_ext_report(&report);
+        if report.is_ok() {
+            message.push_str("Structure only. To run trusted code with sample data, use irori ext test on this folder or ZIP.\n");
+        }
+        message
     };
     Ok(ExtCliOutput {
         exit_code,
