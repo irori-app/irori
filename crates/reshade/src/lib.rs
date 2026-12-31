@@ -29,8 +29,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agility;
 pub mod compat;
 pub mod detect;
+pub mod dlss;
 pub mod download;
 pub mod fetch;
 pub mod install;
@@ -48,17 +50,25 @@ use std::path::PathBuf;
 use irori_core::GameId;
 use serde::{Deserialize, Serialize};
 
+pub use agility::{
+    AgilitySdkInfo, agility_proxy_conflict, detect_agility_sdk, recommended_safe_proxy,
+};
 pub use compat::{CompatEntry, CompatList};
 pub use detect::Detection;
+pub use dlss::{
+    BackupRecord, DiscoveredNgxFile, DlssLibraryEntry, DlssLibraryIndex, DlssSlotSelection,
+    GameNgxSlot, NgxDllKind,
+};
 pub use install::{InstallRequest, Step, install};
 pub use journal::{
     ExistingDllKind, FileRecord, FileSource, Manifest, ModSource, RemoveReport, StagedFile,
 };
 pub use layer::GraphicsMod;
 pub use optiscaler::{
-    FgInput, FgOutput, GpuDriverMode, OptiscalerCatalog, OptiscalerChannel, OptiscalerConfig,
-    OptiscalerEndpoints, OptiscalerInstallRequest, OptiscalerInstallResult,
-    OptiscalerReconfigureOptions, OptiscalerRelease, ProxyDll, UpscalerChoice,
+    FgInput, FgOutput, GpuDriverMode, LocalOptiscalerArchiveRequest, OptiscalerCatalog,
+    OptiscalerChannel, OptiscalerConfig, OptiscalerEndpoints, OptiscalerInstallRequest,
+    OptiscalerInstallResult, OptiscalerReconfigureOptions, OptiscalerRelease, ProxyDll,
+    UpscalerChoice,
 };
 pub use pe::{Machine, PeInfo};
 pub use reshade_ini::{ReshadeConfig, ReshadeConfigPatch, ReshadeKey};
@@ -134,6 +144,14 @@ pub enum ReshadeError {
     NoAddonBuild,
     #[error("Another RenoDX mod, {name}, is already in the game folder")]
     AddonTaken { name: String },
+    #[error("The chosen file is not a valid NVIDIA NGX / DLSS DLL (nvngx_*.dll)")]
+    NotNgxDll,
+    #[error("The chosen NGX / DLSS DLL is not built for 64-bit Windows")]
+    NgxArch,
+    #[error("The chosen file is not a valid OptiScaler archive: {reason}")]
+    InvalidOptiscalerArchive { reason: String },
+    #[error("This DLSS DLL is still used by {games} installed game(s)")]
+    DlssInUse { games: usize },
 }
 
 impl ReshadeError {

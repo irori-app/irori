@@ -452,6 +452,7 @@ fn reshade_manifest(dir: &Path) -> Manifest {
         addon: true,
         source: None,
         optiscaler: None,
+        backups: Vec::new(),
     }
 }
 

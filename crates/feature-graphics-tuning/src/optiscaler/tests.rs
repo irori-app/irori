@@ -21,6 +21,7 @@ fn sample_manifest(config: OptiscalerConfig) -> Manifest {
         addon: false,
         source: None,
         optiscaler: Some(config),
+        backups: Vec::new(),
     }
 }
 
@@ -422,6 +423,7 @@ fn scenario_execution_automatic_target_and_cancelled_proxy_replacement(
                 "dxgi.dll".into(),
                 ExistingDllKind::Unknown,
                 false,
+                None,
                 window,
                 cx,
             );

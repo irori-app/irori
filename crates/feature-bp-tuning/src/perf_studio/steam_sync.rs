@@ -64,7 +64,10 @@ impl BpTuningView {
                 st.optiscaler_version,
                 st.optiscaler_unmanaged,
                 st.optiscaler_anr_fg,
-            ) = (None, None, false);
+                st.optiscaler_agility_sdk,
+            ) = (None, None, false, false);
+            st.optiscaler_anticheat.clear();
+            st.dlss_status = None;
             st.steam_extras = Default::default();
             return clear_steam_status(st, SteamSyncStatus::NotSteam);
         };
@@ -96,12 +99,13 @@ impl BpTuningView {
                     .await;
                 (kind == ExistingDllKind::Optiscaler).then_some(kind)
             };
+            let dlss = b_opti.dlss_game_status(&opti_id).await.ok();
             let extras = b_opti.load_steam_launch_extras(&opti_id).await;
-            (local, unmanaged, extras)
+            (local, unmanaged, dlss, extras)
         });
         let expected_opti_id = id.clone();
         st._opti_probe_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((local, unmanaged, extras)) = opti_task.await else {
+            let Ok((local, unmanaged, dlss, extras)) = opti_task.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -119,7 +123,15 @@ impl BpTuningView {
                     st.optiscaler_anr_fg = manifest
                         .and_then(|m| m.optiscaler.as_ref())
                         .is_some_and(|c| c.enable_anr_fg);
+                    st.optiscaler_agility_sdk =
+                        local.as_ref().ok().is_some_and(|s| s.agility_sdk.detected);
+                    st.optiscaler_anticheat = local
+                        .as_ref()
+                        .ok()
+                        .map(|s| s.anticheat.clone())
+                        .unwrap_or_default();
                     st.optiscaler_unmanaged = unmanaged;
+                    st.dlss_status = dlss;
                     st.steam_extras = extras;
                     st.extras_ready = true;
                     this.recompute_steam_sync_status(cx);

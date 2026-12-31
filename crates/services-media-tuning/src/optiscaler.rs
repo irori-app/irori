@@ -6,6 +6,8 @@
 //! variables.
 
 mod anr_updates;
+mod local_archive;
+mod types;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,129 +17,17 @@ use anyhow::{Context as _, Result, bail};
 use irori_core::{CancellationToken, GameId, Runner, install::ProgressSink};
 use irori_reshade::optiscaler::{
     self, GpuDriverMode, OptiscalerChannel, OptiscalerConfig, OptiscalerEndpoints,
-    OptiscalerInstallRequest, OptiscalerReconfigureOptions, OptiscalerRelease,
+    OptiscalerInstallRequest, OptiscalerReconfigureOptions, ProxyDll,
 };
 use irori_reshade::{
-    Detection, ExistingDllKind, GraphicsMod, Manifest, RemoveReport, ReshadeError, Step, journal,
+    AgilitySdkInfo, ExistingDllKind, GraphicsMod, Manifest, RemoveReport, ReshadeError, Step,
+    journal,
 };
 use irori_settings_schema::OptiscalerDefaults;
 
 use crate::Svc;
 use crate::reshade::{anticheat_of, load};
-
-/// What the OptiScaler panel shows for one game.
-#[derive(Debug, Clone, Default)]
-pub struct OptiscalerStatus {
-    /// The installed OptiScaler manifest, when installed.
-    pub manifest: Option<Manifest>,
-    /// The release channel checked for [`Self::latest`].
-    pub channel: OptiscalerChannel,
-    /// Latest release in [`Self::channel`], when GitHub or cache could be read.
-    pub latest: Option<OptiscalerRelease>,
-    /// Latest Apex Neural Rendering FG release, when ANR FG is installed and
-    /// GitHub or cache could be read.
-    pub latest_anr_fg: Option<OptiscalerRelease>,
-    /// Why the release check failed, if it did.
-    pub catalog_error: Option<String>,
-    /// Unix time at which a GitHub rate limit on the release check expires.
-    pub catalog_limited_until: Option<u64>,
-    /// Auto-detected 64-bit game executable and target folder, when found.
-    pub detected: Option<Detection>,
-    /// Anticheat systems AreWeAntiCheatYet lists for the game (ask before
-    /// installing).
-    pub anticheat: Vec<String>,
-}
-
-impl OptiscalerStatus {
-    /// Whether the OptiScaler binary itself has a newer release in
-    /// [`Self::channel`], or the selected channel differs from the installed
-    /// channel.
-    pub fn optiscaler_update_available(&self) -> bool {
-        let (Some(manifest), Some(latest)) = (&self.manifest, &self.latest) else {
-            return false;
-        };
-        if !manifest.complete {
-            return false;
-        }
-        if manifest
-            .optiscaler
-            .as_ref()
-            .is_some_and(|cfg| cfg.channel != self.channel)
-        {
-            return true;
-        }
-        optiscaler::is_newer_release(self.channel, &manifest.version, &latest.version)
-    }
-
-    /// Whether an installed ANR FG companion has a newer release available.
-    pub fn anr_fg_update_available(&self) -> bool {
-        let (Some(manifest), Some(latest_anr)) = (&self.manifest, &self.latest_anr_fg) else {
-            return false;
-        };
-        if !manifest.complete {
-            return false;
-        }
-        manifest.optiscaler.as_ref().is_some_and(|cfg| {
-            cfg.enable_anr_fg
-                && optiscaler::is_newer_anr_fg_release(
-                    cfg.anr_fg_version.as_deref(),
-                    &latest_anr.version,
-                )
-        })
-    }
-
-    /// Whether a newer release of OptiScaler or its enabled ANR FG companion is
-    /// available, or the selected channel differs from the installed channel.
-    pub fn update_available(&self) -> bool {
-        self.optiscaler_update_available() || self.anr_fg_update_available()
-    }
-
-    /// Persisted OptiScaler options of the installed manifest, if present.
-    pub fn installed_config(&self) -> Option<&OptiscalerConfig> {
-        self.manifest.as_ref()?.optiscaler.as_ref()
-    }
-
-    /// Game executable OptiScaler is installed beside, or the auto-detected one.
-    pub fn target_exe(&self) -> Option<&Path> {
-        self.manifest
-            .as_ref()
-            .map(|m| m.exe.as_path())
-            .or_else(|| self.detected.as_ref().map(|d| d.exe.as_path()))
-    }
-
-    /// Game directory OptiScaler is installed in, or the auto-detected one.
-    pub fn target_dir(&self) -> Option<&Path> {
-        self.manifest
-            .as_ref()
-            .map(|m| m.dir.as_path())
-            .or_else(|| self.detected.as_ref().map(|d| d.dir.as_path()))
-    }
-}
-
-/// Parameters for installing or updating OptiScaler for one game.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct OptiscalerInstallParams {
-    /// OptiScaler options (channel, GPU driver mode, proxy DLL, OptiPatcher).
-    pub config: OptiscalerConfig,
-    /// Explicit executable chosen by the user, overriding auto-detection.
-    pub chosen_exe: Option<PathBuf>,
-    /// Explicitly confirmed by the user to overwrite an unmanaged file already
-    /// occupying the target proxy slot.
-    pub overwrite_proxy: bool,
-}
-
-impl OptiscalerInstallParams {
-    /// Build install parameters honoring the game's configured OptiScaler
-    /// defaults (including `Stable` vs `Nightly` channel, proxy DLL, GPU mode,
-    /// and upscaler preferences).
-    pub fn from_defaults(defaults: &OptiscalerDefaults, overwrite_proxy: bool) -> Self {
-        Self {
-            config: OptiscalerConfig::from_defaults(defaults),
-            chosen_exe: None,
-            overwrite_proxy,
-        }
-    }
-}
+pub use types::{OptiscalerInstallParams, OptiscalerStatus};
 
 /// If `err` failed because an unmanaged DLL already occupies the proxy slot,
 /// return the conflicting file name (e.g. `"dxgi.dll"`).
@@ -328,6 +218,25 @@ impl Svc {
         let ((latest, catalog_error, catalog_limited_until), latest_anr_fg, detected, anticheat) =
             tokio::join!(release_fut, anr_fg_fut, detect_fut, anticheat_of(&game));
 
+        let (agility_sdk, safe_proxy) = match game.install_path() {
+            Some(root) => {
+                let exe = manifest
+                    .as_ref()
+                    .map(|m| m.exe.clone())
+                    .or_else(|| detected.as_ref().map(|d| d.exe.clone()));
+                let dir = manifest
+                    .as_ref()
+                    .map(|m| m.dir.clone())
+                    .or_else(|| detected.as_ref().map(|d| d.dir.clone()));
+                irori_core::task::spawn_blocking(move || {
+                    local_archive::probe_agility_for_target(&root, exe.as_deref(), dir.as_deref())
+                })
+                .await
+                .unwrap_or((AgilitySdkInfo::default(), ProxyDll::Dxgi))
+            }
+            None => (AgilitySdkInfo::default(), ProxyDll::Dxgi),
+        };
+
         Ok(OptiscalerStatus {
             manifest,
             channel,
@@ -337,6 +246,8 @@ impl Svc {
             catalog_limited_until,
             detected,
             anticheat,
+            agility_sdk,
+            safe_proxy,
         })
     }
 
@@ -384,6 +295,9 @@ impl Svc {
             Some(prev) => prev.anticheat.clone(),
             None => anticheat_of(&game).await,
         };
+        let prev_agility = previous
+            .as_ref()
+            .map(|p| (p.agility_sdk.clone(), p.safe_proxy));
         let detected = if already_complete {
             None
         } else if let Some(prev_det) = previous.and_then(|p| p.detected) {
@@ -398,6 +312,26 @@ impl Svc {
         } else {
             None
         };
+        let (agility_sdk, safe_proxy) = match (prev_agility, game.install_path()) {
+            (Some(cached), _) if cached.0.detected => cached,
+            (_, Some(root)) => {
+                let exe = manifest
+                    .as_ref()
+                    .map(|m| m.exe.clone())
+                    .or_else(|| detected.as_ref().map(|d| d.exe.clone()));
+                let dir = manifest
+                    .as_ref()
+                    .map(|m| m.dir.clone())
+                    .or_else(|| detected.as_ref().map(|d| d.dir.clone()));
+                irori_core::task::spawn_blocking(move || {
+                    local_archive::probe_agility_for_target(&root, exe.as_deref(), dir.as_deref())
+                })
+                .await
+                .unwrap_or((AgilitySdkInfo::default(), ProxyDll::Dxgi))
+            }
+            (Some(cached), None) => cached,
+            (None, None) => (AgilitySdkInfo::default(), ProxyDll::Dxgi),
+        };
 
         Ok(OptiscalerStatus {
             manifest,
@@ -408,6 +342,8 @@ impl Svc {
             catalog_limited_until,
             detected,
             anticheat,
+            agility_sdk,
+            safe_proxy,
         })
     }
 
@@ -459,6 +395,7 @@ impl Svc {
             config: cfg,
             chosen_exe: Some(prev.exe.clone()),
             overwrite_proxy: false,
+            local_archive: None,
         };
         self.configure_optiscaler(
             id,
@@ -578,12 +515,17 @@ impl Svc {
     async fn install_optiscaler_with(
         &self,
         id: &GameId,
-        params: OptiscalerInstallParams,
+        mut params: OptiscalerInstallParams,
         endpoints: OptiscalerEndpoints,
         step: Arc<dyn Fn(Step) + Send + Sync>,
         progress: ProgressSink,
         cancel: CancellationToken,
     ) -> Result<Manifest> {
+        if let Some(archive_path) = params.local_archive.take() {
+            return self
+                .install_optiscaler_local_archive(id, archive_path, params, step, cancel)
+                .await;
+        }
         let game = self.graphics_mod_game(id, GraphicsMod::Optiscaler)?;
         let _busy = self.graphics_mod_ready(id, GraphicsMod::Optiscaler)?;
         let root = game.install_path().context("The game has no folder")?;

@@ -536,6 +536,7 @@
   "bigpicture.perf.conflict.lsfg_dll": "找不到 Lossless.dll。請透過 Steam 安裝 Lossless Scaling 以使用 LSFG-VK。",
   "bigpicture.perf.conflict.mako_missing": "此系統未安裝 MAKO 影格生成層。",
   "bigpicture.perf.customize_hud_desc": "選擇版面與指標並即時預覽",
+  "bigpicture.perf.dlss_desc": "切換、更換或還原已匯入的本機 DLSS / NGX DLL。",
   "bigpicture.perf.flow_scale": "光流比例",
   "bigpicture.perf.font_size": "字體大小",
   "bigpicture.perf.fps_gamescope_desc": "已啟用 Gamescope：下次啟動時透過 DXVK/VKD3D 生效（關閉 Gamescope 可即時調整）",

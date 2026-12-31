@@ -508,26 +508,17 @@ impl BpTuningView {
                 }
                 return;
             }
-            PickerKind::OptiscalerAction => {
-                let enabled = self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.optiscaler_enabled == Some(true));
-                self.close_picker(cx);
-                match ix {
-                    0 => self.toggle_perf_optiscaler_enabled(!enabled, cx),
-                    1 => self.install_perf_optiscaler(true, cx),
-                    2 => self.remove_perf_optiscaler(cx),
-                    _ => {}
-                }
-                return;
-            }
+            PickerKind::OptiscalerAction => return self.apply_optiscaler_action_picker(ix, cx),
             PickerKind::OptiscalerOverwrite { .. } => {
                 self.close_picker(cx);
                 if ix == 1 {
                     self.install_perf_optiscaler(true, cx);
                 }
                 return;
+            }
+            PickerKind::DlssSwap => return self.handle_dlss_picker_choice(ix, cx),
+            PickerKind::DlssAntiCheatConfirm { action, .. } => {
+                return self.apply_dlss_confirm_picker(action, ix, cx);
             }
             PickerKind::EndSession {
                 id,
@@ -729,6 +720,32 @@ impl BpTuningView {
         .detach();
         self.recompute_steam_sync_status(cx);
         cx.notify();
+    }
+
+    fn apply_optiscaler_action_picker(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let enabled = self
+            .perf_studio
+            .as_ref()
+            .is_some_and(|s| s.optiscaler_enabled == Some(true));
+        self.close_picker(cx);
+        match ix {
+            0 => self.toggle_perf_optiscaler_enabled(!enabled, cx),
+            1 => self.install_perf_optiscaler(true, cx),
+            2 => self.remove_perf_optiscaler(cx),
+            _ => {}
+        }
+    }
+
+    fn apply_dlss_confirm_picker(
+        &mut self,
+        action: irori_ui_bigpicture::types::DlssPickerAction,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_picker(cx);
+        if ix == 1 {
+            self.execute_dlss_picker_action(action, cx);
+        }
     }
 
     pub(super) fn confirm_ludusavi_restore(

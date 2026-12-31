@@ -375,12 +375,28 @@ impl OptiscalerPanel {
             picker.into_any_element(),
             cx,
         );
+        let mut import_archive = CapsuleBtn::ghost(
+            "optiscaler-import-archive",
+            t("settings.optiscaler.import_archive"),
+        );
+        import_archive.size = gpui_kit::component::Size::XSmall;
+        import_archive.icon = Some(IconName::Package);
+        import_archive.disabled = busy;
+        import_archive.on_click = Some(Box::new(cx.listener(|this, _, w, cx| {
+            this.import_local_archive(w, cx);
+        })));
+        let channel_ctrl = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .child(channels)
+            .child(import_archive);
         let channel = row(
             "opti-channel",
             t("settings.optiscaler.channel.label"),
             Some(hint),
             t("settings.optiscaler.channel.help"),
-            channels,
+            channel_ctrl.into_any_element(),
             cx,
         );
         SectionCard::new()
@@ -532,6 +548,7 @@ impl OptiscalerPanel {
             .child(self.render_hero_card(status, cx))
             .children(self.warnings(status, cx))
             .child(grid)
+            .child(self.render_dlss_section(cx))
             .into_any_element()
     }
 }

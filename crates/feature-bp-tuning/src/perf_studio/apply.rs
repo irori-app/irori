@@ -13,10 +13,10 @@ use super::descriptors::{
 };
 use super::{
     AFMF_MIN_FPS, GAMESCOPE_SCALERS, MAKO_TARGET_FPS, OPTI_SPOOF_STATES, PerfRow,
-    active_frame_gen_method, active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4,
-    has_gamescope_bin, has_mangohud_bin, step_bg_alpha, step_flow_scale, step_font_scale,
-    step_gamescope_resolution, step_hud_orientation, step_hud_position_six, step_hud_preset_all,
-    step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped, step_slice, step_str_slice,
+    active_frame_gen_method, apply_frame_gen_method, has_gamescope_bin, has_mangohud_bin,
+    step_bg_alpha, step_flow_scale, step_font_scale, step_gamescope_resolution,
+    step_hud_orientation, step_hud_position_six, step_hud_preset_all, step_lsfg_multiplier,
+    step_opti_latency_flex, step_percent_clamped, step_slice, step_str_slice,
     step_studio_fps_limit, step_vsync, visible_frame_gen_methods,
 };
 use crate::BpTuningView;
@@ -256,6 +256,7 @@ impl BpTuningView {
                 }
             }
             PerfRow::OptiInstall => self.install_perf_optiscaler(false, cx),
+            PerfRow::DlssSwap => self.open_picker(crate::picker::PickerKind::DlssSwap, cx),
             PerfRow::GamescopeUpscale => self.mutate_perf(
                 move |g| {
                     let cur = if g.gamescope.enable_upscaling {
@@ -283,23 +284,7 @@ impl BpTuningView {
                 },
                 cx,
             ),
-            PerfRow::OptiFsr4Mode => self.mutate_optiscaler_game(
-                move |g| {
-                    let next = active_opti_fsr4(
-                        g.fsr4_upgrade,
-                        g.fsr4_rdna3_upgrade,
-                        g.optiscaler.force_fsr4_i8,
-                        g.optiscaler.fsr4_gpu_mode,
-                    )
-                    .step(step);
-                    let (r4, r23, i8, mode) = apply_opti_fsr4(next);
-                    g.fsr4_upgrade = r4;
-                    g.fsr4_rdna3_upgrade = r23;
-                    g.optiscaler.force_fsr4_i8 = i8;
-                    g.optiscaler.fsr4_gpu_mode = mode;
-                },
-                cx,
-            ),
+            PerfRow::OptiFsr4Mode => self.apply_opti_fsr4_row(step, cx),
             PerfRow::OptiChannel => self.mutate_optiscaler_game(
                 |g| {
                     g.optiscaler.channel = if g.optiscaler.channel.eq_ignore_ascii_case("nightly") {

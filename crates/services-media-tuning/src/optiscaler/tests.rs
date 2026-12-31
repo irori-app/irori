@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use irori_reshade::{Api, Machine, ProxyDll};
+use irori_reshade::{Api, Machine, OptiscalerRelease, ProxyDll};
 
 use super::*;
 #[cfg(unix)]
@@ -26,6 +26,7 @@ fn optiscaler_manifest(config: OptiscalerConfig, overrides: &[&str]) -> Manifest
         addon: false,
         source: None,
         optiscaler: Some(config),
+        backups: Vec::new(),
     }
 }
 
@@ -344,6 +345,7 @@ fn enable_disable_and_remove_lifecycle_for_optiscaler() {
                 },
                 chosen_exe: None,
                 overwrite_proxy: false,
+                local_archive: None,
             },
             step,
             _rx,
@@ -369,6 +371,7 @@ fn enable_disable_and_remove_lifecycle_for_optiscaler() {
             },
             chosen_exe: None,
             overwrite_proxy: false,
+            local_archive: None,
         },
         Arc::new(|_| {}),
         Arc::new(|_| {}),
@@ -399,6 +402,7 @@ fn enable_disable_and_remove_lifecycle_for_optiscaler() {
             },
             chosen_exe: None,
             overwrite_proxy: false,
+            local_archive: None,
         },
         Arc::new(|_| {}),
         Arc::new(|_| {}),
@@ -422,6 +426,7 @@ fn enable_disable_and_remove_lifecycle_for_optiscaler() {
                 },
                 chosen_exe: None,
                 overwrite_proxy: true,
+                local_archive: None,
             },
             Arc::new(|_| {}),
             Arc::new(|_| {}),
@@ -447,6 +452,7 @@ fn enable_disable_and_remove_lifecycle_for_optiscaler() {
             },
             chosen_exe: None,
             overwrite_proxy: false,
+            local_archive: None,
         },
         Arc::new(|_| {}),
         Arc::new(|_| {}),
@@ -538,6 +544,7 @@ fn reshade_and_optiscaler_coexist_in_launch_env_and_removal() {
         addon: false,
         source: None,
         optiscaler: None,
+        backups: Vec::new(),
     };
     journal::apply(
         &GraphicsMod::Reshade.journal_path(&id),

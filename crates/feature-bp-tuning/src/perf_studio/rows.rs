@@ -12,7 +12,7 @@ use super::descriptors::{
     find_bool_row, find_hud_metric_row, find_percent_row, find_str_choice_by_row,
 };
 use super::{
-    PerfRow, PerfScope, PerfTab, active_frame_gen_method, active_opti_fsr4, frame_gen_method_label,
+    PerfRow, PerfScope, PerfTab, active_frame_gen_method, frame_gen_method_label,
     has_gamescope_bin, has_mangohud_bin, hud_preset_label,
 };
 use crate::BpTuningView;
@@ -313,7 +313,8 @@ impl BpTuningView {
             );
         }
         if let Some(spec) = find_str_choice_by_row(row) {
-            return (spec.label(), stepper((spec.format)(spec.get(snap))));
+            let label = self.format_str_choice_label(row, (spec.format)(spec.get(snap)), snap);
+            return (spec.label(), stepper(label));
         }
 
         let st = self.perf_studio.as_ref();
@@ -451,6 +452,7 @@ impl BpTuningView {
                 ),
             ),
             PerfRow::OptiInstall => self.opti_install_row_meta(),
+            PerfRow::DlssSwap => self.dlss_swap_row_meta(),
             PerfRow::GamescopeUpscale => {
                 let label = if !snap.gamescope.enable_upscaling
                     || snap.gamescope.upscale_method.trim().is_empty()
@@ -468,19 +470,7 @@ impl BpTuningView {
                     &snap.gamescope.game_height,
                 )),
             ),
-            PerfRow::OptiFsr4Mode => {
-                let mode = active_opti_fsr4(
-                    snap.fsr4_upgrade,
-                    snap.fsr4_rdna3_upgrade,
-                    snap.optiscaler.force_fsr4_i8,
-                    snap.optiscaler.fsr4_gpu_mode,
-                );
-                let label = mode
-                    .brand_name()
-                    .map(SharedString::new_static)
-                    .unwrap_or_else(|| t("bigpicture.toggle.off"));
-                ("FSR 4".into(), stepper(label))
-            }
+            PerfRow::OptiFsr4Mode => self.opti_fsr4_row_meta(snap),
             PerfRow::OptiChannel => (
                 t("bigpicture.perf.opti_channel"),
                 stepper(if snap.optiscaler.channel.eq_ignore_ascii_case("nightly") {

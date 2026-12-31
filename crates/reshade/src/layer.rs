@@ -26,6 +26,8 @@ pub enum GraphicsMod {
     Renodx,
     /// OptiScaler upscaling and frame generation layer.
     Optiscaler,
+    /// User-imported local DLSS / NGX DLL swaps and companions.
+    Dlss,
 }
 
 impl GraphicsMod {
@@ -35,6 +37,7 @@ impl GraphicsMod {
             GraphicsMod::Reshade => "ReShade",
             GraphicsMod::Renodx => "RenoDX",
             GraphicsMod::Optiscaler => "OptiScaler",
+            GraphicsMod::Dlss => "DLSS / NGX",
         }
     }
 
@@ -51,6 +54,7 @@ impl GraphicsMod {
             GraphicsMod::Reshade => base,
             GraphicsMod::Renodx => base.join("renodx"),
             GraphicsMod::Optiscaler => base.join("optiscaler"),
+            GraphicsMod::Dlss => base.join("dlss"),
         }
     }
 
@@ -60,14 +64,30 @@ impl GraphicsMod {
         self.journals_root().join(id.runner.id()).join(file)
     }
 
-    /// Where this mod's downloads are cached.
+    /// Where this mod's downloads or local staging files are cached.
     pub fn cache_dir(self) -> PathBuf {
         let base = Paths::get().cache.join("reshade");
         match self {
             GraphicsMod::Reshade => base,
             GraphicsMod::Renodx => base.join("renodx"),
             GraphicsMod::Optiscaler => base.join("optiscaler"),
+            GraphicsMod::Dlss => base.join("dlss"),
         }
+    }
+
+    /// Folder storing content-addressed user-imported DLSS/NGX DLL blobs.
+    pub fn dlss_library_dir() -> PathBuf {
+        GraphicsMod::Dlss.journals_root().join("library")
+    }
+
+    /// JSON index listing user-imported DLSS/NGX library entries.
+    pub fn dlss_library_index() -> PathBuf {
+        GraphicsMod::Dlss.journals_root().join("library.json")
+    }
+
+    /// Folder storing content-addressed backups of original game DLSS/NGX DLLs.
+    pub fn dlss_backups_dir() -> PathBuf {
+        GraphicsMod::Dlss.journals_root().join("backups")
     }
 }
 
@@ -96,6 +116,15 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<GraphicsMod>("\"optiscaler\"").unwrap(),
             GraphicsMod::Optiscaler
+        );
+        assert_eq!(GraphicsMod::Dlss.name(), "DLSS / NGX");
+        assert_eq!(
+            serde_json::to_string(&GraphicsMod::Dlss).unwrap(),
+            "\"dlss\""
+        );
+        assert_eq!(
+            serde_json::from_str::<GraphicsMod>("\"dlss\"").unwrap(),
+            GraphicsMod::Dlss
         );
     }
 

@@ -121,6 +121,7 @@ impl Svc {
             config,
             chosen_exe: Some(manifest.exe),
             overwrite_proxy: false,
+            local_archive: None,
         };
         self.install_optiscaler(id, params, Arc::new(|_| {}), progress, cancel)
             .await

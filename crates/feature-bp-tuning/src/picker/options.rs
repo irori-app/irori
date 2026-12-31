@@ -629,6 +629,10 @@ impl BpTuningView {
                 dot_opt(t("bigpicture.overlay.cancel"), c.muted_foreground),
                 dot_opt(t("bigpicture.perf.opti_overwrite_confirm"), c.primary),
             ],
+            PickerKind::DlssSwap => self.dlss_picker_options(c),
+            PickerKind::DlssAntiCheatConfirm { .. } => {
+                crate::perf_studio::dlss::dlss_anticheat_confirm_options(c)
+            }
             PickerKind::EndSession { restart, .. } => vec![
                 opt(t("bigpicture.overlay.cancel"), false),
                 dot_opt(

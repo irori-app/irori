@@ -329,6 +329,7 @@ mod tests {
                 title: "Game".into(),
             }),
             optiscaler: None,
+            backups: Vec::new(),
         }
     }
 

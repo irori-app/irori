@@ -25,7 +25,9 @@ use irori_reshade::optiscaler::{
 };
 use irori_reshade::optiscaler_keys::vk_display_name;
 use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, Step};
-use irori_services_media_tuning::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
+use irori_services_media_tuning::{
+    DlssGameStatus, OptiscalerInstallParams, OptiscalerStatus, ScannedGameDll, supports_reshade,
+};
 use irori_ui::UiColors;
 use irori_ui::components::{
     CapsuleBtn, HeroStatusCard, Pill, PillTone, SectionCard, divided_stack,
@@ -92,6 +94,13 @@ pub struct OptiscalerPanel {
     active_lane: Option<OptiLane>,
     setup_open: bool,
     files_open: bool,
+    dlss_open: bool,
+    dlss_status: Option<DlssGameStatus>,
+    dlss_loading: bool,
+    dlss_busy: bool,
+    dlss_scanning: bool,
+    dlss_scan_cancel: Option<CancellationToken>,
+    dlss_scanned: Vec<ScannedGameDll>,
     // Temporary manual choices and the last applied snapshot for Discard.
     manual_fg: Option<(FgInput, FgOutput)>,
     saved_manual_fg: Option<(FgInput, FgOutput)>,
@@ -181,6 +190,13 @@ impl OptiscalerPanel {
             active_lane: Some(OptiLane::Upscaling),
             setup_open: false,
             files_open: false,
+            dlss_open: false,
+            dlss_status: None,
+            dlss_loading: false,
+            dlss_busy: false,
+            dlss_scanning: false,
+            dlss_scan_cancel: None,
+            dlss_scanned: Vec::new(),
             manual_fg: None,
             saved_manual_fg: None,
             chosen_exe: None,
@@ -582,6 +598,19 @@ impl OptiscalerPanel {
     }
 
     #[cfg(test)]
+    pub(crate) fn set_dlss_status_for_test(
+        &mut self,
+        status: DlssGameStatus,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.dlss_status = Some(status);
+        self.dlss_open = open;
+        self.dlss_loading = false;
+        cx.notify();
+    }
+
+    #[cfg(test)]
     pub(crate) fn active_lane_for_test(&self) -> Option<OptiLane> {
         self.active_lane
     }
@@ -589,6 +618,8 @@ impl OptiscalerPanel {
 
 mod actions;
 mod controls;
+mod dlss;
+mod dlss_actions;
 mod labels;
 mod render_framegen;
 mod render_lanes;

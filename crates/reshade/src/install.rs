@@ -155,6 +155,7 @@ pub async fn install(
         addon: req.addon,
         source: None,
         optiscaler: None,
+        backups: Vec::new(),
     };
     if !found.dir.is_dir() {
         bail!(

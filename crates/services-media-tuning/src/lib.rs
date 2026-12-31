@@ -9,6 +9,7 @@ use std::sync::Arc;
 use irori_services::Backend;
 
 pub use irori_services::animated_art;
+pub mod dlss;
 mod ext;
 mod frame_gen_updates;
 pub mod hex_patch;
@@ -29,11 +30,14 @@ mod tests;
 pub mod tuning_controller;
 pub mod vkbasalt_packs;
 
+pub use dlss::{DlssGameStatus, ScannedGameDll};
 pub use ext::MediaTuningServiceExt;
 pub use hooks::register;
 pub use irori_framegen as frame_gen_install;
 pub use irori_platform::process_util::spawn_vkcube_preview;
-pub use irori_reshade::ExistingDllKind;
+pub use irori_reshade::{
+    DlssLibraryEntry, DlssLibraryIndex, DlssSlotSelection, ExistingDllKind, GameNgxSlot, NgxDllKind,
+};
 pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus};
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};

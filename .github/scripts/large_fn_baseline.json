@@ -77,7 +77,6 @@
   "crates/irori/src/palette/view/render.rs::render": 233,
   "crates/prefix-ui/src/prefix_profiles/editor.rs::render_custom_editor": 384,
   "crates/reshade/src/journal.rs::update_staged": 216,
-  "crates/reshade/src/optiscaler.rs::install": 325,
   "crates/runtime/src/env.rs::wine_env_for": 275,
   "crates/scripts/src/parse/commands.rs::parse_command": 317,
   "crates/services-mods/src/mod_store.rs::mod_store_search": 329,

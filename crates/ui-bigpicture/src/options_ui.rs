@@ -219,6 +219,7 @@ pub fn perf_row_icon(row: &PerfRow) -> IconName {
         | PerfRow::OptiFgOutput
         | PerfRow::OptiMlfgRdna3 => IconName::Layers,
         PerfRow::RtssStatus => IconName::Activity,
+        PerfRow::DlssSwap => IconName::Cpu,
         PerfRow::FgInstall(_) | PerfRow::ShaderPack(_) | PerfRow::OptiInstall => IconName::Download,
         PerfRow::VkBasaltEnabled
         | PerfRow::VkCas
@@ -260,6 +261,7 @@ pub fn perf_row_subtitle(row: &PerfRow) -> Option<SharedString> {
         PerfRow::Vsync => "bigpicture.options.vsync_desc",
         PerfRow::GameMode => "bigpicture.options.desc.gamemode",
         PerfRow::OptiProxyDll => "bigpicture.perf.opti_proxy_dll_desc",
+        PerfRow::DlssSwap => "bigpicture.perf.dlss_desc",
         PerfRow::OptiPatcher => "bigpicture.perf.opti_patcher_desc",
         PerfRow::OptiLowLatency => "bigpicture.perf.opti_low_latency_desc",
         PerfRow::OptiSpoofDxgi => "bigpicture.perf.opti_spoof_dxgi_desc",
