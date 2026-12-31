@@ -1,7 +1,6 @@
 {
   "homonyms": {
     "feature:activate/2": 3,
-    "feature:add/2": 3,
     "feature:apply/2": 3,
     "feature:back/1": 3,
     "feature:cancel/0": 3,
@@ -54,7 +53,6 @@
     "feature:reload/3": 3,
     "feature:remember/2": 3,
     "feature:remove/2": 4,
-    "feature:remove/3": 3,
     "feature:save/2": 8,
     "feature:search/1": 3,
     "feature:select_tab/3": 4,

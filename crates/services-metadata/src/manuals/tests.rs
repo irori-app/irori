@@ -352,3 +352,73 @@ fn read_manual_text_sync_reads_txt_and_rejects_pdf() {
     write_pdf(&pdf);
     assert!(read_manual_text_sync(&pdf).is_err());
 }
+
+#[test]
+fn validate_manual_path_rejects_extensionless_disallowed_and_cross_kind_symlinks() {
+    // Always verify canonical-kind policy directly (even on unprivileged Windows
+    // where creating OS symlinks may require Developer Mode).
+    assert!(verify_canonical_kind(Path::new("/etc/passwd"), ManualKind::Text).is_err());
+    assert!(verify_canonical_kind(Path::new("/tmp/id_rsa"), ManualKind::Document).is_err());
+    assert!(verify_canonical_kind(Path::new("/tmp/evil.exe"), ManualKind::Text).is_err());
+    assert!(verify_canonical_kind(Path::new("/tmp/ok.pdf"), ManualKind::Text).is_err());
+    assert!(verify_canonical_kind(Path::new("/tmp/notes.txt"), ManualKind::Pdf).is_err());
+    assert!(verify_canonical_kind(Path::new("/tmp/manual.txt"), ManualKind::Text).is_ok());
+
+    let dir = tempfile::tempdir().unwrap();
+    let extensionless = dir.path().join("passwd");
+    fs::write(&extensionless, b"root:x:0:0:root:/root:/bin/sh").unwrap();
+    let exe_target = dir.path().join("evil.exe");
+    fs::write(&exe_target, b"plain text pretending to be safe").unwrap();
+    let pdf_target = dir.path().join("real.pdf");
+    write_pdf(&pdf_target);
+    let txt_target = dir.path().join("real.txt");
+    fs::write(&txt_target, b"Real manual text").unwrap();
+
+    let link_extensionless = dir.path().join("manual.txt");
+    let link_disallowed = dir.path().join("bad_ext.txt");
+    let link_cross_kind = dir.path().join("cross.txt");
+    let link_valid = dir.path().join("valid.txt");
+
+    let make_link = |src: &Path, dst: &Path| -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(src, dst)
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(src, dst)
+        }
+    };
+
+    match make_link(&extensionless, &link_extensionless) {
+        Ok(()) => {
+            make_link(&exe_target, &link_disallowed).unwrap();
+            make_link(&pdf_target, &link_cross_kind).unwrap();
+            make_link(&txt_target, &link_valid).unwrap();
+
+            assert!(
+                validate_manual_path(&link_extensionless).is_err(),
+                "symlink to extensionless file must be rejected"
+            );
+            assert!(
+                validate_manual_path(&link_disallowed).is_err(),
+                "symlink to disallowed extension must be rejected"
+            );
+            assert!(
+                validate_manual_path(&link_cross_kind).is_err(),
+                "cross-kind symlink must be rejected"
+            );
+            let (_, kind, _) = validate_manual_path(&link_valid).unwrap();
+            assert_eq!(kind, ManualKind::Text);
+        }
+        #[cfg(windows)]
+        Err(e)
+            if e.kind() == std::io::ErrorKind::PermissionDenied
+                || e.raw_os_error() == Some(1314) =>
+        {
+            // Unprivileged Windows host without Developer Mode: canonical-kind
+            // checks above still verified the exact enforcement logic.
+        }
+        Err(e) => panic!("unexpected symlink error: {e}"),
+    }
+}

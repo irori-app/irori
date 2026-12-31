@@ -132,12 +132,11 @@ pub(super) fn display_name_of(path: &Path) -> String {
 /// Reject common binary executable or script magic headers without inspecting
 /// Unix `+x` permission bits (which are always set on NTFS/exFAT drives).
 fn has_executable_magic(bytes: &[u8]) -> bool {
-    if bytes.len() >= 2 && (bytes.starts_with(b"MZ") || bytes.starts_with(b"#!")) {
+    if bytes.starts_with(b"MZ") || bytes.starts_with(b"#!") {
         return true;
     }
-    if bytes.len() >= 4 {
-        let head = [bytes[0], bytes[1], bytes[2], bytes[3]];
-        if matches!(
+    if let Some(&head) = bytes.first_chunk::<4>()
+        && matches!(
             head,
             [0x7f, b'E', b'L', b'F']
                 | [0xfe, 0xed, 0xfa, 0xce]
@@ -145,11 +144,31 @@ fn has_executable_magic(bytes: &[u8]) -> bool {
                 | [0xfe, 0xed, 0xfa, 0xcf]
                 | [0xcf, 0xfa, 0xed, 0xfe]
                 | [0xca, 0xfe, 0xba, 0xbe]
-        ) {
-            return true;
-        }
+        )
+    {
+        return true;
     }
     false
+}
+
+/// Ensure the canonical target of a manual path also has a supported extension
+/// matching the link's [`ManualKind`], blocking symlink bypasses to
+/// extensionless files (e.g. `/etc/passwd`), disallowed types, or cross-kind
+/// targets.
+pub(super) fn verify_canonical_kind(canonical: &Path, expected: ManualKind) -> Result<()> {
+    let canon_kind = classify_ext(canonical).ok_or_else(|| {
+        anyhow::anyhow!(
+            "Symlink target has missing or unsupported manual format: {}",
+            canonical.display()
+        )
+    })?;
+    if canon_kind != expected {
+        bail!(
+            "Symlink target format does not match manual link: {}",
+            canonical.display()
+        );
+    }
+    Ok(())
 }
 
 /// Validate `path` as a safe, readable local manual file.
@@ -167,12 +186,7 @@ pub(crate) fn validate_manual_path(path: &Path) -> Result<(PathBuf, ManualKind, 
         .ok_or_else(|| anyhow::anyhow!("Unsupported manual file format: {}", path.display()))?;
     let canonical = std::fs::canonicalize(path)
         .with_context(|| format!("manual file not accessible: {}", path.display()))?;
-    if canonical.extension().is_some() && classify_ext(&canonical).is_none() {
-        bail!(
-            "Symlink target has unsupported manual format: {}",
-            canonical.display()
-        );
-    }
+    verify_canonical_kind(&canonical, kind)?;
     let meta = std::fs::metadata(&canonical)
         .with_context(|| format!("reading metadata of {}", canonical.display()))?;
     if !meta.is_file() {
@@ -245,8 +259,7 @@ pub(crate) fn decode_manual_text_bytes(bytes: &[u8]) -> String {
         Err(_) => {
             let mut out = String::with_capacity(raw.len());
             let mut idx = 0;
-            while idx < raw.len() {
-                let b = raw[idx];
+            while let Some(&b) = raw.get(idx) {
                 if b == b'\r' && raw.get(idx + 1) == Some(&b'\n') {
                     out.push('\n');
                     idx += 2;
