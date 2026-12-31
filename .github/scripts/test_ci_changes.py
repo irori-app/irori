@@ -571,6 +571,8 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertIn("python .github/scripts/ci_rust_cache.py clean --target-dir target/ci", check_block)
         self.assertIn("actions/cache/restore@", check_block)
         self.assertIn("actions/cache/save@", check_block)
+        self.assertIn("id: rust_cache_clean", check_block)
+        self.assertIn("steps.rust_cache_clean.outcome == 'success'", check_block)
         self.assertIn("--compresslevel 1", check_block)
         self.assertIn("retention-days: 7", check_block)
         self.assertIn("timeout-minutes: 90", check_block)

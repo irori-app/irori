@@ -440,10 +440,11 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Prune workspace binaries before saving Rust CI cache
+        id: rust_cache_clean
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && steps.rust_cache_key.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true' }}
         run: python .github/scripts/ci_rust_cache.py clean --target-dir target/ci
       - name: Save Rust CI dependency and vendored GPUI cache
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && steps.rust_cache_key.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && steps.rust_cache_key.outcome == 'success' && steps.rust_cache_clean.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
