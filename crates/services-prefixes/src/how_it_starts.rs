@@ -146,6 +146,51 @@ fn flatpak_preview_command(
     }
 }
 
+pub(crate) fn apply_preview_bypass(
+    game: &irori_core::GameInfo,
+    settings: &mut irori_settings_schema::GameSettings,
+) {
+    if !settings.bypass_launcher
+        || !settings.target_exe.trim().is_empty()
+        || game.runner() == irori_core::Runner::Emulation
+        || game.browser_url.is_some()
+        || game.flatpak_app_id.is_some()
+        || game.ms_store_aumid.is_some()
+    {
+        return;
+    }
+    let Some(install_dir) = game.install_path() else {
+        return;
+    };
+    let platform = game
+        .installed_platform()
+        .unwrap_or(InstallPlatform::Windows);
+    let store_exe = game
+        .install
+        .as_ref()
+        .and_then(|i| irori_services::resolve_game_exe_path(&i.executable, Some(&install_dir)));
+    let Some(action) = irori_core_io::launcher_bypass::resolve_launcher_bypass(
+        &install_dir,
+        store_exe.as_deref(),
+        platform,
+        &game.title,
+    ) else {
+        return;
+    };
+    match action {
+        irori_core_io::launcher_bypass::LauncherBypassAction::DirectExecutable {
+            direct_absolute,
+            ..
+        } => {
+            settings.target_exe = direct_absolute.to_string_lossy().into_owned();
+        }
+        irori_core_io::launcher_bypass::LauncherBypassAction::SkipFlag { flag, .. } => {
+            settings.launcher_args =
+                irori_core_io::launcher_bypass::append_skip_flag(&settings.launcher_args, flag);
+        }
+    }
+}
+
 impl Svc {
     /// How `id`'s next launch starts (see the module notes).
     pub(crate) async fn how_it_starts(&self, id: &GameId) -> Result<HowItStarts> {
@@ -158,6 +203,19 @@ impl Svc {
         }
         let app = self.settings.app();
         let mut settings = self.settings.game(id);
+        if settings.bypass_launcher && settings.target_exe.trim().is_empty() {
+            let g = game.clone();
+            let mut s = settings.clone();
+            if let Ok(updated) = self
+                .spawn_blocking(move || {
+                    apply_preview_bypass(&g, &mut s);
+                    s
+                })
+                .await
+            {
+                settings = updated;
+            }
+        }
         let offline = settings.offline_mode || !self.is_online();
         if let Some(store) = self.store(&id.runner)
             && store

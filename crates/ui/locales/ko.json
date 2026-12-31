@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "클라우드 세이브 자동 동기화",
   "ui.settings_transfer.key.battleye_runtime": "BattlEye 런타임",
   "ui.settings_transfer.key.before_launch_script": "실행 전 스크립트",
+  "ui.settings_transfer.key.bypass_launcher": "런처 건너뛰기",
   "ui.settings_transfer.key.controller_profile": "컨트롤러 프로필",
   "ui.settings_transfer.key.crossover_bottle": "CrossOver 보틀",
   "ui.settings_transfer.key.descriptor_heap": "VKD3D 디스크립터 힙",

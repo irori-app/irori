@@ -411,7 +411,11 @@ impl SettingsForm {
         if this.fields.iter().any(|f| f.path == "winePrefix") {
             this.load_prefix_choices(window, cx);
         }
-        if this.fields.iter().any(|f| f.path == "targetExe") {
+        if this
+            .fields
+            .iter()
+            .any(|f| matches!(f.path, "targetExe" | "iroriBypassLauncher"))
+        {
             this.load_game_executables(window, cx);
         }
         if this.fields.iter().any(|f| f.path == "iroriDllOverrides") {
@@ -460,7 +464,10 @@ impl SettingsForm {
                         .as_deref()
                         .is_some_and(irori_services_media_tuning::supports_reshade);
                     let install_path = game.as_deref().and_then(|g| g.install_path());
-                    if this.fields.iter().any(|f| f.path == "targetExe")
+                    if this
+                        .fields
+                        .iter()
+                        .any(|f| matches!(f.path, "targetExe" | "iroriBypassLauncher"))
                         && install_path != this.exe_scan_install_path
                     {
                         this.load_game_executables(window, cx);

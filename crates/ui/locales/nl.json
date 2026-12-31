@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "Cloud-opslag automatisch synchroniseren",
   "ui.settings_transfer.key.battleye_runtime": "BattlEye-runtime",
   "ui.settings_transfer.key.before_launch_script": "Script vóór starten",
+  "ui.settings_transfer.key.bypass_launcher": "Launcher overslaan",
   "ui.settings_transfer.key.controller_profile": "Controllerprofiel",
   "ui.settings_transfer.key.crossover_bottle": "CrossOver-bottle",
   "ui.settings_transfer.key.descriptor_heap": "VKD3D-descriptorheap",

@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "自動同步雲端存檔",
   "ui.settings_transfer.key.battleye_runtime": "BattlEye 執行階段",
   "ui.settings_transfer.key.before_launch_script": "啟動前指令碼",
+  "ui.settings_transfer.key.bypass_launcher": "略過啟動器",
   "ui.settings_transfer.key.controller_profile": "控制器設定檔",
   "ui.settings_transfer.key.crossover_bottle": "CrossOver 容器",
   "ui.settings_transfer.key.descriptor_heap": "VKD3D 描述元堆積",

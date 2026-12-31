@@ -854,6 +854,7 @@ fn compatibility_and_launch_keep_their_registered_controls() {
         "iroriAureliaSteamMode",
         "iroriGogLaunchMode",
         "targetExe",
+        "iroriBypassLauncher",
         "iroriWorkingDir",
         "iroriSessionTrackMode",
         "iroriSessionTrackProcess",
@@ -920,5 +921,22 @@ fn wine_dpi_available_in_nonsteam_linux_settings() {
     assert!(!dpi.applies_to_steam());
     for term in ["dpi", "small", "scaling"] {
         assert!(dpi.matches(term));
+    }
+}
+
+#[test]
+fn bypass_launcher_and_target_exe_registry_metadata() {
+    crate::i18n::register();
+    let bypass = find("iroriBypassLauncher").expect("iroriBypassLauncher");
+    assert_eq!(bypass.section, FieldSection::Launch);
+    assert_eq!(bypass.scope, Scope::GameOnly);
+    assert_eq!(bypass.kind, FieldKind::Toggle);
+    assert!(!bypass.applies_to_steam());
+    for term in ["bypass", "morrowind", "skyrim", "secondary"] {
+        assert!(bypass.matches(term), "expected bypass to match {term}");
+    }
+    let target = find("targetExe").expect("targetExe");
+    for term in ["mod", "map editor", "creation kit"] {
+        assert!(target.matches(term), "expected targetExe to match {term}");
     }
 }

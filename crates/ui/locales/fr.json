@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "Synchroniser automatiquement les sauvegardes cloud",
   "ui.settings_transfer.key.battleye_runtime": "Runtime BattlEye",
   "ui.settings_transfer.key.before_launch_script": "Script avant lancement",
+  "ui.settings_transfer.key.bypass_launcher": "Ignorer le lanceur",
   "ui.settings_transfer.key.controller_profile": "Profil de manette",
   "ui.settings_transfer.key.crossover_bottle": "Bouteille CrossOver",
   "ui.settings_transfer.key.descriptor_heap": "Tas de descripteurs VKD3D",

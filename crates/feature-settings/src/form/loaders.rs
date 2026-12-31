@@ -8,6 +8,7 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, SharedString, Window,
 };
+use irori_core_io::launcher_bypass::ExecutableRole;
 use irori_runtime::graphics::HostGraphics;
 use irori_settings_schema::WineInstallation;
 use irori_ui::backend;
@@ -144,7 +145,7 @@ impl SettingsForm {
     }
 
     /// Scan the game's install folder for candidate executables (its 1-click
-    /// Executable menu).
+    /// Executable menu and bypass preview).
     pub(super) fn load_game_executables(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let FormTarget::Game(id) = &self.target else {
             return;
@@ -168,9 +169,42 @@ impl SettingsForm {
         .detach();
     }
 
+    /// Dynamic help text for `iroriBypassLauncher`.
+    pub(super) fn bypass_field_help(
+        &self,
+        spec: &crate::registry::FieldSpec,
+    ) -> Option<SharedString> {
+        if spec.path != "iroriBypassLauncher" || !self.string_value("targetExe").trim().is_empty() {
+            return None;
+        }
+        let list = self
+            .exe_candidates
+            .as_deref()
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let direct = list.iter().find(|c| c.role == ExecutableRole::DirectGame);
+        let launcher = list
+            .iter()
+            .find(|c| c.is_store_default && c.role == ExecutableRole::SecondaryLauncher)
+            .or_else(|| {
+                list.iter()
+                    .find(|c| c.role == ExecutableRole::SecondaryLauncher)
+            });
+        let direct_pair = direct
+            .zip(launcher)
+            .map(|(d, l)| (l.relative.as_str(), d.relative.as_str()));
+        let flag_pair = list
+            .iter()
+            .find_map(|c| c.bypass_skip_flag.map(|f| (c.relative.as_str(), f)));
+        crate::registry::form_rules::bypass_launcher_help(
+            direct_pair,
+            flag_pair,
+            self.bool_value("iroriBypassLauncher"),
+        )
+    }
+
     /// 1-click menu beside a game's `Executable` (`targetExe`) field listing
-    /// launchable executables found in the game's install folder. Shown only
-    /// when there is at least one alternative candidate or an active override.
+    /// launchable executables found in the game's install folder.
     pub(super) fn executable_menu(
         &self,
         disabled: bool,
@@ -180,22 +214,15 @@ impl SettingsForm {
             return None;
         };
         let list = self.exe_candidates.as_ref()?;
-        let current_raw = self
-            .value("targetExe")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_string();
+        let current_raw = self.string_value("targetExe").trim().to_string();
         let has_override = !current_raw.is_empty();
-        let has_alternatives = list.len() > 1 || list.iter().any(|c| !c.is_store_default);
-        if !has_override && !has_alternatives {
+        if !has_override && list.len() <= 1 && list.iter().all(|c| c.is_store_default) {
             return None;
         }
         let install_path = backend(cx).game(id).and_then(|g| g.install_path());
         let current_resolved =
             irori_services::resolve_game_exe_path(&current_raw, install_path.as_deref());
-        let choices = Arc::clone(list);
-        let view = cx.entity().downgrade();
+        let (choices, view) = (Arc::clone(list), cx.entity().downgrade());
         Some(
             Button::new("executables-targetExe")
                 .debug_selector(|| "executables-targetExe".into())
@@ -210,14 +237,9 @@ impl SettingsForm {
                         let view = view.clone();
                         menu = menu.item(
                             PopupMenuItem::new(t("settings.exe_menu.use_default")).on_click(
-                                move |_, window, cx| {
+                                move |_, w, cx| {
                                     let _ = view.update(cx, |this, cx| {
-                                        this.write(
-                                            "targetExe",
-                                            Value::String(String::new()),
-                                            window,
-                                            cx,
-                                        )
+                                        this.write("targetExe", Value::String(String::new()), w, cx)
                                     });
                                 },
                             ),
@@ -226,33 +248,38 @@ impl SettingsForm {
                             menu = menu.separator();
                         }
                     }
-                    choices.iter().fold(menu, |menu, candidate| {
-                        let label: SharedString = if candidate.is_store_default {
-                            t_args(
-                                "settings.exe_menu.store_default",
-                                &[("path", &candidate.relative)],
-                            )
-                        } else {
-                            candidate.relative.clone().into()
+                    choices.iter().fold(menu, |menu, c| {
+                        use crate::registry::form_rules::ExeMenuRole;
+                        let role = match c.role {
+                            ExecutableRole::DirectGame => ExeMenuRole::DirectGame,
+                            ExecutableRole::ModLoader => ExeMenuRole::ModLoader,
+                            ExecutableRole::Editor => ExeMenuRole::Editor,
+                            ExecutableRole::SecondaryLauncher => ExeMenuRole::SecondaryLauncher,
+                            ExecutableRole::Other => ExeMenuRole::Other,
                         };
+                        let label = crate::registry::form_rules::exe_candidate_label(
+                            &c.relative,
+                            c.is_store_default,
+                            role,
+                        );
                         let checked = if has_override {
                             current_resolved
                                 .as_ref()
-                                .is_some_and(|cur| cur == &candidate.absolute)
+                                .is_some_and(|cur| cur == &c.absolute)
                         } else {
-                            candidate.is_store_default
+                            c.is_store_default
                         };
-                        let value = if candidate.is_store_default {
+                        let value = if c.is_store_default {
                             String::new()
                         } else {
-                            candidate.absolute.to_string_lossy().into_owned()
+                            c.absolute.to_string_lossy().into_owned()
                         };
                         let view = view.clone();
                         menu.item(PopupMenuItem::new(label).checked(checked).on_click(
-                            move |_, window, cx| {
-                                let value = value.clone();
+                            move |_, w, cx| {
+                                let v = value.clone();
                                 let _ = view.update(cx, |this, cx| {
-                                    this.write("targetExe", Value::String(value), window, cx)
+                                    this.write("targetExe", Value::String(v), w, cx)
                                 });
                             },
                         ))
@@ -305,17 +332,11 @@ impl SettingsForm {
                     }
                     list.iter().fold(menu, |menu, choice| {
                         let path = choice.path.to_string_lossy().into_owned();
-                        let display = match choice.name.as_deref() {
-                            Some(name) if !name.is_empty() => format!("{name} ({path})"),
-                            _ => path.clone(),
-                        };
-                        let label: SharedString = match choice.games.as_slice() {
-                            [] => display.into(),
-                            games => t_args(
-                                "settings.prefix_menu.used_by",
-                                &[("path", &display), ("games", &games.join(", "))],
-                            ),
-                        };
+                        let label = crate::registry::form_rules::prefix_menu_label(
+                            &path,
+                            choice.name.as_deref(),
+                            &choice.games,
+                        );
                         let view = view.clone();
                         menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
                             let path = path.clone();
@@ -377,13 +398,8 @@ impl SettingsForm {
                 this.update_in(cx, |this, window, cx| {
                     this.record_tool_versions(path, result);
                     let items = this.tool_version_items(path);
-                    let current: SharedString = value_to_text(this.value(path)).into();
-                    if let Some(state) = this.choices.get(path) {
-                        state.update(cx, |s, cx| {
-                            s.set_items(items, window, cx);
-                            s.set_selected_value(&current, window, cx);
-                        });
-                    }
+                    let current = value_to_text(this.value(path));
+                    this.sync_select(path, items, current, window, cx);
                     cx.notify();
                 })
                 .ok();
@@ -415,75 +431,44 @@ impl SettingsForm {
     pub(super) fn tool_version_items(&self, path: &str) -> Vec<ChoiceItem> {
         let current = value_to_text(self.value(path));
         let tags = self.tool_versions.get(path).map_or(&[][..], Vec::as_slice);
-        let mut items = vec![ChoiceItem::new("", t("settings.tool_version.latest"))];
-        if !current.is_empty() && !tags.contains(&current) {
-            items.push(ChoiceItem::new(current.clone(), current));
-        }
-        items.extend(
-            tags.iter()
-                .map(|tag| ChoiceItem::new(tag.clone(), tag.clone())),
-        );
-        items
+        crate::registry::form_rules::tool_version_pairs(&current, tags)
+            .into_iter()
+            .map(|(k, l)| ChoiceItem::new(k, l))
+            .collect()
     }
 
-    /// "Let the system choose", every card found, and the chosen card even
-    /// when it is gone (moved to another slot, or removed).
-    fn gpu_items(&self) -> Vec<ChoiceItem> {
-        let current = value_to_text(self.value("iroriGpu"));
-        let current = current.trim();
-        let mut items = vec![ChoiceItem::new("", t("settings.gpu.system_choice"))];
-        let cards = self.graphics.as_ref().map_or(&[][..], |g| &g.adapters[..]);
-        items.extend(cards.iter().map(|card| {
-            let label = if card.boot_vga {
-                t_args(
-                    "settings.gpu.card_desktop",
-                    &[("name", &card.name()), ("slot", &card.slot)],
-                )
-            } else {
-                t_args(
-                    "settings.gpu.card",
-                    &[("name", &card.name()), ("slot", &card.slot)],
-                )
-            };
-            ChoiceItem::new(card.slot.clone(), label)
-        }));
-        if !current.is_empty() && !cards.iter().any(|c| c.slot == current) {
-            let label = if self.graphics.is_some() {
-                t_args("settings.gpu.card_missing", &[("slot", current)])
-            } else {
-                current.to_string().into()
-            };
-            items.push(ChoiceItem::new(current.to_string(), label));
-        }
-        items
+    fn sync_select(
+        &self,
+        path: &str,
+        items: Vec<ChoiceItem>,
+        current: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.choices.get(path).cloned() else {
+            return;
+        };
+        let selected: SharedString = current.into();
+        state.update(cx, |s, cx| {
+            s.set_items(items, window, cx);
+            s.set_selected_value(&selected, window, cx);
+        });
     }
 
     pub(super) fn sync_hide_gpu_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(state) = self.choices.get("iroriHideGpu").cloned() else {
-            return;
-        };
         let current = value_to_text(self.value("iroriHideGpu")).trim().to_string();
         let items = hide_gpu_items(self.hideable_gpus.as_deref().map(Vec::as_slice), &current);
-        let current: SharedString = current.into();
-        state.update(cx, |s, cx| {
-            s.set_items(items, window, cx);
-            s.set_selected_value(&current, window, cx);
-        });
+        self.sync_select("iroriHideGpu", items, current, window, cx);
     }
 
     pub(super) fn sync_gpu_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(state) = self.choices.get("iroriGpu").cloned() else {
-            return;
-        };
-        let items = self.gpu_items();
-        let current: SharedString = value_to_text(self.value("iroriGpu"))
-            .trim()
-            .to_string()
-            .into();
-        state.update(cx, |s, cx| {
-            s.set_items(items, window, cx);
-            s.set_selected_value(&current, window, cx);
-        });
+        let current = value_to_text(self.value("iroriGpu")).trim().to_string();
+        let items =
+            crate::registry::form_rules::gpu_choice_pairs(self.graphics.as_deref(), &current)
+                .into_iter()
+                .map(|(k, l)| ChoiceItem::new(k, l))
+                .collect();
+        self.sync_select("iroriGpu", items, current, window, cx);
     }
 
     pub(super) fn sync_wine_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {

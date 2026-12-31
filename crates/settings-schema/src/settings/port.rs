@@ -40,6 +40,7 @@ pub const SYNCABLE_GAME_SETTING_KEYS: &[&str] = &[
     "iroriPrefixProfile",
     "iroriSandbox",
     "iroriNoWine",
+    "iroriBypassLauncher",
     "iroriAureliaSteamMode",
     "iroriGogLaunchMode",
     "steamRuntime",
@@ -280,6 +281,7 @@ pub fn setting_key_policy(key: &str) -> SettingKeyPolicy {
         | "gogSaves"
         | "lastUsedLaunchOption"
         | "iroriNoWine"
+        | "iroriBypassLauncher"
         | "iroriLutrisScript"
         | "iroriActions"
         | "iroriLudusaviTitle"

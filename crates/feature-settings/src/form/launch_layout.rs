@@ -54,7 +54,9 @@ fn order(path: &str) -> u8 {
         "panel.steamLaunchOptions" | "panel.launchPrograms" | "wrapperOptions" => 0,
         "launcherArgs" | "enviromentOptions" => 1,
         "language" => 2,
-        "panel.actions" => 4,
+        "targetExe" => 3,
+        "iroriBypassLauncher" => 4,
+        "panel.actions" => 5,
         _ => 3,
     }
 }

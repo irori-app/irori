@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "Автосинхронизация облачных сохранений",
   "ui.settings_transfer.key.battleye_runtime": "Среда BattlEye",
   "ui.settings_transfer.key.before_launch_script": "Скрипт до запуска",
+  "ui.settings_transfer.key.bypass_launcher": "Пропустить лаунчер",
   "ui.settings_transfer.key.controller_profile": "Профиль контроллера",
   "ui.settings_transfer.key.crossover_bottle": "Бутылка CrossOver",
   "ui.settings_transfer.key.descriptor_heap": "Куча дескрипторов VKD3D",

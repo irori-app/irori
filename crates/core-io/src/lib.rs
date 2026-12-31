@@ -17,6 +17,7 @@ pub mod home_rename;
 pub mod host;
 pub mod http;
 pub mod json_store;
+pub mod launcher_bypass;
 pub mod live_file;
 pub mod log_cap;
 pub mod net;

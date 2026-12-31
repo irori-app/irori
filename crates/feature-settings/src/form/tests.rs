@@ -184,6 +184,12 @@ fn target_exe_picker_starts_in_game_dir_and_quick_menu_tracks_alternatives(
     std::fs::write(&multi_store_exe, b"MZ").expect("store exe");
     std::fs::write(&multi_alt_exe, b"MZ").expect("alt exe");
 
+    let morrowind_dir = tmp.path().join("Morrowind");
+    std::fs::create_dir_all(&morrowind_dir).expect("morrowind dir");
+    std::fs::write(morrowind_dir.join("Morrowind Launcher.exe"), b"MZ").expect("launcher");
+    std::fs::write(morrowind_dir.join("Morrowind.exe"), b"MZ").expect("direct");
+    std::fs::write(morrowind_dir.join("TES Construction Set.exe"), b"MZ").expect("editor");
+
     let single_dir = tmp.path().join("SingleExeGame");
     std::fs::create_dir_all(&single_dir).expect("single dir");
     std::fs::write(single_dir.join("OnlyGame.exe"), b"MZ").expect("single exe");
@@ -224,9 +230,28 @@ fn target_exe_picker_starts_in_game_dir_and_quick_menu_tracks_alternatives(
         }
         .finalize(),
     );
+    let morrowind_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "morrowind".into(),
+            title: "Morrowind".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: morrowind_dir.to_string_lossy().into_owned(),
+                executable: "Morrowind Launcher.exe".into(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
     let multi_id = multi_game.id();
     let single_id = single_game.id();
-    let games = vec![multi_game, single_game];
+    let morrowind_id = morrowind_game.id();
+    let games = vec![multi_game, single_game, morrowind_game];
 
     let backend = Backend::start_for_tests(move |_, _| {
         vec![Arc::new(ExeTestStore {
@@ -358,6 +383,50 @@ fn target_exe_picker_starts_in_game_dir_and_quick_menu_tracks_alternatives(
     assert!(
         single_vcx.debug_bounds("executables-targetExe").is_none(),
         "1-click executable menu must stay hidden when only store default exists"
+    );
+    // Single-exe game with bypass off: zero clutter (empty help text).
+    assert!(
+        single_vcx
+            .read(|cx| single_form.read(cx).help_for_test("iroriBypassLauncher"))
+            .is_empty()
+    );
+
+    // Morrowind with secondary launcher: detects direct exe bypass, disables when targetExe set.
+    let (mw_handle, mw_form) = open_launch(cx, morrowind_id.clone());
+    let mut mw_vcx = gpui_kit::VisualTestContext::from_window(mw_handle, cx);
+    let mw_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while mw_vcx.read(|cx| mw_form.read(cx).exe_candidates.is_none())
+        && std::time::Instant::now() < mw_deadline
+    {
+        mw_vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    mw_vcx.run_until_parked();
+    let mw_help = mw_vcx.read(|cx| mw_form.read(cx).help_for_test("iroriBypassLauncher"));
+    assert!(
+        mw_help.contains("Morrowind Launcher.exe") && mw_help.contains("Morrowind.exe"),
+        "expected detected bypass help, got {mw_help:?}"
+    );
+    let bypass_spec = crate::registry::find("iroriBypassLauncher").unwrap();
+    assert!(mw_vcx.read(|cx| mw_form.read(cx).disabled_reason(bypass_spec).is_none()));
+    mw_vcx.update(|w, cx| {
+        mw_form.update(cx, |f, cx| {
+            f.write_for_test(
+                "targetExe",
+                serde_json::json!(
+                    morrowind_dir
+                        .join("TES Construction Set.exe")
+                        .to_string_lossy()
+                ),
+                w,
+                cx,
+            );
+        });
+    });
+    mw_vcx.run_until_parked();
+    assert!(
+        mw_vcx.read(|cx| mw_form.read(cx).disabled_reason(bypass_spec).is_some()),
+        "bypass toggle should be disabled when custom targetExe is set"
     );
 }
 
@@ -597,6 +666,7 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
     assert!(initial.contains(&"iroriWorkingDir"));
     assert!(initial.contains(&"iroriSessionTrackMode"));
     assert!(!initial.contains(&"targetExe"));
+    assert!(!initial.contains(&"iroriBypassLauncher"));
     assert!(!initial.contains(&"iroriSessionTrackProcess"));
     assert!(!initial.contains(&"iroriSessionTrackFolder"));
 
@@ -638,6 +708,7 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
     assert!(!nat_vis.contains(&"iroriWorkingDir"));
     assert!(nat_vis.contains(&"iroriSessionTrackMode"));
     assert!(nat_vis.contains(&"targetExe"));
+    assert!(nat_vis.contains(&"iroriBypassLauncher"));
 
     // Web app: hides both iroriWorkingDir and iroriSessionTrackMode.
     let (_web_win, web_form) = open_launch(cx, web_id);
@@ -645,6 +716,7 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
         cx.read(|cx| web_form.read(cx).visible_fields().map(|f| f.path).collect());
     assert!(!web_vis.contains(&"iroriWorkingDir"));
     assert!(!web_vis.contains(&"iroriSessionTrackMode"));
+    assert!(!web_vis.contains(&"iroriBypassLauncher"));
 
     // Microsoft Store sideload: shows track mode, hides targetExe, launcherArgs, and working dir.
     let (_ms_win, ms_form) = open_launch(cx, ms_id);
@@ -652,6 +724,7 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
         cx.read(|cx| ms_form.read(cx).visible_fields().map(|f| f.path).collect());
     assert!(ms_vis.contains(&"iroriSessionTrackMode"));
     assert!(!ms_vis.contains(&"targetExe"));
+    assert!(!ms_vis.contains(&"iroriBypassLauncher"));
     assert!(!ms_vis.contains(&"launcherArgs"));
     assert!(!ms_vis.contains(&"iroriWorkingDir"));
 }
@@ -673,6 +746,7 @@ fn emulated_launch_excludes_pc_presets(cx: &mut gpui_kit::TestAppContext) {
             "panel.launchPresets",
             "steamRuntime",
             "targetExe",
+            "iroriBypassLauncher",
             "iroriSteamOverlay",
         ] {
             assert!(!fields.contains(&hidden));

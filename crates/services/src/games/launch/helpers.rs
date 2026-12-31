@@ -3,13 +3,70 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use irori_core::{GameId, Paths};
+use irori_core::{GameId, GameInfo, LaunchOption, Paths};
+use irori_settings_schema::{AppSettings, GameSettings, SandboxSettings};
 
 use crate::Backend;
 
 use super::super::log::write_log_header_with_wine;
+use super::super::{StreamClient, launch_steam_runtime};
+
+pub(super) struct LaunchSettingsInputs<'a> {
+    pub id: &'a GameId,
+    pub game: &'a GameInfo,
+    pub app: &'a AppSettings,
+    pub option: Option<&'a LaunchOption>,
+    pub irori_managed: bool,
+    pub verbose: bool,
+    pub stream: Option<&'a StreamClient>,
+    pub steam: Option<&'a crate::steam_overlay::SteamLaunch>,
+    pub sandbox_override: Option<SandboxSettings>,
+}
 
 impl Backend {
+    pub(super) async fn resolve_effective_launch_settings(
+        &self,
+        inputs: LaunchSettingsInputs<'_>,
+    ) -> (GameSettings, Option<String>) {
+        let mut settings = self.settings.game(inputs.id);
+        let bypass_note = super::super::executables::maybe_apply_launcher_bypass(
+            self,
+            inputs.id,
+            inputs.game,
+            inputs.option,
+            inputs.irori_managed,
+            &mut settings,
+        )
+        .await;
+        settings.sandbox = self.effective_launch_sandbox(
+            inputs.id,
+            inputs.game,
+            &settings,
+            inputs.app,
+            inputs.sandbox_override,
+        );
+        settings.steam_runtime = launch_steam_runtime(
+            &inputs.id.runner,
+            self.settings
+                .overrides(inputs.id)
+                .is_overridden("steamRuntime"),
+            settings.steam_runtime.take(),
+        );
+        if inputs.verbose {
+            settings.verbose_logs = true;
+        }
+        if let Some(client) = inputs.stream {
+            client.apply(&mut settings, inputs.app.sunshine.match_client);
+        }
+        if let Some(steam) = inputs.steam
+            && let Err(skipped) = steam.apply(&inputs.id.runner, &mut settings)
+            && skipped != crate::steam_overlay::Skipped::Off
+        {
+            tracing::info!("{} starts without Steam's overlay: {skipped:?}", inputs.id);
+        }
+        (settings, bypass_note)
+    }
+
     pub(super) async fn sync_launch_vkbasalt(
         &self,
         id: &GameId,

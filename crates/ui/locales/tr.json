@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "Bulut kayıtlarını otomatik eşitle",
   "ui.settings_transfer.key.battleye_runtime": "BattlEye çalışma zamanı",
   "ui.settings_transfer.key.before_launch_script": "Başlatma öncesi betik",
+  "ui.settings_transfer.key.bypass_launcher": "Başlatıcıyı atla",
   "ui.settings_transfer.key.controller_profile": "Kontrolcü profili",
   "ui.settings_transfer.key.crossover_bottle": "CrossOver şişesi",
   "ui.settings_transfer.key.descriptor_heap": "VKD3D tanımlayıcı yığını",
