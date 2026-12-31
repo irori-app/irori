@@ -377,7 +377,7 @@ impl ButtonMapPanel {
         if !is_games {
             return Vec::new();
         }
-        let mut cards = Vec::with_capacity(3);
+        let mut cards = vec![self.render_universal(prefs, cx)];
         if let Some(vpad) = self.render_virtual_pad_card(prefs, cx) {
             cards.push(vpad);
         }

@@ -1,5 +1,6 @@
 //! Game launch pipeline, session teardown, and launch logging helpers.
 
+mod controller;
 mod helpers;
 
 use std::sync::Arc;
@@ -12,7 +13,6 @@ use irori_core::{
 };
 use irori_core_io::{log_cap, process};
 use irori_runtime::Target;
-use irori_settings_schema::controller_prefs;
 use serde_json::Value;
 
 use crate::Backend;
@@ -234,13 +234,12 @@ impl Backend {
             self.run_apply_wine_env_hooks(id, &game, &mut environment.env)
                 .await;
         }
-        if irori_managed
-            && let Some(sdl_cfg) = app
-                .controller
-                .sdl_gamecontrollerconfig_for_override(Some(settings.controller_profile.as_str()))
-        {
-            controller_prefs::merge_sdl_gamecontrollerconfig(&mut environment.env, &sdl_cfg);
-        }
+        let controls = controller::ControlPlan::prepare(
+            &app.controller,
+            &settings,
+            irori_managed,
+            &mut environment,
+        );
         check_launch(&cancel)?;
         // prepare_launch refuses rather than leaving the sandbox out, so a
         // game set to run sandboxed that got this far is in one.
@@ -261,45 +260,12 @@ impl Backend {
                 .or_else(|| aurelia_direct.then_some(false)),
         )?;
 
-        // A script run alongside stops with the session, or as soon as this
-        // launch fails (dropped below without `end`).
-        let mut alongside = None;
         if !settings.before_launch_script_path.is_empty() {
             ctx.step.as_ref()("Running script");
-            if settings.before_launch_script_alongside {
-                alongside = Some(crate::programs::Programs::start(
-                    crate::programs::script_alongside(&settings.before_launch_script_path, &game),
-                    &log_file,
-                ));
-            } else {
-                launch_step(
-                    &cancel,
-                    run_script(
-                        &settings.before_launch_script_path,
-                        &game,
-                        &log_file,
-                        Some(&cancel),
-                    ),
-                )
-                .await?;
-            }
         }
-
-        // Programs alongside run with the Wine layer the store gets.
-        let mut programs = self
-            .plan_programs(id, &game, &settings, &environment)
-            .map(|plan| crate::programs::Programs::prepare(plan, &log_file));
-        // Under umu, a game whose programs join its container offers it.
-        if crate::programs::shares_container(
-            &settings.launch_programs,
-            &environment,
-            irori_core::HostPlatform::current(),
-        ) {
-            environment
-                .env
-                .entry(crate::programs::UMU_NSENTER.into())
-                .or_insert_with(|| "1".into());
-        }
+        let (alongside, mut programs) = self
+            .launch_companions(id, &game, &settings, &mut environment, &log_file, &cancel)
+            .await?;
         let running_wine_prefix = running_wine_prefix_from(&environment, &settings);
         let request = LaunchRequest {
             option,
@@ -414,7 +380,23 @@ impl Backend {
         // before spawning so Direct3D/Vulkan/input enumeration see them at startup.
         self.run_before_spawn_hooks(id, &game.title, &app, &settings, sandbox)
             .await;
-        let virtual_xbox_pad = start_virtual_xbox_pad(self.isolated, &app.controller, &settings);
+        let can_follow = !self.isolated
+            && !delegated_launch
+            && (irori_managed || aurelia_direct)
+            && target.platform != InstallPlatform::Browser
+            && id.runner != irori_core::Runner::Launchers;
+        let mut controls = Box::pin(controls.start(&mut plan, can_follow)).await;
+        if cancel.is_cancelled() {
+            self.end_controls(controls, id, &game.title).await;
+            self.run_spawn_failed_hooks(id).await;
+            return Err(self
+                .abandon_launch(id, &store, &game.title, &log_file, mods)
+                .await);
+        }
+        self.control_notice(controls.route, id, &game.title);
+        let native = controls.route.native();
+        let virtual_xbox_pad =
+            start_virtual_xbox_pad(self.isolated || !native, &app.controller, &settings);
         let SpawnedGame {
             pid,
             mut child,
@@ -435,6 +417,7 @@ impl Backend {
         {
             Ok(started) => started,
             Err(e) => {
+                self.end_controls(controls, id, &game.title).await;
                 self.run_spawn_failed_hooks(id).await;
                 if mods {
                     self.run_restore_after_launch_hooks(id, &game.title).await;
@@ -445,6 +428,7 @@ impl Backend {
                 return Err(e);
             }
         };
+        controls.started(pid);
         let bound = (!app.disable_logs).then(|| {
             self.spawn(log_cap::bound_log(
                 log_file.clone(),
@@ -468,7 +452,7 @@ impl Backend {
         let started_at = util::now_rfc3339();
         let open = crate::power::OpenSession::new(self);
         let sc_controller = crate::sc_controller::ScControllerSession::apply_for(
-            self.isolated,
+            self.isolated || !native,
             settings.sc_controller_profile.as_deref(),
         )
         .await;
@@ -549,7 +533,7 @@ impl Backend {
         let id = id.clone();
         self.spawn(async move {
             let _open = open;
-            let (status, record_session) =
+            let game_wait =
                 super::watch_start::wait_for_session(super::watch_start::SessionFollow {
                     child: &mut child,
                     probe,
@@ -560,7 +544,9 @@ impl Backend {
                     cancel,
                     deferred_start,
                     log_file: &log_file,
-                })
+                });
+            let (status, record_session) = controls
+                .follow(game_wait, || b.control_lost(&id, &game.title))
                 .await;
             cleanup_firewall(windows_sandbox_firewall, &log_file).await;
             if let Some(hidden) = hidden_gpu {
@@ -581,6 +567,7 @@ impl Backend {
                 awake.release().await;
             }
             restore_controllers(sc_controller, virtual_xbox_pad).await;
+            b.end_controls(controls, &id, &game.title).await;
             if discord_active.load(std::sync::atomic::Ordering::Relaxed) {
                 b.hw.presence.ended(&id);
             }

@@ -1,15 +1,89 @@
 //! Launch preflight notices, log header creation, and running-session helpers.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use crate::programs::Programs;
+use crate::universal::{Route, Session};
 use anyhow::Result;
-use irori_core::{GameId, Paths};
+use irori_core::{CancellationToken, GameId, GameInfo, LaunchEnvironment, Paths};
+use irori_settings_schema::GameSettings;
 
 use crate::Backend;
 
 use super::super::log::write_log_header_with_wine;
 
 impl Backend {
+    /// Keep the alongside script alive until the game ends. A failed launch
+    /// drops it here or in the caller, before a controller lease can be lost.
+    pub(super) async fn launch_companions(
+        &self,
+        id: &GameId,
+        game: &GameInfo,
+        settings: &GameSettings,
+        env: &mut LaunchEnvironment,
+        log: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<(Option<Programs>, Option<Programs>)> {
+        let script = &settings.before_launch_script_path;
+        let mut alongside = None;
+        if !script.is_empty() {
+            if settings.before_launch_script_alongside {
+                alongside = Some(Programs::start(
+                    crate::programs::script_alongside(script, game),
+                    log,
+                ));
+            } else {
+                super::launch_step(cancel, super::run_script(script, game, log, Some(cancel)))
+                    .await?;
+            }
+        }
+        let programs = self
+            .plan_programs(id, game, settings, env)
+            .map(|plan| Programs::prepare(plan, log));
+        if crate::programs::shares_container(
+            &settings.launch_programs,
+            env,
+            irori_core::HostPlatform::current(),
+        ) {
+            env.env
+                .entry(crate::programs::UMU_NSENTER.into())
+                .or_insert_with(|| "1".into());
+        }
+        Ok((alongside, programs))
+    }
+
+    pub(super) fn control_lost(&self, id: &GameId, title: &str) {
+        self.bus.notice(
+            irori_core::Notice::new(irori_core::NoticeLevel::Warning, title)
+                .keys("settings.controller_map.universal.unavailable", None, &[])
+                .game(id.clone()),
+        );
+    }
+
+    pub(super) fn control_notice(&self, route: Route, id: &GameId, title: &str) {
+        let key = match route {
+            Route::Fallback => "shell.notice.controller_fallback",
+            Route::Conflict => "shell.notice.controller_conflict",
+            _ => return,
+        };
+        self.bus.notice(
+            irori_core::Notice::new(irori_core::NoticeLevel::Warning, title)
+                .keys(key, None, &[("title", title)])
+                .game(id.clone()),
+        );
+    }
+
+    pub(super) async fn end_controls(&self, session: Session, id: &GameId, title: &str) {
+        if let Err(err) = Box::pin(session.finish()).await {
+            tracing::warn!("controller restore: {err:#}");
+            self.bus.notice(
+                irori_core::Notice::new(irori_core::NoticeLevel::Warning, title)
+                    .keys("shell.notice.controller_recovery", None, &[])
+                    .game(id.clone()),
+            );
+        }
+    }
+
     pub(super) async fn sync_launch_vkbasalt(
         &self,
         id: &GameId,

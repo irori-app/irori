@@ -184,6 +184,20 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .placeholder(Key("settings.field.language.placeholder"))
     .keywords(&["language", "locale", "translation"]),
     lnch_only(
+        "iroriControllerBackend",
+        "settings.controller_map.universal.backend",
+        G_CMD,
+        Custom(CustomKind::ControllerProfile),
+    )
+    .keywords(&["gamepad", "inputplumber", "padforge", "openjoystickdriver"]),
+    lnch_only(
+        "iroriUniversalProfile",
+        "settings.controller_map.universal.profile",
+        G_CMD,
+        Custom(CustomKind::ControllerProfile),
+    )
+    .keywords(&["controller", "portable", "wasd"]),
+    lnch_only(
         "iroriControllerProfile",
         "settings.field.controller_profile.label",
         G_CMD,

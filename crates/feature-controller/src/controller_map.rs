@@ -9,6 +9,7 @@ mod stage;
 mod steam_controller;
 #[cfg(test)]
 mod tests;
+mod universal;
 pub mod wizard;
 
 use std::collections::HashMap;
@@ -360,6 +361,7 @@ pub(super) enum ProfileNameMode {
 
 pub struct ButtonMapPanel {
     pub(super) mode: PanelMode,
+    universal: universal::Controls,
     navigation_only: bool,
     devices_only: bool,
     hovered_shortcut: Option<HoveredShortcut>,
@@ -499,6 +501,7 @@ impl ButtonMapPanel {
         .detach();
         Self {
             mode,
+            universal: universal::Controls::new(mode == PanelMode::Games, window, cx),
             navigation_only: false,
             devices_only: false,
             hovered_shortcut: None,

@@ -96,6 +96,7 @@ pub use irori_services_userdata::related;
 #[path = "launch_support/running.rs"]
 mod running;
 pub use irori_services_hardware::sc_controller;
+pub use irori_services_hardware::universal;
 #[path = "system/satellite_wiring.rs"]
 mod satellite_wiring;
 #[path = "system/screen.rs"]
@@ -563,6 +564,16 @@ impl Backend {
             backend.hw.start_now_playing_watcher();
             backend.start_sleep_watcher();
             backend.sync_dsu_server();
+            let notices = backend.bus.clone();
+            backend.spawn(async move {
+                if let Err(err) = Box::pin(universal::recover()).await {
+                    tracing::warn!("controller recovery: {err:#}");
+                    notices.startup_notice(
+                        irori_core::Notice::new(irori_core::NoticeLevel::Warning, "Controller")
+                            .keys("shell.notice.controller_recovery", None, &[]),
+                    );
+                }
+            });
         }
         Ok(backend)
     }

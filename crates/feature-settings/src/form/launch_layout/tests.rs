@@ -88,6 +88,8 @@ fn launch_game_separates_preview_and_session_from_command(cx: &mut TestAppContex
     vcx.simulate_click(session.center(), Default::default());
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("row-iroriSessionTrackMode").is_some());
+    assert!(vcx.debug_bounds("row-iroriControllerBackend").is_some());
+    assert!(vcx.debug_bounds("row-iroriUniversalProfile").is_some());
     assert!(vcx.debug_bounds("row-iroriControllerProfile").is_some());
     let session = vcx.debug_bounds("launch-session").unwrap();
     vcx.simulate_click(session.center(), Default::default());

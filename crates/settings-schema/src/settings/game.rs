@@ -479,6 +479,10 @@ pub struct GameSettings {
     /// Per-game controller remap override: empty follows global, `"off"` disables, or profile id.
     #[serde(rename = "iroriControllerProfile", default)]
     pub controller_profile: String,
+    #[serde(rename = "iroriControllerBackend", default)]
+    pub controller_backend: String,
+    #[serde(rename = "iroriUniversalProfile", default)]
+    pub universal_profile: String,
     /// Optional Linux SC Controller profile applied on launch and restored on exit.
     #[serde(rename = "iroriScControllerProfile", default)]
     pub sc_controller_profile: Option<String>,
@@ -756,6 +760,8 @@ impl Default for GameSettings {
             auto_proxy_dlls: false,
             vkbasalt: super::VkBasaltSettings::default(),
             controller_profile: String::new(),
+            controller_backend: String::new(),
+            universal_profile: String::new(),
             sc_controller_profile: None,
             virtual_xbox_pad: None,
             prefix_profile: default_prefix_profile(),
