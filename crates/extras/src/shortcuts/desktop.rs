@@ -95,30 +95,22 @@ pub fn game_entry(game: &GameInfo, launcher: &LauncherCommand, icon: Option<&Pat
         .iter()
         .map(|a| exec_arg(a))
         .collect();
-    let mut s = String::from("[Desktop Entry]\n");
-    s.push_str("Type=Application\nVersion=1.0\n");
-    s.push_str(&format!("Name={}\n", escape_value(&game.title)));
-    let verb = if super::client_of(&id).is_some() {
-        "Open"
-    } else {
-        "Play"
-    };
-    s.push_str(&format!(
-        "Comment={verb} {} with Irori\n",
-        escape_value(&game.title)
-    ));
-    s.push_str(&format!("Exec={}\n", exec.join(" ")));
-    s.push_str(&format!(
-        "Icon={}\n",
-        icon.map(|p| escape_value(&p.to_string_lossy()))
-            .unwrap_or_else(|| "applications-games".into())
-    ));
-    s.push_str("Terminal=false\nCategories=Game;\n");
-    s.push_str(&format!(
-        "{GAME_KEY}={}\n",
-        escape_value(&super::launch_target(&id))
-    ));
-    s
+    let title = escape_value(&game.title);
+    let verb = super::client_of(&id).map_or("Play", |_| "Open");
+    let icon_val = icon
+        .map(|p| escape_value(&p.to_string_lossy()))
+        .or_else(|| {
+            game.art_icon
+                .as_deref()?
+                .strip_prefix("xdg-icon:")
+                .map(escape_value)
+        })
+        .unwrap_or_else(|| "applications-games".into());
+    let target = escape_value(&super::launch_target(&id));
+    format!(
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName={title}\nComment={verb} {title} with Irori\nExec={}\nIcon={icon_val}\nTerminal=false\nCategories=Game;\n{GAME_KEY}={target}\n",
+        exec.join(" "),
+    )
 }
 
 /// Content of the `x-scheme-handler/nxm` entry.

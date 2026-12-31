@@ -264,6 +264,8 @@ pub enum Overlay {
     GameOsk,
     /// 10-foot Wine/Proton prefix browser and quick-switch sheet.
     Prefixes,
+    /// 10-foot native Linux installed applications multi-select importer.
+    DesktopApps,
     /// "Power off this computer?" and the like, the same way.
     Power {
         action: irori_services::PowerAction,

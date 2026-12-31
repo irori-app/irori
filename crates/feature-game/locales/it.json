@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "Elimina i file del port installato",
   "game.uninstall.delete_port_files_help": "Rimuove solo la cartella scaricata della release del port. Se disattivato, Irori rimuove il collegamento ma lascia i file al loro posto.",
   "game.uninstall.delete_prefix": "Elimina prefisso di Wine",
+  "game.uninstall.desktop_app_kept": "Questo rimuove solo la voce da Irori. L'app installata e i suoi file restano sul sistema.",
   "game.uninstall.failed": "Impossibile disinstallare {title}",
   "game.uninstall.flatpak_kept": "Rimuove questa voce solo da Irori. L'app Flatpak e i suoi dati vengono mantenuti.",
   "game.uninstall.keep_in_library": "Mantieni nella libreria (come non installato)",

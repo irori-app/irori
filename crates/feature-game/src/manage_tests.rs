@@ -10,8 +10,7 @@ fn base_opts(runner: irori_core::Runner, app: &str, title: &str) -> UninstallOpt
         is_dlc: false,
         is_recomp: runner == irori_core::Runner::Recomp,
         is_romm: false,
-        is_flatpak: false,
-        is_ms_store: false,
+        kept_note: None,
         uses_wine: false,
         install_path: Some(format!("/games/{title}")),
         install_size: Some("30.6 MiB".into()),
@@ -65,7 +64,7 @@ fn romm_uninstall_never_uses_wine_and_deletes_local_copy() {
 #[test]
 fn flatpak_uninstall_never_deletes_files() {
     let opts = UninstallOptions {
-        is_flatpak: true,
+        kept_note: Some("flatpak".into()),
         install_path: None,
         install_size: None,
         ..base_opts(irori_core::Runner::Sideload, "fp1", "Prism Launcher")
@@ -75,15 +74,23 @@ fn flatpak_uninstall_never_deletes_files() {
 }
 
 #[test]
-fn ms_store_uninstall_never_deletes_files() {
+fn ms_store_and_desktop_app_uninstall_never_deletes_files() {
     let opts = UninstallOptions {
-        is_ms_store: true,
+        kept_note: Some("ms_store".into()),
         install_path: Some(r"C:\Program Files\WindowsApps\Minecraft".into()),
         install_size: None,
         ..base_opts(irori_core::Runner::Sideload, "ms1", "Minecraft")
     };
-    let args = opts.args();
-    assert!(!args.delete_files);
+    assert!(!opts.args().delete_files);
+
+    let desktop = UninstallOptions {
+        kept_note: Some("desktop_app".into()),
+        install_path: Some("/usr/share/supertuxkart".into()),
+        install_size: None,
+        ..base_opts(irori_core::Runner::Sideload, "desk1", "SuperTuxKart")
+    };
+    assert!(!desktop.args().delete_files);
+    assert!(!desktop.can_keep_in_library());
 }
 
 #[gpui_kit::test]
@@ -207,7 +214,7 @@ fn keep_in_library_applies_only_to_installed_non_browser_sideload_and_recomp() {
 #[test]
 fn flatpak_and_ms_store_cannot_keep_in_library() {
     let mut flatpak = base_opts(irori_core::Runner::Sideload, "fp2", "Prism Launcher");
-    flatpak.is_flatpak = true;
+    flatpak.kept_note = Some("flatpak".into());
     flatpak.keep_in_library = true;
     assert!(!flatpak.can_keep_in_library());
     let fp_args = flatpak.args();
@@ -215,7 +222,7 @@ fn flatpak_and_ms_store_cannot_keep_in_library() {
     assert!(!fp_args.delete_files);
 
     let mut ms_store = base_opts(irori_core::Runner::Sideload, "ms2", "Minecraft");
-    ms_store.is_ms_store = true;
+    ms_store.kept_note = Some("ms_store".into());
     ms_store.keep_in_library = true;
     assert!(!ms_store.can_keep_in_library());
     let ms_args = ms_store.args();

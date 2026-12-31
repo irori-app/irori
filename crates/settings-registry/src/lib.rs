@@ -138,6 +138,7 @@ pub fn fields_for_form(
 ) -> Vec<&'static FieldSpec> {
     let target_game = game.and_then(|(_, g)| g);
     let is_flatpak = target_game.is_some_and(|g| g.flatpak_app_id.is_some());
+    let is_desktop_app = target_game.is_some_and(|g| g.desktop_entry_id.is_some());
     let is_ms_store = target_game.is_some_and(|g| g.ms_store_aumid.is_some());
     let is_packaged = is_flatpak || is_ms_store;
     let is_trackable = game.is_some_and(|(id, _)| id.runner == irori_core::Runner::Sideload)
@@ -154,7 +155,7 @@ pub fn fields_for_form(
                         || (!is_packaged && irori_runtime::sandbox::applies_to(&id.runner)))
                     && (!is_packaged || f.path != "targetExe")
                     && (!is_ms_store || f.path != "launcherArgs")
-                    && (f.path != "iroriWorkingDir" || is_flatpak)
+                    && (f.path != "iroriWorkingDir" || is_flatpak || is_desktop_app)
                     && (!matches!(
                         f.path,
                         "iroriSessionTrackMode"

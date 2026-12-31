@@ -2,10 +2,13 @@
 //! on-disk art cache (`<cache>/images/{orig,thumbs}`).
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use irori_core::Paths;
 pub(crate) use irori_core_io::json_store::write_atomic_path as write_atomic;
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
 
 use super::ambient::AmbientBlur;
 
@@ -97,6 +100,61 @@ pub fn download_url(url: &str) -> Cow<'_, str> {
         Some(rest) => Cow::Owned(format!("{DIRECT_STEAM_ASSETS_PREFIX}{rest}")),
         None => Cow::Borrowed(url),
     }
+}
+
+/// Bounded in-memory cache of `xdg-icon:<name>` -> resolved local file path so
+/// repeated cover/icon probes avoid redundant XDG directory traversals.
+const MAX_XDG_ICON_CACHE: usize = 512;
+
+static XDG_ICON_CACHE: Lazy<Mutex<HashMap<String, Option<PathBuf>>>> = Lazy::new(Default::default);
+
+/// Blocking resolution of `xdg-icon:<name>` with bounded caching. Must only be
+/// invoked from a `spawn_blocking` worker thread.
+pub(crate) fn resolve_local_path_blocking(url: &str) -> Option<PathBuf> {
+    if let Some(name) = url
+        .trim()
+        .strip_prefix(irori_core_io::desktop_apps::XDG_ICON_PREFIX)
+    {
+        if let Some(hit) = XDG_ICON_CACHE.lock().get(name).cloned() {
+            return hit;
+        }
+        let resolved = irori_core_io::desktop_apps::resolve_xdg_icon(name);
+        let mut cache = XDG_ICON_CACHE.lock();
+        if cache.len() >= MAX_XDG_ICON_CACHE {
+            cache.clear();
+        }
+        cache.insert(name.to_string(), resolved.clone());
+        return resolved;
+    }
+    local_path(url)
+}
+
+/// Async local path resolution supporting `file://`, absolute paths, and
+/// `xdg-icon:<name>` (resolved off Tokio async workers via `spawn_blocking`
+/// with a bounded in-memory cache).
+pub(crate) async fn resolve_local_path(url: &str) -> Option<PathBuf> {
+    if let Some(name) = url
+        .trim()
+        .strip_prefix(irori_core_io::desktop_apps::XDG_ICON_PREFIX)
+    {
+        if let Some(hit) = XDG_ICON_CACHE.lock().get(name).cloned() {
+            return hit;
+        }
+        let key = name.to_string();
+        let resolved = irori_core::task::spawn_blocking(move || {
+            irori_core_io::desktop_apps::resolve_xdg_icon(&key)
+        })
+        .await
+        .ok()
+        .flatten();
+        let mut cache = XDG_ICON_CACHE.lock();
+        if cache.len() >= MAX_XDG_ICON_CACHE {
+            cache.clear();
+        }
+        cache.insert(name.to_string(), resolved.clone());
+        return resolved;
+    }
+    local_path(url)
 }
 
 /// A local file referenced by a URL-ish string, if it is one.
@@ -192,5 +250,31 @@ pub fn forget_files(urls: &[String]) {
                 tracing::debug!("removing cached art {}: {err}", file.display());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn resolve_local_path_handles_file_abs_and_xdg_icon() {
+        assert_eq!(
+            resolve_local_path("file:///tmp/cover.png").await,
+            Some(PathBuf::from("/tmp/cover.png"))
+        );
+        assert_eq!(
+            resolve_local_path("/tmp/abs.png").await,
+            Some(PathBuf::from("/tmp/abs.png"))
+        );
+        assert_eq!(resolve_local_path("https://example.com/a.png").await, None);
+        // Nonexistent xdg-icon resolves cleanly to None and populates the cache.
+        let key = "xdg-icon:irori-nonexistent-test-icon-1311";
+        assert_eq!(resolve_local_path(key).await, None);
+        assert!(
+            XDG_ICON_CACHE
+                .lock()
+                .contains_key("irori-nonexistent-test-icon-1311")
+        );
     }
 }

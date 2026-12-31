@@ -41,9 +41,9 @@ pub(crate) struct RemovalPlan {
 }
 
 impl RemovalPlan {
-    /// Whether any picked game is an added one, whose files could go too.
+    /// Whether any picked game is an added one whose files can be deleted.
     pub fn has_added(&self) -> bool {
-        self.remove.iter().any(|g| g.runner() == Runner::Sideload)
+        self.remove.iter().any(can_delete_added_files)
     }
 
     /// Whether any picked game is a RomM catalog entry.
@@ -67,6 +67,14 @@ impl RemovalPlan {
     }
 }
 
+fn can_delete_added_files(g: &Arc<GameInfo>) -> bool {
+    g.runner() == Runner::Sideload
+        && g.browser_url.is_none()
+        && g.flatpak_app_id.is_none()
+        && g.ms_store_aumid.is_none()
+        && g.desktop_entry_id.is_none()
+}
+
 fn is_romm_game(game: &GameInfo) -> bool {
     *game.runner_ref() == Runner::Emulation && game.app_name.starts_with("romm:")
 }
@@ -79,11 +87,9 @@ fn is_store_game(game: &GameInfo) -> bool {
     )
 }
 
-/// Whether removing `game` from the library is Irori's to do: a store's
-/// game only while it is not installed.
+/// Whether removing `game` from the library is Irori's to do.
 fn removable(game: &GameInfo) -> bool {
-    let installed_store_game = is_store_game(game) && game.is_installed;
-    !game.is_dlc && !installed_store_game
+    !(game.is_dlc || is_store_game(game) && game.is_installed)
 }
 
 /// Sort `picked` into what leaves the library and what stays.
@@ -136,10 +142,7 @@ pub(crate) async fn remove_games(
     }
     for game in games {
         let args = RemoveArgs {
-            delete_files: delete_files
-                && game.runner() == Runner::Sideload
-                && game.flatpak_app_id.is_none()
-                && game.ms_store_aumid.is_none(),
+            delete_files: delete_files && can_delete_added_files(&game),
             ..Default::default()
         };
         match b.uninstall(&game.id(), args).await {
@@ -357,28 +360,19 @@ impl Render for RemoveOptions {
 
 /// Why picked games stay in the library, one line per reason.
 fn left_lines(plan: &RemovalPlan) -> Vec<SharedString> {
-    let mut lines = Vec::new();
-    if plan.stores > 0 {
-        lines.push(counted(
-            (
-                "library.bulk.remove_skipped_one",
-                "library.bulk.remove_skipped_other",
-            ),
-            plan.stores,
-            &[],
-        ));
-    }
-    if plan.busy > 0 {
-        lines.push(counted(
-            (
-                "library.bulk.remove_busy_one",
-                "library.bulk.remove_busy_other",
-            ),
-            plan.busy,
-            &[],
-        ));
-    }
-    lines
+    let skipped = (
+        "library.bulk.remove_skipped_one",
+        "library.bulk.remove_skipped_other",
+    );
+    let busy = (
+        "library.bulk.remove_busy_one",
+        "library.bulk.remove_busy_other",
+    );
+    [(plan.stores, skipped), (plan.busy, busy)]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, keys)| counted(keys, n, &[]))
+        .collect()
 }
 
 /// Say why the picked games stay, when none can leave.

@@ -12,7 +12,7 @@ mod volume;
 
 use std::rc::Rc;
 
-use gpui_kit::{AnyElement, App, AppContext as _, Entity, ScrollHandle, Window};
+use gpui_kit::{AnyElement, App, AppContext as _, Entity, ScrollHandle, Task, Window};
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::Colors;
@@ -34,6 +34,9 @@ pub struct QuickAccessDrawer {
     volume: volume::SystemVolume,
     pub(crate) host: BpHost,
     pub(crate) qa_scroll: ScrollHandle,
+    pub(crate) desktop_apps: irori_ui_bigpicture::desktop_apps::DesktopAppsOverlayState,
+    pub(crate) desktop_apps_scroll: ScrollHandle,
+    pub(crate) _desktop_apps_task: Option<Task<()>>,
     pending_end: Option<(irori_core::GameId, std::time::Instant, bool)>,
     focus_anchor: Option<(QuickTab, usize, QuickRow)>,
 }
@@ -46,6 +49,9 @@ impl QuickAccessDrawer {
             volume: Default::default(),
             host,
             qa_scroll: ScrollHandle::new(),
+            desktop_apps: Default::default(),
+            desktop_apps_scroll: ScrollHandle::new(),
+            _desktop_apps_task: None,
             focus_anchor: None,
             pending_end: None,
         }
@@ -156,6 +162,27 @@ impl QuickAccessController for QuickAccessHandle {
         let rows = drawer.quick_rows(&snap, cx);
         let focused_row = drawer.resolve_focus(ix, &rows).and_then(|i| rows.get(i));
         drawer.row_hints(&snap, focused_row)
+    }
+
+    fn open_desktop_apps(&self, cx: &mut App) {
+        self.0
+            .update(cx, |drawer, cx| drawer.open_desktop_apps_overlay(cx));
+    }
+
+    fn desktop_apps_input(&self, input: GamepadInput, window: &mut Window, cx: &mut App) {
+        self.0.update(cx, |drawer, cx| {
+            drawer.handle_desktop_apps_input(input, window, cx)
+        });
+    }
+
+    fn render_desktop_apps(&self, c: Colors, m: Metrics, cx: &mut App) -> AnyElement {
+        self.0.update(cx, |drawer, cx| {
+            drawer.render_desktop_apps_overlay(c, m, cx)
+        })
+    }
+
+    fn desktop_apps_hints(&self, cx: &App) -> Vec<Hint> {
+        self.0.read(cx).desktop_apps_overlay_hints()
     }
 }
 

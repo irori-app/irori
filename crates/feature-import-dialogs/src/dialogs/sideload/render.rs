@@ -194,20 +194,23 @@ impl SideloadDialog {
     }
 
     fn render_platform_selector(&self, can_emulate: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (c, chart_5, emulated, flatpak_mode, ms_store_mode, platform) = (
+        let (c, chart_5, emulated, flatpak_mode, desktop_apps_mode, ms_store_mode, platform) = (
             UiColors::of(cx),
             cx.theme().chart_5,
             self.s.emulated,
             self.s.flatpak_mode,
+            self.s.desktop_apps_mode,
             self.s.ms_store_mode,
             self.platform,
         );
         let can_flatpak = cfg!(target_os = "linux")
             && (self.editing.is_none() || flatpak_mode)
             && self.s.replaces.is_none();
+        let can_desktop_apps =
+            cfg!(target_os = "linux") && self.editing.is_none() && self.s.replaces.is_none();
         let can_ms_store = (ms_store_mode || (cfg!(windows) && self.editing.is_none()))
             && self.s.replaces.is_none();
-        let mut pills: Vec<AnyElement> = Vec::with_capacity(PLATFORMS.len() + 3);
+        let mut pills: Vec<AnyElement> = Vec::with_capacity(PLATFORMS.len() + 4);
         for (ix, &p) in PLATFORMS.iter().enumerate() {
             let tint = match p {
                 SideloadPlatform::Windows => c.info,
@@ -221,16 +224,22 @@ impl SideloadDialog {
                     icon: platform_icon(p),
                     tint,
                     label: platform_label(p),
-                    selected: !emulated && !flatpak_mode && !ms_store_mode && platform == p,
+                    selected: !emulated
+                        && !flatpak_mode
+                        && !desktop_apps_mode
+                        && !ms_store_mode
+                        && platform == p,
                 },
                 move |this, w, cx| {
                     if this.s.emulated
                         || this.s.flatpak_mode
+                        || this.s.desktop_apps_mode
                         || this.s.ms_store_mode
                         || this.platform != p
                     {
                         this.switch_launch_fields((p, false, false, false), w, cx);
                         this.leave_flatpak_mode(p, w, cx);
+                        this.leave_desktop_apps_mode();
                         this.leave_ms_store_mode();
                         (
                             this.s.emulated,
@@ -254,6 +263,7 @@ impl SideloadDialog {
                         selected: !emulated && ms_store_mode,
                     },
                     |this, w, cx| {
+                        this.leave_desktop_apps_mode();
                         this.switch_launch_fields(
                             (SideloadPlatform::Windows, false, false, true),
                             w,
@@ -275,6 +285,7 @@ impl SideloadDialog {
                         selected: !emulated && flatpak_mode,
                     },
                     |this, w, cx| {
+                        this.leave_desktop_apps_mode();
                         this.switch_launch_fields(
                             (SideloadPlatform::Linux, false, true, false),
                             w,
@@ -282,6 +293,20 @@ impl SideloadDialog {
                         );
                         this.enter_flatpak_mode(w, cx)
                     },
+                    cx,
+                ));
+            }
+            if p == SideloadPlatform::Linux && can_desktop_apps {
+                pills.push(platform_pill(
+                    PlatformPill {
+                        id: SharedString::new_static("platform-desktop-apps"),
+                        debug_id: Some("platform-desktop-apps"),
+                        icon: IconName::AppWindow,
+                        tint: c.primary,
+                        label: t("library.sideload.platform.desktop_apps"),
+                        selected: !emulated && desktop_apps_mode,
+                    },
+                    |this, w, cx| this.enter_desktop_apps_mode(w, cx),
                     cx,
                 ));
             }
@@ -298,6 +323,7 @@ impl SideloadDialog {
                 },
                 |this, w, cx| {
                     if !this.s.emulated {
+                        this.leave_desktop_apps_mode();
                         this.switch_launch_fields((this.platform, true, false, false), w, cx);
                         this.leave_flatpak_mode(this.platform, w, cx);
                         this.leave_ms_store_mode();
@@ -487,10 +513,34 @@ impl Render for SideloadDialog {
         }
         let emulated = self.s.emulated;
         let flatpak = !emulated && self.s.flatpak_mode;
-        let ms_store = !emulated && !flatpak && self.s.ms_store_mode;
+        let desktop_apps = !emulated && !flatpak && self.s.desktop_apps_mode;
+        let ms_store = !emulated && !flatpak && !desktop_apps && self.s.ms_store_mode;
         let can_emulate = self.editing.is_none()
             && self.s.replaces.is_none()
             && crate::emulation_store(cx).is_some();
+        let split = visible_size(window).width >= window.rem_size() * 48.;
+        if desktop_apps {
+            let picker = self.render_desktop_apps_section(window, cx);
+            return v_flex()
+                .image_cache(self.images.clone())
+                .id("sideload-form")
+                .gap_3p5()
+                .child(
+                    (if split { h_flex() } else { v_flex() })
+                        .w_full()
+                        .gap_2()
+                        .child(
+                            div()
+                                .when(split, |v| v.flex_1().min_w_0())
+                                .when(!split, |v| v.w_full())
+                                .id("sideload-platform-group")
+                                .aria_label(t("library.sideload.field.platform"))
+                                .child(self.render_platform_selector(can_emulate, cx)),
+                        )
+                        .children(self.quick_import()),
+                )
+                .child(picker);
+        }
         let browser =
             !emulated && !flatpak && !ms_store && self.platform == SideloadPlatform::Browser;
         let windows =
@@ -508,7 +558,6 @@ impl Render for SideloadDialog {
             .map(|w| self.render_compatibility_card(w, cx));
         let launch_card = (!emulated).then(|| self.render_launch_details_card(window, cx));
         let artwork_panel = self.render_artwork_panel(window, cx);
-        let split = visible_size(window).width >= window.rem_size() * 48.;
 
         let auto_match_strip = self.render_auto_match_strip(window, cx);
         let mut form = v_form()

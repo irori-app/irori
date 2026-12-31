@@ -89,6 +89,12 @@ pub struct SideloadApp {
     pub flatpak_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ms_store_aumid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_entry_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub try_exec: Option<String>,
     #[serde(default, skip_serializing_if = "SessionTrack::is_auto")]
     pub track: SessionTrack,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,5 +224,10 @@ pub trait SideloadPort: Send + Sync {
     /// Installed Microsoft Store / UWP / MSIX apps on Windows (empty elsewhere).
     fn list_ms_store_apps(&self) -> Vec<MsStoreApp> {
         Vec::new()
+    }
+
+    /// Installed native Linux desktop apps discovered from freedesktop `.desktop` entries.
+    async fn list_desktop_apps(&self) -> Result<irori_core_io::desktop_apps::DesktopAppsHostState> {
+        irori_core_io::desktop_apps::list_installed_apps().await
     }
 }

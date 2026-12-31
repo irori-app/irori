@@ -161,6 +161,8 @@ pub enum QuickRow {
     /// Activity tab: pause or resume active downloads.
     ToggleDownloads,
     RefreshLibrary,
+    /// System tab: open 10-foot native Linux installed apps importer.
+    OpenDesktopApps,
 }
 
 impl QuickRow {

@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "インストール済みポートファイルを削除",
   "game.uninstall.delete_port_files_help": "ダウンロードしたポートのリリースフォルダーのみを削除します。オフにすると、Irori はインストール情報のみを削除し、ファイルはそのまま残します。",
   "game.uninstall.delete_prefix": "Wine プレフィックスを削除",
+  "game.uninstall.desktop_app_kept": "Irori のライブラリからのみ削除されます。インストール済みのアプリとファイルはシステムに残ります。",
   "game.uninstall.failed": "{title} をアンインストールできませんでした",
   "game.uninstall.flatpak_kept": "この項目を Irori からのみ削除します。Flatpak アプリとそのデータは保持されます。",
   "game.uninstall.keep_in_library": "ライブラリに残す（未インストール扱い）",

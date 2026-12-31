@@ -249,30 +249,27 @@ impl BigPictureView {
                 .unwrap_or_else(|| div().into_any_element()),
             Overlay::Uninstall { id, choice } => self.render_uninstall_sheet(id, choice, c, m, cx),
             Overlay::PowerMenu { ix } => self.render_power_menu(ix, c, m, cx),
-            Overlay::DisplaySheet => self
-                .tuning
+            Overlay::DisplaySheet
+            | Overlay::WifiSheet
+            | Overlay::BluetoothSheet
+            | Overlay::GameOsk
+            | Overlay::Prefixes => {
+                let sheet = match overlay {
+                    Overlay::DisplaySheet => SystemSheet::Display,
+                    Overlay::WifiSheet => SystemSheet::Wifi,
+                    Overlay::BluetoothSheet => SystemSheet::Bluetooth,
+                    Overlay::GameOsk => SystemSheet::GameOsk,
+                    _ => SystemSheet::Prefixes,
+                };
+                self.tuning
+                    .as_ref()
+                    .map(|t| t.render_system_sheet(sheet, c, m, cx))
+                    .unwrap_or_else(|| div().into_any_element())
+            }
+            Overlay::DesktopApps => self
+                .quick_access
                 .as_ref()
-                .map(|t| t.render_system_sheet(SystemSheet::Display, c, m, cx))
-                .unwrap_or_else(|| div().into_any_element()),
-            Overlay::WifiSheet => self
-                .tuning
-                .as_ref()
-                .map(|t| t.render_system_sheet(SystemSheet::Wifi, c, m, cx))
-                .unwrap_or_else(|| div().into_any_element()),
-            Overlay::BluetoothSheet => self
-                .tuning
-                .as_ref()
-                .map(|t| t.render_system_sheet(SystemSheet::Bluetooth, c, m, cx))
-                .unwrap_or_else(|| div().into_any_element()),
-            Overlay::GameOsk => self
-                .tuning
-                .as_ref()
-                .map(|t| t.render_system_sheet(SystemSheet::GameOsk, c, m, cx))
-                .unwrap_or_else(|| div().into_any_element()),
-            Overlay::Prefixes => self
-                .tuning
-                .as_ref()
-                .map(|t| t.render_system_sheet(SystemSheet::Prefixes, c, m, cx))
+                .map(|qa| qa.render_desktop_apps(c, m, cx))
                 .unwrap_or_else(|| div().into_any_element()),
             Overlay::Power { action, choice } => Self::confirm_dialog(
                 "bp-power",

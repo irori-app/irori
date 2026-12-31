@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "Видалити встановлені файли порту",
   "game.uninstall.delete_port_files_help": "Видаляє лише завантажену теку випуску порту. Якщо вимкнено, Irori забуде про встановлення та залишить ці файли на місці.",
   "game.uninstall.delete_prefix": "Видалити префікс Wine",
+  "game.uninstall.desktop_app_kept": "Це видалить запис лише з Irori. Встановлений застосунок та його файли залишаться в системі.",
   "game.uninstall.failed": "Не вдалося видалити {title}",
   "game.uninstall.flatpak_kept": "Видаляє цей запис лише з Irori. Застосунок Flatpak та його дані зберігаються.",
   "game.uninstall.keep_in_library": "Залишити в бібліотеці (як невстановлену)",

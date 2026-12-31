@@ -575,38 +575,28 @@ impl BigPictureView {
     ) {
         match overlay {
             Overlay::PowerMenu { ix } => self.power_menu_input(ix, input, window, cx),
-            Overlay::DisplaySheet => {
+            Overlay::DisplaySheet
+            | Overlay::WifiSheet
+            | Overlay::BluetoothSheet
+            | Overlay::GameOsk
+            | Overlay::Prefixes => {
+                let sheet = match overlay {
+                    Overlay::DisplaySheet => SystemSheet::Display,
+                    Overlay::WifiSheet => SystemSheet::Wifi,
+                    Overlay::BluetoothSheet => SystemSheet::Bluetooth,
+                    Overlay::GameOsk => SystemSheet::GameOsk,
+                    _ => SystemSheet::Prefixes,
+                };
                 self.with_bridge(Some(window), cx, |this, w, cx| {
                     if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        t.system_sheet_input(SystemSheet::Display, input, w, cx);
+                        t.system_sheet_input(sheet, input, w, cx);
                     }
                 });
             }
-            Overlay::WifiSheet => {
+            Overlay::DesktopApps => {
                 self.with_bridge(Some(window), cx, |this, w, cx| {
-                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        t.system_sheet_input(SystemSheet::Wifi, input, w, cx);
-                    }
-                });
-            }
-            Overlay::BluetoothSheet => {
-                self.with_bridge(Some(window), cx, |this, w, cx| {
-                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        t.system_sheet_input(SystemSheet::Bluetooth, input, w, cx);
-                    }
-                });
-            }
-            Overlay::GameOsk => {
-                self.with_bridge(Some(window), cx, |this, w, cx| {
-                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        t.system_sheet_input(SystemSheet::GameOsk, input, w, cx);
-                    }
-                });
-            }
-            Overlay::Prefixes => {
-                self.with_bridge(Some(window), cx, |this, w, cx| {
-                    if let (Some(t), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        t.system_sheet_input(SystemSheet::Prefixes, input, w, cx);
+                    if let (Some(qa), Some(w)) = (this.quick_access.as_ref(), w.as_deref_mut()) {
+                        qa.desktop_apps_input(input, w, cx);
                     }
                 });
             }

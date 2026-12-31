@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "Șterge fișierele portării instalate",
   "game.uninstall.delete_port_files_help": "Elimină doar dosarul descărcat al versiunii de portare. Când este dezactivat, Irori uită instalarea și lasă acele fișiere pe disc.",
   "game.uninstall.delete_prefix": "Șterge prefixul Wine",
+  "game.uninstall.desktop_app_kept": "Aceasta elimină doar intrarea din Irori. Aplicația instalată și fișierele ei rămân pe sistem.",
   "game.uninstall.failed": "{title} nu a putut fi dezinstalat",
   "game.uninstall.flatpak_kept": "Elimină această intrare doar din Irori. Aplicația Flatpak și datele ei sunt păstrate.",
   "game.uninstall.keep_in_library": "Păstrează în bibliotecă (ca neinstalat)",

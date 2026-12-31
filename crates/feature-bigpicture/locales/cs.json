@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "Zrušit",
   "bigpicture.uninstall.confirm": "Odinstalovat",
   "bigpicture.uninstall.description": "Herní soubory budou smazány. Uložené hry a nastavení zůstanou zachovány.",
+  "bigpicture.uninstall.desktop_app_note": "Tím se odebere pouze záznam z Irori. Nainstalovaná aplikace zůstane v systému.",
   "bigpicture.uninstall.emulation_note": "Soubory ROM jsou chráněny a zůstanou na disku.",
   "bigpicture.uninstall.external_note": "Otevře {store} pro odinstalaci hry.",
   "bigpicture.uninstall.opt_files": "Smazat soubory: {value}",

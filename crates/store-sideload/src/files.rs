@@ -1,12 +1,52 @@
 //! Filesystem helpers: guarded deletion of app folders and executable discovery.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::app::{LibraryFile, SideloadPlatform};
 
 pub(crate) use irori_core_io::fs_guard::check_deletable;
+
+/// Fail unless `path` is an existing regular file within `timeout`.
+pub(crate) async fn ensure_file(path: &Path, timeout: Duration) -> Result<()> {
+    match tokio::time::timeout(timeout, tokio::fs::metadata(path)).await {
+        Ok(Ok(m))
+            if m.is_file()
+                || (cfg!(target_os = "macos")
+                    && m.is_dir()
+                    && path.extension().is_some_and(|e| e == "app")) =>
+        {
+            Ok(())
+        }
+        Ok(Ok(_)) => bail!("{} is not a file", path.display()),
+        Ok(Err(_)) => bail!("{} was not found", path.display()),
+        Err(_) => bail!(
+            "{} did not respond; is the drive connected?",
+            path.display()
+        ),
+    }
+}
+
+/// Add execute permission to a native program that lacks it.
+#[cfg(unix)]
+pub(crate) async fn ensure_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Ok(meta) = tokio::fs::metadata(path).await else {
+        return;
+    };
+    let mode = meta.permissions().mode();
+    if mode & 0o111 == 0 {
+        let perms = std::fs::Permissions::from_mode(mode | 0o755);
+        if let Err(e) = tokio::fs::set_permissions(path, perms).await {
+            tracing::warn!("making {} executable: {e}", path.display());
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) async fn ensure_executable(_path: &Path) {}
 
 /// Stream-deserialize `library.json` directly from disk, tolerating an
 /// optional UTF-8 BOM and returning `Ok(None)` when the file does not exist.

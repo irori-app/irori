@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "Kurulu port dosyalarını sil",
   "game.uninstall.delete_port_files_help": "Yalnızca indirilen port sürüm klasörünü kaldırır. Kapalı olduğunda Irori kurulumu unutur ve bu dosyaları yerinde bırakır.",
   "game.uninstall.delete_prefix": "Wine prefix’ini sil",
+  "game.uninstall.desktop_app_kept": "Bu yalnızca Irori'deki kaydı kaldırır. Yüklü uygulama ve dosyaları sisteminizde kalır.",
   "game.uninstall.failed": "{title} kaldırılamadı",
   "game.uninstall.flatpak_kept": "Bu kaydı yalnızca Irori'den kaldırır. Flatpak uygulaması ve verileri korunur.",
   "game.uninstall.keep_in_library": "Kitaplıkta tut (yüklü değil olarak)",

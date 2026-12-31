@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "Annuler",
   "bigpicture.uninstall.confirm": "Désinstaller",
   "bigpicture.uninstall.description": "Les fichiers du jeu seront supprimés. Les sauvegardes et les paramètres sont conservés.",
+  "bigpicture.uninstall.desktop_app_note": "Cela supprime uniquement l'entrée d'Irori. L'application installée reste sur votre système.",
   "bigpicture.uninstall.emulation_note": "Les fichiers ROM sont protégés et restent sur le disque.",
   "bigpicture.uninstall.external_note": "Ouvre {store} pour désinstaller ce jeu.",
   "bigpicture.uninstall.opt_files": "Supprimer fichiers : {value}",

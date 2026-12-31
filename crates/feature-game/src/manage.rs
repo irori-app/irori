@@ -212,8 +212,7 @@ pub struct UninstallOptions {
     is_dlc: bool,
     is_recomp: bool,
     is_romm: bool,
-    is_flatpak: bool,
-    is_ms_store: bool,
+    kept_note: Option<SharedString>,
     uses_wine: bool,
     install_path: Option<String>,
     install_size: Option<String>,
@@ -233,23 +232,17 @@ impl UninstallOptions {
     /// Whether this game can stay in the library as uninstalled instead of
     /// leaving the library entirely.
     pub(crate) fn can_keep_in_library(&self) -> bool {
-        self.is_installed
-            && !self.is_dlc
-            && ((self.sideload && !self.is_browser && !self.is_flatpak && !self.is_ms_store)
-                || self.is_recomp)
+        let external = self.is_browser || self.kept_note.is_some();
+        self.is_installed && !self.is_dlc && ((self.sideload && !external) || self.is_recomp)
     }
 
     /// Arguments for `Backend::uninstall`.
     pub fn args(&self) -> RemoveArgs {
+        let delete_files =
+            self.is_installed && self.kept_note.is_none() && (self.is_romm || self.delete_files);
         RemoveArgs {
             remove_prefix: self.remove_prefix && self.uses_wine && !self.keeps_prefix(),
-            delete_files: if !self.is_installed || self.is_flatpak || self.is_ms_store {
-                false
-            } else if self.is_romm {
-                true
-            } else {
-                self.delete_files
-            },
+            delete_files,
             remove_settings: self.remove_settings && !self.is_dlc,
             remove_user_data: self.remove_user_data && self.is_recomp && !self.is_dlc,
             keep_in_library: self.keep_in_library && self.can_keep_in_library(),
@@ -375,12 +368,7 @@ impl Render for UninstallOptions {
                 cx,
             ));
         }
-        if self.is_flatpak || self.is_ms_store {
-            let note = if self.is_ms_store {
-                t("game.uninstall.ms_store_kept")
-            } else {
-                t("game.uninstall.flatpak_kept")
-            };
+        if let Some(note) = self.kept_note.clone() {
             rows.push(
                 div()
                     .px_4()
@@ -609,8 +597,16 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let is_recomp = id.runner == Runner::Recomp;
     let is_installed = game.is_installed;
     let is_browser = game.browser_url.is_some();
-    let is_flatpak = game.flatpak_app_id.is_some();
-    let is_ms_store = game.ms_store_aumid.is_some();
+    let kept_note = if game.ms_store_aumid.is_some() {
+        Some(t("game.uninstall.ms_store_kept"))
+    } else if game.desktop_entry_id.is_some() {
+        Some(t("game.uninstall.desktop_app_kept"))
+    } else if game.flatpak_app_id.is_some() {
+        Some(t("game.uninstall.flatpak_kept"))
+    } else {
+        None
+    };
+    let delete_files = is_installed && kept_note.is_none();
     let mut opts = UninstallOptions {
         id: id.clone(),
         title: title.clone(),
@@ -620,8 +616,7 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         is_dlc,
         is_recomp,
         is_romm,
-        is_flatpak,
-        is_ms_store,
+        kept_note,
         uses_wine,
         install_path,
         install_size,
@@ -629,7 +624,7 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         prefix_is_shared,
         sharing: Vec::new(),
         remove_prefix: false,
-        delete_files: is_installed && !is_flatpak && !is_ms_store,
+        delete_files,
         remove_settings: false,
         remove_user_data: false,
         keep_in_library: false,

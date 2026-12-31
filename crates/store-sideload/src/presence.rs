@@ -85,6 +85,7 @@ pub(crate) fn presence_parent_dirs(
         if platform == Some(InstallPlatform::Browser)
             || g.flatpak_app_id.is_some()
             || g.ms_store_aumid.is_some()
+            || g.desktop_entry_id.is_some()
         {
             continue;
         }
@@ -128,10 +129,26 @@ pub(crate) async fn missing_programs(
     let mut missing = HashSet::new();
     let mut by_path: HashMap<&Path, Vec<usize>> = HashMap::new();
     let mut flatpaks: Vec<(String, String)> = Vec::new();
+    let mut desktop_entries: Vec<crate::desktop_entry::DesktopPresenceEntry> = Vec::new();
     let now = Instant::now();
 
     for (idx, s) in apps.iter().enumerate() {
         if s.app.platform == SideloadPlatform::Browser || s.app.ms_store_aumid.is_some() {
+            continue;
+        }
+        if s.app.desktop_entry_id.is_some() {
+            desktop_entries.push(crate::desktop_entry::DesktopPresenceEntry {
+                app_name: s.app_name.clone(),
+                try_exec: s.app.try_exec.clone(),
+                program: crate::desktop_entry::presence_program_of(
+                    s.app.command.as_deref(),
+                    s.app
+                        .executable
+                        .as_deref()
+                        .map(|p| p.to_string_lossy())
+                        .as_deref(),
+                ),
+            });
             continue;
         }
         if let Some(flatpak_id) = &s.app.flatpak_id {
@@ -211,6 +228,9 @@ pub(crate) async fn missing_programs(
 
     if !flatpaks.is_empty() {
         missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
+    }
+    if !desktop_entries.is_empty() {
+        missing.extend(crate::desktop_entry::missing_desktop_apps(&desktop_entries).await);
     }
     missing
 }

@@ -91,6 +91,10 @@ pub struct GameInfo {
     /// sideloaded Microsoft Store / UWP / MSIX apps (Windows only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ms_store_aumid: Option<String>,
+    /// Freedesktop Desktop File ID (`app.desktop` or `vendor-app.desktop`) for
+    /// sideloaded native Linux desktop applications (Linux only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_entry_id: Option<String>,
     /// Latest store version, compared with the installed version for updates.
     pub version: Option<String>,
     pub dlcs: Vec<DlcInfo>,

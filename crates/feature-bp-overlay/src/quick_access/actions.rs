@@ -277,6 +277,9 @@ impl QuickAccessDrawer {
                     irori_core::platform::in_steam_game_mode(),
                 );
                 system.push(QuickRow::RefreshLibrary);
+                if cfg!(target_os = "linux") && irori_ui::store_ports::sideload_port(cx).is_some() {
+                    system.push(QuickRow::OpenDesktopApps);
+                }
                 system
             }
         };
@@ -469,7 +472,8 @@ impl QuickAccessDrawer {
             | QuickRow::OpenBluetooth
             | QuickRow::OpenDisplay
             | QuickRow::ToggleDownloads
-            | QuickRow::RefreshLibrary => {
+            | QuickRow::RefreshLibrary
+            | QuickRow::OpenDesktopApps => {
                 self.activate_system_quick_row(row, &snap, window, cx);
             }
         }
@@ -566,6 +570,7 @@ impl QuickAccessDrawer {
                 self.host.set_overlay(None, cx);
                 cx.notify();
             }
+            QuickRow::OpenDesktopApps => self.open_desktop_apps_overlay(cx),
             _ => {}
         }
     }

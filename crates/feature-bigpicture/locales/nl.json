@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "Annuleren",
   "bigpicture.uninstall.confirm": "Deïnstalleren",
   "bigpicture.uninstall.description": "Gamebestanden worden verwijderd. Saves en instellingen blijven bewaard.",
+  "bigpicture.uninstall.desktop_app_note": "Dit verwijdert alleen de vermelding uit Irori. De geïnstalleerde app blijft op je systeem.",
   "bigpicture.uninstall.emulation_note": "ROM-bestanden blijven beschermd op schijf.",
   "bigpicture.uninstall.external_note": "Opent {store} om dit spel te verwijderen.",
   "bigpicture.uninstall.opt_files": "Bestanden wissen: {value}",

@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "Anulează",
   "bigpicture.uninstall.confirm": "Dezinstalează",
   "bigpicture.uninstall.description": "Fișierele jocului vor fi șterse. Salvările și setările se păstrează.",
+  "bigpicture.uninstall.desktop_app_note": "Aceasta elimină doar intrarea din Irori. Aplicația instalată rămâne pe sistem.",
   "bigpicture.uninstall.emulation_note": "Fișierele ROM sunt protejate și rămân pe disc.",
   "bigpicture.uninstall.external_note": "Deschide {store} pentru a dezinstala jocul.",
   "bigpicture.uninstall.opt_files": "Șterge fișierele: {value}",

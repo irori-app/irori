@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "刪除已安裝的移植版檔案",
   "game.uninstall.delete_port_files_help": "僅移除已下載的移植版發行資料夾。關閉時，Irori 會取消記錄此安裝並保留原本的檔案。",
   "game.uninstall.delete_prefix": "刪除 Wine 前綴",
+  "game.uninstall.desktop_app_kept": "這只會從 Irori 移除此項目。已安裝的應用程式及其檔案會保留在系統中。",
   "game.uninstall.failed": "無法解除安裝 {title}",
   "game.uninstall.flatpak_kept": "僅從 Irori 中移除此項目。Flatpak 應用程式及其資料會保留。",
   "game.uninstall.keep_in_library": "保留在遊戲庫中（標記為未安裝）",

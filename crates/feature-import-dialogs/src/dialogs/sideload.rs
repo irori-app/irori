@@ -52,6 +52,7 @@ const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
 mod artwork;
 pub(crate) mod auto_match;
 mod bios;
+mod desktop_apps;
 mod flatpak;
 mod helpers;
 mod installer;
@@ -92,6 +93,8 @@ struct SideloadState {
     not_installed: bool,
     flatpak_mode: bool,
     flatpak: flatpak::FlatpakPickerState,
+    desktop_apps_mode: bool,
+    desktop_apps: desktop_apps::DesktopAppsPickerState,
     ms_store_mode: bool,
     ms_store: ms_store::MsStorePickerState,
     rom_auto_switched: Option<SharedString>,
@@ -181,6 +184,7 @@ pub struct SideloadDialog {
     had_env_override: bool,
     command: Entity<InputState>,
     flatpak_search: Entity<InputState>,
+    desktop_apps_search: Entity<InputState>,
     ms_store_search: Entity<InputState>,
     working_dir: Entity<InputState>,
     track_mode: track::TrackMode,
@@ -207,6 +211,9 @@ pub struct SideloadDialog {
     rom_system_select: Entity<sections::RomSystemSelect>,
     fullscreen: bool,
     launch_link: Option<String>,
+    desktop_entry_id: Option<String>,
+    desktop_terminal: bool,
+    desktop_try_exec: Option<String>,
     remote_path_hint: Option<String>,
     editing_unlinked_synced: bool,
     installer: InstallerState,
@@ -238,6 +245,22 @@ struct MediaSnapshot {
     images: [String; 3],
     video: Option<String>,
     audio: Option<String>,
+}
+
+fn initial_art_for_edit(
+    editing: bool,
+    existing: &SideloadApp,
+    user_ov: Option<&irori_core::GameOverrides>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    if editing {
+        effective_sideload_art(existing, user_ov)
+    } else {
+        (
+            existing.cover_art.clone(),
+            existing.background_art.clone(),
+            existing.icon_art.clone(),
+        )
+    }
 }
 
 impl SideloadDialog {
@@ -277,15 +300,8 @@ impl SideloadDialog {
         let sandbox_default = b.settings.app().store_sandbox_for(&Runner::Sideload);
         let loaded =
             track::load_edit_settings(&b, editing.as_deref(), &existing.track, sandbox_default);
-        let (icov, ibg, iico) = if editing.is_some() {
-            effective_sideload_art(&existing, loaded.user_ov.as_ref())
-        } else {
-            (
-                existing.cover_art.clone(),
-                existing.background_art.clone(),
-                existing.icon_art.clone(),
-            )
-        };
+        let (icov, ibg, iico) =
+            initial_art_for_edit(editing.is_some(), &existing, loaded.user_ov.as_ref());
         let (opt_ph, img_ph) = (
             t("library.sideload.placeholder.optional"),
             t("library.sideload.placeholder.image"),
@@ -320,22 +336,27 @@ impl SideloadDialog {
             existing.command.clone(),
             cx,
         );
-        let flatpak_search = inp(t("library.sideload.flatpak.search"), None, cx);
-        let ms_store_search = inp(t("library.sideload.ms_store.search"), None, cx);
+        let (flatpak_search, desktop_apps_search, ms_store_search) = (
+            inp(t("library.sideload.flatpak.search"), None, cx),
+            inp(t("library.sideload.desktop_apps.search"), None, cx),
+            inp(t("library.sideload.ms_store.search"), None, cx),
+        );
         let working_dir = inp(
             flatpak::working_dir_placeholder(existing.flatpak_id.as_deref()),
             Some(loaded.working_dir.clone()),
             cx,
         );
-        let track_process = inp(
-            t("library.sideload.track.process_placeholder"),
-            Some(loaded.track_process),
-            cx,
-        );
-        let track_folder = inp(
-            t("library.sideload.placeholder.install_folder"),
-            Some(loaded.track_folder),
-            cx,
+        let (track_process, track_folder) = (
+            inp(
+                t("library.sideload.track.process_placeholder"),
+                Some(loaded.track_process),
+                cx,
+            ),
+            inp(
+                t("library.sideload.placeholder.install_folder"),
+                Some(loaded.track_folder),
+                cx,
+            ),
         );
         let init_folder_str = opt_path(&existing.install_folder);
         let install_folder = inp(
@@ -396,6 +417,7 @@ impl SideloadDialog {
             had_env_override: loaded.had_env,
             command,
             flatpak_search,
+            desktop_apps_search,
             ms_store_search,
             working_dir,
             track_mode: loaded.track_mode,
@@ -423,6 +445,9 @@ impl SideloadDialog {
             fullscreen: existing.launch_fullscreen,
             editing_unlinked_synced,
             launch_link: existing.launch_link,
+            desktop_entry_id: existing.desktop_entry_id,
+            desktop_terminal: existing.terminal,
+            desktop_try_exec: existing.try_exec,
             remote_path_hint: existing.remote_path_hint,
             installer: InstallerState::Idle,
             error: None,
@@ -531,6 +556,16 @@ impl SideloadDialog {
                 .flatten(),
             flatpak_id,
             ms_store_aumid: None,
+            desktop_entry_id: (!self.s.flatpak_mode && !self.s.ms_store_mode && self.is_native())
+                .then(|| self.desktop_entry_id.clone())
+                .flatten(),
+            terminal: !self.s.flatpak_mode
+                && !self.s.ms_store_mode
+                && self.desktop_entry_id.is_some()
+                && self.desktop_terminal,
+            try_exec: (!self.s.flatpak_mode && !self.s.ms_store_mode && self.is_native())
+                .then(|| self.desktop_try_exec.clone())
+                .flatten(),
             track,
             remote_path_hint: if self.s.flatpak_mode || self.s.ms_store_mode {
                 None
@@ -558,6 +593,9 @@ impl SideloadDialog {
         self.resolve_icon_fallback(window, cx);
         if self.s.emulated {
             return self.add_as_rom(window, cx);
+        }
+        if self.s.desktop_apps_mode {
+            return self.batch_add_desktop_apps(window, cx);
         }
         if self.s.flatpak_mode && self.s.flatpak.selected.is_none() {
             return self.set_error(t("library.sideload.hint.choose_flatpak"), cx);
@@ -609,7 +647,7 @@ impl SideloadDialog {
             self.s.replaces.clone(),
         );
         let saved_track = app.track.clone();
-        let saved_working_dir = flatpak_mode
+        let saved_working_dir = (flatpak_mode || self.desktop_entry_id.is_some())
             .then(|| optional_text(&self.working_dir, cx))
             .flatten();
         let (preview_video, preview_audio, preview_audio_main_track) = (

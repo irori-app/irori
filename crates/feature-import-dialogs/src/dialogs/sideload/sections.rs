@@ -135,7 +135,9 @@ impl SideloadDialog {
     pub(super) fn can_be_not_installed(&self) -> bool {
         !self.s.emulated
             && !self.s.flatpak_mode
+            && !self.s.desktop_apps_mode
             && !self.s.ms_store_mode
+            && self.desktop_entry_id.is_none()
             && self.platform != SideloadPlatform::Browser
             && self.launch_link.is_none()
             && self.s.replaces.is_none()
@@ -263,6 +265,22 @@ impl SideloadDialog {
                 (t("library.sideload.hint.choose_system"), false)
             } else {
                 (t("library.sideload.hint.ready"), true)
+            };
+        }
+        if self.s.desktop_apps_mode {
+            let selected = self.desktop_apps_selected_count(cx);
+            return if selected == 0 {
+                (t("library.sideload.desktop_apps.hint_select"), false)
+            } else if selected == 1 {
+                (t("library.sideload.desktop_apps.selected_one"), true)
+            } else {
+                (
+                    t_args(
+                        "library.sideload.desktop_apps.selected_other",
+                        &[("count", &selected.to_string())],
+                    ),
+                    true,
+                )
             };
         }
         if self.s.flatpak_mode {
@@ -491,13 +509,14 @@ impl SideloadDialog {
                         Some(t("library.sideload.env_vars_hint")),
                         env_ctrl,
                     ));
-                if self.s.flatpak_mode {
+                if self.s.flatpak_mode || self.desktop_entry_id.is_some() {
                     form = form.child(form_field(
                         t("library.sideload.field.working_dir"),
                         Some(t("library.sideload.working_dir_hint")),
                         self.path_row("browse-working-dir", |t| &t.working_dir, true, window, cx),
                     ));
-                } else {
+                }
+                if !self.s.flatpak_mode {
                     if self.is_native() {
                         form = form.child(form_field(
                             t("library.sideload.field.command"),
