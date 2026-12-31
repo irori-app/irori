@@ -33,9 +33,12 @@ use crate::ops;
 use crate::state::completion_percent;
 
 mod parts;
+#[cfg(test)]
+pub(super) use parts::unplayed_hltb_value as unplayed_hltb_value_for_test;
 pub(super) use parts::{ach_pct_pill, copy_path_button, header_pill};
 use parts::{
     card, card_header, card_value, focus_tracks, mini_capsule, path_pill, scummvm_target_pill,
+    unplayed_hltb_value,
 };
 
 const BENTO_TWO_COL_REM: f32 = 42.0;
@@ -581,23 +584,19 @@ impl GamePage {
 
         let unplayed_target = h_ref.and_then(|h| {
             [
-                (h.main, "game.details.hltb_main"),
-                (h.main_extra, "game.details.hltb_extra"),
-                (h.completionist, "game.details.hltb_complete"),
+                (h.main, t("game.details.hltb_main")),
+                (h.main_extra, t("game.details.hltb_extra")),
+                (h.completionist, t("game.details.hltb_complete")),
             ]
             .into_iter()
-            .find_map(|(v, key)| v.filter(|&x| x > 0.).map(|x| (x, key)))
+            .find_map(|(v, label)| v.filter(|&x| x > 0.).map(|x| (x, label)))
         });
         let value = match (&body, status) {
             (Some(_), Some(status)) => card_value(status, tx, cx),
             (Some(_), None) => match unplayed_target {
-                Some((hrs, key)) => h_flex()
-                    .w_full()
-                    .items_baseline()
-                    .gap_2()
-                    .child(card_value(super::compat::hours(Some(hrs)), tx, cx))
-                    .child(trunc_xs(t(key), pm).font_medium())
-                    .into_any_element(),
+                Some((hrs, label)) => {
+                    unplayed_hltb_value(super::compat::hours(Some(hrs)), label, tx, pm, cx)
+                }
                 None => card_value("—", pm, cx),
             },
             (None, _) if matches!(self.compat, crate::load::Load::Failed(_)) => {

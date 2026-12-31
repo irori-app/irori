@@ -5,6 +5,7 @@ use std::time::Duration;
 use gpui_kit::{App, Focusable as _};
 use irori_ui::backend;
 use irori_ui::components::Pill;
+use irori_ui::i18n::runner_name;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hover_wash;
 
@@ -380,7 +381,7 @@ impl AccountsView {
                         .text_color(c.muted)
                         .child(t_args(
                             "manage.accounts.optional_login_hint",
-                            &[("store", runner.store_name())],
+                            &[("store", &runner_name(&runner))],
                         )),
                 )
                 .child(CapsuleBtn {
@@ -474,21 +475,19 @@ impl AccountsView {
             ))
             .child(self.render_steam_launch_controls(app, window, cx));
 
-        let hint = t_args(
-            "manage.accounts.local_hint",
-            &[("store", runner.store_name())],
-        );
+        let store = irori_ui::i18n::runner_name(&runner);
+        let hint = t_args("manage.accounts.local_hint", &[("store", store.as_str())]);
         let local_message = if !card_data.steam_local && card_data.installed == 0 {
             Some(t("manage.accounts.steam_available_hint"))
         } else if !found && card_data.installed == 0 {
             Some(t_args(
                 "manage.accounts.local_missing",
-                &[("store", runner.store_name())],
+                &[("store", store.as_str())],
             ))
         } else if card_data.installed == 0 {
             Some(t_args(
                 "manage.accounts.local_empty",
-                &[("store", runner.store_name())],
+                &[("store", store.as_str())],
             ))
         } else {
             None

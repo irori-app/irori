@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui_kit::App;
-use irori_core::{EventBus, Store};
+use irori_core::{EventBus, Runner, Store};
 use irori_settings_schema::{DynStore, SettingsFn};
 use irori_ui::hooks::ImportSummary;
 use once_cell::sync::OnceCell;
@@ -517,17 +517,17 @@ pub fn xbox_account_store(
 /// A store crate's Heroic import entry point.
 pub type ImportFn = fn(&std::path::Path) -> anyhow::Result<()>;
 
-/// Every compiled store's Heroic import, with its display name.
-pub const HEROIC_IMPORTS: &[(&str, ImportFn)] = &[
+/// Every compiled store's Heroic import, paired with its runner.
+pub const HEROIC_IMPORTS: &[(Runner, ImportFn)] = &[
     #[cfg(feature = "store-epic")]
-    ("Epic Games", irori_epic::import_from_heroic),
+    (Runner::Legendary, irori_epic::import_from_heroic),
     #[cfg(feature = "store-gog")]
-    ("GOG", irori_gog::import_from_heroic),
+    (Runner::Gog, irori_gog::import_from_heroic),
     #[cfg(feature = "store-amazon")]
-    ("Amazon Games", irori_amazon::import_from_heroic),
+    (Runner::Nile, irori_amazon::import_from_heroic),
     #[cfg(feature = "store-zoom")]
-    ("ZOOM Platform", irori_zoom::import_from_heroic),
-    ("Added manually", irori_sideload::import_from_heroic),
+    (Runner::Zoom, irori_zoom::import_from_heroic),
+    (Runner::Sideload, irori_sideload::import_from_heroic),
 ];
 
 /// Copy credentials and installs from each store, then launcher data.
@@ -542,11 +542,14 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
         .ok_or_else(|| anyhow::anyhow!("No Heroic configuration was found"))?;
         tracing::info!("importing from Heroic's folder {}", dir.display());
         let mut summary = ImportSummary::default();
-        for &(name, import) in HEROIC_IMPORTS {
+        for (runner, import) in HEROIC_IMPORTS {
             let d = dir.clone();
+            let import = *import;
             match irori_core::task::spawn_blocking(move || import(&d)).await? {
-                Ok(()) => summary.stores.push(name.to_string()),
-                Err(e) => tracing::warn!("importing {name} from Heroic: {e:#}"),
+                Ok(()) => summary
+                    .stores
+                    .push(irori_ui::i18n::runner_name(runner).to_string()),
+                Err(e) => tracing::warn!("importing {} from Heroic: {e:#}", runner.store_name()),
             }
         }
         for store in backend.stores() {

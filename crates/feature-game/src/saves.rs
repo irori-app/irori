@@ -74,13 +74,13 @@ impl CloudSupport {
         match self {
             CloudSupport::Supported => None,
             CloudSupport::NotInstalled => Some(t("game.saves.not_installed").to_string()),
-            CloudSupport::StoreUnsupported => Some(
-                t_args(
-                    "game.saves.store_unsupported",
-                    &[("store", game.runner().store_name())],
+            CloudSupport::StoreUnsupported => {
+                let store = irori_ui::i18n::runner_name(&game.runner());
+                Some(
+                    t_args("game.saves.store_unsupported", &[("store", store.as_str())])
+                        .to_string(),
                 )
-                .to_string(),
-            ),
+            }
             CloudSupport::GameUnsupported => Some(t("game.saves.game_unsupported").to_string()),
             CloudSupport::NativeBuild => Some(t("game.saves.native_build").to_string()),
         }

@@ -181,7 +181,7 @@ impl Palette {
             b.push(
                 arg_cmd(
                     "shell.palette.open_store",
-                    ("store", runner.store_name()),
+                    ("store", &irori_ui::i18n::runner_name(runner)),
                     "shell.nav.stores",
                     I::Store,
                 ),

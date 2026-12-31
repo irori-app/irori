@@ -214,7 +214,7 @@ pub fn keeper_text(keeper: SavesKeeper) -> SharedString {
                 (false, true) => "ui.backups.keeper_ludusavi_cloud_manual",
                 (false, false) => "ui.backups.keeper_manual_both",
             };
-            t_args(key, &[("store", runner.store_name())])
+            t_args(key, &[("store", &irori_ui::i18n::runner_name(&runner))])
         }
         None if after => t("ui.backups.keeper_ludusavi"),
         None => t("ui.backups.keeper_nobody"),
@@ -553,7 +553,7 @@ impl SaveBackupsPanel {
         if let Some((runner, true)) = keeper.cloud {
             text.push(t_args(
                 "ui.backups.restore_cloud",
-                &[("store", runner.store_name())],
+                &[("store", &irori_ui::i18n::runner_name(&runner))],
             ));
         }
         let description: SharedString = text.join("\n\n").into();
@@ -713,7 +713,7 @@ impl SaveBackupsPanel {
         if let Some((runner, true)) = keeper.cloud {
             text.push(t_args(
                 "ui.backups.restore_cloud",
-                &[("store", runner.store_name())],
+                &[("store", &irori_ui::i18n::runner_name(&runner))],
             ));
         }
         let description: SharedString = text.join("\n\n").into();

@@ -42,6 +42,7 @@
   "manage.deals.no_match": "Немає знижок, що відповідають цим фільтрам.",
   "manage.deals.none": "Немає ігор зі знижкою.",
   "manage.deals.owned": "У бібліотеці",
+  "manage.deals.owned_on": "У бібліотеці · {store}",
   "manage.deals.panel.title": "Порівняння",
   "manage.deals.partial": "Не вдалося завантажити знижки з: {stores}.",
   "manage.deals.price_cap.any": "Будь-яка",

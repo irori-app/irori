@@ -568,6 +568,10 @@ fn runner_name_localizes_generic_origins_and_preserves_store_brands() {
         Some("Adicionado manualmente")
     );
     assert_eq!(
+        pt_br.get("ui.store.sideload_short").map(String::as_str),
+        Some("Outro")
+    );
+    assert_eq!(
         pt_br.get("ui.store.emulation").map(String::as_str),
         Some("Emulado")
     );
@@ -575,21 +579,46 @@ fn runner_name_localizes_generic_origins_and_preserves_store_brands() {
         pt_br.get("ui.store.launchers").map(String::as_str),
         Some("Outros launchers")
     );
+    assert_eq!(
+        pt_br.get("ui.store.launchers_short").map(String::as_str),
+        Some("Launchers")
+    );
 
-    assert_eq!(runner_name(&irori_core::Runner::Steam), "Steam");
-    assert_eq!(runner_name(&irori_core::Runner::Gog), "GOG");
-    assert_eq!(runner_name(&irori_core::Runner::BattleNet), "Battle.net");
+    {
+        let _guard = LanguageGuard::set("pt_BR");
+        assert_eq!(runner_name(&irori_core::Runner::Steam), "Steam");
+        assert_eq!(runner_name(&irori_core::Runner::Gog), "GOG");
+        assert_eq!(runner_name(&irori_core::Runner::BattleNet), "Battle.net");
+        assert_eq!(
+            runner_name(&irori_core::Runner::Sideload),
+            "Adicionado manualmente"
+        );
+        assert_eq!(runner_name(&irori_core::Runner::Emulation), "Emulado");
+        assert_eq!(
+            runner_name(&irori_core::Runner::Launchers),
+            "Outros launchers"
+        );
+
+        assert_eq!(runner_short_name(&irori_core::Runner::Steam), "Steam");
+        assert_eq!(runner_short_name(&irori_core::Runner::Legendary), "Epic");
+        assert_eq!(runner_short_name(&irori_core::Runner::Sideload), "Outro");
+        assert_eq!(runner_short_name(&irori_core::Runner::Emulation), "Emulado");
+        assert_eq!(
+            runner_short_name(&irori_core::Runner::Launchers),
+            "Launchers"
+        );
+    }
+
+    let _en = LanguageGuard::set("en");
+    assert_eq!(runner_name(&irori_core::Runner::Sideload), "Added manually");
+    assert_eq!(runner_short_name(&irori_core::Runner::Sideload), "Other");
     assert_eq!(
-        runner_name(&irori_core::Runner::Sideload),
-        t("ui.store.sideload")
+        runner_short_name(&irori_core::Runner::Emulation),
+        "Emulated"
     );
     assert_eq!(
-        runner_name(&irori_core::Runner::Emulation),
-        t("ui.store.emulation")
-    );
-    assert_eq!(
-        runner_name(&irori_core::Runner::Launchers),
-        t("ui.store.launchers")
+        runner_short_name(&irori_core::Runner::Launchers),
+        "Launchers"
     );
 }
 
@@ -648,8 +677,7 @@ fn global_tls_cache_invalidates_on_register_language_switch_and_clear() {
         ("de", br#"{"i18n.test.tls_probe": "Hallo {name}"}"#),
     ]);
 
-    let prev_lang = language();
-    clear_thread_cache();
+    let _guard = LanguageGuard::set("en");
     assert_eq!(t("i18n.test.tls_probe"), "i18n.test.tls_probe");
 
     // Registering a new catalog bumps EPOCH and invalidates the cached miss.
@@ -674,10 +702,6 @@ fn global_tls_cache_invalidates_on_register_language_switch_and_clear() {
     clear_thread_cache();
     assert!(TLS_CACHE.with(|c| c.borrow().entries.is_empty()));
     assert_eq!(t("i18n.test.tls_probe"), "Hallo {name}");
-
-    // Restore prior language so other tests in the process stay unaffected.
-    set_language(&prev_lang);
-    clear_thread_cache();
 }
 
 #[test]

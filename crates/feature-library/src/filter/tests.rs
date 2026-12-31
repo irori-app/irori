@@ -78,6 +78,25 @@ fn of_genres(app: &str, title: &str, genres: &[&str]) -> Arc<GameInfo> {
     )
 }
 
+const SHOWN_TAGS: usize = 120;
+
+fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
+    let mut common: Vec<(String, usize, String)> = count_library_tags(library)
+        .into_iter()
+        .map(|(k, (n, name))| (k, n, name))
+        .collect();
+    irori_core::util::sort_by(&mut common, |a, b| {
+        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    });
+    common.truncate(SHOWN_TAGS);
+    let mut tags: Vec<(String, String)> =
+        common.into_iter().map(|(k, _, name)| (k, name)).collect();
+    irori_core::util::sort_by_cached_key(&mut tags, |(key, name)| {
+        (name.to_lowercase(), key.clone())
+    });
+    tags
+}
+
 #[test]
 fn filters_by_steam_tags_and_offers_the_common_ones() {
     let tagged = |app: &str, title: &str, tags: &[&str]| {

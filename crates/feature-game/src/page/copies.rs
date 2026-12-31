@@ -209,8 +209,12 @@ impl GamePage {
         }
         let rows = self.possible_copies.iter().enumerate().map(|(i, game)| {
             let id = game.id();
-            let label: SharedString =
-                format!("{} · {}", game.runner().store_name(), game.title).into();
+            let label: SharedString = format!(
+                "{} · {}",
+                irori_ui::i18n::runner_name(&game.runner()),
+                game.title
+            )
+            .into();
             let mut ids = group.clone();
             ids.push(id.clone());
             let link = Button::new(("possible-copy-link", i))

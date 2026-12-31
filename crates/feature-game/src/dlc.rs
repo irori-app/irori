@@ -60,7 +60,7 @@ pub(crate) fn toggle_dlc(
             t("game.dlc.change_failed"),
             &anyhow::anyhow!(t_args(
                 "game.dlc.not_editable",
-                &[("store", base.runner().store_name())]
+                &[("store", &irori_ui::i18n::runner_name(&base.runner()))]
             )),
             window,
             cx,

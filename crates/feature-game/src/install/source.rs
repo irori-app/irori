@@ -102,7 +102,7 @@ pub(super) fn selector(sheet: &Entity<InstallSheet>, cx: &App) -> Option<AnyElem
             .rounded_full()
             .disabled(locked(state))
             .when_some(StoreLogo::of_runner(&runner), |b, logo| b.icon(logo.icon()))
-            .label(runner.store_name())
+            .label(irori_ui::i18n::runner_name(&runner))
             .child(gpui_kit::component::Icon::new(IconName::ChevronDown).xsmall())
             .tooltip(t("game.install.choose_store"))
             .dropdown_menu(move |mut menu, _, _| {

@@ -272,7 +272,7 @@ pub(crate) fn kind_label(kind: &DownloadKind) -> SharedString {
 pub(crate) fn store_label(runner: Runner) -> SharedString {
     match runner {
         Runner::Sideload => t("manage.downloads.store_other"),
-        r => SharedString::from(r.store_name()),
+        r => irori_ui::i18n::runner_name(&r),
     }
 }
 

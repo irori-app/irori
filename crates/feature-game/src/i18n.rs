@@ -72,7 +72,7 @@ pub(crate) fn format_playtime(minutes: u64) -> SharedString {
 pub(crate) fn store_unavailable(runner: irori_core::Runner) -> anyhow::Error {
     anyhow::anyhow!(t_args(
         "game.error.store_unavailable",
-        &[("store", runner.store_name())]
+        &[("store", &irori_ui::i18n::runner_name(&runner))]
     ))
 }
 

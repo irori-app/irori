@@ -53,11 +53,11 @@ impl MenuFlags {
     }
 }
 
-pub(super) fn client_store_name(runner: &Runner, ubisoft_launcher: bool) -> &str {
+pub(super) fn client_store_name(runner: &Runner, ubisoft_launcher: bool) -> SharedString {
     if ubisoft_launcher {
-        "Ubisoft Connect"
+        SharedString::new_static("Ubisoft Connect")
     } else {
-        runner.store_name()
+        irori_ui::i18n::runner_name(runner)
     }
 }
 
@@ -124,7 +124,7 @@ pub(super) fn verify_client_item(id: &Arc<GameId>, disabled: bool) -> PopupMenuI
         id,
         t_args(
             "game.menu.verify_in_client",
-            &[("store", id.runner.store_name())],
+            &[("store", &irori_ui::i18n::runner_name(&id.runner))],
         ),
         IconName::ShieldCheck,
         disabled,
@@ -412,7 +412,10 @@ pub(super) fn uninstall_danger_item(
         let store = client_store_name(&id.runner, flags.ubisoft_launcher);
         return Some(
             danger_menu_item(
-                t_args("game.menu.uninstall_in_client", &[("store", store)]),
+                t_args(
+                    "game.menu.uninstall_in_client",
+                    &[("store", store.as_str())],
+                ),
                 IconName::Trash,
                 !flags.idle,
             )

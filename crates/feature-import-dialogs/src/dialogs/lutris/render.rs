@@ -254,7 +254,7 @@ impl LutrisDialog {
             models(cx).library.read(cx).snapshot.games.iter(),
         );
         let store = match (&native, autosetup) {
-            (Some(id), _) => id.runner.store_name().to_string(),
+            (Some(id), _) => irori_ui::i18n::runner_name(&id.runner).to_string(),
             (None, Some(s)) => autosetup_store_name(s).to_string(),
             (None, None) => return None,
         };

@@ -77,6 +77,29 @@ impl<'de> Deserialize<'de> for HoldButton {
     }
 }
 
+/// Artwork shown beside pinned and recently played games in the sidebar
+/// (`sidebarGameArt`): vertical cover art, square game icon, or no thumbnail
+/// when the sidebar is expanded. Values a newer Irori writes read as
+/// [`SidebarGameArt::Cover`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarGameArt {
+    #[default]
+    Cover,
+    Icon,
+    None,
+}
+
+impl<'de> Deserialize<'de> for SidebarGameArt {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match String::deserialize(deserializer)?.as_str() {
+            "icon" => SidebarGameArt::Icon,
+            "none" => SidebarGameArt::None,
+            _ => SidebarGameArt::Cover,
+        })
+    }
+}
+
 /// How tightly the library packs its covers and rows. Separate from the
 /// interface size, which scales everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -383,6 +406,13 @@ pub struct UiPrefs {
     /// Recently played games section in the app sidebar (`sidebarRecentGames`,
     /// on unless turned off).
     pub sidebar_recent_games: bool,
+    /// Artwork shown beside pinned and recently played games in the sidebar
+    /// (`sidebarGameArt`).
+    #[serde(default)]
+    pub sidebar_game_art: SidebarGameArt,
+    /// Media mini-player sources shown in the Desktop title bar (`titleBarMedia`).
+    #[serde(default)]
+    pub title_bar_media: TitleBarMediaMode,
     /// Slot/reel sound effects in Surprise Me (`shuffleSounds`, on unless muted).
     pub shuffle_sounds: bool,
     pub sidebar_collapsed: bool,
@@ -686,6 +716,8 @@ impl Default for UiPrefs {
             library_quick_controls: true,
             library_top_collapsed: false,
             sidebar_recent_games: true,
+            sidebar_game_art: SidebarGameArt::Cover,
+            title_bar_media: TitleBarMediaMode::All,
             shuffle_sounds: true,
             sidebar_collapsed: false,
             window_width: 1440.0,

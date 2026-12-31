@@ -27,6 +27,20 @@ fn order(games: &[Arc<GameInfo>]) -> Vec<&str> {
     games.iter().map(|g| g.app_name.as_str()).collect()
 }
 
+fn release_year(game: &GameInfo) -> Option<i32> {
+    game.release_date
+        .as_deref()
+        .and_then(|d| d.get(..4)?.parse::<i32>().ok())
+}
+
+fn group_by_year(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
+    irori_core::util::sort_by_cached_key(games, |g| match release_year(g) {
+        Some(year) => (0, std::cmp::Reverse(year)),
+        None => (1, std::cmp::Reverse(0)),
+    });
+    sections(games, |g| GroupKind::Year(release_year(g)))
+}
+
 #[test]
 fn stores_follow_the_switcher_order() {
     let mut games = vec![
@@ -250,4 +264,137 @@ fn group_by_system_orders_by_catalog_preserves_sort_and_puts_non_emulated_last()
             GroupKind::System(None),
         ]
     );
+}
+
+#[test]
+fn group_by_installed_places_installed_first_preserves_order_and_omits_empty_sections() {
+    let mut mixed = vec![
+        game("uninst-1", Runner::Gog, |_| {}),
+        game(
+            "inst-1",
+            Runner::Steam,
+            installed(InstallPlatform::Linux, 0),
+        ),
+        game("uninst-2", Runner::Legendary, |_| {}),
+        game(
+            "inst-2",
+            Runner::Gog,
+            installed(InstallPlatform::Windows, GIB),
+        ),
+    ];
+    let groups = group_by_installed(&mut mixed);
+    assert_eq!(order(&mixed), ["inst-1", "inst-2", "uninst-1", "uninst-2"]);
+    let sections: Vec<_> = groups
+        .iter()
+        .map(|g| (g.kind.clone(), g.range.clone()))
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            (GroupKind::Installed(true), 0..2),
+            (GroupKind::Installed(false), 2..4),
+        ]
+    );
+
+    let mut only_installed = vec![
+        game(
+            "inst-a",
+            Runner::Steam,
+            installed(InstallPlatform::Linux, 0),
+        ),
+        game(
+            "inst-b",
+            Runner::Gog,
+            installed(InstallPlatform::Windows, GIB),
+        ),
+    ];
+    let groups = group_by_installed(&mut only_installed);
+    assert_eq!(order(&only_installed), ["inst-a", "inst-b"]);
+    assert_eq!(
+        groups,
+        [StatusGroup {
+            kind: GroupKind::Installed(true),
+            range: 0..2,
+        }]
+    );
+
+    let mut only_uninstalled = vec![
+        game("uninst-a", Runner::Gog, |_| {}),
+        game("uninst-b", Runner::Legendary, |_| {}),
+    ];
+    let groups = group_by_installed(&mut only_uninstalled);
+    assert_eq!(order(&only_uninstalled), ["uninst-a", "uninst-b"]);
+    assert_eq!(
+        groups,
+        [StatusGroup {
+            kind: GroupKind::Installed(false),
+            range: 0..2,
+        }]
+    );
+
+    let mut empty: Vec<Arc<GameInfo>> = Vec::new();
+    assert!(group_by_installed(&mut empty).is_empty());
+}
+
+#[test]
+fn grouping_installed_serde_round_trip_filter_and_palette() {
+    crate::i18n::register();
+
+    let json = serde_json::to_string(&Grouping::Installed).unwrap();
+    assert_eq!(json, "\"installed\"");
+    let decoded: Grouping = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, Grouping::Installed);
+
+    let filter = crate::filter::ViewFilter {
+        sort: irori_services::LibrarySort::Title,
+        group: Grouping::Installed,
+        ..Default::default()
+    };
+    let filter_json = serde_json::to_string(&filter).unwrap();
+    let round_tripped: crate::filter::ViewFilter = serde_json::from_str(&filter_json).unwrap();
+    assert_eq!(round_tripped.group, Grouping::Installed);
+
+    let library = crate::filter::tests::snapshot(vec![
+        game("a-uninst", Runner::Gog, |g| g.title = "Alan Wake".into()),
+        game("b-inst", Runner::Gog, |g| {
+            g.title = "Balatro".into();
+            installed(InstallPlatform::Windows, GIB)(g);
+        }),
+        game("h-uninst", Runner::Steam, |g| g.title = "Hades".into()),
+        game("z-inst", Runner::Steam, |g| {
+            g.title = "Zelda".into();
+            installed(InstallPlatform::Linux, GIB)(g);
+        }),
+    ]);
+    let user = Arc::new(UserData::default());
+    let none = Arc::new(HashSet::new());
+    let mut cache = crate::filter::FilteredGames::default();
+    let shown = cache.get(&round_tripped, &[], &library, &user, &none, &none);
+    let titles: Vec<&str> = shown.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(titles, ["Balatro", "Zelda", "Alan Wake", "Hades"]);
+    let sections: Vec<_> = cache
+        .groups()
+        .iter()
+        .map(|g| (g.kind.clone(), g.range.clone()))
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            (GroupKind::Installed(true), 0..2),
+            (GroupKind::Installed(false), 2..4),
+        ]
+    );
+
+    assert!(Grouping::BY_FACT.contains(&Grouping::Installed));
+    let mut labels = HashSet::new();
+    for fact in Grouping::BY_FACT {
+        let label = fact
+            .palette_label(Grouping::None)
+            .expect("palette label for BY_FACT");
+        assert!(labels.insert(label), "duplicate palette label for {fact:?}");
+        assert_eq!(
+            fact.palette_label(fact).as_deref(),
+            Some("Stop grouping the library")
+        );
+    }
 }

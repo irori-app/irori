@@ -72,12 +72,13 @@ impl LaunchOptionsForm {
 
 impl Render for LaunchOptionsForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let store = irori_ui::i18n::runner_name(&self.id.runner);
         v_flex()
             .gap_4()
             .child(muted_sm(
                 t_args(
                     "game.launch_options.description",
-                    &[("store", self.id.runner.store_name())],
+                    &[("store", store.as_str())],
                 ),
                 cx,
             ))

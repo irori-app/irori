@@ -49,16 +49,17 @@ pub fn badge_row(mut marks: Vec<BadgeMark>, max: usize) -> BadgeRow {
     BadgeRow { shown: marks, more }
 }
 
-/// The name of a third-party launcher's games' badge, never translated.
-fn launcher_label(id: &str) -> &'static str {
+/// The name of a third-party launcher's games' badge; known brands stay as
+/// they are while the generic fallback uses the localized short label.
+fn launcher_label(id: &str) -> SharedString {
     match id {
-        "battlenet" => "Battle.net",
-        "ea" => "EA",
-        "ubisoft" => "Ubisoft",
-        "rockstar" => "Rockstar",
-        "taptap" => "TapTap",
-        "xbox" => "Xbox",
-        _ => Runner::Launchers.short_name(),
+        "battlenet" => SharedString::new_static("Battle.net"),
+        "ea" => SharedString::new_static("EA"),
+        "ubisoft" => SharedString::new_static("Ubisoft"),
+        "rockstar" => SharedString::new_static("Rockstar"),
+        "taptap" => SharedString::new_static("TapTap"),
+        "xbox" => SharedString::new_static("Xbox"),
+        _ => crate::i18n::runner_short_name(&Runner::Launchers),
     }
 }
 
@@ -93,7 +94,7 @@ impl StoreBadge {
     pub fn new(runner: &Runner) -> Self {
         match StoreLogo::of_runner(runner) {
             Some(logo) => Self::logo(logo),
-            None => Self::text(runner.short_name()),
+            None => Self::text(crate::i18n::runner_short_name(runner)),
         }
     }
 
@@ -250,5 +251,33 @@ mod tests {
             engine: None,
         });
         assert_eq!(system.icon, Some(BadgeIcon::Joystick));
+    }
+
+    #[test]
+    fn generic_origin_badges_follow_active_language() {
+        {
+            let _guard = crate::i18n::LanguageGuard::set("pt_BR");
+            let sideload = StoreBadge::new(&Runner::Sideload);
+            assert_eq!(sideload.icon, None);
+            assert_eq!(sideload.label.as_deref(), Some("Outro"));
+
+            let emulated = StoreBadge::new(&Runner::Emulation);
+            assert_eq!(emulated.icon, None);
+            assert_eq!(emulated.label.as_deref(), Some("Emulado"));
+
+            let launchers = StoreBadge::new(&Runner::Launchers);
+            assert_eq!(launchers.icon, None);
+            assert_eq!(launchers.label.as_deref(), Some("Launchers"));
+
+            let unknown_launcher = StoreBadge::mark(BadgeMark::Launcher("custom".into()));
+            assert_eq!(unknown_launcher.icon, None);
+            assert_eq!(unknown_launcher.label.as_deref(), Some("Launchers"));
+        }
+
+        let _en = crate::i18n::LanguageGuard::set("en");
+        assert_eq!(
+            StoreBadge::new(&Runner::Sideload).label.as_deref(),
+            Some("Other")
+        );
     }
 }

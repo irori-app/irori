@@ -343,13 +343,14 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let store = irori_ui::i18n::runner_name(&runner);
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
             prompt: Some(t_args(
                 "manage.accounts.folder.custom_source",
-                &[("store", runner.store_name())],
+                &[("store", store.as_str())],
             )),
         });
         cx.spawn_in(window, async move |_this, cx| {
@@ -435,10 +436,11 @@ impl AccountsView {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.refreshing.remove(&key);
                 if let Err(e) = result {
+                    let store = irori_ui::i18n::runner_name(&runner);
                     notify_error(
                         t_args(
                             "manage.accounts.refresh_failed",
-                            &[("store", runner.store_name())],
+                            &[("store", store.as_str())],
                         ),
                         &e,
                         window,
@@ -488,20 +490,23 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let store = runner.store_name();
+        let store = irori_ui::i18n::runner_name(&runner);
         let name = account_name(&account);
         let title = if several {
             t_args(
                 "manage.accounts.logout_account_confirm.title",
-                &[("name", &name), ("store", store)],
+                &[("name", &name), ("store", store.as_str())],
             )
         } else {
-            t_args("manage.accounts.logout_confirm.title", &[("store", store)])
+            t_args(
+                "manage.accounts.logout_confirm.title",
+                &[("store", store.as_str())],
+            )
         };
         let description = match account.installed {
             _ if runner.has_optional_account() => t_args(
                 "manage.accounts.optional_logout_description",
-                &[("store", store)],
+                &[("store", store.as_str())],
             ),
             0 => t("manage.accounts.logout_confirm.description"),
             1 if several => t("manage.accounts.logout_account_confirm.installed_one"),
@@ -547,16 +552,18 @@ impl AccountsView {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.logging_out.remove(&key);
-                let store = runner.store_name();
+                let store = irori_ui::i18n::runner_name(&runner);
                 match result {
                     Ok(()) => {
                         backend(cx).forget_expired_login(&runner);
                         let message = match &name {
                             Some(name) => t_args(
                                 "manage.accounts.logged_out_account",
-                                &[("name", name), ("store", store)],
+                                &[("name", name), ("store", store.as_str())],
                             ),
-                            None => t_args("manage.accounts.logged_out", &[("store", store)]),
+                            None => {
+                                t_args("manage.accounts.logged_out", &[("store", store.as_str())])
+                            }
                         };
                         notify_success(message, window, cx);
                         irori_ui::models::refresh_library(false, cx);
@@ -564,7 +571,7 @@ impl AccountsView {
                     Err(e) => notify_error(
                         t_args(
                             "manage.accounts.logout_failed",
-                            &[("store", runner.store_name())],
+                            &[("store", store.as_str())],
                         ),
                         &e,
                         window,
@@ -584,17 +591,17 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let store = runner.store_name();
+        let store = irori_ui::i18n::runner_name(&runner);
         let title = t_args(
             "manage.accounts.disconnect_confirm.title",
-            &[("store", store)],
+            &[("store", store.as_str())],
         );
         let description = if runner == Runner::Steam {
             t("manage.accounts.disconnect_steam_confirm.description")
         } else {
             t_args(
                 "manage.accounts.disconnect_confirm.description",
-                &[("store", store)],
+                &[("store", store.as_str())],
             )
         };
         self.confirm_danger(
@@ -638,19 +645,17 @@ impl AccountsView {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.disconnecting.remove(&runner);
+                let store = irori_ui::i18n::runner_name(&runner);
                 match result {
                     Ok(()) => notify_success(
-                        t_args(
-                            "manage.accounts.disconnected",
-                            &[("store", runner.store_name())],
-                        ),
+                        t_args("manage.accounts.disconnected", &[("store", store.as_str())]),
                         window,
                         cx,
                     ),
                     Err(e) => notify_error(
                         t_args(
                             "manage.accounts.disconnect_failed",
-                            &[("store", runner.store_name())],
+                            &[("store", store.as_str())],
                         ),
                         &e,
                         window,

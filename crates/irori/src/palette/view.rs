@@ -315,7 +315,10 @@ impl PaletteView {
     /// Build a game row for `g`.
     fn make_game_row(&self, g: Arc<GameInfo>, kind: Option<StatusKind>, viewer_mode: bool) -> Row {
         let id = g.id();
-        let detail = format!("{} · {}", g.runner().short_name(), state_label(&g, kind));
+        let runner = g.runner();
+        let short_label = irori_ui::i18n::runner_short_name(&runner);
+        let full_label = irori_ui::i18n::runner_name(&runner);
+        let detail = format!("{short_label} · {}", state_label(&g, kind));
         let target = if viewer_mode {
             PaletteTarget::Open(id)
         } else {
@@ -326,7 +329,12 @@ impl PaletteView {
         };
         let entry = Entry::new()
             .label(g.title.clone())
-            .keywords([g.runner().short_name(), g.runner().store_name()])
+            .keywords([
+                short_label.as_str(),
+                full_label.as_str(),
+                runner.short_name(),
+                runner.store_name(),
+            ])
             .icon(IconName::Gamepad2)
             .kind(EntryKind::Game);
         Row {

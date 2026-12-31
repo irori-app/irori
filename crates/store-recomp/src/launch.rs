@@ -1,11 +1,12 @@
 //! Launch command builder for installed PC recompilations across Linux,
 //! macOS, and Windows (native or via Wine/Proton/CrossOver/GPTK).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    ExecutableChoiceRequired, LaunchOption, LaunchPlan, WineKind,
+    ExecutableChoiceRequired, InstallPlatform, LaunchEnvironment, LaunchOption, LaunchPlan,
+    WineKind,
     cmd_spec::{CommandSpec, split_program_args},
 };
 use irori_recomp_api::FileMode;
@@ -120,7 +121,10 @@ pub fn build_plan(
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("bat"));
     let uses_wine = !request.environment.without_wine
-        && (record.platform.needs_wine() || (windows_exe && !cfg!(windows)));
+        && (record.platform.needs_wine()
+            || (windows_exe && !cfg!(windows))
+            || ((record.platform == InstallPlatform::Windows || windows_exe)
+                && request.environment.wine.is_some()));
 
     let _ = std::fs::create_dir_all(app_data_dir);
 
@@ -155,43 +159,92 @@ pub fn build_plan(
     );
     args.extend(request.extra_args.iter().cloned());
 
-    let env = &request.environment;
-    let mut command = if uses_wine {
-        let wine = env.wine.as_ref().with_context(|| {
-            format!("{title} is a Windows build, but no Wine or Proton version is configured")
-        })?;
-        let mut prefix = wine.exec_prefix();
-        let program = prefix.remove(0);
-        let prefix_dir = wine.prefix.to_string_lossy().into_owned();
-        let command = CommandSpec::new(program)
-            .args(prefix)
-            .arg(exe.as_os_str())
-            .args(args)
-            .cwd(cwd);
-        if wine.kind == WineKind::Proton {
-            command.env("STEAM_COMPAT_DATA_PATH", prefix_dir)
-        } else {
-            command.env("WINEPREFIX", prefix_dir)
-        }
-    } else {
-        ensure_executable(&exe);
-        CommandSpec::new(&exe).args(args).cwd(cwd)
-    };
-
     let data_value = format_path_for_target(app_data_dir, uses_wine);
-    command = command
-        .envs(env.env.iter().map(|(k, v)| (k.clone(), v.clone())))
+    let command = build_command_spec(title, &exe, cwd, args, uses_wine, &request.environment)?
         .envs(extra_env)
         .env("RECOMPLAUNCHER", "1")
         .env("RECOMPLAUNCHER_DATA", data_value)
         .env("HEROIC_APP_SOURCE", "recomp")
-        .wrapped(&env.wrappers);
+        .wrapped(&request.environment.wrappers);
 
     Ok(LaunchPlan {
         command,
         track_wineserver: uses_wine || record.needs_handoff(),
         watch: None,
     })
+}
+
+fn build_command_spec(
+    title: &str,
+    exe: &Path,
+    cwd: PathBuf,
+    args: Vec<String>,
+    uses_wine: bool,
+    env: &LaunchEnvironment,
+) -> Result<CommandSpec> {
+    let wine_kind = if uses_wine {
+        Some(
+            env.wine
+                .as_ref()
+                .with_context(|| {
+                    format!(
+                        "{title} is a Windows build, but no Wine or Proton version is configured"
+                    )
+                })?
+                .kind,
+        )
+    } else {
+        None
+    };
+    let mut command = if let Some(kind) = wine_kind {
+        let Some(wine) = env.wine.as_ref() else {
+            bail!("{title} is a Windows build, but no Wine or Proton version is configured");
+        };
+        let prefix = wine.exec_prefix();
+        let Some((program, rest)) = prefix.split_first() else {
+            bail!("Configured Wine or Proton runtime has an empty command for {title}");
+        };
+        let command = CommandSpec::new(program)
+            .args(rest)
+            .arg(exe.as_os_str())
+            .args(args)
+            .cwd(cwd);
+        if kind == WineKind::Proton {
+            command.env(
+                "STEAM_COMPAT_DATA_PATH",
+                proton_compat_data_dir(&wine.prefix)
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        } else {
+            command.env(
+                "WINEPREFIX",
+                wine_prefix_dir(&wine.prefix).to_string_lossy().into_owned(),
+            )
+        }
+    } else {
+        ensure_executable(exe);
+        CommandSpec::new(exe).args(args).cwd(cwd)
+    };
+
+    for (k, v) in &env.env {
+        if k == "STEAM_COMPAT_DATA_PATH" && wine_kind == Some(WineKind::Proton) {
+            command = command.env(
+                k.clone(),
+                proton_compat_data_dir(Path::new(v))
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        } else if k == "WINEPREFIX" && wine_kind.is_some_and(|kind| kind != WineKind::Proton) {
+            command = command.env(
+                k.clone(),
+                wine_prefix_dir(Path::new(v)).to_string_lossy().into_owned(),
+            );
+        } else {
+            command = command.env(k.clone(), v.clone());
+        }
+    }
+    Ok(command)
 }
 
 /// Convert a host path to a Windows `Z:\...` path when running inside Wine/Proton
@@ -203,4 +256,44 @@ pub fn format_path_for_target(path: &Path, uses_wine: bool) -> String {
     } else {
         raw.into_owned()
     }
+}
+
+fn is_real_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir())
+}
+
+/// Resolve Proton's `STEAM_COMPAT_DATA_PATH` from `prefix`.
+///
+/// Proton appends `/pfx` inside `STEAM_COMPAT_DATA_PATH`, whereas `store_prefix`
+/// (and `WINEPREFIX`) may point directly at `<compatdata>/<appid>/pfx`. Strip a
+/// trailing `pfx` component unless `prefix` itself holds a real `pfx/` directory
+/// so Proton never creates a nested `<compatdata>/<appid>/pfx/pfx`.
+pub(crate) fn proton_compat_data_dir(prefix: &Path) -> PathBuf {
+    let ends_with_pfx = prefix
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("pfx"));
+    if ends_with_pfx
+        && !is_real_dir(&prefix.join("pfx"))
+        && let Some(parent) = prefix.parent().filter(|p| !p.as_os_str().is_empty())
+    {
+        return parent.to_path_buf();
+    }
+    prefix.to_path_buf()
+}
+
+/// Resolve Wine's `WINEPREFIX` directory from `prefix`.
+///
+/// When `prefix` points at a Proton `compatdata/<appid>` root that keeps its
+/// Windows hierarchy inside a real `pfx/` subfolder (without top-level
+/// `drive_c` or `system.reg`), point `WINEPREFIX` at `<prefix>/pfx`.
+pub(crate) fn wine_prefix_dir(prefix: &Path) -> PathBuf {
+    let inner_pfx = prefix.join("pfx");
+    if is_real_dir(&inner_pfx)
+        && !prefix.join("drive_c").is_dir()
+        && !prefix.join("system.reg").is_file()
+    {
+        return inner_pfx;
+    }
+    prefix.to_path_buf()
 }

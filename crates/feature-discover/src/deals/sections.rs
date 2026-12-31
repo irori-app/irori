@@ -9,10 +9,11 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ObjectFit, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, WeakEntity, Window, black, div, rems, white,
+    MouseButton, ObjectFit, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, black, div,
+    rems, white,
 };
-use irori_core::{sort_key, util::parse_rfc3339};
+use irori_core::util::parse_rfc3339;
 use irori_extras::discounts::{self, CatalogProduct, DealBundle, DealsRegion, FreeGame, FreeStore};
 use irori_extras::wiki::ProtonDbTier;
 use irori_services_discover::deals_wishlist::WishlistSource;
@@ -20,30 +21,20 @@ use irori_ui::components::{
     CapsuleBtnVariant, Pill, StoreLogo, art_img, physical_width, protondb_icon, protondb_tier_fg,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
 use crate::common::{cap_btn, card, muted_xs, row_between, title_sm, wrapped_tooltip};
 
+use super::render::{card_rows, empty_state_box};
 use super::{
-    DealsScopeTab, DealsSection, discount_percent, display_money, has_divergent_currency,
-    is_deal_owned, open_external_url, open_free_url, product_cover_url, store_short_label,
+    DealsScopeTab, DealsSection, OwnedGameMatch, discount_percent, display_money,
+    has_divergent_currency, open_external_url, open_free_url, owned_tooltip_label,
+    product_cover_url, store_short_label,
 };
 
 const PREVIEW_GAMES: usize = 4;
-
-pub(super) fn owned_titles(cx: &App) -> HashSet<String> {
-    models(cx)
-        .library
-        .read(cx)
-        .snapshot
-        .games
-        .iter()
-        .map(|g| sort_key(&g.title))
-        .collect()
-}
 
 pub(super) fn mono_xs(label: impl Into<SharedString>, cx: &App) -> Div {
     div()
@@ -67,30 +58,6 @@ pub(super) fn cover_art_el(
             .into_any_element(),
         None => icon_halo(fallback.0, fallback.1, rems(fallback.2), cx).into_any_element(),
     }
-}
-
-pub(super) fn empty_state_box(
-    icon: IconName,
-    message: SharedString,
-    action: Option<AnyElement>,
-    cx: &App,
-) -> AnyElement {
-    let muted = UiColors::of(cx).muted;
-    v_flex()
-        .w_full()
-        .py_8()
-        .items_center()
-        .gap_2p5()
-        .child(icon_halo(icon, muted, rems(2.5), cx))
-        .child(
-            div()
-                .text_sm()
-                .font_semibold()
-                .text_color(muted)
-                .child(message),
-        )
-        .children(action)
-        .into_any_element()
 }
 
 fn signal_tag(icon: Icon, label: impl Into<SharedString>, color: Hsla) -> AnyElement {
@@ -322,19 +289,33 @@ fn deal_discount_overlay(p: &CatalogProduct, percent: u32, c: &UiColors, cx: &Ap
         .into_any_element()
 }
 
-fn deal_owned_overlay(p: &CatalogProduct, c: &UiColors) -> AnyElement {
-    let owned_tip = t("manage.deals.owned");
-    let owned_sel = format!("deal-owned-{}", p.id);
+fn deal_owned_overlay(
+    p: &CatalogProduct,
+    owned: &OwnedGameMatch,
+    c: &UiColors,
+    cx: &App,
+) -> AnyElement {
+    let (owned_sel, game_id, tip_owned, hover_border) = (
+        format!("deal-owned-{}", p.id),
+        owned.game_id.clone(),
+        owned.clone(),
+        c.success,
+    );
     art_overlay_pill(c.success.opacity(0.65), c.success, true)
         .id(ElementId::Name(owned_sel.clone().into()))
         .debug_selector(move || owned_sel.clone())
-        .absolute()
-        .bottom_2()
-        .right_2()
+        .keyboard_focusable(cx)
+        .cursor_pointer()
         .p_1()
         .justify_center()
         .flex_shrink_0()
-        .tooltip(move |w, cx| wrapped_tooltip(owned_tip.clone(), w, cx))
+        .hover(move |s| s.border_color(hover_border).bg(black().opacity(0.94)))
+        .tooltip(move |w, cx| wrapped_tooltip(owned_tooltip_label(&tip_owned), w, cx))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            irori_ui::navigate(irori_ui::Route::Game(game_id.clone()), cx);
+        })
         .child(Icon::new(IconName::CircleCheck).xsmall())
         .into_any_element()
 }
@@ -349,9 +330,9 @@ impl DealsSection {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let percent = discount_percent(p);
-        let is_owned = is_deal_owned(p, &self.owned);
         let selected = self.selected_deal_id.as_deref() == Some(p.id.as_str());
         let (eff_steam_id, proton_badge) = self.deal_proton_info(p, cx);
+        let owned_match = self.owned_match_for(p, eff_steam_id.as_deref());
         // Leave room for two rows on shorter desktops, even with the hub toolbar.
         let cover_height = (irori_ui::style::visible_size(window).height / window.rem_size()
             * 0.16)
@@ -386,6 +367,19 @@ impl DealsSection {
         let (art_sel, p_click) = (format!("deal-grid-art-{}", p.id), p.clone());
         let has_signals = p.steam_review_pct.is_some() || proton_badge.is_some() || p.is_dlc;
 
+        let wish_src_sel = format!("deal-wish-src-{}", p.id);
+        let wish_pill = wish_source.map(|src| {
+            let lbl = match src {
+                WishlistSource::Steam => "Steam",
+                WishlistSource::Gog => "GOG",
+                WishlistSource::Local => "Local",
+            };
+            art_overlay_pill(c.warning.opacity(0.55), c.warning, true)
+                .debug_selector(move || wish_src_sel.clone())
+                .flex_shrink_0()
+                .child(Icon::new(IconName::StarFill).xsmall())
+                .child(lbl)
+        });
         let cover = card_cover_stage(
             product_cover_url(p),
             cover_height,
@@ -395,25 +389,21 @@ impl DealsSection {
             cx,
         )
         .child(div().absolute().bottom_2().right_2().child(wish_btn))
-        .when_some(wish_source, |el, src| {
-            let lbl = match src {
-                WishlistSource::Steam => "Steam",
-                WishlistSource::Gog => "GOG",
-                WishlistSource::Local => "Local",
-            };
+        .when(owned_match.is_some() || wish_pill.is_some(), |el| {
             el.child(
-                art_overlay_pill(c.warning.opacity(0.55), c.warning, true)
+                h_flex()
                     .absolute()
                     .top_2()
                     .left_2()
-                    .child(Icon::new(IconName::StarFill).xsmall())
-                    .child(lbl),
+                    .gap_1()
+                    .items_center()
+                    .children(owned_match.map(|o| deal_owned_overlay(p, o, &c, cx)))
+                    .children(wish_pill),
             )
         })
         .when(percent > 0 || p.is_historical_low, |el| {
             el.child(deal_discount_overlay(p, percent, &c, cx))
-        })
-        .when(is_owned, |el| el.child(deal_owned_overlay(p, &c)));
+        });
 
         let extra = self
             .alt_offers
@@ -488,25 +478,6 @@ impl DealsSection {
         }))
         .into_any_element()
     }
-}
-
-fn card_rows(cards: Vec<AnyElement>, cols: usize) -> AnyElement {
-    let stride = cols.max(1);
-    let mut iter = cards.into_iter().peekable();
-    let mut rows = Vec::new();
-    while iter.peek().is_some() {
-        let mut row = h_flex().w_full().gap_3().items_stretch();
-        let mut count = 0;
-        for card in iter.by_ref().take(stride) {
-            row = row.child(card);
-            count += 1;
-        }
-        for _ in count..stride {
-            row = row.child(div().flex_1().min_w_0());
-        }
-        rows.push(row.into_any_element());
-    }
-    v_flex().w_full().gap_3().children(rows).into_any_element()
 }
 
 fn render_free_card(g: &FreeGame, window: &Window, cx: &mut App) -> AnyElement {

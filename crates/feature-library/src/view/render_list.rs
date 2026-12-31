@@ -442,7 +442,7 @@ impl LibraryView {
                 .map(|logo| logo.icon().xsmall());
             let label = runners
                 .iter()
-                .map(|r| r.short_name())
+                .map(irori_ui::i18n::runner_short_name)
                 .collect::<Vec<_>>()
                 .join(" · ");
             h_flex()

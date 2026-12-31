@@ -82,7 +82,7 @@ pub fn open_remove_from_library_dialog(id: GameId, window: &mut Window, cx: &mut
             .stores_registry()
             .descriptor(&id.runner)
             .map(|d| d.display_name)
-            .unwrap_or_else(|| id.runner.store_name().to_string());
+            .unwrap_or_else(|| irori_ui::i18n::runner_name(&id.runner).to_string());
         ConfirmModalSpec::new(
             "remove-store-game",
             IconName::ListX,

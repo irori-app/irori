@@ -434,3 +434,68 @@ fn emulated_physical_media_defaults_off_and_round_trips() {
         serde_json::from_str(r#"{"iroriUi":{"emulatedPhysicalMedia":true}}"#).unwrap();
     assert!(app.ui.emulated_physical_media);
 }
+
+#[test]
+fn sidebar_game_art_defaults_to_cover_round_trips_and_falls_back_on_unknown() {
+    use super::SidebarGameArt;
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.sidebar_game_art, SidebarGameArt::Cover);
+
+    for (variant, raw) in [
+        (SidebarGameArt::Cover, "cover"),
+        (SidebarGameArt::Icon, "icon"),
+        (SidebarGameArt::None, "none"),
+    ] {
+        let custom = UiPrefs {
+            sidebar_game_art: variant,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["sidebarGameArt"], Value::String(raw.into()));
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert_eq!(back.sidebar_game_art, variant);
+
+        let app: AppSettings =
+            serde_json::from_str(&format!(r#"{{"iroriUi":{{"sidebarGameArt":"{raw}"}}}}"#))
+                .unwrap();
+        assert_eq!(app.ui.sidebar_game_art, variant);
+    }
+
+    let future: UiPrefs =
+        serde_json::from_str(r#"{"sidebarGameArt":"animated_badge_v9","tileSize":12.5}"#).unwrap();
+    assert_eq!(future.sidebar_game_art, SidebarGameArt::Cover);
+    assert_eq!(future.tile_size, 12.5);
+}
+
+#[test]
+fn title_bar_media_defaults_to_all_round_trips_and_falls_back_on_unknown() {
+    use super::TitleBarMediaMode;
+
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.title_bar_media, TitleBarMediaMode::All);
+
+    for (variant, raw) in [
+        (TitleBarMediaMode::All, "all"),
+        (TitleBarMediaMode::IroriOnly, "irori_only"),
+        (TitleBarMediaMode::Off, "off"),
+    ] {
+        let custom = UiPrefs {
+            title_bar_media: variant,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["titleBarMedia"], Value::String(raw.into()));
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert_eq!(back.title_bar_media, variant);
+
+        let app: AppSettings =
+            serde_json::from_str(&format!(r#"{{"iroriUi":{{"titleBarMedia":"{raw}"}}}}"#)).unwrap();
+        assert_eq!(app.ui.title_bar_media, variant);
+    }
+
+    let future: UiPrefs =
+        serde_json::from_str(r#"{"titleBarMedia":"video_only_v9","tileSize":13.0}"#).unwrap();
+    assert_eq!(future.title_bar_media, TitleBarMediaMode::All);
+    assert_eq!(future.tile_size, 13.0);
+}

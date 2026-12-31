@@ -143,6 +143,7 @@ pub const GROUP_ORDER: [EffectiveStatus; 7] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupKind {
     Status(EffectiveStatus),
+    Installed(bool),
     /// Games of this [`mode_section`]; `None` for modes unknown.
     Mode(Option<GameMode>),
     /// Games whose first genre is this one (as the library spells it
@@ -213,27 +214,6 @@ pub(crate) fn count_library_tags(library: &LibrarySnapshot) -> HashMap<String, (
         }
     }
     counts
-}
-
-#[cfg(test)]
-pub const SHOWN_TAGS: usize = 120;
-
-#[cfg(test)]
-pub fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
-    let mut common: Vec<(String, usize, String)> = count_library_tags(library)
-        .into_iter()
-        .map(|(k, (n, name))| (k, n, name))
-        .collect();
-    irori_core::util::sort_by(&mut common, |a, b| {
-        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
-    });
-    common.truncate(SHOWN_TAGS);
-    let mut tags: Vec<(String, String)> =
-        common.into_iter().map(|(k, _, name)| (k, name)).collect();
-    irori_core::util::sort_by_cached_key(&mut tags, |(key, name)| {
-        (name.to_lowercase(), key.clone())
-    });
-    tags
 }
 
 /// Who made or published a game: facets of the Filters popover, and two of
@@ -1430,6 +1410,7 @@ impl FilteredGames {
             self.groups = match filter.group {
                 Grouping::None => Arc::from(Vec::new()),
                 Grouping::Status => group_by_status(&mut games, user).into(),
+                Grouping::Installed => groups::group_by_installed(&mut games).into(),
                 Grouping::Mode => group_by_mode_in(&mut games, library).into(),
                 Grouping::Genre => group_by_genre(&mut games).into(),
                 Grouping::Category => {

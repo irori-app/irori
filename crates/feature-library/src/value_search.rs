@@ -405,7 +405,7 @@ pub fn panel_candidates(
     for (runner, count) in stores {
         out.push(Candidate::new(
             Value::Store(runner.clone()),
-            runner.store_name(),
+            irori_ui::i18n::runner_name(&runner).to_string(),
             count,
         ));
     }

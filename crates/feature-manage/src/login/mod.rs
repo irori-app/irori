@@ -67,7 +67,7 @@ fn login_name(runner: &Runner, cx: &App) -> SharedString {
     match runner {
         Runner::Launchers => "Xbox".into(),
         Runner::Extension(_) => crate::accounts::model::store_display_name(runner, cx),
-        _ => runner.store_name().to_string().into(),
+        _ => irori_ui::i18n::runner_name(runner),
     }
 }
 

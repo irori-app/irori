@@ -44,6 +44,13 @@ fn cancel_download_btn(id: GameId, label: SharedString, direct: bool) -> Button 
         })
 }
 
+fn running_log_btn() -> Button {
+    large_pill("running-log", t("game.menu.diagnostics"))
+        .debug_selector(|| "running-log".into())
+        .outline()
+        .icon(IconName::Stethoscope)
+}
+
 impl GamePage {
     /// Whether `Play ▾` / `Install ▾` hosts the unified game menu (replacing `…`).
     pub(crate) fn primary_hosts_game_menu(&self, cx: &App) -> bool {
@@ -197,17 +204,15 @@ impl GamePage {
                 )
                 .child(
                     large_pill("primary-action", t("game.action.stop"))
+                        .debug_selector(|| "stop-game".into())
                         .icon(IconName::Square)
                         .loading(self.pending.contains("stop"))
                         .on_click(run_primary),
                 )
                 .child(
-                    large_pill("running-log", t("game.menu.diagnostics"))
-                        .ghost()
-                        .icon(IconName::Stethoscope)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            crate::open_diagnostics(this.id.clone(), window, cx)
-                        })),
+                    running_log_btn().on_click(cx.listener(|this, _, window, cx| {
+                        crate::open_diagnostics(this.id.clone(), window, cx)
+                    })),
                 ),
             PrimaryAction::Launching => row
                 .child(
@@ -408,10 +413,8 @@ impl GamePage {
         let label = if backend(cx).store_manages_installs(&self.id.runner) {
             t("game.common.install_ellipsis")
         } else {
-            t_args(
-                "game.menu.install_in_client",
-                &[("store", self.id.runner.store_name())],
-            )
+            let store = irori_ui::i18n::runner_name(&self.id.runner);
+            t_args("game.menu.install_in_client", &[("store", store.as_str())])
         };
         self.render_split_primary(IconName::Download, label, game, stacked, cx)
     }
@@ -454,3 +457,7 @@ pub(super) fn back_button(cx: &App) -> Button {
             }
         })
 }
+
+#[cfg(test)]
+#[path = "actions_tests.rs"]
+mod tests;

@@ -271,7 +271,7 @@ impl LibraryView {
                         menu = menu.separator();
                         for (account_id, display_name) in list {
                             let label = if several_stores {
-                                format!("{display_name} ({})", runner.store_name())
+                                format!("{display_name} ({})", irori_ui::i18n::runner_name(&runner))
                             } else {
                                 display_name.clone()
                             };

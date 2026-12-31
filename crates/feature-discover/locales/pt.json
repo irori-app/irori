@@ -42,6 +42,7 @@
   "manage.deals.no_match": "Nenhuma promoção corresponde a estes filtros.",
   "manage.deals.none": "Nenhum jogo com desconto.",
   "manage.deals.owned": "Na biblioteca",
+  "manage.deals.owned_on": "Na biblioteca · {store}",
   "manage.deals.panel.title": "Comparação",
   "manage.deals.partial": "Não foi possível carregar as promoções de {stores}.",
   "manage.deals.price_cap.any": "Qualquer",

@@ -272,7 +272,7 @@ fn primary_action(
     if flags.client || flags.ubisoft_launcher {
         let store = helpers::client_store_name(&id.runner, flags.ubisoft_launcher);
         return Some(MenuShortcut::new(
-            t_args("game.menu.install_in_client", &[("store", store)]),
+            t_args("game.menu.install_in_client", &[("store", store.as_str())]),
             IconName::Download,
             false,
             move |window, cx| ops::client_action(&i, ClientAction::Install, window, cx),

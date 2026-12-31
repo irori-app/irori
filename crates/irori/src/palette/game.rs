@@ -366,11 +366,12 @@ pub(super) fn level_rows(game: &GameInfo, facts: &GameFacts) -> Vec<(Entry, Pale
         PaletteTarget::Open(id.clone()),
     );
     if let Some(url) = game.store_url.clone().filter(|u| !u.is_empty()) {
+        let store = irori_ui::i18n::runner_name(&game.runner());
         push(
             Entry::new()
                 .label(t_args(
                     "shell.palette.store_page",
-                    &[("store", game.runner().store_name())],
+                    &[("store", store.as_str())],
                 ))
                 .icon(IconName::Store),
             PaletteTarget::StorePage(game.runner(), url),

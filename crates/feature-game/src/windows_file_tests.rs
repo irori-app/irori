@@ -26,19 +26,53 @@ fn long_links_are_shortened_for_the_picker() {
 
 #[test]
 fn search_matches_game_titles_former_titles_and_prefix_names() {
+    crate::i18n::register();
     let mut launcher = entry("/prefixes/Battle.net", &[], &[]);
     launcher.is_launcher = true;
+    let mut custom_default = entry("/prefixes/SharedPool", &[], &[]);
+    custom_default.is_default = true;
     let list = vec![
+        custom_default,
         entry("/prefixes/hades-pfx", &[("hades", "Hades")], &[]),
         entry("/prefixes/SilentHill2", &[], &["Silent Hill 2"]),
         launcher,
         entry("/prefixes/Sandbox", &[], &[]),
     ];
-    assert_eq!(filter_prefix_indices(&list, "hades"), vec![0]);
-    assert_eq!(filter_prefix_indices(&list, "silent hill"), vec![1]);
-    assert_eq!(filter_prefix_indices(&list, "battle.net"), vec![2]);
-    assert_eq!(filter_prefix_indices(&list, "sandbox"), vec![3]);
-    assert_eq!(filter_prefix_indices(&list, ""), vec![0, 1, 2, 3]);
+    assert_eq!(filter_prefix_indices(&list, "default wine"), vec![0]);
+    assert_eq!(filter_prefix_indices(&list, "sharedpool"), vec![0]);
+    assert_eq!(filter_prefix_indices(&list, "hades"), vec![1]);
+    assert_eq!(filter_prefix_indices(&list, "silent hill"), vec![2]);
+    assert_eq!(filter_prefix_indices(&list, "battle.net"), vec![3]);
+    assert_eq!(filter_prefix_indices(&list, "third-party"), vec![3]);
+    assert_eq!(filter_prefix_indices(&list, "sandbox"), vec![4]);
+    assert_eq!(filter_prefix_indices(&list, ""), vec![0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn sorts_default_prefix_first_ahead_of_recent_and_alphabetically_earlier_games() {
+    let mut default_entry = entry("/prefixes/Default", &[], &["Old Uninstalled"]);
+    default_entry.is_default = true;
+    let mut list = vec![
+        entry("/prefixes/Standalone", &[], &[]),
+        entry("/prefixes/Old", &[], &["Old Game"]),
+        entry("/prefixes/Alan Wake", &[("alan-wake", "Alan Wake")], &[]),
+        default_entry,
+        entry("/prefixes/Recent", &[("recent", "Zeta")], &[]),
+    ];
+    let recent = vec![GameId::new(Runner::Sideload, "recent").key()];
+    sort_prefixes(&mut list, &recent);
+    let names: Vec<String> = list.iter().map(PrefixEntry::name).collect();
+    assert_eq!(
+        names,
+        ["Default", "Recent", "Alan Wake", "Old", "Standalone"]
+    );
+
+    crate::i18n::register();
+    assert_eq!(primary_label(&list[0]), "Default");
+    assert_eq!(
+        subtitle_label(&list[0], None).as_deref(),
+        Some("Default Wine prefix")
+    );
 }
 
 #[test]

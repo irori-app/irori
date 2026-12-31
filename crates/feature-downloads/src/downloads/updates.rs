@@ -187,12 +187,13 @@ impl DownloadsView {
             alerts.push(Alert::info("auto-hold", hold_text(hold)).into_any_element());
         }
         for (ix, runner) in failed_stores.iter().enumerate() {
+            let store = irori_ui::i18n::runner_name(runner);
             alerts.push(
                 Alert::warning(
                     ElementId::Name(format!("update-check-{ix}").into()),
                     t_args(
                         "manage.updates.store_check_failed",
-                        &[("store", runner.store_name())],
+                        &[("store", store.as_str())],
                     ),
                 )
                 .into_any_element(),
