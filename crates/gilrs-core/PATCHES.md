@@ -16,14 +16,14 @@ patches below again, or drop this folder once upstream has the fixes.
 
 Patches are marked `Irori patch` across the Windows, macOS, and Linux backends.
 
-### Windows (`src/platform/windows_wgi/gamepad.rs`, `guide.rs`, `hid.rs`, `hid_common.rs`, `nintendo/mod.rs`, `nintendo/init.rs`, `nintendo/session.rs`, `nintendo/tests.rs`, `playstation.rs`, `ff.rs`)
+### Windows (`src/platform/windows_wgi/gamepad.rs`, `guide.rs`, `hid.rs`, `hid_common.rs`, `nintendo/mod.rs`, `nintendo/init.rs`, `nintendo/session.rs`, `nintendo/session_tests.rs`, `nintendo/tests.rs`, `playstation.rs`, `ff.rs`)
 
 #### Native Win32 HID reader for Nintendo Switch-protocol controllers
 
 `Windows.Gaming.Input` (`RawGameController`) does not send the USB handshake required by Switch Pro and Charging Grip controllers, and stops reporting input over Bluetooth once Steam, SDL, or an emulator switches a controller into full report mode (`0x30`).
 
 - Extracted shared `hid_common.rs` (`HidDeviceInfo`, `HidWriteError`, `HidReportSink`, `HidInput`, `HidOutput`, `HidSession`, `Transport`, `PackedPower`, `HidState`, `ParsedReport`, `decode_hat_dpad`, `map_bits`, and `diff_state`) shared across `hid.rs`, `gamepad.rs`, `playstation.rs`, and `nintendo/`.
-- Kept `hid.rs` vendor-agnostic by moving PlayStation session routing into `playstation.rs` and Nintendo session policy into `nintendo/session.rs` (pure Rust, offline-tested on Linux, macOS, and Windows via `nintendo/tests.rs` and `nintendo/session.rs`, with a reusable `write_buf` for zero-allocation Nintendo output framing and a shared 4-bit `pkt_seq` counter).
+- Kept `hid.rs` vendor-agnostic by moving PlayStation session routing into `playstation.rs` and Nintendo session policy into `nintendo/session.rs` (pure Rust, offline-tested on Linux, macOS, and Windows via `nintendo/tests.rs` and `nintendo/session_tests.rs`, with a reusable `write_buf` for zero-allocation Nintendo output framing and a shared 4-bit `pkt_seq` counter).
 - Supports Switch Pro (`057E:2009`), Charging Grip (`057E:200E`, refined per interface via subcommand `0x02`), standalone horizontal Joy-Con (L) (`057E:2006`) and (R) (`057E:2007`), and classic SNES (`057E:2017`), N64 (`057E:2019`), and Genesis (`057E:201E`) controllers. Motorless SNES and Genesis pads report `supports_rumble = false` and skip rumble writes.
 - Accepts both Generic Desktop Joystick (`0x04`) and Gamepad (`0x05`) HID collections, flushes stale queue entries on open (`HidD_FlushQueue`), pads writes strictly to `HIDP_CAPS.OutputReportByteLength` (falling back to 64 bytes on USB and 49 bytes on Bluetooth when zero), and shares one per-packet timestamp across emitted deltas.
 - Stays passive on Bluetooth connect (zero writes), decoding both `0x3F` simple reports and `0x30`/`0x21` full reports per packet, and lazily enables vibration (`0x48 0x01`) on first non-zero rumble.
