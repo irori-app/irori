@@ -85,7 +85,7 @@ class CiRustCacheKeyTests(unittest.TestCase):
             k2, rk2 = ci_rust_cache.compute_cache_keys(r2, env=env, rustc_id="1.95.0|x86_64|abc")
             self.assertEqual(k1, k2)
             self.assertEqual(rk1, rk2)
-            self.assertTrue(k1.startswith("ci-rust-deps-v5-Linux-X64-"))
+            self.assertTrue(k1.startswith("ci-rust-deps-v6-Linux-X64-"))
             self.assertTrue(k1.startswith(rk1))
 
     def test_key_rotates_on_vendored_gpui_or_profile_or_lockfile_change(self) -> None:
@@ -128,7 +128,7 @@ class CiRustCacheKeyTests(unittest.TestCase):
                 root, env=win_env, rustc_id="1.95.0|x86_64|abc"
             )
             self.assertNotEqual(gpui_rk, win_rk)
-            self.assertTrue(win_key.startswith("ci-rust-deps-v5-Windows-X64-"))
+            self.assertTrue(win_key.startswith("ci-rust-deps-v6-Windows-X64-"))
 
     def test_cli_key_writes_github_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -149,8 +149,42 @@ class CiRustCacheKeyTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             lines = out_file.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 2)
-            self.assertTrue(lines[0].startswith("key=ci-rust-deps-v5-Linux-X64-"))
-            self.assertTrue(lines[1].startswith("restore_key=ci-rust-deps-v5-Linux-X64-"))
+            self.assertTrue(lines[0].startswith("key=ci-rust-deps-v6-Linux-X64-"))
+            self.assertTrue(lines[1].startswith("restore_key=ci-rust-deps-v6-Linux-X64-"))
+
+    def test_normalize_vendored_mtimes_is_opt_in_and_content_derived(self) -> None:
+        env = {"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_fake_repo(root, gpui_body="pub fn a() {}")
+            src = root / "crates" / "gpui-pre" / "src" / "lib.rs"
+            before_ns = src.stat().st_mtime_ns
+
+            # Default mode is strictly read-only.
+            ci_rust_cache.compute_cache_keys(root, env=env, rustc_id="1.95.0|x86_64|abc")
+            self.assertEqual(src.stat().st_mtime_ns, before_ns)
+
+            # Opt-in normalization stamps deterministic microsecond-aligned past mtime.
+            ci_rust_cache.compute_cache_keys(
+                root, env=env, rustc_id="1.95.0|x86_64|abc", normalize_vendored_mtimes=True
+            )
+            norm1 = src.stat().st_mtime_ns
+            self.assertEqual(norm1 % 1_000, 0)
+            self.assertNotEqual(norm1, before_ns)
+
+            # Resetting mtime (as actions/checkout does) and re-normalizing yields exact match.
+            os.utime(src, ns=(before_ns, before_ns))
+            ci_rust_cache.compute_cache_keys(
+                root, env=env, rustc_id="1.95.0|x86_64|abc", normalize_vendored_mtimes=True
+            )
+            self.assertEqual(src.stat().st_mtime_ns, norm1)
+
+            # Editing 1 byte must change the content-derived mtime so Cargo always rebuilds.
+            src.write_text("pub fn a() { let _ = 2; }", encoding="utf-8")
+            ci_rust_cache.compute_cache_keys(
+                root, env=env, rustc_id="1.95.0|x86_64|abc", normalize_vendored_mtimes=True
+            )
+            self.assertNotEqual(src.stat().st_mtime_ns, norm1)
 
 
 class CiRustCacheCleanTests(unittest.TestCase):
