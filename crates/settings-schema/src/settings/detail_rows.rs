@@ -170,3 +170,117 @@ pub fn toggled_detail_rows(hidden: &[String], row: DetailRow, shown: bool) -> Ve
     }
     out
 }
+
+/// Optional content sections displayed inside the Library Grid side drawer.
+///
+/// When [`super::UiPrefs::drawer_hidden_sections`] is `None`, drawer sections
+/// stay live-synced with Game Page preferences (`hiddenDetailRows`, per-game
+/// `iroriHiddenDetailRows`, and `showGamePageCompatBadges`). When `Some(ids)`,
+/// the drawer uses its own explicit hidden-section list while preserving
+/// unknown ids written by newer versions of Irori.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrawerSection {
+    CompatBadges,
+    Score,
+    Rating,
+    Stats,
+    Achievements,
+    HowLongToBeat,
+    Notes,
+    Screenshots,
+    Overview,
+    News,
+    Related,
+    Links,
+}
+
+impl DrawerSection {
+    /// Every configurable Grid drawer section in display order.
+    pub const ALL: [DrawerSection; 12] = [
+        DrawerSection::CompatBadges,
+        DrawerSection::Score,
+        DrawerSection::Rating,
+        DrawerSection::Stats,
+        DrawerSection::Achievements,
+        DrawerSection::HowLongToBeat,
+        DrawerSection::Notes,
+        DrawerSection::Screenshots,
+        DrawerSection::Overview,
+        DrawerSection::News,
+        DrawerSection::Related,
+        DrawerSection::Links,
+    ];
+
+    /// Stable persisted id in `iroriUi.drawerHiddenSections`. Never rename.
+    pub const fn id(self) -> &'static str {
+        match self {
+            DrawerSection::CompatBadges => "compat_badges",
+            DrawerSection::Score => "score",
+            DrawerSection::Rating => "rating",
+            DrawerSection::Stats => "stats",
+            DrawerSection::Achievements => "achievements",
+            DrawerSection::HowLongToBeat => "hltb",
+            DrawerSection::Notes => "notes",
+            DrawerSection::Screenshots => "screenshots",
+            DrawerSection::Overview => "overview",
+            DrawerSection::News => "news",
+            DrawerSection::Related => "related",
+            DrawerSection::Links => "links",
+        }
+    }
+
+    /// Whether this section is visible for an explicit `hidden` id list.
+    pub fn shown_in(self, hidden: &[String]) -> bool {
+        !hidden.iter().any(|h| h == self.id())
+    }
+
+    /// Effective visibility when the Grid drawer is synced with Game Page
+    /// settings (`drawer_hidden_sections == None`).
+    pub fn synced_shown(self, ui: &super::UiPrefs, effective_detail_hidden: &[String]) -> bool {
+        match self {
+            DrawerSection::CompatBadges => ui.show_game_page_compat_badges,
+            DrawerSection::HowLongToBeat => {
+                DetailRow::HowLongToBeat.shown_in(effective_detail_hidden)
+            }
+            DrawerSection::Links => DetailRow::Links.shown_in(effective_detail_hidden),
+            DrawerSection::Score
+            | DrawerSection::Rating
+            | DrawerSection::Stats
+            | DrawerSection::Achievements
+            | DrawerSection::Notes
+            | DrawerSection::Screenshots
+            | DrawerSection::Overview
+            | DrawerSection::News
+            | DrawerSection::Related => true,
+        }
+    }
+
+    /// Snapshot current synced visibility into an explicit hidden-id list when
+    /// switching from synced (`None`) to custom (`Some(...)`), preserving
+    /// OS-dependent defaults and existing Game Page hides.
+    pub fn snapshot_hidden(ui: &super::UiPrefs, effective_detail_hidden: &[String]) -> Vec<String> {
+        Self::ALL
+            .into_iter()
+            .filter(|section| !section.synced_shown(ui, effective_detail_hidden))
+            .map(|section| section.id().to_string())
+            .collect()
+    }
+}
+
+/// `hidden` with `section` left out (`shown` false) or shown again; unknown
+/// ids written by newer versions of Irori stay untouched.
+pub fn toggled_drawer_sections(
+    hidden: &[String],
+    section: DrawerSection,
+    shown: bool,
+) -> Vec<String> {
+    let mut out: Vec<String> = hidden
+        .iter()
+        .filter(|h| h.as_str() != section.id())
+        .cloned()
+        .collect();
+    if !shown {
+        out.push(section.id().to_string());
+    }
+    out
+}

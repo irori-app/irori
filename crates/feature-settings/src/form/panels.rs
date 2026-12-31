@@ -194,7 +194,11 @@ impl SettingsForm {
             }
             PanelKind::LibraryLookShortcut => Some(cx.new(LibraryLookShortcut::new).into()),
             PanelKind::DefaultDetailRows => Some(
-                cx.new(crate::detail_rows_panel::DefaultDetailRowsPanel::new)
+                cx.new(irori_ui_dialogs::detail_rows::DefaultDetailRowsPanel::new)
+                    .into(),
+            ),
+            PanelKind::DrawerSections => Some(
+                cx.new(irori_ui_dialogs::drawer_sections::DrawerSectionsPanel::new)
                     .into(),
             ),
             PanelKind::AchievementDetails => Some(

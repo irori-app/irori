@@ -29,7 +29,6 @@ mod artwork_backlog;
 mod backup;
 mod changed_defaults;
 mod crash_report;
-mod detail_rows_panel;
 use irori_ui_dialogs::displays;
 pub use irori_ui_dialogs::feedback;
 mod form;

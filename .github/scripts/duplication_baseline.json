@@ -169,7 +169,6 @@
     "feature:crates/feature-discover/src/test_ports.rs::map_client_library_error <=> crates/feature-manage/src/test_ports.rs::map_client_library_error": 1,
     "feature:crates/feature-discover/src/test_ports.rs::statuses <=> crates/feature-manage/src/test_ports.rs::statuses": 1,
     "feature:crates/feature-discover/src/test_ports.rs::xbox_friends <=> crates/feature-manage/src/test_ports.rs::xbox_friends": 1,
-    "feature:crates/feature-game/src/detail_rows.rs::row_label <=> crates/feature-settings/src/detail_rows_panel.rs::row_label": 1,
     "feature:crates/feature-game/src/i18n.rs::status_label <=> crates/feature-library/src/i18n.rs::status_label": 1,
     "store:crates/store-gamejolt/src/extract.rs::unpack <=> crates/store-itch/src/extract.rs::unpack": 1,
     "store:crates/store-gamejolt/src/extract.rs::unpack_dmg <=> crates/store-itch/src/extract.rs::unpack_dmg": 1,

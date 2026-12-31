@@ -526,6 +526,11 @@ pub struct UiPrefs {
     /// Kinds of rows the game page's Details leave out (`hiddenDetailRows`,
     /// ids such as `publisher`); ids a later Irori adds stay as written.
     pub hidden_detail_rows: Vec<String>,
+    /// Optional hidden section ids for the Library Grid side drawer
+    /// (`drawerHiddenSections`). `None` stays live-synced with Game Page
+    /// settings; `Some(ids)` customizes the Grid drawer independently.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawer_hidden_sections: Option<Vec<String>>,
     /// Data columns shown in the library's List view (`libraryListColumns`).
     pub library_list_columns: ListColumns,
     /// Optional column priority and width adjustments in half-rem steps.
@@ -592,6 +597,20 @@ impl UiPrefs {
     pub fn focus_cover_caption(&self) -> CoverCaption {
         self.library_focus_cover_caption
             .unwrap_or(self.cover_caption)
+    }
+
+    /// Whether a Grid drawer section is visible given the effective Game Page
+    /// hidden detail rows (`effective_detail_hidden`, including per-game
+    /// `iroriHiddenDetailRows` when applicable).
+    pub fn drawer_section_shown(
+        &self,
+        section: super::DrawerSection,
+        effective_detail_hidden: &[String],
+    ) -> bool {
+        match &self.drawer_hidden_sections {
+            None => section.synced_shown(self, effective_detail_hidden),
+            Some(custom) => section.shown_in(custom),
+        }
     }
 
     /// Full deduplicated store priority order covering every [`irori_core::Runner`].
@@ -742,6 +761,7 @@ impl Default for UiPrefs {
             show_game_page_compat_badges: cfg!(target_os = "linux"),
             about_section_size: AboutSize::Default,
             hidden_detail_rows: Vec::new(),
+            drawer_hidden_sections: None,
             library_list_columns: ListColumns::default(),
             library_column_order: Vec::new(),
             library_column_widths: Vec::new(),

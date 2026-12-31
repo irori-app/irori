@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -24,6 +25,7 @@ use irori_ui::theme::UiColors;
 use super::super::GamePage;
 use super::super::details::install_size_text;
 use super::super::ui::{between_row, fill_layer, pill_shell, xs};
+use crate::detail_rows::DrawerSection;
 
 pub(super) const HERO_WIDTH: u32 = 720;
 const DRAWER_COVER_REM: f32 = 4.5;
@@ -76,19 +78,24 @@ impl GamePage {
     pub(super) fn render_drawer_hero(
         &self,
         game: &Arc<GameInfo>,
+        ui: &irori_settings_schema::settings::UiPrefs,
+        hidden: &[String],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let hero_url = game.hero_art();
-        let image = match hero_url {
-            Some(url) => art_image(url, HERO_WIDTH, false, cx),
-            None => ArtImage::Missing,
-        };
-        let store: SharedString = super::super::hero::store_display_name(game);
         let c = UiColors::of(cx);
         let (is_dark, radius_lg) = {
             let t = cx.theme();
             (t.mode.is_dark(), t.radius_lg)
         };
+        let banner_style =
+            super::super::hero::banner_style::hero_banner_style(is_dark, ui.hero_banner_strength);
+        let hero_url = banner_style.and_then(|_| game.hero_art());
+        let image = match hero_url {
+            Some(url) => art_image(url, HERO_WIDTH, false, cx),
+            None => ArtImage::Missing,
+        };
+        let store: SharedString = super::super::hero::store_display_name(game);
+        let shows = |section: DrawerSection| ui.drawer_section_shown(section, hidden);
 
         let store_tip = store.clone();
         let store_pill = pill_shell(self.ink.panel, c.hairline)
@@ -111,7 +118,7 @@ impl GamePage {
         };
 
         let hc = self.hero_compat();
-        let proton_pill = super::super::compat::show_compat_ratings(cx)
+        let proton_pill = shows(DrawerSection::CompatBadges)
             .then_some(hc.protondb_tier)
             .flatten()
             .map(|tier| {
@@ -140,11 +147,9 @@ impl GamePage {
             .ready()
             .and_then(|e| e.score.as_ref())
             .map(|s| s.score);
-        let score_pill = hc
-            .score
-            .map(|(v, _)| v)
-            .or(extra_score)
-            .or(game.rating)
+        let score_pill = shows(DrawerSection::Score)
+            .then(|| hc.score.map(|(v, _)| v).or(extra_score).or(game.rating))
+            .flatten()
             .map(|score| {
                 let accent = match score {
                     75.. => c.success,
@@ -161,15 +166,17 @@ impl GamePage {
                 )
             });
 
-        let (_, stars) = self.rating_stars("game-rating", &[self.ink.panel], cx);
-        let rating_pill = pill_shell(self.ink.panel, c.hairline)
-            .id("drawer-rating-pill")
-            .debug_selector(|| "drawer-rating-pill".into())
-            .aria_label(t("game.rating.label"))
-            .flex_shrink_0()
-            .px_2()
-            .py_0p5()
-            .child(stars);
+        let rating_pill = shows(DrawerSection::Rating).then(|| {
+            let (_, stars) = self.rating_stars("game-rating", &[self.ink.panel], cx);
+            pill_shell(self.ink.panel, c.hairline)
+                .id("drawer-rating-pill")
+                .debug_selector(|| "drawer-rating-pill".into())
+                .aria_label(t("game.rating.label"))
+                .flex_shrink_0()
+                .px_2()
+                .py_0p5()
+                .child(stars)
+        });
 
         let top_bar = between_row()
             .pr(rems(1.75))
@@ -183,7 +190,7 @@ impl GamePage {
                     .children(proton_pill)
                     .children(score_pill),
             )
-            .child(rating_pill);
+            .children(rating_pill);
 
         let cover_edge = if is_dark {
             gpui_kit::white().opacity(0.18)
@@ -232,7 +239,9 @@ impl GamePage {
         );
         let top_radius = rems(DRAWER_RADIUS_REM);
         let has_ready_art = matches!(image, ArtImage::Ready(_));
-        let backdrop_layer = self.render_drawer_backdrop(image, hero_url, top_radius, cx);
+        let backdrop_layer = banner_style.map(|style| {
+            self.render_drawer_backdrop(image, hero_url, top_radius, style.opacity, cx)
+        });
         div()
             .relative()
             .w_full()
@@ -241,7 +250,7 @@ impl GamePage {
             .rounded_t(top_radius)
             .overflow_hidden()
             .when(!has_ready_art, |d| d.bg(c.muted_bg))
-            .child(backdrop_layer)
+            .children(backdrop_layer)
             .child(fill_layer().rounded_t(top_radius).bg(linear_gradient(
                 180.,
                 linear_color_stop(c.bg.opacity(0.16), 0.),
@@ -266,6 +275,7 @@ impl GamePage {
         image: ArtImage,
         hero_url: Option<&str>,
         top_radius: gpui_kit::Rems,
+        opacity: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match image {
@@ -277,11 +287,12 @@ impl GamePage {
                         true,
                         gpui_kit::Pixels::ZERO,
                         ObjectFit::Cover,
-                        1.0,
+                        opacity,
                         cx,
                     )
                 });
                 fill_layer()
+                    .debug_selector(|| "drawer-hero-backdrop".into())
                     .rounded_t(top_radius)
                     .overflow_hidden()
                     .child(
@@ -291,7 +302,8 @@ impl GamePage {
                             .left_0()
                             .size_full()
                             .rounded_t(top_radius)
-                            .object_fit(ObjectFit::Cover),
+                            .object_fit(ObjectFit::Cover)
+                            .opacity(opacity),
                     )
                     .children(anim)
                     .into_any_element()
@@ -375,6 +387,7 @@ impl GamePage {
         (!buttons.is_empty()).then(|| {
             h_flex()
                 .id("drawer-links-row")
+                .debug_selector(|| "drawer-links-row".into())
                 .w_full()
                 .pt_1()
                 .gap_2()
@@ -410,6 +423,16 @@ impl GamePage {
             .border_t_1()
             .border_color(hairline);
 
+        let customize = Button::new("drawer-customize-btn")
+            .debug_selector(|| "drawer-customize-btn".into())
+            .outline()
+            .rounded_full()
+            .flex_shrink_0()
+            .icon(IconName::SlidersHorizontal)
+            .accessibility_label(t("game.drawer.customize"))
+            .tooltip(t("game.drawer.customize"))
+            .on_click(|_, window, cx| crate::detail_rows::open_drawer_sections_dialog(window, cx));
+
         match size_text {
             Some(size) => bar
                 .child(
@@ -424,8 +447,27 @@ impl GamePage {
                         .child(Icon::new(IconName::HardDrive).xsmall())
                         .child(div().min_w_0().truncate().child(size)),
                 )
-                .child(super::super::hero::open_page_button(&self.id)),
-            None => bar.child(super::super::hero::open_page_button(&self.id).w_full()),
+                .child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1p5()
+                        .child(customize)
+                        .child(super::super::hero::open_page_button(&self.id)),
+                ),
+            None => bar.child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_1p5()
+                    .child(customize)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(super::super::hero::open_page_button(&self.id).w_full()),
+                    ),
+            ),
         }
         .into_any_element()
     }

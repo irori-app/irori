@@ -718,7 +718,7 @@ impl GamePage {
 }
 
 mod actions;
-mod banner_style;
+pub(super) mod banner_style;
 use actions::back_button;
 pub(super) use actions::open_page_button;
 

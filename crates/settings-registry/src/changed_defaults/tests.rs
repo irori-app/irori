@@ -258,3 +258,25 @@ fn animated_artwork_setting_is_detected_and_resets_to_off() {
         irori_settings_schema::settings::AnimatedArtworkMode::Off
     );
 }
+
+#[test]
+fn drawer_sections_override_is_detected_and_resets_to_synced() {
+    let spec = registry::find("panel.drawer-sections").expect("panel.drawer-sections");
+    let mut app = AppSettings::default();
+    let snap_def = serde_json::to_value(&app).unwrap();
+    assert!(!is_field_changed(spec, &app, &snap_def));
+
+    // Even an explicit empty override (custom all-visible) counts as customized.
+    app.ui.drawer_hidden_sections = Some(Vec::new());
+    let snap_empty = serde_json::to_value(&app).unwrap();
+    assert!(is_field_changed(spec, &app, &snap_empty));
+
+    app.ui.drawer_hidden_sections = Some(vec!["hltb".into(), "notes".into()]);
+    let snap_custom = serde_json::to_value(&app).unwrap();
+    assert!(is_field_changed(spec, &app, &snap_custom));
+
+    assert!(reset_app_field(&mut app, "panel.drawer-sections"));
+    assert_eq!(app.ui.drawer_hidden_sections, None);
+    let snap_reset = serde_json::to_value(&app).unwrap();
+    assert!(!is_field_changed(spec, &app, &snap_reset));
+}

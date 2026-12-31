@@ -396,6 +396,30 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "hltb",
         "howlongtobeat",
     ]),
+    ui(
+        "panel.drawer-sections",
+        "settings.field.panel_drawer_sections.label",
+        G_GAME_PAGE,
+        Panel(PanelKind::DrawerSections),
+    )
+    .tooltip("settings.field.panel_drawer_sections.tip")
+    .keywords(&[
+        "drawer",
+        "card view",
+        "grid",
+        "side panel",
+        "sync",
+        "hltb",
+        "howlongtobeat",
+        "achievements",
+        "screenshots",
+        "notes",
+        "news",
+        "related",
+        "links",
+        "customize",
+        "game page",
+    ]),
 ];
 
 pub(super) const ADVANCED: &[FieldSpec] = &[

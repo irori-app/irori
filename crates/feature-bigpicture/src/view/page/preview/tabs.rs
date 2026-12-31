@@ -11,46 +11,16 @@ use gpui_kit::{
     Styled as _, div, rems,
 };
 use irori_core::{ControllerSupport, GameInfo, InstallPlatform};
+use irori_settings_schema::DetailRow;
 use irori_ui::i18n::t;
+pub(crate) use irori_ui_bigpicture::page_prefs::raw_install_size;
+use irori_ui_bigpicture::page_prefs::{BpPageDisplayPrefs, platform_compat_label, system_name};
 
 use super::{card_box, col, shorten_path, trunc};
 use crate::layout::Metrics;
 use crate::view::page::PageLayout;
 use crate::view::page::header::{deck_pill, protondb_pill};
 use crate::view::{BigPictureView, Colors};
-
-/// Formatted install size when store metadata or byte count provides one.
-pub(crate) fn raw_install_size(game: &GameInfo) -> Option<String> {
-    let install = game.install.as_ref()?;
-    let size = install.install_size.trim();
-    if !size.is_empty() {
-        Some(size.to_string())
-    } else {
-        (install.install_size_bytes > 0)
-            .then(|| irori_core::util::format_bytes(install.install_size_bytes))
-    }
-}
-
-fn system_name(game: &GameInfo) -> Option<String> {
-    game.system
-        .as_deref()
-        .and_then(irori_ui_bigpicture::engines::systems::get)
-        .map(|s| s.name.clone())
-}
-
-/// Concise platform compatibility summary.
-fn platform_compat_label(game: &GameInfo) -> SharedString {
-    if let Some(name) = system_name(game) {
-        return name.into();
-    }
-    if game.is_linux_native || game.platforms.contains(&InstallPlatform::Linux) {
-        return t("bigpicture.page.compat_linux_native");
-    }
-    if game.is_mac_native || game.platforms.contains(&InstallPlatform::Mac) {
-        return t("bigpicture.page.compat_mac_native");
-    }
-    t("bigpicture.page.compat_windows_proton")
-}
 
 fn kv_rows(rows: Vec<(SharedString, AnyElement)>, c: Colors) -> AnyElement {
     let len = rows.len();
@@ -96,6 +66,7 @@ impl BigPictureView {
         m: Metrics,
         cx: &App,
     ) -> AnyElement {
+        let prefs = BpPageDisplayPrefs::for_game(&game.id(), cx);
         let compat = self.page.as_ref().and_then(|p| p.extras.compat);
         let extra = self.page.as_ref().and_then(|p| p.extras.extra.as_ref());
         let install = game.install.as_ref();
@@ -108,14 +79,28 @@ impl BigPictureView {
             }
         };
 
-        if let Some(tier) = compat.and_then(|cc| cc.protondb) {
-            compat_rows.push(("ProtonDB".into(), protondb_pill(tier, None, c, cx)));
-        }
-        if let Some(pill) = compat
-            .and_then(|cc| cc.steam_deck)
-            .and_then(|s| deck_pill(s, c, cx))
-        {
-            compat_rows.push(("Steam Deck".into(), pill));
+        if prefs.show_compat_badges {
+            if let Some(tier) = compat.and_then(|cc| cc.protondb) {
+                compat_rows.push((
+                    "ProtonDB".into(),
+                    div()
+                        .debug_selector(|| "bp-details-protondb".into())
+                        .child(protondb_pill(tier, None, c, cx))
+                        .into_any_element(),
+                ));
+            }
+            if let Some(pill) = compat
+                .and_then(|cc| cc.steam_deck)
+                .and_then(|s| deck_pill(s, c, cx))
+            {
+                compat_rows.push((
+                    "Steam Deck".into(),
+                    div()
+                        .debug_selector(|| "bp-details-deck".into())
+                        .child(pill)
+                        .into_any_element(),
+                ));
+            }
         }
         if let Some(support) = game.controller_support {
             let key = match support {
@@ -128,33 +113,35 @@ impl BigPictureView {
                 Some(t(key).to_string()),
             );
         }
-        push(
-            &mut compat_rows,
-            "bigpicture.page.compat_platform",
-            Some(platform_compat_label(game).to_string()),
-        );
-        let multi: Vec<&str> = game
-            .platforms
-            .iter()
-            .filter(|p| **p != InstallPlatform::Browser)
-            .map(|p| p.label())
-            .collect();
-        if game.platforms.len() > 1 && !multi.is_empty() {
+        if prefs.shows_row(DetailRow::Platform) {
             push(
                 &mut compat_rows,
-                "bigpicture.details.platform",
-                Some(multi.join(", ")),
+                "bigpicture.page.compat_platform",
+                Some(platform_compat_label(game).to_string()),
             );
+            let multi: Vec<&str> = game
+                .platforms
+                .iter()
+                .filter(|p| **p != InstallPlatform::Browser)
+                .map(|p| p.label())
+                .collect();
+            if game.platforms.len() > 1 && !multi.is_empty() {
+                push(
+                    &mut compat_rows,
+                    "bigpicture.details.platform",
+                    Some(multi.join(", ")),
+                );
+            }
         }
         let ok = t("bigpicture.page.compat_supported").to_string();
-        if game.can_run_offline {
+        if game.can_run_offline && prefs.shows_row(DetailRow::Offline) {
             push(
                 &mut compat_rows,
                 "bigpicture.page.compat_offline",
                 Some(ok.clone()),
             );
         }
-        if game.cloud_save_enabled {
+        if game.cloud_save_enabled && prefs.shows_row(DetailRow::CloudSaves) {
             push(
                 &mut compat_rows,
                 "bigpicture.page.compat_cloud_saves",
@@ -167,16 +154,25 @@ impl BigPictureView {
             system_name(game),
         );
 
-        let developer = game.developer.clone().or_else(|| {
-            extra
-                .filter(|e| !e.developers.is_empty())
-                .map(|e| e.developers.join(", "))
+        let developer = prefs.shows_row(DetailRow::Developer).then(|| {
+            game.developer.clone().or_else(|| {
+                extra
+                    .filter(|e| !e.developers.is_empty())
+                    .map(|e| e.developers.join(", "))
+            })
         });
-        push(&mut install_rows, "bigpicture.details.developer", developer);
+        push(
+            &mut install_rows,
+            "bigpicture.details.developer",
+            developer.flatten(),
+        );
         push(
             &mut install_rows,
             "bigpicture.details.publisher",
-            game.publisher.clone(),
+            prefs
+                .shows_row(DetailRow::Publisher)
+                .then(|| game.publisher.clone())
+                .flatten(),
         );
         push(
             &mut install_rows,
@@ -186,11 +182,19 @@ impl BigPictureView {
         push(
             &mut install_rows,
             "bigpicture.details.version",
-            install.map(|i| i.version.clone()),
+            prefs
+                .shows_row(DetailRow::Version)
+                .then(|| install.map(|i| i.version.clone()))
+                .flatten(),
         );
-        let path = install
-            .filter(|i| !i.install_path.trim().is_empty())
-            .map(|i| shorten_path(&i.install_path));
+        let path = prefs
+            .shows_row(DetailRow::Location)
+            .then(|| {
+                install
+                    .filter(|i| !i.install_path.trim().is_empty())
+                    .map(|i| shorten_path(&i.install_path))
+            })
+            .flatten();
         push(&mut install_rows, "bigpicture.page.install_path", path);
 
         let build_card =

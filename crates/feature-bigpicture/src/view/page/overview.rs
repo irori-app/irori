@@ -435,9 +435,19 @@ impl BigPictureView {
             cx,
         );
         let wide = PageLayout::of(m.width) == PageLayout::Wide;
-        let hltb_el = page_ref
-            .and_then(|p| p.extras.hltb)
-            .and_then(|h| hltb_card(h, minutes, wide && ach_card.is_none(), c, cx));
+        let show_hltb =
+            irori_ui_bigpicture::page_prefs::BpPageDisplayPrefs::for_game(&game.id(), cx)
+                .shows_row(irori_settings_schema::DetailRow::HowLongToBeat);
+        let hltb_el = show_hltb
+            .then(|| page_ref.and_then(|p| p.extras.hltb))
+            .flatten()
+            .and_then(|h| hltb_card(h, minutes, wide && ach_card.is_none(), c, cx))
+            .map(|el| {
+                div()
+                    .debug_selector(|| "bp-hero-hltb".into())
+                    .child(el)
+                    .into_any_element()
+            });
         let summary_row: Option<AnyElement> = match (PageLayout::of(m.width), ach_card, hltb_el) {
             (PageLayout::Wide, Some(ach), Some(hltb)) => Some(
                 h_flex()

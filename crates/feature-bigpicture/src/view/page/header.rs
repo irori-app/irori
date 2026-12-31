@@ -13,12 +13,12 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, rems,
 };
-use irori_core::{ControllerSupport, ExtraInfo, GameInfo};
-use irori_services::PlayStatus;
+use irori_core::{ControllerSupport, GameInfo};
 use irori_ui::components::{GameCover, StoreLogo, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+pub(crate) use irori_ui_bigpicture::page_prefs::{deck_badge, genres, release_date, status_color};
 
 use super::{HeroBarButton, PageLayout, hero_bar_buttons};
 use crate::layout::Metrics;
@@ -40,51 +40,32 @@ pub(crate) fn protondb_color(tier: &str, cx: &App) -> Hsla {
     irori_ui::components::protondb_tier_accent(tier, cx)
 }
 
-/// Colour dot for a [`PlayStatus`].
-pub(crate) fn status_color(status: Option<PlayStatus>, c: Colors) -> Hsla {
-    match status {
-        Some(PlayStatus::Playing) => c.green,
-        Some(PlayStatus::Beaten) => c.primary,
-        Some(PlayStatus::PlanToPlay) => c.blue,
-        Some(PlayStatus::OnHold) => c.yellow,
-        Some(PlayStatus::Abandoned) => c.danger,
-        Some(PlayStatus::NotPlayed) | None => c.muted_foreground,
+fn push_compat_pills(
+    pills: &mut Vec<AnyElement>,
+    compat: Option<super::CachedCompat>,
+    c: Colors,
+    cx: &App,
+) {
+    if let Some(tier) = compat.and_then(|cc| cc.protondb) {
+        let tip = Some(t_args("bigpicture.page.protondb_badge", &[("tier", tier)]));
+        pills.push(
+            div()
+                .debug_selector(|| "bp-hero-protondb".into())
+                .child(protondb_pill(tier, tip, c, cx))
+                .into_any_element(),
+        );
     }
-}
-
-/// Icon, translated label, and semantic colour for a Steam Deck status label.
-pub(crate) fn deck_badge(status: &str, c: Colors) -> Option<(IconName, SharedString, Hsla)> {
-    let (icon, key, color) = match status {
-        "Verified" => (
-            IconName::CircleCheck,
-            "bigpicture.page.deck_verified",
-            c.green,
-        ),
-        "Playable" => (IconName::Info, "bigpicture.page.deck_playable", c.yellow),
-        "Unsupported" => (IconName::Ban, "bigpicture.page.deck_unsupported", c.danger),
-        _ => return None,
-    };
-    Some((icon, t(key), color))
-}
-
-pub(crate) fn genres<'a>(game: &'a GameInfo, extra: Option<&'a ExtraInfo>) -> &'a [String] {
-    if !game.genres.is_empty() {
-        &game.genres
-    } else if let Some(e) = extra.filter(|e| !e.genres.is_empty()) {
-        &e.genres
-    } else {
-        game.extra.as_ref().map_or(&[], |e| e.genres.as_slice())
+    if let Some(pill) = compat
+        .and_then(|cc| cc.steam_deck)
+        .and_then(|s| deck_pill(s, c, cx))
+    {
+        pills.push(
+            div()
+                .debug_selector(|| "bp-hero-deck".into())
+                .child(pill)
+                .into_any_element(),
+        );
     }
-}
-
-pub(crate) fn release_date<'a>(
-    game: &'a GameInfo,
-    extra: Option<&'a ExtraInfo>,
-) -> Option<&'a str> {
-    game.release_date
-        .as_deref()
-        .or_else(|| extra.and_then(|e| e.release_date.as_deref()))
-        .or_else(|| game.extra.as_ref().and_then(|e| e.release_date.as_deref()))
 }
 
 /// Compact semantic pill used for cached ProtonDB, Steam Deck, controller, and
@@ -272,7 +253,8 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_dark = c.background.l < 0.5;
-        let logo = (is_dark && !m.compact)
+        let show_logos = models(cx).settings.read(cx).app.ui.show_hero_logos;
+        let logo = (show_logos && is_dark && !m.compact)
             .then(|| game.art_logo.as_deref().filter(|url| !url.is_empty()))
             .flatten()
             .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
@@ -322,24 +304,14 @@ impl BigPictureView {
         let extra = page_ref.and_then(|p| p.extras.extra.as_ref());
         let heading = self.render_page_title(game, narrow, c, m, window, cx);
 
+        let prefs = irori_ui_bigpicture::page_prefs::BpPageDisplayPrefs::for_game(&game.id(), cx);
         let compat = page_ref.and_then(|p| p.extras.compat);
         let mut pills: Vec<AnyElement> = Self::status_pill(game, state, cx)
             .map(|p| div().flex_shrink_0().child(p).into_any_element())
             .into_iter()
             .collect();
-        if let Some(tier) = compat.and_then(|cc| cc.protondb) {
-            pills.push(protondb_pill(
-                tier,
-                Some(t_args("bigpicture.page.protondb_badge", &[("tier", tier)])),
-                c,
-                cx,
-            ));
-        }
-        if let Some(pill) = compat
-            .and_then(|cc| cc.steam_deck)
-            .and_then(|s| deck_pill(s, c, cx))
-        {
-            pills.push(pill);
+        if prefs.show_compat_badges {
+            push_compat_pills(&mut pills, compat, c, cx);
         }
         if let Some(support) = (!m.compact).then_some(game.controller_support).flatten() {
             let key = match support {

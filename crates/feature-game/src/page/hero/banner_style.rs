@@ -2,7 +2,7 @@
 
 /// Opacity and vertical veil stops for the Game Page hero banner image.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct HeroBannerStyle {
+pub(in crate::page) struct HeroBannerStyle {
     /// Image element opacity (`0.0..=1.0`).
     pub opacity: f32,
     /// Top stop of the primary vertical gradient veil (`c.bg.opacity(top_veil)` at 0%).
@@ -20,7 +20,7 @@ pub(super) struct HeroBannerStyle {
 /// - light theme lifts banner visibility from the legacy dim `(0.26, 0.46, 0.80)`
 ///   to `(0.648, 0.202, 0.598)` while keeping WCAG AA contrast over the bottom
 ///   veil where the heading and action bar sit.
-pub(super) fn hero_banner_style(is_dark: bool, strength: u32) -> Option<HeroBannerStyle> {
+pub(in crate::page) fn hero_banner_style(is_dark: bool, strength: u32) -> Option<HeroBannerStyle> {
     let clamped = strength.min(100);
     if clamped == 0 {
         return None;
