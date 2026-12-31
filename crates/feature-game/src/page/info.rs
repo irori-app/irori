@@ -101,6 +101,47 @@ pub(super) fn changelog_excerpt(text: &str, budget: usize) -> (&str, bool) {
 }
 
 impl GamePage {
+    pub(super) fn load_extra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_trailer(Some(window), cx);
+        if !matches!(self.extra, Load::Ready(_)) {
+            self.extra = Load::Loading;
+        }
+        self.extra_gen = self.extra_gen.wrapping_add(1);
+        let generation = self.extra_gen;
+        let (b, id) = (backend(cx), self.id.clone());
+        let task = irori_ui::run(cx, async move {
+            if b.store(&id.runner).is_none() {
+                return Err(crate::i18n::store_unavailable(id.runner));
+            }
+            b.metadata.extra_info(&id).await
+        });
+        self.spawn_task(
+            task,
+            move |this, result, window, cx| {
+                if this.extra_gen != generation {
+                    return;
+                }
+                let prev_desc = this
+                    .game
+                    .as_deref()
+                    .and_then(|g| this.description_text(g, false))
+                    .map(str::to_owned);
+                this.extra = Load::from_result(result);
+                let next_desc = this
+                    .game
+                    .as_deref()
+                    .and_then(|g| this.description_text(g, false));
+                if prev_desc.as_deref() != next_desc {
+                    this.about_height.set(None);
+                }
+                this.refresh_pc_check();
+                this.sync_trailer(Some(window), cx);
+            },
+            window,
+            cx,
+        );
+    }
+
     pub(crate) fn tabs(&self, cx: &App) -> Vec<(InfoTab, SharedString)> {
         let mut tabs = vec![(InfoTab::About, t("game.info.tab_overview"))];
         if let Some(list) = self.achievements.ready().filter(|a| !a.is_empty()) {

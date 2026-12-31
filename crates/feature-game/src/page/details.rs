@@ -316,7 +316,13 @@ impl GamePage {
                 .map(|e| e.themes.clone())
                 .filter(|t| !t.is_empty())
         {
-            rows.push(row(t("game.details.themes"), chips(themes), muted));
+            rows.push(
+                div()
+                    .w_full()
+                    .debug_selector(|| "details-row-themes".into())
+                    .child(row(t("game.details.themes"), chips(themes), muted))
+                    .into_any_element(),
+            );
         }
         rows
     }

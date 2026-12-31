@@ -238,7 +238,9 @@ pub struct GamePage {
     this_pc: Option<irori_extras::pc_check::ThisPc>,
     pc_check: Option<irori_extras::pc_check::PcCheck>,
     steam_link: irori_services::SteamLink,
+    snapshot_rev: u64,
     extra_rev: u64,
+    extra_gen: u64,
     achievement_rev: u64,
     achievement_request: u64,
     _achievement_interest: irori_services::achievements::AchievementInterest,
@@ -436,9 +438,13 @@ impl GamePage {
         }
         let was_installed = game.as_ref().is_some_and(|g| g.is_installed);
         let steam_link = steam_link_of(game.as_ref(), cx);
-        let extra_rev = m.library.read(cx).extra_revision(&id);
+        let lib = m.library.read(cx);
+        let (snapshot_rev, extra_rev, achievement_rev) = (
+            lib.snapshot.revision,
+            lib.extra_revision(&id),
+            lib.achievement_revision(&id),
+        );
         let interest = backend(cx).watch_achievement_progress(&id);
-        let achievement_rev = m.library.read(cx).achievement_revision(&id);
         let launchbox_ready =
             id.runner == irori_core::Runner::Emulation && backend(cx).metadata.launchbox_pc_ready();
         let news_video = cx.new(irori_ui_dialogs::rich_text::NewsVideoHost::new);
@@ -488,7 +494,9 @@ impl GamePage {
             this_pc: None,
             pc_check: None,
             steam_link,
+            snapshot_rev,
             extra_rev,
+            extra_gen: 0,
             achievement_rev,
             achievement_request: 0,
             _achievement_interest: interest,
@@ -651,30 +659,30 @@ impl GamePage {
         .detach();
     }
 
-    pub(super) fn load_extra(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sync_trailer(Some(window), cx);
-        self.extra = Load::Loading;
-        let (b, id) = (backend(cx), self.id.clone());
-        let task = irori_ui::run(cx, async move {
-            if b.store(&id.runner).is_none() {
-                return Err(crate::i18n::store_unavailable(id.runner));
-            }
-            b.metadata.extra_info(&id).await
-        });
-        self.spawn_task(
-            task,
-            |this, result, window, cx| {
-                this.extra = Load::from_result(result);
-                this.about_height.set(None);
-                this.refresh_pc_check();
-                this.sync_trailer(Some(window), cx);
-            },
-            window,
-            cx,
-        );
-    }
-
     fn on_library_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (snap_rev, rev, ach_rev) = {
+            let lib = models(cx).library.read(cx);
+            (
+                lib.snapshot.revision,
+                lib.extra_revision(&self.id),
+                lib.achievement_revision(&self.id),
+            )
+        };
+        let snapshot_changed = std::mem::replace(&mut self.snapshot_rev, snap_rev) != snap_rev;
+        let extra_bumped = std::mem::replace(&mut self.extra_rev, rev) != rev;
+        let ach_bumped = std::mem::replace(&mut self.achievement_rev, ach_rev) != ach_rev;
+        let lb_ready = self.id.runner == irori_core::Runner::Emulation
+            && backend(cx).metadata.launchbox_pc_ready();
+        let lb_became_ready = !std::mem::replace(&mut self.launchbox_ready, lb_ready) && lb_ready;
+        if self.game.is_some()
+            && !snapshot_changed
+            && !extra_bumped
+            && !ach_bumped
+            && !lb_became_ready
+        {
+            cx.notify();
+            return;
+        }
         let next = lookup_game(&self.id, cx);
         let first = self.game.is_none() && next.is_some();
         let title_changed = self
@@ -685,14 +693,6 @@ impl GamePage {
         let previous = std::mem::replace(&mut self.game, next);
         let link = steam_link_of(self.game.as_ref(), cx);
         let relinked = std::mem::replace(&mut self.steam_link, link) != link;
-        let lib = models(cx).library.read(cx);
-        let rev = lib.extra_revision(&self.id);
-        let ach_rev = lib.achievement_revision(&self.id);
-        let extra_bumped = std::mem::replace(&mut self.extra_rev, rev) != rev;
-        let ach_bumped = std::mem::replace(&mut self.achievement_rev, ach_rev) != ach_rev;
-        let lb_ready = self.id.runner == irori_core::Runner::Emulation
-            && backend(cx).metadata.launchbox_pc_ready();
-        let lb_became_ready = !std::mem::replace(&mut self.launchbox_ready, lb_ready) && lb_ready;
         self.possible_copies = backend(cx).metadata.possible_copies(&self.id);
         if first {
             self.load_all(window, cx);

@@ -112,3 +112,88 @@ fn volatile_cache_clear_drops_local_art_and_restore_reloads_for_playing_track(
         "restore_volatile_caches must reload local_art for an already-playing track"
     );
 }
+
+#[gpui_kit::test]
+fn user_data_changed_updates_rating_without_bumping_extra_revision(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::sync::OnceLock;
+
+    static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let _dir = ROOT.get_or_init(|| {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+        tmp
+    });
+
+    cx.executor().allow_parking();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("test backend");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::init(backend.clone(), cx);
+    });
+    cx.run_until_parked();
+
+    let id = GameId::new(Runner::Gog, "rating-model-test");
+    let (initial_extra_rev, initial_snap_rev) = cx.read(|cx| {
+        let lib = models(cx).library.read(cx);
+        (lib.extra_revision(&id), lib.snapshot.revision)
+    });
+
+    backend.userdata.set_rating(&id, Some(4));
+    for _ in 0..40 {
+        cx.run_until_parked();
+        if cx.read(|cx| models(cx).library.read(cx).rating(&id) == Some(4)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    cx.read(|cx| {
+        let lib = models(cx).library.read(cx);
+        assert_eq!(lib.rating(&id), Some(4));
+        assert_eq!(
+            lib.extra_revision(&id),
+            initial_extra_rev,
+            "rating change must not bump extra_revisions"
+        );
+        assert_eq!(
+            lib.snapshot.revision, initial_snap_rev,
+            "rating change must not trigger a library snapshot rebuild"
+        );
+    });
+
+    backend.userdata.set_rating(&id, None);
+    for _ in 0..40 {
+        cx.run_until_parked();
+        if cx.read(|cx| models(cx).library.read(cx).rating(&id).is_none()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    cx.read(|cx| {
+        let lib = models(cx).library.read(cx);
+        assert_eq!(lib.rating(&id), None);
+        assert_eq!(lib.extra_revision(&id), initial_extra_rev);
+        assert_eq!(lib.snapshot.revision, initial_snap_rev);
+    });
+
+    // Editing overrides still emits GameChanged and bumps extra_revision.
+    backend.userdata.set_overrides(
+        &id,
+        irori_core::game::GameOverrides {
+            title: Some("Renamed".into()),
+            ..Default::default()
+        },
+    );
+    for _ in 0..40 {
+        cx.run_until_parked();
+        if cx.read(|cx| models(cx).library.read(cx).extra_revision(&id) > initial_extra_rev) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        cx.read(|cx| models(cx).library.read(cx).extra_revision(&id) > initial_extra_rev),
+        "override edits must still bump extra_revisions"
+    );
+}

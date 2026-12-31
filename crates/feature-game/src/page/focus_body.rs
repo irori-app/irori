@@ -140,8 +140,7 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> (AnyElement, usize) {
         let show_ach = self.achievements.ready().is_some_and(|a| !a.is_empty());
-        let show_hltb =
-            DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::effective_hidden(&self.id, cx));
+        let show_hltb = DetailRow::HowLongToBeat.shown_in(&self.install_display.hidden_detail_rows);
         let count = 1 + usize::from(show_ach) + usize::from(show_hltb);
         let cols = if two_col {
             count

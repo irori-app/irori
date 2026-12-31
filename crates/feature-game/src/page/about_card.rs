@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     Window, canvas, div, linear_color_stop, linear_gradient, px, rems,
@@ -110,6 +111,7 @@ impl GamePage {
                 .w_full()
                 .min_w_0()
                 .overflow_hidden()
+                .when(!expanded, |d| d.max_h(rems(max_rem)))
                 .child(inner);
             if overflows && !expanded {
                 let fade = linear_gradient(
@@ -117,7 +119,7 @@ impl GamePage {
                     linear_color_stop(ink.panel.opacity(0.), 0.),
                     linear_color_stop(ink.panel, 1.),
                 );
-                clip = clip.max_h(rems(max_rem)).child(
+                clip = clip.child(
                     div()
                         .id("game-about-fade")
                         .debug_selector(|| "game-about-fade".into())
@@ -166,5 +168,10 @@ impl GamePage {
                 .children(body_section)
                 .into_any_element(),
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear_about_height_for_test(&self) {
+        self.about_height.set(None);
     }
 }

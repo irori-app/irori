@@ -106,7 +106,7 @@ impl UserDataService {
         game: Option<&GameId>,
         f: impl FnOnce(&UserData, &mut UserData) -> bool,
     ) {
-        let snapshot = {
+        let (snapshot, affects_library) = {
             let mut guard = self.data.write();
             let mut next = (**guard).clone();
             if !f(&guard, &mut next) {
@@ -117,15 +117,19 @@ impl UserDataService {
             if next.journal != guard.journal {
                 next.legacy_journal = journal::mirror(&next.journal);
             }
+            let affects_library = next.overrides != guard.overrides
+                || next.removed != guard.removed
+                || next.field_rules != guard.field_rules;
             *guard = Arc::new(next);
-            guard.clone()
+            (guard.clone(), affects_library)
         };
         if let Err(e) = json_store::write_compact(&file(), &*snapshot) {
             tracing::error!("saving library data: {e:#}");
         }
-        match game {
-            Some(id) => self.bus.emit(Event::GameChanged(id.clone())),
-            None => self.bus.emit(Event::SettingsChanged),
+        match (game, affects_library) {
+            (Some(id), true) => self.bus.emit(Event::GameChanged(id.clone())),
+            (Some(_), false) => self.bus.emit(Event::UserDataChanged),
+            (None, _) => self.bus.emit(Event::SettingsChanged),
         }
     }
 
