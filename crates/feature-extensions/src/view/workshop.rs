@@ -288,18 +288,15 @@ impl Render for Studio {
                 Ok(text) => text.clone(),
                 Err(err) => format!("{err:#}"),
             };
-            content = content.child(
-                div()
-                    .id("studio-log")
-                    .max_h(rems(9.))
-                    .overflow_y_scrollbar()
-                    .p_2()
-                    .bg(c.muted_bg)
-                    .text_color(if res.is_ok() { c.fg } else { c.danger })
-                    .text_sm()
-                    .whitespace_normal()
-                    .child(text.chars().take(1600).collect::<String>()),
-            );
+            let log = div()
+                .w_full()
+                .p_2()
+                .bg(c.muted_bg)
+                .text_color(if res.is_ok() { c.fg } else { c.danger })
+                .text_sm()
+                .whitespace_normal()
+                .child(text.chars().take(1600).collect::<String>());
+            content = content.child(irori_ui::style::max_h_scroll("studio-log", rems(9.), log));
         }
         content
     }
