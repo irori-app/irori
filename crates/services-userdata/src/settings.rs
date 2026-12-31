@@ -1,8 +1,10 @@
 //! Application settings and sparse per-game overrides, persisted as JSON.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use irori_core::{Event, EventBus, GameId, HostPlatform, Paths, Runner};
 use irori_core_io::json_store;
 use irori_settings_schema::{
@@ -74,6 +76,10 @@ use irori_core_io::json_store::existing_game_settings_files;
 
 /// Cap on cached negative override lookups so memory stays bounded.
 const MAX_MISSING_OVERRIDES: usize = 8_192;
+
+/// Maximum `settings.json` size accepted by [`SettingsService::reload_app`]
+/// so malformed or non-config files cannot exhaust memory.
+const MAX_SETTINGS_RELOAD_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Migrate a v1.3.1 config that hid Steam via the removed `iroriUi.stores.steam`
 /// flag into `iroriSteamLocal = false` when `iroriSteamLocal` is not yet set.
@@ -239,6 +245,59 @@ impl SettingsService {
     /// Replace all settings (import).
     pub fn replace_app(&self, settings: AppSettings) {
         self.update_app(|s| *s = settings);
+    }
+
+    /// Re-read `<config>/settings.json` from disk without overwriting it,
+    /// applying valid changes live and returning whether anything changed.
+    ///
+    /// Fails closed on missing, non-regular, oversized, or invalid JSON files
+    /// while leaving in-memory settings and per-game override caches intact.
+    pub fn reload_app(&self) -> anyhow::Result<bool> {
+        self.reload_app_from_path(&Paths::get().settings_file())
+    }
+
+    pub(crate) fn reload_app_from_path(&self, path: &Path) -> anyhow::Result<bool> {
+        let raw: Value = json_store::read_bounded(path, MAX_SETTINGS_RELOAD_BYTES)?;
+        anyhow::ensure!(
+            raw.is_object(),
+            "{} root must be a JSON object",
+            path.display()
+        );
+        let mut next: AppSettings = serde_json::from_value(raw.clone())
+            .with_context(|| format!("invalid settings in {}", path.display()))?;
+        apply_legacy_migrations(&raw, &mut next);
+        // Never keep legacy plaintext API keys in memory after reload.
+        next.legacy_steam_grid_db_api_key.clear();
+        anyhow::ensure!(
+            next.ui_language.len() <= 32 && !next.ui_language.chars().any(char::is_control),
+            "invalid uiLanguage value in {}",
+            path.display()
+        );
+
+        let (prev, snapshot) = {
+            let mut guard = self.app.write();
+            let prev = (**guard).clone();
+            if next == prev {
+                return Ok(false);
+            }
+            *guard = Arc::new(next);
+            self.app_settings_rev
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+            (prev, guard.clone())
+        };
+        self.apply_network_policy(&snapshot);
+        let switched_to_temp = prev.firewall_mode == FirewallMode::Persistent
+            && snapshot.firewall_mode == FirewallMode::Temporary;
+        let global_sandbox_changed =
+            sandbox_firewall_reconcile_needed(prev.game.sandbox, snapshot.game.sandbox);
+        if switched_to_temp || global_sandbox_changed || store_no_network_disabled(&prev, &snapshot)
+        {
+            self.notify_firewall_reconcile(FirewallCleanupAction::ModeOrGlobalChanged {
+                new_mode: snapshot.firewall_mode,
+            });
+        }
+        self.bus.emit(Event::SettingsChanged);
+        Ok(true)
     }
 
     pub fn overrides(&self, id: &GameId) -> GameSettingsOverrides {

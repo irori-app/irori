@@ -131,6 +131,7 @@ pub(super) enum Level {
     Game(GameId),
     Random,
     Picked(irori_library::RandomPool, GameId),
+    Language,
 }
 
 pub(crate) struct PaletteView {
@@ -144,6 +145,7 @@ pub(crate) struct PaletteView {
     revision: u64,
     query: String,
     shown: Rc<Vec<ShownGroup>>,
+    language: irori_ui::i18n::LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -170,7 +172,14 @@ impl PaletteView {
                     this.rebuild(cx);
                 }
             }),
-            cx.observe(&m.settings, |_, _, cx| cx.notify()),
+            cx.observe_in(&m.settings, window, |this, _, window, cx| {
+                if this.language.changed() {
+                    this.commands = super::command_rows(window, cx);
+                    this.rebuild(cx);
+                } else {
+                    cx.notify();
+                }
+            }),
         ];
         if host == Host::Window {
             // Only once it had the focus: some desktops report the new
@@ -219,6 +228,7 @@ impl PaletteView {
             revision: 0,
             query: String::new(),
             shown: Rc::default(),
+            language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
         view.rebuild(cx);
@@ -423,6 +433,9 @@ impl PaletteView {
             }
             PaletteTarget::Random => {
                 return view.update(cx, |v, cx| v.set_level(Level::Random, window, cx));
+            }
+            PaletteTarget::Language => {
+                return view.update(cx, |v, cx| v.set_level(Level::Language, window, cx));
             }
             PaletteTarget::RandomFrom(pool) => {
                 match irori_library::pick_random_from(&pool, cx) {

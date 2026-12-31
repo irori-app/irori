@@ -272,3 +272,117 @@ fn steam_link_choices_skips_missing_files_without_polluting_cache() {
         "batch steam_link_choices must not probe or cache missing per-game files"
     );
 }
+
+#[test]
+fn reload_app_from_path_applies_valid_changes_fails_closed_and_preserves_disk() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+    let svc = super::SettingsService {
+        fresh_install: false,
+        network_policy: std::sync::atomic::AtomicBool::new(false),
+        app: parking_lot::RwLock::new(std::sync::Arc::new(
+            irori_settings_schema::AppSettings::default(),
+        )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
+        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
+        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
+        firewall_reconcile: parking_lot::Mutex::new(None),
+        wine_version_changed: parking_lot::Mutex::new(None),
+        prefix_resolve: std::sync::Arc::new(|_, _, _| None),
+        bus: irori_core::EventBus::new(),
+    };
+    let mut rx = svc.bus.subscribe();
+    let firewall_events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let sink = firewall_events.clone();
+    svc.set_firewall_reconcile(std::sync::Arc::new(move |action| {
+        sink.lock().push(action);
+    }));
+
+    // Missing file fails without resetting in-memory state.
+    assert!(svc.reload_app_from_path(&path).is_err());
+    assert_eq!(svc.app().ui_language, "en");
+    assert!(rx.try_recv().is_err());
+
+    // Seed an override entry to verify reload preserves cached per-game overrides.
+    let game_id = irori_core::GameId::new(irori_core::Runner::Gog, "reload-override-test");
+    let mut game_ov = irori_settings_schema::GameSettingsOverrides::default();
+    game_ov.set("steamAppId", serde_json::json!("400"));
+    svc.overrides.write().insert(game_id.clone(), game_ov);
+
+    // Valid UTF-8 BOM JSON with legacy secret key and sandbox enabled applies cleanly
+    // while stripping the legacy key in memory and keeping the file untouched.
+    let raw_bom = "\u{FEFF}{\"uiLanguage\":\"de\",\"steamGridDbApiKey\":\"top-secret-key\",\"iroriSandbox\":{\"noNetwork\":true,\"noHome\":false}}";
+    std::fs::write(&path, raw_bom).expect("write settings");
+    assert!(svc.reload_app_from_path(&path).expect("reload valid"));
+    assert_eq!(svc.app().ui_language, "de");
+    assert!(svc.app().legacy_steam_grid_db_api_key.is_empty());
+    assert!(svc.app().game.sandbox.no_network);
+    assert_eq!(
+        svc.app_settings_rev
+            .load(std::sync::atomic::Ordering::Acquire),
+        2
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(irori_core::Event::SettingsChanged)
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read back"),
+        raw_bom,
+        "reload must never rewrite or clobber settings.json"
+    );
+    assert!(
+        svc.cached_overrides(&game_id).is_some(),
+        "reload must preserve cached per-game overrides"
+    );
+
+    // Re-running with unchanged file is a clean no-op with no spurious event.
+    assert!(!svc.reload_app_from_path(&path).expect("reload unchanged"));
+    assert!(rx.try_recv().is_err());
+
+    // Disabling sandbox via reload fires firewall reconciliation.
+    std::fs::write(
+        &path,
+        r#"{"uiLanguage":"pt_BR","iroriSandbox":{"noNetwork":false,"noHome":false}}"#,
+    )
+    .expect("write updated");
+    assert!(svc.reload_app_from_path(&path).expect("reload pt_BR"));
+    assert_eq!(svc.app().ui_language, "pt_BR");
+    assert_eq!(
+        *firewall_events.lock(),
+        vec![super::FirewallCleanupAction::ModeOrGlobalChanged {
+            new_mode: super::FirewallMode::Persistent,
+        }]
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(irori_core::Event::SettingsChanged)
+    ));
+
+    // Corrupt JSON, non-object root, control-char uiLanguage, and oversized file fail closed.
+    for bad in [
+        "{ broken json",
+        "[1, 2, 3]",
+        "null",
+        "{\"uiLanguage\":\"de\\u0000\"}",
+    ] {
+        std::fs::write(&path, bad).expect("write bad");
+        assert!(svc.reload_app_from_path(&path).is_err(), "accepted: {bad}");
+        assert_eq!(svc.app().ui_language, "pt_BR");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("keep bad"),
+            bad,
+            "corrupt file must not be overwritten"
+        );
+        assert!(rx.try_recv().is_err());
+    }
+
+    let huge = vec![b' '; (super::MAX_SETTINGS_RELOAD_BYTES as usize) + 16];
+    std::fs::write(&path, &huge).expect("write huge");
+    assert!(svc.reload_app_from_path(&path).is_err());
+    assert_eq!(svc.app().ui_language, "pt_BR");
+
+    // Directories are rejected.
+    assert!(svc.reload_app_from_path(dir.path()).is_err());
+}

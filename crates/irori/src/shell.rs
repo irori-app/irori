@@ -381,7 +381,7 @@ impl AppShell {
         let lang = settings.read(cx).app.ui_language.clone();
         if lang != irori_ui::i18n::language() {
             irori_ui::i18n::set_language(&lang);
-            window.refresh();
+            cx.refresh_windows();
         }
         let prefs = settings.read(cx).app.ui.clone();
         if self.start_maximized && !prefs.start_maximized {

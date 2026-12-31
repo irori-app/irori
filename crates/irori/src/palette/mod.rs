@@ -77,6 +77,11 @@ pub(crate) enum PaletteTarget {
     /// Second-level pool picker for choosing a random game.
     Random,
     RandomFrom(irori_library::RandomPool),
+    /// Second-level picker listing all 19 shipped interface languages.
+    Language,
+    SetLanguage(&'static str),
+    ToggleLanguage,
+    ReloadSettings,
     #[cfg(feature = "feature-emulators")]
     SetUpEmulation,
     #[cfg(feature = "feature-emulators")]

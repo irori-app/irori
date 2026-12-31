@@ -219,6 +219,7 @@ pub(super) fn top_bar(
             Level::Game(id) => game_title(id, "shell.palette.actions"),
             Level::Random => t("shell.palette.random"),
             Level::Picked(_, id) => game_title(id, "shell.palette.random"),
+            Level::Language => t("shell.palette.switch_language"),
             Level::Root => SharedString::default(),
         };
         return h_flex()

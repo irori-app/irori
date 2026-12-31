@@ -77,24 +77,30 @@ pub fn bind_keys(cx: &mut App) {
     cx.on_action(|_: &ResetZoom, cx| theme::change_interface_size(SizeStep::Reset, cx));
     #[cfg(target_os = "macos")]
     {
-        use gpui_kit::{Menu, MenuItem};
-        use irori_ui::i18n::t;
         cx.bind_keys([
             KeyBinding::new("cmd-[", GoBack, ctx),
             KeyBinding::new("cmd-]", GoForward, ctx),
             KeyBinding::new("ctrl-cmd-f", ToggleFullscreen, ctx),
         ]);
-        cx.set_menus([
-            Menu::new("Irori").items([
-                MenuItem::action(t("shell.nav.settings"), GoSettings),
-                MenuItem::separator(),
-                MenuItem::action(t("shell.tray.quit"), Quit),
-            ]),
-            Menu::new(t("shell.menu.view")).items([
-                MenuItem::action(t("shell.palette.interface_larger"), ZoomIn),
-                MenuItem::action(t("shell.palette.interface_smaller"), ZoomOut),
-                MenuItem::action(t("shell.palette.interface_reset"), ResetZoom),
-            ]),
-        ]);
+        sync_macos_menus(cx);
     }
+}
+
+/// Rebuild native macOS menu-bar items in the active interface language.
+#[cfg(target_os = "macos")]
+pub(crate) fn sync_macos_menus(cx: &mut App) {
+    use gpui_kit::{Menu, MenuItem};
+    use irori_ui::i18n::t;
+    cx.set_menus([
+        Menu::new("Irori").items([
+            MenuItem::action(t("shell.nav.settings"), GoSettings),
+            MenuItem::separator(),
+            MenuItem::action(t("shell.tray.quit"), Quit),
+        ]),
+        Menu::new(t("shell.menu.view")).items([
+            MenuItem::action(t("shell.palette.interface_larger"), ZoomIn),
+            MenuItem::action(t("shell.palette.interface_smaller"), ZoomOut),
+            MenuItem::action(t("shell.palette.interface_reset"), ResetZoom),
+        ]),
+    ]);
 }

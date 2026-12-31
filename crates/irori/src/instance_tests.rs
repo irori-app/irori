@@ -214,3 +214,48 @@ fn invocation_json_keeps_backwards_compatibility_without_activation_token() {
     .unwrap();
     assert_eq!(with_token.activation_token.as_deref(), Some("tok-9"));
 }
+
+#[test]
+fn forward_waiting_returns_none_when_stopped_and_outcome_when_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let args = vec!["--reload-settings".to_string()];
+    assert!(forward_waiting_in(dir.path(), &args).unwrap().is_none());
+
+    let primary = primary(dir.path());
+    let worker = std::thread::spawn(move || {
+        let _lock = primary._lock;
+        let (stream, _) = primary.listener.accept().unwrap();
+        let received = receive(stream, &primary.token).unwrap();
+        received.waiter.unwrap().finish(None);
+        let (stream2, _) = primary.listener.accept().unwrap();
+        let received2 = receive(stream2, &primary.token).unwrap();
+        received2.waiter.unwrap().finish(Some("invalid JSON"));
+        (received.args, received2.args)
+    });
+
+    let ok_stream = forward_waiting_in(dir.path(), &args).unwrap().unwrap();
+    assert_eq!(
+        read_outcome_timeout(ok_stream, Duration::from_secs(2)),
+        Ok(())
+    );
+    let err_args = vec!["--set-language".into(), "de".into()];
+    let err_stream = forward_waiting_in(dir.path(), &err_args).unwrap().unwrap();
+    assert_eq!(
+        read_outcome_timeout(err_stream, Duration::from_secs(2)),
+        Err("invalid JSON".into())
+    );
+    let (a1, a2) = worker.join().unwrap();
+    assert_eq!(a1, args);
+    assert_eq!(a2, err_args);
+}
+
+#[test]
+fn read_outcome_timeout_returns_error_on_stalled_peer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let client = TcpStream::connect(addr).unwrap();
+    let _server = listener.accept().unwrap().0;
+    let err = read_outcome_timeout(client, Duration::from_millis(80))
+        .expect_err("stalled peer must time out");
+    assert!(err.contains("Timed out"), "unexpected error: {err}");
+}

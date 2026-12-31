@@ -4,6 +4,33 @@ use super::*;
 use gpui_kit::KeyDownEvent;
 use irori_ui::i18n::t_args;
 
+fn level_placeholder(level: &Level, active_scope: ScopeFilter, cx: &App) -> SharedString {
+    let game_title = |id| {
+        irori_ui::backend(cx)
+            .game(id)
+            .map(|g| g.title.clone())
+            .unwrap_or_default()
+    };
+    match level {
+        Level::Root => match active_scope {
+            ScopeFilter::Settings => t("shell.palette.placeholder.settings"),
+            ScopeFilter::Commands => t("shell.palette.placeholder.commands"),
+            ScopeFilter::Categories => t("shell.palette.placeholder.views"),
+            ScopeFilter::All | ScopeFilter::PlayIntent => t("shell.search.placeholder"),
+        },
+        Level::Game(id) => t_args(
+            "shell.palette.actions_placeholder",
+            &[("title", &game_title(id))],
+        ),
+        Level::Random => t("shell.palette.random_placeholder"),
+        Level::Picked(_, id) => t_args(
+            "shell.palette.picked_placeholder",
+            &[("title", &game_title(id))],
+        ),
+        Level::Language => t("shell.palette.language_placeholder"),
+    }
+}
+
 impl Render for PaletteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
@@ -54,29 +81,7 @@ impl Render for PaletteView {
         let parsed = parse_input(&self.query);
         let active_scope = parsed.scope;
         let has_query = !parsed.text.is_empty();
-        let game_title = |id| {
-            irori_ui::backend(cx)
-                .game(id)
-                .map(|g| g.title.clone())
-                .unwrap_or_default()
-        };
-        let placeholder = match &self.level {
-            Level::Root => match active_scope {
-                ScopeFilter::Settings => t("shell.palette.placeholder.settings"),
-                ScopeFilter::Commands => t("shell.palette.placeholder.commands"),
-                ScopeFilter::Categories => t("shell.palette.placeholder.views"),
-                ScopeFilter::All | ScopeFilter::PlayIntent => t("shell.search.placeholder"),
-            },
-            Level::Game(id) => t_args(
-                "shell.palette.actions_placeholder",
-                &[("title", &game_title(id))],
-            ),
-            Level::Random => t("shell.palette.random_placeholder"),
-            Level::Picked(_, id) => t_args(
-                "shell.palette.picked_placeholder",
-                &[("title", &game_title(id))],
-            ),
-        };
+        let placeholder = level_placeholder(&self.level, active_scope, cx);
 
         let launcher = self.host == Host::Window;
         let rem = window.rem_size();

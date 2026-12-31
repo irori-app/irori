@@ -370,6 +370,18 @@ fn push_nav_destinations(b: &mut CmdList<'_>) {
         .kind(EntryKind::Page),
         P::OpenAddons,
     );
+    b.add(
+        "shell.palette.switch_language",
+        "shell.palette.switch_language_keywords",
+        I::Globe,
+        P::Language,
+    );
+    b.add(
+        "shell.palette.reload_settings",
+        "shell.palette.reload_settings_keywords",
+        I::RefreshCw,
+        P::ReloadSettings,
+    );
 }
 
 fn push_library_collection_commands(b: &mut CmdList<'_>, library: &LibraryCommands<'_>) {

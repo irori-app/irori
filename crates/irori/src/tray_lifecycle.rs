@@ -131,8 +131,18 @@ pub(crate) fn start_tray(
 
     let settings = models(cx).settings.clone();
     let observed = settings.clone();
+    let last_lang = std::rc::Rc::new(std::cell::RefCell::new(
+        backend.settings.app().ui_language.clone(),
+    ));
     cx.observe(&observed, move |_, cx| {
-        let next = settings.read(cx).app.tray_icon_mode();
+        let app_settings = settings.read(cx).app.clone();
+        let next = app_settings.tray_icon_mode();
+        if last_lang.borrow().as_str() != app_settings.ui_language {
+            *last_lang.borrow_mut() = app_settings.ui_language.clone();
+            if let Some(handle) = app.lock().tray.clone() {
+                irori_ui::backend(cx).spawn(async move { tray::refresh_language(&handle).await });
+            }
+        }
         if next == state.borrow().mode {
             return;
         }
@@ -216,8 +226,18 @@ pub(crate) fn start_tray(
     let settings = models(cx).settings.clone();
     let observed = settings.clone();
     let last = std::rc::Rc::new(std::cell::Cell::new(initial));
+    let last_lang = std::rc::Rc::new(std::cell::RefCell::new(
+        backend.settings.app().ui_language.clone(),
+    ));
     cx.observe(&observed, move |_, cx| {
-        let next = settings.read(cx).app.tray_icon_mode();
+        let app_settings = settings.read(cx).app.clone();
+        if last_lang.borrow().as_str() != app_settings.ui_language {
+            *last_lang.borrow_mut() = app_settings.ui_language.clone();
+            if let Some(handle) = app.lock().tray.clone() {
+                tray::refresh_language(&handle);
+            }
+        }
+        let next = app_settings.tray_icon_mode();
         if last.replace(next) == next {
             return;
         }

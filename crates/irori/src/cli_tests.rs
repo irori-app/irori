@@ -356,3 +356,62 @@ fn wine_prefix_deep_link_preserves_full_path_and_rejects_traversal() {
         None
     );
 }
+
+#[test]
+fn live_control_flags_parse_validate_and_reject_bad_inputs() {
+    let set = parse(&["--set-language", "pt-br"]);
+    assert_eq!(set.set_language.as_deref(), Some("pt-br"));
+    assert!(set.is_live_control() && set.has_request());
+    assert_eq!(
+        parse_language_request("pt-br").unwrap(),
+        LanguageRequest::Set("pt_BR")
+    );
+
+    let eq = parse(&["--set-language=system"]);
+    assert_eq!(eq.set_language.as_deref(), Some("system"));
+    assert_eq!(
+        parse_language_request("SYSTEM").unwrap(),
+        LanguageRequest::System
+    );
+
+    let toggle = parse(&["--set-language", "toggle"]);
+    assert_eq!(
+        parse_language_request(toggle.set_language.as_deref().unwrap()).unwrap(),
+        LanguageRequest::Toggle
+    );
+
+    assert_eq!(
+        parse_language_request("en,pt-BR").unwrap(),
+        LanguageRequest::TogglePair("en", "pt_BR")
+    );
+
+    // Missing value stays Some("") so live_control fails with exit 2 instead of opening GUI.
+    let missing = parse(&["--set-language"]);
+    assert_eq!(missing.set_language.as_deref(), Some(""));
+    assert!(missing.is_live_control());
+    assert!(parse_language_request("").is_err());
+
+    for bad in ["xx", "../en", "en,en", "en,de,fr", "en,xx", "en\0"] {
+        assert!(parse_language_request(bad).is_err(), "must reject {bad:?}");
+    }
+
+    let reload = parse(&["--reload-settings"]);
+    assert!(reload.reload_settings && reload.is_live_control() && reload.has_request());
+
+    // Never exposed via untrusted irori:// URLs.
+    assert!(!parse(&["irori://reload-settings"]).is_live_control());
+    assert!(!parse(&["irori://set-language/de"]).is_live_control());
+
+    // Conflicting startup flags rejected.
+    assert!(
+        crate::live_control::validate_live_control(&parse(&["--reload-settings", "--safe-mode"]))
+            .is_err()
+    );
+    assert!(
+        crate::live_control::validate_live_control(&parse(&["--set-language", "de", "--wait"]))
+            .is_err()
+    );
+
+    assert!(HELP.contains("--set-language"));
+    assert!(HELP.contains("--reload-settings"));
+}

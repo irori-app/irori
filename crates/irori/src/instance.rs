@@ -116,11 +116,39 @@ impl Waiter {
 /// How the session a waiting instance asked for ended: `Ok` when it ran,
 /// else why it couldn't, or that the running instance closed first.
 pub fn read_outcome(stream: TcpStream) -> std::result::Result<(), String> {
+    read_outcome_inner(stream, None)
+}
+
+/// Like [`read_outcome`], but bounds how long the caller waits for a fast
+/// running-instance control command to reply.
+pub fn read_outcome_timeout(
+    stream: TcpStream,
+    timeout: Duration,
+) -> std::result::Result<(), String> {
+    read_outcome_inner(stream, Some(timeout))
+}
+
+fn read_outcome_inner(
+    stream: TcpStream,
+    timeout: Option<Duration>,
+) -> std::result::Result<(), String> {
     let mut line = String::new();
-    let _ = stream.set_read_timeout(None);
+    let _ = stream.set_read_timeout(timeout);
     let read = std::io::BufRead::read_line(&mut std::io::BufReader::new(stream), &mut line);
-    if read.is_err() || line.trim().is_empty() {
-        return Err("Irori closed before the session ended".into());
+    match read {
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ) =>
+        {
+            return Err("Timed out waiting for Irori to respond".into());
+        }
+        Err(_) => return Err("Irori closed before the command finished".into()),
+        Ok(_) if line.trim().is_empty() => {
+            return Err("Irori closed before the session ended".into());
+        }
+        Ok(_) => {}
     }
     let value: serde_json::Value = irori_core_io::json_store::from_str(&line).unwrap_or_default();
     match value.get("error").and_then(serde_json::Value::as_str) {
@@ -158,6 +186,28 @@ pub fn acquire_waiting(
 /// becomes the running instance (for requests only a running Irori serves).
 pub fn forward(args: &[String]) -> Result<bool> {
     forward_in(&irori_core::Paths::get().config, args)
+}
+
+/// Hand `args` to the running instance and keep the connection open for its
+/// outcome line. Returns `Ok(None)` when no instance is running; never starts
+/// a new instance.
+pub fn forward_waiting(args: &[String]) -> Result<Option<TcpStream>> {
+    forward_waiting_in(&irori_core::Paths::get().config, args)
+}
+
+fn forward_waiting_in(dir: &Path, args: &[String]) -> Result<Option<TcpStream>> {
+    match File::open(dir.join("instance.lock")) {
+        Err(_) => return Ok(None),
+        Ok(lock) if lock.try_lock().is_ok() => return Ok(None),
+        Ok(_) => {}
+    }
+    match acquire_in(dir, args, Some(Caller::default()))? {
+        Acquired::Primary(_) => Ok(None),
+        Acquired::Forwarded(Forwarded::Waiting(stream)) => Ok(Some(stream)),
+        Acquired::Forwarded(Forwarded::Sent) => {
+            bail!("The running Irori is older and can't report command status; restart it")
+        }
+    }
 }
 
 fn forward_in(dir: &Path, args: &[String]) -> Result<bool> {
