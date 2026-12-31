@@ -222,6 +222,12 @@ pub trait MediaTuningServiceExt {
     fn set_rtss_limiter_live(&self, game_id: Option<GameId>, limiter: RtssLimiterOptions);
     fn set_rtss_custom_system_path(&self, path: String) -> Result<()>;
     fn open_rtss_ui(&self) -> Result<()>;
+    fn install_external_rtss(
+        &self,
+        cancel: CancellationToken,
+        progress: ProgressSink,
+        on_stage: Arc<dyn Fn(irori_rtss::installer::RtssInstallStage) + Send + Sync>,
+    ) -> impl Future<Output = Result<String>> + Send;
 
     fn sunshine_status(&self) -> impl Future<Output = SunshineStatus> + Send;
     fn sunshine_login(&self) -> impl Future<Output = Result<Option<SunshineLogin>>> + Send;
@@ -547,6 +553,16 @@ impl MediaTuningServiceExt for Backend {
     }
     fn open_rtss_ui(&self) -> Result<()> {
         Svc(self.clone()).open_rtss_ui()
+    }
+    async fn install_external_rtss(
+        &self,
+        cancel: CancellationToken,
+        progress: ProgressSink,
+        on_stage: Arc<dyn Fn(irori_rtss::installer::RtssInstallStage) + Send + Sync>,
+    ) -> Result<String> {
+        Svc(self.clone())
+            .install_external_rtss(cancel, progress, on_stage)
+            .await
     }
     async fn sunshine_status(&self) -> SunshineStatus {
         Svc(self.clone()).sunshine_status().await

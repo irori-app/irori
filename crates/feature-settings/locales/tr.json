@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Devre dışı",
   "settings.hud.mode.global_help": "Irori tarafından başlatılan oyun ve başlatıcılara otomatik uygulanır. Oyun bazlı profiller için Oyun Ayarları > FPS katmanı bölümünü açın.",
   "settings.hud.mode.inherit_global": "Genel ayarı miras al",
-  "settings.hud.mode.user_config": "MangoHud yapılandırması",
+  "settings.hud.mode.user_config": "Sisteminiz",
   "settings.hud.preview.close_vulkan": "Vulkan penceresini kapat",
   "settings.hud.simulation": "Simüle edilmiş veriler",
   "settings.hud.steam.copied": "Steam başlatma seçenekleri panoya kopyalandı",

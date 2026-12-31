@@ -16,6 +16,8 @@ pub mod detect;
 pub mod hardware_windows;
 mod helpers;
 pub mod hotkeys;
+pub mod installer;
+mod manifest;
 pub mod shared_memory;
 pub mod telemetry;
 mod worker;
@@ -494,10 +496,12 @@ impl RtssService {
             pacing: app.game.rtss_frame_pacing,
             max_precision: app.game.rtss_max_precision,
         };
+        let global_active = app.hud.mode == irori_settings_schema::GlobalHudMode::IroriProfile;
         let (active_hidden, has_sessions) = {
             let mut st = self.inner.lock();
             st.theme_colors = app.hud.cached_theme_colors.clone();
-            let mut latest_hidden = no_display_update.unwrap_or(app.hud.mangohud.no_display);
+            let mut latest_hidden =
+                !global_active || no_display_update.unwrap_or(app.hud.mangohud.no_display);
             for sess in st.sessions.values_mut() {
                 if sess.uses_global {
                     let mut p = app.hud.mangohud.clone();
@@ -509,7 +513,10 @@ impl RtssService {
                         p.fps_limit = sess.fps_limit;
                     }
                     sess.limiter = global_limiter;
-                    if let Some(h) = no_display_update {
+                    if !global_active {
+                        sess.hidden = true;
+                        p.no_display = true;
+                    } else if let Some(h) = no_display_update {
                         sess.hidden = h;
                         p.no_display = h;
                     } else {
@@ -534,31 +541,54 @@ impl RtssService {
     pub fn sync_game_live(
         &self,
         id: &GameId,
+        app: &AppSettings,
+        settings: &GameSettings,
         profile: &MangoHudProfile,
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) {
+        let resolved = irori_settings_schema::hud::resolve_effective_hud(
+            &app.hud,
+            &settings.game_hud,
+            false,
+            false,
+            HudBackend::Rtss,
+        );
         let hidden = {
             let mut st = self.inner.lock();
             let Some(sess) = st.sessions.get_mut(id) else {
                 return;
             };
-            sess.uses_global = false;
-            let mut p = profile.clone();
-            if let Some(cap) = fps_limit_update {
-                sess.fps_limit = cap.filter(|&v| v > 0);
-                p.fps_limit = sess.fps_limit;
-            } else {
-                p.fps_limit = sess.fps_limit;
+            sess.uses_global = settings.game_hud.mode != irori_settings_schema::GameHudMode::Custom;
+            match resolved {
+                ResolvedHud::RtssProfile(resolved_profile) => {
+                    let mut p =
+                        if settings.game_hud.mode == irori_settings_schema::GameHudMode::Custom {
+                            profile.clone()
+                        } else {
+                            *resolved_profile
+                        };
+                    if let Some(cap) = fps_limit_update {
+                        sess.fps_limit = cap.filter(|&v| v > 0);
+                        p.fps_limit = sess.fps_limit;
+                    } else {
+                        p.fps_limit = sess.fps_limit;
+                    }
+                    if let Some(h) = no_display_update {
+                        sess.hidden = h;
+                        p.no_display = h;
+                    } else {
+                        sess.hidden = p.no_display;
+                    }
+                    sess.profile = p;
+                    sess.hidden
+                }
+                _ => {
+                    sess.hidden = true;
+                    sess.profile.no_display = true;
+                    true
+                }
             }
-            if let Some(h) = no_display_update {
-                sess.hidden = h;
-                p.no_display = h;
-            } else {
-                sess.hidden = p.no_display;
-            }
-            sess.profile = p;
-            sess.hidden
         };
 
         if hidden {

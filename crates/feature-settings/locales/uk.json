@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Вимкнено",
   "settings.hud.mode.global_help": "Застосовується автоматично до ігор і лаунчерів, які запускає Irori. Для профілів ігор відкрийте Налаштування гри > Оверлей FPS.",
   "settings.hud.mode.inherit_global": "Успадкувати глобально",
-  "settings.hud.mode.user_config": "Конфіг MangoHud",
+  "settings.hud.mode.user_config": "Ваша система",
   "settings.hud.preview.close_vulkan": "Закрити вікно Vulkan",
   "settings.hud.simulation": "Змодельовані дані",
   "settings.hud.steam.copied": "Параметри запуску Steam скопійовано до буфера обміну",

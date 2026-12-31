@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "無効",
   "settings.hud.mode.global_help": "Irori から起動するゲームやランチャーに自動適用されます。ゲーム別プロファイルは「ゲーム設定 > FPS オーバーレイ」から設定できます。",
   "settings.hud.mode.inherit_global": "グローバル設定を継承",
-  "settings.hud.mode.user_config": "MangoHud 設定",
+  "settings.hud.mode.user_config": "システム",
   "settings.hud.preview.close_vulkan": "Vulkan ウィンドウを閉じる",
   "settings.hud.simulation": "シミュレーションデータ",
   "settings.hud.steam.copied": "Steam 起動オプションをクリップボードにコピーしました",

@@ -1,8 +1,12 @@
 //! [`irori_services::Backend`] entry points for external, user-managed Windows
 //! RTSS Performance HUD integration.
 
+use std::sync::Arc;
+
 use anyhow::Result;
-use irori_core::{GameId, Notice, NoticeLevel, Paths};
+use irori_core::{
+    GameId, Notice, NoticeLevel, Paths, cmd_spec::CancellationToken, install::ProgressSink,
+};
 pub use irori_rtss::*;
 use irori_settings_schema::{AppSettings, GameSettings, RtssLimiterOptions};
 
@@ -57,6 +61,18 @@ impl Svc {
     /// Never invoked automatically during startup, settings edits, or game launch.
     pub fn open_rtss_ui(&self) -> Result<()> {
         self.rtss().open_rtss_ui()
+    }
+
+    /// Explicitly download, SHA-256 verify, install into Windows' standard
+    /// Program Files directory via UAC, and start external RTSS when no RTSS
+    /// installation exists on the machine.
+    pub async fn install_external_rtss(
+        &self,
+        cancel: CancellationToken,
+        progress: ProgressSink,
+        on_stage: Arc<dyn Fn(installer::RtssInstallStage) + Send + Sync>,
+    ) -> Result<String> {
+        installer::install_external_rtss(&cancel, &progress, on_stage.as_ref()).await
     }
 
     pub(crate) fn emit_rtss_notice(&self, notice: RtssSessionNotice) {

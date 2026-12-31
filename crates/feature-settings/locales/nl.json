@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Uitgeschakeld",
   "settings.hud.mode.global_help": "Geldt automatisch voor games en launchers gestart door Irori. Open Game-instellingen > FPS-overlay voor profielen per game.",
   "settings.hud.mode.inherit_global": "Algemeen overnemen",
-  "settings.hud.mode.user_config": "MangoHud-config",
+  "settings.hud.mode.user_config": "Je systeem",
   "settings.hud.preview.close_vulkan": "Vulkan-venster sluiten",
   "settings.hud.simulation": "Gesimuleerde gegevens",
   "settings.hud.steam.copied": "Steam-startopties gekopieerd naar klembord",

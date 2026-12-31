@@ -85,7 +85,7 @@ pub(super) fn effective_global_mode(
 ) -> GlobalHudMode {
     match global.mode {
         GlobalHudMode::IroriProfile => GlobalHudMode::IroriProfile,
-        GlobalHudMode::MangoHudUserConfig if hud_backend == HudBackend::MangoHud => {
+        GlobalHudMode::MangoHudUserConfig if hud_backend.uses_rich_profile() => {
             GlobalHudMode::MangoHudUserConfig
         }
         GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig if legacy_on => {
@@ -330,7 +330,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
     let p = effective_mangohud_profile(scope, global, game);
     let global_mode_label = t(
         match effective_global_mode(global, legacy_on, hud_backend) {
-            GlobalHudMode::IroriProfile if hud_backend == HudBackend::MangoHud => {
+            GlobalHudMode::IroriProfile if hud_backend.uses_rich_profile() => {
                 "settings.hud.mode.irori_profile_linux"
             }
             GlobalHudMode::IroriProfile => "settings.hud.mode.irori_profile",
@@ -342,8 +342,12 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         "settings.hud.mode.inherit_summary",
         &[("mode", global_mode_label.as_ref())],
     );
-    let cfg_path = format_user_mangohud_config_path();
-    let user_config_note = t_args("settings.hud.mode.user_config_note", &[("path", &cfg_path)]);
+    let user_config_note = if hud_backend == HudBackend::Rtss {
+        t("settings.hud.mode.user_config_note_rtss")
+    } else {
+        let cfg_path = format_user_mangohud_config_path();
+        t_args("settings.hud.mode.user_config_note", &[("path", &cfg_path)])
+    };
 
     let steam_snippet = if hud_backend == HudBackend::Rtss {
         None

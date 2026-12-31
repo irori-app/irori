@@ -139,7 +139,7 @@ fn frame_gen_method_switching_and_row_filtering() {
 }
 
 #[test]
-fn rtss_status_card_copy_covers_all_five_states_without_install_action() {
+fn rtss_status_card_copy_covers_all_five_states_with_not_installed_action() {
     use irori_services_media_tuning::rtss::shared_memory::RtssAccessState;
     use irori_services_media_tuning::rtss::{RtssState, RtssStatusSnapshot};
     use std::path::PathBuf;

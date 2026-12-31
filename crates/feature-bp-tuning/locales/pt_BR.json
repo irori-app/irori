@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Reinstalar",
   "bigpicture.perf.reset_done": "Aba redefinida",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Este jogo roda como administrador, então o RTSS com privilégios padrão não consegue se conectar a ele. Inicie o RTSS como administrador fora do Irori.",
-  "bigpicture.perf.rtss_desc_not_installed": "Instale o RivaTuner Statistics Server por conta própria (ou com o MSI Afterburner) e inicie-o para usar a sobreposição.",
+  "bigpicture.perf.rtss_desc_not_installed": "Instale o RivaTuner Statistics Server em 1 clique (ou com o MSI Afterburner) para usar o overlay.",
   "bigpicture.perf.rtss_desc_not_running": "Inicie o RivaTuner Statistics Server para mostrar a sobreposição nos jogos. O Irori nunca altera seus perfis do RTSS.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "O RTSS está rodando como administrador, impedindo que o Irori sem privilégios atualize o próprio slot de sobreposição.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Conectado ao RTSS elevado. O Irori atualiza apenas o próprio slot de sobreposição e não altera suas configurações do RTSS.",

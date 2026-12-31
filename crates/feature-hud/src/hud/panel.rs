@@ -520,7 +520,7 @@ impl HudPanel {
     }
 
     pub(super) fn using_user_config(&self) -> bool {
-        self.backend == HudBackend::MangoHud
+        self.backend.uses_rich_profile()
             && match &self.scope {
                 HudPanelScope::Global => {
                     self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig

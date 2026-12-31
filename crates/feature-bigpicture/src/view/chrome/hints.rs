@@ -11,7 +11,6 @@ use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui_bigpicture::types::{FilePickerMode, SteamSyncStatus};
 
-use super::super::welcome::WelcomeStep;
 use super::super::{
     BigPictureView, Colors, HomeFocus, LibraryFocus, Overlay, PageView, Tab, uses_shelf_rail,
 };
@@ -46,19 +45,6 @@ impl BigPictureView {
             }
         };
 
-        if let Some(welcome) = self.welcome {
-            let mut out = vec![choose()];
-            if welcome.step == WelcomeStep::Intro && welcome.ix == 0 {
-                out.push(pair(Left, Right, "bigpicture.hint.change"));
-            }
-            let back_h = if welcome.step == WelcomeStep::Intro {
-                one(Back, "bigpicture.hint.skip")
-            } else {
-                back()
-            };
-            out.extend([select(), back_h]);
-            return out;
-        }
         if let Some((_, osk)) = self.active_osk() {
             let layer_key = match osk.layer {
                 OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",

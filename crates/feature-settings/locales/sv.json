@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Inaktiverad",
   "settings.hud.mode.global_help": "Gäller automatiskt för spel och startprogram som Irori startar. För spelprofiler, öppna Spelinställningar > FPS-överlägg.",
   "settings.hud.mode.inherit_global": "Ärv globalt",
-  "settings.hud.mode.user_config": "MangoHud-konfig",
+  "settings.hud.mode.user_config": "Ditt system",
   "settings.hud.preview.close_vulkan": "Stäng Vulkan-fönstret",
   "settings.hud.simulation": "Simulerade data",
   "settings.hud.steam.copied": "Startalternativ för Steam kopierades till urklipp",

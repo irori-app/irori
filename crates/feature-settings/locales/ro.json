@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Dezactivat",
   "settings.hud.mode.global_help": "Se aplică automat jocurilor și lansatoarelor pornite din Irori. Pentru profiluri per joc, deschide Setări joc > Overlay FPS.",
   "settings.hud.mode.inherit_global": "Moștenește global",
-  "settings.hud.mode.user_config": "Config MangoHud",
+  "settings.hud.mode.user_config": "Sistemul tău",
   "settings.hud.preview.close_vulkan": "Închide fereastra Vulkan",
   "settings.hud.simulation": "Date simulate",
   "settings.hud.steam.copied": "Opțiunile de lansare Steam au fost copiate în clipboard",

@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "再インストール",
   "bigpicture.perf.reset_done": "このタブを既定値に戻しました",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "このゲームは管理者権限で実行されているため、標準権限の RTSS ではフックできません。Irori の外から RTSS を管理者として起動してください。",
-  "bigpicture.perf.rtss_desc_not_installed": "RivaTuner Statistics Server をご自身で (または MSI Afterburner と一緒に) インストールし、起動してオーバーレイを使用してください。",
+  "bigpicture.perf.rtss_desc_not_installed": "オーバーレイを使うには、ワンクリックで RivaTuner Statistics Server をインストール（または MSI Afterburner と一緒にインストール）してください。",
   "bigpicture.perf.rtss_desc_not_running": "ゲーム内でオーバーレイを表示するには RivaTuner Statistics Server を起動してください。Irori は RTSS プロファイルを変更しません。",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS が管理者権限で実行されているため、通常権限の Irori からオーバーレイスロットを更新できません。",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "管理者権限の RTSS に接続済みです。Irori は専用のオーバーレイスロットのみを更新し、RTSS 設定は変更しません。",

@@ -5,7 +5,7 @@
   "crates/depot/src/download/segmented.rs::stream_segment_worker_inner": 241,
   "crates/engines/src/launch.rs::command": 211,
   "crates/feature-backups-ui/src/save_backups/render.rs::render_ready_summary": 215,
-  "crates/feature-bigpicture/src/view/mod.rs::new": 246,
+  "crates/feature-bigpicture/src/view/mod.rs::new": 245,
   "crates/feature-bigpicture/src/view/page/achievements.rs::render_full_achievement_row": 237,
   "crates/feature-bigpicture/src/view/page/header.rs::render_page_header": 321,
   "crates/feature-bp-tuning/src/perf_studio/apply.rs::perf_studio_apply_row": 286,

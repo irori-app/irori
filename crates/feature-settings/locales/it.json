@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Disabilitato",
   "settings.hud.mode.global_help": "Si applica automaticamente a giochi e launcher avviati da Irori. Per i profili per gioco, apri Impostazioni gioco > Overlay FPS.",
   "settings.hud.mode.inherit_global": "Eredita globale",
-  "settings.hud.mode.user_config": "Config MangoHud",
+  "settings.hud.mode.user_config": "Il tuo sistema",
   "settings.hud.preview.close_vulkan": "Chiudi finestra Vulkan",
   "settings.hud.simulation": "Dati simulati",
   "settings.hud.steam.copied": "Opzioni di avvio di Steam copiate negli appunti",
