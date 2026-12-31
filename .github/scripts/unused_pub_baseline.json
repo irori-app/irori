@@ -1773,7 +1773,6 @@
   "crates/secrets/src/lib.rs::UnreadableReport": 1,
   "crates/secrets/src/lib.rs::interactive_unlock_deferred": 1,
   "crates/services-backups/src/backup.rs::PlaytimeBackup": 1,
-  "crates/services-backups/src/backup.rs::to_csv": 1,
   "crates/services-backups/src/backup/types.rs::BackupPrefixEntry": 1,
   "crates/services-backups/src/backup/types.rs::InstallRecord": 1,
   "crates/services-backups/src/backup_schedule.rs::BackupScheduler": 1,

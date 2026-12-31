@@ -314,6 +314,7 @@ fn csv_quotes_what_needs_it() {
         release_date: "1998-12-21".into(),
         score: Some(91),
         date_added: String::new(),
+        ..Default::default()
     };
     let csv = to_csv(&[game]);
     let row = csv.lines().nth(1).unwrap();

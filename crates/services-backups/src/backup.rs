@@ -16,9 +16,13 @@
 //! the installed games it finds again.
 
 pub mod bundle;
+mod export;
 mod merge;
 mod types;
 pub use bundle::LibraryPrefixesEstimate;
+#[cfg(test)]
+use export::to_csv;
+pub use export::{ExportFormat, ExportedGame};
 use merge::{merge_library, merge_playtime, merge_sessions};
 pub use types::{BackupParts, BackupPrefixEntry, InstallRecord, PathCheck, PathKind};
 
@@ -222,33 +226,6 @@ pub struct RestoreSummary {
     pub paths_dropped: usize,
     /// Paths the restore needs that aren't on this computer.
     pub missing: Vec<PathCheck>,
-}
-
-/// File format of a game list export.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExportFormat {
-    Csv,
-    Json,
-}
-
-/// One game in an export.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ExportedGame {
-    pub title: String,
-    pub store: String,
-    pub app_name: String,
-    pub installed: bool,
-    pub platform: String,
-    pub install_path: String,
-    pub size_bytes: u64,
-    pub playtime_minutes: u64,
-    pub last_played: String,
-    pub favourite: bool,
-    pub hidden: bool,
-    pub categories: Vec<String>,
-    pub release_date: String,
-    pub score: Option<u8>,
-    pub date_added: String,
 }
 
 /// The game a `GameId::key()` names.
@@ -511,141 +488,6 @@ impl Svc {
         }
         Ok(summary)
     }
-
-    /// Every game in the library, for an export.
-    pub fn exported_games(&self) -> Vec<ExportedGame> {
-        let library = self.library();
-        let user = self.userdata.snapshot();
-        // `user.categories` is a `BTreeMap`, so pre-indexed lists are already sorted.
-        let mut categories_by_game: std::collections::HashMap<&str, Vec<&str>> =
-            std::collections::HashMap::new();
-        for (name, games) in &user.categories {
-            for key in games {
-                categories_by_game
-                    .entry(key.as_str())
-                    .or_default()
-                    .push(name.as_str());
-            }
-        }
-        library
-            .games
-            .iter()
-            .map(|g| {
-                let key = g.key_str();
-                let record = user.playtime.get(key.as_str());
-                let categories: Vec<String> = categories_by_game
-                    .get(key.as_str())
-                    .map(|cats| cats.iter().map(|c| (*c).to_string()).collect())
-                    .unwrap_or_default();
-                ExportedGame {
-                    title: g.title.clone(),
-                    store: g.runner().store_name().to_string(),
-                    app_name: g.app_name.clone(),
-                    installed: g.is_installed,
-                    platform: g
-                        .install
-                        .as_ref()
-                        .map(|i| i.platform.label().to_string())
-                        .unwrap_or_default(),
-                    install_path: g
-                        .install
-                        .as_ref()
-                        .map(|i| i.install_path.clone())
-                        .unwrap_or_default(),
-                    size_bytes: g.install.as_ref().map_or(0, |i| i.install_size_bytes),
-                    playtime_minutes: record.map_or(0, |r| r.total_minutes),
-                    last_played: record
-                        .and_then(|r| r.last_played.clone())
-                        .unwrap_or_default(),
-                    favourite: user.favourites.contains(key.as_str()),
-                    hidden: user.hidden.contains(key.as_str()),
-                    categories,
-                    release_date: library
-                        .release_date(g)
-                        .map(str::to_owned)
-                        .unwrap_or_default(),
-                    score: library.rating(g),
-                    date_added: g
-                        .date_added
-                        .clone()
-                        .or_else(|| user.first_seen.get(key.as_str()).cloned())
-                        .unwrap_or_default(),
-                }
-            })
-            .collect()
-    }
-
-    /// Write the game list to `path`. Returns how many games it holds.
-    pub fn export_games(&self, path: &Path, format: ExportFormat) -> Result<usize> {
-        let games = self.exported_games();
-        let text = match format {
-            ExportFormat::Csv => to_csv(&games),
-            ExportFormat::Json => serde_json::to_string_pretty(&games)?,
-        };
-        json_store::write_bytes(path, text.as_bytes())
-            .with_context(|| format!("Cannot write {}", path.display()))?;
-        Ok(games.len())
-    }
-}
-
-/// The games as CSV with a header row (RFC 4180 quoting; categories joined
-/// by `; `).
-pub fn to_csv(games: &[ExportedGame]) -> String {
-    use std::fmt::Write as _;
-
-    fn field(out: &mut String, value: &str) {
-        if value.contains([',', '"', '\n', '\r']) {
-            out.push('"');
-            for ch in value.chars() {
-                if ch == '"' {
-                    out.push_str("\"\"");
-                } else {
-                    out.push(ch);
-                }
-            }
-            out.push('"');
-        } else {
-            out.push_str(value);
-        }
-    }
-    let mut out = String::with_capacity(140 + games.len() * 128);
-    out.push_str(
-        "title,store,app_name,installed,platform,install_path,size_bytes,playtime_minutes,\
-         last_played,favourite,hidden,categories,release_date,score,date_added\r\n",
-    );
-    let mut cats_buf = String::new();
-    for g in games {
-        field(&mut out, &g.title);
-        out.push(',');
-        field(&mut out, &g.store);
-        out.push(',');
-        field(&mut out, &g.app_name);
-        let _ = write!(out, ",{},", g.installed);
-        field(&mut out, &g.platform);
-        out.push(',');
-        field(&mut out, &g.install_path);
-        let _ = write!(out, ",{},{},", g.size_bytes, g.playtime_minutes);
-        field(&mut out, &g.last_played);
-        let _ = write!(out, ",{},{},", g.favourite, g.hidden);
-        cats_buf.clear();
-        for (ix, cat) in g.categories.iter().enumerate() {
-            if ix > 0 {
-                cats_buf.push_str("; ");
-            }
-            cats_buf.push_str(cat);
-        }
-        field(&mut out, &cats_buf);
-        out.push(',');
-        field(&mut out, &g.release_date);
-        out.push(',');
-        if let Some(score) = g.score {
-            let _ = write!(out, "{score}");
-        }
-        out.push(',');
-        field(&mut out, &g.date_added);
-        out.push_str("\r\n");
-    }
-    out
 }
 
 #[cfg(test)]
