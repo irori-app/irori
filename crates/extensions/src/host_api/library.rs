@@ -103,6 +103,11 @@ pub(crate) fn fixture(method: &str, params: &Value, scenario: &str) -> Result<Va
     }
     let at = "2025-01-01T00:00:00Z";
     match method {
+        // The single-game hook sample lives outside the five-game Studio list.
+        "host.library.get" if params["key"] == "steam:42" => Ok(json!({
+            "key":"steam:42","runner":"steam","app_name":"42","title":"Lantern Trail",
+            "installed":true,"is_installed":true,"playtime_mins":45,"favourite":false,"rating":4
+        })),
         "host.library.list" | "host.library.get" => {
             let mut rows=crate::dx::visual::GAMES.iter().enumerate().map(|(n,(name,installed,minutes))|json!({
                 "key":format!("steam:{n}"),"runner":"steam","app_name":n.to_string(),"title":name,
@@ -121,6 +126,10 @@ pub(crate) fn fixture(method: &str, params: &Value, scenario: &str) -> Result<Va
         "host.achievements.import" => {
             Ok(json!({"added":params["unlocks"].as_array().map_or(0,Vec::len)}))
         }
+        "host.sessions.list" if params["key"] == "steam:42" => page(vec![
+            json!({"started":at,"seconds":1500,"manual":false,"crashed":false}),
+            json!({"started":"2024-12-31T20:00:00Z","seconds":1200,"manual":true,"crashed":false}),
+        ]),
         "host.sessions.list" => page(vec![
             json!({"started":at,"seconds":60,"manual":true,"crashed":false}),
         ]),
@@ -144,6 +153,29 @@ pub(crate) fn fixture(method: &str, params: &Value, scenario: &str) -> Result<Va
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn sample_action_can_resolve_its_game_and_session_offline() {
+        let params = json!({"key":"steam:42"});
+        let data = |method| fixture(method, &params, "normal").unwrap();
+        let game = data("host.library.get");
+        assert_eq!(game["title"], "Lantern Trail");
+        let sessions = data("host.sessions.list");
+        assert_eq!(
+            sessions["items"][0]["started"],
+            data("host.achievements.list")["items"][0]["at"]
+        );
+        let seconds: u64 = sessions["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["seconds"].as_u64())
+            .sum();
+        assert_eq!(game["playtime_mins"], seconds / 60);
+        for scenario in ["empty", "unavailable", "denied"] {
+            assert!(fixture("host.library.get", &params, scenario).is_err());
+        }
+    }
 
     #[test]
     fn new_grants_are_opt_in_and_legacy_permissions_keep_their_fingerprint() {

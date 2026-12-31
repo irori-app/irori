@@ -13,7 +13,8 @@ class CatalogReleaseTests(unittest.TestCase):
         self.workflow = (self.source.parent / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.manifest = (self.source / "flatpak/app.irori.Irori.yml").read_text(encoding="utf-8")
         key = dict(key_id="public ' \n : # test", public_key="01" * 32, valid_from=1, valid_until=10)
-        self.root = dict(version=1, issued_at=1, expires_at=8, threshold=1, root_keys=[key], catalog_keys=[key])
+        self.root = dict(version=1, issued_at=1, expires_at=8, threshold=1, root_keys=[key],
+                         catalog_keys=[dict(key, key_id="catalog", public_key="02" * 32)])
 
     def test_workflow_reaches_flatpak_before_build(self):
         self.assertIn("python3 packaging/catalog_root.py\n", self.workflow)
@@ -43,6 +44,8 @@ class CatalogReleaseTests(unittest.TestCase):
             json.dumps(dict(self.root, private_key="never-print")),
             json.dumps(dict(self.root, root_keys=[dict(self.root["root_keys"][0], secret="never-print")])),
             json.dumps(dict(self.root, root_keys=[])),
+            json.dumps(dict(self.root, root_keys=self.root["catalog_keys"])),
+            json.dumps(dict(self.root, root_keys=[dict(self.root["root_keys"][0], key_id="pilot-root")])),
             json.dumps(dict(self.root, catalog_keys=[None])),
             raw.replace('"version": 1', '"version": 1, "version": 2'),
         ):

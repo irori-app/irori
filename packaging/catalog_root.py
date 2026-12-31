@@ -26,6 +26,7 @@ def check_shape(raw):
     root = json.loads(raw, object_pairs_hook=unique_fields)
     if not isinstance(root, dict) or set(root) - {"threshold"} != ROOT:
         raise ValueError("expected the public RootPayload")
+    seen = set()
     for role in ("root_keys", "catalog_keys"):
         keys = root[role]
         if not isinstance(keys, list) or not keys:
@@ -35,6 +36,9 @@ def check_shape(raw):
                 raise ValueError("expected public key metadata")
             if not all(isinstance(key[field], str) for field in ("key_id", "public_key")):
                 raise ValueError("expected public key strings")
+            if key["key_id"].startswith("pilot-") or key["public_key"] in seen:
+                raise ValueError("use independent release keys")
+            seen.add(key["public_key"])
             if not all(type(key[field]) is int for field in ("valid_from", "valid_until")):
                 raise ValueError("expected integer key timestamps")
     for field in ("version", "issued_at", "expires_at", "threshold"):
@@ -57,6 +61,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--flatpak", action="store_true", help="prepare the disposable release checkout")
     args = parser.parse_args()
+    if os.environ.get("IRORI_ADDONS_REHEARSAL"):
+        raise SystemExit("Rehearsal builds cannot be packaged as releases")
     raw = os.environ.get(VARIABLE, "")
     if not raw:
         print("::warning::No public catalog root. Fresh profiles can install local add-ons only.")

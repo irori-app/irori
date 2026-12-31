@@ -135,6 +135,16 @@ describe("Zero-git OAuth submission (init, streaming R2 upload, finalize)", () =
     fullZip.set(zipChunk3, zipChunk1.length + zipChunk2.length);
     const zipSha256 = await sha256Hex(fullZip);
 
+    const reserved = await app.fetch(
+      new Request("https://addons.irori.app/v1/submissions/init", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authorJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ addon_id: "irori.queue", version: "1.0.0", kind: "extension",
+          name: "Queue", description: "Reserved", sha256: zipSha256, size_bytes: fullZip.byteLength }),
+      }), env, ctx,
+    );
+    expect(reserved.status).toBe(400);
+
     // 1. Init submission v1.0.0
     const initRes = await app.fetch(
       new Request("https://addons.irori.app/v1/submissions/init", {

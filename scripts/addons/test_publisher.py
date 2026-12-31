@@ -57,7 +57,7 @@ class RehearsalTests(unittest.TestCase):
 
     def test_full_workflow(self):
         pilot.build(self.out, issued=NOW)
-        self.assertEqual(len(audit.inspect_pilot(self.out, NOW)), 10)
+        self.assertEqual(len(audit.inspect_pilot(self.out, NOW)), 25)
         self.assertNotIn("releases", self.payload(1))
         second, third = self.payload(2), self.payload(3)
         self.assertEqual(second["releases"], list(reversed(third["releases"])))

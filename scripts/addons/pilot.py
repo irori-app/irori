@@ -90,7 +90,7 @@ def populate(output: Path, sources: Path, issued: int) -> None:
         # Older clients never see a constrained release or a critical version.
         packs = [versions["1.0.0"]] if seq <= 5 else []
         if seq >= 8:
-            packs.extend(fallback)
+            packs.extend(e for e in fallback if e['details']['compatibility'] == '*')
         additional = []
         if 2 <= seq <= 5:
             additional = [release("2.0.0"), release("1.0.1")]
@@ -100,6 +100,10 @@ def populate(output: Path, sources: Path, issued: int) -> None:
                 additional.append(release("1.0.2"))
         elif seq >= 7:
             additional = [release("1.0.3")]
+        if seq >= 8:
+            additional.extend(dict(entry=e, irori=e["details"]["compatibility"],
+                                   api_version=1, platforms=pub.PLATFORMS)
+                              for e in fallback if e["details"]["compatibility"] != "*")
         revocations = []
         if seq >= 5:
             revocations = [dict(id=BACKLOG, versions=["1.0.1"],

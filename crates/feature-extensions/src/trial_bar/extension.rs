@@ -101,6 +101,12 @@ fn inspect(
         "catalog identity does not match extension"
     );
     ensure!(
+        e.permissions
+            .as_deref()
+            .is_none_or(|declared| declared == &candidate.report.permissions),
+        "signed permissions do not match the extension manifest"
+    );
+    ensure!(
         consent.read_grant(&e.id)? == previous,
         "extension changed while checking package"
     );

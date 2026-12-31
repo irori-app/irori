@@ -225,22 +225,19 @@ fn signed_backlog_lifecycle() {
     p.toggle(true);
 
     let v = p.index("08-full");
-    for id in [
-        "irori.pulse",
-        "irori.bridge",
-        "irori.insights",
-        "irori.community",
-        "example.shelf",
-    ] {
-        p.install(p.review("08-full", &v, id));
+    assert_eq!(v.payload.packs.len(), 21);
+    for entry in &v.payload.packs {
+        if entry.id != ID {
+            p.install(p.review("08-full", &v, &entry.id));
+        }
     }
-    assert_eq!(p.index("09-rotation").payload.packs.len(), 6);
+    assert_eq!(p.index("09-rotation").payload.packs.len(), 21);
     assert_eq!(
         p.b.runtime()
             .block_on(ops::load_snapshot(p.b.clone()))
             .extensions
             .len(),
-        6
+        21
     );
 }
 

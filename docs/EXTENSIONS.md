@@ -300,6 +300,10 @@ The optional [desktop examples](../examples/extensions/official/README.md) ship 
 - A successful catalog upgrade preserves a disabled extension, its data and denied hosts. A failed or declined upgrade leaves the existing installation untouched. An advisory reports a problem. A critical withdrawal blocks the affected installed version across restarts while retaining data. Offline clients only know decisions they have received. Publish a reviewed fix at a higher version. Keep the revocation in subsequent snapshots.
 - No polling task is required. When the Addons page loads with catalog-managed extensions and no game is running, it can check for updates at most once per day in the current process. Manual refresh remains available. ZIPs require a user action.
 
+### Public distribution
+
+The [origin runbook](../scripts/addons/RELEASE.md) describes separate root and release signing, staged publication, updates, readback and critical withdrawals. [Community intake](../scripts/addons/COMMUNITY.md) binds a creator claim and reviewer endorsement to the submitted bytes. A signed listing may declare permissions before download. The launcher checks them against the manifest before preview or approval. Legacy listings still require inspection of the archive. The twenty [official extensions](../examples/extensions/official/README.md) remain optional.
+
 ### Create and rehearse
 
 Use [the Studio guide](../examples/extensions/STUDIO.md) to create a project, test it, review a ZIP and export a review packet. The [local rehearsal](../scripts/addons/README.md) covers author review, the nine signed snapshots, incompatible offers, consent, a withdrawal and key rotation. Its special build reads only local catalog files. The public bootstrap belongs to that run alone. Never release a rehearsal build or ship private keys.

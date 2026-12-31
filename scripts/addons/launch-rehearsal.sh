@@ -6,6 +6,7 @@ umask 077
 base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 mode=${1:-galeria}
 case "$mode" in
+  demo) stage=08-full; profile=demo ;;
   galeria) stage=08-full; profile=galeria ;;
   1|01) stage=01-initial; profile=piloto ;;
   2|02) stage=02-update; profile=piloto ;;
@@ -18,7 +19,7 @@ case "$mode" in
   9|09) stage=09-rotation; profile=piloto ;;
   offline) stage=offline; profile=piloto ;;
   verificar) stage=08-full; profile=verificacao ;;
-  *) echo 'Use ./Testar-Irori.sh [galeria | 1..9 | offline | verificar]' >&2; exit 2 ;;
+  *) echo 'Use ./Testar-Irori.sh [galeria | demo | 1..9 | offline | verificar]' >&2; exit 2 ;;
 esac
 cd "$base"
 if [ ! -x ./irori ] || [ ! -x ./irori-ext-host ] || [ ! -d "catalogo/$stage" ]; then
@@ -32,6 +33,38 @@ if [ "$mode" = verificar ]; then
     trap 'rm -rf -- "$profile"' EXIT
 else
     export IRORI_HOME="$base/perfis/$profile"
+fi
+if [ "$mode" = demo ]; then
+    if [ -L "$base/perfis" ] || [ -L "$IRORI_HOME" ]; then
+        echo 'A demonstração precisa de uma pasta de perfis local.' >&2
+        exit 1
+    fi
+    if [ ! -e "$IRORI_HOME" ]; then
+        if [ ! -f "$base/demo/r53-demo" ] || [ ! -f "$base/demo/config/settings.json" ] ||
+           [ ! -f "$base/demo/config/stores/sideload/library.json" ] ||
+           [ ! -f "$base/demo/cache/stores/gog/library.json" ] ||
+           [ -n "$(find "$base/demo" -type l -print -quit)" ]; then
+            echo 'Faltam os dados de demonstração. Extraia o kit completo.' >&2
+            exit 1
+        fi
+        mkdir -p "$base/perfis"
+        # Stage a private copy. Never replace a profile, even on concurrent starts.
+        draft=$(mktemp -d "$base/perfis/.demo.XXXXXXXX")
+        trap 'rm -rf -- "$draft"' EXIT
+        cp -R "$base/demo/." "$draft/"
+        mv -Tn -- "$draft" "$IRORI_HOME"
+        if [ -e "$draft" ]; then
+            echo 'Outra janela já preparou a demonstração.' >&2
+            exit 1
+        fi
+        trap - EXIT
+    fi
+    if [ ! -f "$IRORI_HOME/r53-demo" ] || [ ! -f "$IRORI_HOME/config/settings.json" ] ||
+       [ -L "$IRORI_HOME/config" ] || [ -L "$IRORI_HOME/usuario" ]; then
+        echo 'A pasta perfis/demo já existe e foi preservada. Extraia o kit em outra pasta.' >&2
+        exit 1
+    fi
+    echo 'Demonstração local com jogos fictícios. Nenhum jogo pode ser iniciado.'
 fi
 export IRORI_REHEARSAL_DIR="$base/catalogo/$stage"
 if [ -z "${XAUTHORITY:-}" ] && [ -f "${HOME:-}/.Xauthority" ]; then
@@ -57,19 +90,19 @@ if [ "$mode" = verificar ]; then
         printf '%s  ' "${chapter#catalogo/}"
         IRORI_REHEARSAL_DIR="$base/$chapter" ./irori ext catalog-check
     done
-    for zip in catalogo/08-full/v1/packages/irori.*.zip; do
-        ./irori ext check "$zip" --hub
-        ./irori ext test "$zip" --json
-    done
-    if [ -d exemplos ]; then
-        for zip in exemplos/*.irori-ext.zip; do
-            [ -e "$zip" ] || continue
-            ./irori ext check "$zip" --hub
-            ./irori ext test "$zip" --json
-        done
-    fi
+    # Run only paths from the kit inventory, never a ZIP added after extraction.
+    while read -r digest zip; do
+        case "$zip" in
+            ./catalogo/08-full/v1/packages/irori.*.irori-ext.zip|./exemplos/*.irori-ext.zip)
+                [ -f "$zip" ] && [ ! -L "$zip" ] || exit 1
+                printf '%s  %s\n' "$digest" "$zip" | sha256sum --check --status
+                ./irori ext check "$zip" --hub
+                ./irori ext test "$zip" --json
+                ;;
+        esac
+    done < SHA256SUMS
     sha256sum ./irori ./irori-ext-host
     exit 0
 fi
-printf 'Irori R51 · %s\n' "$stage"
+printf 'Irori R53 · %s\n' "$stage"
 exec ./irori irori://settings/addons

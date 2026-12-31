@@ -9,10 +9,16 @@ Cloudflare Worker backed by D1 and R2 that powers dynamic catalog metrics, priva
 3. Upvotes and addon authorship require an opt-in GitHub or Discord OAuth account that is at least 7 days old. D1 stores only `HMAC-SHA256(UPVOTE_PEPPER, provider + ":" + provider_user_id)` and never stores raw OAuth user IDs.
 4. Zero-git submissions stream `.zip` uploads (up to 20 MiB) directly from `request.body` through an O(1)-memory byte-cap and SHA-256 `TransformStream` into R2 staging (`STAGING_BUCKET`). Pull requests in `irori-app/irori-addons` carry only the small JSON metadata file (`submissions/<addon_id>.json`) containing the checksum and R2 staging key.
 
+## Signed releases
+
+Bind PUBLIC_CATALOG to the dedicated irori-addons-published bucket. Keep STAGING_BUCKET separate and private. Use the [offline release procedure](../../scripts/addons/RELEASE.md) to verify the objects before deployment. The public read routes expose no staging keys or directory listings. A missing public binding fails closed. The Worker has no signing key. Community intake rejects the reserved irori. namespace, including tokens issued before the restriction.
+
 ## Endpoint contract
 
 | Method and path | Auth | Response and behavior |
 | --- | --- | --- |
+| `GET, HEAD /v1/root.json` and `/v1/catalog.json` | Public | Signed JSON objects with 60-second revalidation, capped at 256 KiB and 8 MiB respectively. |
+| `GET, HEAD /v1/packages/id-1.2.3.irori-ext.zip` | Public | Stream a released ZIP of at most 4 MiB plus 128 KiB with immutable caching. |
 | `GET /v1/health` | Public | `200 OK` `{ "status": "ok" }` with `Cache-Control: no-store`. |
 | `GET /v1/metrics.json` | Public | `200 OK` `{ "generated_at": <unix>, "packs": { "<id>": { "downloads": n, "upvotes": n } } }` with `Cache-Control: public, max-age=60`. |
 | `POST /v1/downloads/:id` or `GET /v1/downloads/:id` | Public | Validates reverse-DNS `:id`, deduplicates per `(utc_day, addon_id, subnet_hash)`, batches D1 increments via `ctx.waitUntil`. Returns `202` (`POST`) or `200` (`GET`). |

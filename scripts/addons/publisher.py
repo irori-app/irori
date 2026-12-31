@@ -1,8 +1,4 @@
-"""Offline signing and review primitives for disposable addon rehearsals.
-
-The signing library is tooling only. No key serialization, network requests,
-script execution or launcher runtime dependency is needed here.
-"""
+"""Offline catalog signing, shared by maintainers and disposable rehearsals."""
 
 from __future__ import annotations
 
@@ -13,12 +9,13 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 import tempfile
 import zipfile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
 
 # Support direct invocation of pilot.py from any working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -106,30 +103,87 @@ def trusted(key_id: str, key: Ed25519PrivateKey, issued: int) -> dict:
                 valid_until=issued + 730 * DAY)
 
 
-class Rehearsal:
-    """One local test run. Only the public bootstrap leaves this process."""
+def load_key(path: Path) -> Ed25519PrivateKey:
+    """Read a private, operator-managed POSIX file. Never write a key to disk."""
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise OSError("use a POSIX signing host with O_NOFOLLOW")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+        info = os.fstat(src.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 4096):
+            raise ValueError("use a private Ed25519 PEM owned by the operator (mode 0600)")
+        key = load_pem_private_key(src.read(4097), password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("expected an Ed25519 key")
+    return key
 
-    def __init__(self, issued: int):
+
+def check_source(source: dict) -> None:
+    if (not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", source["repository"])
+            or source["repository"].split("/")[-1] in {".", ".."}
+            or not re.fullmatch(r"[0-9a-f]{40}", source["revision"])
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*", source["path"])
+            or set(source["path"].split("/")) & {".", ".."}):
+        raise ValueError("source must be pinned to a repository path and revision")
+
+
+class Signer:
+    """A catalog-only signer. Callers must first authenticate the public root."""
+
+    def __init__(self, key_id: str, key: Ed25519PrivateKey, issued: int, root_envelope: dict):
+        root = json.loads(root_envelope["payload"], object_pairs_hook=unique_keys)
+        current = [k for k in root["catalog_keys"] if k["key_id"] == key_id]
+        public = trusted(key_id, key, issued)["public_key"]
+        if (len(current) != 1 or current[0]["public_key"] != public
+                or not root["issued_at"] <= issued < root["expires_at"]
+                or not current[0]["valid_from"] <= issued < current[0]["valid_until"]
+                or any(k["public_key"] == public for k in root["root_keys"])):
+            raise ValueError("expected an active, independent catalog signing key")
         self.issued = issued
-        self.root = Ed25519PrivateKey.generate()
-        self.keys = {name: Ed25519PrivateKey.generate() for name in ("pilot-1", "pilot-2")}
+        self.expiry = min(current[0]["valid_until"], root["expires_at"], issued + 90 * DAY)
+        self.root_envelope = root_envelope
+        self.key_id = key_id
+        self.keys = {key_id: key}
         self.approved = {}
         self.owners = {}
 
-    def bootstrap(self, rotated: bool = False) -> dict:
-        # Keep the old catalog key for > 540 days and verify old ZIP signatures.
-        ids = ("pilot-1", "pilot-2") if rotated else ("pilot-1",)
-        return dict(version=2 if rotated else 1, issued_at=self.issued,
-                    expires_at=self.issued + 730 * DAY, threshold=1,
-                    root_keys=[trusted("pilot-root", self.root, self.issued)],
-                    catalog_keys=[trusted(k, self.keys[k], self.issued) for k in ids])
-
     def rotation(self, rotated: bool) -> dict:
-        payload = compact(self.bootstrap(rotated))
-        signature = sign(self.root, "root", payload.encode())
-        return dict(payload=payload, signatures=[dict(key_id="pilot-root", signature=signature)])
+        if rotated:
+            raise ValueError("root rotation requires separate authorization")
+        return self.root_envelope
+
+    def retain(self, entry: dict, blob: bytes) -> None:
+        """Carry a previously verified release forward from an authenticated site."""
+        if (hashlib.sha256(blob).hexdigest() != entry["sha256"]
+                or len(blob) != entry["size_bytes"]):
+            raise ValueError("reviewed archive changed")
+        addon, version = entry["id"], entry["version"]
+        if (not IDENTIFIER.fullmatch(addon) or not VERSION.fullmatch(version)
+                or self.owners.get(addon, entry["author"]) != entry["author"]):
+            raise ValueError("invalid release identity or multiple owners for one ID")
+        identity = (addon, version)
+        frozen = (blob, compact(entry))
+        if identity in self.approved and self.approved[identity] != frozen:
+            raise ValueError("cannot replace an existing version")
+        self.owners[addon] = entry["author"]
+        self.approved[identity] = frozen
+
+    def package(self, entry: dict, blob: bytes) -> dict:
+        """Seal immutable approved entry metadata and its exact archive."""
+        digest = hashlib.sha256(blob).digest()
+        entry = dict(entry, download_url=ORIGIN + filename(entry["id"], entry["version"]),
+                     size_bytes=len(blob), package_key_id=self.key_id, sha256=digest.hex(),
+                     package_signature=sign(self.keys[self.key_id], "package", digest))
+        self.retain(entry, blob)
+        return entry
 
     def approve(self, files: dict[str, bytes], review: dict) -> dict:
+        """Independent pins apply to the official tree only."""
+        if not review["id"].startswith("irori."):
+            raise ValueError("community releases need authenticated review")
+        return self._source_release(files, review)
+
+    def _source_release(self, files: dict[str, bytes], review: dict) -> dict:
         """Check the independent curator's pin before signing any package."""
         meta = manifest(files)
         addon, version = meta["id"], meta["version"]
@@ -144,17 +198,9 @@ class Rehearsal:
         if addon.startswith("irori.") != (owner == "Irori"):
             raise ValueError("reserved publisher or namespace")
         source = review["source"]
-        if (not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", source["repository"])
-                or not re.fullmatch(r"[0-9a-f]{40}", source["revision"])
-                or not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*", source["path"])
-                or set(source["path"].split("/")) & {".", ".."}):
-            raise ValueError("source must be pinned to a repository path and revision")
-        if addon in self.owners and self.owners[addon] != owner:
-            raise ValueError("multiple owners for one ID")
+        check_source(source)
         blob = archive(files)
-        digest = hashlib.sha256(blob).digest()
         review_archive(blob, files, review["sha256"])
-        identity = (addon, version)
         if review["irori"] != "*" and not (
                 review["irori"].startswith(">=") and VERSION.fullmatch(review["irori"][2:])):
             raise ValueError("expected an explicit minimum version or unconstrained release")
@@ -162,17 +208,9 @@ class Rehearsal:
                     source=source, permissions=meta["permissions"],
                     description=review["description"], tags=review["tags"],
                     l10n={"pt_BR": {"description": review["pt_BR"]}},
-                    download_url=ORIGIN + filename(addon, version), size_bytes=len(blob),
-                    package_signature=sign(self.keys["pilot-1"], "package", digest),
-                    package_key_id="pilot-1", sha256=digest.hex(),
                     details=dict(license=review["license"], compatibility=review["irori"],
                                  changes=review["changes"], permission_purpose=review["purpose"]))
-        frozen = (blob, compact(entry))
-        if identity in self.approved and self.approved[identity] != frozen:
-            raise ValueError("cannot replace an existing version")
-        self.owners[addon] = owner
-        self.approved[identity] = frozen
-        return entry
+        return self.package(entry, blob)
 
     def publish(self, directory: Path, sequence: int, packs: list[dict],
                 releases: list[dict], revoked: list[dict], *, rotate: bool = False) -> None:
@@ -211,16 +249,46 @@ class Rehearsal:
                    and (r["versions"] == "*" or identity[1] in r["versions"]) for r in revoked):
                 raise ValueError("a revoked version cannot be offered")
             install_once(packages / name, blob)
-        key_id = "pilot-2" if rotate else "pilot-1"
-        payload = dict(seq=sequence, issued_at=self.issued, expires_at=self.issued + 90 * DAY,
+        root = self.rotation(rotate)
+        key_id = "pilot-2" if rotate else self.key_id
+        payload = dict(seq=sequence, issued_at=self.issued, expires_at=self.expiry,
                        key_id=key_id, packs=packs, revoked=revoked)
         if releases:
             payload["releases"] = releases
         raw = compact(payload)
         envelope = dict(key_id=key_id, payload=raw,
                         signature=sign(self.keys[key_id], "catalog", raw.encode()))
-        atomic_json(directory / "root.json", self.rotation(rotate))
+        atomic_json(directory / "root.json", root)
         atomic_json(index, envelope)
+
+
+class Rehearsal(Signer):
+    """One local test run. Only the public bootstrap leaves this process."""
+
+    def __init__(self, issued: int):
+        self.issued = issued
+        self.expiry = issued + 90 * DAY
+        self.root = Ed25519PrivateKey.generate()
+        self.keys = {name: Ed25519PrivateKey.generate() for name in ("pilot-1", "pilot-2")}
+        self.key_id = "pilot-1"
+        self.approved = {}
+        self.owners = {}
+
+    def bootstrap(self, rotated: bool = False) -> dict:
+        # Keep the old catalog key for > 540 days and verify old ZIP signatures.
+        ids = ("pilot-1", "pilot-2") if rotated else ("pilot-1",)
+        return dict(version=2 if rotated else 1, issued_at=self.issued,
+                    expires_at=self.issued + 730 * DAY, threshold=1,
+                    root_keys=[trusted("pilot-root", self.root, self.issued)],
+                    catalog_keys=[trusted(k, self.keys[k], self.issued) for k in ids])
+
+    def rotation(self, rotated: bool) -> dict:
+        payload = compact(self.bootstrap(rotated))
+        signature = sign(self.root, "root", payload.encode())
+        return dict(payload=payload, signatures=[dict(key_id="pilot-root", signature=signature)])
+
+    def approve(self, files: dict[str, bytes], review: dict) -> dict:
+        return self._source_release(files, review)
 
 
 def filename(addon: str, version: str) -> str:

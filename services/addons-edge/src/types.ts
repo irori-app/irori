@@ -73,6 +73,9 @@ export type FetchLike = (
 export interface Env {
   DB: D1DatabaseLike;
   STAGING_BUCKET: R2BucketLike;
+  PUBLIC_CATALOG?: Pick<R2BucketLike, "head"> & {
+    get(key: string): Promise<(R2ObjectLike & { body: ReadableStream<Uint8Array> }) | null>;
+  };
 
   // Non-secret vars from wrangler.jsonc
   GITHUB_REPO?: string;

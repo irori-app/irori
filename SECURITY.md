@@ -296,6 +296,8 @@ QuickJS extensions run out of process inside [`crates/ext-host/src/main.rs`](cra
 
 A signed extension review is bound to the ZIP digest, entry, manifest, bundle and prior grant. The worker checks the granted content and persisted critical decisions before running installed code. Only an explicit test can run a candidate with synthetic inputs. Declining a change preserves the prior grant. The last signed index is cached for display and cannot authorize expired releases. An offline client can enforce only previously received decisions.
 
+The [release process](scripts/addons/RELEASE.md) uses independent root and catalog keys and keeps community author and reviewer credentials separate. The edge service only serves reviewed objects from PUBLIC_CATALOG, never from the staging bucket. Release operators must provision distinct stores. A signed permission declaration is informational and must match the archive before a preview can run. The [community handoff](scripts/addons/COMMUNITY.md) requires a separately enrolled owner and a fresh review bound to the protected catalog head.
+
 An isolated rehearsal build requires a test root and a compile-time flag. Its catalog transport reads bounded files under an explicitly selected test directory and cannot fall back to the network. Production builds never accept a runtime trust root or enable the rehearsal via a runtime variable.
 
 ### OS Package Updates and macOS Runtime Verification

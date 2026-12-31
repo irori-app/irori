@@ -1,4 +1,8 @@
-# Local catalog rehearsal
+# Extension catalog
+
+For a production candidate, use the [origin runbook](RELEASE.md) and the [community review process](COMMUNITY.md). These workflows use separate keys and do not deploy anything.
+
+## Local catalog rehearsal
 
 These optional maintainer tools use Python 3.11+ and the Python `cryptography` package with Ed25519 support. Neither ships in Irori. The tools read local files and never upload anything. Use a fresh directory outside the source tree.
 
@@ -8,7 +12,7 @@ python3 scripts/addons/audit.py ../pilot
 python3 -m unittest discover -s scripts -p test_publisher.py
 ```
 
-The generator checks the R48 example sources against the source index and the independent ZIP digests in [reviews.json](reviews.json). The fictitious author of `example.shelf` uses the same review path as the five official examples. Each ZIP contains the exact two reviewed files, stored in a fixed order with a fixed timestamp and permissions. The derived Backlog builds change the title and manifest as specified in `backlog_variant`. The immutable ZIP digest also covers these changes. Each run generates new in-memory signing keys. Identical source inputs yield identical ZIPs across runs, while the trust roots and signatures intentionally differ.
+The generator checks the example sources against the source index and the independent ZIP digests in [reviews.json](reviews.json). The fictitious author of `example.shelf` uses the same review path as the twenty official examples. Each ZIP contains the exact two reviewed files, stored in a fixed order with a fixed timestamp and permissions. The derived Backlog builds change the title and manifest as specified in `backlog_variant`. The immutable ZIP digest also covers these changes. Each run generates new in-memory signing keys. Identical source inputs yield identical ZIPs across runs, while the trust roots and signatures intentionally differ.
 
 For a dedicated test build only, compile the launcher and helper with the generated **public** bootstrap. Keep this directory with this build. A different run will require a new test build.
 
@@ -19,7 +23,7 @@ cargo build --locked --profile quick -p irori -p irori-ext-host
 python3 scripts/addons/audit.py ../pilot --bin "${CARGO_TARGET_DIR:-target}/quick/irori"
 ```
 
-The optional `--bin` runs the ten reviewed ZIPs through `ext check --hub` and `ext test` using temporary homes and synthetic inputs. The verifier compares each package against pinned local source bytes before running it. Never run unknown scripts to evaluate a contribution.
+The optional `--bin` runs the 25 reviewed ZIPs through `ext check --hub` and `ext test` using temporary homes and synthetic inputs. The verifier compares each package against pinned local source bytes before running it. Never run unknown scripts to evaluate a contribution.
 
 ## Walk through the updates
 
@@ -34,7 +38,7 @@ In a disposable profile, choose one directory per launch through `IRORI_REHEARSA
 | 05-advisory | 1.0.2 is withdrawn. The advisory warns about 1.0.1. |
 | 06-revoked | A critical revocation blocks 1.0.1, including after a restart. |
 | 07-recovery | Only 1.0.3 is offered for recovery. Keep prior data. |
-| 08-full | Test all five official extensions and the sample contribution. |
+| 08-full | Test all twenty official extensions and the sample contribution. |
 | 09-rotation | The previous root authorizes the additional catalog key. The new index still verifies the original ZIPs. |
 
 Each snapshot contains a complete `v1` directory. ZIPs are written and checked before the signed catalog is atomically replaced. The catalog expires 90 days after generation. The rotation keeps both keys for 730 days. The pilot is deliberately isolated from operations on any production repository.
@@ -69,11 +73,11 @@ cargo test --locked -p irori-extensions-ui --lib signed_backlog_lifecycle -- --i
 cargo test --locked -p irori-extensions-ui --lib studio_runs_every_pick -- --ignored --nocapture
 ```
 
-For a local Linux kit, copy the two optimized executables and [launch-rehearsal.sh](launch-rehearsal.sh) to the same directory. Name the script `Testar-Irori.sh`. Copy the generated repository to `catalogo/`, add an empty `catalogo/offline/` directory and generate `SHA256SUMS` for the static files. The script starts with the full gallery by default. Arguments 1 through 9 share a different, disposable profile. Quit the app before changing stage. The client cannot accept an older sequence in the same profile. The wrapper starts Irori in offline mode. Simulated catalog reads use only the selected directory. The optional `verificar` argument checks the files and runs the five official ZIPs with synthetic inputs.
+For a local Linux kit, copy the two optimized executables and [launch-rehearsal.sh](launch-rehearsal.sh) to the same directory. Name the script `Testar-Irori.sh`. Copy the generated repository to `catalogo/`, add an empty `catalogo/offline/` directory and generate `SHA256SUMS` for the static files. The script starts with the full gallery by default. Arguments 1 through 9 share a different, disposable profile. Quit the app before changing stage. The client cannot accept an older sequence in the same profile. The wrapper starts Irori in offline mode. Simulated catalog reads use only the selected directory. The optional `verificar` argument checks the files and runs the twenty official ZIPs with synthetic inputs.
 
-In an isolated rehearsal build, `irori ext catalog-check` checks the selected snapshot, root rotation, compatible offers and archive bytes. This command never executes the scripts, writes a grant or installs a package. It updates the trust watermark in the specified test profile. The wrapper's `verificar` mode runs this diagnostic in sequence on a fresh profile and then tests the five official ZIPs with the helper. It deletes only that temporary verification profile on exit.
+In an isolated rehearsal build, `irori ext catalog-check` checks the selected snapshot, root rotation, compatible offers and archive bytes. This command never executes the scripts, writes a grant or installs a package. It updates the trust watermark in the specified test profile. The wrapper's `verificar` mode runs this diagnostic in sequence on a fresh profile and then tests the twenty official ZIPs with the helper. It deletes only that temporary verification profile on exit.
 
-For the migration test, use the public test root and helper as above. Optionally set `IRORI_R48_OFFICIAL` to the absolute path to `examples/extensions/official` from the R48 checkout. The five local projects must remain local until explicit consent.
+For the migration test, use the public test root and helper as above. Optionally set `IRORI_R48_OFFICIAL` to the absolute path to `examples/extensions/official` from the R48 checkout. The original five local projects must remain local until explicit consent.
 
 ```sh
 cargo test --locked -p irori-extensions-ui --lib local_gallery_migration_requires_review -- --ignored --nocapture
@@ -84,3 +88,6 @@ To exercise the deep link resolver before and after loading the authenticated ca
 ```sh
 cargo test --locked -p irori-extensions-ui --lib deep_link_uses_authenticated_release_without_installing -- --ignored --nocapture
 ```
+
+
+To offer a separate fictional library in a local Linux kit, run `python3 scripts/addons/demo.py "$KIT/demo"` before generating SHA256SUMS. Use `./Testar-Irori.sh demo` to initialize the profile once. It has no runnable games, accounts or grants. The other modes remain independent.

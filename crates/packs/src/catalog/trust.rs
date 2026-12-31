@@ -171,6 +171,7 @@ impl AddonsTrustStore {
             (Some(old), _) => {
                 validate_trusted_key_set(&old.root_keys, "persisted root_keys")?;
                 validate_trusted_key_set(&old.catalog_keys, "persisted catalog_keys")?;
+                validate_roles(&old.root_keys, &old.catalog_keys)?;
                 if old.root_version == 0
                     || old.root_threshold == 0
                     || old.root_threshold > old.root_keys.len()
@@ -583,12 +584,39 @@ fn validate_root_payload(root: &RootPayload) -> Result<(), CatalogError> {
     }
     validate_trusted_key_set(&root.root_keys, "root_keys")?;
     validate_trusted_key_set(&root.catalog_keys, "catalog_keys")?;
+    validate_roles(&root.root_keys, &root.catalog_keys)?;
     if root.threshold == 0 || root.threshold > root.root_keys.len() {
         return Err(CatalogError::InvalidRootMetadata(format!(
             "threshold {} must be within 1..={}",
             root.threshold,
             root.root_keys.len()
         )));
+    }
+    Ok(())
+}
+
+// Compare decoded bytes so hex and Base64 encodings cannot hide key reuse.
+fn validate_roles(roots: &[TrustedKey], catalog: &[TrustedKey]) -> Result<(), CatalogError> {
+    let root_keys = roots
+        .iter()
+        .map(TrustedKey::decode_public_key)
+        .collect::<Result<HashSet<_>, _>>()?;
+    for key in catalog {
+        if root_keys.contains(&key.decode_public_key()?) {
+            return Err(CatalogError::InvalidRootMetadata(
+                "independent root and catalog keys required".into(),
+            ));
+        }
+    }
+    if !super::transport::rehearsal_enabled()
+        && roots
+            .iter()
+            .chain(catalog)
+            .any(|key| key.key_id.starts_with("pilot-"))
+    {
+        return Err(CatalogError::InvalidRootMetadata(
+            "rehearsal key in release metadata".into(),
+        ));
     }
     Ok(())
 }

@@ -120,7 +120,7 @@ fn publisher_rehearsal() {
             }
         }
         if matches!(*name, "08-full" | "09-rotation") {
-            assert_eq!(catalog.payload.packs.len(), 6);
+            assert_eq!(catalog.payload.packs.len(), 21);
             assert!(catalog.payload.find_pack("example.shelf").is_some());
         }
         for entry in &catalog.payload.packs {

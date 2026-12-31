@@ -196,12 +196,15 @@ pub(crate) fn open_listing(
     let access = match e.kind {
         AddonKind::Pack => t("settings.addons.perm.none").to_string(),
         AddonKind::Extension => {
-            let note = t("manage.addons.details.review");
-            if details.permission_purpose.trim().is_empty() {
-                note.to_string()
-            } else {
-                format!("{}\n{note}", details.permission_purpose)
+            let mut lines = Vec::new();
+            if !details.permission_purpose.trim().is_empty() {
+                lines.push(details.permission_purpose.clone());
             }
+            if let Some(p) = e.permissions.as_deref() {
+                lines.extend(permission_lines(p, &p.hosts));
+            }
+            lines.push(t("manage.addons.details.review").to_string());
+            lines.join("\n")
         }
     };
     let card = e.clone();
@@ -284,8 +287,7 @@ fn extension_report(ext: &InstalledExtensionInfo) -> String {
     }).to_string()
 }
 
-pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &mut App) {
-    let p = &ext.manifest.permissions;
+fn permission_lines(p: &irori_extensions::ExtensionPermissions, hosts: &[String]) -> Vec<String> {
     let mut lines = capability_items(p, None)
         .into_iter()
         .map(|a| t(a.key).to_string())
@@ -299,12 +301,45 @@ pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &m
             .to_string(),
         );
     }
-    for host in ext.effective_hosts() {
-        lines.push(t_args("settings.addons.perm.host", &[("host", &host)]).to_string());
+    if !p.peers.is_empty() {
+        lines.push(
+            t_args(
+                "settings.addons.perm.peers",
+                &[("peers", &p.peers.join(", "))],
+            )
+            .to_string(),
+        );
+    }
+    if !p.fs_read_roots.is_empty() {
+        lines.push(
+            t_args(
+                "settings.addons.perm.fs_roots",
+                &[("roots", &p.fs_read_roots.join(", "))],
+            )
+            .to_string(),
+        );
+    }
+    if !p.launch_uri_schemes.is_empty() {
+        lines.push(
+            t_args(
+                "settings.addons.perm.uri_schemes",
+                &[("schemes", &p.launch_uri_schemes.join(", "))],
+            )
+            .to_string(),
+        );
+    }
+    for host in hosts {
+        lines.push(t_args("settings.addons.perm.host", &[("host", host)]).to_string());
     }
     if lines.is_empty() {
         lines.push(t("settings.addons.perm.none").to_string());
     }
+    lines
+}
+
+pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &mut App) {
+    let p = &ext.manifest.permissions;
+    let lines = permission_lines(p, &ext.effective_hosts());
     let key = if matches!(ext.status, irori_extensions::ExtensionStatus::Active)
         && irori_ui::backend(cx).ext_host.host_failure().is_some()
     {

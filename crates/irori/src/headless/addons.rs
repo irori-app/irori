@@ -99,6 +99,13 @@ pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliO
 
 pub(super) fn run_ext_command(args: &[String]) -> Result<irori_extensions::dx::ExtCliOutput> {
     #[cfg(feature = "feature-extensions")]
+    if let [command, flag, file] = args
+        && command == "catalog-check"
+        && flag == "--index"
+    {
+        return check_staged_index(file);
+    }
+    #[cfg(feature = "feature-extensions")]
     if irori_packs::catalog::rehearsal_enabled() && args == ["catalog-check"] {
         let result = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -129,4 +136,47 @@ fn submission(
     kind: irori_packs::AddonKind,
 ) -> Result<irori_packs::cli::CliOutput> {
     irori_packs::submission::run(args, kind, irori_extensions::dx::check_submission)
+}
+
+/// Passive packaging check. Use only this binary's embedded root, ignoring
+/// runtime overrides and old profile watermarks. Never record trust or grants.
+#[cfg(feature = "feature-extensions")]
+fn check_staged_index(path: &str) -> Result<irori_extensions::dx::ExtCliOutput> {
+    use anyhow::{Context as _, ensure};
+    use irori_packs::catalog::{
+        AddonsTrustState, CATALOG_BASE_URL, MAX_CATALOG_ENVELOPE_BYTES, MAX_ROOT_ENVELOPE_BYTES,
+        parse_catalog_envelope_bytes, rehearsal_enabled, verify_catalog_envelope,
+    };
+    use std::io::Read as _;
+    let raw = option_env!("IRORI_ADDONS_ROOT_JSON")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("missing embedded catalog root")?;
+    ensure!(
+        raw.len() <= MAX_ROOT_ENVELOPE_BYTES,
+        "oversized embedded root"
+    );
+    let trust = AddonsTrustState::from_bootstrap_root(serde_json::from_str(raw)?)?;
+    let file = std::fs::File::open(path)?;
+    ensure!(
+        file.metadata()?.is_file(),
+        "expected a regular catalog file"
+    );
+    let mut bytes = Vec::new();
+    file.take(MAX_CATALOG_ENVELOPE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    let envelope = parse_catalog_envelope_bytes(&bytes)?;
+    let verified =
+        verify_catalog_envelope(&trust, &envelope, irori_core::util::unix_now().try_into()?)?;
+    let report = serde_json::json!({
+        "rehearsal":rehearsal_enabled(), "origin":CATALOG_BASE_URL,
+        "bootstrap_sha256":irori_packs::sha256_hex(raw.as_bytes()),
+        "index_sha256":irori_packs::sha256_hex(&bytes),
+        "seq":verified.payload.seq, "compatible": verified.payload.packs.len(),
+    });
+    Ok(irori_extensions::dx::ExtCliOutput {
+        exit_code: 0,
+        stdout: format!("{report}\n"),
+        stderr: String::new(),
+    })
 }

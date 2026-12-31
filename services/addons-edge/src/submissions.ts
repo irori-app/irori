@@ -94,7 +94,7 @@ export async function handleSubmissionInit(
   const sha256 = body["sha256"];
   const sizeBytes = body["size_bytes"];
 
-  if (typeof addonId !== "string" || !isValidAddonId(addonId)) {
+  if (typeof addonId !== "string" || !isValidAddonId(addonId) || addonId.startsWith("irori.")) {
     return errorResponse(400, "invalid_addon_id", "addon_id must use reverse-DNS format");
   }
   if (!isValidVersion(version)) {
@@ -211,7 +211,7 @@ export async function handleSubmissionUpload(
   }
 
   const token = await verifyUploadToken(rawToken, env.UPLOAD_TOKEN_SECRET, nowSec);
-  if (!token) {
+  if (!token || token.addon_id.startsWith("irori.")) {
     return errorResponse(401, "invalid_upload_token", "Upload token is invalid or expired");
   }
 
@@ -614,7 +614,7 @@ export async function handleSubmissionFinalize(
   }
 
   const token = await verifyUploadToken(rawToken, env.UPLOAD_TOKEN_SECRET, nowSec);
-  if (!token) {
+  if (!token || token.addon_id.startsWith("irori.")) {
     return errorResponse(401, "invalid_upload_token", "Upload token is invalid or expired");
   }
 

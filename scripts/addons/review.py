@@ -16,6 +16,7 @@ from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import unicodedata
 import zipfile
 
 if __package__:
@@ -51,6 +52,23 @@ def read_entries(data: bytes, limits: dict[str, int]) -> dict[str, bytes]:
     return result
 
 
+def identity(name: str) -> str:
+    normalized = unicodedata.normalize("NFKC", name).strip().casefold()
+    if not normalized.isprintable():
+        raise ValueError("invisible characters or reserved identity")
+    return normalized
+
+
+def read_packet(packet: Path) -> bytes:
+    if packet.is_symlink() or not packet.is_file():
+        raise ValueError("select a regular review packet")
+    with packet.open("rb") as src:
+        raw = src.read(9 * MIB + 1)
+    if len(raw) > 9 * MIB:
+        raise ValueError("select a review packet under 9 MiB")
+    return raw
+
+
 def inspect_packet(raw: bytes) -> tuple[dict, bytes, dict]:
     outer = read_entries(raw, PACKET_LIMITS)
     if outer.keys() != PACKET_LIMITS.keys():
@@ -65,8 +83,9 @@ def inspect_packet(raw: bytes) -> tuple[dict, bytes, dict]:
             or review["sha256"] != sha256(package).hexdigest()
             or review["preview_sha256"] != sha256(outer["preview.png"]).hexdigest()
             or not outer["preview.png"].startswith(b"\x89PNG\r\n\x1a\n")
-            or any(review[k] != meta[k] for k in ("name", "id", "version", "permissions"))
-            or meta["id"].startswith("irori.") or review["author"].strip().casefold() == "irori"
+            or any(pub.compact(review[k]) != pub.compact(meta[k])
+                   for k in ("name", "id", "version", "permissions"))
+            or meta["id"].startswith("irori.") or identity(review["author"]) == "irori"
             or not review["author"].strip()):
         raise ValueError("mismatched review, preview, package, or reserved identity")
     for key in ("license", "compatibility", "changes", "permission_purpose"):
@@ -99,17 +118,14 @@ def check(binary: Path, package: bytes) -> None:
 
 
 def review_packet(args: argparse.Namespace) -> dict:
-    packet = args.packet
-    if packet.is_symlink() or not packet.is_file() or packet.stat().st_size > 9 * MIB:
-        raise ValueError("select a regular review packet under 9 MiB")
-    raw = packet.read_bytes()
+    raw = read_packet(args.packet)
     review, package, files = inspect_packet(raw)
     digest = sha256(raw).hexdigest()
     if not args.decision:
         return {"packet_sha256": digest, "review": review}
     if (args.confirm != digest or not args.output or not args.reviewer or not args.reason
             or not args.reviewer.strip() or not args.reason.strip() or len(args.reason) > 512
-            or args.reviewer.strip().casefold() == review["author"].strip().casefold()):
+            or identity(args.reviewer) == identity(review["author"])):
         raise ValueError("confirm the reviewed packet, independent reviewer, reason and new output")
     if args.decision == "approved":
         if not args.source or not args.bin:
@@ -136,7 +152,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     try:
         print(json.dumps(review_packet(parser.parse_args()), indent=2, allow_nan=False))
-    except (OSError, ValueError, TypeError, KeyError, AttributeError,
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError,
             subprocess.SubprocessError, zipfile.BadZipFile) as error:
         parser.error(str(error))
 

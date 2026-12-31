@@ -1,7 +1,7 @@
 {
   "repository": "irori-app/irori",
-  "revision": "7c9cd13f404d444035100e0432df6d8e6baf0d6d",
-  "reviewer": "R49 rehearsal curator",
+  "revision": "e9794a9769f24a3af0eb85f6ce7d39b7e0d35feb",
+  "reviewer": "R53 offline rehearsal",
   "projects": {
     "irori.backlog": {
       "owner": "Irori",
@@ -9,7 +9,14 @@
       "path": "official/backlog",
       "description": "Find games you have never played and see which are installed.",
       "pt_BR": "Veja quais jogos você nunca jogou e quais já estão instalados.",
-      "tags": ["backlog", "unplayed", "installed", "jogos que nunca joguei", "instalados", "coleção"],
+      "tags": [
+        "backlog",
+        "unplayed",
+        "installed",
+        "jogos que nunca joguei",
+        "instalados",
+        "coleção"
+      ],
       "purpose": "Consulta tempo de jogo e instalação para mostrar os jogos sem sessões na barra lateral.",
       "versions": {
         "1.0.0": {
@@ -51,7 +58,13 @@
       "path": "official/pulse",
       "description": "Group your games by hours played.",
       "pt_BR": "Veja quantos jogos você tem em cada faixa de tempo de jogo.",
-      "tags": ["hours", "playtime", "horas", "tempo de jogo", "estatísticas"],
+      "tags": [
+        "hours",
+        "playtime",
+        "horas",
+        "tempo de jogo",
+        "estatísticas"
+      ],
       "purpose": "Lê o tempo de jogo para desenhar o gráfico da barra lateral.",
       "versions": {
         "1.0.0": {
@@ -68,7 +81,15 @@
       "path": "official/bridge",
       "description": "Compare a local library export without changing progress.",
       "pt_BR": "Compare a biblioteca com um arquivo local sem mudar o progresso.",
-      "tags": ["import", "export", "compare", "importar", "exportar", "comparar", "progresso"],
+      "tags": [
+        "import",
+        "export",
+        "compare",
+        "importar",
+        "exportar",
+        "comparar",
+        "progresso"
+      ],
       "purpose": "Exibe o painel de comparação. O Irori só lê o arquivo que você escolher.",
       "versions": {
         "1.0.0": {
@@ -85,7 +106,12 @@
       "path": "official/insights",
       "description": "Look up Steam reviews on the game page.",
       "pt_BR": "Consulte avaliações da Steam na página do jogo.",
-      "tags": ["reviews", "steam", "requisitos", "avaliações"],
+      "tags": [
+        "reviews",
+        "steam",
+        "requisitos",
+        "avaliações"
+      ],
       "purpose": "Usa o ID do jogo e consulta store.steampowered.com quando você solicita as avaliações.",
       "versions": {
         "1.0.0": {
@@ -102,7 +128,13 @@
       "path": "official/community",
       "description": "Read recent Irori releases in News.",
       "pt_BR": "Acompanhe as versões recentes do Irori nas notícias.",
-      "tags": ["news", "releases", "notícias", "novidades", "atualizações"],
+      "tags": [
+        "news",
+        "releases",
+        "notícias",
+        "novidades",
+        "atualizações"
+      ],
       "purpose": "Consulta api.github.com ao atualizar as notícias e fornece links do github.com.",
       "versions": {
         "1.0.0": {
@@ -113,13 +145,361 @@
         }
       }
     },
+    "irori.copies": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/copies",
+      "description": "Group possible duplicates across stores by title.",
+      "pt_BR": "Encontre possíveis cópias do mesmo jogo em lojas diferentes.",
+      "tags": [
+        "duplicates",
+        "duplicates by title",
+        "duplicados",
+        "cópias",
+        "lojas"
+      ],
+      "purpose": "Compara títulos e lojas na biblioteca visível, sem excluir jogos.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Encontre possíveis cópias do mesmo jogo em lojas diferentes.",
+          "sha256": "9a9515c82bc37763d77bc37e2b391651fec152ad7537feed8d2f3f23d167bb68"
+        }
+      }
+    },
+    "irori.couch": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/couch",
+      "description": "Find local multiplayer games from tags.",
+      "pt_BR": "Descubra jogos com multijogador local pelas etiquetas.",
+      "tags": [
+        "coop",
+        "co-op",
+        "couch",
+        "tela dividida",
+        "multijogador"
+      ],
+      "purpose": "Lê etiquetas e gêneros para criar coleções de jogos locais.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Descubra jogos com multijogador local pelas etiquetas.",
+          "sha256": "401f4977e802e6407c28f52fb24ae9b2b42f6ea9d2f9a1a1356a9aef92cf1af5"
+        }
+      }
+    },
+    "irori.compass": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/compass",
+      "description": "Recommend unplayed games by your favourite genres.",
+      "pt_BR": "Escolha inéditos nos gêneros que você mais joga.",
+      "tags": [
+        "recommendations",
+        "recomendações",
+        "descoberta",
+        "gêneros"
+      ],
+      "purpose": "Usa gêneros e minutos jogados para ordenar sugestões no aparelho.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Escolha inéditos nos gêneros que você mais joga.",
+          "sha256": "53889129124f1280ce6da733bce8455a19f1b14d568f4d6aecddb41fd5030586"
+        }
+      }
+    },
+    "irori.curator": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/curator",
+      "description": "Find games with missing genres or tags.",
+      "pt_BR": "Encontre jogos sem gêneros ou etiquetas.",
+      "tags": [
+        "metadata",
+        "missing",
+        "metadados",
+        "etiquetas",
+        "gêneros"
+      ],
+      "purpose": "Inspeciona gêneros e etiquetas sem alterar a biblioteca.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Encontre jogos sem gêneros ou etiquetas.",
+          "sha256": "a25c3347123117506f3b699562bb279d9ab815c11b94cfd86b971d6ce47118f8"
+        }
+      }
+    },
+    "irori.shuffle": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/shuffle",
+      "description": "Draw a random game from your visible library.",
+      "pt_BR": "Sorteie um jogo da sua biblioteca.",
+      "tags": [
+        "random",
+        "draw",
+        "sorteio",
+        "aleatório"
+      ],
+      "purpose": "Consulta o número de jogos e a posição sorteada quando você pede.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Sorteie um jogo da sua biblioteca.",
+          "sha256": "c88185b4c244f6d5f2754d0d89db8aa5fac68e27eb774097dae4eb11789007ed"
+        }
+      }
+    },
+    "irori.pin": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/pin",
+      "description": "Save games to a play-later collection.",
+      "pt_BR": "Guarde um jogo para jogar depois na coleção Irori Pin.",
+      "tags": [
+        "save",
+        "play later",
+        "lista",
+        "jogar depois",
+        "coleção"
+      ],
+      "purpose": "Consulta coleções e muda a participação em Irori Pin ao tocar em adicionar ou remover.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Guarde um jogo para jogar depois na coleção Irori Pin.",
+          "sha256": "b85def210eb4b36503ab195e5530a74352b721c16d9b7ea2984644849ce60571"
+        }
+      }
+    },
+    "irori.scorecard": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/scorecard",
+      "description": "Rate a game locally or clear your rating.",
+      "pt_BR": "Dê uma nota pessoal ao jogo ou remova a avaliação.",
+      "tags": [
+        "rating",
+        "score",
+        "nota pessoal",
+        "avaliação"
+      ],
+      "purpose": "Consulta a nota local e só a altera ou apaga pelo botão correspondente.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Dê uma nota pessoal ao jogo ou remova a avaliação.",
+          "sha256": "bea94e2545faef920b0aba60510901869f89bffda1c69f8c4571bf9122a5720f"
+        }
+      }
+    },
+    "irori.atlas": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/atlas",
+      "description": "Compare installed games and library size by store.",
+      "pt_BR": "Compare jogos instalados e o tamanho da biblioteca por loja.",
+      "tags": [
+        "stores",
+        "distribution",
+        "lojas",
+        "instalados",
+        "estatísticas"
+      ],
+      "purpose": "Agrupa jogos da biblioteca visível por loja e estado da instalação.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Compare jogos instalados e o tamanho da biblioteca por loja.",
+          "sha256": "01d1653a267a497d33407793397f83c8bf8db4960b47a32adbf3b76b3a66d4bf"
+        }
+      }
+    },
+    "irori.journal": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/journal",
+      "description": "Browse recent sessions for a game.",
+      "pt_BR": "Consulte o diário de partidas de um jogo por página.",
+      "tags": [
+        "sessions",
+        "history",
+        "diário",
+        "histórico",
+        "sessões"
+      ],
+      "purpose": "Lê o histórico local de sessões do jogo selecionado.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Consulte o diário de partidas de um jogo por página.",
+          "sha256": "7a7a0ab42e577a8a5e07ceddfa114289f8eb1dd866b692a34bf7883db44fad98"
+        }
+      }
+    },
+    "irori.rhythm": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/rhythm",
+      "description": "Check how often a play session fits your break.",
+      "pt_BR": "Veja quantas partidas cabem no tempo que você tem.",
+      "tags": [
+        "median",
+        "time",
+        "intervalo",
+        "tempo disponível",
+        "duração"
+      ],
+      "purpose": "Lê até 30 sessões do jogo para comparar a duração com o intervalo escolhido.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Veja quantas partidas cabem no tempo que você tem.",
+          "sha256": "5702b944e8043358de9fd62da970a8d65aead7a3e780c98fe3ac550555240a53"
+        }
+      }
+    },
+    "irori.laurels": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/laurels",
+      "description": "Browse achievements in the order you earned them.",
+      "pt_BR": "Revise as conquistas do jogo por data.",
+      "tags": [
+        "achievements",
+        "trophies",
+        "conquistas",
+        "troféus"
+      ],
+      "purpose": "Consulta as conquistas já obtidas no jogo selecionado.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Revise as conquistas do jogo por data.",
+          "sha256": "b38297ca992dbecb3099af7c4ed9f219c1786129249b9d990d13d5b3d8b3b349"
+        }
+      }
+    },
+    "irori.highlights": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/highlights",
+      "description": "Match achievement unlocks to recent sessions.",
+      "pt_BR": "Relembre partidas em que você desbloqueou conquistas.",
+      "tags": [
+        "highlights",
+        "sessions",
+        "destaques",
+        "partidas",
+        "conquistas"
+      ],
+      "purpose": "Cruza localmente até 30 sessões com até 100 conquistas do jogo.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Relembre partidas em que você desbloqueou conquistas.",
+          "sha256": "00e26610b01cb28d73cdceec1c66780711a8f824df8cc07c8bde72cf7df62612"
+        }
+      }
+    },
+    "irori.milestone": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/milestone",
+      "description": "Track games close to your playtime goal.",
+      "pt_BR": "Acompanhe sua meta de horas por jogo.",
+      "tags": [
+        "goals",
+        "hours",
+        "metas",
+        "horas",
+        "progresso"
+      ],
+      "purpose": "Lê o tempo jogado e agrupa títulos próximos da meta ou que já a atingiram.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Acompanhe sua meta de horas por jogo.",
+          "sha256": "43896a634c8a70371e63286c8c8218efc8842ea839aba9f51d2b8c01650ca7db"
+        }
+      }
+    },
+    "irori.queue": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/queue",
+      "description": "Inspect and pause or resume the entire download queue.",
+      "pt_BR": "Confira, pause ou retome toda a fila de downloads.",
+      "tags": [
+        "queue",
+        "pause",
+        "resume",
+        "downloads",
+        "pausar",
+        "retomar",
+        "fila"
+      ],
+      "purpose": "Consulta a fila. Um clique explícito pode pausar ou retomar todos os downloads.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Confira, pause ou retome toda a fila de downloads.",
+          "sha256": "aa42ad4a1fa9169c5f8cdbb4b225b33997b8a98a2812d41a9d0b818895bfec84"
+        }
+      }
+    },
+    "irori.bandwidth": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/bandwidth",
+      "description": "Estimate transfer time at a chosen network speed.",
+      "pt_BR": "Estime o tempo de transferência pela velocidade da conexão.",
+      "tags": [
+        "bandwidth",
+        "size",
+        "downloads",
+        "velocidade",
+        "tempo",
+        "mbps"
+      ],
+      "purpose": "Lê volumes da fila para estimar o tempo total desde o início. Não mede a rede.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": ">=1.7.1",
+          "changes": "Estime o tempo de transferência pela velocidade da conexão.",
+          "sha256": "dffc3c817712298d114f3d06378adc12c3ce098bb3da631eacba2d87b4cf3e1b"
+        }
+      }
+    },
     "example.shelf": {
       "owner": "Autora fictícia do ensaio R49",
       "license": "GPL-3.0-or-later",
       "path": "desktop/first-session",
       "description": "Example contribution with a first-session collection.",
       "pt_BR": "Contribuição fictícia com uma coleção para a primeira partida.",
-      "tags": ["first session", "primeira partida", "exemplo"],
+      "tags": [
+        "first session",
+        "primeira partida",
+        "exemplo"
+      ],
       "purpose": "Lê o tempo de jogo para listar jogos instalados sem sessões.",
       "versions": {
         "1.0.0": {

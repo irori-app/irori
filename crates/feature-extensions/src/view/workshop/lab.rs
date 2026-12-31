@@ -456,8 +456,15 @@ mod distribution {
     fn studio_runs_every_pick_on_disk_and_from_the_zip() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/official");
         let temp = tempfile::tempdir().unwrap();
-        for name in ["backlog", "pulse", "community", "insights", "bridge"] {
-            let project = base.join(name);
+        let mut projects: Vec<_> = std::fs::read_dir(base)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_dir())
+            .collect();
+        projects.sort();
+        assert!(projects.len() >= 20);
+        for project in projects {
+            let name = project.file_name().unwrap().to_str().unwrap();
             let zip = temp.path().join(format!("{name}.zip"));
             let lab = Lab::default();
             let before = lab.test(&project).unwrap();

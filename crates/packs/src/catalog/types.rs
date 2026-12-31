@@ -372,6 +372,9 @@ pub struct CatalogPackEntry {
     /// Optional explicit signing key ID for this package (defaults to catalog `key_id`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_key_id: Option<String>,
+    /// Signed, informational manifest declaration. Never a grant. Absent on legacy offers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<std::sync::Arc<irori_addon_options::ExtensionPermissions>>,
     #[serde(default)]
     pub size_bytes: u64,
     /// Canonical 4-to-5 color seed enabling 1-frame Quick Peek without downloading `.zip`.
