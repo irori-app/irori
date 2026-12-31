@@ -1,18 +1,20 @@
 //! Discovery, import, and follow/takeover of recompilations installed by
 //! RecompLauncher or Quiver Launcher.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::InstallPlatform;
 use irori_core_io::json_store;
 use irori_recomp_api::{
-    Catalog, CatalogEntry, CatalogSource, ExternalInstallEntry, Os, parse_quiver_installs,
-    parse_recomplauncher_library,
+    Catalog, CatalogEntry, CatalogSource, ExternalInputCopy, ExternalInstallEntry,
+    ExternalLaunchOptions, Os, parse_quiver_installs, parse_recomplauncher_library,
 };
 
-use crate::records::{BroughtRecord, ByodState, InstalledRecord, Layout, ReleaseManifest};
+use crate::manifest_runtime;
+use crate::reconcile;
+use crate::records::{BroughtRecord, InstalledRecord, Layout, ReleaseManifest};
 use crate::{RecompStore, extract};
 
 /// Maximum single play session duration accepted from an external launcher (30 days).
@@ -42,11 +44,13 @@ pub struct ExternalRecomp {
     pub played_secs: u64,
     pub last_played: i64,
     pub sessions: Vec<(i64, u64)>,
+    pub inputs: BTreeMap<String, ExternalInputCopy>,
+    pub launch_options: ExternalLaunchOptions,
     pub dismissed: bool,
 }
 
 /// Result returned when an external recompilation is imported so the shell can
-/// merge playtime, sessions, and Wine prefix settings.
+/// merge playtime, sessions, Wine prefix, and player launch options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedExternalRecomp {
     pub app_name: String,
@@ -57,6 +61,7 @@ pub struct ImportedExternalRecomp {
     pub played_secs: u64,
     pub last_played: i64,
     pub sessions: Vec<(i64, u64)>,
+    pub launch_options: ExternalLaunchOptions,
 }
 
 fn platform_of(os: Os) -> InstallPlatform {
@@ -166,7 +171,7 @@ pub(crate) fn read_external_entries(
     }
 }
 
-fn resolve_executable(
+pub(crate) fn resolve_executable(
     entry: &ExternalInstallEntry,
     catalog_entry: Option<&CatalogEntry>,
     title: &str,
@@ -190,7 +195,13 @@ fn resolve_executable(
     if !entry.folder.is_dir() {
         return None;
     }
-    let mut preferred = entry.preferred_executables.clone();
+    let mut preferred = Vec::new();
+    if let Some(m) = manifest_runtime::load_manifest(&entry.folder)
+        && let Some(start) = m.start
+    {
+        preferred.extend(start.program);
+    }
+    preferred.extend(entry.preferred_executables.iter().cloned());
     if let Some(cat) = catalog_entry {
         if let Some(start) = cat.boot.as_ref().and_then(|b| b.start.clone()) {
             preferred.push(start);
@@ -370,6 +381,8 @@ impl RecompStore {
                         played_secs: entry.played_secs,
                         last_played: entry.last_played,
                         sessions: filter_sessions(&entry.sessions),
+                        inputs: entry.inputs,
+                        launch_options: entry.launch_options,
                     });
                 }
             }
@@ -398,15 +411,31 @@ impl RecompStore {
             bail!("{} is already in your library", item.title);
         }
 
-        let folder_for_size = item.folder.clone();
-        let size = Self::blocking(move || extract::folder_size(&folder_for_size))
-            .await
-            .unwrap_or(0);
+        let folder_for_scan = item.folder.clone();
+        let catalog_boot = catalog_entry.as_ref().and_then(|c| c.boot.clone());
+        let ext_inputs = item.inputs.clone();
+        let (size, eff_boot, byod, input_paths, manifest_note) = Self::blocking(move || {
+            let size = extract::folder_size(&folder_for_scan);
+            let manifest = manifest_runtime::load_manifest(&folder_for_scan);
+            let eff_boot =
+                manifest_runtime::effective_boot(catalog_boot.as_ref(), manifest.as_ref());
+            let (byod, input_paths) = manifest_runtime::resolve_external_byod(
+                &folder_for_scan,
+                eff_boot.as_ref(),
+                manifest.as_ref(),
+                &ext_inputs,
+            );
+            let manifest_note = manifest.and_then(|m| m.player_note);
+            (size, eff_boot, byod, input_paths, manifest_note)
+        })
+        .await?;
         let rel_exe = item
             .executable
             .strip_prefix(&item.folder)
             .map(|p| p.to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|_| item.executable.to_string_lossy().into_owned());
+        let player_note =
+            manifest_note.or_else(|| eff_boot.as_ref().and_then(|b| b.player_note.clone()));
 
         let record = InstalledRecord {
             installed: true,
@@ -434,6 +463,7 @@ impl RecompStore {
                 external_id: item.external_id.clone(),
                 prefix: item.prefix.clone(),
                 handed_over: false,
+                launch_options_imported: true,
             }),
             platform: item.platform,
             install_path: item.folder.to_string_lossy().into_owned(),
@@ -446,13 +476,10 @@ impl RecompStore {
             art_background: catalog_entry.as_ref().and_then(|c| c.hero.clone()),
             art_logo: catalog_entry.as_ref().and_then(|c| c.logo.clone()),
             needs: catalog_entry.as_ref().and_then(|c| c.needs.clone()),
-            player_note: catalog_entry
-                .as_ref()
-                .and_then(|c| c.boot.as_ref())
-                .and_then(|b| b.player_note.clone()),
-            boot: catalog_entry.as_ref().and_then(|c| c.boot.clone()),
-            // External launchers already set up or manage their own copies.
-            byod: ByodState::NotNeeded,
+            player_note,
+            boot: eff_boot,
+            byod,
+            input_paths,
             first_run_shown: true,
             pinned_version: false,
         };
@@ -472,6 +499,7 @@ impl RecompStore {
             played_secs: item.played_secs,
             last_played: item.last_played,
             sessions: item.sessions,
+            launch_options: item.launch_options,
         })
     }
 
@@ -506,8 +534,9 @@ impl RecompStore {
             return Ok(false);
         }
 
-        let updates: Vec<(String, InstalledRecord)> = Self::blocking(move || {
+        let (updates, pending_launch) = Self::blocking(move || {
             let mut changed = Vec::new();
+            let mut pending = Vec::new();
             let mut entries_cache: HashMap<(CatalogSource, PathBuf), Vec<ExternalInstallEntry>> =
                 HashMap::new();
             for (app_name, mut rec) in candidates {
@@ -521,49 +550,20 @@ impl RecompStore {
                     continue;
                 };
                 let cat_entry = catalog.as_deref().and_then(|c| c.find(&app_name));
-                let Some((exe, new_platform)) = resolve_executable(entry, cat_entry, &rec.title)
-                else {
-                    continue;
-                };
-                let rel_exe = exe
-                    .strip_prefix(&entry.folder)
-                    .map(|p| p.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_else(|_| exe.to_string_lossy().into_owned());
-                let new_folder = entry.folder.to_string_lossy().into_owned();
-                let new_version = if entry.version.is_empty() {
-                    rec.version.clone()
-                } else {
-                    entry.version.clone()
-                };
-                if (
-                    new_version.as_str(),
-                    new_folder.as_str(),
-                    rel_exe.as_str(),
-                    new_platform,
-                ) == (
-                    rec.version.as_str(),
-                    rec.install_path.as_str(),
-                    rec.executable.as_str(),
-                    rec.platform,
-                ) {
-                    continue;
+                let (rec_changed, opts) =
+                    reconcile::reconcile_external_record(&mut rec, entry, cat_entry, true);
+                if let Some(opts) = opts {
+                    pending.push((app_name.clone(), opts));
                 }
-                rec.version = new_version;
-                rec.tag = entry.version.clone();
-                rec.asset_name = entry.asset.clone();
-                if let Some(sha) = &entry.sha256 {
-                    rec.sha256 = Some(sha.clone());
+                if rec_changed {
+                    changed.push((app_name, rec));
                 }
-                rec.install_path = new_folder;
-                rec.executable = rel_exe;
-                rec.platform = new_platform;
-                rec.size = extract::folder_size(&entry.folder);
-                changed.push((app_name, rec));
             }
-            changed
+            (changed, pending)
         })
         .await?;
 
+        self.queue_pending_launch_options(pending_launch);
         if updates.is_empty() {
             return Ok(false);
         }

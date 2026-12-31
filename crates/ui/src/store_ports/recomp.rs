@@ -61,6 +61,11 @@ pub struct ImportedExternalRecomp {
     pub played_secs: u64,
     pub last_played: i64,
     pub sessions: Vec<(i64, u64)>,
+    pub launch_args: Option<String>,
+    pub launch_env: Vec<(String, String)>,
+    pub launch_wrappers: Vec<(String, String)>,
+    pub use_game_mode: bool,
+    pub show_mangohud: bool,
 }
 
 /// Format a host filesystem path for either native execution or Wine (`Z:\...`).

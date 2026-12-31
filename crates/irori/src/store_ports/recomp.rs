@@ -318,7 +318,12 @@ impl RecompPort for RecompPortImpl {
     async fn import_external_recomp(&self, key: &str) -> Result<ImportedExternalRecomp> {
         let imp = self.0.import_external_recomp(key).await?;
         Ok(move_fields!(imp => ImportedExternalRecomp {
-            app_name, title, platform, prefix, played_secs, last_played, sessions
+            app_name, title, platform, prefix, played_secs, last_played, sessions;
+            launch_args: imp.launch_options.args,
+            launch_env: imp.launch_options.env,
+            launch_wrappers: imp.launch_options.wrappers,
+            use_game_mode: imp.launch_options.game_mode,
+            show_mangohud: imp.launch_options.mangohud,
         }))
     }
     async fn dismiss_external_recomps(&self, keys: Vec<String>) -> Result<()> {

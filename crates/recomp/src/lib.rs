@@ -28,7 +28,8 @@ pub use catalog::{
     TitleGroup,
 };
 pub use external_launchers::{
-    ExternalInstallEntry, is_clean_abs_path, parse_quiver_installs, parse_recomplauncher_library,
+    ExternalInputCopy, ExternalInstallEntry, ExternalLaunchOptions, is_clean_abs_path,
+    parse_quiver_installs, parse_recomplauncher_library,
 };
 pub use manifest::{Manifest, ManifestInput, ManifestStart, safe_rel_path};
 pub use match_asset::{Arch, AssetKind, Os, PickedAsset, ReleaseAsset, classify_asset, pick_asset};

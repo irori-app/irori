@@ -268,6 +268,8 @@ pub(super) fn parse_quiver_v3_library(data_dir: &Path) -> Vec<ExternalInstallEnt
                 played_secs: 0,
                 last_played: 0,
                 sessions: Vec::new(),
+                inputs: std::collections::BTreeMap::new(),
+                launch_options: super::ExternalLaunchOptions::default(),
             })
         })
         .collect()

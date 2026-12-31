@@ -765,6 +765,79 @@ fn game_variables_merge_over_the_defaults() {
 }
 
 #[test]
+fn merge_external_launch_options_populates_missing_and_preserves_user_overrides() {
+    let mut ov = GameSettingsOverrides::default();
+    let changed = ov.merge_external_launch_options(
+        Some("--fullscreen --fps 60"),
+        &[("FOO".into(), "1".into()), ("BAR".into(), "two".into())],
+        &[("gamescope".into(), "-W 1920 --".into())],
+        true,
+        true,
+    );
+    assert!(changed);
+    assert_eq!(
+        ov.0["launcherArgs"],
+        serde_json::json!("--fullscreen --fps 60")
+    );
+    assert_eq!(
+        ov.0["enviromentOptions"],
+        serde_json::json!([
+            {"key": "FOO", "value": "1"},
+            {"key": "BAR", "value": "two"},
+        ])
+    );
+    assert_eq!(
+        ov.0["wrapperOptions"],
+        serde_json::json!([{"exe": "gamescope", "args": "-W 1920 --"}])
+    );
+    assert_eq!(ov.0["useGameMode"], serde_json::json!(true));
+    assert_eq!(ov.0["showMangohud"], serde_json::json!(true));
+
+    // Re-running with identical options is a no-op.
+    assert!(!ov.merge_external_launch_options(
+        Some("--fullscreen --fps 60"),
+        &[("FOO".into(), "1".into())],
+        &[("gamescope".into(), "-W 1920 --".into())],
+        true,
+        true,
+    ));
+
+    // Existing user overrides and `iroriRemoved` tombstones are preserved.
+    let mut user = GameSettingsOverrides::default();
+    user.set("launcherArgs", serde_json::json!("--my-arg"));
+    user.set(
+        "enviromentOptions",
+        serde_json::json!([
+            {"key": "FOO", "value": "custom"},
+            {"key": "BLOCKED", "iroriRemoved": true},
+        ]),
+    );
+    user.set("useGameMode", serde_json::json!(false));
+    let merged = user.merge_external_launch_options(
+        Some("--external-arg"),
+        &[
+            ("FOO".into(), "1".into()),
+            ("BLOCKED".into(), "1".into()),
+            ("NEW_VAR".into(), "ok".into()),
+        ],
+        &[],
+        true,
+        false,
+    );
+    assert!(merged);
+    assert_eq!(user.0["launcherArgs"], serde_json::json!("--my-arg"));
+    assert_eq!(user.0["useGameMode"], serde_json::json!(false));
+    assert_eq!(
+        user.0["enviromentOptions"],
+        serde_json::json!([
+            {"key": "FOO", "value": "custom"},
+            {"key": "BLOCKED", "iroriRemoved": true},
+            {"key": "NEW_VAR", "value": "ok"},
+        ])
+    );
+}
+
+#[test]
 fn engine_options_merge_option_by_option() {
     let mut defaults = GameSettings::default();
     let options = |pairs: &[(&str, Value)]| -> Map<String, Value> {

@@ -179,6 +179,98 @@ impl GameSettingsOverrides {
             None => self.reset(HIDDEN_DETAIL_ROWS_KEY),
         }
     }
+
+    /// Merge player launch options imported from an external launcher
+    /// (RecompLauncher or Quiver) without overwriting any setting already
+    /// customized in Irori. Returns `true` if at least one override changed.
+    pub fn merge_external_launch_options(
+        &mut self,
+        args: Option<&str>,
+        env: &[(String, String)],
+        wrappers: &[(String, String)],
+        game_mode: bool,
+        mangohud: bool,
+    ) -> bool {
+        let mut changed = false;
+
+        if let Some(arg_str) = args.map(str::trim).filter(|s| !s.is_empty()) {
+            let has_args = self
+                .0
+                .get("launcherArgs")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+            if !has_args {
+                self.set("launcherArgs", Value::String(arg_str.to_owned()));
+                changed = true;
+            }
+        }
+
+        if !env.is_empty() {
+            let mut list: Vec<Value> = self
+                .0
+                .get("enviromentOptions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut env_changed = false;
+            for (k, v) in env {
+                let key = k.trim();
+                if key.is_empty() {
+                    continue;
+                }
+                let exists = list
+                    .iter()
+                    .any(|item| item.get("key").and_then(Value::as_str) == Some(key));
+                if !exists {
+                    list.push(serde_json::json!({ "key": key, "value": v }));
+                    env_changed = true;
+                }
+            }
+            if env_changed {
+                self.set("enviromentOptions", Value::Array(list));
+                changed = true;
+            }
+        }
+
+        if !wrappers.is_empty() {
+            let mut list: Vec<Value> = self
+                .0
+                .get("wrapperOptions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut wrap_changed = false;
+            for (exe, w_args) in wrappers {
+                let exe = exe.trim();
+                if exe.is_empty() {
+                    continue;
+                }
+                let exists = list
+                    .iter()
+                    .any(|item| item.get("exe").and_then(Value::as_str) == Some(exe));
+                if !exists {
+                    list.push(serde_json::json!({ "exe": exe, "args": w_args }));
+                    wrap_changed = true;
+                }
+            }
+            if wrap_changed {
+                self.set("wrapperOptions", Value::Array(list));
+                changed = true;
+            }
+        }
+
+        if game_mode && !self.is_overridden("useGameMode") {
+            self.set("useGameMode", Value::Bool(true));
+            changed = true;
+        }
+        if mangohud && !self.is_overridden("showMangohud") {
+            self.set("showMangohud", Value::Bool(true));
+            changed = true;
+        }
+
+        changed
+    }
 }
 
 fn override_of(defaults: &Map<String, Value>, key: &str, value: Value) -> Option<Value> {

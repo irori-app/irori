@@ -337,6 +337,11 @@ impl RecompPort for TestRecomp {
             played_secs: imp.played_secs,
             last_played: imp.last_played,
             sessions: imp.sessions,
+            launch_args: imp.launch_options.args,
+            launch_env: imp.launch_options.env,
+            launch_wrappers: imp.launch_options.wrappers,
+            use_game_mode: imp.launch_options.game_mode,
+            show_mangohud: imp.launch_options.mangohud,
         })
     }
     async fn dismiss_external_recomps(&self, keys: Vec<String>) -> Result<()> {

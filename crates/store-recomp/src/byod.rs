@@ -449,7 +449,7 @@ pub fn unlink_byod_in_install(install_dir: &Path, state: &ByodState) {
                     let _ = std::fs::remove_file(&target);
                 }
             }
-            LinkKind::FlagOrEnv => {}
+            LinkKind::FlagOrEnv | LinkKind::ExternalPlaced => {}
         }
     }
 }

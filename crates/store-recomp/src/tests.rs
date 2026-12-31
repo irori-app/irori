@@ -3,6 +3,8 @@
 
 mod achievements;
 mod dual_and_import;
+mod external_inputs;
+mod external_repair;
 mod web_release;
 
 use std::io::Write as _;
