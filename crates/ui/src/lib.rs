@@ -36,7 +36,7 @@ pub use irori_extensions as extensions;
 pub use irori_rich_text::web_url::{web_url, web_url_display};
 pub use irori_ui_kit::{
     ext_collections, focus_zones, middle_scroll, motion, panel_deck, pointer_activity, popovers,
-    tooltip, treemap,
+    smooth_scroll, tooltip, treemap,
 };
 pub use media::{animated_backdrop, art_picker, audio, media_picker};
 pub use models::{Models, models};

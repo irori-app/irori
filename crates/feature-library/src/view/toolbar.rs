@@ -650,6 +650,7 @@ impl LibraryView {
     /// Scroll `item` into view, as little as needed, clear of the toolbar
     /// held over the list's top.
     pub(super) fn reveal_item(&mut self, item: usize) {
+        self.scroll.cancel();
         let sizes = self.frame.sizes.clone();
         let item_top = sizes[..item.min(sizes.len())]
             .iter()

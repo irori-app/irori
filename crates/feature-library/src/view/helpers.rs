@@ -317,6 +317,9 @@ impl LibraryView {
         }
         self.density = ui.density;
         self.ui_prefs = ui.clone();
+        if irori_ui::style::reduce_motion(cx) {
+            self.scroll.cancel();
+        }
         if !self.compat_active() {
             self.cancel_compat();
         }
