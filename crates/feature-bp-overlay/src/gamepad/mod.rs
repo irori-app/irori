@@ -173,13 +173,18 @@ pub fn install(cx: &mut App) {
         let statuses = models.statuses.clone();
         let mut game = crate::overlay::running_game(cx);
         update_guide_capture(&shared, cx);
-        let shared = shared.clone();
+        let status_shared = shared.clone();
         cx.observe(&statuses, move |_, cx| {
             let next = crate::overlay::running_game(cx);
             if next != game {
                 game = next;
-                notify_guide_focus(&shared, cx);
+                notify_guide_focus(&status_shared, cx);
             }
+        })
+        .detach();
+        let closed_shared = shared.clone();
+        cx.on_window_closed(move |cx, closed_id| {
+            notify_guide_focus_excluding(&closed_shared, Some(closed_id), cx);
         })
         .detach();
     }
@@ -297,24 +302,40 @@ fn guide_wanted(
 }
 
 #[cfg(target_os = "linux")]
-fn guide_wanted_now(shared: &SharedConfig, cx: &App) -> bool {
+fn guide_wanted_now(
+    shared: &SharedConfig,
+    excluding: Option<gpui_kit::WindowId>,
+    cx: &App,
+) -> bool {
+    let focused = cx
+        .active_window()
+        .is_some_and(|w| Some(w.window_id()) != excluding);
     guide_wanted(
         &crate::overlay::prefs(cx),
         shared.chords(),
         irori_core::platform::in_steam_game_mode(),
         game_running(cx),
-        cx.active_window().is_some(),
+        focused,
     )
 }
 
 #[cfg(target_os = "linux")]
 fn update_guide_capture(shared: &SharedConfig, cx: &App) {
-    shared.set_guide_in_game(guide_wanted_now(shared, cx));
+    shared.set_guide_in_game(guide_wanted_now(shared, None, cx));
 }
 
 #[cfg(target_os = "linux")]
 fn notify_guide_focus(shared: &SharedConfig, cx: &App) {
-    shared.notify_focus_change(guide_wanted_now(shared, cx));
+    notify_guide_focus_excluding(shared, None, cx);
+}
+
+#[cfg(target_os = "linux")]
+fn notify_guide_focus_excluding(
+    shared: &SharedConfig,
+    excluding: Option<gpui_kit::WindowId>,
+    cx: &App,
+) {
+    shared.notify_focus_change(guide_wanted_now(shared, excluding, cx));
 }
 
 /// One of Irori's windows gained or lost the focus: the reader lets go of a

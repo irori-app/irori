@@ -762,3 +762,48 @@ fn guide_toggle_cooldown_allows_prompt_retoggle_within_back_start_window() {
         "deliberate Guide press at 300ms must not be swallowed by 750ms Back+Start cooldown"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn closing_active_window_to_tray_arms_in_game_guide_capture(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
+    let game = irori_core::GameId::new(irori_core::Runner::Sideload, "tray-hide-guide");
+    backend.statuses.set(&game, irori_core::StatusKind::Playing);
+    let window = cx.add_window(|_, cx| Plain {
+        first: cx.focus_handle(),
+        second: cx.focus_handle(),
+    });
+    cx.update_window(window.into(), |_, w, _| w.activate_window())
+        .unwrap();
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        install(cx);
+    });
+    cx.run_until_parked();
+
+    let shared = cx.read(|cx| shared_config(cx).expect("gamepad shared config"));
+    assert!(cx.read(game_running), "game status must be Playing");
+    let f0 = shared.focus_changes.load(Ordering::Acquire);
+    shared.set_guide_in_game(false);
+    assert_eq!(
+        shared.focus_changes.load(Ordering::Acquire),
+        f0,
+        "Guide capture must stay off while Irori's main window is still active"
+    );
+
+    cx.update_window(window.into(), |_, w, _| w.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+
+    let f1 = shared.focus_changes.load(Ordering::Acquire);
+    assert!(f1 > f0, "closing window must advance focus_changes");
+    shared.set_guide_in_game(true);
+    assert_eq!(
+        shared.focus_changes.load(Ordering::Acquire),
+        f1,
+        "closing the active main window to tray while a game plays must arm in-game Guide capture"
+    );
+}

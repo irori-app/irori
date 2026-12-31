@@ -133,6 +133,9 @@ impl Backend {
         let game = self
             .game_process(id)
             .ok_or_else(|| anyhow::anyhow!("The game isn't running"))?;
+        if self.isolated {
+            return Ok(Minimized::Unsupported);
+        }
         irori_platform::game_window::minimize(game).await
     }
 
