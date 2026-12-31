@@ -14,9 +14,24 @@ pub struct SidebarCommand {
     pub(super) ext: String,
     pub(super) id: String,
     revision: u64,
+    query: Option<String>,
 }
 
 impl SidebarCommand {
+    /// Only opted-in search commands accept text. No keystrokes go to the worker.
+    pub fn for_query(&self, text: &str) -> Option<Self> {
+        let keyword = self.id.strip_prefix("search_")?;
+        let (word, value) = text.trim().split_once(char::is_whitespace)?;
+        let value = value.trim();
+        if !keyword.eq_ignore_ascii_case(word) || !valid_query(value) {
+            return None;
+        }
+        Some(Self {
+            query: Some(value.into()),
+            label: format!("{} · {value}", self.label),
+            ..self.clone()
+        })
+    }
     pub(crate) fn matches_command(&self, ext: &str, id: &str) -> bool {
         self.ext == ext && self.id == id
     }
@@ -51,6 +66,7 @@ pub fn palette_commands(cx: &App) -> Vec<SidebarCommand> {
             ext: command.ext_id,
             id: command.action_id,
             revision: command.revision,
+            query: None,
         })
         .collect();
     let Some(sections) = cached(cx) else {
@@ -78,6 +94,7 @@ pub fn palette_commands(cx: &App) -> Vec<SidebarCommand> {
                     ext: sec.ext_id.clone(),
                     id: action_id.clone(),
                     revision: host.extension_revision(),
+                    query: None,
                 });
             }
         }
@@ -85,8 +102,40 @@ pub fn palette_commands(cx: &App) -> Vec<SidebarCommand> {
     items
 }
 
+struct ActiveSearch(CancellationToken);
+impl Global for ActiveSearch {}
+
 pub fn run_palette_command(command: SidebarCommand, w: &mut Window, cx: &mut App) {
-    if !palette_commands(cx).contains(&command) {
+    let available = palette_commands(cx);
+    if let Some(q) = command.query.as_ref() {
+        let Some(original) = available
+            .iter()
+            .find(|c| c.matches_command(&command.ext, &command.id))
+        else {
+            return;
+        };
+        let Some(keyword) = original.id.strip_prefix("search_") else {
+            return;
+        };
+        if original.for_query(&format!("{keyword} {q}")).as_ref() != Some(&command) {
+            return;
+        }
+        if let Some(old) = cx.try_global::<ActiveSearch>() {
+            old.0.cancel();
+        }
+        let cancel = CancellationToken::new();
+        cx.set_global(ActiveSearch(cancel.clone()));
+        dispatch(
+            command.ext,
+            command.id,
+            Some(Value::String(q.clone())),
+            cancel,
+            w,
+            cx,
+        );
+        return;
+    }
+    if !available.contains(&command) {
         return;
     }
     dispatch(
@@ -295,7 +344,19 @@ mod tests {
             ext: "example.compass".into(),
             id: "reset".into(),
             revision: 1,
+            query: None,
         };
+        let query = SidebarCommand {
+            id: "search_wiki".into(),
+            ..original.clone()
+        };
+        assert_eq!(
+            query.for_query("wiki orbital").unwrap().query.as_deref(),
+            Some("orbital")
+        );
+        assert!(query.for_query("wiki ").is_none());
+        assert!(query.for_query("news orbital").is_none());
+        assert!(original.for_query("reset orbital").is_none());
         let cached = [original.clone()];
         let mut stale = original.clone();
         stale.revision += 1;

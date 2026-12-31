@@ -48,7 +48,7 @@ pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
         stdout = format!(
             "{} (offline, {} ms)\nRequested permissions: {}\n",
             report["id"].as_str().unwrap_or_default(),
-            report["now_ms"],
+            report["elapsed_ms"],
             report["permissions"]
         );
         if let Some(events) = report["results"].as_object() {
@@ -80,7 +80,14 @@ fn read_fixture(file: &str) -> Result<Value> {
 }
 
 fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
-    let flags = ["--event", "--input", "--now-ms", "--responses"];
+    let start = std::time::Instant::now();
+    let flags = [
+        "--event",
+        "--input",
+        "--now-ms",
+        "--responses",
+        "--scenario",
+    ];
     let args: Vec<_> = args
         .iter()
         .filter(|a| a.as_str() != "--json")
@@ -140,24 +147,48 @@ fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
             );
         }
     }
-    let input = flag_value(&args, "--input")
+    let mut input = flag_value(&args, "--input")
         .map(|f| read_fixture(f))
         .transpose()?;
     if input.is_some() && events.len() != 1 {
         bail!("--input: select one event with --event NAME");
     }
-    let responses = flag_value(&args,"--responses").map(|f|read_fixture(f)).transpose()?
-        .unwrap_or_else(||json!({"https://example.org/covers.json":{"covers":["https://example.org/lantern.jpg"]}}));
+    let scenario = flag_value(&args, "--scenario").map_or("normal", String::as_str);
+    if !matches!(scenario, "normal" | "empty" | "unavailable" | "denied") {
+        bail!("--scenario: use normal, empty, unavailable or denied");
+    }
+    let mut built_in: Value = serde_json::from_str(include_str!(
+        "../../../../examples/extensions/responses.json"
+    ))?;
+    built_in["https://example.org/covers.json"] =
+        json!({"covers":["https://example.org/lantern.jpg"]});
+    let responses = flag_value(&args, "--responses")
+        .map(|f| read_fixture(f))
+        .transpose()?
+        .unwrap_or(built_in);
+    if scenario == "empty" && input.is_none() && events.as_slice() == ["collection.filter"] {
+        input = Some(json!({"games":[]}));
+    }
+    let mode = scenario.to_owned();
     let responses = Arc::new(responses);
+    let missing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let incomplete = missing.clone();
     host.set_reverse_rpc_handler(Arc::new(move |ctx, request| {
-        let result = mock(&ctx, &request, &responses).map_err(|err| RpcError {
-            code: -32000,
-            message: err.to_string(),
-            data: None,
+        let result = mock(&ctx, &request, &responses, &mode).map_err(|err| {
+            if mode == "normal" {
+                incomplete.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            RpcError {
+                code: -32000,
+                message: err.to_string(),
+                data: None,
+            }
         });
         Box::pin(async move { result })
     }));
     // Use indirect eval to preserve the bundle's own directive prologue.
+    let visual = super::visual::generated(&bundle);
+    let empty = scenario == "empty";
     let source = format!(
         "{}(0,eval)({});",
         CLOCK.replace("__TIME__", &now.to_string()),
@@ -168,15 +199,48 @@ fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
         .enable_all()
         .build()?;
     let results = rt.block_on(async {
-        let result = exercise(&host, &manifest, &events, input).await;
+        let result = exercise(&host, &manifest, &events, input, visual, empty).await;
         host.shutdown().await;
         result
     })?;
-    Ok(json!({"ok":true,"id":manifest.id,"now_ms":now,
-        "permissions":requested_permissions(&manifest.permissions)?, "results":results}))
+    if missing.load(std::sync::atomic::Ordering::Relaxed) {
+        bail!(
+            "Incomplete scenario. Supply mock responses with --responses or select a failure scenario."
+        );
+    }
+    let outcome = results.get("ui.action");
+    let exercised = outcome.is_some_and(|v| !v.is_null());
+    let expected = if scenario == "normal"
+        && flag_value(&args, "--input").is_none()
+        && flag_value(&args, "--responses").is_none()
+    {
+        match manifest.id.as_str() {
+            "irori.insights" if outcome.is_some() => {
+                Some(results.pointer("/ui.action/node/children/0/value") == Some(&json!("80%")))
+            }
+            "irori.community" if results.get("feed.items").is_some() => {
+                Some(results.pointer("/feed.items/0/title") == Some(&json!("Demo")))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if expected == Some(false) {
+        bail!("Sample output did not match. Check the requested event and its response.");
+    }
+    Ok(
+        json!({"ok":true,"id":manifest.id,"now_ms":now,"elapsed_ms":start.elapsed().as_millis(),"scenario":scenario,"action_called":outcome.is_some(),"action_returned":exercised,"expected":expected,
+        "permissions":requested_permissions(&manifest.permissions)?, "results":results}),
+    )
 }
 
-fn mock(ctx: &ReverseRpcContext, req: &RpcRequest, responses: &Value) -> Result<Value> {
+fn mock(
+    ctx: &ReverseRpcContext,
+    req: &RpcRequest,
+    responses: &Value,
+    scenario: &str,
+) -> Result<Value> {
     match req.method.as_str() {
         "host.ping" => Ok(json!({"ok":true,"ext_id":ctx.key.ext_id,"slot_id":ctx.key.slot_id})),
         "host.http.fetch" => {
@@ -185,6 +249,12 @@ fn mock(ctx: &ReverseRpcContext, req: &RpcRequest, responses: &Value) -> Result<
                 .context("host.http.fetch requires url")?;
             validate_declared_origin(&ctx.manifest.permissions.hosts, url)
                 .map_err(|err| anyhow::anyhow!("permissions.hosts: {err}"))?;
+            match scenario {
+                "denied" => bail!("Simulated permission denied"),
+                "unavailable" => return Ok(json!({"status":503,"headers":{},"body":"{}"})),
+                "empty" => return Ok(json!({"status":200,"headers":{},"body":"[]"})),
+                _ => {}
+            }
             let body = responses
                 .get(url)
                 .context("missing mock. Use --responses with a URL to JSON body map")?;
@@ -204,15 +274,23 @@ async fn exercise(
     manifest: &ExtensionManifest,
     events: &[&str],
     input: Option<Value>,
+    visual: bool,
+    empty: bool,
 ) -> Result<Value> {
     let key = WorkerKey::default_slot(&manifest.id);
     let mut output = serde_json::Map::new();
     let samples: Vec<Value> =
         serde_json::from_str(SAMPLES).context("read bundled hook fixtures")?;
     for &event in events {
-        let payload = input
-            .clone()
-            .unwrap_or_else(|| sample(&samples, event, manifest));
+        let payload = input.clone().unwrap_or_else(|| match event {
+            "collection.filter" if empty => json!({"games":[]}),
+            "collection.filter"
+                if visual || matches!(manifest.id.as_str(), "irori.backlog" | "irori.pulse") =>
+            {
+                super::visual::fixture()
+            }
+            _ => sample(&samples, event, manifest),
+        });
         let slot = if matches!(event, "ui.slot" | "ui.action") {
             Some(
                 serde_json::from_value::<UiSlotKind>(payload["slot"].clone())
@@ -277,6 +355,9 @@ async fn exercise(
 const SAMPLES: &str = include_str!("../../fixtures/hooks.json");
 
 fn sample(samples: &[Value], event: &str, m: &ExtensionManifest) -> Value {
+    if event == "ui.action" && m.id == "irori.insights" {
+        return json!({"slot":"game_page_section","action_id":"reviews","game":{"runner":"steam","app_name":"123","title":"Lantern Trail"}});
+    }
     let mut input = samples
         .iter()
         .find(|sample| sample.get("key").and_then(Value::as_str) == Some(event))
@@ -296,7 +377,11 @@ fn sample(samples: &[Value], event: &str, m: &ExtensionManifest) -> Value {
         if matches!(slot, Some("sidebar_page" | "bigpicture_shelf")) {
             input = json!({"slot":slot,"os":"linux"});
             if event == "ui.action" {
-                input["action_id"] = json!("refresh");
+                input["action_id"] = json!(if m.id == "irori.pulse" {
+                    "explain"
+                } else {
+                    "refresh"
+                });
             }
         } else {
             input["slot"] = json!(slot);

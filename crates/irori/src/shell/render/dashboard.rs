@@ -69,6 +69,20 @@ impl AppShell {
         } else {
             content
         };
+        #[cfg(feature = "feature-extensions")]
+        let content = if matches!(route, Route::Stats | Route::Game(_))
+            && let Some(entry) = irori_extensions_ui::slot_host::placement::desktop_entry(
+                matches!(route, Route::Game(_)),
+                cx,
+            ) {
+            v_flex()
+                .size_full()
+                .child(entry)
+                .child(div().flex_1().min_h_0().w_full().child(content))
+                .into_any_element()
+        } else {
+            content
+        };
         let bottom = show_sidebar
             .then(|| {
                 Self::search_at(

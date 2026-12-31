@@ -7,6 +7,7 @@ pub mod projects;
 pub mod snapshot;
 mod test_runner;
 mod validate;
+pub mod visual;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -515,7 +516,31 @@ fn collect_recursive(root: &Path, cur: &Path, out: &mut Vec<(String, PathBuf)>) 
         if name_str.contains('\\') {
             bail!("extension filenames cannot contain backslashes");
         }
-        if name_str.starts_with('.') {
+        // Fixtures, release paperwork and local secrets are never runtime inputs.
+        let lower = name_str.to_ascii_lowercase();
+        if name_str.starts_with('.')
+            || matches!(
+                lower.as_str(),
+                "fixtures"
+                    | "tests"
+                    | "__tests__"
+                    | "mocks"
+                    | "input.json"
+                    | "responses.json"
+                    | "release.json"
+                    | "credentials.json"
+                    | "secrets.json"
+                    | "tokens.json"
+                    | "grants.json"
+                    | "auth.json"
+                    | "node_modules"
+            )
+            || lower.ends_with(".test.js")
+            || lower.ends_with(".spec.js")
+            || lower.rsplit_once('.').is_some_and(|(_, ext)| {
+                matches!(ext, "env" | "pem" | "key" | "p12" | "pfx" | "zip")
+            })
+        {
             continue;
         }
         let ftype = entry.file_type()?;

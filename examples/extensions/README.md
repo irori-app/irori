@@ -1,8 +1,19 @@
 # Make your first Irori extension
 
-Let's put a **Ready** badge on a game cover. You need Irori and a text editor. Everything in this example works offline.
+Open **Stores → Addons**. Try searching for **installed games I have never played**. Choose **Backlog → Test offline** to see sample results without installing anything. The same button works for all five [Irori picks](official/README.md). Only test code you trust.
 
-**Prefer buttons?** Open **Stores → Addons → Create an extension** if available. Pick a starter, choose a new folder and edit `index.js`. Use **Test offline** to try your code with sample data. **Test and pack** tests the ZIP and saves it under a new name outside the project. Both buttons run code. Only use them with projects you trust.
+## Start without code
+
+1. Choose **Create an extension → Visual → Panel**. Name it **First play**.
+2. Keep **Installed** and **Never played** checked. The preview shows Aurora and Solstice. Turn off **Installed** to add Bruma, then choose **Undo**.
+3. Choose **Save as**. Give the new folder an ID like `community.first`. Use **Test offline** for fictional games or **Try for this session** to review access to your own library. Quit Irori to end the trial.
+4. To keep it, choose **Review and install**. To share it, choose **Test and pack** and save the ZIP outside the project folder.
+
+Choose **Collections** for a library filter or **Badges** for a fixed label on every cover. Leave **Share values** off unless you want other desktop panels or themes to show the data. You can reopen the folder and save a copy. Editing the generated JavaScript or manifest switches the project to code mode on reopen.
+
+## Prefer JavaScript?
+
+Choose **JavaScript** in the same window for five starter projects. Edit `index.js` in a text editor. Try the [three desktop examples](desktop/README.md) for per-game labels, palette search and local categories. Here is how to make a **Ready** badge from the terminal.
 
 ## 1. Create a badge
 
@@ -42,6 +53,8 @@ Only run the last command on your own or trusted code in a build with `ext test`
 Check that Irori has fully quit before starting the preview. If the app says the extension helper is missing, update or reinstall the full package from your usual source. Choose **Retry** in Addons. If your build offers `irori ext doctor --probe`, use it to check the installation without loading an extension.
 
 ![The missing helper warning in Addons with Retry and Copy diagnostics](../../docs/images/extensions/repair.webp)
+
+For more detail, see [the Studio guide](STUDIO.md). It covers test scenarios, local permissions, troubleshooting and sharing.
 
 ## Try another idea
 

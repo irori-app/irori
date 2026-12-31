@@ -86,6 +86,9 @@ declare namespace irori {
     ranked?: boolean;
     /** Permit other desktop panels to display this summary without sharing game keys with scripts. */
     public?: boolean;
+    /** Public values only. Unknown and hidden keys are discarded. */
+    value?: string | boolean | number;
+    values?: Record<string, string | boolean | number>;
     /** Optional chart values. Up to 28 integers between 0 and 65535. */
     series?: number[];
     /** Optional unsigned count and one line of plain text, at most 64 characters. */
@@ -342,6 +345,15 @@ declare namespace irori {
     | "store.launch_plan"
     | "store.after_exit"
     | `store.${string}`;
+
+  /** Feature flags in matching desktop builds. Use irori.capabilities?.() on older API 1 hosts.
+   * These describe supported features, never permission grants or installed extensions. */
+  export function capabilities(): Readonly<{
+    api: 1;
+    collectionValues: boolean;
+    paletteSearch: boolean;
+    desktopReview: boolean;
+  }>;
 
   export function registerHook<K extends keyof StarterHooks>(
     hook: K,

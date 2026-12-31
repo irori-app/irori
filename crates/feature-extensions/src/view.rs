@@ -90,8 +90,9 @@ impl AddonsView {
         });
         let query = cx
             .new(|cx| InputState::new(window, cx).placeholder(t("settings.addons.runtime.search")));
-        let input_sub = cx.subscribe_in(&query, window, |_, _, ev, _, cx| {
+        let input_sub = cx.subscribe_in(&query, window, |this, _, ev, _, cx| {
             if matches!(ev, InputEvent::Change) {
+                this.featured = None;
                 cx.notify();
             }
         });
@@ -208,7 +209,9 @@ impl AddonsView {
                 .rounded(CAPSULE_RADIUS)
                 .icon(IconName::BookOpen)
                 .label(t("settings.addons.runtime.create"))
-                .on_click(|_, w, cx| workshop::open_studio(w, cx)),
+                .on_click(
+                    cx.listener(|_, _, w, cx| workshop::open_studio(cx.weak_entity(), None, w, cx)),
+                ),
         )
     }
     fn filter_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -269,16 +272,23 @@ impl AddonsView {
             .iter()
             .find(|ext| Some(&ext.manifest.id) == self.selected.as_ref())
             .or_else(|| extensions.first());
-        if wide
-            && self.tab == AddonsTab::Extensions
+        if self.tab == AddonsTab::Extensions
             && let Some(ext) = active
         {
+            if !wide {
+                return v_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(rows)
+                    .child(self.details(ext, false, cx))
+                    .into_any_element();
+            }
             h_flex()
                 .w_full()
                 .gap_3()
                 .items_start()
                 .child(div().flex_1().min_w_0().child(rows))
-                .child(self.details(ext, cx))
+                .child(self.details(ext, true, cx))
                 .into_any_element()
         } else {
             rows.into_any_element()
@@ -336,14 +346,17 @@ impl Render for AddonsView {
         }
 
         let wide = crate::slots_prefs::viewport_width_rems(window) >= 67.;
-        if !self.loading
-            && !self.snapshot.suppressed
-            && self.tab != AddonsTab::Packs
-            && query.trim().is_empty()
-        {
-            body = body.child(self.gallery(wide, cx));
+        let show = !self.loading && !self.snapshot.suppressed && self.tab != AddonsTab::Packs;
+        let picks = if show {
+            gallery::matching(&query)
+        } else {
+            Vec::new()
+        };
+        let found = !picks.is_empty() && !query.trim().is_empty();
+        if !picks.is_empty() {
+            body = body.child(self.gallery(wide, found, &picks, cx));
         }
-        if extensions.is_empty() && packs.is_empty() && !self.loading {
+        if extensions.is_empty() && packs.is_empty() && !self.loading && !found {
             let filtered = !query.trim().is_empty();
             let title = if filtered {
                 t("manage.addons.catalog.empty_filtered")

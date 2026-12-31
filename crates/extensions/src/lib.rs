@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod host_api;
 pub mod inventory;
 pub mod sandbox;
+pub mod shortcuts;
 pub mod sign_in;
 pub mod ui_slot;
 pub mod ui_slot_runner;

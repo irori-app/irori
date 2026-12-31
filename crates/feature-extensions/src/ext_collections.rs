@@ -103,6 +103,12 @@ async fn evaluate_inputs(
             let mut collection = ExtCollection::new(r.ext_id, r.id, r.name, r.game_keys);
             collection.thumbnails = thumbnails;
             collection.public = r.public;
+            let display = |v: serde_json::Value| match v {
+                serde_json::Value::String(s) => s,
+                other => other.to_string(),
+            };
+            collection.value = r.value.map(display);
+            collection.values = r.values.into_iter().map(|(k, v)| (k, display(v))).collect();
             collection.ranks = ranks;
             collection.series = r.series;
             collection.metric = r.metric;

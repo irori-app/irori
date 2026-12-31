@@ -51,11 +51,9 @@
       "alt": "The Pronto badge in the lower left of a fictional Solstice cover. The text comes from the offline test response. Capture in Portuguese.",
       "keywords": "extension irori ext new check build test --ext-dev badge ui-slot ui.slot irori.d.ts game_card_badge selo cartão desenvolver extensão teste unknown_ui_slot",
       "steps": [
-        "Use a terminal with irori and its matching irori-ext-host installed together. Run the first two commands in an empty workspace.",
-        "Open community.lantern/index.js. Change the text from Community Lantern to Ready and save.",
-        "Run the remaining commands. Use ext test on builds that list it in irori --help. The offline sample needs only game_card_badge. Do not add access to your library or accounts.",
-        "In a throwaway copy, try game_card_badg instead of game_card_badge under permissions.ui_slots. Repeat the check. The unknown_ui_slot error points to the misspelling. Restore the final e and check again.",
-        "To see the label on a cover, quit Irori, including the tray icon. Run irori --ext-dev community.lantern and approve the badge for this session. Open Library. Quit to end the preview."
+        "Without code, choose Create an extension → Visual → Badges. Enter Ready, save as community.ready and choose Test offline. You can stop here.",
+        "To try JavaScript, run the first two commands below. In community.lantern/index.js change Community Lantern to Ready. Save and run the remaining commands.",
+        "Only the badge permission is needed. Try for this session shows the result on your own covers after approval. Quit Irori to end the trial."
       ],
       "commands": "irori ext new community.lantern --kind ui-slot\nirori ext check community.lantern --hub\nirori ext test community.lantern --event ui.slot --json\nirori ext build community.lantern\nirori ext check community.lantern.irori-ext.zip --hub",
       "check": "The result contains a badge with the new label. The simulated run installs nothing.",
@@ -396,11 +394,9 @@
       "alt": "O selo Pronto no canto inferior esquerdo da capa fictícia de Solstice. O texto veio da resposta do teste offline.",
       "keywords": "extension irori ext new check build test --ext-dev badge ui-slot ui.slot irori.d.ts game_card_badge selo cartão desenvolver extensão teste unknown_ui_slot",
       "steps": [
-        "Use o terminal com irori e a versão correspondente de irori-ext-host instalados juntos. Rode os dois primeiros comandos em uma pasta de trabalho vazia.",
-        "Abra community.lantern/index.js. Troque Community Lantern por Pronto e salve.",
-        "Execute os comandos restantes. Use ext test em versões que o listam em irori --help. O exemplo offline precisa apenas de game_card_badge. Não adicione acesso à biblioteca ou às contas.",
-        "Numa cópia de teste, troque game_card_badge por game_card_badg em permissions.ui_slots. Repita a verificação. O erro unknown_ui_slot aponta a grafia incorreta. Reponha o e final e confira de novo.",
-        "Para ver o selo na capa, feche o Irori inclusive na bandeja. Execute irori --ext-dev community.lantern e aprove o selo para esta sessão. Abra a biblioteca. Feche o Irori para encerrar a prévia."
+        "Sem código, escolha Criar uma extensão → Visual → Insígnias. Digite Pronto, salve como community.ready e escolha Testar offline. Pode parar aqui.",
+        "Para testar JavaScript, execute os dois primeiros comandos abaixo. Em community.lantern/index.js, troque Community Lantern por Pronto. Salve e execute os outros comandos.",
+        "Só é preciso permitir o selo. Testar nesta sessão mostra o resultado nas suas capas após a aprovação. Feche o Irori para encerrar."
       ],
       "commands": "irori ext new community.lantern --kind ui-slot\nirori ext check community.lantern --hub\nirori ext test community.lantern --event ui.slot --json\nirori ext build community.lantern\nirori ext check community.lantern.irori-ext.zip --hub",
       "check": "O resultado mostra um selo com o novo texto. O teste simulado não instala nada.",

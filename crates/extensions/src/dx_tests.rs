@@ -281,3 +281,28 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
         assert_eq!(bundle, source);
     }
 }
+
+#[test]
+fn exclude_local_fixtures_secrets_and_nested_archives_from_distribution() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("community.private");
+    handle_ext_new(&dir, ExtensionKind::Collection).unwrap();
+    std::fs::create_dir(dir.join("fixtures")).unwrap();
+    for name in [
+        "fixtures/data.json",
+        "input.json",
+        "RESPONSEs.json",
+        "tokens.json",
+        "signing.key",
+        "TEST.ZIP",
+        "secrets.json",
+        "release.json",
+        "demo.test.js",
+    ] {
+        std::fs::write(dir.join(name), "private").unwrap();
+    }
+    std::fs::write(dir.join("assets.json"), "{}").unwrap();
+    let files = collect_package_files(&dir).unwrap();
+    assert!(files.iter().any(|(name, _)| name == "assets.json"));
+    assert_eq!(files.len(), 5);
+}

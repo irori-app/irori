@@ -9,12 +9,12 @@ use irori_ui::theme::UiColors;
 use std::path::Path;
 
 #[derive(Clone, Copy)]
-struct Edition {
+pub(super) struct Edition {
     name: &'static str,
     id: &'static str,
     caption: &'static str,
-    manifest: &'static str,
-    script: &'static str,
+    pub(super) manifest: &'static str,
+    pub(super) script: &'static str,
 }
 macro_rules! edition {
     ($slug:literal, $name:literal,$caption:literal) => {
@@ -60,6 +60,112 @@ impl Edition {
     }
 }
 
+fn matches(task: &str, entry: Edition, caption: &str) -> bool {
+    let words = match entry.id {
+        "irori.backlog" => {
+            "unplayed never opened installed first play session backlog instalados instalado nunca abri joguei jogados jogado sem jogar primeira partida fila pendentes zerados"
+        }
+        "irori.pulse" => {
+            "hours most played stats chart statistics jogados horas tempo estatísticas estatisticas gráfico grafico mais"
+        }
+        "irori.insights" => {
+            "steam reviews requirements hardware avaliações avaliacoes requisitos críticas notas recomendações"
+        }
+        "irori.bridge" => {
+            "import export compare progress achievements snapshots comparar conquistas progresso importar exportar"
+        }
+        _ => {
+            "release notes news updates notícias noticias novidades atualizações atualizacoes github"
+        }
+    };
+    let index = format!("{} {} {caption} {words}", entry.name, entry.id).to_lowercase();
+    let mut meaningful = false;
+    for word in task
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+    {
+        if matches!(
+            word,
+            "os" | "as"
+                | "de"
+                | "dos"
+                | "da"
+                | "que"
+                | "eu"
+                | "para"
+                | "meus"
+                | "jogos"
+                | "jogo"
+                | "the"
+                | "my"
+                | "games"
+                | "game"
+                | "i"
+                | "have"
+                | "ve"
+                | "to"
+                | "an"
+                | "a"
+                | "and"
+                | "e"
+                | "com"
+                | "ainda"
+                | "não"
+                | "nao"
+                | "em"
+                | "ver"
+                | "find"
+                | "show"
+                | "me"
+                | "played"
+        ) {
+            continue;
+        }
+        meaningful = true;
+        if !index.contains(word) {
+            return false;
+        }
+    }
+    meaningful || index.contains(task)
+}
+
+pub(super) fn matching(query: &str) -> Vec<usize> {
+    let q = query.trim().to_lowercase();
+    PICKS
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| {
+            (q.is_empty() || matches(&q, *entry, &t(entry.caption))).then_some(i)
+        })
+        .collect()
+}
+
+fn open_page(id: &str, w: &mut Window, cx: &mut App) {
+    use irori_ui::components::{ModalShellSpec, open_modal_shell};
+    if let Some(page) = crate::slot_host::sidebar_pages(cx)
+        .into_iter()
+        .find(|p| p.ext_id == id)
+    {
+        let body = (page.render_page)(w, cx);
+        open_modal_shell(
+            ModalShellSpec {
+                title: page.title,
+                width_rems: 42.,
+                ..Default::default()
+            },
+            Rc::new(move |_, _| {
+                div()
+                    .w_full()
+                    .h(rems(21.))
+                    .child(body.clone())
+                    .into_any_element()
+            }),
+            None,
+            w,
+            cx,
+        );
+    }
+}
 impl AddonsView {
     fn review_pick(&self, pick: Edition, w: &mut Window, cx: &mut Context<Self>) {
         if self.snapshot.suppressed || self.snapshot.find_extension(pick.id).is_some() {
@@ -77,10 +183,22 @@ impl AddonsView {
         });
         self.review_extension(task, w, cx);
     }
-    pub(super) fn gallery(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn gallery(
+        &self,
+        wide: bool,
+        searching: bool,
+        picks: &[usize],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let c = UiColors::of(cx);
         let first = self.snapshot.extensions.is_empty() || self.tab == AddonsTab::Extensions;
-        let current = self.featured.unwrap_or(if first { 0 } else { PICKS.len() });
+        let current = if searching {
+            self.featured
+                .filter(|i| picks.contains(i))
+                .unwrap_or(picks[0])
+        } else {
+            self.featured.unwrap_or(if first { 0 } else { PICKS.len() })
+        };
         let mut line = h_flex().w_full().gap_1().flex_wrap().items_center().child(
             Button::new("extension-examples")
                 .small()
@@ -99,7 +217,8 @@ impl AddonsView {
         let Some(pick) = PICKS.get(current).copied() else {
             return line.into_any_element();
         };
-        for (i, entry) in PICKS.iter().enumerate() {
+        for &i in picks {
+            let entry = PICKS[i];
             let mut btn = Button::new(ElementId::Name(format!("gallery-{i}").into()))
                 .small()
                 .rounded(CAPSULE_RADIUS)
@@ -120,18 +239,63 @@ impl AddonsView {
             .gap_1()
             .child(div().font_semibold().text_color(c.primary).child(pick.name))
             .child(div().text_sm().whitespace_normal().child(t(pick.caption)));
+        let access = match current {
+            0 | 1 => format!(
+                "{} · {}",
+                t("settings.addons.perm.library_read"),
+                t("settings.addons.runtime.sidebar")
+            ),
+            2 => format!(
+                "{} · store.steampowered.com",
+                t("settings.addons.perm.library_read")
+            ),
+            3 => t("settings.addons.runtime.sidebar").to_string(),
+            _ => "api.github.com · github.com".into(),
+        };
+        title = title.child(
+            div()
+                .text_xs()
+                .whitespace_normal()
+                .text_color(c.muted)
+                .child(format!("Irori · 1.0.0 · API 1 · {access}")),
+        );
+        let can_open = installed
+            && crate::slot_host::sidebar_pages(cx)
+                .iter()
+                .any(|p| p.ext_id == pick.id);
         title = title.flex_1().min_w(rems(11.));
         let action = Button::new("pick-install")
             .small()
             .outline()
             .rounded(CAPSULE_RADIUS)
-            .label(t(if installed {
+            .label(t(if can_open {
+                "ui.notify.action_open"
+            } else if installed {
                 "addons.label.installed_mods"
             } else {
                 "manage.addons.catalog.preview_review_extension"
             }))
-            .disabled(installed)
-            .on_click(cx.listener(move |this, _, w, cx| this.review_pick(pick, w, cx)));
+            .disabled(installed && !can_open)
+            .on_click(cx.listener(move |this, _, w, cx| {
+                if can_open {
+                    open_page(pick.id, w, cx)
+                } else {
+                    this.review_pick(pick, w, cx)
+                }
+            }));
+        let actions = h_flex()
+            .gap_1()
+            .flex_wrap()
+            .child(
+                Button::new("pick-test")
+                    .small()
+                    .ghost()
+                    .label(t("settings.addons.workshop.test"))
+                    .on_click(cx.listener(move |_, _, w, cx| {
+                        workshop::open_studio(cx.weak_entity(), Some(pick), w, cx)
+                    })),
+            )
+            .child(action);
         let mut content = h_flex()
             .w_full()
             .flex_wrap()
@@ -154,12 +318,13 @@ impl AddonsView {
             .gap_2()
             .w_full()
             .child(line)
-            .child(content.child(title).child(action))
+            .child(content.child(title).child(actions))
             .into_any_element()
     }
     pub(super) fn details(
         &self,
         ext: &InstalledExtensionInfo,
+        wide: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
@@ -180,6 +345,9 @@ impl AddonsView {
                     .truncate()
                     .child(format!("{} · {}", m.id, m.version)),
             );
+        if !wide {
+            body = body.w_full();
+        }
         if !m.commands.is_empty() {
             body = body.child(
                 div()
@@ -202,7 +370,11 @@ impl AddonsView {
                     .iter()
                     .find(|item| item.matches_command(&m.id, &command.action_id))
                 {
-                    body = body.child(crate::slot_host::desk_keys::buttons(cmd, cx));
+                    body = body.child(crate::slot_host::desk_keys::buttons(
+                        cmd,
+                        ext.grant.as_ref(),
+                        cx,
+                    ));
                 }
             }
         }
@@ -239,6 +411,22 @@ impl AddonsView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn task_search_works_without_knowing_the_name() {
+        for q in [
+            "jogos instalados que nunca abri",
+            "installed games i have never played",
+            "unplayed",
+            "primeira partida",
+        ] {
+            let hits: Vec<_> = super::PICKS
+                .iter()
+                .filter(|p| super::matches(q, **p, ""))
+                .map(|p| p.id)
+                .collect();
+            assert_eq!(hits, vec!["irori.backlog"]);
+        }
+    }
     #[test]
     fn all_five_packages_use_the_strict_install_path() {
         let mut ids = std::collections::HashSet::new();

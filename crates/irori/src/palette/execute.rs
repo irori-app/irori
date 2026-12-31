@@ -29,7 +29,16 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);
         }),
         P::ToggleFullscreen => window.toggle_fullscreen(),
-        P::AddGame => window.defer(cx, irori_import_dialogs::open_add_game_dialog),
+        P::AddGame => window.defer(cx, |w, cx| {
+            #[cfg(feature = "feature-extensions")]
+            irori_extensions_ui::slot_host::placement::add_game(
+                irori_import_dialogs::open_add_game_dialog,
+                w,
+                cx,
+            );
+            #[cfg(not(feature = "feature-extensions"))]
+            irori_import_dialogs::open_add_game_dialog(w, cx);
+        }),
         #[cfg(feature = "feature-wine")]
         P::NewWinePrefix => window.defer(cx, irori_wine::open_new_prefix_modal),
         P::ImportGogInstallers => window.defer(cx, irori_game::open_import_installers_dialog),

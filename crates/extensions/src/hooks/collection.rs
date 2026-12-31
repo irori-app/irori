@@ -160,6 +160,21 @@ fn extract_game_key(entry: &Value) -> Option<String> {
     }
 }
 
+fn scalar(v: &Value) -> Option<Value> {
+    match v {
+        Value::String(s)
+            if !s.trim().is_empty()
+                && s.chars().count() <= 48
+                && !s.chars().any(|c| {
+                    c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+                }) =>
+        {
+            Some(v.clone())
+        }
+        Value::Bool(_) | Value::Number(_) => Some(v.clone()),
+        _ => None,
+    }
+}
 fn parse_extension_collections(
     ext_id: &str,
     value: Value,
@@ -247,13 +262,28 @@ fn parse_extension_collections(
             }
         }
 
+        let public = obj.get("public").and_then(Value::as_bool) == Some(true);
+        let values = if public {
+            obj.get("values")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| seen_game_keys.contains(*k))
+                .filter_map(|(k, v)| Some((k.clone(), scalar(v)?)))
+                .take(1024)
+                .collect()
+        } else {
+            Default::default()
+        };
         out.push(ExtensionCollectionResult {
             ext_id: ext_id.to_owned(),
             id,
             name,
             game_keys,
             ranked: obj.get("ranked").and_then(Value::as_bool) == Some(true),
-            public: obj.get("public").and_then(Value::as_bool) == Some(true),
+            public,
+            values,
+            value: obj.get("value").filter(|_| public).and_then(scalar),
             metric: obj
                 .get("metric")
                 .and_then(Value::as_u64)
@@ -284,6 +314,21 @@ fn parse_extension_collections(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn public_values_require_visible_members_and_scalars() {
+        let keys = ["r:a", "r:b"].map(str::to_owned).into_iter().collect();
+        for public in [true, false] {
+            let result = super::parse_extension_collections(
+                "test",
+                serde_json::json!({"id":"test","name":"A","game_keys":["r:a","r:secret"],"public":public,"value":true,"values":{"r:a":"Yes","r:b":false,"r:secret":"hidden"}}),
+                &keys,
+            );
+            assert_eq!(result[0].values.len(), usize::from(public));
+            assert_eq!(result[0].value.is_some(), public);
+            assert!(!result[0].values.contains_key("r:secret"));
+        }
+        assert!(super::scalar(&serde_json::json!({"path":"x"})).is_none());
+    }
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};

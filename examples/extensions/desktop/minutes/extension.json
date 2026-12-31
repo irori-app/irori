@@ -1,0 +1,6 @@
+{
+  "manifest_version": 1, "api_version": "1",
+  "id": "example.minutes", "name": "Short sessions", "version": "1.0.0",
+  "entry": "index.js", "events": ["collection.filter"],
+  "permissions": { "library_read": true }
+}

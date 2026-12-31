@@ -77,7 +77,7 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori ext doctor [--probe] [--json]
   irori ext capabilities [--json]
   irori ext new <dir> [--kind general|ui-slot|store-adapter|collection|artwork]
-  irori ext test <dir|zip> [--event NAME] [--input FILE] [--responses FILE] [--now-ms N] [--json]
+  irori ext test <dir|zip> [--event NAME] [--input FILE] [--responses FILE] [--scenario normal|empty|unavailable|denied] [--now-ms N] [--json]
   irori ext check <dir|zip> [--hub] [--json]
                                       Validate an extension folder or .irori-ext.zip archive
   irori ext build <dir> [--output FILE]

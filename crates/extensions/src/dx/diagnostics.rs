@@ -21,9 +21,12 @@ pub(super) fn run(args: &[String], capabilities: bool) -> Result<ExtCliOutput> {
             "templates": ["general", "ui-slot", "store-adapter", "collection", "artwork"],
             "events": ["metadata.resolve", "artwork.search", "feed.items", "collection.filter",
                 "launch.before", "ui.slot", "ui.action", "store.*"],
+            "palette_search_prefix":"search_",
+            "visual_templates":["badge","collection","panel"],
+            "test_scenarios":["normal","empty","unavailable","denied"],
             "command_targets": ["palette", "game_menu"],
             "sidebar_controls": ["list", "grid", "input", "toggle", "command","chart","table","summary","cover","shortcut","guide","transfer"],
-            "collection_fields": ["game_keys", "series", "metric", "caption", "ranked", "public"],
+            "collection_fields": ["game_keys", "series", "metric", "caption", "ranked", "public","value","values"],
             "slots": ["game_card_badge", "game_page_section", "sidebar_page", "bigpicture_shelf"],
             "limits": {
                 "max_nodes": crate::ui_slot::MAX_SLOT_NODES,

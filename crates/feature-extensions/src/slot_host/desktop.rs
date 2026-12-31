@@ -15,23 +15,40 @@ use irori_ui::theme::UiColors;
 pub(crate) fn bars(values: &[u16], cx: &App) -> AnyElement {
     let colors = UiColors::of(cx);
     let high = f32::from(values.iter().copied().max().unwrap_or(0).max(1));
-    h_flex()
+    let bars =
+        h_flex()
+            .w_full()
+            .h(rems(3.5))
+            .items_end()
+            .gap_1()
+            .children(values.iter().take(28).map(|v| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .rounded_sm()
+                    .h(rems(0.12 + 3.3 * f32::from(*v) / high))
+                    .bg(if *v == 0 {
+                        colors.hairline
+                    } else {
+                        colors.primary
+                    })
+            }));
+    let numbers = h_flex()
         .w_full()
-        .h(rems(3.5))
-        .items_end()
         .gap_1()
         .children(values.iter().take(28).map(|v| {
             div()
                 .flex_1()
                 .min_w_0()
-                .rounded_sm()
-                .h(rems(0.12 + 3.3 * f32::from(*v) / high))
-                .bg(if *v == 0 {
-                    colors.hairline
-                } else {
-                    colors.primary
-                })
-        }))
+                .text_xs()
+                .truncate()
+                .child(v.to_string())
+        }));
+    v_flex()
+        .w_full()
+        .gap_1()
+        .child(bars)
+        .child(numbers)
         .into_any_element()
 }
 
@@ -57,11 +74,11 @@ pub(super) fn table_line(values: &[String], header: bool, cx: &App) -> AnyElemen
     .into_any_element()
 }
 
-fn summary(source: &str, id: &str, cx: &App) -> AnyElement {
+fn summary(owner: &str, source: &str, id: &str, cx: &App) -> AnyElement {
     let (_, data) = crate::ext_collections::current_with_rev(cx);
     let Some(entry) = data
         .iter()
-        .find(|c| c.ext_id == source && c.id == id && c.public)
+        .find(|c| c.ext_id == source && c.id == id && (c.public || owner == source))
     else {
         return div().into_any_element();
     };
@@ -72,8 +89,19 @@ fn summary(source: &str, id: &str, cx: &App) -> AnyElement {
     if let Some(n) = entry.metric {
         body = body.child(div().text_xl().font_semibold().child(n.to_string()));
     }
+    if let Some(value) = &entry.value
+        && entry.metric.map(|n| n.to_string()).as_ref() != Some(value)
+    {
+        body = body.child(muted_xs(value.clone(), cx));
+    }
+    if entry.metric == Some(0) && entry.caption.is_none() {
+        body = body.child(muted_xs(t("addons.widgets.empty"), cx));
+    }
     if let Some(note) = &entry.caption {
         body = body.child(muted_xs(note.clone(), cx));
+    }
+    if owner == source && !entry.game_keys.is_empty() {
+        body = body.child(super::suggestions::review_control(source, id, cx));
     }
     if !entry.series.is_empty() {
         body = body.child(bars(&entry.series, cx));
@@ -207,7 +235,7 @@ impl SidebarSlotPageView {
                 .child(heading_xs(label.clone(), cx))
                 .child(bars(values, cx))
                 .into_any_element(),
-            N::Summary { source, collection } => summary(source, collection, cx),
+            N::Summary { source, collection } => summary(&self.ext_id, source, collection, cx),
             N::Cover {
                 collection,
                 index,

@@ -10,6 +10,8 @@ mod cache;
 mod commands;
 pub mod desk_keys;
 mod desktop;
+pub mod placement;
+mod suggestions;
 pub use commands::{SidebarCommand, palette_commands, run_palette_command};
 
 use std::collections::HashSet;
@@ -261,6 +263,7 @@ pub fn has_potential_slot_extension(slot: UiSlotKind, cx: &App) -> bool {
 /// extension registration, auto-disable changes, dev-session grants, or
 /// `TrialRuntime` state transitions).
 pub fn refresh_potential_slots(cx: &mut App) {
+    desk_keys::restore_keys(cx);
     let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) else {
         return;
     };
@@ -326,6 +329,7 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
             });
         }));
     }
+    desk_keys::restore_keys(cx);
     cx.set_global(SlotHostGlobal {
         model: model.clone(),
         _subscriptions: subs,
@@ -565,6 +569,18 @@ pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
     if is_ext_suppressed(cx) {
         return Vec::new();
     }
+    if let Some((source, key)) = name.split_once(':') {
+        let (_, data) = crate::ext_collections::current_with_rev(cx);
+        return data
+            .iter()
+            .find(|c| c.public && c.ext_id == source && c.id == key)
+            .and_then(|c| c.values.get(&id.key()))
+            .map(|value| {
+                irori_ui::components::Pill::neutral(value.clone().into()).into_any_element()
+            })
+            .into_iter()
+            .collect();
+    }
     // O(1) zero-allocation fast path: skip `id.key()` String allocation when no
     // badge entries are cached and no extension can supply `game_card_badge`.
     if let Some(global) = cx.try_global::<SlotHostGlobal>() {
@@ -684,6 +700,7 @@ impl Render for SidebarSlotPageView {
                             .child(desk_keys::replace_control(self.ext_id.clone(), cx))
                             .child(refresh),
                     )
+                    .child(placement::controls(&self.ext_id, cx))
                     .child(content),
             )
     }

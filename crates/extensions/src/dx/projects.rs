@@ -11,12 +11,17 @@ pub fn create_project(path: &Path, kind: ExtensionKind) -> Result<()> {
 }
 
 pub fn package_example(tmp: &Path, manifest: &str, script: &str) -> Result<PathBuf> {
-    let dir = tmp.join("source");
-    std::fs::create_dir(&dir)?;
-    std::fs::write(dir.join("extension.json"), manifest)?;
-    std::fs::write(dir.join("index.js"), script)?;
+    let dir = example_sources(tmp, manifest, script)?;
     let zip = tmp.join("preview.irori-ext.zip");
     let built = handle_ext_build_to(&dir, Some(&zip))?;
     ensure!(built.exit_code == 0, "{}", built.stderr);
     Ok(zip)
+}
+
+pub fn example_sources(tmp: &Path, manifest: &str, script: &str) -> Result<PathBuf> {
+    let dir = tmp.join("source");
+    std::fs::create_dir(&dir)?;
+    std::fs::write(dir.join("extension.json"), manifest)?;
+    std::fs::write(dir.join("index.js"), script)?;
+    Ok(dir)
 }

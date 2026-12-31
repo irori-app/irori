@@ -142,6 +142,11 @@ pub struct ExtensionCollectionResult {
     /// Make summary data available to declarative desktop widgets.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub public: bool,
+    /// Short typed scalar for the collection plus one scalar per member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, serde_json::Value>,
     /// Optional desktop sparkline from this provider. Each point is an unsigned count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<u16>,
@@ -212,6 +217,8 @@ mod tests {
             game_keys: vec!["steam:620".into()],
             ranked: true,
             public: false,
+            value: None,
+            values: Default::default(),
             series: vec![1, 2],
             metric: Some(3),
             caption: Some("Played".into()),
