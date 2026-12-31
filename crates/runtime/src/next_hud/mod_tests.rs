@@ -190,6 +190,7 @@ fn next_vulkan_session() -> Result<()> {
         Some(preview_config(&Default::default(), Some(60))),
         &[],
         None,
+        None,
     )?;
     let mut env = crate::env::EnvMap::new();
     session::enable(&mut env, &layer);
@@ -413,4 +414,47 @@ async fn prepare_launch_with_report_skips_live_next_hud_server() {
             .is_some_and(|v| v.contains("mangohud-next-preview")),
         "standalone Prepare must not stage a MangoHud Next layer dir"
     );
+}
+
+#[test]
+fn parse_dbus_bool_handles_valid_and_invalid_replies() {
+    assert!(session::parse_dbus_bool("b true").unwrap());
+    assert!(!session::parse_dbus_bool("  b false\n").unwrap());
+    assert!(session::parse_dbus_bool("u 1").is_err());
+}
+
+#[test]
+fn parse_clients_count_reads_dbus_json_payload() {
+    assert_eq!(
+        session::parse_clients_count(r#"s "{\"clients\":[]}""#),
+        Some(0)
+    );
+    assert_eq!(
+        session::parse_clients_count(r#"s "{\"clients\":[{\"pid\":42},{\"pid\":99}]}""#),
+        Some(2)
+    );
+    assert_eq!(session::parse_clients_count("s \"not-json\""), None);
+    assert_eq!(session::parse_clients_count("b false"), None);
+}
+
+#[test]
+fn toggle_shortcut_respects_custom_mode_and_default_fallback() {
+    use irori_settings_schema::{AppSettings, GameHudMode, GameSettings, MangoHudProfile};
+    let mut app = AppSettings::default();
+    app.hud.mangohud.toggle_hud = "  ".into();
+    let mut game = GameSettings::default();
+    assert_eq!(
+        session::toggle_shortcut(&app, &game),
+        irori_settings_schema::hud::DEFAULT_TOGGLE_HUD
+    );
+
+    app.hud.mangohud.toggle_hud = "F11".into();
+    assert_eq!(session::toggle_shortcut(&app, &game), "F11");
+
+    game.game_hud.mode = GameHudMode::Custom;
+    game.game_hud.custom_mangohud = Some(MangoHudProfile {
+        toggle_hud: "Shift_R+F12".into(),
+        ..Default::default()
+    });
+    assert_eq!(session::toggle_shortcut(&app, &game), "Shift_R+F12");
 }

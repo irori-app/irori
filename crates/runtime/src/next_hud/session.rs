@@ -135,22 +135,103 @@ fn dbus(m: &str) -> Result<String> {
     const D: &str = "org.freedesktop.DBus";
     bus(&[D, "/org/freedesktop/DBus", D, m, "s", "io.mangohud.socket"])
 }
+fn next_bus(args: &[&str]) -> Result<String> {
+    let mut full = vec![
+        "io.mangohud.socket",
+        "/io/mangohud/socket",
+        "io.mangohud.socket1",
+    ];
+    full.extend_from_slice(args);
+    bus(&full)
+}
 fn ready(pid: u32) -> bool {
-    const S: &str = "io.mangohud.socket";
     dbus("GetConnectionUnixProcessID").is_ok_and(|id| id == format!("u {pid}"))
-        && bus(&[
-            S,
-            "/io/mangohud/socket",
-            "io.mangohud.socket1",
-            "get_metrics",
-        ])
-        .is_ok()
+        && next_bus(&["get_metrics"]).is_ok()
+}
+pub(super) fn parse_dbus_bool(raw: &str) -> Result<bool> {
+    match raw.trim() {
+        "b true" => Ok(true),
+        "b false" => Ok(false),
+        other => anyhow::bail!("MangoHud Next · unexpected D-Bus reply: {other}"),
+    }
+}
+pub(super) fn parse_clients_count(raw: &str) -> Option<usize> {
+    let body = raw
+        .trim()
+        .strip_prefix("s \"")?
+        .strip_suffix('"')?
+        .replace("\\\"", "\"");
+    serde_json::from_str::<serde_json::Value>(&body).ok()?["clients"]
+        .as_array()
+        .map(Vec::len)
+}
+fn dbus_clients_count() -> Option<usize> {
+    next_bus(&["get_clients"])
+        .ok()
+        .as_deref()
+        .and_then(parse_clients_count)
+}
+static MANAGED: parking_lot::Mutex<Option<(u32, Arc<AtomicBool>)>> = parking_lot::Mutex::new(None);
+fn stop_idle_managed() {
+    let Some((pid, stop)) = MANAGED.lock().clone() else {
+        return;
+    };
+    if !is_active()
+        || dbus("GetConnectionUnixProcessID").ok().as_deref() != Some(format!("u {pid}").as_str())
+        || dbus_clients_count() != Some(0)
+    {
+        return;
+    }
+    stop.store(true, Ordering::Relaxed);
+    if let Err(e) = nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGTERM,
+    ) {
+        tracing::debug!("stopping idle MangoHud Next ({pid}): {e}");
+    }
+    for _ in 0..15 {
+        if !is_active() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+pub fn is_active() -> bool {
+    dbus("NameHasOwner").is_ok_and(|r| r == "b true")
+}
+pub fn toggle_hud() -> Result<bool> {
+    parse_dbus_bool(&next_bus(&["toggle_hud"])?)
+}
+pub fn set_hidden(hidden: bool) -> Result<()> {
+    next_bus(&["hide_hud", "b", if hidden { "true" } else { "false" }])?;
+    Ok(())
+}
+pub fn set_fps_limit(fps: u32) -> Result<()> {
+    next_bus(&["set_option", "ss", "fps_limit", &fps.to_string()])?;
+    Ok(())
+}
+pub(super) fn toggle_shortcut(app: &AppSettings, game: &GameSettings) -> String {
+    let raw = match game.game_hud.mode {
+        GameHudMode::Custom => game
+            .game_hud
+            .custom_mangohud
+            .as_ref()
+            .map_or(app.hud.mangohud.toggle_hud.as_str(), |p| {
+                p.toggle_hud.as_str()
+            }),
+        _ => app.hud.mangohud.toggle_hud.as_str(),
+    };
+    match raw.trim() {
+        "" => irori_settings_schema::hud::DEFAULT_TOGGLE_HUD.into(),
+        s => s.into(),
+    }
 }
 pub(super) fn activate(
     dir: &Path,
     config: Option<String>,
     gpu_env: &[(String, String)],
     stop: Option<Arc<AtomicBool>>,
+    hotkey: Option<String>,
 ) -> Result<PathBuf> {
     let v = read(dir)?.current.context("MangoHud Next · install")?;
     let archive = fs::read(path(dir, &v)?)?;
@@ -158,6 +239,7 @@ pub(super) fn activate(
     let work = tempfile::tempdir_in(dir)?;
     let root = work.path().to_owned();
     package::stage(&archive, &fs::read(dir.join("yaml.deb"))?, &root)?;
+    stop_idle_managed();
     ensure!(dbus("NameHasOwner")? == "b false", "MangoHud Next · busy");
     let summary = config_summary(config.as_deref());
     let verbose = gpu_env
@@ -197,19 +279,31 @@ pub(super) fn activate(
         }
         if ready(child.id()) {
             let err = err.take();
-            // --stop-on-idle exits after 5s; keep pinging across slow Proton/launcher handoffs.
+            let pid = child.id();
+            let is_steam = stop.is_some();
+            let stop_flag = stop.unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
+            *MANAGED.lock() = Some((pid, Arc::clone(&stop_flag)));
+            let key_guard = hotkey
+                .as_deref()
+                .and_then(super::cube::SessionHotkey::start);
             std::thread::Builder::new()
                 .name("hud-next".into())
                 .spawn(move || {
+                    let _key = key_guard;
                     let (mut misses, mut tick) = (0u8, 0u32);
-                    let stopped = || stop.as_ref().is_some_and(|f| f.load(Ordering::Relaxed));
-                    while !stopped() && (stop.is_some() || tick < 40) && misses < 3 {
+                    while !stop_flag.load(Ordering::Relaxed)
+                        && (is_steam || tick < 40)
+                        && misses < 3
+                    {
                         std::thread::sleep(Duration::from_secs(3));
                         tick = tick.saturating_add(1);
-                        if stopped() || !matches!(child.try_wait(), Ok(None)) {
+                        if stop_flag.load(Ordering::Relaxed)
+                            || !matches!(child.try_wait(), Ok(None))
+                            || (!is_steam && dbus_clients_count().is_some_and(|n| n > 0))
+                        {
                             break;
                         }
-                        misses = if ready(child.id()) {
+                        misses = if ready(pid) {
                             0
                         } else {
                             misses.saturating_add(1)
@@ -222,6 +316,11 @@ pub(super) fn activate(
                             log_stderr("server wait error", err, true, verbose);
                         }
                     }
+                    let mut slot = MANAGED.lock();
+                    if slot.as_ref().is_some_and(|(p, _)| *p == pid) {
+                        *slot = None;
+                    }
+                    drop(_key);
                     drop(work);
                 })?;
             return Ok(root);
@@ -266,10 +365,11 @@ fn begin(
     cfg: Option<String>,
     gpu: &[(String, String)],
     stop: Option<Arc<AtomicBool>>,
+    hotkey: Option<String>,
 ) -> Result<PathBuf> {
     ensure!(supported(), "MangoHud Next · Linux x86_64");
     let dir = crate::locations::tools_dir().join("mangohud-next-preview");
-    activate(&dir, cfg, gpu, stop)
+    activate(&dir, cfg, gpu, stop, hotkey)
 }
 pub(super) fn enable(vars: &mut crate::env::EnvMap, path: &Path) {
     let key = "VK_ADD_IMPLICIT_LAYER_PATH";
@@ -304,11 +404,12 @@ pub(crate) async fn apply(
     let gs = facts.hud_plan.use_mangoapp;
     let sb = facts.settings.sandbox.is_enabled();
     let gpu = gpu_env_from_vars(vars);
+    let hotkey = Some(toggle_shortcut(app, game));
     let res = irori_core::task::spawn_blocking(move || {
         if let Some(why) = skip_reason(gs, crate::locations::is_steam_deck_game_mode(), sb) {
             anyhow::bail!("{why}");
         }
-        begin(cfg, &gpu, None)
+        begin(cfg, &gpu, None, hotkey)
     })
     .await
     .map_err(anyhow::Error::from)
@@ -372,8 +473,9 @@ pub fn steam_command(args: &[std::ffi::OsString]) -> Result<i32> {
         let limit = resolve_with_hud_limit(&game, cx, steam_hud_fps_limit(&app, &game));
         let _env = detect_linux_hud_env();
         let gpu = collect_server_env(|k| std::env::var(k).ok());
+        let hotkey = Some(toggle_shortcut(&app, &game));
         profile(&app, &game, limit)
-            .map(|cfg| begin(cfg, &gpu, Some(Arc::clone(&stop))))
+            .map(|cfg| begin(cfg, &gpu, Some(Arc::clone(&stop)), hotkey))
             .transpose()
     };
     match prepare() {
