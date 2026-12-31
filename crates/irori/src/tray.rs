@@ -9,7 +9,7 @@ use ksni::TrayMethods as _;
 
 use crate::ShellCommand;
 use crate::tray_icons::TrayMenuIcons;
-use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry};
+use crate::tray_recent::TrayGameEntry;
 
 const TRAY_ICON_SIZES: [u32; 3] = [32, 48, 64];
 const BASE_TRAY_ICON_SIZE: u32 = 64;
@@ -257,12 +257,7 @@ impl ksni::Tray for IroriTray {
                 ShellCommand::Launch(game.id.clone()),
             )
         };
-        let mut items: Vec<ksni::MenuItem<Self>> = self
-            .recent
-            .iter()
-            .take(MAX_TRAY_RECENT)
-            .map(game_item)
-            .collect();
+        let mut items: Vec<ksni::MenuItem<Self>> = self.recent.iter().map(game_item).collect();
         if !self.favorites.is_empty() {
             items.push(
                 SubMenu {

@@ -1192,3 +1192,118 @@ fn shell_mounts_capped_addon_sidebar_pages_and_conditional_trial_bar(cx: &mut Te
     redraw(cx);
     assert!(cx.read(super::active_addon_page).is_none());
 }
+
+#[gpui_kit::test]
+fn sidebar_recent_games_respects_max_recent_games_setting_and_updates_reactively(
+    cx: &mut TestAppContext,
+) {
+    let _tour_lock = title_bar_tests::lock_tour_test();
+    let (backend, store) = title_bar_tests::start(cx);
+    reset_sidebar_test_state(&backend, cx);
+
+    let ids: Vec<GameId> = (1..=8)
+        .map(|n| title_bar_tests::add_titled_game(cx, &backend, &store, &format!("Recent {n}")))
+        .collect();
+    let keys: Vec<String> = ids.iter().map(GameId::key).collect();
+    let selectors: Vec<&'static str> = keys
+        .iter()
+        .map(|k| -> &'static str { Box::leak(format!("recent:{k}").into_boxed_str()) })
+        .collect();
+
+    backend.userdata.update(None, |u| {
+        u.recent = keys.clone();
+    });
+    backend.settings.update_app(|s| {
+        s.ui.sidebar_recent_games = true;
+        s.max_recent_games = 7;
+    });
+    cx.update(|cx| {
+        let user = backend.userdata.snapshot();
+        let lib = models(cx).library.clone();
+        lib.update(cx, |m, cx| {
+            m.user = user;
+            cx.notify();
+        });
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let app = std::sync::Arc::make_mut(&mut s.app);
+            app.ui.sidebar_recent_games = true;
+            app.max_recent_games = 7;
+            cx.notify();
+        });
+    });
+
+    let (handle, _) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(480.), px(960.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| {
+                    let saved_views = cx.new(SavedViewsNav::new);
+                    let recent = cx.new(RecentGames::new);
+                    cx.new(|_| SidebarHarness {
+                        collapsed: false,
+                        saved_views,
+                        recent,
+                        library: None,
+                    })
+                },
+            )
+        })
+        .expect("sidebar window opens");
+
+    let redraw = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw");
+    };
+    let set_limit = |cx: &mut TestAppContext, limit: u32| {
+        cx.update(|cx| {
+            let settings = models(cx).settings.clone();
+            settings.update(cx, |s, cx| {
+                std::sync::Arc::make_mut(&mut s.app).max_recent_games = limit;
+                cx.notify();
+            });
+        });
+        redraw(cx);
+    };
+    let assert_visible_count = |cx: &mut TestAppContext, expected: usize| {
+        let resolved = cx.read(super::recent_games);
+        assert_eq!(resolved.len(), expected);
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        for (idx, sel) in selectors.iter().enumerate() {
+            let present = vcx.debug_bounds(sel).is_some();
+            assert_eq!(
+                present,
+                idx < expected,
+                "row {idx} ({sel}) presence mismatch for max_recent_games={expected}"
+            );
+        }
+    };
+
+    redraw(cx);
+    assert_visible_count(cx, 7);
+
+    // Lowering below 5 immediately trims the sidebar list too.
+    set_limit(cx, 3);
+    assert_visible_count(cx, 3);
+
+    // Raising above 5 immediately restores additional recent rows.
+    set_limit(cx, 8);
+    assert_visible_count(cx, 8);
+
+    // Hand-edited zero in config.json still clamps cleanly to 1.
+    set_limit(cx, 0);
+    assert_visible_count(cx, 1);
+
+    backend.settings.update_app(|s| s.max_recent_games = 8);
+}
