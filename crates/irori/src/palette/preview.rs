@@ -465,6 +465,9 @@ impl PreviewPane {
                     )
                 })
             })
+            .when_some(row.status_pill.clone(), |pane, (label, pill_tone)| {
+                pane.child(div().self_start().child(Pill::tonal(label, pill_tone)))
+            })
             .when_some(row.badge_count.filter(|&n| n > 0), |pane, count| {
                 let label = t_args(
                     "shell.palette.preview.games_count",

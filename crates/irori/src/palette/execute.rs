@@ -116,6 +116,25 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_manage::request_stores_tab("addons", cx);
             navigate_clear_addon(Route::Stores, cx);
         }
+        P::SetThemeMode(mode) => super::quick_toggle::apply_theme_mode(mode, window, cx),
+        P::SetBundledTheme(name) => super::quick_toggle::apply_bundled_theme(
+            name,
+            #[cfg(feature = "feature-extensions")]
+            Vec::new(),
+            window,
+            cx,
+        ),
+        #[cfg(feature = "feature-extensions")]
+        P::TogglePack(pack_id) => {
+            super::quick_toggle::apply_pack_toggle(Some(pack_id), Vec::new(), window, cx)
+        }
+        #[cfg(feature = "feature-extensions")]
+        P::ResetPacks => super::quick_toggle::apply_pack_toggle(None, Vec::new(), window, cx),
+        #[cfg(feature = "feature-extensions")]
+        P::PluginBlocked(guard) => super::quick_toggle::notify_plugin_blocked(guard, window, cx),
+        P::OpenThemeAndPacks => {}
+        #[cfg(feature = "feature-extensions")]
+        P::OpenPlugins | P::TogglePlugin { .. } => {}
         #[cfg(feature = "feature-extensions")]
         P::ToggleTrialCompare => run_trial_compare(window, cx),
         #[cfg(feature = "feature-extensions")]

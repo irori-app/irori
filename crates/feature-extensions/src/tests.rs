@@ -454,6 +454,85 @@ fn dev_session_consent_approves_in_memory_without_writing_grants_json() {
 }
 
 #[test]
+fn toggle_extension_non_store_registers_manifest_live_and_respects_safe_mode() {
+    ensure_test_paths();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let consent = std::sync::Arc::new(ConsentStore::new(ExtensionStorageLayout::under(tmp.path())));
+
+    let src = tmp.path().join("src-hook-ext");
+    let perms = ExtensionPermissions {
+        pre_launch_hook: true,
+        library_read: true,
+        ..Default::default()
+    };
+    write_ext_dir(
+        &src,
+        "community.live-hooks",
+        "Live Hooks",
+        "1.0.0",
+        &perms,
+        "irori.registerHook('launch.before', async () => null);",
+    );
+    let candidate = inspect_local_extension(&src, &consent).expect("inspect");
+    let _ = consent
+        .install_with_consent(&candidate.staging_dir)
+        .expect("install");
+
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    backend.ext_host.set_consent_store(consent);
+    assert!(backend.ext_host.enabled_manifests().is_empty());
+
+    // Enabling a non-store extension registers its manifest immediately with zero worker spawns.
+    let outcome = backend
+        .runtime()
+        .block_on(ops::toggle_extension(
+            "community.live-hooks".into(),
+            true,
+            false,
+            backend.clone(),
+            None,
+        ))
+        .expect("enable non-store extension");
+    assert_eq!(outcome, ToggleOutcome::Enabled);
+    assert_eq!(backend.ext_host.active_worker_count(), 0);
+    let manifests = backend.ext_host.enabled_manifests();
+    assert_eq!(manifests.len(), 1);
+    assert_eq!(manifests[0].id, "community.live-hooks");
+    assert!(manifests[0].permissions.pre_launch_hook);
+    assert!(manifests[0].permissions.library_read);
+
+    // Disabling unloads it from enabled_manifests immediately.
+    let outcome = backend
+        .runtime()
+        .block_on(ops::toggle_extension(
+            "community.live-hooks".into(),
+            false,
+            false,
+            backend.clone(),
+            None,
+        ))
+        .expect("disable non-store extension");
+    assert_eq!(outcome, ToggleOutcome::Disabled);
+    assert!(backend.ext_host.enabled_manifests().is_empty());
+
+    // Safe-mode suppression must keep enabled_manifests empty even if toggle_extension runs.
+    backend.ext_host.set_suppressed(true);
+    let outcome = backend
+        .runtime()
+        .block_on(ops::toggle_extension(
+            "community.live-hooks".into(),
+            true,
+            false,
+            backend.clone(),
+            None,
+        ))
+        .expect("toggle under safe mode");
+    assert_eq!(outcome, ToggleOutcome::Enabled);
+    assert!(backend.ext_host.enabled_manifests().is_empty());
+    assert_eq!(backend.ext_host.active_worker_count(), 0);
+}
+
+#[test]
 fn hooks_populates_all_addon_surfaces() {
     let bundle = crate::hooks(irori_ui::hooks::PackApplyCallbacks::default());
     assert!(bundle.packs_settings_panel.is_some());

@@ -472,6 +472,25 @@ fn integrated_topbar_brand_rail_toggles_and_respects_left_window_buttons(cx: &mu
         "clicking collapsed brand rail expands sidebar: {reopened_sidebar:?}"
     );
 
+    // Clicking the expanded `#brand-home` (campfire + wordmark) collapses the sidebar symmetrically.
+    let brand_home = vcx
+        .debug_bounds("brand-home")
+        .expect("expanded brand-home trigger");
+    vcx.simulate_click(brand_home.center(), gpui_kit::Modifiers::none());
+    draw(&mut vcx);
+    let collapsed_via_brand = vcx
+        .debug_bounds("main-sidebar")
+        .expect("sidebar collapsed via brand-home");
+    assert!(
+        (collapsed_via_brand.size.width.as_f32() - sidebar::COLLAPSED_REM * 16.).abs() < 0.5,
+        "clicking expanded brand-home collapses sidebar: {collapsed_via_brand:?}"
+    );
+    let expand_again = vcx
+        .debug_bounds("toggle-sidebar")
+        .expect("collapsed expand button after brand-home click");
+    vcx.simulate_click(expand_again.center(), gpui_kit::Modifiers::none());
+    draw(&mut vcx);
+
     // Switch to GNOME left-side window buttons: right divider disappears and
     // expanded brand rail still terminates right on the sidebar edge.
     window
@@ -614,6 +633,7 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
     // Interactive title-bar controls must absorb left mouse-down so pressing
     // or rapidly double-clicking them never starts a window drag or zoom.
     let back = vcx.debug_bounds("nav-back").expect("nav-back rendered");
+    let brand = vcx.debug_bounds("brand-home").expect("brand-home rendered");
     let toggle = vcx
         .debug_bounds("toggle-sidebar")
         .expect("toggle-sidebar rendered");
@@ -625,6 +645,7 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
         .expect("title-downloads rendered");
     vcx.simulate_click(back.center(), gpui_kit::Modifiers::none());
     vcx.simulate_click(back.center(), gpui_kit::Modifiers::none());
+    vcx.simulate_click(brand.center(), gpui_kit::Modifiers::none());
     vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::none());
     vcx.simulate_click(search.center(), gpui_kit::Modifiers::none());
     vcx.simulate_click(downloads.center(), gpui_kit::Modifiers::none());

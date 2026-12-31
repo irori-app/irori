@@ -53,6 +53,7 @@ pub(super) struct Row {
     pub(super) help: Option<SharedString>,
     pub(super) badge_count: Option<usize>,
     pub(super) accent_color: Option<SharedString>,
+    pub(super) status_pill: Option<(SharedString, irori_ui::components::PillTone)>,
 }
 
 impl Row {
@@ -67,6 +68,7 @@ impl Row {
             help: None,
             badge_count: None,
             accent_color: None,
+            status_pill: None,
         }
     }
 
@@ -131,6 +133,9 @@ pub(super) enum Level {
     Game(GameId),
     Random,
     Picked(irori_library::RandomPool, GameId),
+    ThemeAndPacks,
+    #[cfg(feature = "feature-extensions")]
+    Plugins,
 }
 
 pub(crate) struct PaletteView {
@@ -144,6 +149,12 @@ pub(crate) struct PaletteView {
     revision: u64,
     query: String,
     shown: Rc<Vec<ShownGroup>>,
+    #[cfg(feature = "feature-extensions")]
+    addons_snapshot: Option<irori_extensions_ui::model::AddonsSnapshot>,
+    #[cfg(feature = "feature-extensions")]
+    busy_plugin_id: Option<String>,
+    #[cfg(feature = "feature-extensions")]
+    _addons_load: Option<gpui_kit::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -170,7 +181,16 @@ impl PaletteView {
                     this.rebuild(cx);
                 }
             }),
-            cx.observe(&m.settings, |_, _, cx| cx.notify()),
+            cx.observe(&m.settings, |this, _, cx| {
+                let live_level = matches!(this.level, Level::ThemeAndPacks);
+                #[cfg(feature = "feature-extensions")]
+                let live_level = live_level || matches!(this.level, Level::Plugins);
+                if live_level {
+                    this.rebuild(cx);
+                } else {
+                    cx.notify();
+                }
+            }),
         ];
         if host == Host::Window {
             // Only once it had the focus: some desktops report the new
@@ -219,10 +239,86 @@ impl PaletteView {
             revision: 0,
             query: String::new(),
             shown: Rc::default(),
+            #[cfg(feature = "feature-extensions")]
+            addons_snapshot: None,
+            #[cfg(feature = "feature-extensions")]
+            busy_plugin_id: None,
+            #[cfg(feature = "feature-extensions")]
+            _addons_load: None,
             _subscriptions: subscriptions,
         };
         view.rebuild(cx);
+        #[cfg(feature = "feature-extensions")]
+        view.reload_addons(window, cx);
         view
+    }
+
+    #[cfg(feature = "feature-extensions")]
+    fn sync_plugins_root_row(&mut self, cx: &App) {
+        self.commands
+            .retain(|r| !matches!(r.target, PaletteTarget::OpenPlugins));
+        if irori_ui::models::viewer_mode(cx) {
+            return;
+        }
+        if let Some(snap) = &self.addons_snapshot
+            && !snap.extensions.is_empty()
+        {
+            self.commands
+                .push(super::quick_toggle::open_plugins_row(snap.extensions.len()));
+        }
+    }
+
+    #[cfg(feature = "feature-extensions")]
+    fn reload_addons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = irori_ui::backend(cx);
+        let task = irori_ui::run(cx, async move {
+            Ok(irori_extensions_ui::ops::load_snapshot(b).await)
+        });
+        self._addons_load = Some(cx.spawn_in(window, async move |this, cx| {
+            let snap = task.await.unwrap_or_default();
+            if let Err(err) = this.update(cx, |this, cx| {
+                this.addons_snapshot = Some(snap);
+                this.sync_plugins_root_row(cx);
+                this.rebuild(cx);
+            }) {
+                tracing::debug!("palette view dropped before addons load finished: {err:#}");
+            }
+        }));
+    }
+
+    #[cfg(feature = "feature-extensions")]
+    fn toggle_plugin(
+        &mut self,
+        ext_id: String,
+        name: String,
+        enable: bool,
+        is_store_adapter: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy_plugin_id.is_some() {
+            return;
+        }
+        self.busy_plugin_id = Some(ext_id.clone());
+        self.rebuild(cx);
+        let b = irori_ui::backend(cx);
+        let port = irori_ui::store_ports::extensions_port(cx);
+        let task = irori_ui::run(
+            cx,
+            irori_extensions_ui::ops::toggle_extension(ext_id, enable, is_store_adapter, b, port),
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.busy_plugin_id = None;
+                super::quick_toggle::notify_plugin_toggle_result(&name, res, window, cx);
+                irori_extensions_ui::slot_host::refresh_potential_slots(cx);
+                this.reload_addons(window, cx);
+            }) {
+                tracing::debug!("palette view dropped after plugin toggle: {err:#}");
+            }
+        })
+        .detach();
     }
 
     pub(crate) fn focus(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
@@ -423,6 +519,79 @@ impl PaletteView {
             }
             PaletteTarget::Random => {
                 return view.update(cx, |v, cx| v.set_level(Level::Random, window, cx));
+            }
+            PaletteTarget::OpenThemeAndPacks => {
+                return view.update(cx, |v, cx| v.set_level(Level::ThemeAndPacks, window, cx));
+            }
+            #[cfg(feature = "feature-extensions")]
+            PaletteTarget::OpenPlugins => {
+                return view.update(cx, |v, cx| v.set_level(Level::Plugins, window, cx));
+            }
+            PaletteTarget::SetThemeMode(mode)
+                if host == Host::Dialog && view.read(cx).level == Level::ThemeAndPacks =>
+            {
+                super::quick_toggle::apply_theme_mode(mode, window, cx);
+                view.update(cx, |v, cx| v.rebuild(cx));
+                return;
+            }
+            PaletteTarget::SetBundledTheme(name) if host == Host::Dialog => {
+                #[cfg(feature = "feature-extensions")]
+                let packs = view
+                    .read(cx)
+                    .addons_snapshot
+                    .as_ref()
+                    .map(|s| s.packs.clone())
+                    .unwrap_or_default();
+                super::quick_toggle::apply_bundled_theme(
+                    name,
+                    #[cfg(feature = "feature-extensions")]
+                    packs,
+                    window,
+                    cx,
+                );
+                view.update(cx, |v, cx| v.rebuild(cx));
+                return;
+            }
+            #[cfg(feature = "feature-extensions")]
+            PaletteTarget::TogglePack(pack_id) if host == Host::Dialog => {
+                let packs = view
+                    .read(cx)
+                    .addons_snapshot
+                    .as_ref()
+                    .map(|s| s.packs.clone())
+                    .unwrap_or_default();
+                super::quick_toggle::apply_pack_toggle(Some(pack_id), packs, window, cx);
+                view.update(cx, |v, cx| v.rebuild(cx));
+                return;
+            }
+            #[cfg(feature = "feature-extensions")]
+            PaletteTarget::ResetPacks if host == Host::Dialog => {
+                let packs = view
+                    .read(cx)
+                    .addons_snapshot
+                    .as_ref()
+                    .map(|s| s.packs.clone())
+                    .unwrap_or_default();
+                super::quick_toggle::apply_pack_toggle(None, packs, window, cx);
+                view.update(cx, |v, cx| v.rebuild(cx));
+                return;
+            }
+            #[cfg(feature = "feature-extensions")]
+            PaletteTarget::TogglePlugin {
+                ext_id,
+                name,
+                enable,
+                is_store_adapter,
+            } if host == Host::Dialog => {
+                view.update(cx, |v, cx| {
+                    v.toggle_plugin(ext_id, name, enable, is_store_adapter, window, cx);
+                });
+                return;
+            }
+            #[cfg(feature = "feature-extensions")]
+            PaletteTarget::PluginBlocked(guard) if host == Host::Dialog => {
+                super::quick_toggle::notify_plugin_blocked(guard, window, cx);
+                return;
             }
             PaletteTarget::RandomFrom(pool) => {
                 match irori_library::pick_random_from(&pool, cx) {

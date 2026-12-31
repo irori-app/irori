@@ -249,13 +249,19 @@ pub async fn toggle_extension(
     if enable {
         let consent = consent_store(&backend);
         let check_id = ext_id.clone();
-        backend
-            .spawn_blocking(move || consent.verify_installed_before_spawn(&check_id).map(|_| ()))
+        let (manifest, bundle, _grant) = backend
+            .spawn_blocking(move || consent.verify_installed_before_spawn(&check_id))
             .await
             .context("verify extension grant task failed")??;
         backend.ext_host.reset_kill_switch(&ext_id);
         if is_store_adapter && !backend.ext_host.is_suppressed() {
             register_installed_store(&ext_id, &backend, port).await?;
+        } else if !backend.ext_host.is_suppressed() {
+            backend.ext_host.register_extension(
+                irori_extensions::DEFAULT_SLOT_ID,
+                manifest,
+                bundle,
+            );
         }
         enable_in_settings(&backend, &ext_id, true);
         Ok(ToggleOutcome::Enabled)

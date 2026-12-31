@@ -166,6 +166,13 @@ pub(super) fn command_row(row: &Row, window: &mut Window, cx: &App) -> AnyElemen
                     .truncate(),
             )
         })
+        .when_some(row.status_pill.clone(), |r, (label, pill_tone)| {
+            r.child(
+                pill_div(label, pill_tone, None, true, cx)
+                    .max_w(rems(8.5))
+                    .truncate(),
+            )
+        })
         .when_some(row.badge_count.filter(|&n| n > 0), |r, count| {
             r.child(Pill::neutral(count.to_string().into()).mono())
         })
@@ -219,6 +226,9 @@ pub(super) fn top_bar(
             Level::Game(id) => game_title(id, "shell.palette.actions"),
             Level::Random => t("shell.palette.random"),
             Level::Picked(_, id) => game_title(id, "shell.palette.random"),
+            Level::ThemeAndPacks => t("shell.palette.switch_theme_packs"),
+            #[cfg(feature = "feature-extensions")]
+            Level::Plugins => t("shell.palette.plugins"),
             Level::Root => SharedString::default(),
         };
         return h_flex()
