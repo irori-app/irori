@@ -506,7 +506,7 @@ fn neutral_side(model: NintendoModel) -> [u8; 4] {
     }
 }
 
-/// Encode one LRA side using fixed 320 Hz HF (`0x00`) and 160 Hz LF (`0x40`) carriers
+/// Encode one LRA side using fixed 320 Hz HF (`0x00` + byte 1 bit 0 `0x01`) and 160 Hz LF (`0x40`) carriers
 /// matching `neutral_side` and Linux `hid-nintendo`, indexed via [`RUMBLE_THRESHOLDS`].
 fn encode_rumble_side(model: NintendoModel, strong: u16, weak: u16) -> [u8; 4] {
     if strong == 0 && weak == 0 {

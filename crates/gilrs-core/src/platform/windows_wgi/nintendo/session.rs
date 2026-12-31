@@ -23,7 +23,7 @@ use super::{
     encode_usb_proprietary_into, identify_model, is_gamepad_collection, parse_device_info_reply,
     parse_input_report, refine_model_from_device_info, ModelRefinement, NintendoModel,
     RawStickFilter, SpiCalParseResult, StickCalibration, REPORT_IN_USB_REPLY,
-    SUBCMD_ENABLE_VIBRATION, USB_CMD_CLEAR_USB, USB_CMD_FORCE_USB,
+    SUBCMD_ENABLE_VIBRATION, USB_CMD_CLEAR_USB, USB_CMD_FORCE_USB, USB_CMD_HANDSHAKE,
 };
 use crate::PowerInfo;
 
@@ -33,6 +33,8 @@ const NINTENDO_RUMBLE_COOLDOWN: Duration = Duration::from_millis(25);
 const NINTENDO_STOP_REPEATS: usize = 2;
 /// Minimum buffer size needed to frame a `0x01` subcommand with 5-byte SPI args (`11 + 5`).
 const MIN_SUBCMD_BUF_LEN: usize = 16;
+/// Minimum buffer size needed to frame the lazy `0x48` enable-vibration subcommand (`11 + 1`).
+const MIN_VIBRATION_ENABLE_BUF_LEN: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SessionWriteError {
@@ -126,6 +128,11 @@ impl NintendoInput {
         };
         match refine_model_from_device_info(self.product_id, dev_type) {
             ModelRefinement::Matched(refined) if refined != self.shared.model() => {
+                debug_assert_eq!(
+                    refined.supports_rumble(),
+                    self.shared.model().supports_rumble(),
+                    "model refinement must not change supports_rumble capability"
+                );
                 self.shared.set_model(refined);
             }
             ModelRefinement::UnrecognizedDevType => {
@@ -167,12 +174,12 @@ impl HidInput for NintendoInput {
     fn on_packet(&mut self, packet: &[u8], now: Instant) -> Option<ParsedReport> {
         let was_vib = self.init.vibration_enabled();
         self.init.on_packet(packet, now);
-        self.sync_init_state();
-        self.handle_device_info(packet);
-        self.handle_spi_reply(packet);
         if !was_vib && self.init.vibration_enabled() {
             self.shared.vibration_enabled.store(true, Ordering::Release);
         }
+        self.sync_init_state();
+        self.handle_device_info(packet);
+        self.handle_spi_reply(packet);
         let parsed = parse_input_report(
             self.shared.model(),
             self.transport,
@@ -204,23 +211,32 @@ impl HidInput for NintendoInput {
             return;
         };
         let (label, opcode, res) = match action {
-            UsbInitAction::UsbCmd(_) if self.transport != Transport::Usb => {
+            UsbInitAction::Handshake | UsbInitAction::ForceUsb
+                if self.transport != Transport::Usb =>
+            {
                 self.sync_init_state();
                 return;
             }
-            UsbInitAction::UsbCmd(cmd) => {
-                let encoded = encode_usb_proprietary_into(&mut self.write_buf, cmd);
-                let res = write_encoded(sink, &self.write_buf, encoded, "USB init command");
-                if cmd == USB_CMD_FORCE_USB {
-                    match res {
-                        Ok(()) => self.shared.we_forced_usb.store(true, Ordering::Release),
-                        Err(SessionWriteError::Sink(err)) => {
-                            warn!("Failed to send Nintendo USB 0x80 0x04 force-USB command: {err:?}");
-                        }
-                        Err(SessionWriteError::BufferTooSmall) => {}
+            UsbInitAction::Handshake => {
+                let encoded = encode_usb_proprietary_into(&mut self.write_buf, USB_CMD_HANDSHAKE);
+                let res = write_encoded(sink, &self.write_buf, encoded, "USB handshake command");
+                ("USB handshake command", USB_CMD_HANDSHAKE, res)
+            }
+            UsbInitAction::ForceUsb => {
+                let encoded = encode_usb_proprietary_into(&mut self.write_buf, USB_CMD_FORCE_USB);
+                let res = write_encoded(sink, &self.write_buf, encoded, "USB force-USB command");
+                match res {
+                    Ok(()) => self.shared.we_forced_usb.store(true, Ordering::Release),
+                    Err(SessionWriteError::Sink(err)) => {
+                        warn!(
+                            "Failed to send Nintendo USB 0x80 0x04 force-USB command: {err:?}; disabling init"
+                        );
+                        self.disable_init();
+                        return;
                     }
+                    Err(SessionWriteError::BufferTooSmall) => {}
                 }
-                ("USB init command", cmd, res)
+                ("USB force-USB command", USB_CMD_FORCE_USB, res)
             }
             UsbInitAction::Subcmd { subcmd, args } => {
                 let s = self.shared.next_seq();
@@ -230,13 +246,21 @@ impl HidInput for NintendoInput {
                 ("init subcommand", subcmd, res)
             }
         };
-        if matches!(res, Err(SessionWriteError::BufferTooSmall)) {
-            warn!(
-                "Nintendo output buffer ({} bytes) too small for {label} 0x{opcode:02X}; disabling init",
-                self.write_buf.len()
-            );
-            self.disable_init();
-            return;
+        match res {
+            Err(SessionWriteError::BufferTooSmall) => {
+                warn!(
+                    "Nintendo output buffer ({} bytes) too small for {label} 0x{opcode:02X}; disabling init",
+                    self.write_buf.len()
+                );
+                self.disable_init();
+                return;
+            }
+            Err(SessionWriteError::Sink(HidWriteError::Disconnected)) => {
+                debug!("Nintendo disconnected during {label} 0x{opcode:02X}; disabling init");
+                self.disable_init();
+                return;
+            }
+            Ok(()) | Err(SessionWriteError::Sink(_)) => {}
         }
         self.sync_init_state();
     }
@@ -321,12 +345,15 @@ impl HidOutput for NintendoOutput {
         if self.rumble_active {
             let flush_res = flush_neutral(sink, &mut self.write_buf, &self.shared, model);
             self.rumble_active = false;
-            if matches!(
-                flush_res,
-                Err(SessionWriteError::Sink(HidWriteError::Disconnected))
-            ) {
-                self.shared.we_forced_usb.swap(false, Ordering::AcqRel);
-                return;
+            match flush_res {
+                Ok(()) => {}
+                Err(SessionWriteError::Sink(HidWriteError::Disconnected)) => {
+                    self.shared.we_forced_usb.swap(false, Ordering::AcqRel);
+                    return;
+                }
+                Err(err) => {
+                    warn!("Failed to flush neutral Nintendo rumble during teardown: {err:?}");
+                }
             }
         }
         if self.transport == Transport::Usb && self.shared.we_forced_usb.swap(false, Ordering::AcqRel)
@@ -345,8 +372,17 @@ impl HidOutput for NintendoOutput {
     }
 }
 
-/// Open a Nintendo protocol session if `info` matches a supported gamepad collection.
-pub(crate) fn open_session(info: HidDeviceInfo, path_lower: &str) -> Option<HidSession> {
+struct HidSessionMeta {
+    default_name: &'static str,
+    initial_power: u8,
+    needs_write_for_init: bool,
+    supports_rumble: bool,
+}
+
+fn open_session_parts(
+    info: HidDeviceInfo,
+    path_lower: &str,
+) -> Option<(HidSessionMeta, NintendoInput, NintendoOutput)> {
     let model = identify_model(info.vendor_id, info.product_id)?;
     if !is_gamepad_collection(info.usage_page, info.usage, info.input_report_len) {
         return None;
@@ -366,14 +402,16 @@ pub(crate) fn open_session(info: HidDeviceInfo, path_lower: &str) -> Option<HidS
         49
     };
     let is_usb = transport == Transport::Usb;
+    let can_init = is_usb && buf_len >= MIN_SUBCMD_BUF_LEN;
+    let supports_rumble = model.supports_rumble() && buf_len >= MIN_VIBRATION_ENABLE_BUF_LEN;
     let shared = Arc::new(NintendoShared {
         model: AtomicU8::new(model.to_u8()),
         pkt_seq: AtomicU8::new(0),
-        init_in_progress: AtomicBool::new(is_usb),
+        init_in_progress: AtomicBool::new(can_init),
         vibration_enabled: AtomicBool::new(false),
         we_forced_usb: AtomicBool::new(false),
     });
-    let init = if is_usb {
+    let init = if can_init {
         UsbInitMachine::new_usb(Instant::now())
     } else {
         UsbInitMachine::new_passive()
@@ -383,28 +421,42 @@ pub(crate) fn open_session(info: HidDeviceInfo, path_lower: &str) -> Option<HidS
     } else {
         PackedPower::UNKNOWN
     };
-    Some(HidSession {
+    let meta = HidSessionMeta {
         default_name: default_name(info.product_id),
         initial_power,
-        needs_write_for_init: is_usb,
-        supports_rumble: model.supports_rumble(),
-        input: Box::new(NintendoInput {
-            product_id: info.product_id,
-            transport,
-            cal: StickCalibration::default(),
-            jitter: RawStickFilter::default(),
-            init,
-            write_buf: vec![0u8; buf_len].into_boxed_slice(),
-            logged_unexpected_report: false,
-            shared: Arc::clone(&shared),
-        }),
-        output: Box::new(NintendoOutput {
-            transport,
-            write_buf: vec![0u8; buf_len].into_boxed_slice(),
-            rumble_active: false,
-            last_non_zero_write: None,
-            shared,
-        }),
+        needs_write_for_init: can_init,
+        supports_rumble,
+    };
+    let input = NintendoInput {
+        product_id: info.product_id,
+        transport,
+        cal: StickCalibration::default(),
+        jitter: RawStickFilter::default(),
+        init,
+        write_buf: vec![0u8; buf_len].into_boxed_slice(),
+        logged_unexpected_report: false,
+        shared: Arc::clone(&shared),
+    };
+    let output = NintendoOutput {
+        transport,
+        write_buf: vec![0u8; buf_len].into_boxed_slice(),
+        rumble_active: false,
+        last_non_zero_write: None,
+        shared,
+    };
+    Some((meta, input, output))
+}
+
+/// Open a Nintendo protocol session if `info` matches a supported gamepad collection.
+pub(crate) fn open_session(info: HidDeviceInfo, path_lower: &str) -> Option<HidSession> {
+    let (meta, input, output) = open_session_parts(info, path_lower)?;
+    Some(HidSession {
+        default_name: meta.default_name,
+        initial_power: meta.initial_power,
+        needs_write_for_init: meta.needs_write_for_init,
+        supports_rumble: meta.supports_rumble,
+        input: Box::new(input),
+        output: Box::new(output),
     })
 }
 

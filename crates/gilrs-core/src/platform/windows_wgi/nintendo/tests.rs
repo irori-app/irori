@@ -21,15 +21,9 @@ fn subcmd_reply(subcmd: u8, ack: u8) -> [u8; 49] {
 
 fn advance_to_subcmd(m: &mut UsbInitMachine, t0: Instant, target_idx: usize) -> Instant {
     let t1 = t0 + PEEK_TIMEOUT;
-    assert_eq!(
-        m.poll_due(t1, false),
-        Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
-    );
+    assert_eq!(m.poll_due(t1, false), Some(UsbInitAction::Handshake));
     m.on_packet(&[REPORT_IN_USB_REPLY, USB_CMD_HANDSHAKE], t1);
-    assert_eq!(
-        m.poll_due(t1, false),
-        Some(UsbInitAction::UsbCmd(USB_CMD_FORCE_USB))
-    );
+    assert_eq!(m.poll_due(t1, false), Some(UsbInitAction::ForceUsb));
     let mut t = t1 + FORCE_USB_DELAY;
     for step in &InitStep::ALL[..target_idx] {
         let (subcmd, args, _) = step.spec();
@@ -49,23 +43,20 @@ fn advance_to_subcmd(m: &mut UsbInitMachine, t0: Instant, target_idx: usize) -> 
 
 #[test]
 fn identifies_refines_collections_and_transport() {
-    for (pid, expected) in [
-        (SWITCH_PRO_PID, NintendoModel::SwitchPro),
-        (CHARGING_GRIP_PID, NintendoModel::SwitchPro),
-        (JOYCON_LEFT_PID, NintendoModel::JoyConLeft),
-        (JOYCON_RIGHT_PID, NintendoModel::JoyConRight),
-        (NSO_SNES_PID, NintendoModel::NsoSnes),
-        (NSO_N64_PID, NintendoModel::NsoN64),
-        (NSO_GENESIS_PID, NintendoModel::NsoGenesis),
+    for (pid, expected, expected_name, expected_rumble) in [
+        (SWITCH_PRO_PID, NintendoModel::SwitchPro, "Nintendo Switch Pro Controller", true),
+        (CHARGING_GRIP_PID, NintendoModel::SwitchPro, "Nintendo Switch Charging Grip", true),
+        (JOYCON_LEFT_PID, NintendoModel::JoyConLeft, "Nintendo Switch Joy-Con (L)", true),
+        (JOYCON_RIGHT_PID, NintendoModel::JoyConRight, "Nintendo Switch Joy-Con (R)", true),
+        (NSO_SNES_PID, NintendoModel::NsoSnes, "Nintendo SNES Controller", false),
+        (NSO_N64_PID, NintendoModel::NsoN64, "Nintendo N64 Controller", true),
+        (NSO_GENESIS_PID, NintendoModel::NsoGenesis, "Nintendo Genesis Controller", false),
     ] {
         assert_eq!(identify_model(NINTENDO_VENDOR_ID, pid), Some(expected));
         assert_eq!(NintendoModel::from_u8(expected.to_u8()), Some(expected));
         assert!(is_nintendo_vid_pid(NINTENDO_VENDOR_ID, pid));
-        assert!(!default_name(pid).is_empty());
-        assert_eq!(
-            expected.supports_rumble(),
-            !matches!(expected, NintendoModel::NsoSnes | NintendoModel::NsoGenesis)
-        );
+        assert_eq!(default_name(pid), expected_name);
+        assert_eq!(expected.supports_rumble(), expected_rumble);
     }
     assert_eq!(NintendoModel::from_u8(6), None);
     assert_eq!(identify_model(NINTENDO_VENDOR_ID, 0x2069), None);
@@ -235,10 +226,34 @@ fn parses_switch_pro_and_battery_reports() {
         );
     }
 
+    // Verify 0x30 vs 0x3F LTHUMB (0x08 vs 0x04) and RTHUMB (0x04 vs 0x08) bit swap.
+    full[3] = 0x00;
+    full[4] = 0x04; // RTHUMB in 0x30
+    full[5] = 0x00;
+    let p_rthumb = parse_input_report(
+        NintendoModel::SwitchPro,
+        Transport::Bluetooth,
+        &full,
+        &mut cal,
+        &mut jitter,
+    )
+    .expect("0x30 RTHUMB");
+    assert_eq!(p_rthumb.state.buttons, BTN_BIT_RTHUMB);
+    full[4] = 0x08; // LTHUMB in 0x30
+    let p_lthumb = parse_input_report(
+        NintendoModel::SwitchPro,
+        Transport::Bluetooth,
+        &full,
+        &mut cal,
+        &mut jitter,
+    )
+    .expect("0x30 LTHUMB");
+    assert_eq!(p_lthumb.state.buttons, BTN_BIT_LTHUMB);
+
     let mut simple = [0u8; 12];
     simple[0] = REPORT_IN_SIMPLE;
     simple[1] = 0x02 | 0x40;
-    simple[2] = 0x10 | 0x80; // alternate ZR bit
+    simple[2] = 0x04 | 0x10 | 0x80; // LTHUMB + MODE + alternate ZR bit
     simple[3] = 5;
     simple[4..6].copy_from_slice(&0x8000u16.to_le_bytes());
     simple[6..8].copy_from_slice(&0x2000u16.to_le_bytes());
@@ -261,10 +276,11 @@ fn parses_switch_pro_and_battery_reports() {
     );
     assert_eq!(
         ps.state.buttons,
-        BTN_BIT_EAST | BTN_BIT_MODE | BTN_BIT_DPAD_DOWN | BTN_BIT_DPAD_LEFT
+        BTN_BIT_EAST | BTN_BIT_LTHUMB | BTN_BIT_MODE | BTN_BIT_DPAD_DOWN | BTN_BIT_DPAD_LEFT
     );
     simple[1] = 0x80; // primary ZR bit
-    simple[2] = 0x00;
+    simple[2] = 0x08; // RTHUMB in 0x3F
+    simple[3] = 8; // neutral hat dpad
     let ps2 = parse_input_report(
         NintendoModel::SwitchPro,
         Transport::Bluetooth,
@@ -273,6 +289,7 @@ fn parses_switch_pro_and_battery_reports() {
         &mut jitter,
     )
     .expect("0x3F primary ZR");
+    assert_eq!(ps2.state.buttons, BTN_BIT_RTHUMB);
     assert_eq!(
         (ps2.state.left_trigger, ps2.state.right_trigger),
         (0, i32::MAX)
@@ -285,7 +302,7 @@ fn parses_joycon_and_classic_reports() {
     let mut jcl = [0u8; 49];
     jcl[0] = REPORT_IN_FULL;
     jcl[4] = 0x01 | 0x08 | 0x20; // FULL_JCL_B1
-    jcl[5] = 0x08 | 0x20;
+    jcl[5] = 0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20; // All rotated face + rail buttons
     pack_12(&mut jcl[6..9], 3000, 2048); // pure +X -> (0, -)
     let pj_x = parse_input_report(
         NintendoModel::JoyConLeft,
@@ -303,7 +320,15 @@ fn parses_joycon_and_classic_reports() {
     );
     assert_eq!(
         pj_x.state.buttons,
-        BTN_BIT_SOUTH | BTN_BIT_LT | BTN_BIT_START | BTN_BIT_LTHUMB | BTN_BIT_MODE
+        BTN_BIT_SOUTH
+            | BTN_BIT_EAST
+            | BTN_BIT_WEST
+            | BTN_BIT_NORTH
+            | BTN_BIT_LT
+            | BTN_BIT_RT
+            | BTN_BIT_START
+            | BTN_BIT_LTHUMB
+            | BTN_BIT_MODE
     );
     pack_12(&mut jcl[6..9], 2048, 3000); // pure +Y -> (-, 0)
     let pj_y = parse_input_report(
@@ -535,6 +560,38 @@ fn parses_spi_calibration_and_normalizes_axes() {
         cal.apply_spi_reply(&user[..19]),
         SpiCalParseResult::Malformed
     );
+    // Length byte claims 24 bytes starting at offset 20, exceeding the 30-byte slice.
+    assert_eq!(
+        cal.apply_spi_reply(&user[..30]),
+        SpiCalParseResult::Malformed
+    );
+    // Right-stick-only user cal wins over factory while factory fills the left stick.
+    let mut r_user = subcmd_reply(SUBCMD_SPI_READ, 0x90);
+    r_user[15..19].copy_from_slice(&SPI_USER_CAL_ADDR.to_le_bytes());
+    r_user[19] = 0x18;
+    r_user[20..22].fill(0xFF);
+    r_user[31..33].copy_from_slice(&[0xB2, 0xA1]);
+    pack_12(&mut r_user[33..36], 2100, 2110);
+    pack_12(&mut r_user[36..39], 1300, 1350);
+    pack_12(&mut r_user[39..42], 1400, 1450);
+    let mut r_cal = StickCalibration::default();
+    assert_eq!(
+        r_cal.apply_spi_reply(&r_user),
+        SpiCalParseResult::Loaded {
+            left: false,
+            right: true,
+            any_rejected: false
+        }
+    );
+    assert_eq!(
+        r_cal.apply_spi_reply(&fac),
+        SpiCalParseResult::Loaded {
+            left: true,
+            right: false,
+            any_rejected: false
+        }
+    );
+    assert_eq!((r_cal.full[0][0].center, r_cal.full[1][0].center), (1888, 2100));
     let mut short_user = user;
     short_user[19] = 21;
     assert_eq!(
@@ -644,21 +701,15 @@ fn drives_usb_init_machine_retries_timeouts_and_skips() {
     assert!(early.next_deadline().is_some());
     assert_eq!(
         early.poll_due(t0 + PEEK_TIMEOUT, false),
-        Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
+        Some(UsbInitAction::Handshake)
     );
     early.on_packet(&[REPORT_IN_USB_REPLY], t0 + PEEK_TIMEOUT);
     early.on_packet(&[REPORT_IN_USB_REPLY, USB_CMD_FORCE_USB], t0 + PEEK_TIMEOUT);
     // Retry handshake succeeds on the 2nd attempt.
     let th2 = t0 + PEEK_TIMEOUT + ACK_TIMEOUT;
-    assert_eq!(
-        early.poll_due(th2, false),
-        Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
-    );
+    assert_eq!(early.poll_due(th2, false), Some(UsbInitAction::Handshake));
     early.on_packet(&[REPORT_IN_USB_REPLY, USB_CMD_HANDSHAKE], th2);
-    assert_eq!(
-        early.poll_due(th2, false),
-        Some(UsbInitAction::UsbCmd(USB_CMD_FORCE_USB))
-    );
+    assert_eq!(early.poll_due(th2, false), Some(UsbInitAction::ForceUsb));
 
     // Peek aborts on `0x30`.
     let mut peek_full = UsbInitMachine::new_usb(t0);
@@ -776,11 +827,11 @@ fn drives_usb_init_machine_retries_timeouts_and_skips() {
     let mut silent = UsbInitMachine::new_usb(t0);
     assert_eq!(
         silent.poll_due(t0 + PEEK_TIMEOUT, false),
-        Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
+        Some(UsbInitAction::Handshake)
     );
     assert_eq!(
         silent.poll_due(t0 + PEEK_TIMEOUT + ACK_TIMEOUT, false),
-        Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
+        Some(UsbInitAction::Handshake)
     );
     assert_eq!(
         silent.poll_due(t0 + PEEK_TIMEOUT + ACK_TIMEOUT * 2, false),
@@ -825,6 +876,7 @@ fn encodes_outputs_zero_alloc_and_bounds_checked() {
     assert!(!encode_rumble_into(&mut short_rumble, NintendoModel::SwitchPro, 0, 0, 0));
     assert_eq!(short_rumble, [0x55; 9]);
 
+    bt.fill(0xAA);
     assert!(encode_subcommand_into(
         &mut bt,
         NintendoModel::NsoN64,
@@ -835,6 +887,7 @@ fn encodes_outputs_zero_alloc_and_bounds_checked() {
     assert_eq!((bt[0], bt[1], bt[10], bt[11]), (0x01, 0x05, 0x48, 0x01));
     assert_eq!(&bt[2..6], &[0x00, 0x00, 0x01, 0x40]);
     assert_eq!(&bt[6..10], &[0x00, 0x00, 0x01, 0x40]);
+    assert!(bt[12..].iter().all(|&b| b == 0));
     let mut short_sub = [0x55u8; 11];
     assert!(!encode_subcommand_into(
         &mut short_sub,

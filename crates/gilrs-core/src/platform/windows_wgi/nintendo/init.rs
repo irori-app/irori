@@ -11,9 +11,9 @@
 use std::time::{Duration, Instant};
 
 use super::{
-    classify_subcmd_reply, SubcmdReply, REPORT_IN_FULL, REPORT_IN_USB_REPLY, SUBCMD_DEVICE_INFO,
-    SUBCMD_ENABLE_VIBRATION, SUBCMD_PLAYER_LED, SUBCMD_SET_INPUT_MODE, SUBCMD_SPI_READ,
-    USB_CMD_FORCE_USB, USB_CMD_HANDSHAKE,
+    classify_subcmd_reply, SubcmdReply, REPORT_IN_FULL, REPORT_IN_USB_REPLY, SPI_FACTORY_CAL_ADDR,
+    SPI_USER_CAL_ADDR, SUBCMD_DEVICE_INFO, SUBCMD_ENABLE_VIBRATION, SUBCMD_PLAYER_LED,
+    SUBCMD_SET_INPUT_MODE, SUBCMD_SPI_READ, USB_CMD_HANDSHAKE,
 };
 
 pub(super) const PEEK_TIMEOUT: Duration = Duration::from_millis(80);
@@ -55,6 +55,14 @@ impl InitStep {
         }
     }
 
+    const fn expected_spi_addr(self) -> Option<u32> {
+        match self {
+            Self::SpiUserCal => Some(SPI_USER_CAL_ADDR),
+            Self::SpiFactoryCal => Some(SPI_FACTORY_CAL_ADDR),
+            _ => None,
+        }
+    }
+
     const fn next(self) -> Option<Self> {
         match self {
             Self::DeviceInfo => Some(Self::SpiUserCal),
@@ -70,7 +78,8 @@ impl InitStep {
 /// Outbound command emitted by [`UsbInitMachine`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum UsbInitAction {
-    UsbCmd(u8),
+    Handshake,
+    ForceUsb,
     Subcmd { subcmd: u8, args: &'static [u8] },
 }
 
@@ -155,7 +164,7 @@ impl UsbInitMachine {
                     retries: 0,
                     deadline: now + ACK_TIMEOUT,
                 };
-                Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
+                Some(UsbInitAction::Handshake)
             }
             InitPhase::HandshakeAwaitAck { retries, deadline } if now >= deadline => {
                 if retries < 1 {
@@ -164,7 +173,7 @@ impl UsbInitMachine {
                         retries: retries + 1,
                         deadline: now + ACK_TIMEOUT,
                     };
-                    Some(UsbInitAction::UsbCmd(USB_CMD_HANDSHAKE))
+                    Some(UsbInitAction::Handshake)
                 } else {
                     warn!("Nintendo USB handshake (0x80 0x02) timed out after retry; aborting init");
                     self.phase = InitPhase::Done;
@@ -175,7 +184,7 @@ impl UsbInitMachine {
                 self.phase = InitPhase::ForceUsbDelay {
                     deadline: now + FORCE_USB_DELAY,
                 };
-                Some(UsbInitAction::UsbCmd(USB_CMD_FORCE_USB))
+                Some(UsbInitAction::ForceUsb)
             }
             InitPhase::ForceUsbDelay { deadline } if now >= deadline => {
                 Some(self.send_step(InitStep::DeviceInfo, 0, now))
@@ -229,7 +238,7 @@ impl UsbInitMachine {
                 self.phase = InitPhase::ForceUsbPending { deadline: now };
             }
             InitPhase::SubcmdAwaitAck { step, .. } => {
-                let (subcmd, args, _) = step.spec();
+                let (subcmd, _, _) = step.spec();
                 match classify_subcmd_reply(buf, subcmd) {
                     SubcmdReply::Other => return,
                     SubcmdReply::Nack => {
@@ -238,8 +247,10 @@ impl UsbInitMachine {
                     }
                     SubcmdReply::Ack => {}
                 }
-                if subcmd == SUBCMD_SPI_READ && buf.get(15..19) != args.get(0..4) {
-                    return;
+                if let Some(addr) = step.expected_spi_addr() {
+                    if buf.get(15..19) != Some(&addr.to_le_bytes()[..]) {
+                        return;
+                    }
                 }
                 if step == InitStep::EnableVibration {
                     self.vibration_enabled = true;
