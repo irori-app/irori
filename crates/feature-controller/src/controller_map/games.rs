@@ -5,14 +5,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement,
@@ -78,48 +76,39 @@ fn flush_steam_profile(ctx: &(ControllerPrefs, String, PathBuf), reason: &'stati
 }
 
 impl ButtonMapPanel {
-    fn render_profile_new_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let new_view = cx.entity().downgrade();
-        Button::new("controller-profile-new")
-            .debug_selector(|| "controller-profile-new".into())
-            .outline()
-            .small()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::Plus)
-            .label(t("settings.controller_map.games.profile_new"))
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.item(panel_menu_item(
-                    &new_view,
-                    "settings.controller_map.games.preset_blank",
-                    IconName::Plus,
-                    |this, w, cx| this.open_profile_create(None, w, cx),
-                ));
-                menu = menu.separator();
-                for (preset, key) in [
-                    (
-                        GameRemapPreset::NintendoSwap,
-                        "settings.controller_map.games.preset_nintendo",
-                    ),
-                    (
-                        GameRemapPreset::Souls,
-                        "settings.controller_map.games.preset_souls",
-                    ),
-                    (
-                        GameRemapPreset::BumperJumper,
-                        "settings.controller_map.games.preset_bumper_jumper",
-                    ),
-                ] {
-                    menu = menu.item(panel_menu_item(
-                        &new_view,
-                        key,
-                        IconName::Gamepad2,
-                        move |this, w, cx| this.create_profile_from_preset(preset, w, cx),
-                    ));
-                }
-                menu
-            })
-            .into_any_element()
+    fn new_profile_items(
+        mut menu: PopupMenu,
+        new_view: &gpui_kit::WeakEntity<ButtonMapPanel>,
+    ) -> PopupMenu {
+        menu = menu.item(panel_menu_item(
+            new_view,
+            "settings.controller_map.games.preset_blank",
+            IconName::Plus,
+            |this, w, cx| this.open_profile_create(None, w, cx),
+        ));
+        menu = menu.separator();
+        for (preset, key) in [
+            (
+                GameRemapPreset::NintendoSwap,
+                "settings.controller_map.games.preset_nintendo",
+            ),
+            (
+                GameRemapPreset::Souls,
+                "settings.controller_map.games.preset_souls",
+            ),
+            (
+                GameRemapPreset::BumperJumper,
+                "settings.controller_map.games.preset_bumper_jumper",
+            ),
+        ] {
+            menu = menu.item(panel_menu_item(
+                new_view,
+                key,
+                IconName::Gamepad2,
+                move |this, w, cx| this.create_profile_from_preset(preset, w, cx),
+            ));
+        }
+        menu
     }
 
     fn render_profile_scope_badge(&self, cx: &App) -> AnyElement {
@@ -173,19 +162,13 @@ impl ButtonMapPanel {
             .into_any_element()
     }
 
-    pub(super) fn render_games_toolbar(
+    pub(super) fn native_options(
         &self,
         prefs: &ControllerPrefs,
-        pad: &ControllerInfo,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let enabled = prefs.game_remap_enabled;
-        let active_id = prefs.active_game_profile_id().to_owned();
-        let active_name = Self::active_profile_display_name(prefs);
-        let is_custom = active_id != DEFAULT_GAME_PROFILE_ID;
-        let ctrl_key = pad.identity().profile_key();
-        let has_remaps = prefs.profile_has_remaps(&active_id, &ctrl_key);
         let win_badge = cfg!(windows).then(|| {
             let tip = t("settings.controller_map.games.windows_sdl_note");
             div()
@@ -222,6 +205,25 @@ impl ButtonMapPanel {
             ))
             .children(win_badge);
 
+        row_between()
+            .flex_wrap()
+            .gap_2()
+            .child(enable_group)
+            .child(self.render_profile_scope_badge(cx))
+            .into_any_element()
+    }
+    pub(super) fn native_profile(
+        &self,
+        prefs: &ControllerPrefs,
+        pad: &ControllerInfo,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let active_id = prefs.active_game_profile_id().to_owned();
+        let active_name = Self::active_profile_display_name(prefs);
+        let is_custom = active_id != DEFAULT_GAME_PROFILE_ID;
+        let ctrl_key = pad.identity().profile_key();
+        let has_remaps = prefs.profile_has_remaps(&active_id, &ctrl_key);
         let (view, menu_view) = (cx.entity().downgrade(), cx.entity().downgrade());
         let choices: Vec<_> = std::iter::once((
             DEFAULT_GAME_PROFILE_ID.to_owned(),
@@ -238,6 +240,9 @@ impl ButtonMapPanel {
 
         let profile_dropdown = capsule_dropdown("controller-game-profile-select", Size::Small)
             .debug_selector(|| "controller-game-profile-select".into())
+            .max_w(rems(17.))
+            .min_w_0()
+            .tooltip(active_name.clone())
             .label(active_name.clone())
             .dropdown_menu(move |mut menu, _, _| {
                 for (id, label) in &choices {
@@ -253,13 +258,21 @@ impl ButtonMapPanel {
 
         let (m_id, m_name, m_key) = (active_id, active_name, ctrl_key);
         let overflow_menu = Button::new("controller-profile-more")
-            .outline()
+            .debug_selector(|| "controller-profile-more".into())
+            .ghost()
             .small()
             .rounded(CAPSULE_RADIUS)
             .icon(IconName::Ellipsis)
-            .tooltip(t("settings.controller_map.games.profile_label"))
-            .accessibility_label(t("settings.controller_map.games.profile_label"))
-            .dropdown_menu(move |mut menu, _, _| {
+            .tooltip(t("game.hero.more_actions"))
+            .accessibility_label(t("game.hero.more_actions"))
+            .dropdown_menu(move |mut menu, w, cx| {
+                let create = menu_view.clone();
+                menu = menu.submenu(
+                    t("settings.controller_map.games.profile_new"),
+                    w,
+                    cx,
+                    move |menu, _, _| Self::new_profile_items(menu, &create),
+                );
                 let src = m_id.clone();
                 menu = menu.item(panel_menu_item(
                     &menu_view,
@@ -312,12 +325,13 @@ impl ButtonMapPanel {
                 menu
             });
 
+        let fallback = super::universal::external(&prefs.universal);
+        let edit = (fallback || prefs.universal.mode == "off").then(|| self.edit_native_action(cx));
         let profile_actions = wrap_row()
-            .gap_1p5()
-            .child(txt_xs(t("settings.controller_map.games.profile_label"), c.muted).font_medium())
+            .gap_1()
+            .min_w_0()
             .child(profile_dropdown)
-            .child(self.render_profile_scope_badge(cx))
-            .child(self.render_profile_new_menu(cx))
+            .children(edit)
             .child(overflow_menu);
 
         let editor = self.profile_name_mode.as_ref().map(|mode| {
@@ -360,30 +374,34 @@ impl ButtonMapPanel {
                 ))
         });
 
-        panel_card(cx)
+        super::col()
             .gap_2()
-            .p_3()
-            .child(
-                row_between()
-                    .gap_3()
-                    .flex_wrap()
-                    .child(enable_group)
-                    .child(profile_actions),
-            )
+            .child(super::universal::setting_line(
+                t(if fallback {
+                    "settings.controller_map.universal.backup_profile"
+                } else {
+                    "settings.controller_map.games.profile_label"
+                }),
+                profile_actions,
+                cx,
+            ))
             .children(editor)
             .into_any_element()
     }
 
     pub(super) fn render_games_extras(
         &self,
-        is_games: bool,
         prefs: &ControllerPrefs,
+        pad: &ControllerInfo,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        if !is_games {
-            return Vec::new();
-        }
         let mut cards = Vec::new();
+        if prefs.profile_has_remaps(
+            prefs.active_game_profile_id(),
+            &pad.identity().profile_key(),
+        ) {
+            cards.push(self.render_steam_launch_card(prefs, pad, cx));
+        }
         if let Some(vpad) = self.render_virtual_pad_card(prefs, cx) {
             cards.push(vpad);
         }

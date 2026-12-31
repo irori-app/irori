@@ -73,7 +73,7 @@
   "crates/feature-bp-tuning/src/perf_studio/actions/mutate.rs": 1,
   "crates/feature-bp-tuning/src/perf_studio/apply/install.rs": 2,
   "crates/feature-bp-tuning/src/perf_studio/steam_sync.rs": 3,
-  "crates/feature-controller/src/controller_map.rs": 5,
+  "crates/feature-controller/src/controller_map.rs": 4,
   "crates/feature-controller/src/controller_map/calibrate/dashboard.rs": 2,
   "crates/feature-controller/src/controller_map/games.rs": 2,
   "crates/feature-controller/src/controller_map/profiles.rs": 3,

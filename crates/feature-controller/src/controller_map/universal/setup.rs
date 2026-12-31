@@ -10,6 +10,7 @@ pub(super) struct Setup {
     pub(super) target: Option<String>,
     pub(super) output: Option<String>,
     pub(super) loading: bool,
+    pub(super) failed: bool,
     generation: u64,
 }
 
@@ -79,7 +80,7 @@ pub(super) enum LocalAction {
 }
 
 impl ButtonMapPanel {
-    pub(super) fn discover(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::controller_map) fn discover(&mut self, cx: &mut Context<Self>) {
         if backend(cx)
             .settings
             .app()
@@ -117,6 +118,7 @@ impl ButtonMapPanel {
                     return;
                 }
                 state.setup.loading = false;
+                state.setup.failed = !matches!(&result, Ok((_, None | Some(Ok(_)))));
                 match result {
                     Ok((local, choices)) => {
                         state.setup.local = local;
@@ -175,6 +177,7 @@ impl ButtonMapPanel {
             this.update(cx, |this, cx| {
                 let state = &mut this.universal;
                 state.busy = false;
+                state.setup.failed = result.is_err();
                 match result {
                     Ok(local) => {
                         state.setup.local = local;

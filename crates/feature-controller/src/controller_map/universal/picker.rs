@@ -39,20 +39,31 @@ impl ButtonMapPanel {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(field, Field::Mode | Field::Profile) {
+            self.stop_editing(cx);
+            self.preview_button = None;
+            self.hovered_part = None;
+        }
         let state = &mut self.universal;
         state.message = None;
         state.recent = None;
         match field {
             Field::Mode => {
                 let open = matches!(value.as_str(), "auto" | "external");
-                state.expanded = open;
+                state.advanced = false;
+                state.edit_fallback = false;
+                state.show_bindings = false;
+                state.setup.reset();
+                state.input.update(cx, |s, cx| s.set_value("", w, cx));
                 state.preview_id = None;
+                self.cancel_profile_name(cx);
                 update_prefs(cx, |p| p.mode = value);
                 if open {
                     self.discover(cx)
                 }
             }
             Field::Profile => {
+                state.show_bindings = !value.is_empty();
                 state.setup.reset();
                 state.input.update(cx, |s, cx| s.set_value("", w, cx));
                 // A preview with unknown extensions must never replace the playable selection.
@@ -94,7 +105,7 @@ impl ButtonMapPanel {
             .map(|(_, s)| s.clone())
             .unwrap_or_else(|| {
                 if current.is_empty() {
-                    t("ui.controller_hint.select")
+                    t("game.common.select")
                 } else {
                     t("settings.controller_map.universal.missing")
                 }
@@ -129,50 +140,16 @@ impl ButtonMapPanel {
     }
 
     pub(super) fn system_row(&self, p: &Preferences, cx: &mut Context<Self>) -> Div {
-        let c = UiColors::of(cx);
-        let expanded = self.universal.expanded;
-        let label = t("settings.controller_map.universal.profile");
-        let toggle = Button::new("controller-profile-toggle")
-            .debug_selector(|| "controller-profile-toggle".into())
-            .ghost()
-            .small()
-            .rounded(CAPSULE_RADIUS)
-            .label(label)
-            .icon(if expanded {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.universal.expanded = !this.universal.expanded;
-                this.universal.preview_id = None;
-                if this.universal.expanded {
-                    this.discover(cx)
-                }
-                cx.notify();
-            }));
-        wrap_row()
-            .w_full()
-            .justify_between()
-            .gap_2()
-            .child(
-                wrap_row()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .text_color(c.fg)
-                            .child(t("settings.controller_map.universal.backend")),
-                    )
-                    .child(self.picker(
-                        Field::Mode,
-                        controller_modes(),
-                        if p.mode.is_empty() { "native" } else { &p.mode },
-                        cx,
-                    )),
-            )
-            .child(toggle)
+        setting_line(
+            t("settings.controller_map.universal.backend"),
+            self.picker(
+                Field::Mode,
+                controller_modes(),
+                if p.mode.is_empty() { "native" } else { &p.mode },
+                cx,
+            ),
+            cx,
+        )
     }
 
     pub(super) fn profile_row(
@@ -189,33 +166,19 @@ impl ButtonMapPanel {
         layouts.extend(irori_ui_dialogs::controller_ui::layout_choices(p, true));
         let current = self.universal.preview_id.as_deref().unwrap_or(&p.active);
         let controls = wrap_row()
-            .gap_2()
+            .min_w_0()
+            .gap_1()
+            .when(!current.is_empty() && layout.is_none(), |r| {
+                r.child(neutral_pill_tag(t("game.action.read_only"), cx))
+            })
             .child(self.picker(Field::Profile, layouts, current, cx))
             .child(self.profile_actions(prefs, layout, cx));
-        let c = UiColors::of(cx);
-        let mut line = wrap_row()
-            .w_full()
-            .gap_2()
-            .justify_between()
-            .child(controls);
-        if !current.is_empty() && layout.is_none() {
-            line = line.child(neutral_pill_tag(t("game.action.read_only"), cx));
-        } else if let Some(layout) = layout
-            && !self.universal.setup.loading
-            && let Selection {
-                changed: false,
-                available: true,
-            } = self.universal.selection(layout, cx)
-            && !matches!(self.universal.message, Some((_, true)))
-        {
-            let key = if cfg!(target_os = "linux") {
-                "settings.controller_map.universal.linked"
-            } else {
-                "settings.controller_map.universal.manual"
-            };
-            line = line.child(semantic_pill_tag(t(key), c.success, cx));
-        }
-        line
+        let label = if external(p) {
+            "settings.controller_map.games.profile_label"
+        } else {
+            "settings.controller_map.universal.profile"
+        };
+        setting_line(t(label), controls, cx)
     }
 
     fn profile_actions(
@@ -233,10 +196,10 @@ impl ButtonMapPanel {
         let linked = layout
             .as_ref()
             .is_some_and(|l| self.universal.setup.local.matching(l).is_some());
-        let label = t("ui.logs.more_actions");
+        let label = t("game.hero.more_actions");
         Button::new("controller-actions")
             .debug_selector(|| "controller-actions".into())
-            .outline()
+            .ghost()
             .small()
             .rounded(CAPSULE_RADIUS)
             .icon(IconName::Ellipsis)

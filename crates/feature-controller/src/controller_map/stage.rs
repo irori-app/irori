@@ -27,6 +27,7 @@ use crate::controllers::render_connection_badge;
 use irori_ui::settings_widgets::CAPSULE_RADIUS;
 
 use super::calibrate::RumbleSide;
+use super::universal::bindings;
 use super::wizard::{calibration_button_name, calibration_cap_label};
 use super::{
     ButtonMapPanel, PanelMode, abs_rect, btn_ic, btn_xs, col, dot, game_and_test_lit_parts,
@@ -34,6 +35,7 @@ use super::{
     row_between, stage_viewport_rems, studio_halo_backdrop, studio_svg_colours, txt_xs,
     txt_xs_bold, wizard, wrap_row,
 };
+use irori_settings_schema::controller_prefs::universal::Layout;
 
 pub(super) struct OverlaySpec<'a> {
     pub(super) shape: Shape,
@@ -176,6 +178,94 @@ impl ButtonMapPanel {
             .into_any_element()
     }
 
+    /// The portable diagram is an inspector. The native editor below Advanced
+    /// is the only place where a fallback remap may be changed.
+    pub(super) fn render_portable_stage(
+        &mut self,
+        layout: Option<&Layout>,
+        shown: ControllerKind,
+        window: &gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let shape = Shape::of(shown);
+        let image = self.base_svg_image(shape, &studio_svg_colours(cx), cx);
+        let (available, height) = stage_viewport_rems(window, 20.);
+        let max_width = (height - 22.).clamp(11., 22.) * drawing::WIDTH / drawing::HEIGHT;
+        let w = (available * 0.62).min(max_width).clamp(20., 32.);
+        let h = w * drawing::HEIGHT / drawing::WIDTH;
+        let mut diagram = div()
+            .debug_selector(|| "controller-portable-svg".into())
+            .image_cache(self.images.clone())
+            .relative()
+            .flex_shrink_0()
+            .w(rems(w))
+            .h(rems(h))
+            .children(studio_halo_backdrop(w, h, cx))
+            .child(abs_rect(0., 0., w, h).child(img(image).size_full()));
+        let mut readout = None;
+        if let Some(layout) = layout {
+            let expanded = self.universal.show_bindings;
+            let keys = self.device_keys(shape, (w, h), self.preview_button, cx);
+            let button = Button::new("controller-show-commands")
+                .debug_selector(|| "controller-show-commands".into())
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .h_8()
+                .outline()
+                .icon(if expanded {
+                    IconName::ChevronUp
+                } else {
+                    IconName::ChevronDown
+                })
+                .label(t("settings.controller_map.universal.commands"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.universal.show_bindings = !this.universal.show_bindings;
+                    this.preview_button = None;
+                    cx.notify();
+                }));
+            diagram = diagram.children(keys).child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(rems(h * 0.80))
+                    .flex()
+                    .justify_center()
+                    .child(button),
+            );
+            if expanded {
+                readout = Some(
+                    bindings::preview(layout, shown, cx)
+                        .debug_selector(|| "controller-preview-commands".into())
+                        .justify_center()
+                        .into_any_element(),
+                );
+            } else if let Some(button) = self.preview_button {
+                readout = Some(
+                    row()
+                        .debug_selector(|| "controller-preview-button".into())
+                        .child(bindings::for_button(layout, button, shown, cx))
+                        .into_any_element(),
+                );
+            }
+        }
+        panel_card(cx)
+            .p_3()
+            .gap_2()
+            .items_center()
+            .child(diagram)
+            .children(readout.map(|r| {
+                row()
+                    .w_full()
+                    .justify_center()
+                    .border_t_1()
+                    .border_color(UiColors::of(cx).hairline)
+                    .pt_2()
+                    .child(r)
+            }))
+            .into_any_element()
+    }
+
     fn render_cradle_remap_button(
         &self,
         target_pad: Option<ControllerInfo>,
@@ -295,35 +385,31 @@ impl ButtonMapPanel {
             )
             .children(cradle_remap);
 
-        let conn_badge = selected_pad
-            .as_ref()
-            .and_then(|p| render_connection_badge("controller-stage-connection", p.connection, cx));
-        let glyph_chip = render_glyph_dropdown(
-            "controller-glyphs",
-            Size::XSmall,
-            Some(t("settings.controller_map.shown_as")),
-            prefs,
-            shown,
-        );
-        let scope_key = if is_games {
-            "settings.controller_map.scope_games"
-        } else {
-            "settings.controller_map.scope_calibrate"
-        };
-        let stage_top = row_between()
-            .flex_wrap()
-            .gap_2()
-            .child(
-                wrap_row()
-                    .gap_2()
-                    .child(txt_xs_bold(layout_family_name(shown), c.fg))
-                    .child(glyph_chip)
-                    .children(conn_badge)
-                    .child(txt_xs(t(scope_key), c.muted)),
-            )
-            .when(is_test, |r| {
-                r.child(self.render_cal_header_badges(live, selected_pad.is_some(), cx))
+        let stage_top = is_test.then(|| {
+            let conn_badge = selected_pad.as_ref().and_then(|p| {
+                render_connection_badge("controller-stage-connection", p.connection, cx)
             });
+            let glyph_chip = render_glyph_dropdown(
+                "controller-glyphs",
+                Size::XSmall,
+                Some(t("settings.controller_map.shown_as")),
+                prefs,
+                shown,
+            );
+            let scope_key = "settings.controller_map.scope_calibrate";
+            row_between()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    wrap_row()
+                        .gap_2()
+                        .child(txt_xs_bold(layout_family_name(shown), c.fg))
+                        .child(glyph_chip)
+                        .children(conn_badge)
+                        .child(txt_xs(t(scope_key), c.muted)),
+                )
+                .child(self.render_cal_header_badges(live, selected_pad.is_some(), cx))
+        });
 
         let has_pad = selected_pad.is_some();
         let arena: AnyElement = if is_test && !has_pad {
@@ -381,7 +467,7 @@ impl ButtonMapPanel {
                 d.border_color(c.primary)
             })
             .when(is_games && !prefs.game_remap_enabled, |v| v.opacity(0.58))
-            .child(stage_top)
+            .children(stage_top)
             .child(arena)
             .child(dock);
 

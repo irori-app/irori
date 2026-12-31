@@ -413,6 +413,7 @@ fn steam_launch_card_hides_at_default_and_shows_when_remapped(cx: &mut TestAppCo
     let (handle, host) = open_host_in(PanelMode::Games, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
     let mut vcx = VisualTestContext::from_window(handle, cx);
+    press(&mut vcx, "controller-advanced");
 
     vcx.update(|window, cx| {
         window.refresh();
@@ -461,6 +462,7 @@ fn steam_launch_copy_keeps_controller_remap_when_global_injection_off_with_other
     let (handle, host) = open_host_in(PanelMode::Games, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
     let mut vcx = VisualTestContext::from_window(handle, cx);
+    press(&mut vcx, "controller-advanced");
 
     // Enable another global Steam feature (`show_mangohud`), disable global
     // non-Steam controller injection, and create an active remap.
@@ -506,6 +508,7 @@ fn preset_creation_usage_badge_and_shortcuts_strip_parity(cx: &mut TestAppContex
     let (handle, host) = open_host_in(PanelMode::Games, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
     let mut vcx = VisualTestContext::from_window(handle, cx);
+    press(&mut vcx, "controller-advanced");
 
     // 1. Default profile with no per-game overrides shows Global scope pill.
     vcx.update(|window, cx| {
@@ -584,26 +587,108 @@ fn preset_creation_usage_badge_and_shortcuts_strip_parity(cx: &mut TestAppContex
     });
 }
 
+fn press(vcx: &mut VisualTestContext, selector: &'static str) {
+    let target = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("missing {selector}"));
+    vcx.simulate_click(target.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        drop(w.draw(cx));
+    });
+}
+
 #[gpui_kit::test]
 fn universal_controls_expand_without_changing_the_native_profile(cx: &mut TestAppContext) {
     let (handle, _) = open_host_in(PanelMode::Games, cx);
     let before = cx.read(ButtonMapPanel::prefs);
     let mut vcx = VisualTestContext::from_window(handle, cx);
     assert!(vcx.debug_bounds("controller-backend").is_some());
+    assert!(vcx.debug_bounds("controller-game-profile-select").is_some());
     assert!(vcx.debug_bounds("controller-universal").is_none());
+    assert!(vcx.debug_bounds("controller-profile-new").is_none());
+    assert!(vcx.debug_bounds("controller-advanced-options").is_none());
     for open in [true, false] {
-        let toggle = vcx
-            .debug_bounds("controller-profile-toggle")
-            .expect("profile disclosure");
-        vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::default());
-        vcx.run_until_parked();
-        vcx.update(|window, cx| {
-            window.refresh();
-            drop(window.draw(cx));
-        });
+        press(&mut vcx, "controller-advanced");
         assert_eq!(vcx.debug_bounds("controller-universal").is_some(), open);
         assert_eq!(vcx.debug_bounds("controller-actions").is_some(), open);
+        assert_eq!(
+            vcx.debug_bounds("controller-advanced-options").is_some(),
+            open
+        );
         assert!(vcx.debug_bounds("controller-link").is_none());
     }
     assert_eq!(cx.read(ButtonMapPanel::prefs), before);
+}
+
+#[gpui_kit::test]
+fn universal_diagram_only_previews_and_keeps_native_edits_separate(cx: &mut TestAppContext) {
+    use irori_settings_schema::controller_prefs::universal::DESK;
+    let (handle, host) = open_host_in(PanelMode::Games, cx);
+    let panel = cx.read(|cx| host.read(cx).panel.clone());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.controller.universal.mode = "auto".into();
+            s.controller.universal.active = DESK.into();
+        })
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        drop(w.draw(cx));
+    });
+    assert!(vcx.debug_bounds("controller-game-profile-select").is_none());
+    assert!(vcx.debug_bounds("controller-universal").is_some());
+    assert!(vcx.debug_bounds("controller-preview-commands").is_none());
+    assert!(vcx.debug_bounds("controller-output").is_none());
+    press(&mut vcx, "controller-show-commands");
+    assert!(vcx.debug_bounds("controller-preview-commands").is_some());
+    press(&mut vcx, "controller-show-commands");
+    press(&mut vcx, "preview-south");
+    assert!(vcx.debug_bounds("controller-preview-button").is_some());
+    vcx.read(|cx| {
+        assert_eq!(panel.read(cx).editing_game_btn, None);
+        assert_eq!(panel.read(cx).preview_button, Some(PadButton::South));
+        assert!(ButtonMapPanel::prefs(cx).calibrations.is_empty());
+    });
+    press(&mut vcx, "controller-advanced");
+    assert!(vcx.debug_bounds("controller-game-profile-select").is_some());
+    assert!(vcx.debug_bounds("controller-native-editor").is_none());
+    press(&mut vcx, "controller-edit-fallback");
+    assert!(vcx.debug_bounds("controller-native-editor").is_some());
+    press(&mut vcx, "controller-advanced");
+    assert!(vcx.debug_bounds("controller-native-editor").is_none());
+    assert!(vcx.debug_bounds("controller-universal").is_some());
+}
+
+#[test]
+fn universal_picker_and_game_overrides_share_names_but_only_the_picker_can_preview() {
+    use irori_settings_schema::controller_prefs::{
+        ControllerPrefs,
+        universal::{DESK, SWAP},
+    };
+    use irori_ui::i18n::t;
+    use irori_ui_dialogs::controller_ui::{controller_choices, layout_choices};
+
+    crate::i18n::register();
+    let mut prefs = ControllerPrefs::default();
+    let mut future = serde_json::to_value(prefs.universal.resolve(DESK).unwrap()).unwrap();
+    future["id"] = serde_json::json!("future");
+    future["extensions"] = serde_json::json!({"v2":{}});
+    assert!(prefs.universal.insert(future));
+    let picker = layout_choices(&prefs.universal, true);
+    let per_game = controller_choices(&prefs, "iroriUniversalProfile");
+    for (id, key) in [
+        (SWAP, "settings.controller_map.universal.swap"),
+        (DESK, "settings.controller_map.universal.keyboard"),
+    ] {
+        let label = t(key);
+        assert_ne!(label.as_ref(), key);
+        assert!(picker.contains(&(id.to_owned(), label.clone())));
+        assert!(per_game.contains(&(id.to_owned(), label)));
+    }
+    assert!(picker.iter().any(|(id, _)| id == "future"));
+    assert!(!per_game.iter().any(|(id, _)| id == "future"));
 }

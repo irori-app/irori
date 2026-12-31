@@ -196,7 +196,16 @@ pub(super) fn menu_choice(
 pub(super) fn notify_refresh(cx: &Context<ButtonMapPanel>) -> RefreshCallback {
     let this = cx.entity().downgrade();
     std::rc::Rc::new(move |cx: &mut App| {
-        let _ = this.update(cx, |_, cx| cx.notify());
+        this.update(cx, |this, cx| {
+            if this.mode == PanelMode::Games
+                && (this.universal.advanced
+                    || universal::external(&ButtonMapPanel::prefs(cx).universal))
+            {
+                this.discover(cx)
+            }
+            cx.notify()
+        })
+        .ok();
     })
 }
 
@@ -730,39 +739,18 @@ impl Render for ButtonMapPanel {
             .unwrap_or_default();
         let (controllers, selected_pad) = (connected_controllers(cx), active_controller(cx));
         let pad = Self::active_game_pad(shown, cx);
-        let is_games = self.mode == PanelMode::Games;
-        if is_games {
-            self.ensure_profile_usage_loaded(prefs.active_game_profile_id(), cx);
-        }
-
-        let games_strip = is_games.then(|| {
-            let spec = ControllerStripSpec {
-                id_prefix: "games-controllers",
-                extra_action: None,
-                footer: None,
-            };
-            render_controller_strip(&controllers, spec, Some(notify_refresh(cx)), cx)
-        });
-        let system = is_games.then(|| self.render_universal(&prefs, cx));
-        let games_toolbar = is_games.then(|| self.render_games_toolbar(&prefs, &pad, cx));
-        let games_extras = self.render_games_extras(is_games, &prefs, cx);
-        let steam_card = (is_games
-            && prefs.profile_has_remaps(
-                prefs.active_game_profile_id(),
-                &pad.identity().profile_key(),
-            ))
-        .then(|| self.render_steam_launch_card(&prefs, &pad, cx));
-        let hero_stage = self.render_hero_stage(
-            stage::HeroStageCtx {
-                prefs: &prefs,
-                pad: &pad,
-                selected_pad,
-                shown,
-                live: &live,
-            },
-            window,
-            cx,
-        );
+        let stage = stage::HeroStageCtx {
+            prefs: &prefs,
+            pad: &pad,
+            selected_pad,
+            shown,
+            live: &live,
+        };
+        let content = if self.mode == PanelMode::Games {
+            self.render_games_panel(stage, &controllers, window, cx)
+        } else {
+            self.render_hero_stage(stage, window, cx)
+        };
 
         col()
             .gap_3()
@@ -770,12 +758,7 @@ impl Render for ButtonMapPanel {
             .when(self.editing_game_btn.is_some(), |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })
-            .children(games_strip)
-            .children(system)
-            .children(games_toolbar)
-            .children(games_extras)
-            .children(steam_card)
-            .child(hero_stage)
+            .child(content)
             .into_any_element()
     }
 }

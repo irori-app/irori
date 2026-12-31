@@ -170,7 +170,9 @@ impl ButtonMapPanel {
                 let id = ElementId::Name(format!("preview-{}", btn.id()).into());
                 let hit = self
                     .hover_hit(id, part, key_rect(size, shape, btn), true, cx)
+                    .debug_selector(move || format!("preview-{}", btn.id()))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.universal.show_bindings = false;
                         this.preview_button = (this.preview_button != Some(btn)).then_some(btn);
                         cx.notify();
                     }));

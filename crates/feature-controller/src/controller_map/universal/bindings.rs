@@ -95,7 +95,46 @@ fn binding(b: &Binding, kind: ControllerKind, cx: &App) -> AnyElement {
     group.into_any_element()
 }
 
-pub(super) fn preview(layout: &Layout, kind: ControllerKind, cx: &App) -> Div {
+pub(in crate::controller_map) fn for_button(
+    layout: &Layout,
+    button: PadButton,
+    kind: ControllerKind,
+    cx: &App,
+) -> AnyElement {
+    let mut actions = layout
+        .bindings
+        .iter()
+        .filter(|binding| match binding.input.as_str() {
+            "stick.left" => button == PadButton::LeftStickClick,
+            "stick.right" => button == PadButton::RightStickClick,
+            "trigger.left" => button == PadButton::LeftTrigger,
+            "trigger.right" => button == PadButton::RightTrigger,
+            code => {
+                code.strip_prefix("button.")
+                    .and_then(PadButton::from_any_id)
+                    == Some(button)
+            }
+        })
+        .peekable();
+    if actions.peek().is_some() {
+        return wrap_row()
+            .gap_3()
+            .justify_center()
+            .children(actions.map(|b| binding(b, kind, cx)))
+            .into_any_element();
+    }
+    let label = kind.button_label(button);
+    txt_xs(
+        t_args(
+            "settings.controller_map.games.row_default",
+            &[("button", label)],
+        ),
+        UiColors::of(cx).fg,
+    )
+    .into_any_element()
+}
+
+pub(in crate::controller_map) fn preview(layout: &Layout, kind: ControllerKind, cx: &App) -> Div {
     wrap_row()
         .gap_x_4()
         .gap_y_2()

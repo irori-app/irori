@@ -159,13 +159,13 @@ fn controller_map_overview_and_games_migrated_dropdowns_render_and_persist(
     let dropdown = vcx_gm
         .debug_bounds("controller-game-profile-select")
         .expect("controller-game-profile-select missing");
-    let new_btn = vcx_gm
-        .debug_bounds("controller-profile-new")
-        .expect("controller-profile-new missing");
+    let more = vcx_gm
+        .debug_bounds("controller-profile-more")
+        .expect("controller-profile-more missing");
     assert_bounds_in_viewport("controller-game-profile-select", dropdown, 1280., 800.);
-    assert_bounds_in_viewport("controller-profile-new", new_btn, 1280., 800.);
+    assert_bounds_in_viewport("controller-profile-more", more, 1280., 800.);
 
-    vcx_gm.simulate_click(new_btn.center(), Modifiers::default());
+    vcx_gm.simulate_click(more.center(), Modifiers::default());
     draw_twice(&mut vcx_gm);
 }
 
@@ -344,6 +344,13 @@ fn steam_controller_card_renders_in_games_panel_without_hardware(cx: &mut TestAp
         ButtonMapPanel::new_games(window, cx)
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    assert!(
+        vcx.debug_bounds("controller-steam-controller-card")
+            .is_none()
+    );
+    let advanced = vcx.debug_bounds("controller-advanced").unwrap();
+    vcx.simulate_click(advanced.center(), gpui_kit::Modifiers::default());
     draw_twice(&mut vcx);
     assert!(
         vcx.debug_bounds("controller-steam-controller-card")
