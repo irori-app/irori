@@ -104,6 +104,14 @@ pub trait PlayStatusPort {
     }
 }
 
+/// Summary returned by flushing pending offline RomM save uploads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RommPendingSyncReport {
+    pub synced: usize,
+    pub conflicts: usize,
+    pub failed: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

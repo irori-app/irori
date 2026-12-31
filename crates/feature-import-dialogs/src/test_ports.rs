@@ -12,8 +12,8 @@ use irori_engines::cheevos;
 use irori_sideload::SideloadStore;
 use irori_ui::store_ports::emulation::{
     EmulationPort, EmulatorSignIn, FolderScanSummary, LaunchBoxGame, LaunchBoxStatus, RomEntry,
-    RommConnectInput, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot, RommSyncReport,
-    ScummvmUpsertItem, ScummvmUpsertReport,
+    RommConnectInput, RommExcludedGame, RommPendingSyncReport, RommPlatformConfig,
+    RommStatusSnapshot, RommSyncReport, ScummvmUpsertItem, ScummvmUpsertReport,
 };
 use irori_ui::store_ports::sideload::{
     DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SessionTrack,
@@ -455,6 +455,10 @@ impl EmulationPort for TestEmulation {
 
     async fn update_romm_platforms(&self, _: Vec<RommPlatformConfig>) -> Result<()> {
         Ok(())
+    }
+
+    async fn sync_pending_romm_saves(&self) -> Result<RommPendingSyncReport> {
+        Ok(RommPendingSyncReport::default())
     }
 
     fn retro_login_input(&self, username: &str, api_key: &str) -> String {

@@ -139,7 +139,14 @@ pub struct RommStatusSnapshot {
     pub last_synced_at: Option<String>,
     pub last_error: Option<String>,
     pub syncing: bool,
+    pub device_id: Option<String>,
+    pub device_name: String,
+    pub pending_save_uploads: usize,
+    pub save_sync_scope_error: bool,
 }
+
+/// Summary returned by flushing pending offline RomM save uploads.
+pub use irori_service_types::ports::RommPendingSyncReport;
 
 /// One RomM game removed from the library, as listed in the removed-games
 /// dialog. `title` is `None` when only its RomM ID is known.
@@ -272,6 +279,7 @@ pub trait EmulationPort: Send + Sync {
     /// Restore one removed game; `true` when it is back in the library now.
     async fn restore_romm_excluded_game(&self, rom_id: u64) -> Result<bool>;
     async fn update_romm_platforms(&self, platforms: Vec<RommPlatformConfig>) -> Result<()>;
+    async fn sync_pending_romm_saves(&self) -> Result<RommPendingSyncReport>;
 
     fn retro_login_input(&self, username: &str, api_key: &str) -> String;
     async fn retro_sign_in_emulators(

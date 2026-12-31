@@ -27,6 +27,7 @@ use irori_ui::components::{
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
+use irori_ui_dialogs::save_conflict::handle_sync_error;
 use serde_json::Value;
 
 use crate::choice::{Choice, ChoiceSelect, choice_select};
@@ -437,7 +438,9 @@ impl CloudSavesPanel {
         if self.locations.is_some() {
             self.locations = Some(Vec::new());
         }
-        self.detect(window, cx);
+        if self.id.runner != Runner::Emulation {
+            self.detect(window, cx);
+        }
     }
 
     /// Ask the store for the default save folder(s) (inside the prefix).
@@ -600,14 +603,10 @@ impl CloudSavesPanel {
                     ok,
                 )
                 .danger(true);
-                open_confirm_modal(
-                    spec,
-                    Rc::new(move |window, cx| {
-                        this.update(cx, |p, cx| p.sync(window, cx));
-                    }),
-                    window,
-                    cx,
-                );
+                let on_ok = Rc::new(move |window: &mut Window, cx: &mut App| {
+                    this.update(cx, |p, cx| p.sync(window, cx))
+                });
+                open_confirm_modal(spec, on_ok, window, cx);
             }
         }
     }
@@ -617,9 +616,7 @@ impl CloudSavesPanel {
         self.syncing = true;
         self.output = None;
         cx.notify();
-        let b = backend(cx);
-        let id = self.id.clone();
-        let direction = self.direction;
+        let (b, id, direction) = (backend(cx), self.id.clone(), self.direction);
         let task = irori_ui::run(cx, async move {
             if !b.is_online() {
                 anyhow::bail!(t("game.saves.offline"));
@@ -641,7 +638,9 @@ impl CloudSavesPanel {
                             out.to_string().into()
                         });
                     }
-                    Err(e) => notify_error(t("game.saves.sync_failed"), &e, window, cx),
+                    Err(e) => {
+                        handle_sync_error(&this.id, &e, t("game.saves.sync_failed"), window, cx);
+                    }
                 }
                 cx.notify();
             });

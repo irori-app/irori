@@ -1,6 +1,6 @@
 //! Localized row constructors and stateless game action descriptions.
 use super::{ControlDisplay, OptionItem, RowView};
-use crate::types::SyncMethod;
+use crate::types::{SyncMethod, save_interval_label};
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use irori_settings_schema::GameSettings;
@@ -22,7 +22,7 @@ pub fn row(
     }
 }
 
-pub fn t_row(
+fn t_row(
     icon: IconName,
     title_key: &str,
     sub_key: Option<&str>,
@@ -52,6 +52,28 @@ pub fn plain(icon: IconName, title_key: &str, control: ControlDisplay) -> RowVie
 
 pub fn describe_static_manage_item(item: &OptionItem) -> RowView {
     match item {
+        OptionItem::PlayWithLogs => desc_row(
+            IconName::Play,
+            "bigpicture.action.play_with_log",
+            "bigpicture.options.desc.play_with_logs",
+            None,
+            ACT,
+        ),
+        OptionItem::LogFilter => plain(IconName::Search, "bigpicture.page.log_filter", ACT),
+        OptionItem::SyncRomm => t_row(
+            IconName::RefreshCw,
+            "bigpicture.action.sync_romm",
+            None,
+            None,
+            ACT,
+        ),
+        OptionItem::VerifyRepair => desc_row(
+            IconName::ShieldCheck,
+            "bigpicture.manage.repair",
+            "bigpicture.options.desc.verify",
+            None,
+            ACT,
+        ),
         OptionItem::MoveInstall => desc_row(
             IconName::HardDrive,
             "bigpicture.manage.move",
@@ -166,5 +188,97 @@ pub fn describe_compatibility(item: &OptionItem, gs: &GameSettings, steam: bool)
             sw(gs.enable_wow64),
         ),
         _ => plain(IconName::Cpu, "bigpicture.options.tab.compatibility", ACT),
+    }
+}
+
+pub fn describe_saves_option(
+    item: &OptionItem,
+    gs: &GameSettings,
+    ludusavi_busy: bool,
+    cloud_sync_busy: bool,
+) -> RowView {
+    let sw = ControlDisplay::Switch;
+    let pick = |label| ControlDisplay::Picker { label, fill: None };
+    match item {
+        OptionItem::AutoSyncCloud => desc_row(
+            IconName::Cloud,
+            "bigpicture.options.auto_sync_cloud",
+            "bigpicture.options.desc.auto_sync_cloud",
+            Some("bigpicture.options.section.cloud_saves"),
+            sw(gs.auto_sync_saves),
+        ),
+        OptionItem::SyncCloudSavesNow => desc_row(
+            IconName::RefreshCw,
+            "bigpicture.options.sync_cloud_now",
+            "bigpicture.options.desc.sync_cloud_now",
+            None,
+            act(cloud_sync_busy, false),
+        ),
+        OptionItem::InstallLudusavi => desc_row(
+            IconName::Download,
+            "bigpicture.options.install_ludusavi",
+            "bigpicture.options.desc.install_ludusavi",
+            Some("bigpicture.options.section.local_backups"),
+            act(ludusavi_busy, false),
+        ),
+        OptionItem::CheckLudusaviAgain => desc_row(
+            IconName::RefreshCw,
+            "bigpicture.options.check_ludusavi",
+            "bigpicture.options.desc.check_ludusavi",
+            None,
+            act(ludusavi_busy, false),
+        ),
+        OptionItem::BackupNow => desc_row(
+            IconName::Save,
+            "bigpicture.options.backup_now",
+            "bigpicture.options.desc.backup_now",
+            Some("bigpicture.options.section.local_backups"),
+            act(ludusavi_busy, false),
+        ),
+        OptionItem::AutoBackupAfterSession => desc_row(
+            IconName::Save,
+            "bigpicture.options.auto_backup_session",
+            "bigpicture.options.desc.auto_backup_session",
+            None,
+            sw(gs.ludusavi_auto_backup),
+        ),
+        OptionItem::BackupWhilePlaying => desc_row(
+            IconName::Clock,
+            "bigpicture.options.save_interval",
+            "bigpicture.options.save_interval_desc",
+            None,
+            pick(save_interval_label(gs.ludusavi_interval)),
+        ),
+        _ => plain(
+            IconName::Cloud,
+            "bigpicture.options.section.cloud_saves",
+            ACT,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn describe_saves_option_separates_cloud_sync_busy_from_ludusavi_busy() {
+        irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+        let gs = GameSettings::default();
+        let sync_busy = describe_saves_option(&OptionItem::SyncCloudSavesNow, &gs, false, true);
+        assert!(matches!(
+            sync_busy.control,
+            ControlDisplay::Action { busy: true, .. }
+        ));
+        let sync_idle = describe_saves_option(&OptionItem::SyncCloudSavesNow, &gs, true, false);
+        assert!(matches!(
+            sync_idle.control,
+            ControlDisplay::Action { busy: false, .. }
+        ));
+        let ludusavi_busy = describe_saves_option(&OptionItem::BackupNow, &gs, true, false);
+        assert!(matches!(
+            ludusavi_busy.control,
+            ControlDisplay::Action { busy: true, .. }
+        ));
     }
 }

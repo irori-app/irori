@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, HeaderValue, RANGE};
+use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, HeaderValue, RANGE};
 use reqwest::{Response, StatusCode};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
 
@@ -390,13 +391,15 @@ impl Client {
         self.verifier.as_ref()
     }
 
+    pub(crate) fn download_http_client(&self) -> &reqwest::Client {
+        &self.download_http
+    }
+
     pub(crate) fn auth_header(&self) -> Option<&HeaderValue> {
         self.auth_header.as_ref()
     }
 
-    async fn get_json<T: DeserializeOwned>(&self, api_path: &str) -> Result<T, RommError> {
-        let url = self.server_url.api_url(api_path)?;
-        let mut req = self.http.get(url);
+    async fn send_authed(&self, mut req: reqwest::RequestBuilder) -> Result<Response, RommError> {
         if let Some(auth) = &self.auth_header {
             req = req.header(AUTHORIZATION, auth.clone());
         }
@@ -404,13 +407,65 @@ impl Client {
             .send()
             .await
             .map_err(|err| self.map_reqwest_error(err))?;
-        let response = self.check_status(response).await?;
+        self.check_status(response).await
+    }
+
+    async fn decode_json_response<T: DeserializeOwned>(
+        &self,
+        response: Response,
+    ) -> Result<T, RommError> {
         let bytes = self
             .read_bounded_bytes(response, MAX_JSON_BYTES, true, |limit| {
                 RommError::ResponseTooLarge { limit }
             })
             .await?;
         serde_json::from_slice(&bytes).map_err(|err| RommError::Decode(err.to_string()))
+    }
+
+    pub(crate) async fn get_json<T: DeserializeOwned>(
+        &self,
+        api_path: &str,
+    ) -> Result<T, RommError> {
+        let url = self.server_url.api_url(api_path)?;
+        let response = self.send_authed(self.http.get(url)).await?;
+        self.decode_json_response(response).await
+    }
+
+    pub(crate) async fn post_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        api_path: &str,
+        body: &B,
+    ) -> Result<T, RommError> {
+        let url = self.server_url.api_url(api_path)?;
+        let response = self.send_authed(self.http.post(url).json(body)).await?;
+        self.decode_json_response(response).await
+    }
+
+    pub(crate) async fn post_json_empty<B: Serialize>(
+        &self,
+        api_path: &str,
+        body: &B,
+    ) -> Result<(), RommError> {
+        let url = self.server_url.api_url(api_path)?;
+        self.send_authed(self.http.post(url).json(body))
+            .await
+            .map(|_| ())
+    }
+
+    pub(crate) async fn post_multipart<T: DeserializeOwned>(
+        &self,
+        api_path: &str,
+        content_type: String,
+        body: Vec<u8>,
+    ) -> Result<T, RommError> {
+        let url = self.server_url.api_url(api_path)?;
+        let req = self
+            .download_http
+            .post(url)
+            .header(CONTENT_TYPE, content_type)
+            .body(body);
+        let response = self.send_authed(req).await?;
+        self.decode_json_response(response).await
     }
 
     pub(crate) async fn send_download_request(
@@ -440,8 +495,13 @@ impl Client {
             StatusCode::UNAUTHORIZED => Err(RommError::Unauthorized),
             StatusCode::FORBIDDEN => Err(RommError::Forbidden),
             StatusCode::NOT_FOUND => Err(RommError::NotFound),
+            StatusCode::CONFLICT => {
+                let (message, body) = self.read_error_body(response, status).await;
+                Err(RommError::Conflict { message, body })
+            }
+            StatusCode::PAYLOAD_TOO_LARGE => Err(RommError::PayloadTooLarge),
             _ => {
-                let message = self.read_error_message(response, status).await;
+                let (message, _) = self.read_error_body(response, status).await;
                 Err(RommError::Http {
                     status: status.as_u16(),
                     message,
@@ -450,7 +510,11 @@ impl Client {
         }
     }
 
-    async fn read_error_message(&self, response: Response, status: StatusCode) -> String {
+    async fn read_error_body(
+        &self,
+        response: Response,
+        status: StatusCode,
+    ) -> (String, Option<String>) {
         let mut buf = Vec::new();
         let mut stream = response.bytes_stream();
         while let Some(Ok(chunk)) = stream.next().await {
@@ -466,26 +530,31 @@ impl Client {
                 break;
             }
         }
+        let raw_body = {
+            let text = String::from_utf8_lossy(&buf);
+            let trimmed = text.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        };
         if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buf) {
             for key in ["detail", "message", "error"] {
                 if let Some(text) = value.get(key).and_then(serde_json::Value::as_str) {
                     let trimmed = text.trim();
                     if !trimmed.is_empty() {
-                        return trimmed.to_string();
+                        return (trimmed.to_string(), raw_body);
                     }
                 }
             }
         }
-        let text = String::from_utf8_lossy(&buf);
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
-            trimmed.chars().take(200).collect()
-        } else {
-            status
-                .canonical_reason()
-                .unwrap_or("HTTP error")
-                .to_string()
-        }
+        let msg = raw_body
+            .as_deref()
+            .map(|s| s.chars().take(200).collect::<String>())
+            .unwrap_or_else(|| {
+                status
+                    .canonical_reason()
+                    .unwrap_or("HTTP error")
+                    .to_string()
+            });
+        (msg, raw_body)
     }
 
     pub(crate) async fn read_bounded_bytes(

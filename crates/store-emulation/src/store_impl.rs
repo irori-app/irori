@@ -1,5 +1,4 @@
-//! [`Store`] trait implementation and [`GameInfo`] projection for
-//! [`EmulationStore`].
+//! [`Store`] trait implementation for [`EmulationStore`].
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,9 +9,9 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
-    Event, ExtraInfo, GameInfo, HostPlatform, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, InstalledInfo, LaunchPlan, LoginFlow, Notice, NoticeLevel, Outcome, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo,
+    Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Notice, NoticeLevel, Outcome, RemoveArgs, Runner, Store, SyncDirection,
+    UpdateRequest, UserInfo,
 };
 use irori_core_io::json_store;
 use irori_engines::launch::LaunchInput;
@@ -21,9 +20,8 @@ use irori_engines::{
 };
 use irori_settings_schema::{LaunchRequest, OpContext};
 
-use crate::cover::{CoverSlot, cached_cover_slot, thumbnail_url};
 use crate::flatpak_hud::apply_hud_to_flatpak_launch;
-use crate::{EmulationStore, LibraryFile, RomEntry, exo, retro, romm};
+use crate::{EmulationStore, LibraryFile, exo, retro, romm};
 
 /// Availability checks give up on hung network mounts after this.
 const AVAILABILITY_TIMEOUT: Duration = Duration::from_secs(3);
@@ -32,128 +30,6 @@ static UDMABUF_WARNED: AtomicBool = AtomicBool::new(false);
 
 const NOT_INSTALLABLE: &str =
     "Games in your ROM folders are not installed by Irori; add the folder that holds them";
-
-/// What the library shows for an entry; `lb` is LaunchBox's matched Layer 1
-/// art, and `probed` is disk-cached Libretro media (when previously probed).
-pub(crate) fn game_info(
-    e: &RomEntry,
-    lb: crate::launchbox::LaunchBoxArt,
-    probed: Option<&irori_extras::libretro_thumbs::probe::ProbedMedia>,
-) -> GameInfo {
-    let native = HostPlatform::current().native();
-    let exo = e.exo.as_ref();
-    let romm = e.romm.as_ref();
-    // ScummVM games are their folder; eXo games live in `exo.game_dir`;
-    // RomM multi-file games live in `romm.owned_dir`; everything else is a file.
-    let install_dir = if let Some(exo) = exo {
-        exo.game_dir.clone()
-    } else if let Some(r) = romm {
-        if !r.installed {
-            PathBuf::new()
-        } else if let Some(dir) = &r.owned_dir {
-            dir.clone()
-        } else {
-            e.path.parent().map(Path::to_path_buf).unwrap_or_default()
-        }
-    } else if e.system == "scummvm" {
-        e.path.clone()
-    } else {
-        e.discs
-            .first()
-            .unwrap_or(&e.path)
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default()
-    };
-    let system = systems::get(&e.system);
-    let local_cover = exo
-        .and_then(|x| x.local_cover.as_deref())
-        .map(exo::media::path_to_file_url)
-        .or_else(|| romm.and_then(romm::local_cover_url));
-    let is_installed = match romm {
-        Some(r) => r.installed,
-        None => exo.is_none_or(|x| x.installed),
-    };
-    let installable = romm.is_some() || exo.is_some_and(|x| x.archive_path.is_some());
-    let probed_box = probed.and_then(|p| p.boxart_url.clone());
-    let from_probed = local_cover.is_none() && lb.cover.is_none() && probed_box.is_some();
-    let box_art = local_cover.or(lb.cover).or(probed_box).or_else(|| {
-        system
-            .filter(|s| !s.libretro.is_empty())
-            .and_then(|s| thumbnail_url(&s.libretro, e.stem.trim()))
-    });
-    let probed_slot = from_probed
-        .then(|| {
-            probed
-                .and_then(|p| p.boxart_size)
-                .map(|(w, h)| crate::cover::cover_slot_for_dimensions(w, h))
-        })
-        .flatten();
-    let slot = box_art
-        .as_deref()
-        .and_then(cached_cover_slot)
-        .or(probed_slot)
-        .unwrap_or(CoverSlot::Cover);
-    let (art_cover, art_square, art_wide) = match slot {
-        CoverSlot::Cover => (box_art, None, None),
-        CoverSlot::Square => (None, box_art, None),
-        CoverSlot::Wide => (None, None, box_art),
-    };
-    let art_logo = exo
-        .and_then(|x| x.local_logo.as_deref())
-        .map(exo::media::path_to_file_url)
-        .or(lb.logo)
-        .or_else(|| probed.and_then(|p| p.logo_url.clone()));
-    let art_background = exo
-        .and_then(|x| x.local_background.as_deref())
-        .map(exo::media::path_to_file_url)
-        .or(lb.fanart);
-    GameInfo {
-        runner: Some(Runner::Emulation),
-        app_name: e.app_name.clone(),
-        title: e.title.clone(),
-        developer: exo
-            .and_then(|x| x.developer.clone())
-            .or_else(|| romm.and_then(|r| r.developer.clone())),
-        publisher: exo.and_then(|x| x.publisher.clone()),
-        description: exo
-            .and_then(|x| x.notes.clone())
-            .or_else(|| romm.and_then(|r| r.summary.clone())),
-        genres: exo
-            .map(|x| x.genres.clone())
-            .or_else(|| romm.map(|r| r.genres.clone()))
-            .unwrap_or_default(),
-        release_date: exo
-            .and_then(|x| x.release_date.clone())
-            .or_else(|| romm.and_then(|r| r.release_date.clone())),
-        art_cover,
-        art_square,
-        art_wide,
-        art_logo,
-        art_media: lb.media,
-        art_background,
-        is_installed,
-        install: is_installed.then(|| InstalledInfo {
-            install_path: install_dir.display().to_string(),
-            executable: e.path.display().to_string(),
-            install_size: String::new(),
-            install_size_bytes: e.size,
-            platform: native,
-            scummvm_target: e.scummvm.as_ref().map(|m| m.target.clone()),
-            ..Default::default()
-        }),
-        installable,
-        can_run_offline: true,
-        is_linux_native: native == InstallPlatform::Linux,
-        is_mac_native: native == InstallPlatform::Mac,
-        platforms: vec![native],
-        system: Some(e.system.clone()),
-        exo_collection: exo.map(|x| x.collection.id().to_string()),
-        tags: e.tags.clone(),
-        ..Default::default()
-    }
-    .finalize()
-}
 
 #[async_trait]
 impl Store<irori_settings_schema::GameSettings> for EmulationStore {
@@ -455,6 +331,25 @@ impl Store<irori_settings_schema::GameSettings> for EmulationStore {
 
     async fn set_install_path(&self, _app_name: &str, _path: &Path) -> Result<()> {
         bail!(NOT_INSTALLABLE)
+    }
+
+    fn supports_cloud_saves(&self) -> bool {
+        self.romm_save_sync_active()
+    }
+
+    async fn default_save_path(&self, app_name: &str, _prefix: Option<&Path>) -> Result<String> {
+        self.romm_default_save_path(app_name).await
+    }
+
+    async fn sync_saves(
+        &self,
+        app_name: &str,
+        direction: SyncDirection,
+        save_path: &str,
+        ctx: OpContext,
+    ) -> Result<String> {
+        self.romm_sync_saves(app_name, direction, save_path, ctx)
+            .await
     }
 
     async fn is_available(&self, app_name: &str) -> bool {
@@ -778,5 +673,9 @@ impl Store<irori_settings_schema::GameSettings> for EmulationStore {
             track_wineserver: false,
             watch: None,
         })
+    }
+
+    async fn after_exit(&self, app_name: &str, played_secs: u64) -> Result<()> {
+        self.romm_after_exit(app_name, played_secs).await
     }
 }

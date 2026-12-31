@@ -508,6 +508,7 @@
   "ui.saves.not_now": "Inte nu",
   "ui.saves.play_anyway": "Spela ändå",
   "ui.saves.start_failed": "Det gick inte att starta {title}",
+  "ui.saves.sync_failed": "Kunde inte synkronisera sparfilerna för {title}",
   "ui.saves.this_device": "Den här enheten",
   "ui.saves.try_again": "Försök igen",
   "ui.settings_transfer.applied_many": "Uppdaterade {count} inställningar för {games} spel",

@@ -19,6 +19,7 @@ use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
+use irori_ui_dialogs::save_conflict::handle_sync_error;
 
 use crate::launch_programs::CapsuleBtnExt as _;
 use crate::widgets::{
@@ -82,10 +83,6 @@ pub(crate) fn direction_from_key(key: &str) -> Option<SyncDirection> {
 
 pub(crate) fn direction_label(d: SyncDirection) -> &'static str {
     direction_meta(d).1
-}
-
-fn direction_short_label(d: SyncDirection) -> &'static str {
-    direction_meta(d).2
 }
 
 pub(crate) fn sync_unavailable_reason(
@@ -267,12 +264,10 @@ impl SaveSyncPanel {
                         this.result = Some((true, summary));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
-                        window.push_notification(
-                            Notification::error(msg.clone()).title(t("settings.saves.failed")),
-                            cx,
-                        );
-                        this.result = Some((false, msg.into()));
+                        let title = t("settings.saves.failed");
+                        if !handle_sync_error(&this.id, &e, title, window, cx) {
+                            this.result = Some((false, format!("{e:#}").into()));
+                        }
                     }
                 }
                 cx.notify();
@@ -296,7 +291,7 @@ impl Render for SaveSyncPanel {
                 SegmentedOption {
                     id: ElementId::Name(format!("save-sync-dir-{key}").into()),
                     debug_id: format!("save-sync-dir-{key}"),
-                    label: t(direction_short_label(dir)),
+                    label: t(direction_meta(dir).2),
                     tooltip: Some(t(direction_label(dir))),
                     selected: self.direction == dir,
                     on_click: Box::new(move |_, _, cx| {

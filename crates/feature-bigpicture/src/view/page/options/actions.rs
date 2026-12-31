@@ -7,7 +7,9 @@ use std::sync::Arc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
-use irori_core::{ClientAction, GameId, GameInfo, cmd_spec::CancellationToken};
+use irori_core::{
+    ClientAction, GameId, GameInfo, StatusKind, SyncDirection, cmd_spec::CancellationToken,
+};
 use irori_settings_schema::GameSettings;
 use irori_ui::i18n::{t, t_args};
 
@@ -26,6 +28,47 @@ impl BigPictureView {
     ) {
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         self.mutate_page_game_settings(id, f, cx);
+    }
+
+    fn sync_cloud_saves_from_options(
+        &mut self,
+        id: GameId,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if irori_ui::models(cx).statuses.read(cx).kind(&id) == Some(StatusKind::SyncingSaves) {
+            return;
+        }
+        let b = irori_ui::backend(cx);
+        let task_id = id.clone();
+        let task = irori_ui::run(cx, async move {
+            if !b.is_online() {
+                anyhow::bail!(t("bigpicture.options.sync_cloud_offline"));
+            }
+            b.sync_saves(&task_id, SyncDirection::Auto).await
+        });
+        cx.spawn_in(window, async move |_this, cx| {
+            let result = task.await;
+            if let Err(err) = cx.update(|window, cx| match result {
+                Ok(_) => window.push_notification(
+                    Notification::success(t("bigpicture.options.sync_cloud_done")).title(title),
+                    cx,
+                ),
+                Err(e) => {
+                    irori_ui_dialogs::save_conflict::handle_sync_error(
+                        &id,
+                        &e,
+                        t("bigpicture.options.sync_cloud_failed"),
+                        window,
+                        cx,
+                    );
+                }
+            }) {
+                tracing::debug!(?err, "bp cloud save sync notification dropped");
+            }
+        })
+        .detach();
     }
 
     fn refresh_page_details(
@@ -245,6 +288,9 @@ impl BigPictureView {
                     _ => |gs| gs.ludusavi_auto_backup = !gs.ludusavi_auto_backup,
                 };
                 self.toggle_option_game_setting(id, mutate, cx);
+            }
+            OptionItem::SyncCloudSavesNow => {
+                self.sync_cloud_saves_from_options(id, game.title.clone(), window, cx);
             }
             OptionItem::InstallLudusavi => self.install_ludusavi_from_options(id, window, cx),
             OptionItem::CheckLudusaviAgain => self.reprobe_ludusavi_from_options(id, window, cx),

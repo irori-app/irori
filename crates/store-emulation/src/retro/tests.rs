@@ -221,7 +221,9 @@ async fn resolves_uninstalled_romm_ra_id_manual_override_and_metadata() {
         romm: Some(crate::romm::RommMeta {
             rom_id: 42,
             platform_id: 1,
+            platform_slug: "snes".into(),
             platform_name: "SNES".into(),
+            primary_file_id: None,
             fs_name: "ct.sfc".into(),
             fs_extension: "sfc".into(),
             remote_size_bytes: 4_000_000,
@@ -370,7 +372,9 @@ async fn achievement_summaries_uses_batch_completion_progress_without_per_game_c
         romm: Some(crate::romm::RommMeta {
             rom_id: 42,
             platform_id: 1,
+            platform_slug: "snes".into(),
             platform_name: "SNES".into(),
+            primary_file_id: None,
             fs_name: "ct.sfc".into(),
             fs_extension: "sfc".into(),
             remote_size_bytes: 4_000_000,

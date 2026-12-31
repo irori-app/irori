@@ -9,6 +9,9 @@
 pub(crate) mod fs;
 pub mod install;
 pub mod mapping;
+pub mod save_io;
+pub mod save_state;
+pub mod save_sync;
 pub mod state;
 pub mod sync;
 
@@ -18,6 +21,10 @@ mod excluded_tests;
 mod folder_rom_tests;
 #[cfg(test)]
 mod platform_options_tests;
+#[cfg(test)]
+mod save_sync_edge_tests;
+#[cfg(test)]
+mod save_sync_tests;
 #[cfg(test)]
 mod tests;
 
@@ -54,7 +61,11 @@ pub struct RommMeta {
     pub rom_id: u64,
     pub platform_id: u64,
     #[serde(default)]
+    pub platform_slug: String,
+    #[serde(default)]
     pub platform_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_file_id: Option<u64>,
     #[serde(default)]
     pub fs_name: String,
     #[serde(default)]

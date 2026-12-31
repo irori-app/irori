@@ -1489,25 +1489,39 @@ fn notification_time_defaults_to_fifteen_seconds_and_reads_leniently() {
 fn romm_settings_default_round_trip_and_resolve_download_folder() {
     let default_app = AppSettings::default();
     assert!(!default_app.romm, "RomM must be opt-in");
+    assert!(!default_app.romm_save_sync, "RomM save sync must be opt-in");
+    assert!(
+        !default_app.romm_sync_states,
+        "RomM state sync must be opt-in"
+    );
     assert!(default_app.romm_download_folder.is_empty());
 
     let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
     assert!(!from_empty.romm);
+    assert!(!from_empty.romm_save_sync);
+    assert!(!from_empty.romm_sync_states);
     assert!(from_empty.romm_download_folder.is_empty());
 
-    let configured: AppSettings =
-        serde_json::from_str(r#"{"iroriRomm": true, "iroriRommDownloadFolder": "/srv/roms/romm"}"#)
-            .unwrap();
+    let configured: AppSettings = serde_json::from_str(
+        r#"{"iroriRomm": true, "iroriRommSaveSync": true, "iroriRommSyncStates": true, "iroriRommDownloadFolder": "/srv/roms/romm"}"#,
+    )
+    .unwrap();
     assert!(configured.romm);
+    assert!(configured.romm_save_sync);
+    assert!(configured.romm_sync_states);
     assert_eq!(configured.romm_download_folder, "/srv/roms/romm");
     let json = serde_json::to_value(&configured).unwrap();
     assert_eq!(json["iroriRomm"], Value::Bool(true));
+    assert_eq!(json["iroriRommSaveSync"], Value::Bool(true));
+    assert_eq!(json["iroriRommSyncStates"], Value::Bool(true));
     assert_eq!(
         json["iroriRommDownloadFolder"],
         Value::String("/srv/roms/romm".into())
     );
     let back: AppSettings = serde_json::from_value(json).unwrap();
     assert_eq!(back.romm, configured.romm);
+    assert_eq!(back.romm_save_sync, configured.romm_save_sync);
+    assert_eq!(back.romm_sync_states, configured.romm_sync_states);
     assert_eq!(back.romm_download_folder, configured.romm_download_folder);
 
     // Resolution order: romm_download_folder -> first non-empty rom_folders -> <default_install_path>/ROMs.

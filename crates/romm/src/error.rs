@@ -46,7 +46,19 @@ pub enum RommError {
     #[error("RomM resource not found (HTTP 404)")]
     NotFound,
 
-    /// Non-success HTTP status other than 401, 403, or 404.
+    /// HTTP 409 Conflict (for example, device already exists or save slot
+    /// changed on the server since this device last synced).
+    #[error("RomM conflict (HTTP 409): {message}")]
+    Conflict {
+        message: String,
+        body: Option<String>,
+    },
+
+    /// HTTP 413 Payload Too Large (save or state exceeds server/proxy limit).
+    #[error("RomM rejected the upload because the file is too large (HTTP 413)")]
+    PayloadTooLarge,
+
+    /// Non-success HTTP status other than 401, 403, 404, 409, or 413.
     #[error("RomM server returned HTTP {status}: {message}")]
     Http { status: u16, message: String },
 
@@ -61,6 +73,10 @@ pub enum RommError {
     /// Cover image exceeded [`crate::MAX_COVER_BYTES`].
     #[error("cover image exceeds maximum allowed size of {limit} bytes")]
     CoverTooLarge { limit: usize },
+
+    /// Save or state payload exceeded [`crate::MAX_SAVE_BYTES`].
+    #[error("save payload exceeds maximum allowed size of {limit} bytes")]
+    SaveTooLarge { limit: usize },
 
     /// JSON API response exceeded the safety cap.
     #[error("response body exceeds maximum allowed size of {limit} bytes")]

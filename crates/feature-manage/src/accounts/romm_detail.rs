@@ -8,6 +8,7 @@
 mod connection;
 mod platform_options;
 mod removed_games;
+mod save_sync_card;
 mod sections;
 #[cfg(test)]
 mod tests;
@@ -122,6 +123,7 @@ pub(crate) struct RommDetailPanel {
     language: LanguageStamp,
     pub(super) connecting: bool,
     pub(super) syncing: bool,
+    pub(super) syncing_pending_saves: bool,
     pub(super) disconnecting: bool,
     pub(super) restoring_excluded: bool,
     pub(super) editing_credentials: bool,
@@ -181,6 +183,7 @@ impl RommDetailPanel {
             language: LanguageStamp::new(),
             connecting: false,
             syncing: false,
+            syncing_pending_saves: false,
             disconnecting: false,
             restoring_excluded: false,
             editing_credentials: false,
@@ -568,12 +571,16 @@ impl Render for RommDetailPanel {
 
         let connection_card = self.render_connection_card(&status, expired, window, cx);
         let folder_card = self.render_download_folder_card(&app, cx);
+        let save_sync_card = status
+            .connected
+            .then(|| self.render_save_sync_card(&app, &status, cx));
         let platforms_card = status
             .connected
             .then(|| self.render_platforms_card(&status.platforms, window, cx));
 
         panel
             .child(super::widgets::source_columns(connection_card, folder_card))
+            .children(save_sync_card)
             .children(platforms_card)
             .into_any_element()
     }

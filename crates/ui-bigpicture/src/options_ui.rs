@@ -45,6 +45,7 @@ pub enum OptionItem {
     RestorePrefix,
     // Saves
     AutoSyncCloud,
+    SyncCloudSavesNow,
     InstallLudusavi,
     CheckLudusaviAgain,
     BackupNow,

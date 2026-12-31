@@ -475,7 +475,7 @@
   "crates/ui-dialogs/src/rich_text/news_video.rs": 1,
   "crates/ui-dialogs/src/rosetta_problem.rs": 1,
   "crates/ui-dialogs/src/sandbox_problem.rs": 2,
-  "crates/ui-dialogs/src/save_conflict.rs": 2,
+  "crates/ui-dialogs/src/save_conflict.rs": 1,
   "crates/ui-dialogs/src/trailer.rs": 3,
   "crates/ui-dialogs/src/wine_installs.rs": 1,
   "crates/ui/src/actions/app_update.rs": 3,

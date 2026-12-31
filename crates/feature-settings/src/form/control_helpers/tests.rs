@@ -50,3 +50,33 @@ fn hidden_for_parent_off_hides_dlss_indicator_when_upgrade_is_off() {
     assert!(hidden_for_parent_off("iroriDlssIndicator", &off));
     assert!(!hidden_for_parent_off("iroriDlssIndicator", &on));
 }
+
+#[test]
+fn hidden_for_saves_context_allows_saves_path_for_emulation_when_cloud_supported() {
+    use irori_core::Runner;
+    let saves_path = registry::find("savesPath").unwrap();
+    assert!(!hidden_for_saves_context(
+        saves_path,
+        Runner::Emulation,
+        true,
+        false
+    ));
+    assert!(hidden_for_saves_context(
+        saves_path,
+        Runner::Emulation,
+        false,
+        false
+    ));
+    assert!(!hidden_for_saves_context(
+        saves_path,
+        Runner::Legendary,
+        true,
+        false
+    ));
+    assert!(hidden_for_saves_context(
+        saves_path,
+        Runner::Gog,
+        true,
+        false
+    ));
+}

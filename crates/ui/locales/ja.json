@@ -508,6 +508,7 @@
   "ui.saves.not_now": "後で",
   "ui.saves.play_anyway": "このままプレイ",
   "ui.saves.start_failed": "{title} を起動できませんでした",
+  "ui.saves.sync_failed": "{title} のセーブデータを同期できませんでした",
   "ui.saves.this_device": "このデバイス",
   "ui.saves.try_again": "もう一度試す",
   "ui.settings_transfer.applied_many": "{games}本のゲームで{count}件の設定を更新しました",

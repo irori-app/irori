@@ -6078,7 +6078,9 @@ name = "irori-romm-api"
 version = "1.7.1"
 dependencies = [
  "futures",
+ "hex",
  "irori-test-server",
+ "md-5",
  "parking_lot",
  "reqwest",
  "rustls",
@@ -6091,6 +6093,8 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid 1.30.0",
+ "zip",
 ]
 
 [[package]]
@@ -6846,6 +6850,7 @@ dependencies = [
  "irori-platform",
  "irori-rich-text",
  "irori-runtime",
+ "irori-service-types",
  "irori-services",
  "irori-settings-schema",
  "irori-ui-desktop",

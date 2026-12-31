@@ -47,6 +47,11 @@ impl Backend {
     /// copy away instead of replacing it. For the confirmation, which must
     /// say so. Resolves the default save folder like a sync.
     pub async fn forced_upload_deletes_cloud_saves(&self, id: &GameId) -> Result<bool> {
+        // RomM keeps versioned save slots and refuses to wipe remote saves from
+        // an empty local path.
+        if id.runner == irori_core::Runner::Emulation {
+            return Ok(false);
+        }
         self.save_locations(id).await?;
         let settings = self.settings.game(id);
         let dirs: Vec<PathBuf> = if settings.gog_saves.is_empty() {
@@ -165,6 +170,14 @@ impl Backend {
         if !store.supports_cloud_saves() || !game.cloud_save_enabled {
             bail!("{} has no cloud saves", game.title);
         }
+        if id.runner == irori_core::Runner::Emulation {
+            let settings = self.settings.game(id);
+            let custom = settings.saves_path.trim();
+            if !custom.is_empty() {
+                return Ok(custom.to_string());
+            }
+            return store.default_save_path(&id.app_name, None).await;
+        }
         self.forget_stale_save_path(id);
         let mut settings = self.settings.game(id);
         if settings.saves_path.is_empty() && settings.gog_saves.is_empty() {
@@ -231,6 +244,9 @@ impl Backend {
     /// in the current one. A folder the user chose or typed is kept.
     /// Returns whether one was forgotten. Settings only.
     pub fn forget_stale_save_path(&self, id: &GameId) -> bool {
+        if id.runner == irori_core::Runner::Emulation {
+            return false;
+        }
         let settings = self.settings.game(id);
         let Some(found) = settings.saves_path_found.as_ref() else {
             return false;

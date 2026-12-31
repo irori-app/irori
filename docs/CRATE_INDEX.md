@@ -18,7 +18,7 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 | `crates/helper-ipc` | `irori-helper-ipc` | 3 | 0 | Bounded stdio IPC codecs and helper-process supervision primitives shared across Irori's isolated worker processes (`irori --galaxy-service` and `irori-ext-host`). |
 | `crates/rich-text` | `irori-rich-text` | 2 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
 | `crates/secrets` | `irori-secrets` | 24 | 0 | Files that hold secrets: store logins and private branch passwords. |
-| `crates/service-types` | `irori-service-types` | 2 | 1 | Pure service DTOs, play-status state models, search folding helpers, library sort/score/enrichment types, download queue records, and headless port traits (... |
+| `crates/service-types` | `irori-service-types` | 3 | 1 | Pure service DTOs, play-status state models, search folding helpers, library sort/score/enrichment types, download queue records, and headless port traits (... |
 | `crates/settings-schema` | `irori-settings-schema` | 61 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
 | `crates/test-server` | `irori-test-server` | 0 | 0 | Minimal in-process offline HTTP/1.1 server for tests (no network access). |
 
@@ -113,7 +113,7 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 | --- | --- | --- | --- | --- |
 | `crates/prefix-ui` | `irori-prefix-ui` | 1 | 6 | Shared Wine and Proton component catalog and profile editor. |
 | `crates/settings-registry` | `irori-settings-registry` | 1 | 6 | The field registry: one static description per editable setting. |
-| `crates/ui` | `irori-ui` | 26 | 14 | Irori's shared UI layer. Feature crates depend on this crate for backend access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]), game art ([`art`]), themin... |
+| `crates/ui` | `irori-ui` | 26 | 15 | Irori's shared UI layer. Feature crates depend on this crate for backend access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]), game art ([`art`]), themin... |
 | `crates/ui-bigpicture` | `irori-ui-bigpicture` | 4 | 11 | Shared 10-foot Big Picture UI foundation (`irori-ui-bigpicture`, Layer 5b). |
 | `crates/ui-desktop` | `irori-ui-desktop` | 1 | 4 | OS desktop theming, system accent colour, wallpaper palette sampling, text-scaling and translucent window chrome ("glass") integration. |
 | `crates/ui-dialogs` | `irori-ui-dialogs` | 19 | 11 | Shared domain dialogs, rich-text and trailer viewers, log diagnostics, and configuration panels built on top of [`irori_ui`]. |

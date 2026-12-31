@@ -508,6 +508,7 @@
   "ui.saves.not_now": "Niet nu",
   "ui.saves.play_anyway": "Toch spelen",
   "ui.saves.start_failed": "{title} kon niet worden gestart",
+  "ui.saves.sync_failed": "Kon de opslagbestanden van {title} niet synchroniseren",
   "ui.saves.this_device": "Dit apparaat",
   "ui.saves.try_again": "Opnieuw proberen",
   "ui.settings_transfer.applied_many": "{count} instellingen bijgewerkt voor {games} games",

@@ -508,6 +508,7 @@
   "ui.saves.not_now": "以后再说",
   "ui.saves.play_anyway": "仍然开始游戏",
   "ui.saves.start_failed": "无法启动 {title}",
+  "ui.saves.sync_failed": "无法同步 {title} 的存档",
   "ui.saves.this_device": "此设备",
   "ui.saves.try_again": "重试",
   "ui.settings_transfer.applied_many": "已在 {games} 个游戏中更新 {count} 项设置",

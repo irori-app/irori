@@ -17,6 +17,12 @@
 //! * Streaming ROM downloads with optional `Range` resume and cancellation
 //!   ([`Client::download_file`])
 //! * Cover fetching with a 10 MiB ceiling ([`Client::fetch_cover`])
+//! * Device Sync Protocol: device registration (`POST /api/devices`),
+//!   sync negotiation (`POST /api/sync/negotiate`),
+//!   save upload/download/confirmation (`POST /api/saves`,
+//!   `GET /api/saves/{id}/content`, `POST /api/saves/{id}/downloaded`),
+//!   session completion (`POST /api/sync/sessions/{id}/complete`), and
+//!   save-state sync (`GET/POST /api/states`, `GET /api/states/{id}/content`)
 //!
 //! # Security invariants
 //!
@@ -41,16 +47,28 @@
 
 mod client;
 mod error;
+mod multipart;
+mod sync;
+mod sync_types;
 mod tls;
 mod transfer;
 mod types;
 mod url;
 
 #[cfg(test)]
+mod sync_tests;
+#[cfg(test)]
 mod tests;
 
 pub use client::{Client, ClientConfig, DEFAULT_PAGE_LIMIT, DEFAULT_USER_AGENT, MAX_PAGES};
 pub use error::RommError;
+pub use sync_types::{
+    ClientSaveState, DeviceCreateRequest, DeviceResponse, DownloadedAsset, MAX_SAVE_BYTES,
+    MAX_ZIP_HASH_BYTES, MAX_ZIP_HASH_ENTRIES, SaveDownloadParams, SaveDownloadedRequest,
+    SaveRecord, SaveUploadParams, StateRecord, StateUploadParams, SyncAction, SyncCompleteRequest,
+    SyncCompleteResponse, SyncNegotiateRequest, SyncNegotiateResponse, SyncOperation,
+    SyncSessionSummary, md5_file, md5_hex, zip_content_md5_hex,
+};
 pub use tls::{TlsMode, cert_fingerprint, normalize_fingerprint};
 pub use transfer::{DownloadOutcome, DownloadProgress, FetchedCover, MAX_COVER_BYTES};
 pub use types::{PageResponse, Platform, Rom, RomFile, RomMetadata, User};

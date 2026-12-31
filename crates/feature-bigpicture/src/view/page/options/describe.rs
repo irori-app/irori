@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::{GameInfo, Runner};
+use irori_core::{GameInfo, Runner, StatusKind};
 use irori_settings_schema::{GameHudMode, GameSettings};
 use irori_ui::i18n::{t, t_args};
 
@@ -11,12 +11,11 @@ use super::{ControlDisplay, OptionItem, RowView};
 use crate::model::{GameAction, GameState};
 use crate::view::{BigPictureView, OptionsTab};
 use irori_ui_bigpicture::options_ui::descriptors::{
-    ACT, act, desc_row, describe_compatibility, describe_static_manage_item, plain, row, t_row,
+    ACT, act, desc_row, describe_compatibility, describe_saves_option, describe_static_manage_item,
+    plain, row,
 };
 use irori_ui_bigpicture::options_ui::{options_perf_section, perf_row_icon, perf_row_subtitle};
-use irori_ui_bigpicture::types::{
-    PerfRow, RowControl, controller_profile_display_name, save_interval_label,
-};
+use irori_ui_bigpicture::types::{PerfRow, RowControl, controller_profile_display_name};
 
 /// Match the effective profile resolver's precedence. A positive DXVK cap
 /// takes priority even while the HUD itself follows the global profile.
@@ -260,15 +259,7 @@ impl BigPictureView {
         let settings = || self.effective_game_settings(&id, cx);
         let busy = self.page.as_ref().is_some_and(|p| p.ludusavi_busy);
         let sw = ControlDisplay::Switch;
-        let pick = |label| ControlDisplay::Picker { label, fill: None };
         match item {
-            OptionItem::PlayWithLogs => desc_row(
-                IconName::Play,
-                "bigpicture.action.play_with_log",
-                "bigpicture.options.desc.play_with_logs",
-                None,
-                ACT,
-            ),
             OptionItem::PrepareGame => row(
                 IconName::Wrench,
                 GameAction::Prepare.label(),
@@ -295,14 +286,6 @@ impl BigPictureView {
                 "bigpicture.page.log_errors",
                 sw(self.log_filter.errors_only),
             ),
-            OptionItem::LogFilter => plain(IconName::Search, "bigpicture.page.log_filter", ACT),
-            OptionItem::SyncRomm => t_row(
-                IconName::RefreshCw,
-                "bigpicture.action.sync_romm",
-                None,
-                None,
-                ACT,
-            ),
             OptionItem::Mods => {
                 let enabled = self.page.as_ref().map_or(0, |p| p.extras.mods.enabled_mods);
                 let sub = if enabled > 0 {
@@ -318,13 +301,6 @@ impl BigPictureView {
                     ACT,
                 )
             }
-            OptionItem::VerifyRepair => desc_row(
-                IconName::ShieldCheck,
-                "bigpicture.manage.repair",
-                "bigpicture.options.desc.verify",
-                None,
-                ACT,
-            ),
             OptionItem::RefreshDetails => plain(
                 IconName::RefreshCw,
                 "bigpicture.options.refresh_details",
@@ -335,7 +311,11 @@ impl BigPictureView {
                     false,
                 ),
             ),
-            OptionItem::MoveInstall
+            OptionItem::PlayWithLogs
+            | OptionItem::LogFilter
+            | OptionItem::SyncRomm
+            | OptionItem::VerifyRepair
+            | OptionItem::MoveInstall
             | OptionItem::ImportExisting
             | OptionItem::ExportSettings
             | OptionItem::ImportSettings
@@ -375,49 +355,18 @@ impl BigPictureView {
             | OptionItem::Wow64 => {
                 describe_compatibility(item, &settings(), id.runner == Runner::Steam)
             }
-            OptionItem::AutoSyncCloud => desc_row(
-                IconName::Cloud,
-                "bigpicture.options.auto_sync_cloud",
-                "bigpicture.options.desc.auto_sync_cloud",
-                Some("bigpicture.options.section.cloud_saves"),
-                sw(settings().auto_sync_saves),
-            ),
-            OptionItem::InstallLudusavi => desc_row(
-                IconName::Download,
-                "bigpicture.options.install_ludusavi",
-                "bigpicture.options.desc.install_ludusavi",
-                Some("bigpicture.options.section.local_backups"),
-                act(busy, false),
-            ),
-            OptionItem::CheckLudusaviAgain => desc_row(
-                IconName::RefreshCw,
-                "bigpicture.options.check_ludusavi",
-                "bigpicture.options.desc.check_ludusavi",
-                None,
-                act(busy, false),
-            ),
-            OptionItem::BackupNow => desc_row(
-                IconName::Save,
-                "bigpicture.options.backup_now",
-                "bigpicture.options.desc.backup_now",
-                Some("bigpicture.options.section.local_backups"),
-                act(busy, false),
-            ),
+            OptionItem::AutoSyncCloud
+            | OptionItem::SyncCloudSavesNow
+            | OptionItem::InstallLudusavi
+            | OptionItem::CheckLudusaviAgain
+            | OptionItem::BackupNow
+            | OptionItem::AutoBackupAfterSession
+            | OptionItem::BackupWhilePlaying => {
+                let cloud_busy = irori_ui::models(cx).statuses.read(cx).kind(&id)
+                    == Some(StatusKind::SyncingSaves);
+                describe_saves_option(item, &settings(), busy, cloud_busy)
+            }
             OptionItem::RestoreBackup => self.describe_restore_backup(busy),
-            OptionItem::AutoBackupAfterSession => desc_row(
-                IconName::Save,
-                "bigpicture.options.auto_backup_session",
-                "bigpicture.options.desc.auto_backup_session",
-                None,
-                sw(settings().ludusavi_auto_backup),
-            ),
-            OptionItem::BackupWhilePlaying => desc_row(
-                IconName::Clock,
-                "bigpicture.options.save_interval",
-                "bigpicture.options.save_interval_desc",
-                None,
-                pick(save_interval_label(settings().ludusavi_interval)),
-            ),
             OptionItem::ControllerProfile
             | OptionItem::ControllerCreatePreset
             | OptionItem::VirtualXboxPad
