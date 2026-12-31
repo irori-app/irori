@@ -125,7 +125,7 @@ mod controller_tests {
             let mapping = plan.command.env.get(key).unwrap();
             assert!(mapping.starts_with("user mapping"));
             assert_eq!(mapping.matches("a:b1").count(), usize::from(remapped));
-            controls.finish().await.unwrap();
+            controls.restore_after_game().await.unwrap();
         }
     }
 }

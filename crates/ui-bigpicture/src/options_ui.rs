@@ -54,6 +54,7 @@ pub enum OptionItem {
     // Controller
     ControllerProfile,
     ControllerCreatePreset,
+    ControllerStudio,
     VirtualXboxPad,
     ScControllerProfile,
     // Cheats & Patches (emulation)
@@ -68,6 +69,25 @@ pub enum OptionItem {
     TextureInstallRemote(String),
     // Performance (reuses perf_studio rows for PerfScope::Game)
     Perf(PerfRow),
+}
+
+impl OptionItem {
+    pub fn controller_options(sc_available: bool, cx: &gpui_kit::App) -> Vec<Self> {
+        let mut items = vec![Self::ControllerProfile, Self::ControllerCreatePreset];
+        if cx
+            .try_global::<irori_ui::hooks::Hooks>()
+            .is_some_and(|h| h.controller_studio.is_some())
+        {
+            items.push(Self::ControllerStudio);
+        }
+        if cfg!(target_os = "linux") {
+            items.push(Self::VirtualXboxPad);
+        }
+        if sc_available {
+            items.push(Self::ScControllerProfile);
+        }
+        items
+    }
 }
 
 pub enum ControlDisplay {

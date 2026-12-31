@@ -190,6 +190,8 @@ fn tuning_hooks(backend: &irori_services::Backend) -> Hooks {
         #[cfg(feature = "feature-controller")]
         button_map_panel: Some(Arc::new(irori_controller::button_map_panel_view)),
         #[cfg(feature = "feature-controller")]
+        controller_studio: Some(Arc::new(irori_controller::open_game_studio)),
+        #[cfg(feature = "feature-controller")]
         controller_test_panel: Some(Arc::new(irori_controller::controller_test_panel_handle)),
         #[cfg(feature = "feature-controller")]
         replay_panel: Some(Arc::new(irori_controller::replay_panel_view)),

@@ -316,6 +316,14 @@ impl SettingsService {
         self.store_overrides(id, o);
     }
 
+    /// Store the two portable controller choices in one update. Native overrides stay intact.
+    pub fn assign_controller_layout(&self, id: &GameId, profile: &str) {
+        let mut overrides = self.overrides(id);
+        overrides.set("iroriControllerBackend", Value::from("auto"));
+        overrides.set("iroriUniversalProfile", Value::from(profile));
+        self.store_overrides(id, overrides);
+    }
+
     /// Drop the game's own prefix after that prefix was deleted, so a
     /// reinstall offers the defaults' prefix instead of a missing folder.
     pub fn forget_prefix(&self, id: &GameId) {

@@ -58,6 +58,7 @@ pub struct Change {
 #[derive(Default, Clone, Debug)]
 pub struct Choices {
     pub targets: Vec<(String, String)>,
+    pub capabilities: std::collections::BTreeMap<String, Vec<String>>,
     pub outputs: Vec<String>,
 }
 

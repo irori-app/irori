@@ -184,7 +184,7 @@ impl ButtonMapPanel {
                         state.setup.reset();
                         if disable {
                             state.setup.choices = None;
-                            update_prefs(cx, |p| p.mode = "native".into());
+                            update_universal_prefs(cx, |p| p.mode = "native".into());
                         } else if scan {
                             this.discover(cx)
                         } else if checking {
@@ -216,7 +216,7 @@ mod tests {
         let mut setup = Setup {
             choices: Some(Choices {
                 targets: vec![("pad-1".into(), "Pro".into())],
-                outputs: vec![],
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -239,7 +239,7 @@ mod tests {
         let mut setup = Setup {
             choices: Some(Choices {
                 targets: vec![("other".into(), "Controller".into())],
-                outputs: vec![],
+                ..Default::default()
             }),
             ..Default::default()
         };

@@ -20,6 +20,7 @@ use irori_core::GameId;
 use irori_ui::hooks::{ButtonMapMode, ControllerTestHandle};
 
 pub use controller_map::ButtonMapPanel;
+pub use controller_map::studio::open_game_studio;
 pub use controllers::ControllersPanel;
 pub use i18n::CATALOGS;
 pub use replay::ReplayPanel;

@@ -192,9 +192,13 @@ async fn available(bus: &Connection) -> Result<Vec<String>> {
 pub(super) async fn choices() -> Result<super::Choices> {
     let bus = connect().await?;
     let mut targets = Vec::new();
+    let mut capabilities = std::collections::BTreeMap::new();
     for (id, proxy) in managed(&bus).await? {
         if stable(&id) {
             let name: String = proxy.get_property("Name").await.unwrap_or_default();
+            if let Ok(caps) = proxy.get_property::<Vec<String>>("Capabilities").await {
+                capabilities.insert(id.clone(), caps);
+            }
             targets.push((id, name));
         }
     }
@@ -205,6 +209,7 @@ pub(super) async fn choices() -> Result<super::Choices> {
     );
     Ok(super::Choices {
         targets,
+        capabilities,
         outputs: available(&bus).await?,
     })
 }

@@ -191,23 +191,12 @@ impl BigPictureView {
                 }
                 out
             }
-            OptionsTab::Controller => {
-                let mut out = vec![
-                    OptionItem::ControllerProfile,
-                    OptionItem::ControllerCreatePreset,
-                ];
-                if cfg!(target_os = "linux") {
-                    out.push(OptionItem::VirtualXboxPad);
-                }
-                if self
-                    .page
+            OptionsTab::Controller => OptionItem::controller_options(
+                self.page
                     .as_ref()
-                    .is_some_and(|p| p.extras.sc_controller.available)
-                {
-                    out.push(OptionItem::ScControllerProfile);
-                }
-                out
-            }
+                    .is_some_and(|p| p.extras.sc_controller.available),
+                cx,
+            ),
             OptionsTab::Cheats => self.bp_cheats_items(&game.id(), cx),
             OptionsTab::Textures => self.bp_textures_items(&game.id(), cx),
             OptionsTab::Performance

@@ -172,6 +172,11 @@ impl ButtonMapPanel {
                     .hover_hit(id, part, key_rect(size, shape, btn), true, cx)
                     .debug_selector(move || format!("preview-{}", btn.id()))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(studio) = &mut this.studio {
+                            studio.pick(btn);
+                            cx.notify();
+                            return;
+                        }
                         this.universal.show_bindings = false;
                         this.preview_button = (this.preview_button != Some(btn)).then_some(btn);
                         cx.notify();

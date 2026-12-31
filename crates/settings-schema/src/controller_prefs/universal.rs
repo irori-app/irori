@@ -4,6 +4,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+pub const PADDLES: [&str; 6] = [
+    "button.left_paddle1",
+    "button.left_paddle2",
+    "button.left_paddle3",
+    "button.right_paddle1",
+    "button.right_paddle2",
+    "button.right_paddle3",
+];
 pub const MAX_BYTES: usize = 64 * 1024;
 pub const SWAP: &str = "irori.swap-ab";
 pub const DESK: &str = "irori.keyboard-mouse";
@@ -27,7 +35,7 @@ pub struct Layout {
     pub bindings: Vec<Binding>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
     pub input: String,
@@ -57,6 +65,12 @@ pub fn button(input: &str) -> Option<&'static str> {
         "start" => "Start",
         "select" => "Select",
         "guide" => "Guide",
+        "left_paddle1" => "LeftPaddle1",
+        "left_paddle2" => "LeftPaddle2",
+        "left_paddle3" => "LeftPaddle3",
+        "right_paddle1" => "RightPaddle1",
+        "right_paddle2" => "RightPaddle2",
+        "right_paddle3" => "RightPaddle3",
         "dpad_up" => "DPadUp",
         "dpad_down" => "DPadDown",
         "dpad_left" => "DPadLeft",
@@ -93,7 +107,7 @@ impl Binding {
             return false;
         }
         match action {
-            "key" => btn && self.key.as_deref().is_some_and(key),
+            "key" => (btn || trigger) && self.key.as_deref().is_some_and(key),
             "keys.4way" => {
                 stick
                     && self.keys.as_ref().is_some_and(|keys| {
@@ -103,7 +117,7 @@ impl Binding {
             }
             "mouse.move" => stick && self.speed_px_s.is_none_or(|s| (1..=8000).contains(&s)),
             "mouse.left" | "mouse.right" => trigger || btn,
-            _ => btn && button(action).is_some(),
+            _ => (btn || trigger) && button(action).is_some() && !action.contains("_paddle"),
         }
     }
 }
@@ -220,6 +234,24 @@ impl Preferences {
             ))
         }));
         rows
+    }
+
+    /// Optimistic update. A stale editor cannot overwrite a newer revision, a template,
+    /// or an unknown extension. Existing game references continue to use the same ID.
+    pub fn revise(&mut self, base: &Layout, next: &Layout) -> Option<Layout> {
+        if next.id != base.id || next.revision != base.revision || next == base {
+            return None;
+        }
+        let entry = self.profiles.iter_mut().find(|v| v["id"] == base.id)?;
+        if Layout::decode(entry).as_ref() != Some(base) {
+            return None;
+        }
+        let mut updated = next.clone();
+        updated.revision = base.revision.checked_add(1)?;
+        let value = serde_json::to_value(&updated).ok()?;
+        Layout::decode(&value)?;
+        *entry = value;
+        Some(updated)
     }
 
     /// New imports never select or overwrite a profile, including the built-ins.

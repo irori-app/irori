@@ -74,7 +74,7 @@ impl Backend {
     }
 
     pub(super) async fn end_controls(&self, session: Session, id: &GameId, title: &str) {
-        if let Err(err) = Box::pin(session.finish()).await {
+        if let Err(err) = Box::pin(session.restore_after_game()).await {
             tracing::warn!("controller restore: {err:#}");
             self.bus.notice(
                 irori_core::Notice::new(irori_core::NoticeLevel::Warning, title)

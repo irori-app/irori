@@ -120,7 +120,7 @@ fn profile_choices(rows: &[Value]) -> super::Choices {
     }
     super::Choices {
         targets,
-        outputs: Vec::new(),
+        ..Default::default()
     }
 }
 

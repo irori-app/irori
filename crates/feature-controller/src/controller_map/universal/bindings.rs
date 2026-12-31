@@ -14,6 +14,12 @@ fn pad(code: &str, kind: ControllerKind, cx: &App) -> AnyElement {
     if let Some(button) = button {
         return render_button_badge(button, kind, cx);
     }
+    if code.contains("_paddle") {
+        return render_text_keycap(
+            irori_settings_schema::controller_prefs::universal::button(code).unwrap_or("?"),
+            cx,
+        );
+    }
     render_text_keycap(
         t(if code == "stick.left" {
             "settings.controller_map.cal.sticks_left"
@@ -24,7 +30,7 @@ fn pad(code: &str, kind: ControllerKind, cx: &App) -> AnyElement {
     )
 }
 
-fn physical_key(code: &str) -> &str {
+pub(in crate::controller_map) fn physical_key(code: &str) -> &str {
     match code {
         "Up" => "↑",
         "Left" => "←",
@@ -34,7 +40,11 @@ fn physical_key(code: &str) -> &str {
     }
 }
 
-fn binding(b: &Binding, kind: ControllerKind, cx: &App) -> AnyElement {
+pub(in crate::controller_map) fn binding(
+    b: &Binding,
+    kind: ControllerKind,
+    cx: &App,
+) -> AnyElement {
     let c = UiColors::of(cx);
     let mut group = row()
         .gap_1p5()

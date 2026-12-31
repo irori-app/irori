@@ -98,15 +98,8 @@ async fn verified_set(endpoint: &impl Endpoint, from: &Snapshot, state: &Snapsho
     .await?
 }
 
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
 impl Lease {
-    fn save(&self) -> Result<()> {
+    fn save_journal(&self) -> Result<()> {
         json_store::write(&self.path, &self.record)
     }
     // A server may acknowledge a delayed permission request after a failed launch.
@@ -117,7 +110,7 @@ impl Lease {
             .pending_until
             .context("missing confirmation deadline")?;
         let mut backoff = Duration::from_millis(250);
-        while now() < deadline {
+        while irori_core::util::unix_now() < deadline {
             tokio::time::sleep(backoff).await;
             if self.restore(endpoint).await.is_ok() {
                 return Ok(());
@@ -143,7 +136,7 @@ impl Lease {
                     || self
                         .record
                         .pending_until
-                        .is_some_and(|deadline| now() >= deadline),
+                        .is_some_and(|deadline| irori_core::util::unix_now() >= deadline),
                 "unconfirmed change"
             );
         } else {
@@ -249,15 +242,16 @@ impl Session {
             return Self::plain(Route::Conflict);
         }
         if change.before != change.after {
-            lease.record.pending_until = Some(now() + if cfg!(windows) { 130 } else { 12 });
-            if lease.save().is_err() {
+            lease.record.pending_until =
+                Some(irori_core::util::unix_now() + if cfg!(windows) { 130 } else { 12 });
+            if lease.save_journal().is_err() {
                 return Self::plain(Route::Fallback);
             }
             if let Err(err) = verified_set(endpoint, &change.before, &change.after).await {
                 tracing::warn!("controller activation not confirmed: {err:#}");
                 if err.is::<controller_link::Rejected>() {
                     // An explicit refusal is final. Still verify the old state.
-                    lease.record.pending_until = Some(now());
+                    lease.record.pending_until = Some(irori_core::util::unix_now());
                 }
                 let route = if lease.restore(endpoint).await.is_ok() {
                     Route::Fallback
@@ -273,7 +267,7 @@ impl Session {
             }
             lease.record.confirmed = true;
             lease.record.pending_until = None;
-            if let Err(error) = lease.save() {
+            if let Err(error) = lease.save_journal() {
                 tracing::warn!("controller journal: {error:#}")
             }
         }
@@ -284,12 +278,56 @@ impl Session {
         }
     }
 
+    /// A preview uses the exact saved revision and an existing local grant.
+    /// Closing the editor drops the sender. The worker must finish the restore
+    /// even when its UI receiver goes away during device negotiation.
+    pub async fn trial(
+        layout: super::Layout,
+        cancel: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<()> {
+        let mut prefs = Preferences::default();
+        if prefs.resolve(&layout.id).is_none() {
+            ensure!(
+                prefs.insert(serde_json::to_value(&layout)?),
+                "invalid profile"
+            );
+        }
+        ensure!(
+            prefs.resolve(&layout.id).as_ref() == Some(&layout),
+            "revision mismatch"
+        );
+        let mut cancel = cancel;
+        if !matches!(
+            cancel.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ) {
+            return Ok(());
+        }
+        let session = Self::start(Mode::External, &prefs, &layout.id, true).await;
+        session
+            .wait_for_trial(cancel, Duration::from_secs(15), &Host)
+            .await
+    }
+
+    async fn wait_for_trial(
+        mut self,
+        cancel: tokio::sync::oneshot::Receiver<()>,
+        limit: Duration,
+        endpoint: &impl Endpoint,
+    ) -> Result<()> {
+        ensure!(self.route == Route::External, "controller unavailable");
+        self.started(std::process::id());
+        // Both explicit cancellation and a dropped sender release the controller.
+        let _outcome = timeout(limit, cancel).await;
+        self.finish_with(endpoint).await
+    }
+
     pub fn started(&mut self, pid: u32) {
         if let Some(lease) = self.lease.as_mut()
             && lease.record.change.before != lease.record.change.after
         {
             lease.record.pid = Some(pid);
-            if let Err(error) = lease.save() {
+            if let Err(error) = lease.save_journal() {
                 tracing::warn!("controller process journal: {error:#}")
             }
         }
@@ -316,11 +354,14 @@ impl Session {
             ()=Box::pin(monitor)=>{lost();game.await}
         }
     }
-    pub async fn finish(mut self) -> Result<()> {
+    pub async fn restore_after_game(self) -> Result<()> {
+        self.finish_with(&Host).await
+    }
+    async fn finish_with(mut self, endpoint: &impl Endpoint) -> Result<()> {
         if let Some(lease) = self.lease.take()
             && lease.record.change.before != lease.record.change.after
         {
-            lease.restore(&Host).await?;
+            lease.restore(endpoint).await?;
         }
         Ok(())
     }
@@ -428,8 +469,8 @@ mod tests {
     async fn late_approval_after_cancel_is_reversed() {
         let tmp = tempfile::tempdir().unwrap();
         let (mut lease, host) = setup(tmp.path(), false);
-        lease.record.pending_until = Some(now() + 12);
-        lease.save().unwrap();
+        lease.record.pending_until = Some(irori_core::util::unix_now() + 12);
+        lease.save_journal().unwrap();
         assert!(lease.restore(&host).await.is_err());
         assert!(journal(tmp.path()).exists());
         *host.live.lock() = lease.record.change.after.clone();
@@ -461,8 +502,8 @@ mod tests {
     async fn expired_request_clears_only_when_old_state_is_known() {
         let tmp = tempfile::tempdir().unwrap();
         let (mut lease, host) = setup(tmp.path(), false);
-        lease.record.pending_until = Some(now());
-        lease.save().unwrap();
+        lease.record.pending_until = Some(irori_core::util::unix_now());
+        lease.save_journal().unwrap();
         host.live.lock().profile = "manual".into();
         assert!(lease.restore(&host).await.is_err());
         assert_eq!(host.live.lock().profile, "manual");
@@ -479,6 +520,47 @@ mod tests {
         assert_eq!(host.live.lock().profile, "desktop");
         assert!(!journal(tmp.path()).exists());
     }
+    #[tokio::test]
+    async fn trial_restores_on_timeout_cancel_and_editor_drop_and_respects_manual_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        for case in ["timeout", "cancel", "drop", "manual"] {
+            let (lease, host) = setup(tmp.path(), false);
+            let session = Session::apply(lease, &host).await;
+            assert_eq!(host.live.lock().profile, "game");
+            if case == "manual" {
+                host.live.lock().profile = "manual".into();
+            }
+            let (stop, cancel) = tokio::sync::oneshot::channel();
+            match case {
+                "cancel" => stop.send(()).unwrap(),
+                "drop" => drop(stop),
+                _ => {}
+            }
+            let limit = if matches!(case, "timeout" | "manual") {
+                Duration::ZERO
+            } else {
+                Duration::from_secs(10)
+            };
+            timeout(
+                Duration::from_secs(1),
+                session.wait_for_trial(cancel, limit, &host),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                host.live.lock().profile,
+                if case == "manual" {
+                    "manual"
+                } else {
+                    "desktop"
+                }
+            );
+            assert!(!journal(tmp.path()).exists());
+            assert!(reserve(tmp.path()).is_ok());
+        }
+    }
+
     #[tokio::test]
     async fn repeated_sessions_restore_without_overwriting_user_changes() {
         let tmp = tempfile::tempdir().unwrap();

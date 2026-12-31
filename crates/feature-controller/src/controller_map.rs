@@ -7,6 +7,7 @@ mod profiles;
 mod stage;
 #[cfg(feature = "steam-controller")]
 mod steam_controller;
+pub(crate) mod studio;
 #[cfg(test)]
 mod tests;
 mod universal;
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -368,6 +370,7 @@ pub(super) enum ProfileNameMode {
 pub struct ButtonMapPanel {
     pub(super) mode: PanelMode,
     universal: universal::Controls,
+    studio: Option<Box<studio::Studio>>,
     navigation_only: bool,
     devices_only: bool,
     hovered_shortcut: Option<HoveredShortcut>,
@@ -440,11 +443,18 @@ impl ButtonMapPanel {
                 this.preview_button = None;
                 cx.notify()
             }),
-            cx.on_focus_out(&focus, window, |this, _, _, cx| this.stop_editing(cx)),
+            cx.on_focus_out(&focus, window, |this, _, _, cx| {
+                if let Some(s) = &mut this.studio {
+                    s.cancel_trial();
+                }
+                this.stop_editing(cx);
+            }),
             cx.on_focus_lost(window, |this, _, cx| this.pause_active_session(cx)),
             cx.observe_window_activation(window, |this, w, cx| {
                 if !w.is_window_active() {
                     this.pause_active_session(cx);
+                } else if this.studio.is_some() && w.has_active_dialog(cx) {
+                    this.capture_studio(w, cx);
                 } else if this.mode == PanelMode::Test && this.telemetry_active {
                     this.acquire_calibration_guards(cx);
                 }
@@ -507,6 +517,7 @@ impl ButtonMapPanel {
         .detach();
         Self {
             mode,
+            studio: None,
             universal: universal::Controls::new(mode == PanelMode::Games, window, cx),
             navigation_only: false,
             devices_only: false,
@@ -539,6 +550,7 @@ impl ButtonMapPanel {
     }
 
     fn pause_active_session(&mut self, cx: &mut Context<Self>) {
+        self.release_studio();
         self.stop_editing(cx);
         self.release_calibration_guards();
     }
@@ -726,6 +738,9 @@ impl ButtonMapPanel {
 
 impl Render for ButtonMapPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.studio.is_some() {
+            return self.render_studio(window, cx);
+        }
         if self.mode == PanelMode::Overview {
             return self.render_overview(window, cx);
         }

@@ -25,11 +25,12 @@ pub(super) struct Controls {
     pub(super) show_bindings: bool,
     busy: bool,
     message: Option<(SharedString, bool)>,
+    conflict: Option<serde_json::Value>,
     recent: Option<String>,
     preview_id: Option<String>,
 }
 
-fn update_prefs(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
+fn update_universal_prefs(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
     // No SDL files change when selecting or importing a universal profile.
     backend(cx)
         .settings
@@ -86,7 +87,12 @@ impl Controls {
         if games {
             let view = cx.entity().downgrade();
             cx.defer(move |cx| {
-                view.update(cx, |this, cx| this.discover(cx)).ok();
+                view.update(cx, |this, cx| {
+                    if this.studio.is_none() {
+                        this.discover(cx)
+                    }
+                })
+                .ok();
             });
         }
         Self {
@@ -96,6 +102,7 @@ impl Controls {
             show_bindings: false,
             busy: false,
             message: None,
+            conflict: None,
             recent: None,
             preview_id: None,
         }
@@ -144,6 +151,47 @@ impl ButtonMapPanel {
                 message.clone(),
                 if *error { c.warn_fg } else { c.success_fg },
             ));
+            if let Some(raw) = &state.conflict
+                && let Some(imported) = Layout::preview(raw)
+            {
+                let current = p.resolve(&imported.id).or_else(|| {
+                    p.profiles
+                        .iter()
+                        .find(|v| v["id"] == imported.id)
+                        .and_then(Layout::preview)
+                });
+                if let Some(local) = current {
+                    let shown =
+                        ButtonMap::from_prefs(&Self::prefs(cx)).display_kind(Self::actual_kind(cx));
+                    feedback = feedback
+                        .child(
+                            col()
+                                .gap_2()
+                                .child(txt_xs_bold(
+                                    format!("{} · r{}", local.name, local.revision),
+                                    c.fg,
+                                ))
+                                .child(bindings::preview(&local, shown, cx))
+                                .child(txt_xs_bold(
+                                    format!(
+                                        "{} · {} · r{}",
+                                        t("game.import.submit"),
+                                        imported.name,
+                                        imported.revision
+                                    ),
+                                    c.fg,
+                                ))
+                                .child(bindings::preview(&imported, shown, cx)),
+                        )
+                        .child(
+                            action(
+                                "controller-duplicate-import",
+                                "settings.controller_map.games.profile_duplicate",
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.duplicate_import(cx))),
+                        );
+                }
+            }
             if let Some(id) = &state.recent
                 && id != &p.active
                 && let Some(layout) = p.resolve(id)

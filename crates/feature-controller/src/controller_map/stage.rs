@@ -191,7 +191,11 @@ impl ButtonMapPanel {
         let image = self.base_svg_image(shape, &studio_svg_colours(cx), cx);
         let (available, height) = stage_viewport_rems(window, 20.);
         let max_width = (height - 22.).clamp(11., 22.) * drawing::WIDTH / drawing::HEIGHT;
-        let w = (available * 0.62).min(max_width).clamp(20., 32.);
+        let w = if self.studio.is_some() {
+            (available * 0.5).clamp(13., 18.)
+        } else {
+            (available * 0.62).min(max_width).clamp(20., 32.)
+        };
         let h = w * drawing::HEIGHT / drawing::WIDTH;
         let mut diagram = div()
             .debug_selector(|| "controller-portable-svg".into())
@@ -202,6 +206,14 @@ impl ButtonMapPanel {
             .h(rems(h))
             .children(studio_halo_backdrop(w, h, cx))
             .child(abs_rect(0., 0., w, h).child(img(image).size_full()));
+        if let Some(studio) = &self.studio {
+            let keys = self.device_keys(shape, (w, h), studio.highlight(), cx);
+            return div()
+                .flex()
+                .justify_center()
+                .child(diagram.children(keys))
+                .into_any_element();
+        }
         let mut readout = None;
         if let Some(layout) = layout {
             let expanded = self.universal.show_bindings;

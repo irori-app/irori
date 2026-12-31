@@ -1,5 +1,7 @@
 //! Opt-in, machine-local links for portable controller layouts.
 mod profile;
+mod transfer;
+pub use transfer::{export_raw, export_yaml};
 mod session;
 use anyhow::{Context, Result, ensure};
 use irori_core::Paths;
@@ -61,12 +63,10 @@ pub fn import_file(path: &Path) -> Result<Value> {
     let mut bytes = Vec::new();
     file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= MAX_BYTES, "profile too large");
-    let value = serde_json::from_slice(&bytes)?;
-    Layout::preview(&value).context("unsupported profile")?;
-    Ok(value)
+    transfer::import_data(&bytes)
 }
 pub fn export_file(path: &Path, layout: &Layout) -> Result<()> {
-    json_store::write(path, layout)
+    export_raw(path, &serde_json::to_value(layout)?)
 }
 
 const TIMEOUT: Duration = Duration::from_secs(3);

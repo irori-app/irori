@@ -27,17 +27,43 @@ impl ButtonMapPanel {
         })
         .detach();
     }
-    pub(super) fn export_layout(layout: Layout, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_new_path(std::path::Path::new("."), Some("irori-controller.json"));
+    pub(in crate::controller_map) fn export_layout(
+        layout: Layout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        Self::export_profile(serde_json::json!(layout), false, window, cx)
+    }
+    pub(super) fn export_profile(
+        raw: serde_json::Value,
+        yaml: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let file = if yaml {
+            "irori-controller.yaml"
+        } else {
+            "irori-controller.json"
+        };
+        let rx = cx.prompt_for_new_path(std::path::Path::new("."), Some(file));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else { return };
             let Ok(task) = cx.update(|_, cx| {
-                irori_ui::run(cx, async move { service::export_file(&path, &layout) })
+                irori_ui::run(cx, async move {
+                    match Layout::decode(&raw) {
+                        Some(layout) if yaml => service::export_yaml(&path, &layout),
+                        Some(layout) => service::export_file(&path, &layout),
+                        None => service::export_raw(&path, &raw),
+                    }
+                })
             }) else {
                 return;
             };
             let result = task.await;
             this.update_in(cx, |this, _, cx| {
+                if let Some(s) = &mut this.studio {
+                    s.file_result(result.is_ok());
+                }
                 this.universal.recent = None;
                 this.universal.message = Some((
                     t(if result.is_ok() {
@@ -53,18 +79,34 @@ impl ButtonMapPanel {
         })
         .detach();
     }
+    pub(in crate::controller_map) fn saved_layout(
+        &mut self,
+        layout: &Layout,
+        cx: &mut Context<Self>,
+    ) {
+        self.universal.recent = Some(layout.id.clone());
+        self.universal.message = Some((
+            t_args(
+                "settings.controller_map.games.profile_created_toast",
+                &[("profile", &layout.name)],
+            ),
+            false,
+        ));
+        cx.notify();
+    }
     fn add_layout(&mut self, value: Option<serde_json::Value>, cx: &mut Context<Self>) {
         let state = &mut self.universal;
         state.recent = None;
+        state.conflict = None;
         state.error("settings.controller_map.universal.invalid");
         if let Some(raw) = value
             && let Some(layout) = Layout::preview(&raw)
         {
-            update_prefs(cx, |p| {
+            update_universal_prefs(cx, |p| {
                 let same = p.profiles.contains(&raw)
                     || (raw.get("extensions").is_none()
                         && p.resolve(&layout.id).as_ref() == Some(&layout));
-                if same || p.insert(raw) {
+                if same || p.insert(raw.clone()) {
                     state.recent = Some(layout.id);
                     let key = if same {
                         "settings.controller_map.universal.exists"
@@ -74,11 +116,23 @@ impl ButtonMapPanel {
                     state.message =
                         Some((t_args(key, &[("profile", layout.name.as_str())]), false));
                 } else if p.choices().iter().any(|(id, _)| *id == layout.id) {
+                    state.conflict = Some(raw);
                     state.error("settings.controller_map.universal.conflict");
                 }
             });
         }
         cx.notify();
+    }
+    pub(super) fn duplicate_import(&mut self, cx: &mut Context<Self>) {
+        if let Some(mut raw) = self.universal.conflict.take() {
+            raw["id"] = serde_json::json!(studio::fresh_id(&Self::prefs(cx).universal));
+            let suffix = format!(" · r{}", raw["revision"]);
+            raw["name"] = serde_json::json!(studio::copy_title(
+                raw["name"].as_str().unwrap_or_default(),
+                &suffix
+            ));
+            self.add_layout(Some(raw), cx);
+        }
     }
     pub(super) fn copy_native(&mut self, cx: &mut Context<Self>) {
         let prefs = Self::prefs(cx);
@@ -125,7 +179,7 @@ mod tests {
         let panel = cx.read(|cx| host.read(cx).panel.clone());
         cx.update_window(handle, |_, w, cx| {
             panel.update(cx, |this, cx| {
-                update_prefs(cx, |p| p.active = SWAP.into());
+                update_universal_prefs(cx, |p| p.active = SWAP.into());
                 let mut raw =
                     serde_json::to_value(Preferences::default().resolve(SWAP).unwrap()).unwrap();
                 raw["id"] = serde_json::json!("custom");
@@ -135,6 +189,22 @@ mod tests {
                 raw["revision"] = serde_json::json!(2);
                 this.add_layout(Some(raw.clone()), cx);
                 assert!(matches!(this.universal.message, Some((_, true))));
+                assert_eq!(this.universal.conflict.as_ref(), Some(&raw));
+                this.duplicate_import(cx);
+                assert!(this.universal.conflict.is_none());
+                let copy = this.universal.recent.as_deref().unwrap();
+                assert_ne!(copy, "custom");
+                assert_eq!(
+                    backend(cx)
+                        .settings
+                        .app()
+                        .controller
+                        .universal
+                        .resolve(copy)
+                        .unwrap()
+                        .revision,
+                    2
+                );
                 raw["id"] = serde_json::json!("future");
                 raw["extensions"] = serde_json::json!({"v2":{}});
                 this.add_layout(Some(raw), cx);
@@ -142,7 +212,7 @@ mod tests {
                 assert_eq!(this.universal.preview_id.as_deref(), Some("future"));
                 let app = backend(cx).settings.app();
                 assert_eq!(app.controller.universal.active, SWAP);
-                assert_eq!(app.controller.universal.profiles.len(), 2);
+                assert_eq!(app.controller.universal.profiles.len(), 3);
                 assert_eq!(
                     app.controller.universal.resolve("custom").unwrap().revision,
                     1

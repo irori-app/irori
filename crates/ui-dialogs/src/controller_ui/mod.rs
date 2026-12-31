@@ -2,6 +2,7 @@
 //! overlay shortcut controls used by `feature-settings` (`overlay*`) and
 //! `feature-controller`.
 
+pub mod osk;
 pub mod overlay_shortcuts;
 pub mod strip;
 

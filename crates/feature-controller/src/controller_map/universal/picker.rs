@@ -11,7 +11,7 @@ pub(super) enum Field {
 }
 
 impl Field {
-    fn id(self) -> &'static str {
+    fn selector_id(self) -> &'static str {
         match self {
             Self::Mode => "controller-backend",
             Self::Profile => "controller-universal",
@@ -46,6 +46,7 @@ impl ButtonMapPanel {
         }
         let state = &mut self.universal;
         state.message = None;
+        state.conflict = None;
         state.recent = None;
         match field {
             Field::Mode => {
@@ -56,7 +57,7 @@ impl ButtonMapPanel {
                 state.input.update(cx, |s, cx| s.set_value("", w, cx));
                 state.preview_id = None;
                 self.cancel_profile_name(cx);
-                update_prefs(cx, |p| p.mode = value);
+                update_universal_prefs(cx, |p| p.mode = value);
                 if open {
                     self.discover(cx)
                 }
@@ -81,7 +82,7 @@ impl ButtonMapPanel {
                 }
                 state.preview_id = None;
                 let scan = !value.is_empty() && state.setup.choices.is_none();
-                update_prefs(cx, |p| p.active = value);
+                update_universal_prefs(cx, |p| p.active = value);
                 if scan {
                     self.discover(cx)
                 }
@@ -111,8 +112,8 @@ impl ButtonMapPanel {
             });
         let view = cx.entity().downgrade();
         let active = current.to_string();
-        capsule_dropdown(field.id(), Size::Small)
-            .debug_selector(move || field.id().into())
+        capsule_dropdown(field.selector_id(), Size::Small)
+            .debug_selector(move || field.selector_id().into())
             .disabled(self.universal.busy || choices.is_empty())
             .max_w(rems(17.))
             .min_w_0()
@@ -192,6 +193,12 @@ impl ButtonMapPanel {
         let can_copy = prefs.profile_has_remaps(prefs.active_game_profile_id(), &key);
         let view = cx.entity().downgrade();
         let layout = layout.cloned();
+        let future = self
+            .universal
+            .preview_id
+            .as_ref()
+            .and_then(|id| prefs.universal.profiles.iter().find(|v| v["id"] == *id))
+            .cloned();
         let linked = layout
             .as_ref()
             .is_some_and(|l| self.universal.setup.local.matching(l).is_some());
@@ -206,13 +213,28 @@ impl ButtonMapPanel {
             .tooltip(label)
             .disabled(self.universal.busy)
             .dropdown_menu(move |mut menu, _, _| {
+                let editor = view.clone();
+                menu = menu
+                    .item(
+                        PopupMenuItem::new(t("settings.controller_map.studio.title"))
+                            .icon(IconName::Gamepad2)
+                            .on_click(move |_, w, cx| {
+                                if let Some(panel) = editor.upgrade() {
+                                    studio::open_editor(None, Some(panel.downgrade()), w, cx);
+                                }
+                            }),
+                    )
+                    .separator();
                 let import = view.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(t("settings.controller_map.universal.import"))
-                        .icon(IconName::FolderOpen)
-                        .on_click(move |_, w, cx| {
-                            import.update(cx, |this, cx| this.import_layout(w, cx)).ok();
-                        }),
+                    PopupMenuItem::new(format!(
+                        "{} / YAML",
+                        t("settings.controller_map.universal.import")
+                    ))
+                    .icon(IconName::FolderOpen)
+                    .on_click(move |_, w, cx| {
+                        import.update(cx, |this, cx| this.import_layout(w, cx)).ok();
+                    }),
                 );
                 let copy = view.clone();
                 menu = menu.item(
@@ -223,7 +245,29 @@ impl ButtonMapPanel {
                             copy.update(cx, |this, cx| this.copy_native(cx)).ok();
                         }),
                 );
+                if let Some(raw) = future.clone() {
+                    let export = view.clone();
+                    menu = menu.item(PopupMenuItem::new(t("settings.compat.export")).on_click(
+                        move |_, w, cx| {
+                            export
+                                .update(cx, |_, cx| Self::export_profile(raw.clone(), false, w, cx))
+                                .ok();
+                        },
+                    ));
+                }
                 if let Some(l) = layout.clone() {
+                    let yaml = serde_json::json!(&l);
+                    let view_yaml = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{} · YAML", t("settings.compat.export")))
+                            .on_click(move |_, w, cx| {
+                                view_yaml
+                                    .update(cx, |_, cx| {
+                                        Self::export_profile(yaml.clone(), true, w, cx)
+                                    })
+                                    .ok();
+                            }),
+                    );
                     let id = l.id.clone();
                     let export = view.clone();
                     menu = menu.item(

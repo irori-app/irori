@@ -87,6 +87,13 @@ impl BigPictureView {
                     pick(label),
                 )
             }
+            OptionItem::ControllerStudio => row(
+                IconName::Gamepad2,
+                t("settings.controller_map.studio.title"),
+                Some(t("settings.controller_map.universal.profile")),
+                None,
+                ACT,
+            ),
             OptionItem::ControllerCreatePreset => desc_row(
                 IconName::SlidersHorizontal,
                 "bigpicture.options.controller_create_preset",
@@ -419,6 +426,7 @@ impl BigPictureView {
                 pick(save_interval_label(settings().ludusavi_interval)),
             ),
             OptionItem::ControllerProfile
+            | OptionItem::ControllerStudio
             | OptionItem::ControllerCreatePreset
             | OptionItem::VirtualXboxPad
             | OptionItem::ScControllerProfile => self
