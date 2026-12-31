@@ -22,6 +22,14 @@
 //! sending feature reports on connect, so freshly paired Bluetooth controllers
 //! stay compatible with WGI/DirectInput games.
 
+use std::time::Instant;
+
+use super::hid_common::{
+    decode_hat_dpad, map_bits, HidDeviceInfo, HidInput, HidOutput, HidReportSink, HidSession,
+    HidState, PackedPower, ParsedReport, Transport, BTN_BIT_EAST, BTN_BIT_LT, BTN_BIT_LTHUMB,
+    BTN_BIT_MODE, BTN_BIT_NORTH, BTN_BIT_RT, BTN_BIT_RTHUMB, BTN_BIT_SELECT, BTN_BIT_SOUTH,
+    BTN_BIT_START, BTN_BIT_WEST,
+};
 use crate::PowerInfo;
 
 pub(crate) const SONY_VENDOR_ID: u16 = 0x054C;
@@ -78,13 +86,6 @@ pub(crate) enum PlayStationModel {
     DualSense,
 }
 
-/// Physical transport inferred from HID report descriptor length and device path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Transport {
-    Usb,
-    Bluetooth,
-}
-
 /// Identify a supported PlayStation controller from its USB/BT VID and PID.
 pub(crate) fn identify_model(vendor_id: u16, product_id: u16) -> Option<PlayStationModel> {
     if vendor_id != SONY_VENDOR_ID {
@@ -136,92 +137,6 @@ pub(crate) fn classify_transport(
     } else {
         Transport::Usb
     }
-}
-
-/// Compact atomic-storable encoding of [`PowerInfo`] for lock-free sharing
-/// between the HID reader thread and `Gamepad::power_info()`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PackedPower(u8);
-
-impl PackedPower {
-    pub(crate) const UNKNOWN: u8 = 0x00;
-    const WIRED: u8 = 0x01;
-    const CHARGED: u8 = 0x02;
-    const DISCHARGING_BASE: u8 = 0x10; // 0x10..=0x74 (percent 0..=100)
-    const CHARGING_BASE: u8 = 0x80; // 0x80..=0xE4 (percent 0..=100)
-
-    pub(crate) fn encode(info: PowerInfo) -> u8 {
-        match info {
-            PowerInfo::Unknown => Self::UNKNOWN,
-            PowerInfo::Wired => Self::WIRED,
-            PowerInfo::Charged => Self::CHARGED,
-            PowerInfo::Discharging(p) => Self::DISCHARGING_BASE + p.min(100),
-            PowerInfo::Charging(p) => Self::CHARGING_BASE + p.min(100),
-        }
-    }
-
-    pub(crate) fn decode(raw: u8) -> PowerInfo {
-        match raw {
-            Self::WIRED => PowerInfo::Wired,
-            Self::CHARGED => PowerInfo::Charged,
-            v if (Self::DISCHARGING_BASE..=Self::DISCHARGING_BASE + 100).contains(&v) => {
-                PowerInfo::Discharging(v - Self::DISCHARGING_BASE)
-            }
-            v if (Self::CHARGING_BASE..=Self::CHARGING_BASE + 100).contains(&v) => {
-                PowerInfo::Charging(v - Self::CHARGING_BASE)
-            }
-            _ => PowerInfo::Unknown,
-        }
-    }
-}
-
-/// Bitmask indices for the 15 PlayStation controls that map 1:1 onto
-/// `windows_wgi::native_ev_codes::BUTTONS`.
-pub(crate) const BTN_BIT_WEST: u16 = 1 << 0; // Square
-pub(crate) const BTN_BIT_SOUTH: u16 = 1 << 1; // Cross
-pub(crate) const BTN_BIT_EAST: u16 = 1 << 2; // Circle
-pub(crate) const BTN_BIT_NORTH: u16 = 1 << 3; // Triangle
-pub(crate) const BTN_BIT_LT: u16 = 1 << 4; // L1
-pub(crate) const BTN_BIT_RT: u16 = 1 << 5; // R1
-pub(crate) const BTN_BIT_SELECT: u16 = 1 << 6; // Share / Create
-pub(crate) const BTN_BIT_START: u16 = 1 << 7; // Options
-pub(crate) const BTN_BIT_MODE: u16 = 1 << 8; // PS / Guide
-pub(crate) const BTN_BIT_LTHUMB: u16 = 1 << 9; // L3
-pub(crate) const BTN_BIT_RTHUMB: u16 = 1 << 10; // R3
-pub(crate) const BTN_BIT_DPAD_UP: u16 = 1 << 11;
-pub(crate) const BTN_BIT_DPAD_RIGHT: u16 = 1 << 12;
-pub(crate) const BTN_BIT_DPAD_DOWN: u16 = 1 << 13;
-pub(crate) const BTN_BIT_DPAD_LEFT: u16 = 1 << 14;
-
-/// Decoded snapshot of a PlayStation controller's controls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ControllerState {
-    pub(crate) left_x: u8,
-    pub(crate) left_y: u8,
-    pub(crate) right_x: u8,
-    pub(crate) right_y: u8,
-    pub(crate) left_trigger: u8,
-    pub(crate) right_trigger: u8,
-    pub(crate) buttons: u16,
-}
-
-impl ControllerState {
-    pub(crate) const NEUTRAL: Self = Self {
-        left_x: 0x80,
-        left_y: 0x80,
-        right_x: 0x80,
-        right_y: 0x80,
-        left_trigger: 0,
-        right_trigger: 0,
-        buttons: 0,
-    };
-}
-
-/// Decoded PlayStation HID report: controls plus optional battery info.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ParsedReport {
-    pub(crate) state: ControllerState,
-    pub(crate) power: Option<PowerInfo>,
 }
 
 /// Parse one raw HID input report for `model` and `transport`.
@@ -302,17 +217,17 @@ pub(crate) fn parse_input_report(
 /// Shared 9-byte layout used by DS4 common (`USB 0x01`, `BT 0x01`, `BT 0x11`)
 /// and DualSense Bluetooth simple (`PS5SimpleStatePacket_t`, `BT 0x01`):
 /// `[LX, LY, RX, RY, btn0, btn1, btn2, L2, R2]`.
-fn parse_ds4_or_simple_controls(p: &[u8]) -> Option<ControllerState> {
+fn parse_ds4_or_simple_controls(p: &[u8]) -> Option<HidState> {
     if p.len() < 9 {
         return None;
     }
-    Some(ControllerState {
-        left_x: p[0],
-        left_y: p[1],
-        right_x: p[2],
-        right_y: p[3],
-        left_trigger: p[7],
-        right_trigger: p[8],
+    Some(HidState {
+        left_x: stick_to_i32(p[0]),
+        left_y: stick_to_i32(p[1]),
+        right_x: stick_to_i32(p[2]),
+        right_y: stick_to_i32(p[3]),
+        left_trigger: trigger_to_i32(p[7]),
+        right_trigger: trigger_to_i32(p[8]),
         buttons: decode_buttons(p[4], p[5], p[6]),
     })
 }
@@ -320,70 +235,41 @@ fn parse_ds4_or_simple_controls(p: &[u8]) -> Option<ControllerState> {
 /// Shared 10-byte prefix of `dualsense_input_report` (`USB 0x01` at `&buf[1..]`,
 /// `BT 0x31` at `&buf[2..]`):
 /// `[LX, LY, RX, RY, L2, R2, seq, btn0, btn1, btn2]`.
-fn parse_dualsense_common_controls(p: &[u8]) -> Option<ControllerState> {
+fn parse_dualsense_common_controls(p: &[u8]) -> Option<HidState> {
     if p.len() < 10 {
         return None;
     }
-    Some(ControllerState {
-        left_x: p[0],
-        left_y: p[1],
-        right_x: p[2],
-        right_y: p[3],
-        left_trigger: p[4],
-        right_trigger: p[5],
+    Some(HidState {
+        left_x: stick_to_i32(p[0]),
+        left_y: stick_to_i32(p[1]),
+        right_x: stick_to_i32(p[2]),
+        right_y: stick_to_i32(p[3]),
+        left_trigger: trigger_to_i32(p[4]),
+        right_trigger: trigger_to_i32(p[5]),
         buttons: decode_buttons(p[7], p[8], p[9]),
     })
 }
 
 fn decode_buttons(btn0: u8, btn1: u8, btn2: u8) -> u16 {
-    let mut mask = 0u16;
-    match btn0 & 0x0F {
-        0 => mask |= BTN_BIT_DPAD_UP,
-        1 => mask |= BTN_BIT_DPAD_UP | BTN_BIT_DPAD_RIGHT,
-        2 => mask |= BTN_BIT_DPAD_RIGHT,
-        3 => mask |= BTN_BIT_DPAD_DOWN | BTN_BIT_DPAD_RIGHT,
-        4 => mask |= BTN_BIT_DPAD_DOWN,
-        5 => mask |= BTN_BIT_DPAD_DOWN | BTN_BIT_DPAD_LEFT,
-        6 => mask |= BTN_BIT_DPAD_LEFT,
-        7 => mask |= BTN_BIT_DPAD_UP | BTN_BIT_DPAD_LEFT,
-        _ => {}
-    }
-    if btn0 & 0x10 != 0 {
-        mask |= BTN_BIT_WEST;
-    }
-    if btn0 & 0x20 != 0 {
-        mask |= BTN_BIT_SOUTH;
-    }
-    if btn0 & 0x40 != 0 {
-        mask |= BTN_BIT_EAST;
-    }
-    if btn0 & 0x80 != 0 {
-        mask |= BTN_BIT_NORTH;
-    }
-    if btn1 & 0x01 != 0 {
-        mask |= BTN_BIT_LT;
-    }
-    if btn1 & 0x02 != 0 {
-        mask |= BTN_BIT_RT;
-    }
-    // Digital L2 (`0x04`) and R2 (`0x08`) are represented through analog
-    // `AXIS_LT2`/`AXIS_RT2`, matching WGI `Gamepad`.
-    if btn1 & 0x10 != 0 {
-        mask |= BTN_BIT_SELECT;
-    }
-    if btn1 & 0x20 != 0 {
-        mask |= BTN_BIT_START;
-    }
-    if btn1 & 0x40 != 0 {
-        mask |= BTN_BIT_LTHUMB;
-    }
-    if btn1 & 0x80 != 0 {
-        mask |= BTN_BIT_RTHUMB;
-    }
-    if btn2 & 0x01 != 0 {
-        mask |= BTN_BIT_MODE;
-    }
-    mask
+    const BTN0: &[(u8, u16)] = &[
+        (0x10, BTN_BIT_WEST),
+        (0x20, BTN_BIT_SOUTH),
+        (0x40, BTN_BIT_EAST),
+        (0x80, BTN_BIT_NORTH),
+    ];
+    // Digital L2 (`0x04`) and R2 (`0x08`) travel over analog `AXIS_LT2`/`AXIS_RT2`.
+    const BTN1: &[(u8, u16)] = &[
+        (0x01, BTN_BIT_LT),
+        (0x02, BTN_BIT_RT),
+        (0x10, BTN_BIT_SELECT),
+        (0x20, BTN_BIT_START),
+        (0x40, BTN_BIT_LTHUMB),
+        (0x80, BTN_BIT_RTHUMB),
+    ];
+    decode_hat_dpad(btn0 & 0x0F)
+        | map_bits(btn0, BTN0)
+        | map_bits(btn1, BTN1)
+        | if btn2 & 0x01 != 0 { BTN_BIT_MODE } else { 0 }
 }
 
 /// Decode DualShock 4 `status[0]` (`hid-playstation.c`).
@@ -537,143 +423,72 @@ pub(crate) fn encode_rumble_report(
     }
 }
 
-/// Axis identifier emitted by [`diff_state_deltas`], mapped onto
-/// `windows_wgi::native_ev_codes` on Windows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PsAxis {
-    LeftX,
-    LeftY,
-    RightX,
-    RightY,
-    LeftTrigger,
-    RightTrigger,
+struct PlayStationInput {
+    model: PlayStationModel,
+    transport: Transport,
 }
 
-/// Pure control delta between two [`ControllerState`] snapshots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StateDelta {
-    Axis(PsAxis, i32),
-    Button(u16, bool),
-}
-
-/// Emit only changed axes and button edges between `old` and `new`.
-pub(crate) fn diff_state_deltas(
-    old: &ControllerState,
-    new: &ControllerState,
-    mut emit: impl FnMut(StateDelta),
-) {
-    let axes = [
-        (old.left_x, new.left_x, PsAxis::LeftX, true),
-        (old.left_y, new.left_y, PsAxis::LeftY, true),
-        (old.right_x, new.right_x, PsAxis::RightX, true),
-        (old.right_y, new.right_y, PsAxis::RightY, true),
-        (
-            old.left_trigger,
-            new.left_trigger,
-            PsAxis::LeftTrigger,
-            false,
-        ),
-        (
-            old.right_trigger,
-            new.right_trigger,
-            PsAxis::RightTrigger,
-            false,
-        ),
-    ];
-    for (prev, cur, axis, is_stick) in axes {
-        if prev != cur {
-            let value = if is_stick {
-                stick_to_i32(cur)
-            } else {
-                trigger_to_i32(cur)
-            };
-            emit(StateDelta::Axis(axis, value));
-        }
-    }
-
-    let changed = old.buttons ^ new.buttons;
-    if changed == 0 {
-        return;
-    }
-
-    let bits = [
-        BTN_BIT_WEST,
-        BTN_BIT_SOUTH,
-        BTN_BIT_EAST,
-        BTN_BIT_NORTH,
-        BTN_BIT_LT,
-        BTN_BIT_RT,
-        BTN_BIT_SELECT,
-        BTN_BIT_START,
-        BTN_BIT_MODE,
-        BTN_BIT_LTHUMB,
-        BTN_BIT_RTHUMB,
-        BTN_BIT_DPAD_UP,
-        BTN_BIT_DPAD_RIGHT,
-        BTN_BIT_DPAD_DOWN,
-        BTN_BIT_DPAD_LEFT,
-    ];
-    for bit in bits {
-        if changed & bit != 0 {
-            emit(StateDelta::Button(bit, new.buttons & bit != 0));
-        }
+impl HidInput for PlayStationInput {
+    fn on_packet(&mut self, packet: &[u8], _now: Instant) -> Option<ParsedReport> {
+        parse_input_report(self.model, self.transport, packet)
     }
 }
 
-/// Emit `gilrs_core::EventType` diffs between `old` and `new` using
-/// `windows_wgi::native_ev_codes`.
-#[cfg(target_os = "windows")]
-pub(crate) fn diff_state(
-    old: &ControllerState,
-    new: &ControllerState,
-    mut emit: impl FnMut(crate::EventType),
-) {
-    use super::native_ev_codes as nec;
-    use crate::EventType;
+#[derive(Debug)]
+struct PlayStationOutput {
+    model: PlayStationModel,
+    transport: Transport,
+    output_report_len: usize,
+    pkt_seq: u8,
+}
 
-    diff_state_deltas(old, new, |delta| match delta {
-        StateDelta::Axis(axis, value) => {
-            let code = match axis {
-                PsAxis::LeftX => nec::AXIS_LSTICKX,
-                PsAxis::LeftY => nec::AXIS_LSTICKY,
-                PsAxis::RightX => nec::AXIS_RSTICKX,
-                PsAxis::RightY => nec::AXIS_RSTICKY,
-                PsAxis::LeftTrigger => nec::AXIS_LT2,
-                PsAxis::RightTrigger => nec::AXIS_RT2,
-            };
-            emit(EventType::AxisValueChanged(value, crate::EvCode(code)));
-        }
-        StateDelta::Button(bit, pressed) => {
-            let code = match bit {
-                BTN_BIT_WEST => nec::BTN_WEST,
-                BTN_BIT_SOUTH => nec::BTN_SOUTH,
-                BTN_BIT_EAST => nec::BTN_EAST,
-                BTN_BIT_NORTH => nec::BTN_NORTH,
-                BTN_BIT_LT => nec::BTN_LT,
-                BTN_BIT_RT => nec::BTN_RT,
-                BTN_BIT_SELECT => nec::BTN_SELECT,
-                BTN_BIT_START => nec::BTN_START,
-                BTN_BIT_MODE => nec::BTN_MODE,
-                BTN_BIT_LTHUMB => nec::BTN_LTHUMB,
-                BTN_BIT_RTHUMB => nec::BTN_RTHUMB,
-                BTN_BIT_DPAD_UP => nec::BTN_DPAD_UP,
-                BTN_BIT_DPAD_RIGHT => nec::BTN_DPAD_RIGHT,
-                BTN_BIT_DPAD_DOWN => nec::BTN_DPAD_DOWN,
-                BTN_BIT_DPAD_LEFT => nec::BTN_DPAD_LEFT,
-                _ => return,
-            };
-            let ev = if pressed {
-                EventType::ButtonPressed(crate::EvCode(code))
-            } else {
-                EventType::ButtonReleased(crate::EvCode(code))
-            };
-            emit(ev);
-        }
-    });
+impl HidOutput for PlayStationOutput {
+    fn write_rumble(&mut self, sink: &mut dyn HidReportSink, strong: u16, weak: u16) -> bool {
+        let seq = self.pkt_seq & 0x0F;
+        self.pkt_seq = (self.pkt_seq + 1) & 0x0F;
+        let report = encode_rumble_report(
+            self.model,
+            self.transport,
+            strong,
+            weak,
+            seq,
+            self.output_report_len,
+        );
+        sink.write_report(&report)
+    }
+}
+
+/// Open a PlayStation protocol session if `info` matches a supported gamepad collection.
+pub(crate) fn open_session(info: HidDeviceInfo, path_lower: &str) -> Option<HidSession> {
+    let model = identify_model(info.vendor_id, info.product_id)?;
+    if !is_gamepad_collection(info.usage_page, info.usage, info.input_report_len) {
+        return None;
+    }
+    let transport = classify_transport(info.product_id, info.input_report_len, path_lower);
+    let initial_power = if transport == Transport::Usb {
+        PackedPower::encode(PowerInfo::Wired)
+    } else {
+        PackedPower::UNKNOWN
+    };
+    Some(HidSession {
+        default_name: default_name(info.product_id),
+        initial_power,
+        needs_write_for_init: false,
+        input: Box::new(PlayStationInput { model, transport }),
+        output: Box::new(PlayStationOutput {
+            model,
+            transport,
+            output_report_len: usize::from(info.output_report_len),
+            pkt_seq: 0,
+        }),
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::hid_common::{
+        BTN_BIT_DPAD_DOWN, BTN_BIT_DPAD_LEFT, BTN_BIT_DPAD_RIGHT, BTN_BIT_DPAD_UP,
+    };
     use super::*;
 
     fn sign_bt_input(report: &mut [u8; 78]) {
@@ -721,46 +536,6 @@ mod tests {
     }
 
     #[test]
-    fn diffs_only_changed_axes_and_button_edges() {
-        let mut deltas = Vec::new();
-        diff_state_deltas(&ControllerState::NEUTRAL, &ControllerState::NEUTRAL, |d| {
-            deltas.push(d);
-        });
-        assert!(deltas.is_empty(), "resting state must emit zero events");
-
-        let pressed = ControllerState {
-            left_y: 0x00, // stick up
-            left_trigger: 0xFF,
-            buttons: BTN_BIT_SOUTH | BTN_BIT_MODE | BTN_BIT_DPAD_UP,
-            ..ControllerState::NEUTRAL
-        };
-        diff_state_deltas(&ControllerState::NEUTRAL, &pressed, |d| deltas.push(d));
-        assert_eq!(
-            deltas,
-            vec![
-                StateDelta::Axis(PsAxis::LeftY, -i32::MAX),
-                StateDelta::Axis(PsAxis::LeftTrigger, i32::MAX),
-                StateDelta::Button(BTN_BIT_SOUTH, true),
-                StateDelta::Button(BTN_BIT_MODE, true),
-                StateDelta::Button(BTN_BIT_DPAD_UP, true),
-            ]
-        );
-
-        deltas.clear();
-        diff_state_deltas(&pressed, &ControllerState::NEUTRAL, |d| deltas.push(d));
-        assert_eq!(
-            deltas,
-            vec![
-                StateDelta::Axis(PsAxis::LeftY, 0),
-                StateDelta::Axis(PsAxis::LeftTrigger, 0),
-                StateDelta::Button(BTN_BIT_SOUTH, false),
-                StateDelta::Button(BTN_BIT_MODE, false),
-                StateDelta::Button(BTN_BIT_DPAD_UP, false),
-            ]
-        );
-    }
-
-    #[test]
     fn classifies_usb_vs_bluetooth_transport() {
         assert_eq!(
             classify_transport(
@@ -805,12 +580,12 @@ mod tests {
 
         let parsed = parse_input_report(PlayStationModel::DualSense, Transport::Usb, &buf)
             .expect("valid USB DualSense report");
-        assert_eq!(parsed.state.left_x, 0x00);
-        assert_eq!(parsed.state.left_y, 0x00);
-        assert_eq!(parsed.state.right_x, 0xFF);
-        assert_eq!(parsed.state.right_y, 0xFF);
-        assert_eq!(parsed.state.left_trigger, 0x80);
-        assert_eq!(parsed.state.right_trigger, 0xFF);
+        assert_eq!(parsed.state.left_x, -i32::MAX);
+        assert_eq!(parsed.state.left_y, -i32::MAX);
+        assert_eq!(parsed.state.right_x, i32::MAX);
+        assert_eq!(parsed.state.right_y, i32::MAX);
+        assert_eq!(parsed.state.left_trigger, trigger_to_i32(0x80));
+        assert_eq!(parsed.state.right_trigger, i32::MAX);
         assert_eq!(
             parsed.state.buttons,
             BTN_BIT_DPAD_UP
@@ -841,8 +616,8 @@ mod tests {
 
         let parsed = parse_input_report(PlayStationModel::DualSense, Transport::Bluetooth, &buf)
             .expect("valid BT simple DualSense report");
-        assert_eq!(parsed.state.left_trigger, 0xC0);
-        assert_eq!(parsed.state.right_trigger, 0x40);
+        assert_eq!(parsed.state.left_trigger, trigger_to_i32(0xC0));
+        assert_eq!(parsed.state.right_trigger, trigger_to_i32(0x40));
         assert_eq!(
             parsed.state.buttons,
             BTN_BIT_DPAD_DOWN | BTN_BIT_EAST | BTN_BIT_SELECT | BTN_BIT_MODE
@@ -869,10 +644,10 @@ mod tests {
 
         let parsed = parse_input_report(PlayStationModel::DualSense, Transport::Bluetooth, &buf)
             .expect("valid BT 0x31 DualSense report");
-        assert_eq!(parsed.state.left_x, 0x20);
-        assert_eq!(parsed.state.left_y, 0xE0);
-        assert_eq!(parsed.state.left_trigger, 0xFF);
-        assert_eq!(parsed.state.right_trigger, 0x10);
+        assert_eq!(parsed.state.left_x, stick_to_i32(0x20));
+        assert_eq!(parsed.state.left_y, stick_to_i32(0xE0));
+        assert_eq!(parsed.state.left_trigger, i32::MAX);
+        assert_eq!(parsed.state.right_trigger, trigger_to_i32(0x10));
         assert_eq!(
             parsed.state.buttons,
             BTN_BIT_DPAD_LEFT | BTN_BIT_WEST | BTN_BIT_RT | BTN_BIT_RTHUMB | BTN_BIT_MODE
@@ -908,8 +683,8 @@ mod tests {
             parsed_usb.state.buttons,
             BTN_BIT_SOUTH | BTN_BIT_START | BTN_BIT_MODE
         );
-        assert_eq!(parsed_usb.state.left_trigger, 0xAA);
-        assert_eq!(parsed_usb.state.right_trigger, 0x55);
+        assert_eq!(parsed_usb.state.left_trigger, trigger_to_i32(0xAA));
+        assert_eq!(parsed_usb.state.right_trigger, trigger_to_i32(0x55));
         assert_eq!(parsed_usb.power, Some(PowerInfo::Charged));
 
         // BT simple 0x01
@@ -944,8 +719,8 @@ mod tests {
         let parsed_full =
             parse_input_report(PlayStationModel::DualShock4, Transport::Bluetooth, &bt_full)
                 .expect("valid DS4 BT 0x11 report");
-        assert_eq!(parsed_full.state.left_x, 0x40);
-        assert_eq!(parsed_full.state.left_y, 0xC0);
+        assert_eq!(parsed_full.state.left_x, stick_to_i32(0x40));
+        assert_eq!(parsed_full.state.left_y, stick_to_i32(0xC0));
         assert_eq!(
             parsed_full.state.buttons,
             BTN_BIT_DPAD_UP | BTN_BIT_DPAD_LEFT | BTN_BIT_NORTH | BTN_BIT_SELECT | BTN_BIT_MODE
@@ -960,26 +735,12 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_sticks_triggers_and_power_packing() {
+    fn normalizes_sticks_and_triggers() {
         assert_eq!(stick_to_i32(128), 0);
         assert_eq!(stick_to_i32(0), -i32::MAX);
         assert_eq!(stick_to_i32(255), i32::MAX);
-
         assert_eq!(trigger_to_i32(0), 0);
         assert_eq!(trigger_to_i32(255), i32::MAX);
-
-        for info in [
-            PowerInfo::Unknown,
-            PowerInfo::Wired,
-            PowerInfo::Charged,
-            PowerInfo::Discharging(0),
-            PowerInfo::Discharging(45),
-            PowerInfo::Discharging(100),
-            PowerInfo::Charging(15),
-            PowerInfo::Charging(100),
-        ] {
-            assert_eq!(PackedPower::decode(PackedPower::encode(info)), info);
-        }
     }
 
     #[test]
@@ -1046,5 +807,37 @@ mod tests {
         assert_eq!(ds4_bt[7], 0xAA);
         let expected_ds4 = ps_crc32(PS_OUTPUT_CRC32_SEED, &ds4_bt[..74]);
         assert_eq!(&ds4_bt[74..78], &expected_ds4.to_le_bytes());
+    }
+
+    #[test]
+    fn opens_session_and_routes_input_and_rumble() {
+        struct MockSink(Vec<Vec<u8>>);
+        impl HidReportSink for MockSink {
+            fn write_report(&mut self, report: &[u8]) -> bool {
+                self.0.push(report.to_vec());
+                true
+            }
+        }
+        let info = HidDeviceInfo {
+            vendor_id: SONY_VENDOR_ID,
+            product_id: DUALSENSE_PRODUCT_ID,
+            usage_page: HID_USAGE_PAGE_GENERIC_DESKTOP,
+            usage: HID_USAGE_GAMEPAD,
+            input_report_len: 64,
+            output_report_len: 48,
+        };
+        let mut session = open_session(info, r"\\?\hid#vid_054c&pid_0ce6").expect("ps session");
+        assert!(!session.needs_write_for_init);
+        assert_eq!(PackedPower::decode(session.initial_power), PowerInfo::Wired);
+        assert_eq!(session.input.next_deadline(), None);
+        let mut report = [0u8; 64];
+        report[0] = 0x01;
+        report[1..5].fill(0x80);
+        assert!(session.input.on_packet(&report, Instant::now()).is_some());
+        let mut sink = MockSink(Vec::new());
+        assert!(session.output.write_rumble(&mut sink, 0x8000, 0x4000));
+        assert_eq!(sink.0.len(), 1);
+        assert_eq!(sink.0[0].len(), 48);
+        assert_eq!(sink.0[0][0], DS5_OUTPUT_REPORT_USB);
     }
 }
