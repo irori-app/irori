@@ -625,6 +625,28 @@ impl ModsQuickPanel {
         self.run_optimistic(task, window, cx);
     }
 
+    pub(super) fn set_unity_mod_loader(
+        &mut self,
+        loader: irori_services_mods::UnityModLoader,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.mutating || backend(cx).is_running(&self.id) {
+            return;
+        }
+        self.edit_local(cx, |v| {
+            if let Some(ul) = &mut v.unity_loader {
+                ul.active = loader;
+            }
+        });
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
+        let task = run(
+            cx,
+            async move { b.set_unity_mod_loader(&gid, loader).await },
+        );
+        self.run_optimistic(task, window, cx);
+    }
+
     pub(super) fn confirm_clear_written(
         &mut self,
         count: usize,

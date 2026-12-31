@@ -102,18 +102,6 @@ impl ModsQuickPanel {
         ));
 
         let mut summary_parts: Vec<String> = vec![deploy_label.to_string()];
-        if let Some(se) = view
-            .script_extender
-            .as_ref()
-            .filter(|se| se.available || se.in_use)
-        {
-            let part = if se.in_use {
-                t_args("settings.mods_quick.extender_active", &[("name", se.name)])
-            } else {
-                t_args("settings.mods_quick.extender_ready", &[("name", se.name)])
-            };
-            summary_parts.push(part.to_string());
-        }
         if !view.list.tools.is_empty() {
             summary_parts.push(
                 t_args(
@@ -202,44 +190,6 @@ impl ModsQuickPanel {
             )
             .into_any_element(),
         ));
-
-        if let Some(se) = view
-            .script_extender
-            .as_ref()
-            .filter(|se| se.available || se.in_use || se.steam)
-        {
-            let help: SharedString = if se.steam {
-                t_args("settings.mods_quick.extender_steam", &[("name", se.name)])
-            } else {
-                se.loader.clone().into()
-            };
-            let se_switch = Switch::new("mq-script-extender")
-                .checked(se.in_use)
-                .disabled(running || se.steam)
-                .on_click(cx.listener(|this, checked: &bool, w, cx| {
-                    this.set_script_extender(*checked, w, cx);
-                }))
-                .into_any_element();
-            card = card.child(border_row(
-                field_row(
-                    RowState {
-                        label: t_args("settings.mods_quick.extender_label", &[("name", se.name)]),
-                        help,
-                        tooltip: Some((
-                            "mq-script-extender".into(),
-                            t_args(
-                                "settings.mods_quick.extender_tip",
-                                &[("loader", &se.loader)],
-                            ),
-                        )),
-                        ..Default::default()
-                    },
-                    se_switch,
-                    cx,
-                )
-                .into_any_element(),
-            ));
-        }
 
         if view.written_files > 0 {
             let count = view.written_files;

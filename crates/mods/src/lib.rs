@@ -34,6 +34,7 @@ pub mod gamebanana;
 pub mod groups;
 pub mod layout;
 mod library;
+pub mod loaders;
 pub mod loot;
 pub mod mirror;
 mod model;
@@ -56,7 +57,8 @@ pub use deploy::{Applied, Deployment, Layer, LinkKind};
 pub use fsutil::{CaseAligner, align_case};
 pub use library::{ModLibrary, Staging, WRITTEN_LAYER};
 pub use model::{
-    DeployMethod, ModEntry, ModList, ModProfile, ModSource, ModTool, ModToolPreset, is_valid_id,
+    DeployMethod, ModEntry, ModList, ModProfile, ModSource, ModTool, ModToolPreset, UnityModLoader,
+    is_valid_id,
 };
 pub use net::{DownloadProgress, MAX_MOD_BYTES, download_to};
 pub use provider::{

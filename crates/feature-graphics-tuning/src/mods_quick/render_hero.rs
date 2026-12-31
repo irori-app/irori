@@ -44,6 +44,64 @@ pub(super) fn seg_opt(
 }
 
 impl ModsQuickPanel {
+    fn hero_subtitle(
+        &self,
+        view: &ModsView,
+        total: usize,
+        deploy_label: &SharedString,
+    ) -> SharedString {
+        if let Some(busy_label) = &self.installing {
+            return busy_label.clone();
+        }
+        if total == 0 {
+            return if self.embedded {
+                t("settings.mods_quick.empty_subtitle_embedded")
+            } else {
+                t_args(
+                    "settings.mods_quick.empty_subtitle_desktop",
+                    &[("method", deploy_label.as_ref())],
+                )
+            };
+        }
+        let mut parts: Vec<String> = vec![
+            t_args(
+                "settings.mods_quick.summary_method",
+                &[("method", deploy_label.as_ref())],
+            )
+            .to_string(),
+        ];
+        if let Some(active) = view.list.active_profile.as_ref()
+            && let Some(profile) = view.list.profiles.iter().find(|p| &p.id == active)
+        {
+            parts.insert(0, profile.name.clone());
+        }
+        if let Some(se) = &view.script_extender
+            && se.in_use
+        {
+            parts.push(
+                t_args("settings.mods_quick.summary_extender", &[("name", se.name)]).to_string(),
+            );
+        }
+        if let Some(ul) = &view.unity_loader {
+            let name = super::render_loader::unity_loader_name(ul.active);
+            if !name.is_empty() {
+                parts.push(name.to_string());
+            }
+        }
+        if self.updates_checked {
+            let upd_text = match self.updates.len() {
+                0 => t("settings.mods_quick.summary_up_to_date"),
+                1 => t("settings.mods_quick.summary_updates_one"),
+                n => t_args(
+                    "settings.mods_quick.summary_updates_other",
+                    &[("count", &n.to_string())],
+                ),
+            };
+            parts.push(upd_text.to_string());
+        }
+        parts.join(" · ").into()
+    }
+
     pub(super) fn render_hero_card(
         &self,
         view: &Arc<ModsView>,
@@ -101,51 +159,7 @@ impl ModsQuickPanel {
                 .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
         });
 
-        let subtitle: SharedString = if let Some(busy_label) = &self.installing {
-            busy_label.clone()
-        } else if total == 0 {
-            if self.embedded {
-                t("settings.mods_quick.empty_subtitle_embedded")
-            } else {
-                t_args(
-                    "settings.mods_quick.empty_subtitle_desktop",
-                    &[("method", deploy_label.as_ref())],
-                )
-            }
-        } else {
-            let mut parts: Vec<String> = vec![
-                t_args(
-                    "settings.mods_quick.summary_method",
-                    &[("method", deploy_label.as_ref())],
-                )
-                .to_string(),
-            ];
-            if let Some(active) = view.list.active_profile.as_ref()
-                && let Some(profile) = view.list.profiles.iter().find(|p| &p.id == active)
-            {
-                parts.insert(0, profile.name.clone());
-            }
-            if let Some(se) = &view.script_extender
-                && se.in_use
-            {
-                parts.push(
-                    t_args("settings.mods_quick.summary_extender", &[("name", se.name)])
-                        .to_string(),
-                );
-            }
-            if self.updates_checked {
-                let upd_text = match self.updates.len() {
-                    0 => t("settings.mods_quick.summary_up_to_date"),
-                    1 => t("settings.mods_quick.summary_updates_one"),
-                    n => t_args(
-                        "settings.mods_quick.summary_updates_other",
-                        &[("count", &n.to_string())],
-                    ),
-                };
-                parts.push(upd_text.to_string());
-            }
-            parts.join(" · ").into()
-        };
+        let subtitle = self.hero_subtitle(view, total, &deploy_label);
 
         let id_store = self.id.clone();
         let show_vanilla = enabled_count > 0 && !running;

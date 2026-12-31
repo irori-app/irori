@@ -33,7 +33,6 @@
   "crates/feature-graphics-tuning/src/frame_gen/afmf_card.rs::render_afmf_cards": 266,
   "crates/feature-graphics-tuning/src/frame_gen/mako_card.rs::render_mako_cards": 380,
   "crates/feature-graphics-tuning/src/mods_quick/render_deploy.rs::render_deployment_disclosure": 262,
-  "crates/feature-graphics-tuning/src/mods_quick/render_hero.rs::render_hero_card": 221,
   "crates/feature-graphics-tuning/src/mods_quick/render_list.rs::render_mod_row": 272,
   "crates/feature-graphics-tuning/src/renodx.rs::new": 206,
   "crates/feature-graphics-tuning/src/reshade.rs::new": 447,

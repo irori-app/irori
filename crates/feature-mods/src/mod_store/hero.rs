@@ -138,6 +138,17 @@ impl ModStoreSection {
         }) {
             return Some((loader.name.clone(), loader.version.clone()));
         }
+        if let Some(ul) = &view.unity_loader {
+            match ul.active {
+                irori_services_mods::UnityModLoader::BepInEx if ul.bepinex_installed => {
+                    return Some(("BepInEx".to_string(), None));
+                }
+                irori_services_mods::UnityModLoader::MelonLoader if ul.melonloader_installed => {
+                    return Some(("MelonLoader".to_string(), None));
+                }
+                _ => {}
+            }
+        }
         view.script_extender
             .as_ref()
             .filter(|se| se.available)

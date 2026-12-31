@@ -63,6 +63,10 @@ pub struct ModList {
     /// mods are deployed (e.g. Pandora, PGPatcher, DynDOLOD, xEdit, BodySlide).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<ModTool>,
+    /// Explicit mod loader selection for Unity games (`Off`, `BepInEx`, or
+    /// `MelonLoader`). `None` preserves automatic detection from enabled mods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unity_loader: Option<UnityModLoader>,
 }
 
 impl ModList {
@@ -125,6 +129,15 @@ impl ModList {
         self.mods.insert(to, entry);
         true
     }
+}
+
+/// Selected mod loader for a Unity game (`Off`, `BepInEx`, or `MelonLoader`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnityModLoader {
+    Off,
+    BepInEx,
+    MelonLoader,
 }
 
 /// How mods are applied while the game runs.

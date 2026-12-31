@@ -12,6 +12,7 @@ mod loot;
 mod render_deploy;
 mod render_hero;
 mod render_list;
+mod render_loader;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -238,6 +239,12 @@ impl ModsQuickPanel {
     pub(super) fn is_filtered(&self) -> bool {
         self.filter != ModFilter::All || !self.query.trim().is_empty()
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_view_for_test(&mut self, view: ModsView, cx: &mut Context<Self>) {
+        self.load = Load::Ready(Arc::new(view));
+        cx.notify();
+    }
 }
 
 pub(super) fn source_label(source: &StoreModSource) -> SharedString {
@@ -293,6 +300,7 @@ impl Render for ModsQuickPanel {
                 let hero = self.render_hero_card(&view, running, cx);
                 let mods_card = (!view.list.mods.is_empty())
                     .then(|| self.render_mods_card(&view, running, window, cx));
+                let loader = self.render_loader_card(&view, running, cx);
                 let deployment = self.render_deployment_disclosure(&view, running, cx);
                 let side = v_flex()
                     .flex_1()
@@ -300,6 +308,7 @@ impl Render for ModsQuickPanel {
                     .w_full()
                     .gap_3()
                     .child(self.render_profile_card(&view, running, cx))
+                    .children(loader)
                     .children(self.render_conflict_review(&view, cx))
                     .children(self.collections.clone())
                     .children(deployment);

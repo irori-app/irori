@@ -14,13 +14,17 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement, ParentElement, Styled, Window, div,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div, rems, transparent_black,
 };
 use irori_mods::DeployMethod;
-use irori_services_mods::{ModsServiceExt as _, ModsView, ScriptExtender};
+use irori_services_mods::{
+    ModsServiceExt as _, ModsView, ScriptExtender, UnityLoader, UnityModLoader,
+};
 use irori_ui::components::{CAPSULE_RADIUS, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{surface, surface_box, surface_inset};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_strong, surface, surface_box, surface_inset};
 use irori_ui::theme::UiColors;
 
 use super::helpers::{notify_success, open_path, run_reporting};
@@ -248,6 +252,10 @@ impl ModsPanel {
             .script_extender
             .clone()
             .map(|e| self.render_extender(e, running, cx));
+        let unity_loader = view
+            .unity_loader
+            .clone()
+            .map(|u| self.render_unity_loader(u, running, cx));
         let method_text = match view.list.method {
             DeployMethod::Auto if view.overlay_available => t("game.mods.method_overlay"),
             DeployMethod::Vfs => t("game.mods.method_overlay"),
@@ -368,6 +376,7 @@ impl ModsPanel {
                 )
             })
             .children(extender)
+            .children(unity_loader)
             .when(view.rar_missing, |col| {
                 col.child(render_rar_hint(view.seven_zip_command, cx))
             })
@@ -383,43 +392,186 @@ impl ModsPanel {
     ) -> AnyElement {
         let name = extender.name;
         let status = if extender.steam {
-            (extender.available || extender.in_use)
-                .then(|| t_args("game.mods.extender_steam", &[("name", name)]))
+            t_args("game.mods.extender_steam", &[("name", name)])
         } else if extender.in_use {
-            Some(t_args(
+            t_args(
                 "game.mods.extender_in_use",
                 &[("name", name), ("loader", &extender.loader)],
-            ))
+            )
         } else if extender.available {
-            Some(t_args("game.mods.extender_available", &[("name", name)]))
+            t_args("game.mods.extender_available", &[("name", name)])
         } else {
-            None
+            t_args(
+                "game.mods.extender_missing",
+                &[("loader", &extender.loader)],
+            )
         };
-        let button = (!extender.steam && (extender.available || extender.in_use)).then(|| {
-            let on = !extender.in_use;
-            let label = if on {
-                t_args("game.mods.extender_use", &[("name", name)])
-            } else {
-                t("game.mods.extender_stop")
-            };
-            btn_outline("mods-extender", label)
-                .xsmall()
-                .disabled(running)
-                .on_click(cx.listener(move |this, _, w, cx| this.set_extender(on, w, cx)))
-        });
+        let disabled = running || extender.steam || (!extender.available && !extender.in_use);
+        let toggle = Switch::new("mods-extender")
+            .small()
+            .label(t_args("game.mods.extender_use", &[("name", name)]))
+            .checked(extender.in_use)
+            .disabled(disabled)
+            .on_change(cx.listener(|this, on: &bool, w, cx| this.set_extender(*on, w, cx)));
         v_flex()
+            .debug_selector(|| "mods-extender-section".into())
             .gap_2()
             .child(icon_note(IconName::Puzzle, t("game.mods.plugins_note"), cx))
-            .when_some(status, |col, status| {
-                col.child(
-                    h_flex()
-                        .gap_2()
-                        .flex_wrap()
-                        .items_center()
-                        .child(div().flex_1().min_w_0().text_xs().child(status))
-                        .children(button),
-                )
-            })
+            .child(
+                h_flex()
+                    .gap_3()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .child(toggle)
+                    .child(muted_xs(status, cx).flex_1().min_w_0()),
+            )
+            .into_any_element()
+    }
+
+    fn render_unity_loader(
+        &self,
+        loader: UnityLoader,
+        running: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let th = cx.theme();
+        let (bg, secondary, fg, muted_fg, primary, hover_bg) = (
+            th.background,
+            th.secondary,
+            th.foreground,
+            th.muted_foreground,
+            th.primary,
+            th.secondary_hover,
+        );
+        let border = hairline_strong(cx);
+        let active_fg = legible(primary, &[bg, secondary], TEXT_CONTRAST, cx);
+        let tip = t("game.mods.unity_loader_tip");
+        let note: Option<SharedString> = match loader.active {
+            UnityModLoader::BepInEx if !loader.bepinex_installed => Some(t_args(
+                "game.mods.unity_loader_missing",
+                &[("name", "BepInEx")],
+            )),
+            UnityModLoader::MelonLoader if !loader.melonloader_installed => Some(t_args(
+                "game.mods.unity_loader_missing",
+                &[("name", "MelonLoader")],
+            )),
+            _ => match (loader.bepinex_installed, loader.melonloader_installed) {
+                (true, true) => Some(t_args(
+                    "game.mods.unity_loader_detected",
+                    &[("name", "BepInEx · MelonLoader")],
+                )),
+                (true, false) => Some(t_args(
+                    "game.mods.unity_loader_detected",
+                    &[("name", "BepInEx")],
+                )),
+                (false, true) => Some(t_args(
+                    "game.mods.unity_loader_detected",
+                    &[("name", "MelonLoader")],
+                )),
+                (false, false) => None,
+            },
+        };
+        let options: [(&'static str, SharedString, UnityModLoader); 3] = [
+            (
+                "mods-unity-loader-off",
+                t("game.mods.unity_loader_off"),
+                UnityModLoader::Off,
+            ),
+            (
+                "mods-unity-loader-bepinex",
+                SharedString::new_static("BepInEx"),
+                UnityModLoader::BepInEx,
+            ),
+            (
+                "mods-unity-loader-melonloader",
+                SharedString::new_static("MelonLoader"),
+                UnityModLoader::MelonLoader,
+            ),
+        ];
+        let mut rail = h_flex()
+            .w(rems(18.))
+            .max_w_full()
+            .min_w_0()
+            .p_1()
+            .rounded_full()
+            .gap_1()
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .when(running, |d| d.opacity(0.5));
+        for (id, label, choice) in options {
+            let selected = loader.active == choice;
+            rail = rail.child(
+                h_flex()
+                    .id(ElementId::Name(id.into()))
+                    .debug_selector(move || id.into())
+                    .flex_1()
+                    .w_0()
+                    .min_w_0()
+                    .min_h(rems(1.75))
+                    .items_center()
+                    .justify_center()
+                    .px_2()
+                    .py_1()
+                    .rounded_full()
+                    .border_1()
+                    .text_xs()
+                    .when(!running, |d| d.cursor_pointer().keyboard_focusable(cx))
+                    .when(selected, |d| {
+                        d.bg(primary.opacity(0.18))
+                            .border_color(primary)
+                            .text_color(active_fg)
+                            .font_semibold()
+                    })
+                    .when(!selected, |d| {
+                        d.border_color(transparent_black())
+                            .text_color(muted_fg)
+                            .when(!running, |d| {
+                                d.hover(move |s| s.bg(hover_bg).text_color(fg))
+                            })
+                    })
+                    .child(div().min_w_0().truncate().child(label))
+                    .when(!running, |d| {
+                        d.on_click(cx.listener(move |this, _, w, cx| {
+                            if !selected {
+                                this.set_unity_loader(choice, w, cx);
+                            }
+                        }))
+                    }),
+            );
+        }
+        v_flex()
+            .debug_selector(|| "mods-unity-loader-section".into())
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        h_flex()
+                            .id("mods-unity-loader-label")
+                            .gap_1p5()
+                            .items_center()
+                            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .child(t("game.mods.unity_loader_label")),
+                            )
+                            .child(
+                                gpui_kit::component::Icon::new(IconName::Info)
+                                    .xsmall()
+                                    .text_color(c.muted),
+                            ),
+                    )
+                    .child(rail),
+            )
+            .when_some(note, |col, text| col.child(muted_xs(text, cx)))
             .into_any_element()
     }
 

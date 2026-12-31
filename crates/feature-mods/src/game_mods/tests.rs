@@ -710,3 +710,154 @@ fn mod_store_lists_recomp_games_and_renders_loader_hints(cx: &mut TestAppContext
             .is_none()
     );
 }
+
+#[gpui_kit::test]
+fn mods_panel_shows_script_extender_for_bethesda_and_unity_loader_for_unity_only(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().to_path_buf();
+    let _ = Paths::init(Paths::under(&root));
+
+    let ts_cache = Paths::get()
+        .cache
+        .join("thunderstore")
+        .join("ecosystem.json");
+    irori_core_io::json_store::write(
+        &ts_cache,
+        &serde_json::json!({ "communities": [], "loaderPackages": [] }),
+    )
+    .expect("seed thunderstore cache");
+
+    let skyrim_dir = root.join("skyrim-se");
+    std::fs::create_dir_all(&skyrim_dir).expect("skyrim dir");
+    std::fs::write(skyrim_dir.join("SkyrimSE.exe"), b"MZ").expect("skyrim exe");
+    std::fs::write(skyrim_dir.join("skse64_loader.exe"), b"MZ").expect("skse");
+
+    let unity_dir = root.join("valheim");
+    std::fs::create_dir_all(unity_dir.join("BepInEx/core")).expect("bepinex dir");
+    std::fs::write(unity_dir.join("UnityPlayer.dll"), b"MZ").expect("unity player");
+    std::fs::write(unity_dir.join("winhttp.dll"), b"MZ").expect("winhttp");
+
+    let generic_dir = root.join("generic");
+    std::fs::create_dir_all(&generic_dir).expect("generic dir");
+    std::fs::write(generic_dir.join("Game.exe"), b"MZ").expect("generic exe");
+
+    let make_game = |app: &str, title: &str, dir: &Path| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Gog),
+                app_name: app.into(),
+                title: title.into(),
+                is_installed: true,
+                platforms: vec![InstallPlatform::Windows],
+                install: Some(InstalledInfo {
+                    install_path: dir.to_string_lossy().into_owned(),
+                    platform: InstallPlatform::Windows,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let skyrim = make_game("skyrim-loader-ui", "Skyrim SE", &skyrim_dir);
+    let unity = make_game("unity-loader-ui", "Valheim", &unity_dir);
+    let generic = make_game("generic-loader-ui", "Generic Game", &generic_dir);
+    let games = vec![skyrim.clone(), unity.clone(), generic.clone()];
+    let store_games = games.clone();
+
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(MultiGameStore {
+            runner: Runner::Gog,
+            games: store_games,
+        }) as DynStore]
+    })
+    .expect("start offline backend");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while games
+        .iter()
+        .any(|g| backend.library().get(&g.id()).is_none())
+    {
+        assert!(Instant::now() < deadline, "library never populated");
+        settle();
+    }
+
+    let shared = backend.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        cx.set_reduce_motion(true);
+        crate::init(cx);
+    });
+
+    let open_and_wait = |game: Arc<GameInfo>, cx: &mut TestAppContext| -> VisualTestContext {
+        let (handle, panel) = cx.update(|cx| {
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1024.), px(768.)),
+                    cx,
+                ))),
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(opts, cx, move |window, cx| {
+                cx.new(|cx| ModsPanel::new(game.clone(), window, cx))
+            })
+            .expect("open window")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let dl = Instant::now() + Duration::from_secs(10);
+        loop {
+            draw_visual(&mut vcx);
+            if vcx.update(|_, cx| panel.read(cx).view().is_some()) {
+                break;
+            }
+            assert!(Instant::now() < dl, "ModsPanel view timed out");
+            settle();
+        }
+        draw_visual(&mut vcx);
+        vcx
+    };
+
+    // 1. Bethesda game -> Script Extender only.
+    let mut vcx_skyrim = open_and_wait(skyrim, cx);
+    assert!(vcx_skyrim.debug_bounds("mods-extender-section").is_some());
+    assert!(
+        vcx_skyrim
+            .debug_bounds("mods-unity-loader-section")
+            .is_none()
+    );
+    drop(vcx_skyrim);
+
+    // 2. Unity game -> BepInEx / MelonLoader rail only.
+    let mut vcx_unity = open_and_wait(unity, cx);
+    assert!(vcx_unity.debug_bounds("mods-extender-section").is_none());
+    assert!(
+        vcx_unity
+            .debug_bounds("mods-unity-loader-section")
+            .is_some()
+    );
+    assert!(vcx_unity.debug_bounds("mods-unity-loader-off").is_some());
+    assert!(
+        vcx_unity
+            .debug_bounds("mods-unity-loader-bepinex")
+            .is_some()
+    );
+    assert!(
+        vcx_unity
+            .debug_bounds("mods-unity-loader-melonloader")
+            .is_some()
+    );
+    drop(vcx_unity);
+
+    // 3. Generic game -> neither.
+    let mut vcx_generic = open_and_wait(generic, cx);
+    assert!(vcx_generic.debug_bounds("mods-extender-section").is_none());
+    assert!(
+        vcx_generic
+            .debug_bounds("mods-unity-loader-section")
+            .is_none()
+    );
+}

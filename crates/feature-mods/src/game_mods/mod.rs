@@ -535,8 +535,29 @@ impl ModsPanel {
     }
 
     fn set_extender(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_local(cx, |v| {
+            if let Some(se) = &mut v.script_extender {
+                se.in_use = on;
+            }
+        });
         self.change(window, cx, t("game.mods.change_failed"), move |b, id| {
             Box::pin(async move { b.set_script_extender(&id, on).await })
+        });
+    }
+
+    fn set_unity_loader(
+        &mut self,
+        loader: irori_services_mods::UnityModLoader,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_local(cx, |v| {
+            if let Some(ul) = &mut v.unity_loader {
+                ul.active = loader;
+            }
+        });
+        self.change(window, cx, t("game.mods.change_failed"), move |b, id| {
+            Box::pin(async move { b.set_unity_mod_loader(&id, loader).await })
         });
     }
 }
