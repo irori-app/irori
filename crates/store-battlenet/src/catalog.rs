@@ -12,9 +12,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use irori_battlenet_api::account::{AccountLibrary, ClassicGame, GameAccount};
-use irori_battlenet_api::catalog::{Catalog, CatalogArtwork, CatalogGame};
+use irori_battlenet_api::catalog::{Catalog, CatalogArtwork, CatalogGame, CatalogProduct};
 use irori_battlenet_api::classic;
 use irori_battlenet_api::compat::{self, LoginMode};
+use irori_battlenet_api::wow;
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
 
 use crate::credentials::AuthRecord;
@@ -48,8 +49,14 @@ impl State {
 
         if let Some(account) = &self.account {
             collect_owned_products(&account.library, &self.catalog.catalog, &mut owned_titles);
+            let owns_wow = owned_titles.keys().any(|code| wow::is_wow_product(code));
             for code in owned_titles.keys() {
                 codes.insert(code.clone());
+            }
+            if owns_wow {
+                for &variant_code in wow::MAIN_PLAYABLE_PRODUCTS {
+                    codes.insert(variant_code.to_owned());
+                }
             }
         } else {
             // Optional-account mode: expose public free-to-play catalog games
@@ -91,28 +98,18 @@ impl State {
         if let Some(game) = self.by_app.get(app_name) {
             return game.title.clone();
         }
-        if let Some(prod) = self.catalog.catalog.product(app_name)
-            && !prod.name.trim().is_empty()
-        {
-            return prod.name.clone();
-        }
-        if let Some(game) = self.catalog.catalog.find_game(app_name)
-            && !game.name.trim().is_empty()
-        {
-            return game.name.clone();
-        }
-        if let Some(known) = compat::lookup(app_name) {
-            return known.title.to_string();
-        }
-        app_name.to_string()
+        let (cat_product, _, cat_game) = resolve_catalog_context(&self.catalog.catalog, app_name);
+        let known_title = compat::lookup(app_name).map(|k| k.title);
+        resolve_display_title(app_name, cat_product, cat_game, known_title, None, None)
     }
 
     /// Whether `app_name` is known to offer a native macOS (`OSX`) build.
     pub(crate) fn has_native_macos(&self, app_name: &str) -> bool {
-        if let Some(game) = self.catalog.catalog.find_game(app_name) {
+        let (_, _, cat_game) = resolve_catalog_context(&self.catalog.catalog, app_name);
+        if let Some(game) = cat_game {
             return game.supports_macos;
         }
-        compat::has_native_macos(app_name)
+        compat::has_native_macos(app_name) || wow::is_wow_product(app_name)
     }
 
     /// Whether the signed-in account owns classic product `product` (e.g. `"d2"` or `"d2lod"`).
@@ -250,6 +247,75 @@ fn canonical_product_code(raw: &str, catalog: &Catalog) -> String {
     raw.to_ascii_lowercase()
 }
 
+fn is_non_retail_wow(product_code: &str) -> bool {
+    wow::is_wow_product(product_code) && !product_code.trim().eq_ignore_ascii_case("wow")
+}
+
+fn resolve_catalog_context<'a>(
+    catalog: &'a Catalog,
+    product_code: &str,
+) -> (
+    Option<&'a CatalogProduct>,
+    Option<&'a CatalogProduct>,
+    Option<&'a CatalogGame>,
+) {
+    let cat_product = catalog.product(product_code);
+    let classic_fallback = (wow::is_classic_family(product_code)
+        && !product_code.trim().eq_ignore_ascii_case("wow_classic"))
+    .then(|| catalog.product("wow_classic"))
+    .flatten();
+    let cat_game = catalog.find_game(product_code).or_else(|| {
+        wow::is_wow_product(product_code)
+            .then(|| catalog.find_game("wow"))
+            .flatten()
+    });
+    (cat_product, classic_fallback, cat_game)
+}
+
+fn resolve_display_title(
+    product_code: &str,
+    cat_product: Option<&CatalogProduct>,
+    cat_game: Option<&CatalogGame>,
+    known_title: Option<&str>,
+    installed: Option<&InstalledRecord>,
+    owned_title: Option<&str>,
+) -> String {
+    if is_non_retail_wow(product_code) {
+        let parent_name = cat_game.map(|g| g.name.trim()).unwrap_or_default();
+        let is_distinct_wow_title = |candidate: &str| {
+            !candidate.is_empty()
+                && !candidate.eq_ignore_ascii_case("World of Warcraft")
+                && (parent_name.is_empty() || !candidate.eq_ignore_ascii_case(parent_name))
+        };
+        if let Some(name) = cat_product
+            .map(|p| p.name.trim())
+            .filter(|s| is_distinct_wow_title(s))
+        {
+            return name.to_owned();
+        }
+        if let Some(title) = known_title {
+            return title.to_owned();
+        }
+        if let Some(name) = installed
+            .map(|r| r.title.trim())
+            .filter(|s| !s.eq_ignore_ascii_case(product_code) && is_distinct_wow_title(s))
+        {
+            return name.to_owned();
+        }
+        return wow::title_for(product_code);
+    }
+
+    cat_product
+        .map(|p| p.name.trim())
+        .filter(|s| !s.is_empty())
+        .or_else(|| cat_game.map(|g| g.name.trim()).filter(|s| !s.is_empty()))
+        .or(known_title)
+        .or_else(|| installed.map(|r| r.title.trim()).filter(|s| !s.is_empty()))
+        .or_else(|| owned_title.map(str::trim).filter(|s| !s.is_empty()))
+        .unwrap_or(product_code)
+        .to_string()
+}
+
 fn build_game_info(
     product_code: &str,
     catalog: &Catalog,
@@ -257,27 +323,26 @@ fn build_game_info(
     owned_title: Option<&str>,
     latest_version: Option<&str>,
 ) -> GameInfo {
-    let cat_product = catalog.product(product_code);
-    let cat_game = catalog.find_game(product_code);
+    let (cat_product, classic_fallback, cat_game) = resolve_catalog_context(catalog, product_code);
     let known = compat::lookup(product_code);
 
-    let title = cat_product
-        .map(|p| p.name.trim())
-        .filter(|s| !s.is_empty())
-        .or_else(|| cat_game.map(|g| g.name.trim()).filter(|s| !s.is_empty()))
-        .or_else(|| known.map(|k| k.title))
-        .or_else(|| installed.map(|r| r.title.trim()).filter(|s| !s.is_empty()))
-        .or_else(|| owned_title.map(str::trim).filter(|s| !s.is_empty()))
-        .unwrap_or(product_code)
-        .to_string();
-
-    let artwork = merge_artwork(
-        cat_product.map(|p| &p.artwork),
-        cat_game.map(|g| &g.artwork),
+    let title = resolve_display_title(
+        product_code,
+        cat_product,
+        cat_game,
+        known.map(|k| k.title),
+        installed,
+        owned_title,
     );
 
+    let artwork = merge_artwork_layers(&[
+        cat_product.map(|p| &p.artwork),
+        classic_fallback.map(|p| &p.artwork),
+        cat_game.map(|g| &g.artwork),
+    ]);
+
     let has_mac = cat_game.map_or_else(
-        || known.is_some_and(|k| k.native_macos),
+        || known.is_some_and(|k| k.native_macos) || wow::is_wow_product(product_code),
         |g| g.supports_macos,
     );
     let has_win = cat_game.is_none_or(|g| g.supports_windows) || !has_mac;
@@ -336,15 +401,12 @@ fn build_game_info(
     .finalize()
 }
 
-fn merge_artwork(
-    primary: Option<&CatalogArtwork>,
-    fallback: Option<&CatalogArtwork>,
-) -> CatalogArtwork {
+fn merge_artwork_layers(layers: &[Option<&CatalogArtwork>]) -> CatalogArtwork {
     let pick = |f: fn(&CatalogArtwork) -> &Option<String>| {
-        primary
-            .and_then(|a| f(a).as_ref())
-            .or_else(|| fallback.and_then(|a| f(a).as_ref()))
-            .filter(|s| !s.trim().is_empty())
+        layers
+            .iter()
+            .flatten()
+            .find_map(|a| f(a).as_ref().filter(|s| !s.trim().is_empty()))
             .cloned()
     };
     CatalogArtwork {
@@ -357,10 +419,13 @@ fn merge_artwork(
 
 /// Build `ExtraInfo` from cached catalog and compatibility metadata.
 pub(crate) fn build_extra_info(state: &State, app_name: &str) -> ExtraInfo {
-    let game = state.catalog.catalog.find_game(app_name);
-    let prod = state.catalog.catalog.product(app_name);
+    let (prod, classic_fallback, game) = resolve_catalog_context(&state.catalog.catalog, app_name);
     let known = compat::lookup(app_name);
-    let artwork = merge_artwork(prod.map(|p| &p.artwork), game.map(|g| &g.artwork));
+    let artwork = merge_artwork_layers(&[
+        prod.map(|p| &p.artwork),
+        classic_fallback.map(|p| &p.artwork),
+        game.map(|g| &g.artwork),
+    ]);
 
     let description = known.map(|k| k.notes.to_string());
     let genres = game

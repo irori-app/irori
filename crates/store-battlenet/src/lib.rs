@@ -50,6 +50,8 @@ mod friends_tests;
 mod regression_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wow_variants_tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

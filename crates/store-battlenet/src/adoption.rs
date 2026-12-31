@@ -5,8 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+use irori_battlenet_api::TargetPlatform;
 use irori_battlenet_api::compat;
 use irori_battlenet_api::detect::{self, DetectedInstall};
+use irori_battlenet_api::wow;
 use irori_core::{DetectOptions, ExecutableSource, InstallPlatform};
 use irori_core_io::store_helpers;
 
@@ -143,11 +145,13 @@ pub(crate) fn record_from_detected(
 /// Discover local Battle.net installations from host Agent databases, optional
 /// Wine/Proton prefixes (supporting both `<prefix>/drive_c` and Proton
 /// `<prefix>/pfx/drive_c` while keeping the top-level prefix as `store_prefix`),
-/// and any extra scan directories configured (e.g. in tests).
+/// any extra scan directories configured (e.g. in tests), and existing installed
+/// WoW root directories (to detect newly added sibling variant subfolders).
 pub(crate) fn discover_local_installs(
     extra_dirs: &[PathBuf],
     wine_prefixes: &[PathBuf],
     scan_host: bool,
+    existing_wow_roots: &[(PathBuf, Option<String>)],
 ) -> Vec<(DetectedInstall, Option<String>)> {
     let mut out: Vec<(DetectedInstall, Option<String>)> = Vec::new();
     let mut push_unique = |item: DetectedInstall, prefix: Option<String>| {
@@ -203,6 +207,21 @@ pub(crate) fn discover_local_installs(
         }
     }
 
+    for (dir, store_prefix) in existing_wow_roots {
+        match detect::detect_install_dir(dir) {
+            Ok(found) => {
+                for item in found {
+                    if wow::is_wow_product(&item.product_code) {
+                        push_unique(item, store_prefix.clone());
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::warn!("scanning WoW root {}: {err}", dir.display());
+            }
+        }
+    }
+
     out
 }
 
@@ -247,6 +266,17 @@ pub(crate) fn build_imported_record(
         adopted: true,
         ..Default::default()
     };
+    let target_platform = match platform {
+        InstallPlatform::Mac => TargetPlatform::MacOs,
+        _ => TargetPlatform::Windows,
+    };
+    if wow::is_wow_product(code)
+        && let Some(exe) = wow::find_variant_executable(dir, code, target_platform)
+    {
+        rec.executable = relativize(dir, &exe);
+        rec.executable_source = ExecutableSource::Manifest;
+        return rec;
+    }
     let exe_res = irori_core_io::exe_detect::detect(
         dir,
         &DetectOptions::for_platform(platform).with_title(title),
@@ -267,9 +297,30 @@ impl BattleNetStore {
         let extra_dirs = self.endpoints.extra_scan_dirs.clone();
         let wine_prefixes = self.wine_prefixes_to_scan();
         let scan_host = !self.endpoints.skip_host_scan;
+        let existing_wow_roots: Vec<(PathBuf, Option<String>)> = {
+            let state = self.state.read();
+            let mut roots: Vec<(PathBuf, Option<String>)> = Vec::new();
+            for rec in state.installed.values() {
+                if !wow::is_wow_product(&rec.product_code) {
+                    continue;
+                }
+                let dir = PathBuf::from(&rec.install_path);
+                if !dir.is_dir() {
+                    continue;
+                }
+                if let Some(slot) = roots.iter_mut().find(|(existing, _)| existing == &dir) {
+                    if slot.1.is_none() && rec.store_prefix.is_some() {
+                        slot.1 = rec.store_prefix.clone();
+                    }
+                } else {
+                    roots.push((dir, rec.store_prefix.clone()));
+                }
+            }
+            roots
+        };
 
         let discovered = store_helpers::blocking(move || {
-            discover_local_installs(&extra_dirs, &wine_prefixes, scan_host)
+            discover_local_installs(&extra_dirs, &wine_prefixes, scan_host, &existing_wow_roots)
         })
         .await?;
         if discovered.is_empty() {
@@ -303,19 +354,44 @@ impl BattleNetStore {
                             && !existing.custom_packs
                             && has_casc_tags
                             && !found.tags.split_whitespace().any(|t| t == "classic");
-                        if existing.version == found.version
-                            && existing.build_key == found.build_key
-                            && existing.cdn_key == found.cdn_key
+                        let resolved_exe = found
+                            .executable
+                            .as_ref()
+                            .map(|exe| relativize(&found.install_dir, exe));
+                        let needs_exe = !existing.executable_user_chosen
+                            && resolved_exe.as_deref().is_some_and(|rel| {
+                                existing.executable.is_empty()
+                                    || existing.executable_ambiguous
+                                    || (wow::is_wow_product(&code)
+                                        && existing.executable_source != ExecutableSource::Manifest
+                                        && !existing.executable.eq_ignore_ascii_case(rel))
+                            });
+                        let version_changed =
+                            !found.version.is_empty() && existing.version != found.version;
+                        let build_changed =
+                            !found.build_key.is_empty() && existing.build_key != found.build_key;
+                        let cdn_changed =
+                            !found.cdn_key.is_empty() && existing.cdn_key != found.cdn_key;
+                        if !version_changed
+                            && !build_changed
+                            && !cdn_changed
                             && !needs_locale
                             && !needs_prefix
                             && !needs_packs
+                            && !needs_exe
                         {
                             return None;
                         }
                         let mut updated = existing.clone();
-                        updated.version = found.version.clone();
-                        updated.build_key = found.build_key.clone();
-                        updated.cdn_key = found.cdn_key.clone();
+                        if version_changed {
+                            updated.version = found.version.clone();
+                        }
+                        if build_changed {
+                            updated.build_key = found.build_key.clone();
+                        }
+                        if cdn_changed {
+                            updated.cdn_key = found.cdn_key.clone();
+                        }
                         if needs_prefix {
                             updated.store_prefix = prefix.clone();
                         }
@@ -325,6 +401,11 @@ impl BattleNetStore {
                         if needs_packs {
                             updated.selected_packs = parsed_packs;
                             updated.custom_packs = true;
+                        }
+                        if needs_exe && let Some(rel) = resolved_exe {
+                            updated.executable = rel;
+                            updated.executable_source = ExecutableSource::Manifest;
+                            updated.executable_ambiguous = false;
                         }
                         Some((code, updated))
                     } else {

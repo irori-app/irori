@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_battlenet_api::Error as ApiError;
-use irori_battlenet_api::Region;
 use irori_battlenet_api::account::SessionCookie;
 use irori_battlenet_api::bgs::{self, GameTokenResult};
 use irori_battlenet_api::classic;
 use irori_battlenet_api::game_token::GameToken;
+use irori_battlenet_api::wow;
+use irori_battlenet_api::{Region, TargetPlatform};
 use irori_core::{
     DetectOptions, Event, ExecutableSource, HostPlatform, InstallInfo, InstallInfoQuery,
     InstallPlatform, InstallRequest, LoginApproval, Outcome, Runner, SessionExpired, UpdateRequest,
@@ -734,24 +735,37 @@ impl BattleNetStore {
                 let dir = PathBuf::from(&rec.install_path);
                 let platform = rec.platform;
                 let title = rec.title.clone();
-                let detected = store_helpers::blocking(move || {
-                    irori_core_io::exe_detect::detect(
+                let detect_code = code.clone();
+                let resolved = store_helpers::blocking(move || {
+                    let target = match platform {
+                        InstallPlatform::Mac => TargetPlatform::MacOs,
+                        _ => TargetPlatform::Windows,
+                    };
+                    if wow::is_wow_product(&detect_code)
+                        && let Some(exe) = wow::find_variant_executable(&dir, &detect_code, target)
+                    {
+                        return (
+                            install::relativize(&dir, &exe),
+                            ExecutableSource::Manifest,
+                            false,
+                        );
+                    }
+                    let detected = irori_core_io::exe_detect::detect(
                         &dir,
                         &DetectOptions::for_platform(platform).with_title(&title),
-                    )
+                    );
+                    if let Some(ref best) = detected.best {
+                        (best.rel_string(), best.source, detected.is_ambiguous())
+                    } else {
+                        (String::new(), ExecutableSource::Unknown, false)
+                    }
                 })
                 .await?;
                 self.update_installed(|m| {
                     if let Some(r) = m.get_mut(&code) {
-                        if let Some(ref best) = detected.best {
-                            r.executable = best.rel_string();
-                            r.executable_source = best.source;
-                            r.executable_ambiguous = detected.is_ambiguous();
-                        } else {
-                            r.executable.clear();
-                            r.executable_source = ExecutableSource::Unknown;
-                            r.executable_ambiguous = false;
-                        }
+                        r.executable = resolved.0;
+                        r.executable_source = resolved.1;
+                        r.executable_ambiguous = resolved.2;
                         r.executable_user_chosen = false;
                     }
                 })

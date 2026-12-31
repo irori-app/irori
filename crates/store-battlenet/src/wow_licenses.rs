@@ -24,11 +24,10 @@ pub(crate) struct WowLicense {
 }
 
 /// Whether `product_code` belongs to the World of Warcraft product family
-/// (`wow`, `wow_classic`, `wow_classic_era`, `wow_anniversary`, `wowt`, or any
-/// product whose BGS program code is `"WoW"`).
+/// (`wow`, `wow_classic`, `wow_classic_era`, `wow_anniversary`, `wowf`, `wowt`,
+/// or any product whose BGS program code is `"WoW"`).
 pub(crate) fn is_wow_product(product_code: &str) -> bool {
-    let code = product_code.trim();
-    !code.is_empty() && compat::bgs_program_code(code).eq_ignore_ascii_case("WoW")
+    irori_battlenet_api::wow::is_wow_product(product_code)
 }
 
 /// Whether `product_code` is a WoW public test / beta realm flavor (`wowt`,

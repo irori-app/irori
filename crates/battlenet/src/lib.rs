@@ -30,6 +30,7 @@ pub mod installer;
 pub mod product_config;
 pub mod product_db;
 pub mod ribbit;
+pub mod wow;
 
 pub use error::{Error, Result, TargetPlatform};
 pub use game_token::GameToken;
