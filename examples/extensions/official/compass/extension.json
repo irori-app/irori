@@ -1,0 +1,68 @@
+{
+  "manifest_version": 1,
+  "id": "irori.compass",
+  "name": "Irori Compass",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "collection.filter"
+  ],
+  "permissions": {
+    "library_read": true
+  },
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "language",
+        "label": {
+          "en": "Language",
+          "pt_BR": "Idioma"
+        },
+        "target": "setting",
+        "control": {
+          "type": "select",
+          "default": "en",
+          "choices": [
+            {
+              "value": "en",
+              "label": "English"
+            },
+            {
+              "value": "pt_BR",
+              "label": "Português (Brasil)"
+            }
+          ]
+        }
+      },
+      {
+        "id": "installed_only",
+        "label": {
+          "en": "Installed games only",
+          "pt_BR": "Só jogos instalados"
+        },
+        "target": "setting",
+        "control": {
+          "type": "toggle",
+          "default": false
+        }
+      },
+      {
+        "id": "limit",
+        "label": {
+          "en": "Recommendations",
+          "pt_BR": "Recomendações"
+        },
+        "target": "setting",
+        "control": {
+          "type": "number",
+          "default": 12,
+          "min": 3,
+          "max": 30,
+          "step": 3
+        }
+      }
+    ]
+  }
+}
