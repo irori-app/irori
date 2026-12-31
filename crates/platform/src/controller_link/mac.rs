@@ -99,6 +99,31 @@ async fn list() -> Result<Vec<Value>> {
         .clone())
 }
 
+#[cfg(target_os = "macos")]
+pub(super) async fn choices() -> Result<super::Choices> {
+    Ok(profile_choices(&list().await?))
+}
+
+fn profile_choices(rows: &[Value]) -> super::Choices {
+    let mut targets = Vec::new();
+    for row in rows {
+        let (Some(id), Some(name), Some(model)) = (
+            row["id"].as_str(),
+            row["name"].as_str(),
+            row["model"].as_str(),
+        ) else {
+            continue;
+        };
+        if !id.is_empty() && !model.is_empty() && !name.is_empty() {
+            targets.push((id.to_owned(), format!("{name} · {model}")));
+        }
+    }
+    super::Choices {
+        targets,
+        outputs: Vec::new(),
+    }
+}
+
 fn current(rows: &[Value], model: &str) -> Result<Snapshot> {
     let mut active = rows
         .iter()
@@ -199,6 +224,22 @@ pub(super) async fn set(from: &Snapshot, state: &Snapshot) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn picker_uses_ids_for_repeated_names_and_ignores_incomplete_profiles() {
+        let rows = [
+            json!({"id":"1","name":"Racing","model":"045E:028E"}),
+            json!({"id":"2","name":"Racing","model":"054C:05C4"}),
+            json!({"id":"3","name":"Racing"}),
+        ];
+        let choices = profile_choices(&rows);
+        assert_eq!(choices.targets.len(), 2);
+        assert_eq!(choices.targets[1].1, "Racing · 054C:05C4");
+        assert_eq!(
+            select(&rows, &choices.targets[1].0).unwrap().after.device,
+            "054C:05C4"
+        );
+    }
+
     #[test]
     fn rejects_wrong_model_and_duplicate_system_input() {
         let mut device = json!({"vendorID":1118,"productID":654,"session":"Active","ownedByAnotherClient":false,"holdsExclusively":false,"alsoListedBySystem":false,"waitsForGuidePress":false});

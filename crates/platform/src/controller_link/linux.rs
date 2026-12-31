@@ -23,7 +23,7 @@ async fn connect() -> Result<Connection> {
     );
     Ok(bus)
 }
-async fn device<'a>(bus: &'a Connection, selection: &str) -> Result<(String, Proxy<'a>)> {
+async fn managed(bus: &Connection) -> Result<Vec<(String, Proxy<'_>)>> {
     let all = ObjectManagerProxy::builder(bus)
         .destination(NAME)?
         .path(ROOT)?
@@ -31,24 +31,38 @@ async fn device<'a>(bus: &'a Connection, selection: &str) -> Result<(String, Pro
         .await?
         .get_managed_objects()
         .await?;
-    let mut selected = None;
+    let mut devices = Vec::new();
     for (path, interfaces) in all {
         if !interfaces.keys().any(|key| key.as_str() == COMPOSITE) {
             continue;
         }
         let proxy = Proxy::new(bus, NAME, path, COMPOSITE).await?;
         let id: String = proxy.get_property("PersistentId").await?;
-        if !selection.is_empty() && selection != id {
-            continue;
-        }
-        ensure!(
-            !id.is_empty() && !id.starts_with('/') && selected.is_none(),
-            "ambiguous controller"
-        );
-        selected = Some((id, proxy));
+        devices.push((id, proxy));
     }
-    selected.context("no managed controller")
+    Ok(devices)
 }
+
+fn stable(id: &str) -> bool {
+    !id.trim().is_empty()
+        && !id.starts_with('/')
+        && id.len() <= 256
+        && !id.chars().any(char::is_control)
+}
+
+async fn device<'a>(bus: &'a Connection, selection: &str) -> Result<(String, Proxy<'a>)> {
+    let mut matches = managed(bus)
+        .await?
+        .into_iter()
+        .filter(|(id, _)| selection.is_empty() || id == selection);
+    let (id, proxy) = matches.next().context("no managed controller")?;
+    ensure!(
+        stable(&id) && matches.next().is_none(),
+        "ambiguous controller"
+    );
+    Ok((id, proxy))
+}
+
 async fn target_types(bus: &Connection, p: &Proxy<'_>) -> Result<Vec<String>> {
     let paths: Vec<String> = p.get_property("TargetDevices").await?;
     let mut targets = Vec::new();
@@ -175,8 +189,24 @@ async fn available(bus: &Connection) -> Result<Vec<String>> {
     Ok(manager.get_property("SupportedTargetDeviceIds").await?)
 }
 
-pub(super) async fn outputs() -> Result<Vec<String>> {
-    available(&connect().await?).await
+pub(super) async fn choices() -> Result<super::Choices> {
+    let bus = connect().await?;
+    let mut targets = Vec::new();
+    for (id, proxy) in managed(&bus).await? {
+        if stable(&id) {
+            let name: String = proxy.get_property("Name").await.unwrap_or_default();
+            targets.push((id, name));
+        }
+    }
+    targets.sort();
+    ensure!(
+        targets.windows(2).all(|pair| pair[0].0 != pair[1].0),
+        "ambiguous controller"
+    );
+    Ok(super::Choices {
+        targets,
+        outputs: available(&bus).await?,
+    })
 }
 
 pub(super) async fn read(expected: &Snapshot) -> Result<Snapshot> {
@@ -207,6 +237,19 @@ pub(super) async fn set(from: &Snapshot, state: &Snapshot) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_ignores_ephemeral_and_invalid_ids() {
+        for id in [
+            "",
+            "  ",
+            "/org/shadowblip/InputPlumber/CompositeDevice0",
+            "pad\n2",
+        ] {
+            assert!(!stable(id));
+        }
+        assert!(stable("045E:028E-1"));
+    }
+
     #[test]
     fn profile_order_does_not_affect_ownership() {
         let yaml = "version: 1\nkind: DeviceProfile\nname: Test\nmapping: []";

@@ -20,8 +20,6 @@ use tokio::time::timeout;
 #[serde(default)]
 pub struct Local {
     pub beta: bool,
-    #[serde(skip)]
-    pub available: Vec<String>,
     pub links: BTreeMap<String, Link>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -90,7 +88,7 @@ pub async fn link(layout: Layout, mut target: String, output: String) -> Result<
     if cfg!(target_os = "macos") {
         target = change.after.profile
     }
-    let mut local = update(|p| {
+    update(|p| {
         p.links.insert(
             layout.id.clone(),
             Link {
@@ -99,11 +97,15 @@ pub async fn link(layout: Layout, mut target: String, output: String) -> Result<
                 output,
             },
         );
-    })?;
-    if let Ok(Ok(outputs)) = timeout(TIMEOUT, controller_link::outputs()).await {
-        local.available = outputs;
-    }
-    Ok(local)
+    })
+}
+
+pub use irori_platform::controller_link::Choices;
+
+/// Catalog discovery never writes a profile, activates a device or changes consent.
+pub async fn choices() -> Result<Choices> {
+    ensure!(allowed(&local()?), "beta disabled");
+    timeout(TIMEOUT, controller_link::choices()).await?
 }
 
 impl Local {

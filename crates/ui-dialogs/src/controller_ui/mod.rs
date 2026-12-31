@@ -219,6 +219,31 @@ pub fn controller_modes() -> Vec<(String, gpui_kit::SharedString)> {
     ]
 }
 
+/// Keep names and eligibility consistent across global and game settings.
+pub fn layout_choices(
+    prefs: &irori_settings_schema::controller_prefs::universal::Preferences,
+    include_preview: bool,
+) -> Vec<(String, SharedString)> {
+    use irori_settings_schema::controller_prefs::universal::{DESK, Layout, SWAP};
+    use irori_ui::i18n::t;
+    let mut rows = vec![
+        (SWAP.to_owned(), t("settings.controller_map.universal.swap")),
+        (
+            DESK.to_owned(),
+            t("settings.controller_map.universal.keyboard"),
+        ),
+    ];
+    rows.extend(prefs.profiles.iter().filter_map(|raw| {
+        let layout = if include_preview {
+            Layout::preview(raw)
+        } else {
+            Layout::decode(raw)
+        }?;
+        Some((layout.id, layout.name.into()))
+    }));
+    rows
+}
+
 /// The first item always inherits the matching global option. The native
 /// fallback has a distinct off value that must survive upgrades.
 pub fn controller_choices(prefs: &ControllerPrefs, path: &str) -> Vec<(String, SharedString)> {
@@ -234,14 +259,7 @@ pub fn controller_choices(prefs: &ControllerPrefs, path: &str) -> Vec<(String, S
                 universal.mode.as_str()
             },
         ),
-        "iroriUniversalProfile" => (
-            universal
-                .choices()
-                .into_iter()
-                .map(|(id, label)| (id, label.into()))
-                .collect(),
-            universal.active.as_str(),
-        ),
+        "iroriUniversalProfile" => (layout_choices(universal, false), universal.active.as_str()),
         _ => {
             let mut rows = vec![
                 (

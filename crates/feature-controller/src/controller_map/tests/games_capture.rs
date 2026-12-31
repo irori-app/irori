@@ -583,3 +583,27 @@ fn preset_creation_usage_badge_and_shortcuts_strip_parity(cx: &mut TestAppContex
         b.settings.remove_game(&g2);
     });
 }
+
+#[gpui_kit::test]
+fn universal_controls_expand_without_changing_the_native_profile(cx: &mut TestAppContext) {
+    let (handle, _) = open_host_in(PanelMode::Games, cx);
+    let before = cx.read(ButtonMapPanel::prefs);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    assert!(vcx.debug_bounds("controller-backend").is_some());
+    assert!(vcx.debug_bounds("controller-universal").is_none());
+    for open in [true, false] {
+        let toggle = vcx
+            .debug_bounds("controller-profile-toggle")
+            .expect("profile disclosure");
+        vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            drop(window.draw(cx));
+        });
+        assert_eq!(vcx.debug_bounds("controller-universal").is_some(), open);
+        assert_eq!(vcx.debug_bounds("controller-actions").is_some(), open);
+        assert!(vcx.debug_bounds("controller-link").is_none());
+    }
+    assert_eq!(cx.read(ButtonMapPanel::prefs), before);
+}

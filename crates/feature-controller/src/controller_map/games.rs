@@ -207,7 +207,13 @@ impl ButtonMapPanel {
                     ),
             )
             .child(label_with_tooltip(
-                t("settings.controller_map.games.enable"),
+                t(
+                    if matches!(prefs.universal.mode.as_str(), "external" | "auto") {
+                        "settings.controller_map.universal.fallback"
+                    } else {
+                        "settings.controller_map.games.enable"
+                    },
+                ),
                 Some((
                     SharedString::new_static("ctrl-games-hint"),
                     games_enable_hint(enabled, cfg!(windows)),
@@ -377,7 +383,7 @@ impl ButtonMapPanel {
         if !is_games {
             return Vec::new();
         }
-        let mut cards = vec![self.render_universal(prefs, cx)];
+        let mut cards = Vec::new();
         if let Some(vpad) = self.render_virtual_pad_card(prefs, cx) {
             cards.push(vpad);
         }

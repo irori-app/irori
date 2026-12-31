@@ -25,7 +25,13 @@ impl<'a> ControlPlan<'a> {
         managed: bool,
         env: &mut LaunchEnvironment,
     ) -> Self {
-        let mode = mode(&prefs.universal.mode, &game.controller_backend);
+        let mut mode = mode(&prefs.universal.mode, &game.controller_backend);
+        if mode == Mode::Auto
+            && game.universal_profile.is_empty()
+            && prefs.universal.active.is_empty()
+        {
+            mode = Mode::Native;
+        }
         let native = (mode == Mode::Native).then(Session::native);
         let plan = Self {
             prefs,
@@ -94,7 +100,8 @@ mod controller_tests {
         );
         let key = "SDL_GAMECONTROLLERCONFIG";
         for (mode, native, route, remapped) in [
-            ("", "default", Route::Fallback, true),
+            ("", "default", Route::Native, true),
+            ("external", "default", Route::Fallback, true),
             ("native", "default", Route::Native, true),
             ("external", GAME_PROFILE_OFF, Route::Fallback, false),
             ("off", "default", Route::Off, false),

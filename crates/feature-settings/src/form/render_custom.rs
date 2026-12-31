@@ -6,6 +6,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
@@ -491,7 +492,13 @@ impl SettingsForm {
             .iter()
             .find(|(id, _)| id == &current)
             .map(|(_, s)| s.clone())
-            .unwrap_or_else(|| current.clone().into());
+            .unwrap_or_else(|| {
+                if path == "iroriUniversalProfile" {
+                    t("settings.controller_map.universal.missing")
+                } else {
+                    current.clone().into()
+                }
+            });
         let form = cx.entity().downgrade();
         let dropdown = Button::new(SharedString::from(format!("field-{path}")))
             .debug_selector(move || format!("field-{path}"))
@@ -524,6 +531,23 @@ impl SettingsForm {
             .flex_wrap()
             .items_center()
             .child(dropdown)
+            .when(
+                path == "iroriControllerProfile"
+                    && matches!(
+                        irori_settings_schema::controller_prefs::universal::mode(
+                            &controller.universal.mode,
+                            &self.string_value("iroriControllerBackend")
+                        ),
+                        irori_settings_schema::controller_prefs::universal::Mode::Auto
+                            | irori_settings_schema::controller_prefs::universal::Mode::External
+                    ),
+                |row| {
+                    row.child(irori_ui::settings_widgets::neutral_pill_tag(
+                        t("settings.controller_map.universal.fallback"),
+                        cx,
+                    ))
+                },
+            )
             .into_any_element()
     }
 

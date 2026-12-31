@@ -743,6 +743,7 @@ impl Render for ButtonMapPanel {
             };
             render_controller_strip(&controllers, spec, Some(notify_refresh(cx)), cx)
         });
+        let system = is_games.then(|| self.render_universal(&prefs, cx));
         let games_toolbar = is_games.then(|| self.render_games_toolbar(&prefs, &pad, cx));
         let games_extras = self.render_games_extras(is_games, &prefs, cx);
         let steam_card = (is_games
@@ -770,6 +771,7 @@ impl Render for ButtonMapPanel {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })
             .children(games_strip)
+            .children(system)
             .children(games_toolbar)
             .children(games_extras)
             .children(steam_card)

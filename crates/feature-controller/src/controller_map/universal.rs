@@ -1,307 +1,116 @@
-//! Portable layouts live in preferences. Only an explicit local check can associate one.
+//! System selection and portable game layouts. Rare actions are in the profile menu.
+//! Browsing profiles never grants a link or changes the native button mapping.
+mod bindings;
+mod files;
+mod picker;
+mod setup;
+
 use super::*;
 use gpui_kit::PathPromptOptions;
-use gpui_kit::component::{Disableable as _, input::Input, switch::Switch};
+use gpui_kit::component::{
+    Disableable as _, button::ButtonVariants as _, input::Input, switch::Switch,
+};
 use irori_services::universal::{self as service, Local};
-use irori_settings_schema::controller_prefs::universal::Layout;
-use irori_ui::settings_widgets::capsule_input_shell;
+use irori_settings_schema::controller_prefs::universal::{Layout, Preferences};
+use irori_ui::i18n::t_args;
+use irori_ui::settings_widgets::{capsule_input_shell, neutral_pill_tag, semantic_pill_tag};
+use picker::{Field, engine};
+use setup::{LocalAction, Setup};
 
 pub(super) struct Controls {
     input: Entity<InputState>,
-    local: Local,
-    output: Option<String>,
-    status: Option<SharedString>,
+    setup: Setup,
+    expanded: bool,
     busy: bool,
+    message: Option<(SharedString, bool)>,
+    recent: Option<String>,
+    preview_id: Option<String>,
 }
 
-enum LocalAction {
-    Beta(bool),
-    Link(Layout),
-    Unlink(String),
+fn update_prefs(cx: &mut App, edit: impl FnOnce(&mut Preferences)) {
+    // No SDL files change when selecting or importing a universal profile.
+    backend(cx)
+        .settings
+        .update_app(|app| edit(&mut app.controller.universal));
+}
+
+struct Selection {
+    changed: bool,
+    available: bool,
 }
 
 impl Controls {
-    pub(super) fn new(
-        enabled: bool,
-        window: &mut Window,
-        cx: &mut Context<ButtonMapPanel>,
-    ) -> Self {
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(if cfg!(target_os = "linux") {
-                "InputPlumber · PersistentId".into()
-            } else {
-                t("settings.controller_map.games.profile_name_placeholder")
+    fn selection(&self, layout: &Layout, cx: &App) -> Selection {
+        let target = self.entered_target(layout, cx);
+        let changed = self.setup.dirty(layout) || self.setup.target(layout) != target;
+        let output = self.setup.output(layout);
+        let available = if cfg!(windows) {
+            !target.is_empty()
+        } else {
+            self.setup.choices.as_ref().is_some_and(|list| {
+                list.targets.iter().any(|(id, _)| id == &target)
+                    && (output.is_empty() || list.outputs.iter().any(|id| id == output))
             })
+        };
+        Selection { changed, available }
+    }
+    pub(super) fn new(games: bool, window: &mut Window, cx: &mut Context<ButtonMapPanel>) -> Self {
+        let expanded = games
+            && matches!(
+                ButtonMapPanel::prefs(cx).universal.mode.as_str(),
+                "auto" | "external"
+            );
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t("settings.controller_map.universal.name"))
         });
-        if enabled {
-            let task = irori_ui::run(cx, async { service::local() });
-            cx.spawn(async move |this, cx| {
-                let result = task.await;
-                this.update(cx, |this, cx| {
-                    this.universal.busy = false;
-                    if let Ok(local) = result {
-                        this.universal.local = local
-                    }
+        if cfg!(windows) && games {
+            cx.subscribe_in(&input, window, |_, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) {
                     cx.notify();
-                })
-                .ok();
+                }
             })
             .detach();
         }
+        if expanded {
+            let view = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                view.update(cx, |this, cx| this.discover(cx)).ok();
+            });
+        }
         Self {
             input,
-            local: Local::default(),
-            output: None,
-            status: None,
-            busy: enabled,
+            setup: Setup::default(),
+            expanded,
+            busy: false,
+            message: None,
+            recent: None,
+            preview_id: None,
         }
+    }
+    fn entered_target(&self, layout: &Layout, cx: &App) -> String {
+        if cfg!(windows) {
+            let text = self.input.read(cx).value();
+            if !text.trim().is_empty() {
+                return text.trim().to_owned();
+            }
+        }
+        self.setup.target(layout).to_owned()
+    }
+    fn error(&mut self, key: &'static str) {
+        self.message = Some((t(key), true))
     }
 }
 
 fn action(id: &'static str, key: &'static str) -> Button {
     Button::new(id)
+        .debug_selector(move || id.into())
         .small()
-        .outline()
         .rounded(CAPSULE_RADIUS)
+        .outline()
         .label(t(key))
-}
-fn describe(layout: &Layout, kind: ControllerKind) -> String {
-    let label = |s: &str| {
-        s.strip_prefix("button.")
-            .and_then(PadButton::from_any_id)
-            .map_or_else(|| s.to_string(), |b| kind.button_label(b).to_owned())
-    };
-    layout
-        .bindings
-        .iter()
-        .map(|b| {
-            let mut target = if let Some(keys) = &b.keys {
-                format!(
-                    "{} {}",
-                    t("settings.controller_map.universal.keys"),
-                    keys.join(" ")
-                )
-            } else if let Some(speed) = b.speed_px_s {
-                format!("{} {speed} px/s", b.action)
-            } else {
-                label(b.key.as_deref().unwrap_or(&b.action))
-            };
-            if let Some(n) = b.threshold.as_ref().or(b.deadzone.as_ref()) {
-                target.push_str(&format!(" ({n})"))
-            }
-            format!("{} → {target}", label(&b.input))
-        })
-        .collect::<Vec<_>>()
-        .join("   ·   ")
 }
 
 impl ButtonMapPanel {
-    fn local_change(&mut self, action: LocalAction, cx: &mut Context<Self>) {
-        let state = &mut self.universal;
-        if state.busy {
-            return;
-        }
-        let target = state.input.read(cx).value().trim().to_owned();
-        let disable_beta = matches!(action, LocalAction::Beta(false));
-        let check = matches!(action, LocalAction::Link(_));
-        let link = if let LocalAction::Link(layout) = &action {
-            state.local.matching(layout)
-        } else {
-            None
-        };
-        let output = state
-            .output
-            .clone()
-            .or_else(|| link.map(|l| l.output.clone()))
-            .unwrap_or_default();
-        let target = if target.is_empty() {
-            link.map(|l| l.target.clone()).unwrap_or_default()
-        } else {
-            target
-        };
-        state.busy = true;
-        state.status = None;
-        let task = irori_ui::run(cx, async move {
-            match action {
-                LocalAction::Beta(enabled) => service::opt_in(enabled),
-                LocalAction::Unlink(id) => service::unlink(&id),
-                LocalAction::Link(layout) => service::link(layout, target, output).await,
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                let state = &mut this.universal;
-                state.busy = false;
-                match result {
-                    Ok(local) => {
-                        state.local = local;
-                        if disable_beta {
-                            let mut p = Self::prefs(cx);
-                            p.universal.mode = "native".into();
-                            Self::save(p, cx);
-                        }
-                        state.output = None;
-                        state.status =
-                            check.then(|| t("settings.controller_map.games.virtual_pad_ready"));
-                    }
-                    Err(err) => {
-                        tracing::warn!("Controller link check failed: {err:#}");
-                        state.status = Some(t("settings.controller_map.universal.unavailable"));
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-    fn import_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("settings.picker.select_file")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let Ok(task) =
-                cx.update(|_, cx| irori_ui::run(cx, async move { service::import_file(&path) }))
-            else {
-                return;
-            };
-            let result = task.await;
-            this.update_in(cx, |this, _, cx| this.add_layout(result.ok(), cx))
-                .ok();
-        })
-        .detach();
-    }
-    fn export_layout(layout: Layout, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_new_path(std::path::Path::new("."), Some("irori-controller.json"));
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(path))) = rx.await else { return };
-            let Ok(task) = cx.update(|_, cx| {
-                irori_ui::run(cx, async move { service::export_file(&path, &layout) })
-            }) else {
-                return;
-            };
-            let result = task.await;
-            this.update_in(cx, |this, _, cx| {
-                this.universal.status = Some(t(if result.is_ok() {
-                    "settings.controller_map.games.virtual_pad_ready"
-                } else {
-                    "settings.controller_map.universal.invalid"
-                }));
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-    fn add_layout(&mut self, value: Option<serde_json::Value>, cx: &mut Context<Self>) {
-        let mut p = Self::prefs(cx);
-        self.universal.status = Some(
-            if let Some(value) = value
-                && let Some(layout) = Layout::preview(&value)
-                && (p.universal.resolve(&layout.id).is_some_and(|existing| {
-                    value.get("extensions").is_none()
-                        && existing.revision == layout.revision
-                        && existing.bindings == layout.bindings
-                }) || p.universal.insert(value))
-            {
-                Self::save(p, cx);
-                format!(
-                    "{} · {}",
-                    t("settings.controller_map.games.virtual_pad_ready"),
-                    layout.name
-                )
-                .into()
-            } else {
-                t("settings.controller_map.universal.invalid")
-            },
-        );
-        cx.notify();
-    }
-    fn copy_native(&mut self, cx: &mut Context<Self>) {
-        let prefs = Self::prefs(cx);
-        let device = Self::active_game_pad(Self::actual_kind(cx), cx)
-            .identity()
-            .profile_key();
-        let name = prefs
-            .game_profile(prefs.active_game_profile_id())
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| t("settings.controller_map.games.profile_default").to_string());
-        let next = (1..=65)
-            .map(|i| format!("irori.native-{i}"))
-            .find(|id| prefs.universal.resolve(id).is_none());
-        let raw = next
-            .and_then(|id| Layout::from_native(&prefs, &device, &id, &name))
-            .and_then(|l| serde_json::to_value(l).ok());
-        self.add_layout(raw, cx)
-    }
-
-    fn universal_choice(
-        &self,
-        id: &'static str,
-        choices: Vec<(String, SharedString)>,
-        current: &str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let label = choices
-            .iter()
-            .find(|(key, _)| key == current)
-            .map(|(_, s)| s.clone())
-            .unwrap_or_else(|| current.to_owned().into());
-        let active = current.to_owned();
-        let view = cx.entity().downgrade();
-        capsule_dropdown(id, Size::Small)
-            .label(label)
-            .disabled(self.universal.busy)
-            .dropdown_menu(move |mut menu, _, _| {
-                for (key, label) in &choices {
-                    let view = view.clone();
-                    let value = key.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(label.clone())
-                            .checked(key == &active)
-                            .on_click(move |_, w, cx| {
-                                view.update(cx, |this, cx| {
-                                    let mut prefs = Self::prefs(cx);
-                                    this.universal.status = None;
-                                    match id {
-                                        "controller-backend" => {
-                                            prefs.universal.mode = value.clone()
-                                        }
-                                        "controller-output" => {
-                                            this.universal.output = Some(value.clone());
-                                            cx.notify();
-                                            return;
-                                        }
-                                        _ => {
-                                            prefs.universal.active = value.clone();
-                                            this.universal.output = None;
-                                            this.universal
-                                                .input
-                                                .update(cx, |s, cx| s.set_value("", w, cx));
-                                        }
-                                    }
-                                    Self::save(prefs, cx);
-                                    cx.notify();
-                                })
-                                .ok();
-                            }),
-                    );
-                }
-                menu
-            })
-            .into_any_element()
-    }
-
     pub(super) fn render_universal(
         &self,
         prefs: &ControllerPrefs,
@@ -309,166 +118,212 @@ impl ButtonMapPanel {
     ) -> AnyElement {
         let p = &prefs.universal;
         let state = &self.universal;
-        let colors = UiColors::of(cx);
-        let mut layouts = vec![(
-            String::new(),
-            t("settings.field.sc_controller_profile.none"),
-        )];
-        layouts.extend(p.choices().into_iter().map(|(id, name)| (id, name.into())));
-        let mut card = panel_card(cx).p_3().gap_2().child(
-            wrap_row()
-                .gap_2()
-                .child(txt_xs_bold(
-                    t("settings.controller_map.universal.backend"),
-                    colors.fg,
-                ))
-                .child(self.universal_choice(
-                    "controller-backend",
-                    irori_ui_dialogs::controller_ui::controller_modes(),
-                    if p.mode.is_empty() { "native" } else { &p.mode },
-                    cx,
-                ))
-                .child(txt_xs_bold(
-                    t("settings.controller_map.universal.profile"),
-                    colors.fg,
-                ))
-                .child(self.universal_choice("controller-universal", layouts, &p.active, cx))
-                .child(
-                    action(
-                        "controller-import",
-                        "settings.controller_map.universal.import",
-                    )
-                    .on_click(cx.listener(|this, _, w, cx| this.import_layout(w, cx))),
-                )
-                .child(
-                    action(
-                        "controller-copy",
-                        "settings.controller_map.universal.duplicate",
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.copy_native(cx))),
-                ),
-        );
-        if cfg!(target_os = "macos") {
-            card = card.child(
-                row()
-                    .gap_2()
-                    .child(
-                        Switch::new("controller-ojd")
-                            .checked(state.local.beta)
-                            .disabled(state.busy)
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                this.local_change(LocalAction::Beta(*on), cx)
-                            })),
-                    )
-                    .child(txt_xs("OpenJoystickDriver (beta)", colors.fg)),
-            );
+        let c = UiColors::of(cx);
+        let panel = panel_card(cx)
+            .px_3()
+            .py_2()
+            .gap_2()
+            .child(self.system_row(p, cx));
+        if !state.expanded {
+            return panel.into_any_element();
         }
-        if let Some(layout) = p.resolve("") {
-            let export = layout.clone();
-            card = card.child(
-                wrap_row()
-                    .gap_2()
-                    .child(txt_xs(
-                        describe(&layout, Self::actual_kind(cx)),
-                        colors.muted,
-                    ))
-                    .child(
-                        action("controller-export", "settings.compat.export").on_click(
-                            cx.listener(move |_, _, w, cx| {
-                                Self::export_layout(export.clone(), w, cx)
-                            }),
-                        ),
-                    ),
-            );
-            let linked = state.local.matching(&layout);
-            let status = linked.map_or_else(
-                || t("settings.controller_map.universal.needs"),
-                |link| {
-                    format!(
-                        "{} · {} {}",
-                        t(if cfg!(target_os = "linux") {
-                            "settings.controller_map.universal.linked"
-                        } else {
-                            "settings.controller_map.universal.manual"
-                        }),
-                        link.target,
-                        link.output
-                    )
-                    .into()
-                },
-            );
-            let mut link_row = wrap_row()
-                .gap_2()
-                .child(txt_xs(status, colors.muted))
-                .child(
-                    capsule_input_shell(cx)
-                        .min_w(rems(11.))
-                        .flex_1()
-                        .child(Input::new(&state.input).appearance(false).small()),
-                );
-            if !state.local.available.is_empty() {
-                let mut models = vec![
-                    (String::new(), t("settings.controller_map.automatic")),
-                    ("xb360".into(), "Xbox 360".into()),
-                    ("xbox-series".into(), "Xbox Series".into()),
-                    ("ds5".into(), "DualSense".into()),
-                    ("deck".into(), "Steam Deck".into()),
-                ];
-                models.retain(|(id, _)| id.is_empty() || state.local.available.contains(id));
-                let current = state
-                    .output
-                    .as_deref()
-                    .or_else(|| linked.map(|l| l.output.as_str()))
-                    .unwrap_or_default();
-                link_row =
-                    link_row.child(self.universal_choice("controller-output", models, current, cx));
-            }
-            if linked.is_some() {
-                let id = layout.id.clone();
-                link_row = link_row.child(
-                    action("controller-unlink", "settings.igdb.forget")
-                        .disabled(state.busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.local_change(LocalAction::Unlink(id.clone()), cx)
-                        })),
+        let current = state.preview_id.as_deref().unwrap_or(&p.active);
+        let layout = p.resolve(current);
+        let mut detail = col()
+            .gap_3()
+            .border_t_1()
+            .border_color(c.hairline)
+            .pt_3()
+            .pb_1()
+            .child(self.profile_row(prefs, layout.as_ref(), cx));
+        if let Some(layout) = layout {
+            let kind = ButtonMap::from_prefs(prefs).display_kind(Self::actual_kind(cx));
+            detail = detail.child(bindings::preview(&layout, kind, cx));
+            if cfg!(target_os = "macos") {
+                detail = detail.child(
+                    row()
+                        .gap_2()
+                        .child(
+                            Switch::new("controller-ojd")
+                                .checked(state.setup.local.beta)
+                                .disabled(state.busy || state.setup.loading)
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.local_change(LocalAction::Beta(*on), cx)
+                                })),
+                        )
+                        .child(txt_xs_bold("OpenJoystickDriver (beta)", c.fg)),
                 );
             }
-            card = card.child(
-                link_row.child(
-                    action(
-                        "controller-link",
-                        if linked.is_some() {
-                            "settings.saves.ludusavi_check_again"
-                        } else {
-                            "settings.controller_map.universal.link"
-                        },
-                    )
-                    .disabled(state.busy || (cfg!(target_os = "macos") && !state.local.beta))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.local_change(LocalAction::Link(layout.clone()), cx)
-                    })),
-                ),
-            );
-        }
-        if p.resolve("").is_none()
-            && let Some(raw) = p
-                .profiles
-                .iter()
-                .find(|v| v.get("id").and_then(serde_json::Value::as_str) == Some(&p.active))
-            && let Some(layout) = Layout::preview(raw)
+            if !cfg!(target_os = "macos") || state.setup.local.beta {
+                detail = detail.child(self.render_link(layout, cx));
+            }
+        } else if let Some(profile) = p
+            .profiles
+            .iter()
+            .find(|v| v.get("id").and_then(serde_json::Value::as_str) == Some(current))
+            && let Some(layout) = Layout::preview(profile)
         {
-            card = card.child(txt_xs(
-                format!(
-                    "{} · {}",
-                    t("game.action.read_only"),
-                    describe(&layout, Self::actual_kind(cx))
-                ),
-                colors.muted,
+            detail = detail.child(bindings::preview(
+                &layout,
+                ButtonMap::from_prefs(prefs).display_kind(Self::actual_kind(cx)),
+                cx,
+            ));
+        } else if matches!(p.mode.as_str(), "external" | "auto") {
+            detail = detail.child(txt_xs(
+                t("settings.controller_map.universal.empty"),
+                c.muted,
             ));
         }
-        if let Some(status) = &state.status {
-            card = card.child(txt_xs(status.clone(), colors.fg))
+        if let Some((message, error)) = &state.message {
+            let mut feedback = wrap_row().gap_2().child(txt_xs(
+                message.clone(),
+                if *error { c.warn_fg } else { c.success_fg },
+            ));
+            if let Some(id) = &state.recent
+                && id != &p.active
+                && let Some(layout) = p.resolve(id)
+            {
+                feedback = feedback.child(action("controller-use", "settings.umu.use").on_click(
+                    cx.listener(move |this, _, w, cx| {
+                        this.choose(Field::Profile, layout.id.clone(), w, cx);
+                    }),
+                ));
+            }
+            detail = detail.child(feedback);
         }
-        card.into_any_element()
+        panel.child(detail).into_any_element()
+    }
+
+    fn render_link(&self, layout: Layout, cx: &mut Context<Self>) -> Div {
+        let c = UiColors::of(cx);
+        let state = &self.universal;
+        let setup = &state.setup;
+        let mut line = wrap_row()
+            .gap_2()
+            .w_full()
+            .border_t_1()
+            .border_color(c.hairline)
+            .pt_2()
+            .child(txt_xs_bold(engine(), c.fg));
+        if setup.loading {
+            return line.child(txt_xs(t("settings.common.loading"), c.muted));
+        }
+        let linked = setup.local.matching(&layout);
+        if cfg!(windows) {
+            if let Some(l) = linked {
+                line = line.child(
+                    txt_xs(l.target.clone(), c.muted)
+                        .max_w(rems(14.))
+                        .truncate(),
+                );
+            }
+            line = line.child(
+                capsule_input_shell(cx)
+                    .min_w(rems(10.))
+                    .max_w(rems(22.))
+                    .flex_1()
+                    .child(
+                        Input::new(&state.input)
+                            .appearance(false)
+                            .small()
+                            .disabled(state.busy),
+                    ),
+            );
+        } else {
+            let targets = setup.target_names();
+            if targets.is_empty() {
+                if setup.choices.is_some() {
+                    let key = if cfg!(target_os = "linux") {
+                        "settings.controller_map.overview.no_controller_title"
+                    } else {
+                        "settings.controller_map.universal.no_profiles"
+                    };
+                    line = line.child(txt_xs(t(key), c.muted));
+                }
+                return line.child(
+                    action("controller-retry", "settings.common.retry")
+                        .icon(IconName::RefreshCw)
+                        .on_click(cx.listener(|this, _, _, cx| this.discover(cx))),
+                );
+            }
+            let id = setup.target(&layout);
+            line = line.child(self.picker(Field::Target, targets, id, cx));
+            if let Some(choices) = &setup.choices
+                && !choices.outputs.is_empty()
+            {
+                let mut models = vec![(String::new(), t("settings.controller_map.automatic"))];
+                for (key, label) in [
+                    ("xb360", "Xbox 360"),
+                    ("xbox-series", "Xbox Series"),
+                    ("ds5", "DualSense"),
+                    ("deck", "Steam Deck"),
+                ] {
+                    if choices.outputs.iter().any(|v| v == key) {
+                        models.push((key.to_owned(), label.into()))
+                    }
+                }
+                if models.len() > 1 || !setup.output(&layout).is_empty() {
+                    line = line.child(
+                        wrap_row()
+                            .gap_1p5()
+                            .child(txt_xs(
+                                t("settings.controller_map.universal.output"),
+                                c.muted,
+                            ))
+                            .child(self.picker(Field::Output, models, setup.output(&layout), cx)),
+                    );
+                }
+            }
+            let refresh = t("settings.common.refresh");
+            line = line.child(
+                Button::new("controller-rescan")
+                    .ghost()
+                    .small()
+                    .rounded_full()
+                    .icon(IconName::RefreshCw)
+                    .tooltip(refresh.clone())
+                    .accessibility_label(refresh)
+                    .disabled(state.busy)
+                    .on_click(cx.listener(|this, _, _, cx| this.discover(cx))),
+            );
+        }
+        let Selection { changed, available } = state.selection(&layout, cx);
+        let label = if state.busy {
+            t("settings.common.loading")
+        } else if !changed {
+            t("settings.saves.ludusavi_check_again")
+        } else if linked.is_some() {
+            t("settings.common.save")
+        } else if cfg!(target_os = "linux") {
+            t("settings.controller_map.universal.link")
+        } else {
+            t("settings.controller_map.overview.confirm_short")
+        };
+        let button = Button::new("controller-link")
+            .debug_selector(|| "controller-link".into())
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .label(label)
+            .disabled(!available || state.busy)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let action = if changed {
+                    LocalAction::Link(layout.clone())
+                } else {
+                    LocalAction::Check(layout.clone())
+                };
+                this.local_change(action, cx)
+            }));
+        let group = line.child(if changed {
+            button.primary()
+        } else {
+            button.outline()
+        });
+        if !cfg!(target_os = "linux") && changed {
+            return col().gap_2().child(group).child(txt_xs(
+                t("settings.controller_map.universal.needs"),
+                c.muted,
+            ));
+        }
+        group
     }
 }

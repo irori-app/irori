@@ -54,15 +54,21 @@ pub struct Change {
     pub after: Snapshot,
 }
 
-/// Available selectable virtual devices. Only polled on a user-initiated check.
-pub async fn outputs() -> Result<Vec<String>> {
-    #[cfg(target_os = "linux")]
+/// A read-only snapshot for the setup picker. IDs stay local to this machine.
+#[derive(Default, Clone, Debug)]
+pub struct Choices {
+    pub targets: Vec<(String, String)>,
+    pub outputs: Vec<String>,
+}
+
+pub async fn choices() -> Result<Choices> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        host::outputs().await
+        host::choices().await
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        Ok(Vec::new())
+        Ok(Choices::default())
     }
 }
 

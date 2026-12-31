@@ -168,7 +168,12 @@ impl Layout {
         let map = prefs
             .remaps_for_profile(prefs.active_game_profile_id())?
             .get(device)?;
-        let bindings=map.iter().map(|(src,dst)|json!({"input":format!("button.{src}"),"action":format!("button.{dst}")})).collect::<Vec<_>>();
+        let bindings = map.iter()
+            .filter(|(src, dst)| src != dst)
+            .map(|(src, dst)| {
+                json!({"input": format!("button.{src}"), "action": format!("button.{dst}")})
+            })
+            .collect::<Vec<_>>();
         Self::decode(
             &json!({"schema_version":1,"revision":1,"id":id,"name":name,"bindings":bindings}),
         )
@@ -296,6 +301,22 @@ mod tests {
         assert_eq!(p.profiles.first(), Some(&value));
         assert!(Layout::preview(&value).is_some());
     }
+    #[test]
+    fn portable_copy_skips_identity_bindings() {
+        let mut p = ControllerPrefs::default();
+        p.calibrations.insert(
+            "pad".into(),
+            [
+                ("south".into(), "east".into()),
+                ("north".into(), "north".into()),
+            ]
+            .into(),
+        );
+        let copy = Layout::from_native(&p, "pad", "copy", "Copy").unwrap();
+        assert_eq!(copy.bindings.len(), 1);
+        assert_eq!(copy.bindings[0].input, "button.south");
+    }
+
     #[test]
     fn reject_conflicts_unsafe_actions_and_out_of_range_values() {
         let p = Preferences::default();
