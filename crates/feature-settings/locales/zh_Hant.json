@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "十字鍵 ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "十字鍵 ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "控制器系統",
+  "settings.controller_map.universal.profile": "通用設定檔",
   "settings.controller_map.wizard.cleared_toast": "已清除 {controller} 的校正",
   "settings.controllers.battery.charging": "充電中 {level}%",
   "settings.controllers.battery.full": "已充飽",

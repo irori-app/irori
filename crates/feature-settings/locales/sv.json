@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Styrkors ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Styrkors ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "Kontrollsystem",
+  "settings.controller_map.universal.profile": "Universell profil",
   "settings.controller_map.wizard.cleared_toast": "Kalibrering för {controller} rensad",
   "settings.controllers.battery.charging": "Laddar {level} %",
   "settings.controllers.battery.full": "Laddad",

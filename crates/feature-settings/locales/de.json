@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Steuerkreuz ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Steuerkreuz ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "Controller-System",
+  "settings.controller_map.universal.profile": "Universelles Profil",
   "settings.controller_map.wizard.cleared_toast": "Kalibrierung für {controller} gelöscht",
   "settings.controllers.battery.charging": "Lädt ({level} %)",
   "settings.controllers.battery.full": "Aufgeladen",

@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Croix ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Croix ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "Gestion de la manette",
+  "settings.controller_map.universal.profile": "Profil universel",
   "settings.controller_map.wizard.cleared_toast": "Calibrage effacé pour {controller}",
   "settings.controllers.battery.charging": "En charge ({level} %)",
   "settings.controllers.battery.full": "Chargée",

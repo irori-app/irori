@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Yön tuşları ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Yön tuşları ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "Kontrolcü sistemi",
+  "settings.controller_map.universal.profile": "Evrensel profil",
   "settings.controller_map.wizard.cleared_toast": "{controller} için kalibrasyon temizlendi",
   "settings.controllers.battery.charging": "Şarj oluyor: %{level}",
   "settings.controllers.battery.full": "Şarj dolu",

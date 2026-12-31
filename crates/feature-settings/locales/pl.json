@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Krzyżak ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Krzyżak ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "System kontrolera",
+  "settings.controller_map.universal.profile": "Profil uniwersalny",
   "settings.controller_map.wizard.cleared_toast": "Wyczyszczono kalibrację dla {controller}",
   "settings.controllers.battery.charging": "Ładowanie {level}%",
   "settings.controllers.battery.full": "Naładowany",

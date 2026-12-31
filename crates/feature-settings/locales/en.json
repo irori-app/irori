@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "D-pad ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "D-pad ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "Controller system",
+  "settings.controller_map.universal.profile": "Universal profile",
   "settings.controller_map.wizard.cleared_toast": "Cleared calibration for {controller}",
   "settings.controllers.battery.charging": "Charging {level}%",
   "settings.controllers.battery.full": "Charged",

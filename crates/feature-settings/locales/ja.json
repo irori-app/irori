@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "十字キー ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "十字キー ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "コントローラー方式",
+  "settings.controller_map.universal.profile": "共通プロファイル",
   "settings.controller_map.wizard.cleared_toast": "{controller} の調整をクリアしました",
   "settings.controllers.battery.charging": "充電中 {level}%",
   "settings.controllers.battery.full": "充電完了",

@@ -421,6 +421,8 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Croce direzionale ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Croce direzionale ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.universal.backend": "Sistema del controller",
+  "settings.controller_map.universal.profile": "Profilo universale",
   "settings.controller_map.wizard.cleared_toast": "Calibrazione cancellata per {controller}",
   "settings.controllers.battery.charging": "In carica ({level}%)",
   "settings.controllers.battery.full": "Carico",
