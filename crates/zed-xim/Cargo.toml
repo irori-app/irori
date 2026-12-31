@@ -81,7 +81,7 @@ path = "src/lib.rs"
 
 [dependencies.ahash]
 version = "0.8"
-features = ["compile-time-rng"]
+features = ["runtime-rng"]
 default-features = false
 
 [dependencies.hashbrown]
