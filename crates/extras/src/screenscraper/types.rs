@@ -96,6 +96,7 @@ pub struct GameMedia {
     pub wheel: Option<String>,
     pub fanart: Option<String>,
     pub screenshot: Option<String>,
+    pub manual: Option<String>,
 }
 
 /// Parsed game record from `jeuInfos.php`.

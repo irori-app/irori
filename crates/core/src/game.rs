@@ -561,6 +561,9 @@ pub struct ExtraInfo {
     /// Operating systems the store page lists builds for (Steam `platforms`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supported_platforms: Vec<InstallPlatform>,
+    /// Local manual file provided by the store or collection (e.g. eXo, ScreenScraper).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_path: Option<String>,
 }
 
 /// A critics' score, 0–100, and who gives it.

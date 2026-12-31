@@ -298,6 +298,10 @@ impl Store<irori_settings_schema::GameSettings> for EmulationStore {
                     .map(|p| exo::media::path_to_file_url(p))
                     .collect(),
                 details_from: Some(exo.collection.id().to_string()),
+                manual_path: exo
+                    .manual_path
+                    .filter(|p| p.is_file())
+                    .map(|p| p.to_string_lossy().into_owned()),
                 ..Default::default()
             });
         }

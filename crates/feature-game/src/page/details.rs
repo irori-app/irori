@@ -377,7 +377,7 @@ impl GamePage {
     }
 
     pub(super) fn all_web_links(&self, cx: &App) -> Vec<(String, String)> {
-        let own = crate::links::of(&self.id, cx);
+        let own = irori_ui_dialogs::links::of(&self.id, cx);
         known_links(
             gog_product_id(&self.id),
             self.steam_link.app_id(),
@@ -407,7 +407,7 @@ impl GamePage {
                 .into_any_element(),
             );
         }
-        let has_own = !crate::links::of(&self.id, cx).is_empty();
+        let has_own = !irori_ui_dialogs::links::of(&self.id, cx).is_empty();
         for (i, (name, url)) in self.all_web_links(cx).into_iter().enumerate() {
             buttons.push(
                 chip_btn(("game-link", i), Some(IconName::ExternalLink), name.into())
@@ -431,7 +431,7 @@ impl GamePage {
         edit = edit
             .tooltip(t("game.links.edit"))
             .on_click(move |_, w, cx| {
-                crate::links::open_links_dialog(id.clone(), w, cx);
+                irori_ui_dialogs::links::open_links_dialog(id.clone(), w, cx);
             });
         let head = between_row().child(lbl).child(edit);
         let mut box_ = v_flex().w_full().pt_2().gap_2().border_t_1();

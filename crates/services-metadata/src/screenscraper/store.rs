@@ -29,6 +29,8 @@ pub struct ScreenScraperEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screenshot: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub manual: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub synopsis: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub developer: Option<String>,
@@ -52,6 +54,7 @@ impl ScreenScraperEntry {
             && self.logo.is_none()
             && self.fanart.is_none()
             && self.screenshot.is_none()
+            && self.manual.is_none()
             && self.synopsis.is_none()
             && self.developer.is_none()
             && self.publisher.is_none()

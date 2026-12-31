@@ -550,6 +550,38 @@ impl GamePage {
                         }),
                 )
             })
+            .when(!self.manuals.entries.is_empty(), |row| {
+                let count = self.manuals.entries.len();
+                let (label, tip) = if count == 1 {
+                    let name = self
+                        .manuals
+                        .entries
+                        .first()
+                        .map(|m| SharedString::from(m.display_name.clone()))
+                        .unwrap_or_else(|| t("game.manuals.button"));
+                    (t("game.manuals.button"), name)
+                } else {
+                    (
+                        t_args(
+                            "game.manuals.button_count",
+                            &[("count", &count.to_string())],
+                        ),
+                        t("game.manuals.tooltip"),
+                    )
+                };
+                row.child(
+                    Button::new("game-manual")
+                        .outline()
+                        .small()
+                        .rounded(PILL)
+                        .icon(IconName::BookOpen)
+                        .label(label)
+                        .tooltip(tip)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_manuals(window, cx);
+                        })),
+                )
+            })
             .when(!self.primary_hosts_game_menu(cx), |row| {
                 let btn = tool_icon_btn("game-more", IconName::Ellipsis, "game.hero.more_actions");
                 row.child(self.more_menu_trigger(btn, game, cx))

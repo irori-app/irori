@@ -686,3 +686,45 @@ fn win9x_vhd_inspection_and_apple2gs_config_translation_work_offline() {
     let picked = find_story_file(&if_dir, &exo.join("eXo/eXoIF/!if/photopia")).unwrap();
     assert!(picked.ends_with("photopia.gblorb"));
 }
+
+#[tokio::test]
+async fn exo_extra_info_exposes_resolved_manual_path() {
+    use irori_core::{EventBus, Store as _};
+
+    let dir = tempfile::tempdir().unwrap();
+    let exo = dir.path().join("eXoDOS");
+    let xml = r#"<LaunchBox>
+  <Game>
+    <Title>DOOM</Title>
+    <Platform>MS-DOS</Platform>
+    <ApplicationPath>eXo\eXoDOS\!dos\doom\DOOM (1993).bat</ApplicationPath>
+    <ManualPath>Manuals\MS-DOS\DOOM.pdf</ManualPath>
+  </Game>
+</LaunchBox>"#;
+    touch(&exo.join("Data/Platforms/MS-DOS.xml"), xml.as_bytes());
+    touch(&exo.join("eXo/eXoDOS/!dos/doom/dosbox.conf"), b"[autoexec]");
+    touch(&exo.join("eXo/eXoDOS/doom/DOOM.EXE"), b"MZ");
+    let manual = exo.join("Manuals/MS-DOS/DOOM.pdf");
+    touch(&manual, b"%PDF-1.4\n%%EOF");
+
+    let entries = scan_root(&exo, &exo);
+    assert_eq!(entries.len(), 1);
+    let app_name = entries[0].app_name.clone();
+
+    let cfg = dir.path().join("cfg");
+    let cache = dir.path().join("cache");
+    let exo_for_settings = exo.clone();
+    let settings: irori_settings_schema::SettingsFn = std::sync::Arc::new(move || {
+        std::sync::Arc::new(irori_settings_schema::AppSettings {
+            rom_folders: vec![exo_for_settings.display().to_string()],
+            ..Default::default()
+        })
+    });
+    let store = crate::EmulationStore::with_dirs(EventBus::new(), settings, cfg, cache);
+    store.refresh(false).await.unwrap();
+    let extra = store.extra_info(&app_name).await.unwrap();
+    assert_eq!(
+        extra.manual_path.as_deref().map(Path::new),
+        Some(manual.as_path())
+    );
+}

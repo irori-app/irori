@@ -499,6 +499,7 @@ impl UserDataService {
                 o.developer = old.developer.clone();
                 o.publisher = old.publisher.clone();
                 o.genres = old.genres.clone();
+                o.manual_path = old.manual_path.clone();
             }
             put_overrides(d, &id.key(), o);
         });
@@ -532,6 +533,17 @@ impl UserDataService {
     pub fn set_links(&self, id: &GameId, links: Vec<irori_core::GameLink>) {
         self.update(Some(id), |d| {
             edit_overrides(d, &id.key(), |o| o.links = links)
+        });
+    }
+
+    /// Set or clear the user's local manual file path for `id`.
+    pub fn set_manual_path(&self, id: &GameId, path: Option<String>) {
+        let cleaned = path.and_then(|raw| {
+            let trimmed = raw.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        });
+        self.update(Some(id), |d| {
+            edit_overrides(d, &id.key(), |o| o.manual_path = cleaned)
         });
     }
 

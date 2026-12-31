@@ -24,8 +24,10 @@ pub mod hidden_lock;
 pub mod journal;
 mod launcher_problem;
 pub mod library_model;
+pub mod links;
 pub mod log_viewer;
 pub mod lutris_summary;
+pub mod manuals;
 mod missing_files;
 #[cfg(target_os = "linux")]
 pub mod next_hud;

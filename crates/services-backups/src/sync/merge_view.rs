@@ -378,6 +378,7 @@ pub fn shared_overrides(o: &GameOverrides) -> Option<GameOverrides> {
         preview_video: None,
         preview_audio: None,
         preview_audio_main_track: None,
+        manual_path: None,
         hide_from_home: o.hide_from_home,
     };
     (!shared.is_empty()).then_some(shared)
@@ -410,6 +411,7 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         preview_video: local.preview_video.clone(),
         preview_audio: local.preview_audio.clone(),
         preview_audio_main_track: local.preview_audio_main_track.clone(),
+        manual_path: local.manual_path.clone(),
         hide_from_home: shared.hide_from_home,
     }
 }
@@ -450,6 +452,7 @@ fn keep_all_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverr
         preview_video: local.preview_video.clone(),
         preview_audio: local.preview_audio.clone(),
         preview_audio_main_track: local.preview_audio_main_track.clone(),
+        manual_path: local.manual_path.clone(),
         hide_from_home: shared.hide_from_home,
     }
 }
@@ -503,6 +506,7 @@ fn overrides_without_local_art(
             preview_video: None,
             preview_audio: None,
             preview_audio_main_track: None,
+            manual_path: None,
             hide_from_home: loc.map(|o| o.hide_from_home).unwrap_or_default(),
         };
         if !merged.is_empty() {
@@ -637,6 +641,50 @@ mod art_media_sync_tests {
         assert_eq!(
             merged_off.preview_audio_main_track.as_deref(),
             Some("01_No_Escape.mp3")
+        );
+    }
+
+    #[test]
+    fn manual_path_stays_local_only_across_sync_modes() {
+        let local = GameOverrides {
+            title: Some("DOOM".into()),
+            manual_path: Some("/games/doom/manual.pdf".into()),
+            ..Default::default()
+        };
+        let shared = shared_overrides(&local).expect("title is shared");
+        assert_eq!(shared.manual_path, None);
+
+        let manual_only = GameOverrides {
+            manual_path: Some("/games/doom/manual.pdf".into()),
+            ..Default::default()
+        };
+        assert!(shared_overrides(&manual_only).is_none());
+
+        let mut local_map = BTreeMap::new();
+        local_map.insert("gog:1".to_string(), local.clone());
+        let off_view = overrides_without_local_art(&local_map, None);
+        assert_eq!(
+            off_view
+                .get("gog:1")
+                .and_then(|o| o.as_ref())
+                .unwrap()
+                .manual_path,
+            None
+        );
+
+        let remote = GameOverrides {
+            title: Some("DOOM (1993)".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            with_local_art(remote.clone(), &local)
+                .manual_path
+                .as_deref(),
+            Some("/games/doom/manual.pdf")
+        );
+        assert_eq!(
+            keep_all_local_art(remote, &local).manual_path.as_deref(),
+            Some("/games/doom/manual.pdf")
         );
     }
 }

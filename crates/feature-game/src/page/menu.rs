@@ -309,6 +309,20 @@ fn append_open_and_edit_submenus(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
+    if let Some(page) = ctx.page.as_ref().and_then(|p| p.upgrade())
+        && !page.read(cx).manuals.entries.is_empty()
+    {
+        let page_weak = page.downgrade();
+        open.push(
+            PopupMenuItem::new(t("game.menu.open_manual"))
+                .icon(IconName::BookOpen)
+                .on_click(move |_, window, cx| {
+                    if let Some(p) = page_weak.upgrade() {
+                        p.update(cx, |p, cx| p.open_manuals(window, cx));
+                    }
+                }),
+        );
+    }
     open.push(id_item(
         &ctx.id,
         t("game.menu.captures_folder"),
@@ -431,7 +445,7 @@ fn append_open_and_edit_submenus(
                 t("game.menu.links"),
                 IconName::ExternalLink,
                 false,
-                crate::links::open_links_dialog,
+                irori_ui_dialogs::links::open_links_dialog,
             ))
             .item(id_item_owned(
                 &ctx.id,

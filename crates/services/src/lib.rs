@@ -79,6 +79,7 @@ mod library;
 #[path = "downloads/local_tasks.rs"]
 pub mod local_tasks;
 pub use irori_services_metadata::logo_art;
+pub use irori_services_metadata::manuals;
 pub mod mangohud;
 pub(crate) use irori_platform::network;
 pub use irori_services_hardware::now_playing;

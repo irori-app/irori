@@ -333,6 +333,23 @@ impl GamePage {
                             .child(Icon::new(IconName::Check).xsmall())
                             .child(t("game.extras.done")),
                     )
+                    .children(
+                        path.clone()
+                            .filter(|p| irori_services::manuals::is_supported_manual_ext(p))
+                            .map(|open_path| {
+                                Button::new(eid("extra-open"))
+                                    .ghost()
+                                    .xsmall()
+                                    .label(t("game.manuals.open"))
+                                    .on_click(move |_, window, cx| {
+                                        irori_ui_dialogs::manuals::open_manual_path(
+                                            open_path.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                    })
+                            }),
+                    )
                     .children(path.map(|path| {
                         Button::new(eid("extra-show"))
                             .ghost()

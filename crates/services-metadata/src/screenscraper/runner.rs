@@ -240,7 +240,11 @@ fn completion_notice(
     None
 }
 
-fn unique_title(items: &[super::Candidate], title: &str, system: Option<u32>) -> Option<u64> {
+pub(super) fn unique_title(
+    items: &[super::Candidate],
+    title: &str,
+    system: Option<u32>,
+) -> Option<u64> {
     let sys = system?;
     let mut hits = items.iter().filter(|c| {
         c.system == Some(sys) && c.title.trim().to_lowercase() == title.trim().to_lowercase()
@@ -254,7 +258,7 @@ enum ScrapeOutcome {
     UpToDate,
 }
 
-async fn rom_query(game: &GameInfo) -> GameQuery {
+pub(super) async fn rom_query(game: &GameInfo) -> GameQuery {
     let id = game.id();
     let rom_path = game
         .install
@@ -303,6 +307,7 @@ async fn scrape_one(
         &mut entry.video,
         &mut entry.fanart,
         &mut entry.screenshot,
+        &mut entry.manual,
     ] {
         if slot
             .as_deref()

@@ -121,7 +121,6 @@
   "crates/feature-game/src/install/offline.rs": 5,
   "crates/feature-game/src/install/proton.rs": 2,
   "crates/feature-game/src/install/submit.rs": 1,
-  "crates/feature-game/src/links.rs": 1,
   "crates/feature-game/src/manage.rs": 4,
   "crates/feature-game/src/ops.rs": 5,
   "crates/feature-game/src/page/achievements/mod.rs": 1,

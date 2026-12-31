@@ -315,6 +315,118 @@ impl MetadataService {
         p.is_file().then_some(p)
     }
 
+    /// Resolved path to a downloaded ScreenScraper PDF manual for `id`, if present on disk.
+    pub fn screenscraper_manual_for(&self, id: &GameId) -> Option<PathBuf> {
+        let rel = self.screenscraper_entry(id)?.manual?;
+        let p = store::resolve_rel(&rel)?;
+        p.is_file().then_some(p)
+    }
+
+    /// On-demand 1-click ScreenScraper manual download for a single game.
+    /// Returns `Ok(Some(path))` when a valid PDF manual was saved (or already exists),
+    /// or `Ok(None)` when ScreenScraper has no manual for this game.
+    pub async fn fetch_screenscraper_manual(&self, id: &GameId) -> Result<Option<PathBuf>> {
+        if let Some(existing) = self.screenscraper_manual_for(id) {
+            return Ok(Some(existing));
+        }
+        if !self.is_online() {
+            anyhow::bail!("Cannot download manuals while offline");
+        }
+        self.ensure_screenscraper_dev_loaded().await;
+        let creds = jobs::credentials()
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let client = Client::new();
+        self.fetch_screenscraper_manual_with_client(id, &client, &creds)
+            .await
+    }
+
+    pub(crate) async fn fetch_screenscraper_manual_with_client(
+        &self,
+        id: &GameId,
+        client: &Client,
+        creds: &UserCredentials,
+    ) -> Result<Option<PathBuf>> {
+        let game = self
+            .game(id)
+            .ok_or_else(|| anyhow::anyhow!("Game not found in library"))?;
+        let query = runner::rom_query(&game).await;
+        let approved = self
+            .screenscraper
+            .queue
+            .lock()
+            .approved
+            .get(&id.key())
+            .copied();
+        let rec = if let Some(key) = approved {
+            client.by_id(creds, key).await
+        } else {
+            let found = match client.game_infos(creds, &query).await {
+                Ok(rec) => Some(rec),
+                Err(ScrapeError::NotFound) => None,
+                Err(e) => return Err(e.into()),
+            };
+            if let Some(rec) = found
+                .filter(|r| r.verified && query.system_id.is_none_or(|sys| r.system == Some(sys)))
+            {
+                Ok(rec)
+            } else {
+                let records = match client
+                    .search_games(creds, &game.title, query.system_id)
+                    .await
+                {
+                    Ok(v) => v,
+                    Err(ScrapeError::NotFound) => return Ok(None),
+                    Err(e) => return Err(e.into()),
+                };
+                let choices = jobs::candidates(&records);
+                let Some(key) = runner::unique_title(&choices, &game.title, query.system_id) else {
+                    return Ok(None);
+                };
+                client.by_id(creds, key).await
+            }
+        }
+        .map_err(anyhow::Error::from)?;
+        let Some(url) = rec.media.manual.as_deref() else {
+            return Ok(None);
+        };
+        let rel = store::game_dir_rel(id)
+            .join("manual.pdf")
+            .to_string_lossy()
+            .into_owned();
+        let dest = store::root().join(&rel);
+        let cancel = CancellationToken::new();
+        client
+            .download_atomic(url, &dest, &cancel)
+            .await
+            .map_err(anyhow::Error::from)?;
+        let check_path = dest.clone();
+        let valid_pdf = self
+            .spawn_blocking(move || crate::manuals::validate_manual_path(&check_path))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|r| r);
+        match valid_pdf {
+            Ok((_, crate::manuals::ManualKind::Pdf, _)) => {
+                let mut entry = self.screenscraper_entry(id).unwrap_or_default();
+                entry.manual = Some(rel);
+                self.screenscraper_save_entry(id, entry)
+                    .await
+                    .map_err(anyhow::Error::from)?;
+                Ok(Some(dest))
+            }
+            Ok(_) | Err(_) => {
+                if let Err(e) = tokio::fs::remove_file(&dest).await {
+                    tracing::debug!(
+                        "cleaning up invalid manual download {}: {e}",
+                        dest.display()
+                    );
+                }
+                anyhow::bail!("Downloaded ScreenScraper manual was not a valid PDF file");
+            }
+        }
+    }
+
     pub(crate) async fn screenscraper_save_entry(
         &self,
         id: &GameId,
