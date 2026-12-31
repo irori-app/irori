@@ -422,6 +422,8 @@
   "settings.controller_map.overview.volume_dpad_vertical": "Cruceta ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
   "settings.controller_map.universal.backend": "Sistema de mando",
+  "settings.controller_map.universal.fallback": "Usar Irori como alternativa",
+  "settings.controller_map.universal.missing": "No disponible",
   "settings.controller_map.universal.profile": "Perfil universal",
   "settings.controller_map.wizard.cleared_toast": "Calibración borrada para {controller}",
   "settings.controllers.battery.charging": "Cargando ({level} %)",

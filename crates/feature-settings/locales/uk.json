@@ -422,6 +422,8 @@
   "settings.controller_map.overview.volume_dpad_vertical": "Хрестовина ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
   "settings.controller_map.universal.backend": "Система геймпада",
+  "settings.controller_map.universal.fallback": "Використовувати Irori як резерв",
+  "settings.controller_map.universal.missing": "Недоступно",
   "settings.controller_map.universal.profile": "Універсальний профіль",
   "settings.controller_map.wizard.cleared_toast": "Калібрування для {controller} очищено",
   "settings.controllers.battery.charging": "Заряджається: {level}%",

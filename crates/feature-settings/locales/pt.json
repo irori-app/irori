@@ -422,6 +422,8 @@
   "settings.controller_map.overview.volume_dpad_vertical": "Direcional ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
   "settings.controller_map.universal.backend": "Sistema de comando",
+  "settings.controller_map.universal.fallback": "Usar o Irori como alternativa",
+  "settings.controller_map.universal.missing": "Indisponível",
   "settings.controller_map.universal.profile": "Perfil universal",
   "settings.controller_map.wizard.cleared_toast": "Calibração limpa para {controller}",
   "settings.controllers.battery.charging": "A carregar {level}%",

@@ -422,6 +422,8 @@
   "settings.controller_map.overview.volume_dpad_vertical": "Křížový ovladač ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
   "settings.controller_map.universal.backend": "Systém ovladače",
+  "settings.controller_map.universal.fallback": "Použít Irori jako zálohu",
+  "settings.controller_map.universal.missing": "Nedostupné",
   "settings.controller_map.universal.profile": "Univerzální profil",
   "settings.controller_map.wizard.cleared_toast": "Kalibrace pro {controller} vymazána",
   "settings.controllers.battery.charging": "Nabíjení {level} %",

@@ -422,6 +422,8 @@
   "settings.controller_map.overview.volume_dpad_vertical": "방향 패드 ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
   "settings.controller_map.universal.backend": "컨트롤러 시스템",
+  "settings.controller_map.universal.fallback": "대안으로 Irori 사용",
+  "settings.controller_map.universal.missing": "사용 불가",
   "settings.controller_map.universal.profile": "범용 프로필",
   "settings.controller_map.wizard.cleared_toast": "{controller}의 보정을 지웠습니다",
   "settings.controllers.battery.charging": "충전 중 {level}%",
