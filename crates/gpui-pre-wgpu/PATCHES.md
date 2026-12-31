@@ -1,6 +1,6 @@
 # gpui-pre-wgpu, patched
 
-reviewed: 2026-12-23
+reviewed: 2026-12-31
 
 GPUI's cross-platform `wgpu` renderer, copied unchanged from crates.io's `gpui-pre-wgpu` 0.3.9
 (a snapshot of Zed's `gpui_wgpu` at `93d745668805029476e6d7fbb19652116fed51de`,
@@ -143,3 +143,41 @@ Now:
 - Trimmed the optional `image` dependency features to match `gpui-pre`
   (`bmp`, `gif`, `ico`, `jpeg`, `png`, `qoi`, `webp`), avoiding unused
   `exr`/`tiff`/`rayon` codecs in test and bench builds.
+
+### Error-scoped atlas/buffer creation and bounded device recovery on VRAM exhaustion (`src/wgpu_context.rs`, `src/wgpu_atlas.rs`, `src/wgpu_renderer.rs`)
+
+In `wgpu-core` 29.0.4, `Device::create_texture` and `Device::create_buffer` treat
+`OutOfMemory` as non-fatal, so `set_device_lost_callback` never runs when VRAM is
+exhausted. Upstream `WgpuAtlasTextures::push_texture` cached the returned invalid
+`"atlas"` texture and view, triggering cascading `Queue::write_texture` and
+`Queue::submit` validation errors (`Texture with 'atlas' label is invalid` /
+`TextureView with '' label is invalid`). Meanwhile `WgpuRenderer::draw` did not
+observe synchronous errors after `render_frame` (presenting unrendered blank
+frames), and its failure counter reset to `0` after 6 failures, looping forever
+without escalating to `WgpuRenderer::recover()`.
+
+Now:
+
+- `wgpu_context.rs` formats `wgpu::Error::OutOfMemory` with its lower-level
+  source context, exposes `capture_device_error` (synchronous `OutOfMemory`,
+  `Validation`, and `Internal` error scopes on native `wgpu-core`), and adds
+  `DeviceErrorState::{record_error, mark_device_lost}`.
+- `WgpuAtlasTextures::push_texture` checks error scopes around `create_texture`
+  and `create_view` on native targets, records failures in `DeviceErrorState`,
+  latches per-frame OOM/internal failures to avoid repeated failing allocations
+  within one paint pass, and returns `Err` without caching invalid textures or
+  calling `Queue::write_texture`. `WgpuRendererCore::grow_instance_data` guards
+  instance buffer/texture growth the same way so existing valid buffers stay
+  intact on OOM.
+- `WgpuRenderer::draw` observes pending errors before acquiring a surface frame
+  and immediately after `render_frame` (discarding unrendered swapchain images
+  when `!self.device_lost()` instead of presenting blank frames, while keeping
+  PR #1007's present-and-destroy path on real wgpu device loss).
+- `GpuErrorRecovery` replaces the looping `1..6 -> 0` counter with 2 bounded
+  soft resets (clearing path intermediates, `atlas_texture_bind_groups`, and
+  `self.atlas`, then polling the device) before escalating to
+  `DeviceErrorState::mark_device_lost()` and `WgpuRenderer::recover()`.
+- `WgpuRenderer::recover` clears the atlas before context recreation, exposes
+  `recovery_backoff_remaining()` with exponential backoff (`1s -> 2s -> 4s -> 5s`
+  cap, preserved across renderer replacement until a clean frame presents), and
+  runs the `350 ms` stabilization sleep only on the first attempt.

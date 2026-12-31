@@ -7,7 +7,9 @@ use gpui::{
 use parking_lot::Mutex;
 use std::{borrow::Cow, ops, sync::Arc};
 
-use crate::WgpuContext;
+#[cfg(not(target_family = "wasm"))]
+use crate::capture_device_error;
+use crate::{DeviceErrorState, WgpuContext};
 
 fn device_size_to_etagere(size: Size<DevicePixels>) -> etagere::Size {
     size2(size.width.0, size.height.0)
@@ -25,6 +27,8 @@ pub struct WgpuAtlas(Mutex<AtlasState<WgpuAtlasTextures>>);
 struct WgpuAtlasTextures {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
+    errors: Option<Arc<DeviceErrorState>>,
+    allocation_failed_this_frame: bool,
     max_texture_size: u32,
     color_texture_format: wgpu::TextureFormat,
     storage: WgpuAtlasStorage,
@@ -43,10 +47,22 @@ impl WgpuAtlas {
         queue: Arc<wgpu::Queue>,
         color_texture_format: wgpu::TextureFormat,
     ) -> Self {
+        Self::new_with_errors(device, queue, color_texture_format, None)
+    }
+
+    #[doc(hidden)]
+    pub fn new_with_errors(
+        device: Arc<wgpu::Device>,
+        queue: Arc<wgpu::Queue>,
+        color_texture_format: wgpu::TextureFormat,
+        errors: Option<Arc<DeviceErrorState>>,
+    ) -> Self {
         let max_texture_size = device.limits().max_texture_dimension_2d;
         WgpuAtlas(Mutex::new(AtlasState::new(WgpuAtlasTextures {
             device,
             queue,
+            errors,
+            allocation_failed_this_frame: false,
             max_texture_size,
             color_texture_format,
             storage: WgpuAtlasStorage::default(),
@@ -55,14 +71,36 @@ impl WgpuAtlas {
     }
 
     pub fn from_context(context: &WgpuContext) -> Self {
-        Self::new(
+        Self::new_with_errors(
             context.device.clone(),
             context.queue.clone(),
             context.color_texture_format(),
+            Some(Arc::clone(context.errors())),
         )
     }
 
-    pub fn before_frame(&self) {}
+    pub fn before_frame(&self) {
+        self.0.lock().backend.allocation_failed_this_frame = false;
+    }
+
+    #[doc(hidden)]
+    pub fn set_max_texture_size_for_test(&self, max_texture_size: u32) {
+        self.0.lock().backend.max_texture_size = max_texture_size;
+    }
+
+    #[doc(hidden)]
+    pub fn contains_key(&self, key: &AtlasKey) -> bool {
+        self.0.lock().contains(key)
+    }
+
+    #[doc(hidden)]
+    pub fn page_count(&self, kind: AtlasTextureKind) -> usize {
+        self.0.lock().backend.storage[kind]
+            .textures
+            .iter()
+            .filter(|slot| slot.is_some())
+            .count()
+    }
 
     /// Returns the view backing `id`, or `None` once every tile in it has been
     /// removed. A scene can still reference such a texture when a cached view
@@ -88,6 +126,7 @@ impl WgpuAtlas {
     /// Use this for incremental recovery when the device is still valid.
     pub fn clear(&self) {
         self.0.lock().clear(|textures| {
+            textures.allocation_failed_this_frame = false;
             textures.storage = WgpuAtlasStorage::default();
         });
     }
@@ -98,6 +137,9 @@ impl WgpuAtlas {
         self.0.lock().clear(|textures| {
             textures.device = context.device.clone();
             textures.queue = context.queue.clone();
+            textures.errors = Some(Arc::clone(context.errors()));
+            textures.allocation_failed_this_frame = false;
+            textures.max_texture_size = context.device.limits().max_texture_dimension_2d;
             textures.color_texture_format = context.color_texture_format();
             textures.storage = WgpuAtlasStorage::default();
         });
@@ -160,7 +202,7 @@ impl WgpuAtlasTextures {
         &mut self,
         size: Size<DevicePixels>,
         texture_kind: AtlasTextureKind,
-    ) -> Option<AtlasTile> {
+    ) -> Result<AtlasTile> {
         let oversized =
             size.width > DEFAULT_ATLAS_SIZE.width || size.height > DEFAULT_ATLAS_SIZE.height;
         if !oversized {
@@ -172,12 +214,89 @@ impl WgpuAtlasTextures {
                 .filter(|texture| !texture.oversized)
                 .find_map(|texture| texture.allocate(size))
             {
-                return Some(tile);
+                return Ok(tile);
             }
         }
 
-        let texture = self.push_texture(size, texture_kind, oversized);
-        texture.allocate(size)
+        let texture = self.push_texture(size, texture_kind, oversized)?;
+        texture
+            .allocate(size)
+            .context("atlas page allocation failed")
+    }
+
+    fn create_atlas_texture(
+        &mut self,
+        size: Size<DevicePixels>,
+        format: wgpu::TextureFormat,
+    ) -> Result<(wgpu::Texture, wgpu::TextureView)> {
+        if self
+            .errors
+            .as_ref()
+            .is_some_and(|errors| errors.device_lost())
+        {
+            anyhow::bail!("GPU device lost while creating atlas texture");
+        }
+        if self.allocation_failed_this_frame {
+            anyhow::bail!("atlas texture allocation already failed in this frame");
+        }
+
+        let desc = wgpu::TextureDescriptor {
+            label: Some("atlas"),
+            size: wgpu::Extent3d {
+                width: size.width.0 as u32,
+                height: size.height.0 as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        };
+
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let (texture, error) =
+                capture_device_error(&self.device, || self.device.create_texture(&desc));
+            if let Some(err) = error {
+                if err.is_oom_or_internal {
+                    self.allocation_failed_this_frame = true;
+                }
+                if let Some(errors) = &self.errors {
+                    errors.record_error(err.message.clone());
+                }
+                anyhow::bail!("failed to create atlas texture: {}", err.message);
+            }
+            if self
+                .errors
+                .as_ref()
+                .is_some_and(|errors| errors.device_lost())
+            {
+                anyhow::bail!("GPU device lost while creating atlas texture");
+            }
+
+            let (view, view_error) = capture_device_error(&self.device, || {
+                texture.create_view(&wgpu::TextureViewDescriptor::default())
+            });
+            if let Some(err) = view_error {
+                if err.is_oom_or_internal {
+                    self.allocation_failed_this_frame = true;
+                }
+                if let Some(errors) = &self.errors {
+                    errors.record_error(err.message.clone());
+                }
+                anyhow::bail!("failed to create atlas texture view: {}", err.message);
+            }
+            Ok((texture, view))
+        }
+
+        #[cfg(target_family = "wasm")]
+        {
+            let texture = self.device.create_texture(&desc);
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            Ok((texture, view))
+        }
     }
 
     fn push_texture(
@@ -185,7 +304,7 @@ impl WgpuAtlasTextures {
         min_size: Size<DevicePixels>,
         kind: AtlasTextureKind,
         oversized: bool,
-    ) -> &mut WgpuAtlasTexture {
+    ) -> Result<&mut WgpuAtlasTexture> {
         let max_texture_size = self.max_texture_size as i32;
         let max_atlas_size = Size {
             width: DevicePixels(max_texture_size),
@@ -202,22 +321,7 @@ impl WgpuAtlasTextures {
             AtlasTextureKind::Subpixel | AtlasTextureKind::Polychrome => self.color_texture_format,
         };
 
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("atlas"),
-            size: wgpu::Extent3d {
-                width: size.width.0 as u32,
-                height: size.height.0 as u32,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (texture, view) = self.create_atlas_texture(size, format)?;
 
         let texture_list = &mut self.storage[kind];
         let index = texture_list.free_list.pop();
@@ -244,14 +348,14 @@ impl WgpuAtlasTextures {
                 .textures
                 .get_mut(ix)
                 .and_then(|t| t.as_mut())
-                .expect("texture must exist")
+                .context("texture must exist")
         } else {
             texture_list.textures.push(Some(atlas_texture));
             texture_list
                 .textures
                 .last_mut()
                 .and_then(|t| t.as_mut())
-                .expect("texture must exist")
+                .context("texture must exist")
         }
     }
 

@@ -132,6 +132,7 @@ enum RefreshState {
         event_loop_token: RegistrationToken,
         frame_start: Instant,
         reschedule: bool,
+        min_delay: Option<Duration>,
     },
 }
 
@@ -151,6 +152,28 @@ fn next_tick_instant(frame_start: Instant, refresh_rate: Duration, now: Instant)
         next += refresh_rate;
     }
     next
+}
+
+fn next_tick_instant_with_min_delay(
+    frame_start: Instant,
+    refresh_rate: Duration,
+    now: Instant,
+    min_delay: Option<Duration>,
+) -> Instant {
+    let next = next_tick_instant(frame_start, refresh_rate, now);
+    match min_delay {
+        Some(delay) => next.max(now + delay),
+        None => next,
+    }
+}
+
+fn merge_min_delay(existing: Option<Duration>, requested: Option<Duration>) -> Option<Duration> {
+    match (existing, requested) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
 }
 
 #[derive(Debug)]
@@ -345,6 +368,14 @@ impl X11ClientStatePtr {
         };
         let mut state = client.0.borrow_mut();
         state.schedule_frame(x_window);
+    }
+
+    pub fn schedule_frame_after(&self, x_window: xproto::Window, delay: Duration) {
+        let Some(client) = self.get_client() else {
+            return;
+        };
+        let mut state = client.0.borrow_mut();
+        state.schedule_frame_with_min_delay(x_window, Some(delay));
     }
 
     pub fn update_ime_position(&self, bounds: Bounds<Pixels>) {
@@ -2156,6 +2187,14 @@ impl X11ClientState {
     }
 
     pub(crate) fn schedule_frame(&mut self, x_window: xproto::Window) {
+        self.schedule_frame_with_min_delay(x_window, None);
+    }
+
+    pub(crate) fn schedule_frame_with_min_delay(
+        &mut self,
+        x_window: xproto::Window,
+        requested_delay: Option<Duration>,
+    ) {
         let Some(window_ref) = self.windows.get_mut(&x_window) else {
             return;
         };
@@ -2174,7 +2213,13 @@ impl X11ClientState {
                     });
                     return;
                 }
-                let deadline = next_frame_deadline(last_frame, refresh_rate, Instant::now());
+                let now = Instant::now();
+                let base_deadline = next_frame_deadline(last_frame, refresh_rate, now);
+                let deadline = match (base_deadline, requested_delay) {
+                    (Some(base), Some(delay)) => Some(base.max(now + delay)),
+                    (None, Some(delay)) => Some(now + delay),
+                    (base, None) => base,
+                };
                 let event_loop_token = self.arm_refresh_timer(x_window, deadline);
                 if let Some(window_ref) = self.windows.get_mut(&x_window) {
                     window_ref.refresh_state = Some(RefreshState::Scheduled {
@@ -2187,6 +2232,7 @@ impl X11ClientState {
                 refresh_rate,
                 event_loop_token,
                 frame_start,
+                min_delay,
                 ..
             }) => {
                 window_ref.refresh_state = Some(RefreshState::Ticking {
@@ -2194,6 +2240,7 @@ impl X11ClientState {
                     event_loop_token,
                     frame_start,
                     reschedule: true,
+                    min_delay: merge_min_delay(min_delay, requested_delay),
                 });
             }
             other => {
@@ -2233,6 +2280,7 @@ impl X11ClientState {
                                         event_loop_token,
                                         frame_start: instant,
                                         reschedule: false,
+                                        min_delay: None,
                                     });
                                     Some(window_ref.window.clone())
                                 }
@@ -2264,12 +2312,14 @@ impl X11ClientState {
                             event_loop_token,
                             frame_start,
                             reschedule,
+                            min_delay,
                         }) => {
                             if reschedule && window_ref.visibility().is_visible() {
-                                let next = next_tick_instant(
+                                let next = next_tick_instant_with_min_delay(
                                     frame_start,
                                     refresh_rate,
                                     Instant::now(),
+                                    min_delay,
                                 );
                                 window_ref.refresh_state = Some(RefreshState::Scheduled {
                                     refresh_rate,
@@ -3438,6 +3488,30 @@ mod tests {
         assert_eq!(
             next_tick_instant(t0, rate, t0 + Duration::from_millis(35)),
             t0 + rate * 3,
+        );
+    }
+
+    #[test]
+    fn recovery_backoff_delay_extends_tick_and_survives_normal_reschedule() {
+        let rate = Duration::from_millis(16);
+        let t0 = Instant::now();
+        let now = t0 + Duration::from_millis(4);
+        let backoff = Duration::from_secs(2);
+
+        // Concurrent normal schedule_frame() (None) must not shorten an active recovery backoff.
+        let merged = merge_min_delay(Some(backoff), None);
+        assert_eq!(merged, Some(backoff));
+        assert_eq!(
+            merge_min_delay(Some(Duration::from_secs(1)), Some(backoff)),
+            Some(backoff)
+        );
+        assert_eq!(
+            next_tick_instant_with_min_delay(t0, rate, now, merged),
+            now + backoff,
+        );
+        assert_eq!(
+            next_tick_instant_with_min_delay(t0, rate, now, None),
+            t0 + rate,
         );
     }
 

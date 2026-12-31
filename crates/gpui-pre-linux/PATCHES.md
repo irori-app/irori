@@ -1,6 +1,6 @@
 # gpui-pre-linux, patched
 
-reviewed: 2026-12-23
+reviewed: 2026-12-31
 
 GPUI's Linux backend, copied unchanged from crates.io's `gpui-pre-linux` 0.3.9
 (Apache-2.0, `LICENSE-APACHE`) and used through `[patch.crates-io]` in the root
@@ -273,3 +273,20 @@ Now:
   `WaylandWindow::activate` also consumes it first before falling back to a
   self-issued attention token, so raising an already-open window uses the
   caller's token too.
+
+### Backoff-paced GPU recovery retries on Wayland and X11 (`src/linux/wayland/{client,window}.rs`, `src/linux/x11/{client,window}.rs`)
+
+When VRAM remains exhausted (or a GPU remains unavailable) after device-loss
+recovery is triggered, retrying `WgpuRenderer::recover()` every refresh interval
+(`16.67 ms`) spams logs and stalls the event loop.
+
+Now:
+
+- `WaylandClientStatePtr::schedule_frame_retry_after` and
+  `X11ClientState::schedule_frame_with_min_delay` (with `min_delay` preserved on
+  `RefreshState::Ticking` across concurrent `schedule_frame()` calls) honor
+  `WgpuRenderer::recovery_backoff_remaining()` while visible, and stay parked
+  with zero timers while hidden or suspended.
+- Both `WaylandWindow::draw` and `X11Window::draw` check
+  `renderer.recovery_backoff_remaining()` before invoking `renderer.recover()`,
+  deferring retries by the backoff duration on cooldown or failed recovery.

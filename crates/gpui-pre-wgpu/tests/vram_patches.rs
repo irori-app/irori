@@ -1,12 +1,16 @@
 use std::borrow::Cow;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AtlasKey, BorderStyle, Bounds, ContentMask, Corners, DevicePixels, Edges, ImageId, Path,
-    PathBuilder, PlatformAtlas as _, Point, Quad, RenderImageParams, Scene, Size, block_on, point,
-    px,
+    AtlasKey, AtlasTextureKind, BorderStyle, Bounds, ContentMask, Corners, DevicePixels, Edges,
+    ImageId, Path, PathBuilder, PlatformAtlas as _, Point, Quad, RenderImageParams, Scene, Size,
+    block_on, point, px,
 };
-use gpui_wgpu::{WgpuAtlas, scene_has_drawable_paths, wgpu};
+use gpui_wgpu::{
+    DeviceErrorState, FrameErrorAction, GpuErrorRecovery, MAX_SOFT_RESET_FAILURES, WgpuAtlas,
+    scene_has_drawable_paths, wgpu,
+};
 
 fn test_device_and_queue() -> anyhow::Result<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     block_on(async {
@@ -163,4 +167,179 @@ fn lazy_path_intermediate_predicate_skips_quad_only_and_empty_path_scenes() {
     path_scene.insert_primitive(scaled_path);
     path_scene.finish();
     assert!(scene_has_drawable_paths(&path_scene));
+}
+
+#[test]
+fn device_error_state_mark_device_lost_and_record_error_notify_observers() {
+    let errors = Arc::new(DeviceErrorState::default());
+    let sibling = Arc::clone(&errors);
+    assert!(!errors.device_lost());
+    assert!(!sibling.device_lost());
+
+    let mut generation = 0;
+    assert_eq!(errors.observe_error(&mut generation), None);
+    errors.record_error("Out of Memory: In Device::create_texture".into());
+    assert_eq!(
+        errors.observe_error(&mut generation).as_deref(),
+        Some("Out of Memory: In Device::create_texture")
+    );
+    assert_eq!(errors.observe_error(&mut generation), None);
+
+    errors.mark_device_lost();
+    assert!(errors.device_lost());
+    assert!(sibling.device_lost());
+}
+
+#[test]
+fn error_recovery_soft_resets_then_escalates_instead_of_looping() {
+    let mut recovery = GpuErrorRecovery::default();
+    for expected_count in 1..=MAX_SOFT_RESET_FAILURES {
+        assert_eq!(
+            recovery.on_frame_error(true),
+            (expected_count, FrameErrorAction::SoftReset)
+        );
+    }
+    assert_eq!(
+        recovery.on_frame_error(true),
+        (
+            MAX_SOFT_RESET_FAILURES + 1,
+            FrameErrorAction::EscalateToDeviceRecovery
+        )
+    );
+    assert_eq!(
+        recovery.on_frame_error(true),
+        (
+            MAX_SOFT_RESET_FAILURES + 2,
+            FrameErrorAction::EscalateToDeviceRecovery
+        )
+    );
+}
+
+#[test]
+fn error_recovery_stops_retrying_without_device_recovery() {
+    let mut recovery = GpuErrorRecovery::default();
+    for expected_count in 1..=MAX_SOFT_RESET_FAILURES {
+        assert_eq!(
+            recovery.on_frame_error(false),
+            (expected_count, FrameErrorAction::SoftReset)
+        );
+    }
+    assert_eq!(
+        recovery.on_frame_error(false),
+        (MAX_SOFT_RESET_FAILURES + 1, FrameErrorAction::StopRetrying)
+    );
+}
+
+#[test]
+fn error_recovery_resets_after_clean_frame_and_preserves_backoff_across_install() {
+    let mut recovery = GpuErrorRecovery::default();
+    let t0 = Instant::now();
+
+    assert_eq!(
+        recovery.on_frame_error(true),
+        (1, FrameErrorAction::SoftReset)
+    );
+    assert_eq!(
+        recovery.on_frame_error(true),
+        (2, FrameErrorAction::SoftReset)
+    );
+    recovery.on_frame_succeeded();
+    assert_eq!(
+        recovery.on_frame_error(true),
+        (1, FrameErrorAction::SoftReset)
+    );
+
+    recovery.record_recovery_attempt(t0);
+    assert_eq!(recovery.consecutive_recoveries(), 1);
+    assert_eq!(recovery.backoff_remaining(t0), Some(Duration::from_secs(1)));
+
+    // Installing a fresh renderer clears the frame-error count while keeping backoff active
+    // until a frame actually presents cleanly.
+    recovery.on_recovery_installed();
+    assert_eq!(recovery.consecutive_recoveries(), 1);
+    assert_eq!(recovery.backoff_remaining(t0), Some(Duration::from_secs(1)));
+    assert_eq!(
+        recovery.on_frame_error(true),
+        (1, FrameErrorAction::SoftReset)
+    );
+
+    recovery.on_frame_succeeded();
+    assert_eq!(recovery.consecutive_recoveries(), 0);
+    assert_eq!(recovery.backoff_remaining(t0), None);
+}
+
+#[test]
+fn recovery_backoff_grows_exponentially_and_caps() {
+    let mut recovery = GpuErrorRecovery::default();
+    let mut now = Instant::now();
+    assert_eq!(recovery.backoff_remaining(now), None);
+
+    let expected = [
+        Duration::from_secs(1),
+        Duration::from_secs(2),
+        Duration::from_secs(4),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+    ];
+    for delay in expected {
+        recovery.record_recovery_attempt(now);
+        assert_eq!(recovery.backoff_remaining(now), Some(delay));
+        assert_eq!(
+            recovery.backoff_remaining(now + delay - Duration::from_millis(1)),
+            Some(Duration::from_millis(1))
+        );
+        now += delay;
+        assert_eq!(recovery.backoff_remaining(now), None);
+    }
+}
+
+#[test]
+fn failed_atlas_texture_creation_does_not_cache_invalid_texture_or_break_subsequent_inserts()
+-> anyhow::Result<()> {
+    let (device, queue) = test_device_and_queue()?;
+    let errors = Arc::new(DeviceErrorState::default());
+    let atlas = WgpuAtlas::new_with_errors(
+        device.clone(),
+        queue,
+        wgpu::TextureFormat::Bgra8Unorm,
+        Some(Arc::clone(&errors)),
+    );
+
+    // Raise max_texture_size above the real device limit so push_texture requests an invalid
+    // extent and deterministically triggers a wgpu::Device::create_texture failure without
+    // losing the device (mirroring non-fatal OutOfMemory on VRAM exhaustion).
+    let oversized_width = device.limits().max_texture_dimension_2d + 1;
+    atlas.set_max_texture_size_for_test(oversized_width);
+
+    let failed_key = make_image_key(100);
+    let failed_size = Size {
+        width: DevicePixels(oversized_width as i32),
+        height: DevicePixels(1),
+    };
+    let failed_bytes = vec![0u8; (oversized_width as usize) * 4];
+    let result = atlas.get_or_insert_with(failed_key.clone(), &mut || {
+        Ok(Some((failed_size, Cow::Borrowed(&failed_bytes))))
+    });
+    assert!(result.is_err(), "invalid atlas creation must return Err");
+    assert!(!atlas.contains_key(&failed_key));
+    assert_eq!(atlas.page_count(AtlasTextureKind::Polychrome), 0);
+
+    // The create_texture failure is recorded for WgpuRenderer::draw, without cascading into
+    // Queue::write_texture invalid-texture validation errors.
+    let mut generation = 0;
+    let recorded = errors
+        .observe_error(&mut generation)
+        .expect("create_texture failure should be recorded in DeviceErrorState");
+    assert!(
+        !recorded.contains("Queue::write_texture"),
+        "unexpected cascading write_texture error: {recorded}"
+    );
+
+    // Subsequent valid tile insertion on the same atlas succeeds cleanly.
+    let valid_tile = insert_tile(&atlas, make_image_key(101), 64, 64);
+    assert!(atlas.get_texture_info(valid_tile.texture_id).is_some());
+    assert_eq!(atlas.page_count(AtlasTextureKind::Polychrome), 1);
+    assert_eq!(errors.observe_error(&mut generation), None);
+    Ok(())
 }

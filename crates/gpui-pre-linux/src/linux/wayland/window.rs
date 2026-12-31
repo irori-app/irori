@@ -137,6 +137,7 @@ pub struct WaylandWindowState {
     active: bool,
     hovered: bool,
     redraw_requested: bool,
+    recovery_retry_delay: Option<Duration>,
     presentation: PresentationState,
     frame_callback: FrameCallback,
     /// From `wp_presentation` feedback.
@@ -645,6 +646,7 @@ impl WaylandWindowState {
             active: false,
             hovered: false,
             redraw_requested: false,
+            recovery_retry_delay: None,
             presentation: PresentationState::Unpresented,
             frame_callback: FrameCallback::None,
             refresh_interval: None,
@@ -796,9 +798,16 @@ impl PresentationState {
     }
 }
 
+fn select_retry_delay(recovery_retry_delay: Option<Duration>, default_interval: Duration) -> Duration {
+    recovery_retry_delay
+        .map(|delay| delay.max(default_interval))
+        .unwrap_or(default_interval)
+}
+
 #[cfg(test)]
 mod presentation_state_tests {
-    use super::PresentationState;
+    use super::{PresentationState, select_retry_delay};
+    use std::time::Duration;
 
     #[test]
     fn failure_tracks_whether_the_surface_has_presented() {
@@ -840,6 +849,20 @@ mod presentation_state_tests {
         assert!(!PresentationState::Presented.requires_presentation());
         assert!(PresentationState::RetryBeforeFirstPresent.requires_presentation());
         assert!(PresentationState::RetryAfterPresent.requires_presentation());
+    }
+
+    #[test]
+    fn recovery_retry_delay_overrides_default_and_clamps_minimum() {
+        let default_interval = Duration::from_micros(16_667);
+        assert_eq!(select_retry_delay(None, default_interval), default_interval);
+        assert_eq!(
+            select_retry_delay(Some(Duration::from_millis(5)), default_interval),
+            default_interval
+        );
+        assert_eq!(
+            select_retry_delay(Some(Duration::from_secs(2)), default_interval),
+            Duration::from_secs(2)
+        );
     }
 }
 
@@ -1086,10 +1109,12 @@ impl WaylandWindowStatePtr {
 
         if state.visibility == WindowVisibility::Hidden && state.surface_unconfigured {
             state.redraw_requested = false;
+            state.recovery_retry_delay = None;
             self.frame_loop.set(FrameLoop::Parked);
             return;
         }
 
+        let recovery_retry_delay = state.recovery_retry_delay.take();
         let frame_loop = self.frame_loop.get();
         if frame_loop == FrameLoop::Presented {
             let Some(refresh_interval) = state.refresh_interval else {
@@ -1130,7 +1155,9 @@ impl WaylandWindowStatePtr {
             let surface_id = state.surface.id();
             let client = state.client.clone();
             drop(state);
-            client.schedule_frame_retry(&surface_id);
+            let delay =
+                select_retry_delay(recovery_retry_delay, super::client::FRAME_RETRY_INTERVAL);
+            client.schedule_frame_retry_after(&surface_id, delay);
             return;
         }
 
@@ -1139,7 +1166,9 @@ impl WaylandWindowStatePtr {
             let surface_id = state.surface.id();
             let client = state.client.clone();
             drop(state);
-            client.schedule_frame_retry(&surface_id);
+            let delay =
+                select_retry_delay(recovery_retry_delay, super::client::FRAME_RETRY_INTERVAL);
+            client.schedule_frame_retry_after(&surface_id, delay);
             return;
         }
 
@@ -1335,6 +1364,7 @@ impl WaylandWindowStatePtr {
             if is_hidden && !initial_configure {
                 state.unconfigure_surface();
                 state.redraw_requested = false;
+                state.recovery_retry_delay = None;
                 state.frame_callback = FrameCallback::None;
                 self.frame_loop.set(FrameLoop::Parked);
                 state.surface.commit();
@@ -2212,20 +2242,25 @@ impl PlatformWindow for WaylandWindow {
         };
 
         if renderer.device_lost() {
+            if let Some(delay) = renderer.recovery_backoff_remaining() {
+                state.recovery_retry_delay = Some(delay);
+                state.redraw_requested = true;
+                return;
+            }
+            let Some(backend) = state.surface.backend().upgrade() else {
+                return;
+            };
             let raw_window = RawWindow {
                 window: state.surface.id().as_ptr().cast::<std::ffi::c_void>(),
-                display: state
-                    .surface
-                    .backend()
-                    .upgrade()
-                    .unwrap()
-                    .display_ptr()
-                    .cast::<std::ffi::c_void>(),
+                display: backend.display_ptr().cast::<std::ffi::c_void>(),
             };
             match renderer.recover(&raw_window) {
-                Ok(()) => {}
+                Ok(()) => {
+                    state.recovery_retry_delay = None;
+                }
                 Err(err) => {
                     log::warn!("GPU recovery failed, will retry on next frame: {err}");
+                    state.recovery_retry_delay = renderer.recovery_backoff_remaining();
                 }
             }
 
