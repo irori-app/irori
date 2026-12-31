@@ -59,6 +59,7 @@ fn identifies_refines_collections_and_transport() {
         (NSO_GENESIS_PID, NintendoModel::NsoGenesis),
     ] {
         assert_eq!(identify_model(NINTENDO_VENDOR_ID, pid), Some(expected));
+        assert_eq!(NintendoModel::from_u8(expected.to_u8()), Some(expected));
         assert!(is_nintendo_vid_pid(NINTENDO_VENDOR_ID, pid));
         assert!(!default_name(pid).is_empty());
         assert_eq!(
@@ -66,6 +67,7 @@ fn identifies_refines_collections_and_transport() {
             !matches!(expected, NintendoModel::NsoSnes | NintendoModel::NsoGenesis)
         );
     }
+    assert_eq!(NintendoModel::from_u8(6), None);
     assert_eq!(identify_model(NINTENDO_VENDOR_ID, 0x2069), None);
     assert_eq!(identify_model(0x054C, SWITCH_PRO_PID), None);
     assert!(!is_nintendo_vid_pid(NINTENDO_VENDOR_ID, 0x2069));

@@ -158,14 +158,15 @@ impl NintendoModel {
         self as u8
     }
 
-    const fn from_u8(v: u8) -> Self {
+    const fn from_u8(v: u8) -> Option<Self> {
         match v {
-            1 => Self::JoyConLeft,
-            2 => Self::JoyConRight,
-            3 => Self::NsoSnes,
-            4 => Self::NsoN64,
-            5 => Self::NsoGenesis,
-            _ => Self::SwitchPro,
+            0 => Some(Self::SwitchPro),
+            1 => Some(Self::JoyConLeft),
+            2 => Some(Self::JoyConRight),
+            3 => Some(Self::NsoSnes),
+            4 => Some(Self::NsoN64),
+            5 => Some(Self::NsoGenesis),
+            _ => None,
         }
     }
 

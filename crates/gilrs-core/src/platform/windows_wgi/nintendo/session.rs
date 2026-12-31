@@ -51,7 +51,13 @@ struct NintendoShared {
 
 impl NintendoShared {
     fn model(&self) -> NintendoModel {
-        NintendoModel::from_u8(self.model.load(Ordering::Acquire))
+        let raw = self.model.load(Ordering::Acquire);
+        if let Some(model) = NintendoModel::from_u8(raw) {
+            model
+        } else {
+            debug_assert!(false, "invalid NintendoModel discriminant {raw}");
+            NintendoModel::SwitchPro
+        }
     }
 
     fn set_model(&self, model: NintendoModel) {
