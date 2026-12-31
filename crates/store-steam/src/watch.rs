@@ -23,6 +23,18 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, Update
 
 use crate::scan::{self, state};
 
+/// How [`SteamGameWatch`] observes a Steam game's processes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WatchMode {
+    /// Native process inspection via `sysinfo`.
+    Local,
+    /// Host process inspection via `flatpak-spawn --host ps`.
+    HostProcesses,
+    /// Flatpak sandbox without `org.freedesktop.Flatpak` host-spawn access:
+    /// track session state solely through Steam's `appmanifest_<id>.acf` flags.
+    ManifestOnly,
+}
+
 /// Watch over one Steam game.
 pub(crate) struct SteamGameWatch {
     app_id: String,
@@ -34,8 +46,8 @@ pub(crate) struct SteamGameWatch {
     seen_any: AtomicBool,
     /// Whether an executable inside [`Self::install_path`] itself has started.
     seen_direct: AtomicBool,
-    /// Whether the game's processes are the host's, Irori being a Flatpak.
-    on_host: bool,
+    /// How this watch observes the game's lifecycle.
+    mode: WatchMode,
     /// Shared active-watch counter owned by `SteamStore`, decremented on drop.
     active_counter: Option<Arc<AtomicUsize>>,
 }
@@ -50,6 +62,11 @@ impl Drop for SteamGameWatch {
 
 impl SteamGameWatch {
     pub(crate) fn new(app_id: String, install_path: String, manifest: PathBuf) -> Self {
+        let mode = if cfg!(target_os = "linux") && host::is_flatpak() {
+            WatchMode::HostProcesses
+        } else {
+            WatchMode::Local
+        };
         Self {
             app_id,
             install_path,
@@ -57,9 +74,26 @@ impl SteamGameWatch {
             pids: Mutex::new(Vec::new()),
             seen_any: AtomicBool::new(false),
             seen_direct: AtomicBool::new(false),
-            on_host: cfg!(target_os = "linux") && host::is_flatpak(),
+            mode,
             active_counter: None,
         }
+    }
+
+    /// Record whether host process inspection (`flatpak-spawn --host ps`) is
+    /// permitted when running inside a Linux Flatpak. When `false`, the watch
+    /// stays in [`WatchMode::ManifestOnly`] so it never spawns failing host
+    /// process probes on every poll tick.
+    pub(crate) fn with_host_processes(mut self, host_processes: bool) -> Self {
+        if self.mode == WatchMode::HostProcesses && !host_processes {
+            self.mode = WatchMode::ManifestOnly;
+        }
+        self
+    }
+
+    #[cfg(test)]
+    fn manifest_only(mut self) -> Self {
+        self.mode = WatchMode::ManifestOnly;
+        self
     }
 
     pub(crate) fn with_active_counter(mut self, counter: Arc<AtomicUsize>) -> Self {
@@ -102,10 +136,10 @@ impl SteamGameWatch {
     /// appeared, subsequent polls only track direct game executables so
     /// `reaper`/`wineserver` teardown does not delay exit detection.
     fn find(&self, allow_direct_narrowing: bool) -> Vec<Pid> {
-        let found = if self.on_host {
-            self.find_on_host(allow_direct_narrowing)
-        } else {
-            self.find_local(allow_direct_narrowing)
+        let found = match self.mode {
+            WatchMode::HostProcesses => self.find_on_host(allow_direct_narrowing),
+            WatchMode::Local => self.find_local(allow_direct_narrowing),
+            WatchMode::ManifestOnly => Vec::new(),
         };
         if allow_direct_narrowing && !found.is_empty() {
             self.seen_any.store(true, Ordering::Relaxed);
@@ -238,6 +272,13 @@ impl SteamGameWatch {
 
 impl GameWatch for SteamGameWatch {
     fn running(&self) -> bool {
+        if self.mode == WatchMode::ManifestOnly {
+            let flags = scan::manifest_flags(&self.manifest).unwrap_or(0);
+            if flags & state::APP_RUNNING != 0 {
+                self.seen_any.store(true, Ordering::Relaxed);
+            }
+            return flags & state::LAUNCHING_OR_RUNNING != 0;
+        }
         if !self.find(true).is_empty() {
             return true;
         }
@@ -257,8 +298,15 @@ impl GameWatch for SteamGameWatch {
     /// Ends the reaper and the game's processes. The Steam client itself
     /// never matches, so it keeps running.
     fn stop(&self, force: bool) {
+        if self.mode == WatchMode::ManifestOnly {
+            tracing::info!(
+                app_id = %self.app_id,
+                "cannot stop host Steam game from Flatpak without org.freedesktop.Flatpak host-spawn access"
+            );
+            return;
+        }
         let pids = self.find(false);
-        if self.on_host {
+        if self.mode == WatchMode::HostProcesses {
             let pids: Vec<u32> = pids.iter().map(|p| p.as_u32()).collect();
             if let Ok(runtime) = tokio::runtime::Handle::try_current()
                 && let Err(e) = runtime.block_on(host::signal(&pids, force))
@@ -292,7 +340,7 @@ impl GameWatch for SteamGameWatch {
     }
 
     fn wait_for_exit(&self, timeout: std::time::Duration) -> bool {
-        if self.on_host || !self.seen_direct.load(Ordering::Relaxed) {
+        if self.mode != WatchMode::Local || !self.seen_direct.load(Ordering::Relaxed) {
             return false;
         }
         let pids: Vec<u32> = self.pids.lock().iter().map(|p| p.as_u32()).collect();
@@ -516,6 +564,40 @@ mod tests {
         assert!(watch.running());
         // A pending update alone is not a launch.
         write(state::FULLY_INSTALLED | 2);
+        assert!(!watch.running());
+    }
+
+    #[test]
+    fn manifest_only_watch_tracks_lifecycle_without_host_process_probes() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = dir.path().join("appmanifest_620.acf");
+        let watch = SteamGameWatch::new(
+            "620".into(),
+            dir.path().to_string_lossy().into_owned(),
+            manifest.clone(),
+        )
+        .manifest_only();
+        let write = |flags: u64| {
+            std::fs::write(
+                &manifest,
+                format!("\"AppState\" {{ \"appid\" \"620\" \"StateFlags\" \"{flags}\" }}"),
+            )
+            .unwrap()
+        };
+
+        // Pre-launch update/validation keeps watch running without marking started.
+        write(state::FULLY_INSTALLED | state::UPDATE_RUNNING);
+        assert!(watch.running());
+        assert!(!watch.started());
+        assert!(watch.live_pids().is_empty());
+
+        // APP_RUNNING promotes the session to started.
+        write(state::FULLY_INSTALLED | state::APP_RUNNING);
+        assert!(watch.running());
+        assert!(watch.started());
+
+        // Once Steam clears APP_RUNNING, the session ends cleanly.
+        write(state::FULLY_INSTALLED);
         assert!(!watch.running());
     }
 

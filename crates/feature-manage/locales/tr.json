@@ -517,6 +517,7 @@
   "manage.steam.aurelia.enable_toggle": "Aurelia'yı kullan",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia etkinleştirildi. Steam kurulumları, güncellemeler, bulut kayıtları ve Atölye için Aurelia'da oturum açın.",
   "manage.steam.aurelia.enabled_notice": "Aurelia indirildi, doğrulandı ve Steam için etkinleştirildi.",
+  "manage.steam.aurelia.flatpak_launch_note": "Ana sistemde çalıştırma izni olmayan Flatpak içinde Aurelia ana sistemdeki Steam istemcisine bağlanamaz. Steam veya hile koruması gerektiren oyunlar resmi Steam başlatmasıyla açılmalıdır.",
   "manage.steam.aurelia.launch_hint": "Valve Anti-Cheat (VAC) veya etkin hile koruması içeren oyunlar her zaman otomatik olarak resmi Steam istemcisi üzerinden başlatılır.",
   "manage.steam.aurelia.launch_title": "VAC olmayan oyunları Aurelia ile başlat",
   "manage.steam.aurelia.learn_more": "GitHub'da Aurelia hakkında bilgi edinin",

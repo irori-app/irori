@@ -517,6 +517,7 @@
   "manage.steam.aurelia.enable_toggle": "Usar Aurelia",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia ativado. Inicie sessão no Aurelia para ativar instalações, atualizações, gravações na nuvem e Workshop do Steam.",
   "manage.steam.aurelia.enabled_notice": "Aurelia transferido, verificado e ativado para o Steam.",
+  "manage.steam.aurelia.flatpak_launch_note": "No Flatpak sem acesso para executar no anfitrião, o Aurelia não consegue ligar-se ao cliente Steam do anfitrião. Jogos que exigem o Steam ou anti-batota devem usar o arranque oficial do Steam.",
   "manage.steam.aurelia.launch_hint": "Jogos com Valve Anti-Cheat (VAC) ou anti-batota ativo iniciam-se sempre automaticamente através do cliente oficial Steam.",
   "manage.steam.aurelia.launch_title": "Iniciar jogos sem VAC com o Aurelia",
   "manage.steam.aurelia.learn_more": "Saber mais sobre o Aurelia no GitHub",

@@ -378,3 +378,44 @@ async fn check_update_from_api_reuses_24h_cache_on_automatic_and_etag_on_manual(
     assert_eq!(cond_304.load(Ordering::SeqCst), 1);
     server.abort();
 }
+
+#[test]
+fn should_run_on_host_routes_shared_flatpak_paths_only_with_host_spawn() {
+    let managed = Path::new("/home/user/.var/app/app.irori.Irori/data/irori/tools/aurelia/aurelia");
+    let bazzite_managed =
+        Path::new("/var/home/user/.var/app/app.irori.Irori/data/irori/tools/aurelia/aurelia");
+    let custom = Path::new("/home/user/.local/bin/aurelia");
+
+    assert!(should_run_on_host(managed, true, true, true));
+    assert!(should_run_on_host(bazzite_managed, true, true, true));
+    assert!(should_run_on_host(custom, true, true, true));
+
+    // Sandboxed Flatpak without host-spawn must keep on_host = false.
+    assert!(!should_run_on_host(managed, true, true, false));
+    // Native Linux and non-Linux never wrap with flatpak-spawn.
+    assert!(!should_run_on_host(managed, true, false, true));
+    assert!(!should_run_on_host(managed, false, true, true));
+    // Shared mounted media path on host is allowed; sandbox-private, system, relative, and `..` paths stay sandboxed.
+    assert!(should_run_on_host(
+        Path::new("/run/media/deck/sd/aurelia"),
+        true,
+        true,
+        true
+    ));
+    for blocked in [
+        "/app/bin/aurelia",
+        "/usr/bin/aurelia",
+        "/bin/aurelia",
+        "/tmp/test-aurelia/aurelia",
+        "/run/user/1000/aurelia",
+        "/run/flatpak/aurelia",
+        "aurelia",
+        "./aurelia",
+        "/home/user/../../tmp/aurelia",
+    ] {
+        assert!(
+            !should_run_on_host(Path::new(blocked), true, true, true),
+            "{blocked} must not run via flatpak-spawn --host"
+        );
+    }
+}

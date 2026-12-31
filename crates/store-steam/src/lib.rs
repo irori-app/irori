@@ -197,6 +197,8 @@ pub struct SteamStore {
     aurelia_session: RwLock<aurelia::AureliaSessionState>,
     /// Persisted custom Aurelia library roots outside Steam's `libraryfolders.vdf`.
     aurelia_libraries: Arc<aurelia::libraries::AureliaLibraries>,
+    /// Whether this store evaluates Aurelia launches under Linux Flatpak sandbox rules.
+    aurelia_in_flatpak: AtomicBool,
 }
 
 impl SteamStore {
@@ -254,6 +256,9 @@ impl SteamStore {
             files.library.with_file_name("achievements.json"),
             achievements::MAX_AGE_SECS,
         );
+        let aurelia_in_flatpak = matches!(opener, client::Opener::System)
+            && cfg!(target_os = "linux")
+            && irori_core_io::host::is_flatpak();
         let initial_steam_dir = steam_dir.clone();
         Arc::new_cyclic(|me| Self {
             achievement_cache,
@@ -288,6 +293,7 @@ impl SteamStore {
             aurelia_binary: RwLock::new(None),
             aurelia_session: RwLock::new(aurelia::AureliaSessionState::Unknown),
             aurelia_libraries: Arc::new(aurelia::libraries::AureliaLibraries::new()),
+            aurelia_in_flatpak: AtomicBool::new(aurelia_in_flatpak),
         })
     }
 
@@ -1689,6 +1695,9 @@ impl Store<irori_settings_schema::GameSettings> for SteamStore {
             .await
             .context("Steam didn't open")?;
         client::log_handover(&request.log_file, &command).await;
+        let host_processes = !cfg!(target_os = "linux")
+            || !irori_core_io::host::is_flatpak()
+            || irori_core_io::host::can_spawn_host().await;
         Ok(LaunchPlan {
             command: client::handed_over(),
             track_wineserver: false,
@@ -1698,6 +1707,7 @@ impl Store<irori_settings_schema::GameSettings> for SteamStore {
                     install_path.unwrap_or_default(),
                     manifest,
                 )
+                .with_host_processes(host_processes)
                 .with_active_counter(self.active_watches.clone()),
             )),
         })

@@ -517,6 +517,7 @@
   "manage.steam.aurelia.enable_toggle": "Aurelia 사용",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia가 활성화되었습니다. Steam 설치, 업데이트, 클라우드 저장 및 창작마당을 사용하려면 Aurelia에 로그인하세요.",
   "manage.steam.aurelia.enabled_notice": "Aurelia를 다운로드하고 검증한 뒤 Steam에서 활성화했습니다.",
+  "manage.steam.aurelia.flatpak_launch_note": "호스트 실행 권한이 없는 Flatpak 내부에서는 Aurelia가 호스트 Steam 클라이언트에 연결할 수 없습니다. Steam이나 안티치트가 필요한 게임은 공식 Steam 실행을 사용하세요.",
   "manage.steam.aurelia.launch_hint": "Valve Anti-Cheat(VAC) 또는 활성 안티치트가 있는 게임은 항상 공식 Steam 클라이언트를 통해 자동으로 실행됩니다.",
   "manage.steam.aurelia.launch_title": "VAC 없는 게임을 Aurelia로 실행",
   "manage.steam.aurelia.learn_more": "GitHub에서 Aurelia 알아보기",

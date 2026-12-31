@@ -339,6 +339,11 @@ pub(crate) async fn close_steam(steam_dir: &Path) -> Result<()> {
 /// Whether the Steam client runs, on the host when Irori is a Flatpak.
 async fn steam_running() -> Result<bool> {
     if cfg!(target_os = "linux") && host::is_flatpak() {
+        if !host::can_spawn_host().await {
+            bail!(
+                "Cannot check whether Steam is running from Flatpak without org.freedesktop.Flatpak host-spawn access."
+            );
+        }
         let processes = host::processes(None)
             .await
             .context("Couldn't tell whether Steam is running")?;
