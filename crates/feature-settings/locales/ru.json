@@ -620,6 +620,7 @@
   "settings.field.check_for_updates_on_startup.label": "Проверять обновления при запуске",
   "settings.field.check_for_updates_on_startup.tip": "Проверяет подключённые магазины на наличие обновлений игр сразу после открытия Irori. Ничего не скачивается само, пока не включено автообновление.",
   "settings.field.cnc_ddraw.label": "Использовать cnc-ddraw",
+  "settings.field.cnc_ddraw.supported_hint": "Есть в списке поддерживаемых игр cnc-ddraw (1990-2003)",
   "settings.field.cnc_ddraw.tip": "Устанавливает cnc-ddraw в префикс Wine или Proton и задаёт ddraw=n,b для исправления вылетов, чёрных экранов и масштабирования в классических играх DirectDraw.",
   "settings.field.collection_music.label": "Музыка коллекции",
   "settings.field.collection_music.tip": "Воспроизводить музыку, заданную для активной коллекции.",

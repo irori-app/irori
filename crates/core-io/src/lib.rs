@@ -4,6 +4,7 @@
 
 pub mod achievement_cache;
 pub mod archive_guard;
+pub mod cnc_ddraw_compat;
 pub mod crash;
 pub mod display_size;
 pub mod exe_detect;

@@ -370,6 +370,8 @@ pub enum Rule {
     },
     /// Emulated game on a system supported by RetroAchievements.
     RetroAchievementsSupported {},
+    /// Classic Windows DirectDraw game (1990-2003) supported by `cnc-ddraw`.
+    CncDdrawSupported {},
     /// Runs in the given Wine/Proton prefix (by managed prefix ID or canonical path).
     Prefix { prefix: String },
 }
@@ -413,6 +415,7 @@ impl Rule {
             Rule::HasAchievements {} => "hasAchievements",
             Rule::AchievementStatus { .. } => "achievementStatus",
             Rule::RetroAchievementsSupported {} => "retroAchievementsSupported",
+            Rule::CncDdrawSupported {} => "cncDdrawSupported",
             Rule::Prefix { .. } => "prefix",
         }
     }

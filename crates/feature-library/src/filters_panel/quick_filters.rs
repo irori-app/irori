@@ -15,7 +15,7 @@ use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 
 use super::FilterModel;
-use super::widgets::{active_accent, filter_chip_with_leading};
+use super::widgets::{active_accent, filter_chip, filter_chip_with_leading};
 use crate::filter::{Grouping, HiddenMode, InstallFilter, ViewFilter};
 use crate::view::look::{Segment, segmented_bar};
 
@@ -194,6 +194,48 @@ pub(super) fn render_install_and_quick(
                 )),
         )
         .into_any_element()
+}
+
+/// Push conditional one-click quick pills (`Hide missing`, `cnc-ddraw`) into
+/// the `Filter by` grid only when relevant games exist or the filter is active.
+pub(super) fn push_conditional_facet_pills(
+    pills: &mut Vec<AnyElement>,
+    model: &Entity<FilterModel>,
+    f: &ViewFilter,
+    has_missing: bool,
+    has_cnc_ddraw: bool,
+    cx: &App,
+) {
+    if has_missing || f.hide_unavailable {
+        let m = model.clone();
+        pills.push(filter_chip(
+            "filter-quick-hide-missing",
+            Some(IconName::TriangleAlert),
+            t("library.filters.hide_missing"),
+            f.hide_unavailable,
+            move |_, cx| {
+                m.update(cx, |m, cx| {
+                    m.update(|f| f.hide_unavailable = !f.hide_unavailable, cx)
+                });
+            },
+            cx,
+        ));
+    }
+    if has_cnc_ddraw || f.cnc_ddraw_only {
+        let m = model.clone();
+        pills.push(filter_chip(
+            "filter-quick-cnc-ddraw",
+            Some(IconName::Layers),
+            t("library.filters.cnc_ddraw"),
+            f.cnc_ddraw_only,
+            move |_, cx| {
+                m.update(cx, |m, cx| {
+                    m.update(|f| f.cnc_ddraw_only = !f.cnc_ddraw_only, cx)
+                });
+            },
+            cx,
+        ));
+    }
 }
 
 /// Compact 1-row hidden games control: `Hidden` on the left, equal-thirds

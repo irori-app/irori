@@ -143,6 +143,9 @@ impl SettingsForm {
                 self.offers_save_backups = game
                     .as_deref()
                     .is_none_or(irori_ui::save_backups::offers_backups);
+                self.cnc_ddraw_supported = game
+                    .as_deref()
+                    .is_some_and(irori_core_io::cnc_ddraw_compat::is_supported_game_info);
                 use irori_services_prefixes::PrefixServiceExt as _;
                 let mut overrides = b.settings.overrides(id);
                 if let Some(draft) = &self.gamescope_draft {

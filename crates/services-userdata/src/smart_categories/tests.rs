@@ -1234,3 +1234,59 @@ fn prefix_rule_matches_by_id_or_path_and_round_trips() {
     let back: Rule = serde_json::from_value(raw).unwrap();
     assert_eq!(back, rule);
 }
+
+#[test]
+fn cnc_ddraw_supported_rule_filters_1990_to_2003_and_round_trips() {
+    let mut ra2 = game(Runner::Gog, "ra2", "Command & Conquer: Red Alert 2");
+    ra2.platforms = vec![irori_core::InstallPlatform::Windows];
+    ra2.release_date = Some("2000-10-23".into());
+
+    let mut aoe2_de = game(
+        Runner::Steam,
+        "aoe2de",
+        "Age of Empires II: Definitive Edition",
+    );
+    aoe2_de.platforms = vec![irori_core::InstallPlatform::Windows];
+    aoe2_de.release_date = Some("2019-11-14".into());
+
+    let mut fallout_modern = game(Runner::Steam, "fo3", "Fallout 3");
+    fallout_modern.platforms = vec![irori_core::InstallPlatform::Windows];
+    fallout_modern.release_date = Some("2008-10-28".into());
+
+    let mut emu_sc = game(Runner::Emulation, "sc64", "StarCraft");
+    emu_sc.system = Some("n64".into());
+    emu_sc.release_date = Some("2000-06-13".into());
+
+    let mut undated_classic = game(Runner::Sideload, "diablo2", "Diablo II");
+    undated_classic.platforms = vec![irori_core::InstallPlatform::Windows];
+
+    let mut out_of_window = game(Runner::Gog, "aoe89", "Age of Empires");
+    out_of_window.platforms = vec![irori_core::InstallPlatform::Windows];
+    out_of_window.release_date = Some("1989-01-01".into());
+
+    let user = UserData::default();
+    let lib = library(
+        vec![
+            ra2,
+            aoe2_de,
+            fallout_modern,
+            emu_sc,
+            undated_classic,
+            out_of_window,
+        ],
+        &user,
+    );
+    let matched = members_in(
+        category(Match::All, vec![Rule::CncDdrawSupported {}], vec![]),
+        &lib,
+        &user,
+        &Inputs::default(),
+    );
+    assert_eq!(matched, ["gog:ra2", "sideload:diablo2"]);
+
+    let rule = Rule::CncDdrawSupported {};
+    let raw = serde_json::to_value(&rule).unwrap();
+    assert_eq!(raw, serde_json::json!({ "rule": "cncDdrawSupported" }));
+    let back: Rule = serde_json::from_value(raw).unwrap();
+    assert_eq!(back, rule);
+}

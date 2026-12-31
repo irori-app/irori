@@ -77,6 +77,9 @@ pub fn smart_from_view(name: &str, view: &ViewFilter) -> (SmartCategory, ViewFil
     if view.has_achievements_only {
         rules.push(Rule::HasAchievements {});
     }
+    if view.cnc_ddraw_only {
+        rules.push(Rule::CncDdrawSupported {});
+    }
     if !view.achievement_statuses.is_empty() {
         rules.push(Rule::AchievementStatus {
             statuses: view.achievement_statuses.clone(),

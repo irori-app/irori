@@ -248,6 +248,19 @@ fn a_saved_view_becomes_rules_and_says_what_it_cant_carry() {
     let (smart, rest) = smart_from_view("Loose", &view);
     assert!(smart.rules.is_empty());
     assert_eq!(rest.categories.len(), 2);
+
+    // cnc_ddraw_only converts cleanly to Rule::CncDdrawSupported.
+    let view = ViewFilter {
+        cnc_ddraw_only: true,
+        ..Default::default()
+    };
+    let (smart, rest) = smart_from_view("DirectDraw Classics", &view);
+    assert_eq!(smart.rules.len(), 1);
+    assert_eq!(
+        smart.rules[0].rule.as_ref().unwrap().kind(),
+        "cncDdrawSupported"
+    );
+    assert!(!rest.cnc_ddraw_only);
 }
 
 #[test]

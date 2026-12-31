@@ -266,6 +266,8 @@ pub struct SettingsForm {
     supports_cloud_saves: bool,
     /// Game target: Ludusavi save backups apply to this game.
     offers_save_backups: bool,
+    /// Game target: classic Windows DirectDraw game (1990-2003) supported by `cnc-ddraw`.
+    cnc_ddraw_supported: bool,
     /// On-demand GitHub API token test state.
     github_test: github::GithubTokenTest,
     /// Whether the optional `settings.group.scripts` group is manually expanded when empty.
@@ -388,6 +390,7 @@ impl SettingsForm {
             steam_aurelia_launch: false,
             supports_cloud_saves: false,
             offers_save_backups: true,
+            cnc_ddraw_supported: false,
             github_test: github::GithubTokenTest::Idle,
             scripts_expanded: false,
             wine_advanced_expanded: false,

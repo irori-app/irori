@@ -81,6 +81,7 @@ pub enum QuickToggle {
     Offline,
     HideUnavailable,
     HideThirdParty,
+    CncDdraw,
 }
 
 /// One value a filter (or Sort & Group option) can pick.
@@ -152,6 +153,7 @@ impl Value {
             Value::Quick(QuickToggle::Offline) => filter.offline_only,
             Value::Quick(QuickToggle::HideUnavailable) => filter.hide_unavailable,
             Value::Quick(QuickToggle::HideThirdParty) => filter.hide_third_party,
+            Value::Quick(QuickToggle::CncDdraw) => filter.cnc_ddraw_only,
             Value::Hidden(mode) => filter.hidden == *mode,
             Value::Sort(s) => filter.sort == *s,
             Value::Group(g) => filter.group == *g,
@@ -217,6 +219,9 @@ impl Value {
             }
             Value::Quick(QuickToggle::HideThirdParty) => {
                 filter.hide_third_party = !filter.hide_third_party;
+            }
+            Value::Quick(QuickToggle::CncDdraw) => {
+                filter.cnc_ddraw_only = !filter.cnc_ddraw_only;
             }
             Value::Hidden(mode) => filter.hidden = *mode,
             Value::Sort(s) if filter.sort != *s => {
@@ -392,6 +397,7 @@ pub fn panel_candidates(
     let mut stores: BTreeMap<Runner, usize> = BTreeMap::new();
     let mut modes: HashSet<GameMode> = HashSet::new();
     let mut has_controller = false;
+    let mut cnc_ddraw_count = 0usize;
     for g in library.games.iter() {
         if user.hidden.contains(&g.id().key()) {
             continue;
@@ -400,6 +406,9 @@ pub fn panel_candidates(
         modes.extend(g.game_modes.iter().copied());
         if g.controller_support.is_some() {
             has_controller = true;
+        }
+        if library.entry_supports_cnc_ddraw(g) {
+            cnc_ddraw_count += 1;
         }
     }
     for (runner, count) in stores {
@@ -491,6 +500,11 @@ pub fn panel_candidates(
             true,
             Value::Quick(QuickToggle::HideThirdParty),
             "library.filters.hide_third_party",
+        ),
+        (
+            cnc_ddraw_count > 0,
+            Value::Quick(QuickToggle::CncDdraw),
+            "library.filters.cnc_ddraw",
         ),
         (
             true,

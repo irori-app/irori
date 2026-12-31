@@ -620,6 +620,7 @@
   "settings.field.check_for_updates_on_startup.label": "Procurar atualizações no arranque",
   "settings.field.check_for_updates_on_startup.tip": "Procura atualizações pendentes nas lojas ligadas assim que o Irori abre. Nada é transferido automaticamente a menos que a atualização automática também esteja ativa.",
   "settings.field.cnc_ddraw.label": "Usar cnc-ddraw",
+  "settings.field.cnc_ddraw.supported_hint": "Listado como suportado pelo cnc-ddraw (1990-2003)",
   "settings.field.cnc_ddraw.tip": "Instala o cnc-ddraw no prefixo Wine ou Proton e define ddraw=n,b para corrigir falhas, ecrãs pretos e problemas de escala em jogos clássicos DirectDraw.",
   "settings.field.collection_music.label": "Música da coleção",
   "settings.field.collection_music.tip": "Toca a música configurada para a coleção ativa.",

@@ -1197,3 +1197,40 @@ fn prefix_grouping_filtering_and_tool_hiding_work_deterministically() {
     filtered.reset_filters();
     assert!(filtered.prefix.is_none());
 }
+
+#[test]
+fn cnc_ddraw_only_filters_1990_to_2003_classics_and_round_trips_json() {
+    let mut ra2 = (*game(Runner::Gog, "ra2", "Command & Conquer: Red Alert 2", true)).clone();
+    ra2.release_date = Some("2000-10-23".into());
+    let mut aoe2_de = (*game(
+        Runner::Steam,
+        "aoe2de",
+        "Age of Empires II: Definitive Edition",
+        true,
+    ))
+    .clone();
+    aoe2_de.release_date = Some("2019-11-14".into());
+    let mut modern = (*game(Runner::Steam, "hades", "Hades", false)).clone();
+    modern.release_date = Some("2020-09-17".into());
+
+    let lib = snapshot(vec![Arc::new(ra2), Arc::new(aoe2_de), Arc::new(modern)]);
+    let user = UserData::default();
+    let none = HashSet::new();
+
+    let default_json = serde_json::to_string(&ViewFilter::default()).unwrap();
+    assert!(!default_json.contains("cnc_ddraw_only"));
+
+    let mut f = ViewFilter {
+        cnc_ddraw_only: true,
+        ..Default::default()
+    };
+    assert_eq!(f.active_count(), 1);
+    let raw = serde_json::to_string(&f).unwrap();
+    assert_eq!(serde_json::from_str::<ViewFilter>(&raw).unwrap(), f);
+
+    let shown = apply(&f, &[], &lib, &user, &none, &none);
+    assert_eq!(titles(&shown), vec!["Command & Conquer: Red Alert 2"]);
+
+    f.reset_filters();
+    assert!(!f.cnc_ddraw_only);
+}

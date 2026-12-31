@@ -32,47 +32,27 @@ impl SettingsForm {
         match spec.path {
             "iroriNoWine" if self.bool_value(spec.path) => Some(t("settings.tools.windows_only")),
             "iroriCncDdraw" if self.bool_value(spec.path) => Some(self.cnc_ddraw_help()),
+            "iroriCncDdraw" if self.cnc_ddraw_supported => {
+                Some(t("settings.field.cnc_ddraw.supported_hint"))
+            }
             _ => None,
         }
     }
 
     /// Show the user override which wins over the default, never the whole environment.
     fn cnc_ddraw_help(&self) -> gpui_kit::SharedString {
-        use irori_runtime::env::has_dll_override;
-
-        if let Some((_, mode)) = self
-            .value("iroriDllOverrides")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .rev()
-            .filter_map(|entry| {
-                irori_core::DllOverride::new(
-                    entry.get("dll")?.as_str()?,
-                    entry.get("mode")?.as_str()?,
-                )?
-                .wine_pair()
-            })
-            .find(|(dll, _)| has_dll_override(dll, "ddraw"))
-        {
-            return format!("{} · ddraw={mode}", t("settings.field.dll_overrides.label")).into();
+        use irori_core_io::cnc_ddraw_compat::{DdrawOverrideSource, detect_ddraw_override_in_json};
+        match detect_ddraw_override_in_json(
+            self.value("iroriDllOverrides"),
+            self.value("enviromentOptions"),
+            |raw| irori_runtime::env::has_dll_override(raw, "ddraw"),
+        ) {
+            DdrawOverrideSource::DllOverrides(mode) => {
+                format!("{} · ddraw={mode}", t("settings.field.dll_overrides.label")).into()
+            }
+            DdrawOverrideSource::WineDllOverridesEnv => "WINEDLLOVERRIDES · ddraw".into(),
+            DdrawOverrideSource::Default => "cnc-ddraw · ddraw=n,b".into(),
         }
-        if self
-            .value("enviromentOptions")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .rfind(|v| {
-                v.get("key")
-                    .and_then(Value::as_str)
-                    .is_some_and(|key| key.trim().eq_ignore_ascii_case("WINEDLLOVERRIDES"))
-            })
-            .and_then(|v| v.get("value")?.as_str())
-            .is_some_and(|v| has_dll_override(v, "ddraw"))
-        {
-            return "WINEDLLOVERRIDES · ddraw".into();
-        }
-        "cnc-ddraw · ddraw=n,b".into()
     }
 
     pub(super) fn render_wine_tuning_card(
