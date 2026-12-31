@@ -28,15 +28,15 @@ use irori_ui::surface::{glass_panel, hairline_vertical, icon_halo};
 use irori_ui::toast::{notify_error, notify_info, notify_success};
 
 use crate::state::catalog_state::{TrialBarMode, TrialBarSnapshot, TrialBarState};
+pub use extension::verify_rehearsal_catalog;
 pub use runtime::CatalogSourceConfig;
 use runtime::{
     CachedTrialPacks, TrialRuntime, apply_pack_and_theme, begin_teardown_phase, current_ui_prefs,
-    fetch_bounded_bytes, now_unix_secs, open_trust_store, sync_runtime_and_notify,
-    synthetic_seed_pack, try_backend_handle,
+    fetch_bounded_bytes, sync_runtime_and_notify, synthetic_seed_pack, try_backend_handle,
 };
 pub(crate) use runtime::{
-    CatalogRefreshOutcome, cached_verified_catalog, ensure_runtime, fetch_and_verify_catalog,
-    set_cached_verified_catalog,
+    CatalogRefreshOutcome, cached_verified_catalog, catalog_offline, ensure_runtime,
+    fetch_and_verify_catalog, now_unix_secs, open_trust_store, set_cached_verified_catalog,
 };
 
 /// Look changes are temporary until a trial has finished or been discarded.

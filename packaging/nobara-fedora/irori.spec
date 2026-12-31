@@ -129,6 +129,7 @@ install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml \
   %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml
 
 %check
+test -x %{buildroot}%{_bindir}/irori-ext-host
 desktop-file-validate %{buildroot}%{_datadir}/applications/app.irori.Irori.desktop
 # Wayland display-manager session files legitimately use DesktopNames=, which
 # desktop-file-validate rejects because it checks only application entries.

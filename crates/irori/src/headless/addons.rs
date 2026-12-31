@@ -98,6 +98,18 @@ pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliO
 }
 
 pub(super) fn run_ext_command(args: &[String]) -> Result<irori_extensions::dx::ExtCliOutput> {
+    #[cfg(feature = "feature-extensions")]
+    if irori_packs::catalog::rehearsal_enabled() && args == ["catalog-check"] {
+        let result = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(irori_extensions_ui::trial_bar::verify_rehearsal_catalog())?;
+        return Ok(irori_extensions::dx::ExtCliOutput {
+            exit_code: 0,
+            stdout: format!("{result}\n"),
+            stderr: String::new(),
+        });
+    }
     if matches!(
         args.first().map(String::as_str),
         Some("submit" | "withdraw")

@@ -224,3 +224,25 @@ async fn retry_requeues_only_a_last_failure() {
     }
     assert!(!backend.retry_download(&failed.id), "already queued");
 }
+
+#[test]
+fn extension_downloads_pause_does_not_override_user_cancellation() {
+    let mut q = QueueState::default();
+    let cancel = CancellationToken::new();
+    q.running = Some(Running {
+        id: GameId::new(irori_core::Runner::Steam, "42"),
+        cancel: cancel.clone(),
+        stop: Some(StopReason::Cancel { keep_files: true }),
+        done: tokio::sync::watch::channel(false).0,
+    });
+    q.pause_running();
+    assert!(q.paused);
+    assert!(matches!(
+        q.running.as_ref().unwrap().stop,
+        Some(StopReason::Cancel { keep_files: true })
+    ));
+    q.running.as_mut().unwrap().stop = None;
+    q.pause_running();
+    assert!(cancel.is_cancelled());
+    assert!(matches!(q.running.unwrap().stop, Some(StopReason::Pause)));
+}

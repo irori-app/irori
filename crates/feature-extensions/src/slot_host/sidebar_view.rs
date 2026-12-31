@@ -1,35 +1,17 @@
-//! Sidebar slot page view hosted by `slot_host`.
-
-use std::sync::Arc;
-
+//! Sidebar slot page state. Only keep fields while their validated control exists.
+use super::*;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::v_flex;
-use gpui_kit::{
-    Context, ElementId, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window, rems,
-};
-use irori_core::cmd_spec::CancellationToken;
-use irori_extensions::ui_slot_runner::invoke_slot_action;
-use irori_extensions::{CallCancelledError, RenderedSlotSection, UiSlotKind};
 use irori_ui::components::action_button::{CapsuleBtnVariant, cap_btn_xs};
-use irori_ui::components::ext_slot::{
-    apply_ext_slot_feedback, ext_slot_action_handler, render_ext_slot_widget,
-    restore_ext_slot_focus,
-};
-use irori_ui::components::layout::{heading_xs, muted_xs, row_between};
-use irori_ui::components::ui_slot_node_to_widget;
-use irori_ui::i18n::{t, t_args};
-use irori_ui::state::AppState;
-use irori_ui::{backend, run, toast};
-
-use super::{
-    build_slot_action_params, current_library_revision, ensure_sidebar_pages,
-    has_potential_slot_extension, install_slot_host, is_ext_suppressed, refresh_slot_now,
-};
+use irori_ui::components::layout::row_between;
 
 pub(super) struct SidebarSlotPageView {
     pub(super) ext_id: String,
     pub(super) title: SharedString,
+    pub(super) bridge: Option<Entity<bridge::Transfer>>,
+    pub(super) fields:
+        std::collections::HashMap<String, (String, Entity<gpui_kit::component::input::InputState>)>,
+    pub(super) fields_rev: u64,
+    pub(super) _data: Subscription,
     pub(super) action_cancel: Option<CancellationToken>,
     pub(super) _sub: Subscription,
 }
@@ -43,7 +25,12 @@ impl Drop for SidebarSlotPageView {
 }
 
 impl SidebarSlotPageView {
-    fn dispatch_action(&mut self, action_id: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn dispatch_action(
+        &mut self,
+        action_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if cx.try_global::<AppState>().is_none() || is_ext_suppressed(cx) {
             return;
         }
@@ -53,82 +40,12 @@ impl SidebarSlotPageView {
         let cancel = CancellationToken::new();
         self.action_cancel = Some(cancel.clone());
 
-        let ext_id = self.ext_id.clone();
-        let target_id = ext_id.clone();
-        let host = Arc::clone(&backend(cx).ext_host);
-        let params = build_slot_action_params(UiSlotKind::SidebarPage, &action_id, None);
-        let previous = window.focused(cx);
-        let guard = cancel.clone();
-        let task = run(cx, async move {
-            invoke_slot_action(host, target_id, UiSlotKind::SidebarPage, params, cancel).await
-        });
-        window
-            .spawn(cx, async move |cx| {
-                let res = task.await;
-                if guard.is_cancelled() {
-                    return;
-                }
-                if let Err(e) = cx.update(|w, cx| match res {
-                    Ok(out) => {
-                        apply_ext_slot_feedback(
-                            out.copy_text,
-                            out.notice,
-                            t("manage.addons.slot.copied"),
-                            w,
-                            cx,
-                        );
-                        if let Some(node) = out.node {
-                            let model = install_slot_host(cx);
-                            model.update(cx, |m, cx| {
-                                if m.cache.replace_section_node(
-                                    UiSlotKind::SidebarPage,
-                                    "",
-                                    &ext_id,
-                                    node,
-                                ) {
-                                    m.bump(cx);
-                                    cx.refresh_windows();
-                                }
-                            });
-                        }
-                    }
-                    Err(err) if !CallCancelledError::is_in(&err) => {
-                        tracing::warn!(ext_id = %ext_id, error = %err, "extension ui.action failed");
-                        let title = t_args("manage.addons.slot.action_failed", &[("ext", &ext_id)]);
-                        restore_ext_slot_focus(previous.as_ref(), w, cx);
-                        toast::notify_error(title, &err, w, cx);
-                    }
-                    Err(_) => {}
-                }) {
-                    tracing::debug!("sidebar slot action UI update dropped: {e:#}");
-                }
-            })
-            .detach();
-    }
-
-    fn render_section(
-        &self,
-        section: &RenderedSlotSection,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui_kit::AnyElement> {
-        let widget = ui_slot_node_to_widget(&section.node)?;
-        let weak = cx.entity().downgrade();
-        let cb = ext_slot_action_handler(move |action_id, window, cx| {
-            if let Some(entity) = weak.upgrade() {
-                entity.update(cx, |this, cx| this.dispatch_action(action_id, window, cx));
-            }
-        });
-        Some(render_ext_slot_widget(
-            &section.ext_id,
-            &widget,
-            Some(cb),
-            cx,
-        ))
+        commands::click(self.ext_id.clone(), action_id, cancel, window, cx);
     }
 }
 
 impl Render for SidebarSlotPageView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rev = current_library_revision(cx);
         let cached = if is_ext_suppressed(cx) {
             None
@@ -145,7 +62,16 @@ impl Render for SidebarSlotPageView {
         let content = cached
             .as_deref()
             .and_then(|list| list.iter().find(|sec| sec.ext_id == self.ext_id))
-            .and_then(|sec| self.render_section(sec, cx))
+            .map(|sec| {
+                let version=backend(cx).ext_host.extension_revision();
+                if self.fields_rev!=version{ self.fields.clear();self.bridge=None;self.fields_rev=version; }
+                if !self.fields.is_empty(){
+                    let controls=sec.node.controls();
+                    self.fields.retain(|key,(text,_)|controls.iter().any(|ctrl|matches!(ctrl,UiSlotNode::Input{action_id,label} if action_id==key && label==text)));
+                }
+                let mut position=0;
+                self.panel(&sec.node,&mut position,window,cx)
+            })
             .unwrap_or_else(|| {
                 let msg = if loading {
                     t("shell.addons.slot.loading")
@@ -159,7 +85,10 @@ impl Render for SidebarSlotPageView {
             CapsuleBtnVariant::Outline,
             None,
             t("shell.addons.slot.refresh"),
-            move |_, _, cx| refresh_slot_now(UiSlotKind::SidebarPage, None, "", cx),
+            move |_, _, cx| {
+                crate::ext_collections::retry(cx);
+                refresh_slot_now(UiSlotKind::SidebarPage, None, "", cx);
+            },
         );
         v_flex()
             .size_full()
@@ -175,6 +104,7 @@ impl Render for SidebarSlotPageView {
                             .child(heading_xs(self.title.clone(), cx))
                             .child(refresh),
                     )
+                    .child(placement::controls(&self.ext_id, cx))
                     .child(content),
             )
     }

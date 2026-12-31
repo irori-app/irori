@@ -1,0 +1,134 @@
+{
+  "repository": "irori-app/irori",
+  "revision": "7c9cd13f404d444035100e0432df6d8e6baf0d6d",
+  "reviewer": "R49 rehearsal curator",
+  "projects": {
+    "irori.backlog": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/backlog",
+      "description": "Find games you have never played and see which are installed.",
+      "pt_BR": "Veja quais jogos você nunca jogou e quais já estão instalados.",
+      "tags": ["backlog", "unplayed", "installed", "jogos que nunca joguei", "instalados", "coleção"],
+      "purpose": "Consulta tempo de jogo e instalação para mostrar os jogos sem sessões na barra lateral.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": "*",
+          "changes": "Coleção de jogos sem sessões.",
+          "sha256": "37d9445bb037e9a22dca9596d79e823cda1e45f7de2a0c067ff252f5255f18b2"
+        },
+        "1.0.1": {
+          "decision": "approved",
+          "irori": ">=1.7.0",
+          "changes": "Novo título do painel de primeira sessão.",
+          "sha256": "560499bfede313a94c1d36810541c9b2c01940217b1b7b7e0c9350f605ab48da"
+        },
+        "1.0.2": {
+          "decision": "approved",
+          "irori": ">=1.7.0",
+          "changes": "Teste de consentimento para armazenamento local.",
+          "purpose": "Além de consultar os jogos, solicita armazenamento próprio para ensaiar a recusa. O ensaio não grava dados.",
+          "sha256": "057f0ac2e793a77b1bab91faaede79cbccb81e4a263d0ffd4de26fbc96b2a97c"
+        },
+        "1.0.3": {
+          "decision": "approved",
+          "irori": ">=1.7.0",
+          "changes": "Recuperação de ensaio com novo título, sem armazenamento adicional.",
+          "sha256": "b4af04b9aed290194a726363aff472ad27fcc5b4ae85b0d658bd59422bb00e70"
+        },
+        "2.0.0": {
+          "decision": "approved",
+          "irori": ">=2.0.0",
+          "changes": "Ensaio de compatibilidade com uma edição futura do Irori.",
+          "sha256": "f97742ba26eb8345605438a77f186c2c218e392b0f14fd29fececc181b720e28"
+        }
+      }
+    },
+    "irori.pulse": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/pulse",
+      "description": "Group your games by hours played.",
+      "pt_BR": "Veja quantos jogos você tem em cada faixa de tempo de jogo.",
+      "tags": ["hours", "playtime", "horas", "tempo de jogo", "estatísticas"],
+      "purpose": "Lê o tempo de jogo para desenhar o gráfico da barra lateral.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": "*",
+          "changes": "Gráfico por horas jogadas com quatro faixas.",
+          "sha256": "3b84469497b536f9240b0422e2c7b2a9855ee23cef720879a2d83cbe968f23a6"
+        }
+      }
+    },
+    "irori.bridge": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/bridge",
+      "description": "Compare a local library export without changing progress.",
+      "pt_BR": "Compare a biblioteca com um arquivo local sem mudar o progresso.",
+      "tags": ["import", "export", "compare", "importar", "exportar", "comparar", "progresso"],
+      "purpose": "Exibe o painel de comparação. O Irori só lê o arquivo que você escolher.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": "*",
+          "changes": "Comparação e exportação por escolha do usuário.",
+          "sha256": "2a088ab079a44a8f5a7ae89b1f58f874288dba31e1a3d747f2fa53af6906c5cb"
+        }
+      }
+    },
+    "irori.insights": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/insights",
+      "description": "Look up Steam reviews on the game page.",
+      "pt_BR": "Consulte avaliações da Steam na página do jogo.",
+      "tags": ["reviews", "steam", "requisitos", "avaliações"],
+      "purpose": "Usa o ID do jogo e consulta store.steampowered.com quando você solicita as avaliações.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": "*",
+          "changes": "Avaliações e requisitos da Steam.",
+          "sha256": "05c35153e9ae715b6a7f6080228da25065eef0c4c88571890d8133d50e2b24e5"
+        }
+      }
+    },
+    "irori.community": {
+      "owner": "Irori",
+      "license": "GPL-3.0-or-later",
+      "path": "official/community",
+      "description": "Read recent Irori releases in News.",
+      "pt_BR": "Acompanhe as versões recentes do Irori nas notícias.",
+      "tags": ["news", "releases", "notícias", "novidades", "atualizações"],
+      "purpose": "Consulta api.github.com ao atualizar as notícias e fornece links do github.com.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": "*",
+          "changes": "Notas de versão do Irori na seção de notícias.",
+          "sha256": "d19e482ab38b5b2c3f251ea2e176798ae753b0a55c8b19b8d40e5f410ec721bb"
+        }
+      }
+    },
+    "example.shelf": {
+      "owner": "Autora fictícia do ensaio R49",
+      "license": "GPL-3.0-or-later",
+      "path": "desktop/first-session",
+      "description": "Example contribution with a first-session collection.",
+      "pt_BR": "Contribuição fictícia com uma coleção para a primeira partida.",
+      "tags": ["first session", "primeira partida", "exemplo"],
+      "purpose": "Lê o tempo de jogo para listar jogos instalados sem sessões.",
+      "versions": {
+        "1.0.0": {
+          "decision": "approved",
+          "irori": "*",
+          "changes": "Coleção de demonstração para ensaiar a revisão externa.",
+          "sha256": "c796ca48fbf5a43d438a6e1505a5d276630e19a40018e548522bfc2edad3a140"
+        }
+      }
+    }
+  }
+}

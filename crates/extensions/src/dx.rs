@@ -2,8 +2,12 @@
 //! for `irori ext {new, check, build}` ready to be invoked from
 //! `crates/irori/src/headless.rs` (Pilar 2.4).
 
+mod diagnostics;
+pub mod projects;
+pub mod snapshot;
 mod test_runner;
 mod validate;
+pub mod visual;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -113,13 +117,14 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
         Ok(ExtCliOutput {
             exit_code: 2,
             stdout: String::new(),
-            stderr: format!("irori ext: {m}\n"),
+            stderr: format!("irori ext: {m}\nGuide: https://irori.app/docs/addons/\n"),
         })
     };
     let Some((sub, rest)) = args.split_first() else {
-        return err("expected subcommand: new, check, test, or build");
+        return err("expected subcommand: new, check, test, build, doctor or capabilities");
     };
     match sub.as_str() {
+        "doctor" | "capabilities" => diagnostics::run(rest, sub == "capabilities"),
         "test" => test_runner::run(rest),
         "new" => match first_positional(rest, &["--kind"], "irori ext new") {
             Ok(dir) => {
@@ -158,7 +163,7 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
             }
             Err(m) => err(&m),
         },
-        _ => err("unknown subcommand (expected: new, check, test, build)"),
+        _ => err("unknown subcommand (expected: new, check, test, build, doctor, capabilities)"),
     }
 }
 
@@ -297,7 +302,11 @@ pub fn handle_ext_check(path: &Path, hub: bool, json: bool) -> Result<ExtCliOutp
         serde_json::to_string_pretty(&report).context("serialize extension validation report")?
             + "\n"
     } else {
-        validate::format_human_ext_report(&report)
+        let mut message = validate::format_human_ext_report(&report);
+        if report.is_ok() {
+            message.push_str("Structure only. To run trusted code with sample data, use irori ext test on this folder or ZIP.\n");
+        }
+        message
     };
     Ok(ExtCliOutput {
         exit_code,
@@ -507,7 +516,31 @@ fn collect_recursive(root: &Path, cur: &Path, out: &mut Vec<(String, PathBuf)>) 
         if name_str.contains('\\') {
             bail!("extension filenames cannot contain backslashes");
         }
-        if name_str.starts_with('.') {
+        // Fixtures, release paperwork and local secrets are never runtime inputs.
+        let lower = name_str.to_ascii_lowercase();
+        if name_str.starts_with('.')
+            || matches!(
+                lower.as_str(),
+                "fixtures"
+                    | "tests"
+                    | "__tests__"
+                    | "mocks"
+                    | "input.json"
+                    | "responses.json"
+                    | "release.json"
+                    | "credentials.json"
+                    | "secrets.json"
+                    | "tokens.json"
+                    | "grants.json"
+                    | "auth.json"
+                    | "node_modules"
+            )
+            || lower.ends_with(".test.js")
+            || lower.ends_with(".spec.js")
+            || lower.rsplit_once('.').is_some_and(|(_, ext)| {
+                matches!(ext, "env" | "pem" | "key" | "p12" | "pfx" | "zip")
+            })
+        {
             continue;
         }
         let ftype = entry.file_type()?;

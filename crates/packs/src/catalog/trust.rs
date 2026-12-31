@@ -13,8 +13,8 @@ use crate::crypto::{Ed25519Signature, SignatureDomain, verify_ed25519, verify_pa
 use super::revocation::{RevocationEntry, find_critical_revocation};
 use super::types::{
     ADDONS_TRUST_FILE_NAME, CLOCK_SKEW_TOLERANCE_SECS, CatalogEnvelope, CatalogError,
-    CatalogPackEntry, CatalogPayload, MAX_CATALOG_ENVELOPE_BYTES, MAX_ROOT_ENVELOPE_BYTES,
-    MIN_KEY_OVERLAP_SECS, RootEnvelope, RootPayload, TrustedKey, VerifiedCatalog,
+    CatalogPackEntry, MAX_CATALOG_ENVELOPE_BYTES, MAX_ROOT_ENVELOPE_BYTES, MIN_KEY_OVERLAP_SECS,
+    RootEnvelope, RootPayload, TrustedKey, VerifiedCatalog,
 };
 
 /// Persisted trust state stored at `<state>/addons_trust.json`.
@@ -29,6 +29,10 @@ pub struct AddonsTrustState {
     pub catalog_keys: Vec<TrustedKey>,
     /// Monotonic anti-downgrade watermark of the highest verified `catalog.json` `seq`.
     pub last_seen_seq: u64,
+    /// Exact signed payload, pinned alongside the watermark. Old profiles
+    /// populate this on their next successful verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_payload_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_verified_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -46,6 +50,7 @@ impl AddonsTrustState {
             root_keys: root.root_keys,
             catalog_keys: root.catalog_keys,
             last_seen_seq: 0,
+            last_payload_sha256: None,
             last_verified_at: None,
             cached_revocations: Vec::new(),
         })
@@ -157,6 +162,7 @@ impl AddonsTrustStore {
                 // Never reset the catalog watermark or forget a revocation.
                 AddonsTrustState {
                     last_seen_seq: old.last_seen_seq,
+                    last_payload_sha256: old.last_payload_sha256,
                     last_verified_at: old.last_verified_at,
                     cached_revocations: old.cached_revocations,
                     ..current
@@ -191,10 +197,28 @@ impl AddonsTrustStore {
 
     /// Atomically persist the current trust state to `addons_trust.json`.
     pub fn save(&self) -> Result<(), CatalogError> {
+        self.persist(None)
+    }
+
+    fn persist(&self, catalog: Option<&CatalogEnvelope>) -> Result<(), CatalogError> {
         // Desktop and TV may refresh independently. Serialize the final
         // read/compare/write, without holding a lock over a network request.
         static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = WRITER.lock().unwrap_or_else(|err| err.into_inner());
+        self.check_persisted_state()?;
+        json_store::write(&self.path, &self.state)
+            .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))?;
+        // The watermark and revocations take precedence over a best-effort
+        // offline cache. A stale cache can never supersede the watermark.
+        if let Some(envelope) = catalog
+            && let Err(err) = self.write_cache(envelope)
+        {
+            tracing::warn!("failed to cache verified catalog: {err:#}");
+        }
+        Ok(())
+    }
+
+    fn check_persisted_state(&self) -> Result<(), CatalogError> {
         let latest: Option<AddonsTrustState> = json_store::read(&self.path)
             .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))?;
         if let Some(other) = latest {
@@ -204,6 +228,15 @@ impl AddonsTrustStore {
                     got_version: self.state.root_version,
                 });
             }
+            if other.root_version == self.state.root_version
+                && (other.root_keys != self.state.root_keys
+                    || other.catalog_keys != self.state.catalog_keys
+                    || other.root_threshold != self.state.root_threshold)
+            {
+                return Err(CatalogError::InvalidRootMetadata(
+                    "conflicting root metadata".into(),
+                ));
+            }
             if other.last_seen_seq > self.state.last_seen_seq {
                 return Err(CatalogError::SequenceDowngrade {
                     last_seen_seq: other.last_seen_seq,
@@ -212,15 +245,16 @@ impl AddonsTrustStore {
             }
             if other.last_seen_seq == self.state.last_seen_seq
                 && other.last_verified_at.is_some()
-                && other.cached_revocations != self.state.cached_revocations
+                && (other.cached_revocations != self.state.cached_revocations
+                    || (other.last_payload_sha256.is_some()
+                        && other.last_payload_sha256 != self.state.last_payload_sha256))
             {
                 return Err(CatalogError::TrustStoreIo(
-                    "conflicting revocations at the same sequence".into(),
+                    "conflicting catalog at the same sequence".into(),
                 ));
             }
         }
-        json_store::write(&self.path, &self.state)
-            .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))
+        Ok(())
     }
 
     /// Verify and apply a signed `root.json` rotation, persisting the updated
@@ -273,9 +307,11 @@ impl AddonsTrustStore {
         let verified = verify_catalog_envelope(&self.state, envelope, now)?;
         let mut next = self.clone();
         next.state.last_seen_seq = verified.payload.seq;
+        next.state.last_payload_sha256 =
+            Some(crate::crypto::sha256_hex(envelope.payload.as_bytes()));
         next.state.last_verified_at = Some(now);
         next.state.cached_revocations = verified.payload.revoked.clone();
-        next.save()?;
+        next.persist(Some(envelope))?;
         *self = next;
         Ok(verified)
     }
@@ -289,7 +325,11 @@ impl AddonsTrustStore {
         now: i64,
     ) -> Result<(), CatalogError> {
         let current = verify_catalog_envelope(&self.state, &catalog.envelope, now)?;
-        if current.payload.find_pack(&entry.id) != Some(entry) || current.payload != catalog.payload
+        if current
+            .payload
+            .find_exact(entry.kind, &entry.id, &entry.version, &entry.sha256)
+            != Some(entry)
+            || current.payload != catalog.payload
         {
             return Err(CatalogError::InvalidPackEntry {
                 pack_id: entry.id.clone(),
@@ -305,7 +345,9 @@ impl AddonsTrustStore {
                 });
             }
         }
-        Ok(())
+        // A second process or window may have advanced the persisted root or
+        // sequence while this review was open. Never trust a stale handle.
+        self.check_persisted_state()
     }
 
     /// Verify downloaded package bytes against a verified catalog entry's
@@ -319,6 +361,14 @@ impl AddonsTrustStore {
         now: i64,
     ) -> Result<String, CatalogError> {
         self.authorize_entry(catalog, entry, now)?;
+        if package_bytes.is_empty()
+            || (entry.size_bytes != 0 && entry.size_bytes != package_bytes.len() as u64)
+        {
+            return Err(CatalogError::InvalidPackEntry {
+                pack_id: entry.id.clone(),
+                reason: "download length differs from signed size".into(),
+            });
+        }
         let key_id = entry
             .package_key_id
             .as_deref()
@@ -454,6 +504,8 @@ pub fn verify_root_envelope(
     }
     check_timestamp_window(now, next_root.issued_at, next_root.expires_at)?;
     validate_root_payload(&next_root)?;
+    check_retained_keys(&state.root_keys, &next_root.root_keys)?;
+    check_retained_keys(&state.catalog_keys, &next_root.catalog_keys)?;
     enforce_dual_key_overlap(&state.catalog_keys, &next_root.catalog_keys, now)?;
     Ok(next_root)
 }
@@ -483,11 +535,7 @@ pub fn verify_catalog_envelope(
     )
     .map_err(|e| CatalogError::Crypto(e.to_string()))?;
 
-    let payload: CatalogPayload =
-        serde_json::from_str(&envelope.payload).map_err(|e| CatalogError::MalformedJson {
-            kind: "catalog.json payload",
-            detail: e.to_string(),
-        })?;
+    let payload = super::resolver::project(&envelope.payload)?;
     if payload.key_id != envelope.key_id {
         return Err(CatalogError::KeyIdMismatch {
             envelope: envelope.key_id.clone(),
@@ -501,8 +549,17 @@ pub fn verify_catalog_envelope(
             got_seq: payload.seq,
         });
     }
-    for pack in &payload.packs {
-        pack.validate()?;
+    if payload.seq == state.last_seen_seq
+        && state.last_verified_at.is_some()
+        && (state.cached_revocations != payload.revoked
+            || state
+                .last_payload_sha256
+                .as_ref()
+                .is_some_and(|sha| *sha != crate::crypto::sha256_hex(envelope.payload.as_bytes())))
+    {
+        return Err(CatalogError::TrustStoreIo(
+            "conflicting catalog at the same sequence".into(),
+        ));
     }
 
     Ok(VerifiedCatalog {
@@ -543,6 +600,7 @@ fn validate_trusted_key_set(keys: &[TrustedKey], label: &str) -> Result<(), Cata
         )));
     }
     let mut seen = HashSet::new();
+    let mut material = HashSet::new();
     for key in keys {
         if key.key_id.trim().is_empty() {
             return Err(CatalogError::InvalidRootMetadata(format!(
@@ -561,7 +619,28 @@ fn validate_trusted_key_set(keys: &[TrustedKey], label: &str) -> Result<(), Cata
                 key.key_id, key.valid_from, key.valid_until
             )));
         }
-        key.decode_public_key()?;
+        if !material.insert(key.decode_public_key()?) {
+            return Err(CatalogError::InvalidRootMetadata(format!(
+                "{label} contains duplicate public key"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// An ID retained across a rotation must still identify the same key.
+/// Changing the validity window is allowed. New keys need their own IDs.
+fn check_retained_keys(old: &[TrustedKey], new: &[TrustedKey]) -> Result<(), CatalogError> {
+    let previous: std::collections::HashMap<_, _> =
+        old.iter().map(|key| (&key.key_id, key)).collect();
+    for key in new {
+        if let Some(before) = previous.get(&key.key_id)
+            && before.decode_public_key()? != key.decode_public_key()?
+        {
+            return Err(CatalogError::InvalidRootMetadata(
+                "key material changed under a retained key ID".into(),
+            ));
+        }
     }
     Ok(())
 }
@@ -589,20 +668,18 @@ fn enforce_dual_key_overlap(
         .iter()
         .filter(|k| old_ids.contains(k.key_id.as_str()))
         .collect();
-    let best_overlap = introduced
-        .iter()
-        .flat_map(|new_k| {
-            retained_old
-                .iter()
-                .map(move |old_k| new_k.overlap_secs(old_k))
-        })
-        .max()
-        .unwrap_or(0);
-    if best_overlap < MIN_KEY_OVERLAP_SECS {
-        return Err(CatalogError::InsufficientKeyOverlap {
-            overlap_secs: best_overlap,
-            required_secs: MIN_KEY_OVERLAP_SECS,
-        });
+    for new_key in introduced {
+        let best_overlap = retained_old
+            .iter()
+            .map(|old_key| new_key.overlap_secs(old_key))
+            .max()
+            .unwrap_or(0);
+        if best_overlap < MIN_KEY_OVERLAP_SECS {
+            return Err(CatalogError::InsufficientKeyOverlap {
+                overlap_secs: best_overlap,
+                required_secs: MIN_KEY_OVERLAP_SECS,
+            });
+        }
     }
     Ok(())
 }

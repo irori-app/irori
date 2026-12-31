@@ -19,6 +19,7 @@
 
 pub mod install;
 pub mod launch;
+mod pages;
 pub mod records;
 mod store_impl;
 
@@ -634,6 +635,7 @@ pub fn discover_enabled_extension_stores(
         }
         match consent.verify_installed_before_spawn(ext_id) {
             Ok((mut manifest, source, grant)) if manifest.permissions.store_adapter => {
+                ext_host.index_installed_subscriptions(manifest.clone());
                 manifest.permissions.hosts = grant.effective_hosts();
                 let bundle_dir = consent.layout().bundle_dir(ext_id);
                 match ExtensionStoreContext::new(
@@ -652,7 +654,7 @@ pub fn discover_enabled_extension_stores(
                     ),
                 }
             }
-            Ok(_) => {}
+            Ok((manifest, _, _)) => ext_host.index_installed_subscriptions(manifest),
             Err(e) => {
                 tracing::warn!(
                     ext_id,

@@ -127,6 +127,7 @@ fn entry_btn(id: String, var: BtnVar, icon: I, lbl: SharedString, xs: bool) -> C
 
 /// Keep the signed catalog shared while rendering. Resolve the full localized
 /// listing only when the user presses an action for this exact release.
+#[derive(Clone)]
 pub(super) struct ListingKey {
     id: String,
     version: String,
@@ -145,9 +146,9 @@ impl ListingKey {
     }
 
     pub(super) fn resolve<'a>(&self, catalog: &'a VerifiedCatalog) -> Option<&'a CatalogPackEntry> {
-        catalog.payload.find_pack(&self.id).filter(|item| {
-            item.version == self.version && item.sha256 == self.digest && item.kind == self.kind
-        })
+        catalog
+            .payload
+            .find_exact(self.kind, &self.id, &self.version, &self.digest)
     }
 
     fn missing(&self, window: &mut Window, cx: &mut App) {
@@ -253,6 +254,35 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
             t("manage.addons.catalog.install_extension")
         };
         let bid = format!("{pfx}-install-{}", entry.id);
+        let preview = if dlg && !current {
+            let cat = catalog.clone();
+            let trusted = root.clone();
+            let chosen = key.clone();
+            Some(
+                entry_btn(
+                    format!("{pfx}-test-{}", entry.id),
+                    BtnVar::Outline,
+                    I::Eye,
+                    t("manage.addons.catalog.test_download"),
+                    false,
+                )
+                .off(cat.is_none())
+                .on_press(move |_, w, cx| {
+                    let Some(v) = cat.clone() else { return };
+                    let Some(item) = chosen.resolve(&v).cloned() else {
+                        chosen.missing(w, cx);
+                        return;
+                    };
+                    let trusted = trusted.clone();
+                    dispatch_action(true, w, cx, move |w, cx| {
+                        crate::trial_bar::extension::preview(v, item, trusted, w, cx)
+                    });
+                })
+                .into_any_element(),
+            )
+        } else {
+            None
+        };
         let btn = entry_btn(bid, BtnVar::Primary, I::Puzzle, lbl, !dlg)
             .off(!current && catalog.is_none())
             .on_press(move |_, w, cx| {
@@ -275,7 +305,10 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
                     super::details::open_listing(id, Some(verified), root, release, w, cx);
                 }
             });
-        return vec![btn.into_any_element()];
+        return preview
+            .into_iter()
+            .chain([btn.into_any_element()])
+            .collect();
     }
     let peeking = ctx.trial.mode == TrialBarMode::SeedPeek && ctx.trial.pack_id == entry.id;
     let trying = ctx.trial.mode == TrialBarMode::ActiveTrial && ctx.trial.pack_id == entry.id;

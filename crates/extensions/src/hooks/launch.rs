@@ -301,7 +301,7 @@ impl ExtHostManager {
         match tokio::time::timeout_at(deadline, call).await {
             Ok(Ok(value)) => parse_launch_before_response(&ext_id, &value),
             Ok(Err(err)) => {
-                if !CallCancelledError::is_in(&err) {
+                if !CallCancelledError::is_in(&err) && !crate::ext_host::HostFailure::is_in(&err) {
                     tracing::warn!(
                         ext_id = %ext_id,
                         "launch.before hook failed (fail-open): {err:#}"

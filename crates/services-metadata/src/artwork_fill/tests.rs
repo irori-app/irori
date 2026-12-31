@@ -716,6 +716,7 @@ async fn extension_artwork_fallback_respects_cancellation_and_suppression() {
     backend.ext_host.register_extension(
         "default",
         irori_extensions::ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,

@@ -7,6 +7,7 @@
 pub mod accounts;
 pub mod backup_paths;
 pub mod copies;
+pub mod extension_library;
 pub mod field_rules;
 pub mod journal;
 pub mod library;

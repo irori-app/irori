@@ -2,7 +2,11 @@
 //! anti-downgrade `addons_trust.json`, post-install revocations, Quick Peek
 //! seed extraction, and unsigned `metrics.json` merge).
 
+mod cache;
 pub mod metrics;
+mod resolver;
+mod transport;
+pub use transport::{rehearsal_bytes, rehearsal_enabled};
 pub(crate) mod requirements;
 pub mod revocation;
 pub mod trust;

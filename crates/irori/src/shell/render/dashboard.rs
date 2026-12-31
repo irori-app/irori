@@ -22,6 +22,12 @@ impl AppShell {
         cx: &mut App,
     ) -> Option<AnyElement> {
         use irori_settings_schema::settings::widgets::Zone;
+        #[cfg(feature = "feature-extensions")]
+        if id.is_some()
+            && let Some(panel) = irori_extensions_ui::slot_host::placement::game_widgets(cx)
+        {
+            return Some(panel);
+        }
         let panel = crate::palette::desktop::panel(cx)?;
         let zone = if id.is_some() {
             Zone::Game
@@ -64,6 +70,20 @@ impl AppShell {
             v_flex()
                 .size_full()
                 .child(widgets)
+                .child(div().flex_1().min_h_0().w_full().child(content))
+                .into_any_element()
+        } else {
+            content
+        };
+        #[cfg(feature = "feature-extensions")]
+        let content = if matches!(route, Route::Stats | Route::Game(_))
+            && let Some(entry) = irori_extensions_ui::slot_host::placement::desktop_entry(
+                matches!(route, Route::Game(_)),
+                cx,
+            ) {
+            v_flex()
+                .size_full()
+                .child(entry)
                 .child(div().flex_1().min_h_0().w_full().child(content))
                 .into_any_element()
         } else {

@@ -1,3 +1,6 @@
+mod pilot;
+mod releases;
+
 use std::collections::BTreeMap;
 
 use irori_core::NoticeLevel;

@@ -5,6 +5,7 @@
 //! `irori-ext-host` binary.
 
 mod compat_v1;
+mod peers;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -91,6 +92,7 @@ fn manifest_with_perms(
     permissions: ExtensionPermissions,
 ) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,

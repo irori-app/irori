@@ -306,6 +306,7 @@ mod tests {
 
     fn manifest(id: &str, hosts: &[&str]) -> ExtensionManifest {
         ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,

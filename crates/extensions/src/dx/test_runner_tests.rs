@@ -154,6 +154,7 @@ fn published_fixtures_match_all_concrete_types_and_execute_in_quickjs() {
         manifest["events"] = json!([name]);
         manifest["permissions"] = match flag {
             "hosts" => json!({"hosts":["https://example.org"]}),
+            "game_events" => json!({"game_events":true,"library_read":true}),
             "ui_slots" => json!({"ui_slots":[row["input"]["slot"]]}),
             _ => json!({(flag):true}),
         };
@@ -210,3 +211,109 @@ fn sidebar_fixtures_never_expose_a_game_and_badges_cannot_handle_actions() {
     std::fs::write(&file, serde_json::to_vec(&m).unwrap()).unwrap();
     assert!(execute(&args, test_host()).is_err());
 }
+
+#[test]
+fn offline_runner_tests_the_archive_and_rejects_bad_nodes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("community.demo");
+    handle_ext_new(&path, ExtensionKind::UiSlot).unwrap();
+    let zip = tmp.path().join("sample.zip");
+    let args = [zip.display().to_string()];
+    crate::dx::handle_ext_build_to(&path, Some(&zip)).unwrap();
+    assert_eq!(
+        execute(&args, test_host()).unwrap()["results"]["ui.slot"]["type"],
+        "badge"
+    );
+    std::fs::write(
+        path.join("index.js"),
+        r#"irori.registerHook("ui.slot",()=>({type:"badje"}));"#,
+    )
+    .unwrap();
+    crate::dx::handle_ext_build_to(&path, Some(&zip)).unwrap();
+    assert!(format!("{:#}", execute(&args, test_host()).unwrap_err()).contains("badje"));
+}
+
+#[test]
+fn community_and_insights_exercise_realistic_default_responses() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/official");
+    let run = |name: &str| execute(&[base.join(name).display().to_string()], test_host()).unwrap();
+    let news = run("community");
+    assert_eq!(news["results"]["feed.items"][0]["title"], "Demo");
+    let reviews = run("insights");
+    assert_eq!(
+        reviews["results"]["ui.action"]["node"]["children"][0]["value"],
+        "80%"
+    );
+    assert!(reviews["elapsed_ms"].is_number());
+}
+
+#[test]
+fn visual_preview_matches_the_saved_project_and_distributed_archive() {
+    use crate::dx::visual::{GAMES, Layout, Recipe};
+    for layout in [Layout::Collection, Layout::Panel, Layout::Badge] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("community.first");
+        let recipe = Recipe {
+            layout,
+            title: "First play".into(),
+            public: true,
+            ..Recipe::default()
+        };
+        recipe.save_as(&dir).unwrap();
+        let zip = root.path().join("out.zip");
+        assert_eq!(
+            crate::dx::handle_ext_build_to(&dir, Some(&zip))
+                .unwrap()
+                .exit_code,
+            0
+        );
+        let run = |p: &Path, mode: &str| {
+            execute(
+                &[p.display().to_string(), "--scenario".into(), mode.into()],
+                test_host(),
+            )
+            .unwrap()["results"]
+                .clone()
+        };
+        let project = run(&dir, "normal");
+        assert_eq!(project, run(&zip, "normal"));
+        if layout == Layout::Badge {
+            assert_eq!(project["ui.slot"]["label"], "First play");
+            continue;
+        }
+        let keys: Vec<_> = recipe
+            .preview()
+            .iter()
+            .map(|title| {
+                format!(
+                    "steam:{}",
+                    GAMES.iter().position(|g| g.0 == *title).unwrap()
+                )
+            })
+            .collect();
+        assert_eq!(project["collection.filter"][0]["game_keys"], json!(keys));
+        assert_eq!(run(&zip, "empty")["collection.filter"][0]["metric"], 0);
+    }
+}
+
+#[test]
+fn explicitly_missing_responses_do_not_succeed_silently() {
+    let base =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/official/insights");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mock.json");
+    std::fs::write(&file, "{}").unwrap();
+    let err = execute(
+        &[
+            base.display().to_string(),
+            "--responses".into(),
+            file.display().to_string(),
+        ],
+        test_host(),
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("scenario"));
+}
+
+#[path = "visual/tests.rs"]
+mod canvas_tests;

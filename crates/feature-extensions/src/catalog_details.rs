@@ -169,7 +169,7 @@ impl Sheet {
     }
 }
 
-pub(super) fn open_listing(
+pub(crate) fn open_listing(
     id: String,
     catalog: Option<Arc<VerifiedCatalog>>,
     root: Option<RootPayload>,
@@ -205,12 +205,16 @@ pub(super) fn open_listing(
         }
     };
     let card = e.clone();
+    let source = irori_extensions::catalog_download::display_origin(&e.download_url);
     let preview = Rc::new(move |cx: &App| {
         let mut col = v_flex().gap_2().w_full();
         if card.seed.is_some() {
             col = col.child(render_helpers::render_entry_header_strip(&card, cx));
         }
         col = col.child(render_helpers::render_badges_row(&card, false));
+        if let Some(origin) = &source {
+            col = col.child(muted_sm(origin.clone(), cx).min_w_0().truncate());
+        }
         if let Some(r) = critical.as_ref() {
             let msg = render_helpers::revocation_copy(true, &card.id, &card.version, &r.reason);
             col = col.child(status_banner(
@@ -239,7 +243,12 @@ pub(super) fn open_listing(
         access,
         preview,
         diagnostic: None,
-        origin: t("manage.addons.details.verified"),
+        origin: format!(
+            "{} · {} B",
+            t("manage.addons.details.verified"),
+            irori_ui::i18n::format_int(e.size_bytes)
+        )
+        .into(),
         revoked,
     };
     let apply = irori_ui::hooks::pack_apply_callbacks(cx);
@@ -296,20 +305,32 @@ pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &m
     if lines.is_empty() {
         lines.push(t("settings.addons.perm.none").to_string());
     }
-    let key = status_label_key(&ext.status);
+    let key = if matches!(ext.status, irori_extensions::ExtensionStatus::Active)
+        && irori_ui::backend(cx).ext_host.host_failure().is_some()
+    {
+        "addons.mix.missing"
+    } else {
+        status_label_key(&ext.status)
+    };
     let sheet = Sheet {
         id: ext.manifest.id.clone(),
         title: ext.manifest.name.clone(),
         kind: AddonKind::Extension,
         version: ext.manifest.version.clone(),
         author: String::new(),
-        description: String::new(),
+        description: crate::view::runtime::destinations(&ext.manifest),
         details: ReleaseDetails {
             compatibility: format!("API {}", ext.manifest.api_version),
             ..Default::default()
         },
         origin: if ext.bundle_dir.as_os_str().is_empty() {
             SharedString::new_static("--ext-dev")
+        } else if ext.grant.as_ref().is_some_and(|grant| {
+            grant.catalog_zip_sha256.is_some()
+                && grant.bundle_sha256 == ext.bundle_sha256
+                && grant.version == ext.manifest.version
+        }) {
+            t("manage.addons.details.verified")
         } else {
             t("settings.addons.status.installed")
         },

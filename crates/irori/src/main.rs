@@ -156,6 +156,40 @@ fn isolate_appimage_portable_xdg() {
 
 pub(crate) use satellites::{active_replay_title, register_service_satellites, save_clip};
 
+fn require_rehearsal_profile(windowed: bool) -> Result<()> {
+    // A rehearsal build must never default to the real installation.
+    if irori_packs::catalog::rehearsal_enabled() {
+        anyhow::ensure!(
+            std::env::var_os("IRORI_HOME")
+                .is_some_and(|dir| std::path::Path::new(&dir).is_absolute())
+                && (!windowed
+                    || std::env::var_os("IRORI_REHEARSAL_DIR")
+                        .is_some_and(|dir| std::path::Path::new(&dir).is_absolute())),
+            "launch the catalog rehearsal with its isolated profile script"
+        );
+    }
+    Ok(())
+}
+
+fn dispatch_cli(args: &[String]) -> Result<()> {
+    if args
+        .first()
+        .is_some_and(|a| headless::COMMANDS.contains(&a.as_str()))
+    {
+        require_rehearsal_profile(false)?;
+        if !irori_packs::catalog::rehearsal_enabled() && headless::needs_os_keyring(args) {
+            irori_secrets::use_os_keyring();
+        } else {
+            irori_secrets::skip_os_keyring();
+        }
+        init_logging(false);
+        irori_core_io::relocation::relocate_current();
+        let code = headless::run(args)?;
+        std::process::exit(code);
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
     helpers::prepare_linux_launch()?;
@@ -186,24 +220,12 @@ fn main() -> Result<()> {
         eprintln!("irori: unknown command '{first}'\n\n{}", headless::HELP);
         std::process::exit(2);
     }
-    if args
-        .first()
-        .is_some_and(|a| headless::COMMANDS.contains(&a.as_str()))
-    {
-        if headless::needs_os_keyring(&args) {
-            irori_secrets::use_os_keyring();
-        } else {
-            irori_secrets::skip_os_keyring();
-        }
-        init_logging(false);
-        irori_core_io::relocation::relocate_current();
-        let code = headless::run(&args)?;
-        std::process::exit(code);
-    }
+    dispatch_cli(&args)?;
     if cli.version {
         println!("irori {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    require_rehearsal_profile(true)?;
     if cli.wait {
         std::process::exit(waiting::run(&args));
     }
@@ -224,7 +246,11 @@ fn main() -> Result<()> {
     crash::install_and_log_startup();
     irori_core_io::relocation::relocate_current();
     limit_malloc_arenas();
-    irori_secrets::use_os_keyring();
+    if irori_packs::catalog::rehearsal_enabled() {
+        irori_secrets::skip_os_keyring();
+    } else {
+        irori_secrets::use_os_keyring();
+    }
     if irori_core::platform::in_standalone_session() {
         // Defer interactive Secret Service unlock dialogs on standalone
         // autologin boot so gcr-prompter cannot freeze input over gamescope.

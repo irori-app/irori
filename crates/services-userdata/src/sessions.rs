@@ -86,6 +86,10 @@ pub fn read_all() -> Vec<Session> {
 /// Replace the whole history (a restore merged another one into it).
 pub fn replace_all(list: &[Session]) -> Result<()> {
     let _held = STATS_WRITE.lock();
+    save_locked(list)
+}
+
+fn save_locked(list: &[Session]) -> Result<()> {
     let mut text = String::new();
     for s in list {
         text.push_str(&serde_json::to_string(s)?);
@@ -94,6 +98,63 @@ pub fn replace_all(list: &[Session]) -> Result<()> {
     irori_core_io::json_store::write_bytes(&file(), text.as_bytes())?;
     publish(SessionStats::from_sessions(list));
     Ok(())
+}
+
+/// Newest first, keeping only the requested rows in memory alongside the log.
+pub(crate) fn history_page(key: &str, start: usize, count: usize) -> Result<(usize, Vec<Session>)> {
+    let text = match std::fs::read_to_string(file()) {
+        Ok(s) => s,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok((0, Vec::new())),
+        Err(err) => return Err(err.into()),
+    };
+    let mut items = Vec::new();
+    let mut total = 0;
+    for row in text
+        .lines()
+        .rev()
+        .filter_map(|line| irori_core_io::json_store::from_str::<Session>(line).ok())
+        .filter(|row| row.game == key)
+    {
+        if total >= start && items.len() < count {
+            items.push(row);
+        }
+        total += 1;
+    }
+    Ok((total, items))
+}
+
+/// Insert one extension-supplied manual session under the same writer lock
+/// as local launches. Preserve chronological order and refuse to rewrite
+/// partially damaged logs. A repeated id never increases play time twice.
+pub(crate) fn insert_import(record: &Session) -> Result<bool> {
+    let _held = STATS_WRITE.lock();
+    anyhow::ensure!(
+        record.manual
+            && record
+                .manual_id
+                .as_ref()
+                .is_some_and(|id| id.starts_with("ext-")),
+        "manual id required"
+    );
+    let text = match std::fs::read_to_string(file()) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let mut list = text
+        .lines()
+        .filter(|s| !s.trim().is_empty())
+        .map(irori_core_io::json_store::from_str::<Session>)
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(old) = list.iter().find(|r| r.manual_id == record.manual_id) {
+        anyhow::ensure!(old == record, "session id conflict");
+        return Ok(false);
+    }
+    let stamp = irori_core::util::parse_rfc3339(&record.started);
+    let at = list.partition_point(|r| irori_core::util::parse_rfc3339(&r.started) <= stamp);
+    list.insert(at, record.clone());
+    save_locked(&list)?;
+    Ok(true)
 }
 
 /// Give the sessions of the game `from` to the game `to` (keys of

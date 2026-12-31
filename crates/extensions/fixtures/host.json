@@ -146,5 +146,213 @@
         }
       ]
     }
+  },
+  {
+    "key": "host.library.list",
+    "grant": "library_read",
+    "input": {
+      "limit": 1
+    },
+    "output": {
+      "total": 5,
+      "items": [
+        {
+          "key": "steam:0",
+          "runner": "steam",
+          "app_name": "0",
+          "title": "Solstice",
+          "installed": true,
+          "is_installed": true,
+          "playtime_mins": 0,
+          "favourite": false,
+          "rating": null
+        }
+      ]
+    }
+  },
+  {
+    "key": "host.library.get",
+    "grant": "library_read",
+    "input": {
+      "key": "steam:0"
+    },
+    "output": {
+      "key": "steam:0",
+      "runner": "steam",
+      "app_name": "0",
+      "title": "Solstice",
+      "installed": true,
+      "is_installed": true,
+      "playtime_mins": 0,
+      "favourite": false,
+      "rating": null
+    }
+  },
+  {
+    "key": "host.library.update",
+    "grant": "library_write",
+    "input": {
+      "key": "steam:0",
+      "rating": 4
+    },
+    "output": {
+      "changed": true
+    }
+  },
+  {
+    "key": "host.achievements.list",
+    "grant": "achievements_read",
+    "input": {
+      "key": "steam:0"
+    },
+    "output": {
+      "total": 1,
+      "items": [
+        {
+          "id": "first",
+          "name": "First steps",
+          "at": "2025-01-01T00:00:00Z"
+        }
+      ]
+    }
+  },
+  {
+    "key": "host.achievements.import",
+    "grant": "achievements_write",
+    "input": {
+      "key": "steam:0",
+      "unlocks": [
+        {
+          "id": "first",
+          "name": "First steps",
+          "at": "2025-01-01T00:00:00Z"
+        }
+      ]
+    },
+    "output": {
+      "added": 1
+    }
+  },
+  {
+    "key": "host.sessions.list",
+    "grant": "sessions_read",
+    "input": {
+      "key": "steam:0"
+    },
+    "output": {
+      "total": 1,
+      "items": [
+        {
+          "started": "2025-01-01T00:00:00Z",
+          "seconds": 60,
+          "manual": true,
+          "crashed": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "host.sessions.add",
+    "grant": "sessions_write",
+    "input": {
+      "key": "steam:0",
+      "started": "2025-01-01T00:00:00Z",
+      "seconds": 60,
+      "id": "demo1"
+    },
+    "output": {
+      "added": true
+    }
+  },
+  {
+    "key": "host.downloads.list",
+    "grant": "downloads_read",
+    "input": {},
+    "output": {
+      "paused": false,
+      "truncated": false,
+      "items": [
+        {
+          "key": "steam:2",
+          "state": "queued",
+          "kind": "install",
+          "download_size": 1024
+        }
+      ]
+    }
+  },
+  {
+    "key": "host.downloads.pause",
+    "grant": "downloads_control",
+    "input": {},
+    "output": {
+      "paused": true,
+      "changed": true
+    }
+  },
+  {
+    "key": "host.downloads.resume",
+    "grant": "downloads_control",
+    "input": {},
+    "output": {
+      "paused": false,
+      "changed": true
+    }
+  },
+  {
+    "key": "host.peers.status",
+    "grant": "peers",
+    "input": {
+      "peer": "demo.status"
+    },
+    "output": {
+      "state": "ready"
+    }
+  },
+  {
+    "key": "host.peers.publish",
+    "grant": "peers",
+    "input": {
+      "peer": "demo.status",
+      "topic": "highlight",
+      "value": {
+        "name": "Solstice"
+      }
+    },
+    "output": true
+  },
+  {
+    "key": "host.peers.read",
+    "grant": "peers",
+    "input": {
+      "peer": "demo.status",
+      "topic": "highlight"
+    },
+    "output": null
+  },
+  {
+    "key": "host.collections.list",
+    "grant": "collections_read",
+    "input": {
+      "key": "steam:0"
+    },
+    "output": {
+      "total": 1,
+      "items": [
+        "Co-op"
+      ]
+    }
+  },
+  {
+    "key": "host.collections.update",
+    "grant": "collections_write",
+    "input": {
+      "key": "steam:0",
+      "category": "Co-op",
+      "member": true
+    },
+    "output": {
+      "changed": true
+    }
   }
 ]

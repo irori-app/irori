@@ -1,0 +1,7 @@
+{
+  "manifest_version": 1, "api_version": "1",
+  "id": "example.wiki", "name": "Pocket Wiki", "version": "1.0.0",
+  "entry": "index.js", "events": ["ui.slot", "ui.action"],
+  "commands": [{"target": "palette", "action_id": "search_wiki", "label": "wiki <topic>"}],
+  "permissions": {"ui_slots": ["sidebar_page"]}
+}

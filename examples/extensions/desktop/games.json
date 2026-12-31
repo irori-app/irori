@@ -1,0 +1,6 @@
+{"games":[
+  {"key":"steam:1","title":"Aurora","playtime_mins":0,"is_installed":true},
+  {"key":"steam:2","title":"Northbound","playtime_mins":5,"is_installed":true},
+  {"key":"steam:3","title":"Vale Verde","playtime_mins":47,"is_installed":false},
+  {"key":"steam:4","title":"Bruma","playtime_mins":0,"is_installed":false}
+]}

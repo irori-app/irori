@@ -169,3 +169,32 @@ fn a_release_cannot_embed_private_notes_or_a_local_identity() {
         );
     }
 }
+
+#[test]
+fn desktop_packet_freezes_the_extension_and_screen_until_explicit_export() {
+    let tmp = tempfile::tempdir().unwrap();
+    let img = tmp.path().join("screen.png");
+    image::RgbaImage::new(320, 180).save(&img).unwrap();
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("extension.json", SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(br#"{"id":"example.shelf","version":"1.2.0","name":"Shelf","permissions":{"library_read":true}}"#).unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let metadata = json!({"author":"Team","license":"MIT","changes":"First version","permission_purpose":"Find unplayed games","compatibility":">=1.7.1","dependencies":[]});
+    assert!(
+        extension_review(bytes.clone(), metadata.clone(), &img, |_| bail!(
+            "invalid extension"
+        ))
+        .is_err()
+    );
+    let packet = extension_review(bytes.clone(), metadata, &img, |_| Ok(())).unwrap();
+    assert!(packet.preview_png().is_some());
+    assert_eq!(packet.review()["sha256"], sha256_hex(&bytes));
+    assert_eq!(packet.review()["permissions"]["library_read"], true);
+    let out = tmp.path().join("release.review.zip");
+    assert!(packet.save_new(&out, "different").is_err());
+    assert!(!out.exists());
+    let digest = packet.confirmation().unwrap();
+    packet.save_new(&out, &digest).unwrap();
+    assert!(packet.save_new(&out, &digest).is_err());
+}

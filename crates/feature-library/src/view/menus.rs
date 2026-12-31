@@ -429,6 +429,8 @@ pub(super) fn game_menu(
         },
     );
 
+    menu = irori_ui::components::append_extension_commands(menu, &id, cx);
+
     // 4. Selection + Destructive footer (kept compact without extra slices).
     let is_selecting = view
         .upgrade()

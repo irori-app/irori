@@ -32,6 +32,9 @@ actions!(
     ]
 );
 
+#[cfg(feature = "feature-extensions")]
+actions!(irori, [ExtensionFirst, ExtensionSecond, ExtensionThird]);
+
 /// Context name of the main window's root element.
 pub const SHELL_CONTEXT: &str = "IroriShell";
 
@@ -45,6 +48,12 @@ pub fn bind_keys(cx: &mut App) {
             key.to_owned()
         }
     };
+    #[cfg(feature = "feature-extensions")]
+    cx.bind_keys([
+        KeyBinding::new(&primary("ctrl-shift-j"), ExtensionFirst, ctx),
+        KeyBinding::new(&primary("ctrl-shift-k"), ExtensionSecond, ctx),
+        KeyBinding::new(&primary("ctrl-shift-l"), ExtensionThird, ctx),
+    ]);
     cx.bind_keys([
         KeyBinding::new("alt-left", GoBack, ctx),
         KeyBinding::new("alt-right", GoForward, ctx),

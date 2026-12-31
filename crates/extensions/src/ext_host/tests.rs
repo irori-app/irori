@@ -17,6 +17,7 @@ mod option_tests;
 
 fn sample_manifest(id: &str, ui_only: bool) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -233,6 +234,8 @@ async fn development_checks_respect_pool_capacity_and_never_publish() {
         ext_id: id.clone(),
         version: manifest.version.clone(),
         bundle_sha256: crate::sha256_hex(source.as_bytes()),
+        catalog_zip_sha256: None,
+        catalog_manifest_sha256: None,
         granted_permissions: manifest.permissions.clone(),
         revoked_hosts: vec![],
         granted_at_unix: 0,
@@ -777,3 +780,9 @@ async fn unloading_during_load_does_not_restore_the_old_worker() {
     assert_eq!(mgr.active_worker_count(), 0);
     assert!(mgr.subscribers("metadata.resolve").is_empty());
 }
+
+#[path = "health_tests.rs"]
+mod health_tests;
+
+#[path = "revocation_tests.rs"]
+mod revocation_tests;

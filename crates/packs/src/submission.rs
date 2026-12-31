@@ -208,6 +208,22 @@ fn release(
     )
 }
 
+/// Build the same immutable review packet as the CLI from an already tested extension.
+/// Only the explicit save action writes a file. No upload or authentication is performed.
+pub fn extension_review(
+    bytes: Vec<u8>,
+    metadata: Value,
+    image: &Path,
+    validate: fn(&[u8]) -> Result<()>,
+) -> Result<Packet> {
+    ensure!(
+        bytes.len() <= 4 * 1024 * 1024 + 128 * 1024,
+        "extension exceeds download limit"
+    );
+    let meta: Metadata = serde_json::from_value(metadata)?;
+    release_bytes(AddonKind::Extension, meta, bytes, Some(image), validate)
+}
+
 impl crate::share::Export {
     /// Use the completed archive and its embedded illustration. No upload,
     /// filesystem lookups or account identity are implied by this action.
@@ -323,6 +339,13 @@ fn release_bytes(
 }
 
 impl Packet {
+    pub fn preview_png(&self) -> Option<&[u8]> {
+        self.files
+            .iter()
+            .find(|(name, _)| *name == "preview.png")
+            .map(|(_, bytes)| bytes.as_slice())
+    }
+
     pub fn review(&self) -> &Value {
         &self.review
     }

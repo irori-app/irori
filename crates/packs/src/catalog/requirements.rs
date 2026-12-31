@@ -26,6 +26,10 @@ pub(crate) fn dependency<'a>(
 }
 
 fn compatible(requirement: &str) -> Result<()> {
+    compatible_with(requirement, &Version::parse(env!("CARGO_PKG_VERSION"))?)
+}
+
+pub(super) fn compatible_with(requirement: &str, current: &Version) -> Result<()> {
     let text = requirement.trim();
     if text.is_empty() || text.starts_with(char::is_alphabetic) {
         // Original labels such as "Irori 1.6.8 · API 1".
@@ -33,9 +37,8 @@ fn compatible(requirement: &str) -> Result<()> {
     }
     let range =
         VersionReq::parse(text).context("compatibility: invalid Irori version requirement")?;
-    let current = Version::parse(env!("CARGO_PKG_VERSION"))?;
     ensure!(
-        range.matches(&current),
+        range.matches(current),
         "compatibility: Irori {current} does not satisfy {text}"
     );
     Ok(())

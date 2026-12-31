@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "id": "irori.bridge",
+  "name": "Irori Bridge",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot"
+  ],
+  "permissions": {
+    "ui_slots": [
+      "sidebar_page"
+    ]
+  }
+}

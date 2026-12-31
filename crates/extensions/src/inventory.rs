@@ -165,7 +165,7 @@ pub fn list_installed_extensions(
         } else if let Some(e) = grant_err {
             ExtensionStatus::GrantError(format!("{e:#}"))
         } else if let Err(e) =
-            ConsentStore::verify_bundle_with_grant(&manifest, &bundle_sha256, grant.as_ref())
+            consent.verify_bundle_with_grant(&manifest, &bundle_sha256, grant.as_ref())
         {
             ExtensionStatus::GrantError(format!("{e:#}"))
         } else if enabled {
@@ -281,7 +281,9 @@ pub fn inspect_catalog_archive(
     let dest = dir.path().join("source");
     std::fs::write(&zip, bytes)?;
     extract_checked(&zip, &dest, true)?;
-    let candidate = inspect_local_extension(&dest, consent)?;
+    let mut candidate = inspect_local_extension(&dest, consent)?;
+    consent.ensure_allowed(&candidate.report.ext_id, &candidate.report.version)?;
+    candidate.report.catalog_zip_sha256 = Some(sha256_hex(bytes));
     Ok((candidate, dir))
 }
 
@@ -359,6 +361,7 @@ mod tests {
     fn write_ext(dir: &Path, id: &str, bundle: &str) {
         std::fs::create_dir_all(dir).unwrap();
         let manifest = ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,

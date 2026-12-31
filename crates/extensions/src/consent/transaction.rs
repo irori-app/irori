@@ -75,7 +75,7 @@ pub(crate) fn lock(layout: &ExtensionStorageLayout, id: &str) -> Result<File> {
     Ok(file)
 }
 
-fn check_grant_parent(layout: &ExtensionStorageLayout, id: &str) -> Result<()> {
+pub(super) fn check_grant_parent(layout: &ExtensionStorageLayout, id: &str) -> Result<()> {
     let root = layout.extensions_config_dir();
     if exists(&root)? {
         exists(&root.join(id))?;
@@ -159,7 +159,7 @@ fn destination(layout: &ExtensionStorageLayout, id: &str, pending: bool) -> Path
 }
 
 const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
-fn read_state(file: &Path) -> Result<Option<Vec<u8>>> {
+pub(super) fn read_state(file: &Path) -> Result<Option<Vec<u8>>> {
     let meta = match fs::symlink_metadata(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         other => other?,
@@ -193,8 +193,7 @@ fn read_intent(dir: &Path, id: &str) -> Result<Option<Intent>> {
 
 fn matches_next(path: &Path, next: &ExtensionGrant) -> Result<bool> {
     let (m, b) = load_extension_dir(path)?;
-    Ok(m.id == next.ext_id
-        && m.version == next.version
+    Ok(next.check_manifest(&m).is_ok()
         && m.permissions == next.granted_permissions
         && sha256_hex(b.as_bytes()) == next.bundle_sha256)
 }

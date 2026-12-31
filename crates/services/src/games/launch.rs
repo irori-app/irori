@@ -732,6 +732,13 @@ impl Backend {
             let (b, id) = (self.clone(), id.clone());
             irori_core::task::spawn(async move { b.after_session_achievements(&id, &title).await });
         }
+        if record_session {
+            super::extension_events::emit(
+                self,
+                &id,
+                super::extension_events::Change::Exited { seconds, crashed },
+            );
+        }
         self.bus.emit(Event::GameExited {
             id,
             seconds,

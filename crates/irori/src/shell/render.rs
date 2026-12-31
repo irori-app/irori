@@ -93,12 +93,16 @@ fn on_nav_action<A: gpui_kit::Action>(
     el.on_action(cx.listener(move |_, _: &A, _, cx| {
         when_not_onboarding(cx, |cx| {
             sidebar::clear_active_addon_page(cx);
+            #[cfg(feature = "feature-extensions")]
+            irori_extensions_ui::slot_host::placement::restore_route(&route, cx);
             nav::navigate(route.clone(), cx);
         });
     }))
 }
 
 mod dashboard;
+#[cfg(feature = "feature-extensions")]
+mod shortcuts;
 impl AppShell {
     fn render_title_bar(
         &self,
@@ -478,6 +482,15 @@ impl AppShell {
             sidebar::clear_active_addon_page(cx);
             self.pages.clear_addon_view();
         }
+        #[cfg(feature = "feature-extensions")]
+        if let Some(id) = irori_extensions_ui::slot_host::placement::page_override(route, cx)
+            && let Some(entry) = addon_pages.iter().find(|entry| entry.ext_id == id)
+        {
+            return (
+                format!("page:addon:{id}").into(),
+                self.pages.addon_view(entry, window, cx),
+            );
+        }
         (
             page_transition_key(route),
             self.pages.view(route, window, cx),
@@ -558,6 +571,10 @@ impl Render for AppShell {
                 }
             }))
             .map(|mut el| {
+                #[cfg(feature = "feature-extensions")]
+                if show_sidebar {
+                    el = shortcuts::bind_all(el, cx);
+                }
                 el = on_nav_action::<GoLibrary>(el, Route::Library, cx);
                 el = on_nav_action::<GoDownloads>(el, Route::Downloads, cx);
                 el = on_nav_action::<GoStores>(el, Route::Stores, cx);

@@ -121,6 +121,16 @@ impl QueueState {
         }
     }
 
+    pub(crate) fn pause_running(&mut self) {
+        self.paused = true;
+        if let Some(r) = self.running.as_mut()
+            && r.stop.is_none()
+        {
+            r.stop = Some(StopReason::Pause);
+            r.cancel.cancel();
+        }
+    }
+
     fn snapshot(&self) -> DownloadQueueSnapshot {
         DownloadQueueSnapshot {
             active: self.active.clone(),
@@ -247,11 +257,7 @@ impl Backend {
     /// Pause the queue; the running download stops and resumes later.
     pub fn pause_downloads(&self) {
         let mut q = self.downloads.lock();
-        q.paused = true;
-        if let Some(r) = q.running.as_mut() {
-            r.stop = Some(StopReason::Pause);
-            r.cancel.cancel();
-        }
+        q.pause_running();
         q.save();
         drop(q);
         self.bus.emit(Event::DownloadQueueChanged);
@@ -531,6 +537,14 @@ impl Backend {
         };
         let outcome = match result {
             Ok(o) => o,
+            Err(e)
+                if stop.is_none()
+                    && id.runner.extension_id().is_some()
+                    && irori_extensions::ext_host::HostFailure::is_in(&e) =>
+            {
+                held_extension = true;
+                Outcome::Abort
+            }
             Err(e) => Outcome::Error(format!("{e:#}")),
         };
 
@@ -599,6 +613,15 @@ impl Backend {
                 self.forget_update(&id);
                 self.bus.emit(Event::LibraryChanged(id.runner.clone()));
                 self.bus.notice(finished_notice(&item));
+                use crate::games::extension_events::{Change, emit};
+                emit(
+                    self,
+                    &id,
+                    match item.kind {
+                        DownloadKind::Install(_) => Change::Installed,
+                        DownloadKind::Update(_) => Change::Updated,
+                    },
+                );
                 if matches!(item.kind, DownloadKind::Install(_)) {
                     self.after_install(&id).await;
                 }
