@@ -21,7 +21,6 @@ use setup::{LocalAction, Setup};
 pub(super) struct Controls {
     input: Entity<InputState>,
     setup: Setup,
-    pub(super) advanced: bool,
     edit_fallback: bool,
     pub(super) show_bindings: bool,
     busy: bool,
@@ -73,7 +72,6 @@ impl Controls {
         Selection { changed, available }
     }
     pub(super) fn new(games: bool, window: &mut Window, cx: &mut Context<ButtonMapPanel>) -> Self {
-        let scan = games && external(&ButtonMapPanel::prefs(cx).universal);
         let input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("settings.controller_map.universal.name"))
         });
@@ -85,7 +83,7 @@ impl Controls {
             })
             .detach();
         }
-        if scan {
+        if games {
             let view = cx.entity().downgrade();
             cx.defer(move |cx| {
                 view.update(cx, |this, cx| this.discover(cx)).ok();
@@ -94,7 +92,6 @@ impl Controls {
         Self {
             input,
             setup: Setup::default(),
-            advanced: false,
             edit_fallback: false,
             show_bindings: false,
             busy: false,
@@ -186,7 +183,7 @@ impl ButtonMapPanel {
                     .child(div().text_sm().child(t(key))),
             );
         }
-        if compact && (state.advanced || linked.is_some()) {
+        if compact {
             let key = if state.setup.failed || (linked.is_some() && !available) {
                 "settings.controller_map.universal.missing"
             } else if linked.is_some() {
@@ -219,12 +216,6 @@ impl ButtonMapPanel {
         } else {
             let targets = setup.target_names();
             if targets.is_empty() {
-                if compact && setup.choices.is_none() {
-                    return line.child(txt_xs(
-                        t("settings.controller_map.universal.missing"),
-                        c.muted,
-                    ));
-                }
                 if setup.choices.is_some() {
                     let key = if cfg!(target_os = "linux") {
                         "settings.controller_map.overview.no_controller_title"
@@ -233,9 +224,6 @@ impl ButtonMapPanel {
                     };
                     line = line.child(txt_xs(t(key), c.muted));
                 }
-                if compact {
-                    return line;
-                }
                 return line.child(
                     action("controller-retry", "settings.common.retry")
                         .ghost()
@@ -243,16 +231,8 @@ impl ButtonMapPanel {
                 );
             }
             let id = setup.target(&layout);
-            if compact
-                && cfg!(target_os = "linux")
-                && let [(key, name)] = targets.as_slice()
-                && id == key
-            {
-                line = line.child(txt_xs(name.clone(), c.muted).truncate().max_w(rems(16.)));
-            } else {
-                line = line.child(self.picker(Field::Target, targets, id, cx));
-            }
-            if !compact && let Some(choices) = &setup.choices {
+            line = line.child(self.picker(Field::Target, targets, id, cx));
+            if let Some(choices) = &setup.choices {
                 let mut models = vec![(String::new(), t("settings.controller_map.automatic"))];
                 for (key, label) in [
                     ("xb360", "Xbox 360"),

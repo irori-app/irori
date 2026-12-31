@@ -347,13 +347,6 @@ fn steam_controller_card_renders_in_games_panel_without_hardware(cx: &mut TestAp
     draw_twice(&mut vcx);
     assert!(
         vcx.debug_bounds("controller-steam-controller-card")
-            .is_none()
-    );
-    let advanced = vcx.debug_bounds("controller-advanced").unwrap();
-    vcx.simulate_click(advanced.center(), gpui_kit::Modifiers::default());
-    draw_twice(&mut vcx);
-    assert!(
-        vcx.debug_bounds("controller-steam-controller-card")
             .is_some(),
         "Steam Controller configuration card should be visible on the Games tab"
     );

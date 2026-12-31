@@ -413,7 +413,6 @@ fn steam_launch_card_hides_at_default_and_shows_when_remapped(cx: &mut TestAppCo
     let (handle, host) = open_host_in(PanelMode::Games, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    press(&mut vcx, "controller-advanced");
 
     vcx.update(|window, cx| {
         window.refresh();
@@ -462,7 +461,6 @@ fn steam_launch_copy_keeps_controller_remap_when_global_injection_off_with_other
     let (handle, host) = open_host_in(PanelMode::Games, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    press(&mut vcx, "controller-advanced");
 
     // Enable another global Steam feature (`show_mangohud`), disable global
     // non-Steam controller injection, and create an active remap.
@@ -508,7 +506,6 @@ fn preset_creation_usage_badge_and_shortcuts_strip_parity(cx: &mut TestAppContex
     let (handle, host) = open_host_in(PanelMode::Games, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    press(&mut vcx, "controller-advanced");
 
     // 1. Default profile with no per-game overrides shows Global scope pill.
     vcx.update(|window, cx| {
@@ -600,25 +597,20 @@ fn press(vcx: &mut VisualTestContext, selector: &'static str) {
 }
 
 #[gpui_kit::test]
-fn universal_controls_expand_without_changing_the_native_profile(cx: &mut TestAppContext) {
+fn advanced_settings_always_follow_the_native_editor(cx: &mut TestAppContext) {
     let (handle, _) = open_host_in(PanelMode::Games, cx);
     let before = cx.read(ButtonMapPanel::prefs);
     let mut vcx = VisualTestContext::from_window(handle, cx);
     assert!(vcx.debug_bounds("controller-backend").is_some());
     assert!(vcx.debug_bounds("controller-game-profile-select").is_some());
-    assert!(vcx.debug_bounds("controller-universal").is_none());
     assert!(vcx.debug_bounds("controller-profile-new").is_none());
-    assert!(vcx.debug_bounds("controller-advanced-options").is_none());
-    for open in [true, false] {
-        press(&mut vcx, "controller-advanced");
-        assert_eq!(vcx.debug_bounds("controller-universal").is_some(), open);
-        assert_eq!(vcx.debug_bounds("controller-actions").is_some(), open);
-        assert_eq!(
-            vcx.debug_bounds("controller-advanced-options").is_some(),
-            open
-        );
-        assert!(vcx.debug_bounds("controller-link").is_none());
-    }
+    let editor = vcx.debug_bounds("controller-native-editor").unwrap();
+    let profile = vcx.debug_bounds("controller-universal").unwrap();
+    let options = vcx.debug_bounds("controller-advanced-options").unwrap();
+    assert!(editor.bottom() <= profile.top());
+    assert!(profile.bottom() <= options.top());
+    assert!(vcx.debug_bounds("controller-actions").is_some());
+    assert!(vcx.debug_bounds("controller-link").is_none());
     assert_eq!(cx.read(ButtonMapPanel::prefs), before);
 }
 
@@ -639,7 +631,9 @@ fn universal_diagram_only_previews_and_keeps_native_edits_separate(cx: &mut Test
         w.refresh();
         drop(w.draw(cx));
     });
-    assert!(vcx.debug_bounds("controller-game-profile-select").is_none());
+    let diagram = vcx.debug_bounds("controller-portable-svg").unwrap();
+    let backup = vcx.debug_bounds("controller-game-profile-select").unwrap();
+    assert!(diagram.bottom() <= backup.top());
     assert!(vcx.debug_bounds("controller-universal").is_some());
     assert!(vcx.debug_bounds("controller-preview-commands").is_none());
     assert!(vcx.debug_bounds("controller-output").is_none());
@@ -653,13 +647,13 @@ fn universal_diagram_only_previews_and_keeps_native_edits_separate(cx: &mut Test
         assert_eq!(panel.read(cx).preview_button, Some(PadButton::South));
         assert!(ButtonMapPanel::prefs(cx).calibrations.is_empty());
     });
-    press(&mut vcx, "controller-advanced");
     assert!(vcx.debug_bounds("controller-game-profile-select").is_some());
     assert!(vcx.debug_bounds("controller-native-editor").is_none());
     press(&mut vcx, "controller-edit-fallback");
     assert!(vcx.debug_bounds("controller-native-editor").is_some());
-    press(&mut vcx, "controller-advanced");
+    press(&mut vcx, "controller-edit-fallback");
     assert!(vcx.debug_bounds("controller-native-editor").is_none());
+    assert!(vcx.debug_bounds("controller-advanced-options").is_some());
     assert!(vcx.debug_bounds("controller-universal").is_some());
 }
 

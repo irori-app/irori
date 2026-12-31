@@ -197,10 +197,7 @@ pub(super) fn notify_refresh(cx: &Context<ButtonMapPanel>) -> RefreshCallback {
     let this = cx.entity().downgrade();
     std::rc::Rc::new(move |cx: &mut App| {
         this.update(cx, |this, cx| {
-            if this.mode == PanelMode::Games
-                && (this.universal.advanced
-                    || universal::external(&ButtonMapPanel::prefs(cx).universal))
-            {
+            if this.mode == PanelMode::Games {
                 this.discover(cx)
             }
             cx.notify()

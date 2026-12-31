@@ -3,49 +3,9 @@
 use super::super::stage::HeroStageCtx;
 use super::*;
 use irori_ui::gamepad::ControllerInfo;
-use irori_ui::settings_widgets::disclosure_row;
+use irori_ui::settings_widgets::group_heading;
 
 impl ButtonMapPanel {
-    fn advanced_row(&self, cx: &mut Context<Self>) -> Div {
-        let advanced = self.universal.advanced;
-        panel_card(cx)
-            .debug_selector(|| "controller-advanced".into())
-            .child(disclosure_row(
-                "controller-advanced-toggle",
-                Some(IconName::SlidersHorizontal),
-                t("settings.controller_map.universal.advanced"),
-                None,
-                advanced,
-                cx,
-                cx.listener(|this, _, window, cx| {
-                    let state = &mut this.universal;
-                    state.advanced = !state.advanced;
-                    let external = external(&Self::prefs(cx).universal);
-                    if state.advanced {
-                        if !external {
-                            this.discover(cx)
-                        }
-                    } else {
-                        state.edit_fallback = false;
-                        // Never apply a hidden local draft with the quick link action.
-                        state.setup.reset();
-                        if cfg!(windows) {
-                            state.input.update(cx, |s, cx| s.set_value("", window, cx));
-                        }
-                        if !external {
-                            state.preview_id = None;
-                            state.show_bindings = false;
-                        }
-                        if external || Self::prefs(cx).universal.mode == "off" {
-                            this.stop_editing(cx);
-                            this.cancel_profile_name(cx);
-                        }
-                    }
-                    cx.notify();
-                }),
-            ))
-    }
-
     fn local_row(&self, layout: &Layout, compact: bool, cx: &mut Context<Self>) -> Div {
         let state = &self.universal;
         let label = if cfg!(target_os = "macos") {
@@ -54,14 +14,14 @@ impl ButtonMapPanel {
             engine()
         };
         let mut controls = wrap_row().gap_2().min_w_0();
-        if cfg!(target_os = "macos") && compact && state.advanced && !state.setup.local.beta {
+        if cfg!(target_os = "macos") && compact && !state.setup.local.beta {
             return setting_line(
                 label.into(),
                 txt_xs(t("settings.preview.off"), UiColors::of(cx).muted),
                 cx,
             );
         }
-        if cfg!(target_os = "macos") && (!compact || !state.setup.local.beta) {
+        if cfg!(target_os = "macos") && !compact {
             controls = controls.child(
                 Switch::new("controller-ojd")
                     .checked(state.setup.local.beta)
@@ -156,11 +116,8 @@ impl ButtonMapPanel {
         let p = &prefs.universal;
         let portable = external(p);
         let native = !portable && p.mode != "off";
-        let advanced = self.universal.advanced;
-        let editing_backup = !native && advanced && self.universal.edit_fallback;
-        if advanced {
-            self.ensure_profile_usage_loaded(prefs.active_game_profile_id(), cx)
-        }
+        let editing_backup = !native && self.universal.edit_fallback;
+        self.ensure_profile_usage_loaded(prefs.active_game_profile_id(), cx);
         let strip = render_controller_strip(
             controllers,
             ControllerStripSpec {
@@ -171,11 +128,7 @@ impl ButtonMapPanel {
             Some(notify_refresh(cx)),
             cx,
         );
-        let layout = if portable || advanced {
-            self.universal.layout(p)
-        } else {
-            None
-        };
+        let layout = self.universal.layout(p);
         let c = UiColors::of(cx);
         let mut main = panel_card(cx)
             .px_4()
@@ -184,9 +137,6 @@ impl ButtonMapPanel {
             .child(self.system_row(p, cx));
         if native {
             main = main.child(self.native_profile(prefs, pad, cx));
-            if !prefs.game_remap_enabled && !advanced {
-                main = main.child(self.native_options(prefs, cx));
-            }
         } else if portable {
             main = main.child(self.profile_row(prefs, layout.as_ref(), cx));
             if let Some(layout) = &layout {
@@ -197,7 +147,7 @@ impl ButtonMapPanel {
                     c.muted,
                 ));
             }
-            if !advanced || layout.is_none() {
+            if layout.is_none() {
                 main = main.children(self.feedback(p, cx));
             }
         }
@@ -221,13 +171,13 @@ impl ButtonMapPanel {
             };
             page = page.child(self.render_portable_stage(preview.as_ref(), shown, window, cx));
         }
-        page = page.child(self.advanced_row(cx));
-        if advanced {
-            page = page
-                .children(self.options(prefs, pad, shown, layout.as_ref(), cx))
-                .children(backup)
-                .children(self.render_games_extras(prefs, pad, cx));
-        }
-        page.into_any_element()
+        page.child(group_heading(
+            t("settings.controller_map.universal.advanced"),
+            cx,
+        ))
+        .children(self.options(prefs, pad, shown, layout.as_ref(), cx))
+        .children(backup)
+        .children(self.render_games_extras(prefs, pad, cx))
+        .into_any_element()
     }
 }

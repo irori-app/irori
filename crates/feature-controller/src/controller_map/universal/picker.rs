@@ -50,7 +50,6 @@ impl ButtonMapPanel {
         match field {
             Field::Mode => {
                 let open = matches!(value.as_str(), "auto" | "external");
-                state.advanced = false;
                 state.edit_fallback = false;
                 state.show_bindings = false;
                 state.setup.reset();
