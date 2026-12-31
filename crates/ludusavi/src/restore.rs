@@ -78,6 +78,9 @@ pub struct RestoreContext<'a> {
     pub current_home: Option<&'a Path>,
     /// Originating device's home folder, when known from a remote sync index.
     pub origin_home: Option<&'a str>,
+    /// Single validated local custom save folder for this game, if configured.
+    /// Cross-OS `FileKind::NoPlace` entries with a safe shared parent redirect here.
+    pub custom_save_folder: Option<&'a Path>,
     /// True when restoring onto a Windows host.
     pub windows_host: bool,
     /// Include Wine prefix registry files (`user.reg`, `system.reg`, `userdef.reg`).
@@ -201,6 +204,7 @@ pub fn plan(
             current_user: user,
             current_home: None,
             origin_home: None,
+            custom_save_folder: None,
             windows_host,
             registry,
         },
@@ -274,13 +278,114 @@ fn is_under_folder(path: &str, folder: &str) -> bool {
 }
 
 /// Cross-device restore planning supporting Wine prefix moves, Windows-to-Wine,
-/// Wine-to-Windows, Windows-to-Windows user remaps, and POSIX home remaps.
+/// Wine-to-Windows, Windows-to-Windows user remaps, POSIX home remaps, and
+/// safe redirection of cross-OS `NoPlace` files into a single local custom save
+/// folder.
 pub fn plan_with_context(files: &[(String, u64)], ctx: RestoreContext<'_>) -> Plan {
     let files: Vec<(String, u64)> = files.iter().map(|(p, b)| (norm(p), *b)).collect();
-    if ctx.windows_host {
-        return plan_windows_host(files, ctx);
+    let mut plan = if ctx.windows_host {
+        plan_windows_host(files, ctx)
+    } else {
+        plan_posix_host(files, ctx)
+    };
+    if let Some(custom_dir) = ctx.custom_save_folder {
+        redirect_no_place_to_custom(&mut plan, custom_dir);
     }
-    plan_posix_host(files, ctx)
+    plan
+}
+
+fn has_parent_segment(path: &str) -> bool {
+    path.split('/').any(|seg| seg == "..")
+}
+
+/// Deepest shared non-root parent directory of `paths` (exact forward-slash
+/// segments so [`redirect`] matches every path). Returns `None` if empty,
+/// containing `..`, or collapsing to `/` or a bare Windows drive (`C:`).
+fn common_no_place_root(paths: &[&str]) -> Option<String> {
+    if paths.is_empty() || paths.iter().any(|p| has_parent_segment(p)) {
+        return None;
+    }
+    let mut common: Option<Vec<&str>> = None;
+    for path in paths {
+        let (parent, _) = path.rsplit_once('/')?;
+        let segs: Vec<&str> = parent.split('/').collect();
+        match &mut common {
+            None => common = Some(segs),
+            Some(prefix) => {
+                let matched = prefix.iter().zip(&segs).take_while(|(a, b)| a == b).count();
+                prefix.truncate(matched);
+            }
+        }
+    }
+    let segs = common?;
+    let first = *segs.first()?;
+    let is_posix_root = first.is_empty();
+    let is_win_drive = first.len() == 2
+        && first
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
+        && first.as_bytes().get(1) == Some(&b':');
+    if !is_posix_root && !is_win_drive {
+        return None;
+    }
+    let normal_after_root = segs
+        .get(1..)?
+        .iter()
+        .filter(|s| !s.is_empty() && **s != ".")
+        .count();
+    if normal_after_root < 1 {
+        return None;
+    }
+    let root = segs.join("/");
+    paths
+        .iter()
+        .all(|p| is_under_folder(p, &root))
+        .then_some(root)
+}
+
+fn redirect_no_place_to_custom(plan: &mut Plan, custom_dir: &Path) {
+    let raw_dest = norm(&custom_dir.to_string_lossy());
+    let dest = raw_dest
+        .strip_prefix("//?/")
+        .unwrap_or(&raw_dest)
+        .to_string();
+    if dest.is_empty() || has_parent_segment(&dest) {
+        return;
+    }
+    let no_place: Vec<&str> = plan
+        .files
+        .iter()
+        .filter(|f| f.kind == FileKind::NoPlace)
+        .map(|f| f.original.as_str())
+        .collect();
+    let Some(source) = common_no_place_root(&no_place) else {
+        return;
+    };
+    plan.redirects.push(Redirect {
+        source: source.clone(),
+        target: dest.clone(),
+    });
+    irori_core::util::sort_by_key(&mut plan.redirects, |r| std::cmp::Reverse(r.source.len()));
+
+    let mut redirected_any = false;
+    for file in &mut plan.files {
+        if file.kind != FileKind::NoPlace {
+            continue;
+        }
+        let target = redirect(&file.original, &plan.redirects);
+        if is_under_folder(&target, &dest) && !has_parent_segment(&target) {
+            file.target = target;
+            file.kind = FileKind::Save;
+            file.included = true;
+            redirected_any = true;
+        }
+    }
+    if redirected_any && plan.redirect_kind.is_none() {
+        plan.moved_from = Some(source);
+        plan.moved_into = Some(dest);
+        plan.redirect_kind = Some(RedirectKind::UserFolder);
+    }
 }
 
 fn plan_windows_host(files: Vec<(String, u64)>, ctx: RestoreContext<'_>) -> Plan {

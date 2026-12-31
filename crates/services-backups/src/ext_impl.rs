@@ -155,6 +155,12 @@ impl BackupsServiceExt for Backend {
     fn set_ludusavi_title(&self, id: &GameId, title: Option<&str>) {
         Svc(self.clone()).set_ludusavi_title(id, title)
     }
+    async fn add_custom_save_path(&self, id: &GameId, path: PathBuf) -> Result<Vec<String>> {
+        Svc(self.clone()).add_custom_save_path(id, path).await
+    }
+    fn remove_custom_save_path(&self, id: &GameId, path: &Path) -> Result<Vec<String>> {
+        Svc(self.clone()).remove_custom_save_path(id, path)
+    }
     async fn ludusavi_backups(&self, id: &GameId) -> Result<GameBackups> {
         Svc(self.clone()).ludusavi_backups(id).await
     }

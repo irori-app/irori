@@ -49,6 +49,7 @@ fn wine_target_keeps_wine_settings_and_drops_other_game_instance_fields() {
         "targetExe": "/games/a/a.exe",
         "winePrefix": "/prefixes/a",
         "savesPath": "/saves/a",
+        "iroriLudusaviSavePaths": ["/saves/custom"],
         "iroriHltbId": "1234",
         "wineVersion": {"bin": "/opt/proton/proton", "name": "GE-Proton", "type": "proton"},
         "enableFsync": true,
@@ -73,13 +74,15 @@ fn wine_target_keeps_wine_settings_and_drops_other_game_instance_fields() {
     assert!(!kept.0.contains_key("targetExe"));
     assert!(!kept.0.contains_key("winePrefix"));
     assert!(!kept.0.contains_key("savesPath"));
+    assert!(!kept.0.contains_key("iroriLudusaviSavePaths"));
     assert!(!kept.0.contains_key("iroriHltbId"));
-    assert_eq!(skipped.len(), 4);
+    assert_eq!(skipped.len(), 5);
     assert!(
         skipped
             .iter()
             .all(|s| s.reason == SettingSkipReason::OtherGame)
     );
+    assert!(!is_syncable_game_setting_key("iroriLudusaviSavePaths"));
 }
 
 #[test]

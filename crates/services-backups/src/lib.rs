@@ -28,6 +28,7 @@ pub mod backup_schedule;
 mod ext_impl;
 pub mod ludusavi;
 mod ludusavi_actions;
+mod ludusavi_custom;
 pub mod manual_sessions;
 pub mod prefix_backup;
 pub mod prefix_snapshots;
@@ -44,7 +45,8 @@ pub use backup_restore::remap_from_located;
 pub use backup_schedule::{BackupEntry, BackupKind, BackupStatus};
 pub use irori_sync::GDriveOAuthApp;
 pub use ludusavi::{
-    BackupItem, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone, SavesKeeper,
+    BackupItem, CustomSaveFolder, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone,
+    SavesKeeper,
 };
 pub use manual_sessions::{ManualSession, ManualSessionDate};
 pub use prefix_backup::*;
@@ -155,6 +157,12 @@ pub trait BackupsServiceExt {
     fn ludusavi_title(&self, id: &GameId) -> impl Future<Output = Result<Option<String>>> + Send;
     fn ludusavi_search(&self, text: &str) -> impl Future<Output = Result<Vec<TitleMatch>>> + Send;
     fn set_ludusavi_title(&self, id: &GameId, title: Option<&str>);
+    fn add_custom_save_path(
+        &self,
+        id: &GameId,
+        path: PathBuf,
+    ) -> impl Future<Output = Result<Vec<String>>> + Send;
+    fn remove_custom_save_path(&self, id: &GameId, path: &Path) -> Result<Vec<String>>;
     fn ludusavi_backups(&self, id: &GameId) -> impl Future<Output = Result<GameBackups>> + Send;
     fn back_up_saves(&self, id: &GameId) -> impl Future<Output = Result<SavesDone>> + Send;
     fn preview_restore(

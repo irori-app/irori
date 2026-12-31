@@ -13,7 +13,7 @@ pub use irori_ludusavi::{client, install, restore};
 use irori_ludusavi::{mapping, names, undo};
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::cmd_spec::CancellationToken;
@@ -28,6 +28,13 @@ pub use client::{Change, INSTALL_URL, Ludusavi, Retention, Source, TitleMatch, T
 pub use install::offered as can_install;
 pub use irori_runtime::download::is_cancelled as is_install_cancelled;
 pub use restore::{FileKind, RedirectKind};
+
+pub(crate) use crate::ludusavi_actions::backup_interval;
+pub use crate::ludusavi_custom::{CustomSaveFolder, MAX_CUSTOM_SAVE_PATHS};
+pub(crate) use crate::ludusavi_custom::{
+    inspect_custom_save_folders, remove_quietly, write_restore_config,
+};
+use irori_ludusavi::custom::CustomConfig;
 
 use crate::Svc;
 
@@ -117,6 +124,11 @@ pub struct GameBackups {
     pub title: Option<String>,
     /// The user chose the title rather than the automatic match.
     pub chosen: bool,
+    /// True when the title fell back to the game's name because custom save
+    /// folders are configured on a title missing from Ludusavi's manifest.
+    pub using_custom_title: bool,
+    /// Custom save folders configured for this game.
+    pub custom_save_paths: Vec<CustomSaveFolder>,
     /// The prefix Ludusavi looks in, for Windows games run with Wine.
     pub wine_prefix: Option<PathBuf>,
     /// The game's folder of backups, once there is one.
@@ -314,20 +326,43 @@ impl Svc {
     }
 
     /// `id`'s title in Ludusavi: the one the user chose, else the automatic
-    /// match (Steam id, GOG id, then title, then [`Self::ludusavi_fallback`]).
-    /// `Ok(None)` when Ludusavi doesn't know the game.
+    /// match (Steam id, GOG id, then title, then [`Self::ludusavi_fallback`]),
+    /// else `game.title` when custom save folders are configured.
     pub async fn ludusavi_title(&self, id: &GameId) -> Result<Option<String>> {
+        Ok(self.ludusavi_title_resolved(id).await?.map(|(t, _)| t))
+    }
+
+    /// Resolve `id`'s Ludusavi title plus whether it fell back to `game.title`
+    /// solely due to configured custom save folders.
+    pub(crate) async fn ludusavi_title_resolved(
+        &self,
+        id: &GameId,
+    ) -> Result<Option<(String, bool)>> {
         let chosen = self.settings.game(id).ludusavi_title;
         if !chosen.trim().is_empty() {
-            return Ok(Some(chosen));
+            return Ok(Some((chosen, false)));
         }
+        let game = self.game(id).context("The game is not in the library")?;
+        if let Some(title) = self.manifest_ludusavi_title(id, &game).await? {
+            return Ok(Some((title, false)));
+        }
+        let fallback = (!self.raw_custom_save_paths(id).is_empty()
+            && !game.title.trim().is_empty())
+        .then(|| (game.title.trim().to_string(), true));
+        Ok(fallback)
+    }
+
+    async fn manifest_ludusavi_title(
+        &self,
+        id: &GameId,
+        game: &GameInfo,
+    ) -> Result<Option<String>> {
         if let Some(found) = MATCHES.lock().get(&id.key()) {
             return Ok(found.clone());
         }
-        let game = self.game(id).context("The game is not in the library")?;
         let ludusavi = self.require_ludusavi().await?;
         let mut found = ludusavi
-            .find(&query_for(&game))
+            .find(&query_for(game))
             .await?
             .into_iter()
             .next()
@@ -336,9 +371,7 @@ impl Svc {
             found = match found_name(&id.key(), &game.title) {
                 Some(name) => Some(name),
                 None => {
-                    let name = self.ludusavi_fallback(&ludusavi, &game).await?;
-                    // Kept apart from the user's choice, so the wider
-                    // search runs once.
+                    let name = self.ludusavi_fallback(&ludusavi, game).await?;
                     if let Some(name) = &name {
                         remember_found_name(&id.key(), &game.title, name);
                     }
@@ -423,15 +456,23 @@ impl Svc {
         MATCHES.lock().remove(&id.key());
     }
 
-    /// The match, prefix and backups of `id`.
+    /// The match, prefix, custom folders and backups of `id`.
     pub async fn ludusavi_backups(&self, id: &GameId) -> Result<GameBackups> {
         let game = self.game(id).context("The game is not in the library")?;
         let ludusavi = self.require_ludusavi().await?;
         let chosen = !self.settings.game(id).ludusavi_title.trim().is_empty();
         let wine_prefix = self.ludusavi_wine_prefix(&game);
-        let Some(title) = self.ludusavi_title(id).await? else {
+        let raw_custom = self.raw_custom_save_paths(id);
+        let custom_save_paths = self
+            .spawn_blocking(move || inspect_custom_save_folders(raw_custom))
+            .await
+            .unwrap_or_default();
+        let Some((title, using_custom_title)) = self.ludusavi_title_resolved(id).await? else {
+            self.ensure_gdrive_account_cached().await;
             return Ok(GameBackups {
+                remote_backups: self.remote_ludusavi_backups(&game.title),
                 wine_prefix,
+                custom_save_paths,
                 ..Default::default()
             });
         };
@@ -474,6 +515,8 @@ impl Svc {
             remote_backups: self.remote_ludusavi_backups(&title),
             title: Some(title),
             chosen,
+            using_custom_title,
+            custom_save_paths,
             wine_prefix,
             folder,
             backups,
@@ -491,20 +534,29 @@ impl Svc {
         self.back_up_saves_inner(id).await
     }
 
-    async fn back_up_saves_inner(&self, id: &GameId) -> Result<SavesDone> {
+    /// Back up `id`'s saves with Ludusavi without taking the busy status.
+    pub(crate) async fn back_up_saves_inner(&self, id: &GameId) -> Result<SavesDone> {
         let game = self.game(id).context("The game is not in the library")?;
         let ludusavi = self.require_ludusavi().await?;
-        let title = self
-            .ludusavi_title(id)
+        let (title, using_custom_title) = self
+            .ludusavi_title_resolved(id)
             .await?
             .with_context(|| no_match(&game.title))?;
         let prefix = self.ludusavi_wine_prefix(&game);
+        let custom_cfg = self
+            .prepare_custom_backup_config(id, &ludusavi, &title, using_custom_title)
+            .await?;
+        let custom = custom_cfg.as_ref().map(|(cfg, shared)| CustomConfig {
+            dir: cfg.dir(),
+            shared,
+        });
         let op = ludusavi
-            .backup(
+            .backup_with_config(
                 &title,
                 prefix.as_deref(),
                 self.ludusavi_folder().as_deref(),
                 retention(&self.settings.app()),
+                custom,
                 CancellationToken::new(),
             )
             .await?;
@@ -582,6 +634,7 @@ impl Svc {
                 current_user: user.as_deref(),
                 current_home: home.as_deref(),
                 origin_home: None,
+                custom_save_folder: None,
                 windows_host: cfg!(windows),
                 registry,
             },
@@ -672,13 +725,15 @@ impl Svc {
             return Err(e);
         }
 
+        let custom_shared = self.validated_custom_save_paths(id).await?;
         let result = ludusavi
-            .restore(
+            .restore_with_shared(
                 &title,
                 Some(backup),
                 self.ludusavi_folder().as_deref(),
                 false,
                 config_dir.as_deref(),
+                &custom_shared,
             )
             .await;
         remove_quietly(config_dir.as_deref());
@@ -824,108 +879,6 @@ impl Svc {
             )
             .game(id.clone()),
         );
-    }
-}
-
-impl Svc {
-    /// Back up `id`'s saves every `every` while its session lasts
-    /// (`iroriLudusaviInterval`), one backup at a time, until `stop`. Only a
-    /// sleeping timer between backups, and nothing at all outside a session.
-    /// A backup under way when the session ends finishes first, so it never
-    /// overlaps the cloud upload and the backup after the session. The game
-    /// keeps its playing status; a failure is told once per session.
-    pub(crate) async fn back_up_while_playing(
-        &self,
-        id: GameId,
-        title: String,
-        every: std::time::Duration,
-        stop: CancellationToken,
-    ) {
-        let mut told = false;
-        loop {
-            tokio::select! {
-                _ = stop.cancelled() => return,
-                _ = tokio::time::sleep(every) => {}
-            }
-            match self.back_up_saves_inner(&id).await {
-                Ok(done) if done.failed == 0 => tracing::info!(
-                    "Ludusavi backed up {} files ({} bytes) of {id} while playing",
-                    done.files,
-                    done.bytes
-                ),
-                result => {
-                    let error = match result {
-                        Ok(done) => format!(
-                            "{} files couldn’t be copied; the app log lists them.",
-                            done.failed
-                        ),
-                        Err(e) => format!("{e:#}"),
-                    };
-                    tracing::warn!("Ludusavi backup of {id} while playing: {error}");
-                    if !told {
-                        told = true;
-                        self.bus.notice(
-                            Notice::new(
-                                NoticeLevel::Warning,
-                                format!("Saves of {title} weren’t fully backed up"),
-                            )
-                            .message(error)
-                            .keys(
-                                "shell.notice.ludusavi_backup_failed",
-                                None,
-                                &[("title", &title)],
-                            )
-                            .game(id.clone()),
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The time between backups while playing, never under a minute.
-pub(crate) fn backup_interval(minutes: u32) -> std::time::Duration {
-    std::time::Duration::from_secs(u64::from(minutes.max(1)) * 60)
-}
-
-/// Write the copy of Ludusavi's settings a restore runs with into `dir`:
-/// its own `config.yaml` (at `own`) with the plan's redirects and left-out
-/// files, and its game data beside it.
-pub(crate) fn write_restore_config(
-    own: &Path,
-    dir: &Path,
-    title: &str,
-    plan: &restore::Plan,
-) -> Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("Cannot create {}", dir.display()))?;
-    let text = match std::fs::read_to_string(own) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            return Err(e)
-                .with_context(|| format!("Cannot read Ludusavi’s settings ({})", own.display()));
-        }
-    };
-    std::fs::write(
-        dir.join("config.yaml"),
-        restore::configure(&text, title, plan)?,
-    )?;
-    // Its game data, so the copy needs no download.
-    if let Some(manifest) = own.parent().map(|d| d.join("manifest.yaml"))
-        && manifest.is_file()
-    {
-        std::fs::copy(&manifest, dir.join("manifest.yaml"))?;
-    }
-    Ok(())
-}
-
-/// Remove a restore's copy of Ludusavi's settings.
-pub(crate) fn remove_quietly(dir: Option<&Path>) {
-    if let Some(dir) = dir
-        && let Err(e) = irori_core_io::fs_guard::remove_dir_all(dir)
-    {
-        tracing::debug!("removing {}: {e}", dir.display());
     }
 }
 

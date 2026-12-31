@@ -7,6 +7,7 @@ use anyhow::Result;
 use irori_core::cmd_spec::CancellationToken;
 
 use crate::client::{FileReport, Ludusavi, Operation, Shared, parse_operation};
+use crate::custom::CustomConfig;
 
 /// The folders a command reads or writes besides Ludusavi's own.
 pub(crate) fn shared<'a>(
@@ -34,6 +35,20 @@ impl Ludusavi {
         wine_prefix: Option<&Path>,
         cancel: CancellationToken,
     ) -> Result<Operation> {
+        self.preview_backup_with_config(title, wine_prefix, None, cancel)
+            .await
+    }
+
+    /// Preview which save files Ludusavi finds for `title`, optionally reading
+    /// a temporary configuration folder (holding `customGames` folders) and
+    /// sharing extra directories with a Flatpak Ludusavi.
+    pub async fn preview_backup_with_config(
+        &self,
+        title: &str,
+        wine_prefix: Option<&Path>,
+        custom: Option<CustomConfig<'_>>,
+        cancel: CancellationToken,
+    ) -> Result<Operation> {
         let mut args = os(&["backup", "--api", "--preview"]);
         if let Some(prefix) = wine_prefix {
             args.push("--wine-prefix".into());
@@ -41,9 +56,24 @@ impl Ludusavi {
         }
         args.push("--".into());
         args.push(title.into());
-        let json = self
-            .call(args, &shared(wine_prefix, None), Some(cancel))
-            .await?;
+        let mut shared_paths = shared(wine_prefix, None);
+        let spec = match custom {
+            Some(cfg) => {
+                for dir in cfg.shared {
+                    shared_paths.push(Shared {
+                        path: dir.as_path(),
+                        create: false,
+                    });
+                }
+                shared_paths.push(Shared {
+                    path: cfg.dir,
+                    create: false,
+                });
+                self.spec_with_config(cfg.dir, args, &shared_paths)
+            }
+            None => self.spec(args, &shared_paths),
+        };
+        let json = self.call_spec(spec, Some(cancel)).await?;
         parse_operation(&json, title)
     }
 }

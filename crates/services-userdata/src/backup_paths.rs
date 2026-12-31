@@ -243,6 +243,9 @@ pub const GAME_PATH_KEYS: &[&str] = &[
     "afterLaunchScriptPath",
 ];
 
+/// Game settings (the defaults and each game's) that list folders of this computer.
+const GAME_PATH_LISTS: &[&str] = &["iroriLudusaviSavePaths"];
+
 /// Leave out of `map` the path settings that belong to another system, so
 /// the defaults apply. Returns the keys left out.
 pub fn drop_foreign(map: &mut Map<String, Value>, game: bool, windows: bool) -> Vec<String> {
@@ -270,14 +273,17 @@ pub fn drop_foreign(map: &mut Map<String, Value>, game: bool, windows: bool) -> 
         map.remove("wineVersion");
         dropped.push("wineVersion".to_string());
     }
-    if !game {
-        for key in APP_PATH_LISTS {
-            if let Some(Value::Array(items)) = map.get_mut(*key) {
-                let before = items.len();
-                items.retain(|v| !v.as_str().is_some_and(|p| foreign_path(p, windows)));
-                if items.len() != before {
-                    dropped.push((*key).to_string());
-                }
+    let path_lists: &[&str] = if game {
+        GAME_PATH_LISTS
+    } else {
+        APP_PATH_LISTS
+    };
+    for key in path_lists {
+        if let Some(Value::Array(items)) = map.get_mut(*key) {
+            let before = items.len();
+            items.retain(|v| !v.as_str().is_some_and(|p| foreign_path(p, windows)));
+            if items.len() != before {
+                dropped.push((*key).to_string());
             }
         }
     }
@@ -414,5 +420,20 @@ mod tests {
         assert!(!foreign_path("/home/ana", false));
         assert!(!foreign_path("C:", false), "not a path");
         assert!(!foreign_path("", false));
+    }
+
+    #[test]
+    fn drop_foreign_filters_custom_ludusavi_save_paths_on_game_settings() {
+        let mut game_settings = serde_json::json!({
+            "iroriLudusaviSavePaths": [r"C:\Games\FH2\Saves", "/home/ana/saves"],
+            "launcherArgs": "-dx11",
+        });
+        let map = game_settings.as_object_mut().unwrap();
+        let dropped = drop_foreign(map, true, false);
+        assert_eq!(dropped, ["iroriLudusaviSavePaths"]);
+        assert_eq!(
+            game_settings["iroriLudusaviSavePaths"],
+            serde_json::json!(["/home/ana/saves"])
+        );
     }
 }

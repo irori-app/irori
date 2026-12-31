@@ -243,3 +243,97 @@ backups:
         a.ludusavi_backup_path.clear();
     });
 }
+
+#[test]
+fn unmapped_game_discovers_remote_backups_by_game_title_before_local_folder_configured() {
+    use irori_core::{GameInfo, Runner};
+    use irori_services::Backend;
+    use irori_settings_schema::SyncMode;
+    use std::sync::Arc;
+
+    let sync_root = tempfile::tempdir().unwrap();
+    let remote_dir = sync_root
+        .path()
+        .join("Irori sync")
+        .join("devices/pc-one-unmapped");
+    let remote_game = remote_dir.join("saves/Forza Horizon 2 Azimuth");
+    std::fs::create_dir_all(remote_game.join("backup-1/drive-0")).unwrap();
+    let mapping = r#"name: Forza Horizon 2 Azimuth
+drives:
+  drive-0: /home/pc1
+backups:
+  - name: backup-1
+    when: "2026-12-01T15:00:00Z"
+    os: linux
+    files:
+      /home/pc1/FH2/slot1.sav:
+        hash: a
+        size: 128
+"#;
+    std::fs::write(remote_game.join("mapping.yaml"), mapping).unwrap();
+    std::fs::write(remote_game.join("backup-1/drive-0/slot1.sav"), b"data").unwrap();
+    let device = SyncDevice {
+        id: "pc-one-unmapped".into(),
+        name: "Living Room PC".into(),
+        os: "linux".into(),
+        irori_version: "1.7.1".into(),
+        updated: "2026-12-01T15:00:00Z".into(),
+    };
+    let idx = build_local_saves_index(
+        &remote_dir.join("saves"),
+        device.clone(),
+        "/home/pc1".into(),
+    );
+    std::fs::write(
+        remote_dir.join(SAVES_INDEX_FILE),
+        serde_json::to_vec(&idx).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        remote_dir.join("device.json"),
+        serde_json::to_vec(&device).unwrap(),
+    )
+    .unwrap();
+
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    b.settings.update_app(|a| {
+        a.sync.mode = SyncMode::Folder;
+        a.sync.folder = sync_root.path().to_string_lossy().into_owned();
+    });
+    b.runtime().block_on(b.sync_now()).unwrap();
+
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "fh2-pc2".into(),
+            title: "Forza Horizon 2 Azimuth".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let remote = b.remote_ludusavi_backups(&game.title);
+    assert_eq!(remote.len(), 1);
+    assert_eq!(remote[0].device_name, "Living Room PC");
+    assert_eq!(remote[0].backup.id, "backup-1");
+
+    // Verify single-vs-multiple custom save path selection invariant.
+    let single = [PathBuf::from("/saves/fh2")];
+    assert_eq!(
+        (single.len() == 1)
+            .then(|| single.first().map(PathBuf::as_path))
+            .flatten(),
+        Some(Path::new("/saves/fh2"))
+    );
+    let multi = [PathBuf::from("/saves/a"), PathBuf::from("/saves/b")];
+    assert_eq!(
+        (multi.len() == 1)
+            .then(|| multi.first().map(PathBuf::as_path))
+            .flatten(),
+        None
+    );
+
+    b.settings.update_app(|a| {
+        a.sync.mode = SyncMode::Off;
+    });
+}

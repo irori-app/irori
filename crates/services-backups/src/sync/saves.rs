@@ -604,6 +604,7 @@ impl Svc {
         PathBuf,
         restore::Plan,
         Option<PathBuf>,
+        Vec<PathBuf>,
     )> {
         let game = self.game(id).context("The game is not in the library")?;
         let ludusavi = self.require_ludusavi().await?;
@@ -641,6 +642,10 @@ impl Svc {
         let home = dirs::home_dir();
         let origin_home =
             (!remote.origin_home.trim().is_empty()).then_some(remote.origin_home.as_str());
+        let custom_paths = self.validated_custom_save_paths(id).await?;
+        let single_custom = (custom_paths.len() == 1)
+            .then(|| custom_paths.first().map(PathBuf::as_path))
+            .flatten();
         let plan = restore::plan_with_context(
             &files,
             RestoreContext {
@@ -648,11 +653,12 @@ impl Svc {
                 current_user: user.as_deref(),
                 current_home: home.as_deref(),
                 origin_home,
+                custom_save_folder: single_custom,
                 windows_host: cfg!(windows),
                 registry,
             },
         );
-        Ok((ludusavi, title, staged_root, plan, current))
+        Ok((ludusavi, title, staged_root, plan, current, custom_paths))
     }
 
     /// Preview restoring a backup from another computer, staging it first.
@@ -662,7 +668,7 @@ impl Svc {
         remote: &RemoteBackupItem,
         registry: bool,
     ) -> Result<RestorePlan> {
-        let (_, _, _, plan, current) = self.remote_restore_plan(id, remote, registry).await?;
+        let (_, _, _, plan, current, _) = self.remote_restore_plan(id, remote, registry).await?;
         Ok(RestorePlan {
             files: plan.included().count(),
             bytes: plan.included().map(|f| f.bytes).sum(),
@@ -693,7 +699,7 @@ impl Svc {
             bail!("another operation is in progress");
         }
         let _guard = self.statuses.guard(id, StatusKind::SyncingSaves);
-        let (ludusavi, title, staged_root, plan, _) =
+        let (ludusavi, title, staged_root, plan, _, custom_paths) =
             self.remote_restore_plan(id, remote, registry).await?;
         if plan.included().next().is_none() {
             bail!("Nothing of this backup can be restored here");
@@ -730,12 +736,13 @@ impl Svc {
         }
 
         let result = ludusavi
-            .restore(
+            .restore_with_shared(
                 &title,
                 Some(&remote.backup.id),
                 Some(&staged_root),
                 false,
                 config_dir.as_deref(),
+                &custom_paths,
             )
             .await;
         remove_quietly(config_dir.as_deref());
