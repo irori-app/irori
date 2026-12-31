@@ -11,7 +11,7 @@ use irori_packs::cli::first_positional;
 pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliOutput> {
     use irori_packs::cli::{
         CliOutput, PackBuildOptions, PackCheckOptions, PackNewOptions, check_with_policy,
-        create_starter, handle_pack_build,
+        create_code_starter, create_starter, handle_pack_build,
     };
     let err = |m: &str| {
         Ok(CliOutput {
@@ -26,7 +26,12 @@ pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliO
     match sub.as_str() {
         "new" => {
             let draft = rest.iter().any(|a| a == "--draft");
-            let clean: Vec<_> = rest.iter().filter(|a| *a != "--draft").cloned().collect();
+            let code = rest.iter().any(|a| a == "--code");
+            let clean: Vec<_> = rest
+                .iter()
+                .filter(|a| *a != "--draft" && *a != "--code")
+                .cloned()
+                .collect();
             if draft && clean.iter().any(|a| a == "--id") {
                 return err("--draft and --id cannot be combined");
             }
@@ -43,15 +48,19 @@ pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliO
                 irori_packs::ValidationProfile::HubStrict
             };
             match first_positional(&clean, &["--name", "--id", "--author"], "irori pack new") {
-                Ok(dir) => create_starter(
-                    &PackNewOptions {
+                Ok(dir) => {
+                    let opts = PackNewOptions {
                         dir,
                         name: flag_value(&clean, "--name").cloned(),
                         id: flag_value(&clean, "--id").cloned(),
                         author: flag_value(&clean, "--author").cloned(),
-                    },
-                    profile,
-                ),
+                    };
+                    if code {
+                        create_code_starter(&opts, profile)
+                    } else {
+                        create_starter(&opts, profile)
+                    }
+                }
                 Err(m) => err(&m),
             }
         }

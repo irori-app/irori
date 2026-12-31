@@ -97,8 +97,10 @@ pub fn handle_pack_new(opts: &PackNewOptions) -> Result<CliOutput> {
     create_starter(opts, ValidationProfile::HubStrict)
 }
 
-/// Explicit local drafts preserve the original minimal file format.
-pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Result<CliOutput> {
+fn resolve_starter_identity(
+    opts: &PackNewOptions,
+    profile: ValidationProfile,
+) -> Result<(Option<String>, String)> {
     let id = match (profile, opts.id.as_deref()) {
         (ValidationProfile::LocalDraft, Some(_)) => bail!("--draft and --id cannot be combined"),
         (ValidationProfile::LocalDraft, None) => None,
@@ -121,13 +123,6 @@ pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Resu
             Some(format!("community.{}", slug.trim_end_matches('-')))
         }
     };
-    let manifest_path = opts.dir.join("manifest.json");
-    if std::fs::symlink_metadata(&manifest_path).is_ok() {
-        bail!("refusing to overwrite existing {}", manifest_path.display());
-    }
-    std::fs::create_dir_all(&opts.dir)
-        .with_context(|| format!("create pack directory {}", opts.dir.display()))?;
-
     let display_name = opts
         .name
         .as_deref()
@@ -141,6 +136,18 @@ pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Resu
                 .map(title_case_from_dir)
                 .unwrap_or_else(|| "My Irori Pack".to_string())
         });
+    Ok((id, display_name))
+}
+
+/// Explicit local drafts preserve the original minimal file format.
+pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Result<CliOutput> {
+    let (id, display_name) = resolve_starter_identity(opts, profile)?;
+    let manifest_path = opts.dir.join("manifest.json");
+    if std::fs::symlink_metadata(&manifest_path).is_ok() {
+        bail!("refusing to overwrite existing {}", manifest_path.display());
+    }
+    std::fs::create_dir_all(&opts.dir)
+        .with_context(|| format!("create pack directory {}", opts.dir.display()))?;
 
     let version = id.as_ref().map(|_| "0.1.0".to_string());
     let starter = MinimalStarterManifest {
@@ -172,6 +179,186 @@ pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Resu
     })
 }
 
+/// Create a TypeScript `pack.ts` starter with offline `irori-pack.d.ts` types
+/// and `tsconfig.json` (zero Node.js or `node_modules` required).
+pub fn create_code_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Result<CliOutput> {
+    let (id, display_name) = resolve_starter_identity(opts, profile)?;
+    for existing in [
+        "pack.ts",
+        "manifest.json",
+        "irori-pack.d.ts",
+        "tsconfig.json",
+    ] {
+        let path = opts.dir.join(existing);
+        if std::fs::symlink_metadata(&path).is_ok() {
+            bail!("refusing to overwrite existing {}", path.display());
+        }
+    }
+    std::fs::create_dir_all(&opts.dir)
+        .with_context(|| format!("create pack directory {}", opts.dir.display()))?;
+
+    let dts_path = opts.dir.join("irori-pack.d.ts");
+    let mut dts = std::fs::File::create_new(&dts_path)
+        .with_context(|| format!("create {}", dts_path.display()))?;
+    dts.write_all(irori_pack_scenes::IRORI_PACK_DTS.as_bytes())
+        .with_context(|| format!("write {}", dts_path.display()))?;
+
+    let tsconfig_path = opts.dir.join("tsconfig.json");
+    let mut tsconfig = std::fs::File::create_new(&tsconfig_path)
+        .with_context(|| format!("create {}", tsconfig_path.display()))?;
+    tsconfig
+        .write_all(
+            br#"{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["pack.ts", "irori-pack.d.ts"]
+}
+"#,
+        )
+        .with_context(|| format!("write {}", tsconfig_path.display()))?;
+
+    let id_line = match &id {
+        Some(v) => format!(
+            "  id: {},\n  version: \"0.1.0\",\n",
+            serde_json::to_string(v)?
+        ),
+        None => String::new(),
+    };
+    let author_line = match &opts.author {
+        Some(a) => format!("  author: {},\n", serde_json::to_string(a)?),
+        None => String::new(),
+    };
+    let name_json = serde_json::to_string(&display_name)?;
+    let pack_ts = format!(
+        r##"import {{
+  actions,
+  allGamesTrigger,
+  artwork,
+  boolState,
+  button,
+  clock,
+  column,
+  definePack,
+  drawer,
+  hudOverlay,
+  logo,
+  metadata,
+  row,
+  searchTrigger,
+  spacer,
+  title,
+  toggleAllGames,
+  toggleState,
+  variant,
+  virtualOrbit,
+  zStack,
+}} from "./irori-pack";
+
+export default definePack({{
+  manifest_version: 2,
+{id_line}  name: {name_json},
+{author_line}  targets: ["desktop", "bigpicture"],
+  seed: {{
+    mode: "dark",
+    background: "#0d1117",
+    surface: "#161d29",
+    foreground: "#eef4fb",
+    accent: "#4fd1c5",
+    highlight: "#76e4dc",
+  }},
+  scenes: {{
+    "desktop.library": zStack({{
+      id: "desktop-stage",
+      state: {{
+        show_details: boolState(true),
+      }},
+      drawer: drawer({{ id: "all-games-drawer", kind: "virtual_grid" }}),
+      layers: [
+        artwork({{
+          id: "hero-bg",
+          source: "game.hero",
+          fallback: "game.cover",
+          vignette: "bottom_heavy",
+          pointer_events: "passthrough",
+        }}),
+        hudOverlay({{
+          id: "top-hud",
+          anchor: "top",
+          padding_rem: 1.5,
+          gap_rem: 1.0,
+          children: [
+            row({{
+              id: "top-bar",
+              gap_rem: 0.75,
+              children: [
+                searchTrigger({{ id: "search-btn" }}),
+                allGamesTrigger({{ id: "all-btn", on_press: toggleAllGames() }}),
+                button({{
+                  id: "details-toggle",
+                  label: "Details",
+                  on_press: toggleState("show_details"),
+                }}),
+                spacer({{ id: "bar-spacer", grow: 1 }}),
+                clock({{ id: "hud-clock" }}),
+              ],
+            }}),
+            column({{
+              id: "hero-info",
+              gap_rem: 0.5,
+              max_width_rem: 38,
+              when: "state.show_details",
+              children: [
+                logo({{ id: "game-logo", when: "game.has_logo" }}),
+                title({{ id: "game-title", when: "!game.has_logo" }}),
+                metadata({{ id: "game-meta" }}),
+                actions({{ id: "game-actions" }}),
+              ],
+            }}),
+          ],
+        }}),
+        virtualOrbit({{
+          id: "main-orbit",
+          anchor: "bottom",
+          height_rem: 16,
+          orbit: {{
+            visible: 9,
+            follow_selection: true,
+            curve: "arc",
+            card_width_rem: 9.5,
+            card_height_rem: 13.5,
+            focus_scale: 1.18,
+          }},
+          variants: [variant({{ input_mode: "gamepad", scale: 1.05 }})],
+        }}),
+      ],
+    }}),
+  }},
+}});
+"##
+    );
+
+    let pack_path = opts.dir.join("pack.ts");
+    let mut file = std::fs::File::create_new(&pack_path)
+        .with_context(|| format!("create {}", pack_path.display()))?;
+    file.write_all(pack_ts.as_bytes())
+        .with_context(|| format!("write {}", pack_path.display()))?;
+
+    Ok(CliOutput {
+        exit_code: 0,
+        stdout: format!(
+            "Created TypeScript pack starter in {} (pack.ts + irori-pack.d.ts + tsconfig.json)\n",
+            opts.dir.display()
+        ),
+        stderr: String::new(),
+    })
+}
+
 /// Validate a pack directory or `.irori-pack.zip` archive, optionally applying
 /// `--fix` auto-repairs on directories and emitting JSON with `--json`.
 pub fn handle_pack_check(opts: &PackCheckOptions) -> Result<CliOutput> {
@@ -197,22 +384,33 @@ pub fn check_with_policy(opts: &PackCheckOptions, strict: bool) -> Result<CliOut
 
     let mut changes = String::new();
     let mut applied_fixes = 0usize;
-    if opts.fix && is_dir && !report.is_ok() && report.diagnostics.iter().any(|d| d.fix.is_some()) {
-        if !opts.json {
-            for diagnostic in &report.diagnostics {
-                if let Some(DiagnosticFix::ReplaceColor {
-                    field_path,
-                    old_value,
-                    new_value,
-                }) = &diagnostic.fix
-                {
-                    changes.push_str(&format!("  {field_path}: {old_value} -> {new_value}\n"));
+    let mut fix_skipped_note = false;
+    let is_single_json = is_dir
+        && matches!(
+            irori_pack_scenes::compiler::detect_project_entry(&opts.target),
+            Some(irori_pack_scenes::compiler::ProjectEntry::Json(_))
+        );
+    let has_fixable = !report.is_ok() && report.diagnostics.iter().any(|d| d.fix.is_some());
+    if opts.fix && is_dir && has_fixable {
+        if is_single_json {
+            if !opts.json {
+                for diagnostic in &report.diagnostics {
+                    if let Some(DiagnosticFix::ReplaceColor {
+                        field_path,
+                        old_value,
+                        new_value,
+                    }) = &diagnostic.fix
+                    {
+                        changes.push_str(&format!("  {field_path}: {old_value} -> {new_value}\n"));
+                    }
                 }
             }
-        }
-        applied_fixes = apply_fixes_to_pack_dir(&opts.target, &report.diagnostics)?;
-        if applied_fixes > 0 {
-            report = validate_pack_dir(&opts.target, profile);
+            applied_fixes = apply_fixes_to_pack_dir(&opts.target, &report.diagnostics)?;
+            if applied_fixes > 0 {
+                report = validate_pack_dir(&opts.target, profile);
+            }
+        } else {
+            fix_skipped_note = true;
         }
     }
 
@@ -230,6 +428,11 @@ pub fn check_with_policy(opts: &PackCheckOptions, strict: bool) -> Result<CliOut
         let mut output = format_human_report(&report, applied_fixes);
         if applied_fixes > 0 {
             output.push_str(&changes);
+        }
+        if fix_skipped_note {
+            output.push_str(
+                "Note: --fix only edits single-file manifest.json projects; update the source file manually.\n",
+            );
         }
         output
     };
