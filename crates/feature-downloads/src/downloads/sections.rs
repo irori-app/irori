@@ -223,10 +223,11 @@ impl DownloadsView {
                 .into_any_element()
         };
 
-        let game_id = id.clone();
-        let cover_id = id.clone();
-        let title_id = id.clone();
+        let (game_id, cover_id, title_id, pause_id) =
+            (id.clone(), id.clone(), id.clone(), id.clone());
         let paused = current.paused;
+        let pause_click =
+            cx.listener(move |this, _, _, cx| this.toggle_pause_item(&pause_id, paused, cx));
         Some(
             div()
                 .id("current-download")
@@ -346,9 +347,7 @@ impl DownloadsView {
                                                         } else {
                                                             t("manage.downloads.web.pause_one")
                                                         },
-                                                        cx.listener(|this, _, _, cx| {
-                                                            this.toggle_pause(cx)
-                                                        }),
+                                                        pause_click,
                                                     ))
                                                     .child(self.store_menu(game_id, cx)),
                                             ),
@@ -450,7 +449,13 @@ impl DownloadsView {
                             } else {
                                 t("manage.downloads.web.pause_one")
                             },
-                            cx.listener(|this, _, _, cx| this.toggle_pause(cx)),
+                            {
+                                let pause_id = id.clone();
+                                let paused = current.paused;
+                                cx.listener(move |this, _, _, cx| {
+                                    this.toggle_pause_item(&pause_id, paused, cx)
+                                })
+                            },
                         ))
                         .child(self.store_menu(id, cx)),
                 )
@@ -527,6 +532,12 @@ impl DownloadsView {
     pub(super) fn render_queue(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let now = unix_now();
         let c = UiColors::of(cx);
+        let max_slots = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .clamped_max_concurrent_downloads();
+        let slots_full = self.queue.running.len() >= max_slots;
         let rows = self.queue.waiting.iter().enumerate().map(|(ix, row)| {
             let id = row.item.id.clone();
             let key = id.key();
@@ -570,7 +581,8 @@ impl DownloadsView {
                 id: id.clone(),
                 title: row.item.title.clone().into(),
             };
-            let (prioritize_id, up_id, down_id, remove_id, drop_id, page_id) = (
+            let (prioritize_id, up_id, down_id, remove_id, drop_id, page_id, resume_id) = (
+                id.clone(),
                 id.clone(),
                 id.clone(),
                 id.clone(),
@@ -578,6 +590,7 @@ impl DownloadsView {
                 id.clone(),
                 id.clone(),
             );
+            let is_paused = row.item.state == DownloadState::Paused;
             list_row(ElementId::Name(format!("queue-{key}").into()), ix, &c)
                 .debug_selector(|| format!("queue-{key}"))
                 .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
@@ -611,6 +624,17 @@ impl DownloadsView {
                     h_flex()
                         .gap_1()
                         .flex_shrink_0()
+                        .when(is_paused, |el| {
+                            el.child(cap_icon_btn(
+                                format!("queue-resume-{key}"),
+                                Size::Small,
+                                IconName::Play,
+                                t("manage.downloads.web.resume_one"),
+                                cx.listener(move |this, _, _, cx| {
+                                    this.toggle_pause_item(&resume_id, true, cx);
+                                }),
+                            ))
+                        })
                         .child(CapsuleBtn {
                             disabled: row.is_first,
                             ..cap_icon_btn(
@@ -635,7 +659,7 @@ impl DownloadsView {
                                 }),
                             )
                         })
-                        .child(self.waiting_menu(prioritize_id, remove_id, cx)),
+                        .child(self.waiting_menu(prioritize_id, remove_id, slots_full, cx)),
                 )
         });
         v_flex()

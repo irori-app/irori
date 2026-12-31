@@ -682,6 +682,7 @@ async fn install(backend: &Backend, args: &[String]) -> Result<i32> {
     }
     let finished = backend
         .downloads()
+        .view
         .finished
         .into_iter()
         .find(|i| i.id == id);

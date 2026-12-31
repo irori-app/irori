@@ -101,11 +101,12 @@ impl DownloadsView {
         }
     }
 
-    pub(super) fn toggle_pause(&mut self, cx: &mut Context<Self>) {
-        if self.queue.paused {
-            backend_op(cx, |b| b.resume_downloads());
+    pub(super) fn toggle_pause_item(&mut self, id: &GameId, paused: bool, cx: &mut Context<Self>) {
+        let id = id.clone();
+        if paused {
+            backend_op(cx, move |b| b.resume_download(&id));
         } else {
-            backend_op(cx, |b| b.pause_downloads());
+            backend_op(cx, move |b| b.pause_download(&id));
         }
     }
 
@@ -310,8 +311,20 @@ impl DownloadsView {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn confirm_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(current) = self.queue.current.as_ref() else {
+        if let Some(id) = self.queue.current.as_ref().map(|c| c.item.id.clone()) {
+            self.confirm_cancel_for(&id, window, cx);
+        }
+    }
+
+    pub(crate) fn confirm_cancel_for(
+        &mut self,
+        target_id: &GameId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current) = self.find_active_store_row(target_id) else {
             return;
         };
         let id = current.item.id.clone();
@@ -404,9 +417,8 @@ impl DownloadsView {
                             .label(t("manage.downloads.removal.delete"))
                             .on_click(move |_, window, cx| {
                                 let valid = view.upgrade().is_some_and(|v| {
-                                    v.read(cx).queue.current.as_ref().is_some_and(|c| {
-                                        c.item.id == target
-                                            && c.item.added_at == stamp
+                                    v.read(cx).find_active_store_row(&target).is_some_and(|c| {
+                                        c.item.added_at == stamp
                                             && matches!(c.item.kind, DownloadKind::Install(_))
                                     })
                                 });

@@ -128,6 +128,7 @@ fn ctx_with(cancel: CancellationToken, progress: irori_core::ProgressSink) -> Op
         step: Arc::new(|_| {}),
         log_file: None,
         settings: None,
+        rate_limiter: None,
     }
 }
 

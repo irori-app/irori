@@ -26,10 +26,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, rems,
     transparent_black,
 };
-use irori_core::InstallProgress;
+use irori_core::{GameId, InstallProgress};
 use irori_services::{
-    DownloadQueueSnapshot, DownloadState, LocalTaskSnapshot, PowerCountdown, WebDownloadSnapshot,
-    WebDownloadState,
+    DownloadQueueSnapshot, LocalTaskSnapshot, PowerCountdown, WebDownloadSnapshot, WebDownloadState,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
@@ -38,6 +37,15 @@ use irori_ui::{Route, models, navigate};
 use super::{open_add_download_dialog, when_done};
 use crate::format;
 
+/// One concurrently running store download surfaced in the title-bar popover.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ActiveStoreIndicator {
+    pub id: GameId,
+    pub title: String,
+    pub percent: Option<u8>,
+    pub speed: Option<u64>,
+}
+
 /// What the indicators show, derived from the queue and the current
 /// download's progress. Rates are rounded so a reading that changes only in
 /// digits nobody sees doesn't redraw anything.
@@ -45,7 +53,7 @@ use crate::format;
 pub(crate) struct Indicator {
     /// Title of the download being worked on (running or paused).
     pub title: Option<String>,
-    /// Whole percent done of the running download.
+    /// Whole percent done of the running download (or aggregate when multiple run).
     pub percent: Option<u8>,
     /// Download rate in bytes per second, rounded to 100 KiB/s.
     pub speed: Option<u64>,
@@ -62,6 +70,8 @@ pub(crate) struct Indicator {
     pub local_also_running: usize,
     /// Downloads waiting in the queue (queued or paused) after the featured one.
     pub waiting: usize,
+    /// Concurrently running store downloads (up to 3) for the title-bar popover.
+    pub active_stores: Vec<ActiveStoreIndicator>,
     /// Unqueued game updates plus non-skipped component updates, shown on the
     /// sidebar badge when the download queue is idle.
     pub pending_updates: usize,
@@ -114,6 +124,7 @@ impl Indicator {
         )
     }
 
+    #[cfg(test)]
     pub fn from_all_snapshots(
         queue: &DownloadQueueSnapshot,
         web: &WebDownloadSnapshot,
@@ -121,11 +132,30 @@ impl Indicator {
         progress: Option<InstallProgress>,
         pending_updates: usize,
     ) -> Self {
-        let store_current = queue.current();
-        let store_paused =
-            queue.paused || store_current.is_some_and(|c| c.state == DownloadState::Paused);
-        let store_running = store_current.filter(|_| !store_paused);
-        let store_progress = store_running.and(progress).unwrap_or_default();
+        Self::from_all_snapshots_with(queue, web, local_tasks, |_| progress, pending_updates)
+    }
+
+    pub fn from_all_snapshots_with(
+        queue: &DownloadQueueSnapshot,
+        web: &WebDownloadSnapshot,
+        local_tasks: &LocalTaskSnapshot,
+        progress_of: impl Fn(&GameId) -> Option<InstallProgress>,
+        pending_updates: usize,
+    ) -> Self {
+        let store_paused = queue.is_all_paused();
+        let running_stores: Vec<_> = if queue.paused {
+            Vec::new()
+        } else {
+            queue.running().collect()
+        };
+        let store_current = running_stores.first().copied().or_else(|| queue.current());
+        let store_running = running_stores.first().copied();
+        let store_progress = store_running
+            .and_then(|c| progress_of(&c.id))
+            .unwrap_or_default();
+
+        let (active_stores, store_speed, store_aggregate_pct) =
+            panel::summarize_running_stores(&running_stores, &progress_of, SPEED_STEP);
 
         let web_item_running = |w: &irori_services::WebDownload| match w.state {
             WebDownloadState::Extracting | WebDownloadState::Installing => true,
@@ -162,7 +192,7 @@ impl Indicator {
         let local_running_count = local_tasks.active.len();
         let pausable = !queue.active.is_empty() || !web.active.is_empty();
         let total_active = queue.active.len() + web.active.len() + local_running_count;
-        let store_running_count = usize::from(store_running.is_some());
+        let store_running_count = running_stores.len();
         let web_running_count = web.active.iter().filter(|w| web_item_running(w)).count();
         let dl_running = store_running_count + web_running_count;
         let total_running = dl_running + local_running_count;
@@ -177,7 +207,6 @@ impl Indicator {
             }
         };
 
-        let store_speed = store_progress.download_speed.unwrap_or(0);
         let web_speed = if web_all_paused { 0 } else { web.total_speed };
         let combined_speed = store_speed.saturating_add(web_speed);
 
@@ -185,9 +214,7 @@ impl Indicator {
             if let Some(cur) = store_running {
                 (
                     Some(cur.title.clone()),
-                    store_progress
-                        .percent
-                        .map(|p| p.clamp(0.0, 100.0).floor() as u8),
+                    store_aggregate_pct,
                     store_progress.eta_secs,
                     true,
                     false,
@@ -247,6 +274,7 @@ impl Indicator {
             also_running,
             local_also_running,
             waiting,
+            active_stores,
             pending_updates,
             countdown: queue.countdown,
         }
@@ -336,10 +364,7 @@ impl Indicator {
         let dl = m.downloads.read(cx);
         let queue = &dl.queue;
         let web = &dl.web;
-        let progress = queue
-            .current()
-            .and_then(|c| m.statuses.read(cx).get(&c.id))
-            .and_then(|s| s.progress);
+        let statuses = m.statuses.read(cx);
         let pending_games = m
             .library
             .read(cx)
@@ -349,11 +374,11 @@ impl Indicator {
             .count();
         let pending_components = m.components.read(cx).report.pending().count();
         let pending_app = usize::from(m.app_update.read(cx).status.has_update());
-        Self::from_all_snapshots(
+        Self::from_all_snapshots_with(
             queue,
             web,
             &dl.local_tasks,
-            progress,
+            |id| statuses.get(id).and_then(|s| s.progress),
             pending_games + pending_components + pending_app,
         )
     }

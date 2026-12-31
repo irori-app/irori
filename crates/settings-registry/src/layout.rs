@@ -203,6 +203,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "disablePlaytimeSync"
         | "panel.removedGames" => Some("library"),
         "maxDownloadSpeed"
+        | "iroriMaxConcurrentDownloads"
         | "downloadNoHttps"
         | "iroriWebDownloads.defaultFolder"
         | "iroriWebDownloads.autoExtract"

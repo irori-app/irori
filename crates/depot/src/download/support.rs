@@ -383,12 +383,28 @@ pub(super) async fn set_executable(p: &Path) {
 #[cfg(not(unix))]
 pub(super) async fn set_executable(_: &Path) {}
 
+type LimiterHook = Arc<dyn Fn(u64) -> u64 + Send + Sync>;
+
+enum LimiterInner {
+    Local(Arc<RateLimiter>),
+    Hook(LimiterHook),
+}
+
+impl Clone for LimiterInner {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Local(inner) => Self::Local(inner.clone()),
+            Self::Hook(hook) => Self::Hook(hook.clone()),
+        }
+    }
+}
+
 /// Dynamically adjustable, shareable download bandwidth limiter.
 ///
 /// Can be passed in [`crate::Options::rate_limiter`] across concurrent downloads
 /// and updated live with [`Self::set_limit`]. A limit of `0` means unlimited.
 #[derive(Clone)]
-pub struct SharedRateLimiter(Arc<RateLimiter>);
+pub struct SharedRateLimiter(LimiterInner);
 
 impl std::fmt::Debug for SharedRateLimiter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -401,23 +417,46 @@ impl std::fmt::Debug for SharedRateLimiter {
 impl SharedRateLimiter {
     /// Create a shared limiter capped at `bytes_per_sec` (`0` = unlimited).
     pub fn new(bytes_per_sec: u64) -> Self {
-        Self(Arc::new(RateLimiter::new(bytes_per_sec)))
+        Self(LimiterInner::Local(Arc::new(RateLimiter::new(
+            bytes_per_sec,
+        ))))
+    }
+
+    /// Wrap an external reservation hook (such as [`irori_core::OpContext::rate_limiter`]):
+    /// `hook(0)` returns `limit_bps` (`0` = unlimited) and `hook(n)` for `n > 0`
+    /// reserves `n` bytes returning the wait duration in nanoseconds.
+    pub fn from_hook(hook: LimiterHook) -> Self {
+        Self(LimiterInner::Hook(hook))
     }
 
     /// Update the speed cap in bytes per second (`0` = unlimited). Removing the
     /// cap resets the virtual clock so subsequent transfers start immediately.
     pub fn set_limit(&self, bytes_per_sec: u64) {
-        self.0.set_limit(bytes_per_sec);
+        if let LimiterInner::Local(inner) = &self.0 {
+            inner.set_limit(bytes_per_sec);
+        }
     }
 
     /// Current speed cap in bytes per second (`0` = unlimited).
     pub fn limit(&self) -> u64 {
-        self.0.limit()
+        match &self.0 {
+            LimiterInner::Local(inner) => inner.limit(),
+            LimiterInner::Hook(hook) => hook(0),
+        }
     }
 
     /// Reserve `n` bytes, returning how long the caller should sleep.
     pub fn reserve(&self, n: u64) -> Duration {
-        self.0.reserve(n)
+        match &self.0 {
+            LimiterInner::Local(inner) => inner.reserve(n),
+            LimiterInner::Hook(hook) => {
+                if n == 0 {
+                    Duration::ZERO
+                } else {
+                    Duration::from_nanos(hook(n))
+                }
+            }
+        }
     }
 }
 

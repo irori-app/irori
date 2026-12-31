@@ -714,12 +714,8 @@ impl Svc {
                 );
             }
         }
-        let downloading = self
-            .downloads()
-            .active
-            .into_iter()
-            .map(|item| item.id)
-            .collect();
+        let dl = self.downloads();
+        let downloading = dl.active.iter().map(|i| i.id.clone()).collect();
         Plan {
             app,
             installed,

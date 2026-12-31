@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent} % · {count} in Warteschlange",
   "bigpicture.downloads.queued_one": "{title} · {count} in Warteschlange",
   "bigpicture.downloads.queued_other": "{title} · {count} in Warteschlange",
+  "bigpicture.downloads.running_multi": "{count} aktiv · {percent} %",
+  "bigpicture.downloads.running_multi_no_pct": "{count} aktiv",
   "bigpicture.drawer.media_activity": "Medien & Aktivität",
   "bigpicture.drawer.mods": "Mods",
   "bigpicture.drawer.power": "Energie",

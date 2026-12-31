@@ -177,22 +177,9 @@ impl Backend {
 
         // Rebuild the aggregated library when stores or user data change, an
         // opt-in store or local Steam integration is toggled, or grouping
-        // copies / program icons change. Snapshot initial settings before
-        // spawning so an immediate `update_app` after startup cannot race ahead
-        // of the watcher's baseline.
-        let initial_app = self.settings.app();
-        let mut steam_local = initial_app.steam_local;
-        let mut default_steam_path = initial_app.default_steam_path.clone();
-        let mut on = opt_in_switches(&initial_app);
-        let mut game_jolt_browser_only = initial_app.game_jolt_show_browser_only;
-        let mut copies = initial_app.ui.group_copies;
-        let mut store_priority = initial_app.ui.effective_store_priority();
-        let mut icons = initial_app.ui.program_icon_art;
-        let mut tag_limit = initial_app.steam_tag_limit;
-        let mut proton_to_steam = initial_app.download_proton_to_steam;
-        let mut network_mode = initial_app.network_mode;
-        let mut max_download_speed = initial_app.max_download_speed;
-        let mut web_bittorrent = initial_app.web_downloads.bittorrent;
+        // Snapshot initial settings before spawning so an immediate `update_app`
+        // after startup cannot race ahead of the watcher's baseline.
+        let mut watcher = SettingsWatcher::from_app(&self.settings.app());
         let b = self.clone();
         self.spawn(async move {
             let mut rx = library_rx;
@@ -237,79 +224,7 @@ impl Backend {
                             b.sync_steam_tools().await;
                         });
                     }
-                    Ok(Event::SettingsChanged) => {
-                        b.metadata.refresh_launchbox_ready_async();
-                        b.sync_dsu_server();
-                        let app = b.settings.app();
-                        if app.download_proton_to_steam != proton_to_steam {
-                            proton_to_steam = app.download_proton_to_steam;
-                            let b = b.clone();
-                            b.clone().spawn(async move { b.sync_steam_tools().await });
-                        }
-                        if app.network_mode != network_mode {
-                            network_mode = app.network_mode;
-                            let b = b.clone();
-                            b.clone()
-                                .spawn(async move { b.follow_network_mode().await });
-                        }
-                        if app.max_download_speed != max_download_speed {
-                            max_download_speed = app.max_download_speed;
-                            b.reconcile_bandwidth_limits();
-                        }
-                        if app.web_downloads.bittorrent != web_bittorrent {
-                            let was_bt = web_bittorrent;
-                            web_bittorrent = app.web_downloads.bittorrent;
-                            if was_bt && !web_bittorrent {
-                                b.web.on_bittorrent_disabled();
-                            } else if web_bittorrent {
-                                b.web.notify_wake();
-                            }
-                        }
-                        let now = opt_in_switches(&app);
-                        for ((runner, was), (_, is)) in on.iter().zip(&now) {
-                            if *was != *is {
-                                b.bus.emit(Event::AccountChanged(runner.clone()));
-                            }
-                        }
-                        let steam_local_changed = app.steam_local != steam_local;
-                        let steam_path_changed = app.default_steam_path != default_steam_path;
-                        if steam_local_changed || steam_path_changed {
-                            steam_local = app.steam_local;
-                            default_steam_path = app.default_steam_path.clone();
-                        }
-                        if (steam_local_changed || steam_path_changed)
-                            && let Some(steam) = b.store(&Runner::Steam)
-                        {
-                            let b = b.clone();
-                            b.clone().spawn(async move {
-                                let res = if steam_local_changed {
-                                    steam.set_active(steam_local).await
-                                } else {
-                                    steam.rescan_local().await.map(|_| ())
-                                };
-                                if let Err(e) = res {
-                                    tracing::warn!("updating Steam local state: {e:#}");
-                                }
-                                b.rebuild_library();
-                            });
-                        }
-                        let next_store_priority = app.ui.effective_store_priority();
-                        if now != on
-                            || app.game_jolt_show_browser_only != game_jolt_browser_only
-                            || app.ui.group_copies != copies
-                            || next_store_priority != store_priority
-                            || app.ui.program_icon_art != icons
-                            || app.steam_tag_limit != tag_limit
-                        {
-                            on = now;
-                            game_jolt_browser_only = app.game_jolt_show_browser_only;
-                            copies = app.ui.group_copies;
-                            store_priority = next_store_priority;
-                            icons = app.ui.program_icon_art;
-                            tag_limit = app.steam_tag_limit;
-                            b.rebuild_library();
-                        }
-                    }
+                    Ok(Event::SettingsChanged) => watcher.handle(&b),
                     Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(_)) => b.rebuild_library(),
                     Err(broadcast::error::RecvError::Closed) => break,
@@ -411,6 +326,122 @@ impl Backend {
                     tracing::info!("rescanning third-party launchers: {e:#}");
                 }
             }
+        }
+    }
+}
+
+/// Tracked baseline of app settings that trigger background reactions.
+struct SettingsWatcher {
+    steam_local: bool,
+    default_steam_path: String,
+    on: [(Runner, bool); 5],
+    game_jolt_browser_only: bool,
+    copies: bool,
+    store_priority: Vec<Runner>,
+    icons: bool,
+    tag_limit: u32,
+    proton_to_steam: bool,
+    network_mode: irori_settings_schema::NetworkMode,
+    max_download_speed: u32,
+    max_concurrent_downloads: u32,
+    web_bittorrent: bool,
+}
+
+impl SettingsWatcher {
+    fn from_app(app: &irori_settings_schema::AppSettings) -> Self {
+        Self {
+            steam_local: app.steam_local,
+            default_steam_path: app.default_steam_path.clone(),
+            on: opt_in_switches(app),
+            game_jolt_browser_only: app.game_jolt_show_browser_only,
+            copies: app.ui.group_copies,
+            store_priority: app.ui.effective_store_priority(),
+            icons: app.ui.program_icon_art,
+            tag_limit: app.steam_tag_limit,
+            proton_to_steam: app.download_proton_to_steam,
+            network_mode: app.network_mode,
+            max_download_speed: app.max_download_speed,
+            max_concurrent_downloads: app.max_concurrent_downloads,
+            web_bittorrent: app.web_downloads.bittorrent,
+        }
+    }
+
+    fn handle(&mut self, b: &Backend) {
+        b.metadata.refresh_launchbox_ready_async();
+        b.sync_dsu_server();
+        let app = b.settings.app();
+        if app.download_proton_to_steam != self.proton_to_steam {
+            self.proton_to_steam = app.download_proton_to_steam;
+            let b = b.clone();
+            b.clone().spawn(async move { b.sync_steam_tools().await });
+        }
+        if app.network_mode != self.network_mode {
+            self.network_mode = app.network_mode;
+            let b = b.clone();
+            b.clone()
+                .spawn(async move { b.follow_network_mode().await });
+        }
+        if app.max_download_speed != self.max_download_speed {
+            self.max_download_speed = app.max_download_speed;
+            b.reconcile_bandwidth_limits();
+        }
+        if app.max_concurrent_downloads != self.max_concurrent_downloads {
+            self.max_concurrent_downloads = app.max_concurrent_downloads;
+            b.downloads_wake.notify_one();
+        }
+        if app.web_downloads.bittorrent != self.web_bittorrent {
+            let was_bt = self.web_bittorrent;
+            self.web_bittorrent = app.web_downloads.bittorrent;
+            if was_bt && !self.web_bittorrent {
+                b.web.on_bittorrent_disabled();
+            } else if self.web_bittorrent {
+                b.web.notify_wake();
+            }
+        }
+        let now = opt_in_switches(&app);
+        for ((runner, was), (_, is)) in self.on.iter().zip(&now) {
+            if *was != *is {
+                b.bus.emit(Event::AccountChanged(runner.clone()));
+            }
+        }
+        let steam_local_changed = app.steam_local != self.steam_local;
+        let steam_path_changed = app.default_steam_path != self.default_steam_path;
+        if steam_local_changed || steam_path_changed {
+            self.steam_local = app.steam_local;
+            self.default_steam_path = app.default_steam_path.clone();
+        }
+        if (steam_local_changed || steam_path_changed)
+            && let Some(steam) = b.store(&Runner::Steam)
+        {
+            let b = b.clone();
+            let steam_local = self.steam_local;
+            b.clone().spawn(async move {
+                let res = if steam_local_changed {
+                    steam.set_active(steam_local).await
+                } else {
+                    steam.rescan_local().await.map(|_| ())
+                };
+                if let Err(e) = res {
+                    tracing::warn!("updating Steam local state: {e:#}");
+                }
+                b.rebuild_library();
+            });
+        }
+        let next_store_priority = app.ui.effective_store_priority();
+        if now != self.on
+            || app.game_jolt_show_browser_only != self.game_jolt_browser_only
+            || app.ui.group_copies != self.copies
+            || next_store_priority != self.store_priority
+            || app.ui.program_icon_art != self.icons
+            || app.steam_tag_limit != self.tag_limit
+        {
+            self.on = now;
+            self.game_jolt_browser_only = app.game_jolt_show_browser_only;
+            self.copies = app.ui.group_copies;
+            self.store_priority = next_store_priority;
+            self.icons = app.ui.program_icon_art;
+            self.tag_limit = app.steam_tag_limit;
+            b.rebuild_library();
         }
     }
 }

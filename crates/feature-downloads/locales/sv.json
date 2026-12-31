@@ -109,6 +109,7 @@
   "manage.downloads.queue.added": "Tillagd {time}",
   "manage.downloads.queue.download_now": "Ladda ner nu",
   "manage.downloads.queue.move_down": "Flytta ned",
+  "manage.downloads.queue.move_to_top": "Flytta överst",
   "manage.downloads.queue.move_up": "Flytta upp",
   "manage.downloads.queue.remove": "Ta bort från kön",
   "manage.downloads.queue.starts": "Börjar {when}",

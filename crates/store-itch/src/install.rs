@@ -32,6 +32,29 @@ pub(crate) enum Mode {
 
 /// Fetches a download link right before the file starts (and again when one
 /// expires): itch.io's links are short-lived.
+fn itch_depot_options(
+    settings: &irori_settings_schema::AppSettings,
+    api: Client,
+    upload_id: u64,
+    key_id: u64,
+    ctx: &OpContext,
+) -> irori_depot::Options {
+    irori_depot::Options {
+        workers: 0,
+        max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
+        signer: Some(irori_depot::Signer(Arc::new(LinkSigner {
+            api,
+            upload_id,
+            key_id,
+        }))),
+        rate_limiter: ctx
+            .rate_limiter
+            .clone()
+            .map(irori_depot::SharedRateLimiter::from_hook),
+        ..Default::default()
+    }
+}
+
 struct LinkSigner {
     api: Client,
     upload_id: u64,
@@ -431,7 +454,7 @@ impl ItchStore {
                 }
             }
         }
-        let settings = (self.settings)();
+        let opts = itch_depot_options(&(self.settings)(), api, upload.id, key.id, ctx);
         let finished = match irori_depot::download(
             &irori_core_io::http::download_client(),
             irori_depot::Job {
@@ -439,16 +462,7 @@ impl ItchStore {
                 files: std::slice::from_ref(&entry),
                 remove: &[],
             },
-            &irori_depot::Options {
-                workers: 0,
-                max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
-                signer: Some(irori_depot::Signer(Arc::new(LinkSigner {
-                    api,
-                    upload_id: upload.id,
-                    key_id: key.id,
-                }))),
-                ..Default::default()
-            },
+            &opts,
             progress_sink(ctx),
             &ctx.cancel,
         )

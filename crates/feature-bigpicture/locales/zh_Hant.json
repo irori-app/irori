@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent}% · {count} 個在佇列中",
   "bigpicture.downloads.queued_one": "{title} · {count} 個在佇列中",
   "bigpicture.downloads.queued_other": "{title} · {count} 個在佇列中",
+  "bigpicture.downloads.running_multi": "{count} 個下載中 · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "{count} 個下載中",
   "bigpicture.drawer.media_activity": "媒體與動態",
   "bigpicture.drawer.mods": "模組",
   "bigpicture.drawer.power": "電源",

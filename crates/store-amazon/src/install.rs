@@ -46,12 +46,16 @@ pub(crate) enum Mode {
 }
 
 impl AmazonStore {
-    fn depot_options(&self, app_name: &str) -> irori_depot::Options {
+    fn depot_options(&self, app_name: &str, ctx: &OpContext) -> irori_depot::Options {
         let settings = (self.settings)();
         irori_depot::Options {
             workers: 0,
             max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
             journal: Some(self.journal_file(app_name)),
+            rate_limiter: ctx
+                .rate_limiter
+                .clone()
+                .map(irori_depot::SharedRateLimiter::from_hook),
             ..Default::default()
         }
     }
@@ -153,7 +157,7 @@ impl AmazonStore {
                 files: &files,
                 remove: &remove,
             },
-            &self.depot_options(app_name),
+            &self.depot_options(app_name, ctx),
             progress_sink(ctx),
             &ctx.cancel,
         )

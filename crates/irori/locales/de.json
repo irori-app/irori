@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Auf deinen Zielpreis gefallen.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Download von {title} fehlgeschlagen",
+  "shell.notice.download_space_short": "Nicht genug freier Speicher auf {disk} ({needed} mit aktiven Downloads benötigt, {free} frei)",
   "shell.notice.downloads_finished": "Downloads abgeschlossen",
   "shell.notice.downloads_paused": "Downloads pausiert",
   "shell.notice.downloads_paused_message": "Du bist offline. Downloads werden fortgesetzt, sobald die Verbindung wieder da ist.",

@@ -1055,3 +1055,28 @@ async fn empty_init_and_refresh_emit_no_library_changed_and_cache_writes_are_com
         );
     }
 }
+
+#[tokio::test]
+async fn concurrent_update_installed_preserves_both_records() {
+    let f = start_fixture(Vec::new(), false);
+    let rec = |app: &str| crate::records::InstalledRecord {
+        title: app.to_string(),
+        install_path: f.games_dir.join(app).to_string_lossy().into_owned(),
+        installed: true,
+        ..Default::default()
+    };
+    let (r1, r2) = tokio::join!(
+        f.store.update_installed(|m| {
+            m.insert("port-a".into(), rec("port-a"));
+        }),
+        f.store.update_installed(|m| {
+            m.insert("port-b".into(), rec("port-b"));
+        }),
+    );
+    r1.unwrap();
+    r2.unwrap();
+    let persisted: crate::records::InstalledMap =
+        irori_core_io::json_store::read_or_default(&f.store.layout.installed_file());
+    assert!(persisted.contains_key("port-a"));
+    assert!(persisted.contains_key("port-b"));
+}

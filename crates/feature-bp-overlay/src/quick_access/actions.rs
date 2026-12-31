@@ -163,14 +163,16 @@ impl QuickAccessDrawer {
                     .filter_map(|id| lib.snapshot.get(id).map(|g| g.title.trim().to_lowercase()))
                     .filter(|t| !t.is_empty())
                     .collect();
-                build_menu_rows(
+                let mut rows = build_menu_rows(
                     &running,
                     &snap.system_hub.open_windows,
                     &running_pids,
                     &running_titles,
                     downloads_pause_state(cx).0 > 0,
                     irori_core::platform::in_steam_game_mode(),
-                )
+                );
+                Self::insert_concurrent_download_rows(&mut rows, cx);
+                rows
             }
             QuickTab::Performance => {
                 let mut rows = vec![QuickRow::OpenPerfHud, QuickRow::OpenPerfSystem];
@@ -468,6 +470,7 @@ impl QuickAccessDrawer {
             | QuickRow::OpenWifi
             | QuickRow::OpenBluetooth
             | QuickRow::OpenDisplay
+            | QuickRow::DownloadItem(_)
             | QuickRow::ToggleDownloads
             | QuickRow::RefreshLibrary => {
                 self.activate_system_quick_row(row, &snap, window, cx);
@@ -543,6 +546,10 @@ impl QuickAccessDrawer {
             QuickRow::OpenWifi => self.host.open_system_sheet(SystemSheet::Wifi, cx),
             QuickRow::OpenBluetooth => self.host.open_system_sheet(SystemSheet::Bluetooth, cx),
             QuickRow::OpenDisplay => self.host.open_system_sheet(SystemSheet::Display, cx),
+            QuickRow::DownloadItem(id) => {
+                Self::toggle_download_item(id, cx);
+                self.host.emit_cue(Cue::Confirm, cx);
+            }
             QuickRow::ToggleDownloads => {
                 let (active, _, paused) = downloads_pause_state(cx);
                 if active == 0 {

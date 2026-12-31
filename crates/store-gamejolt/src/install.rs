@@ -29,6 +29,27 @@ pub(crate) enum Mode {
 
 /// Fetches a fresh signed download URL for `build_id` before download starts
 /// or if a link expires.
+fn build_depot_options(
+    settings: &irori_settings_schema::AppSettings,
+    api: Client,
+    build_id: u64,
+    ctx: &OpContext,
+) -> irori_depot::Options {
+    irori_depot::Options {
+        workers: 0,
+        max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
+        signer: Some(irori_depot::Signer(Arc::new(BuildLinkSigner {
+            api,
+            build_id,
+        }))),
+        rate_limiter: ctx
+            .rate_limiter
+            .clone()
+            .map(irori_depot::SharedRateLimiter::from_hook),
+        ..Default::default()
+    }
+}
+
 struct BuildLinkSigner {
     api: Client,
     build_id: u64,
@@ -437,7 +458,7 @@ impl GameJoltStore {
             }
         }
 
-        let settings = (self.settings)();
+        let opts = build_depot_options(&(self.settings)(), api, build.id, ctx);
         let finished = match irori_depot::download(
             &irori_core_io::http::download_client(),
             irori_depot::Job {
@@ -445,15 +466,7 @@ impl GameJoltStore {
                 files: std::slice::from_ref(&entry),
                 remove: &[],
             },
-            &irori_depot::Options {
-                workers: 0,
-                max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
-                signer: Some(irori_depot::Signer(Arc::new(BuildLinkSigner {
-                    api,
-                    build_id: build.id,
-                }))),
-                ..Default::default()
-            },
+            &opts,
             progress_sink(ctx),
             &ctx.cancel,
         )

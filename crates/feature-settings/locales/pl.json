@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Uzupełnia brakujące opisy, gatunki i grafiki po otwarciu gry.",
   "settings.field.mangohud_hidden.help": "MangoHud ładuje się z grą, ale się nie pokazuje; nakładka w grze pokaże go, kiedy zechcesz.",
   "settings.field.mangohud_hidden.label": "Uruchamiaj MangoHud ukryty",
+  "settings.field.max_concurrent_downloads.label": "Równoczesne pobierania",
+  "settings.field.max_concurrent_downloads.tip": "Ile instalacji lub aktualizacji ze sklepów może pobierać się jednocześnie (od 1 do 3).",
   "settings.field.max_download_speed.label": "Limit prędkości pobierania",
   "settings.field.max_download_speed.tip": "Ogranicza prędkość pobierania w KB/s (na przykład 5000 KB/s to około 5 MB/s), aby przeglądanie sieci i rozmowy głosowe działały płynnie podczas pobierania.",
   "settings.field.max_recent_games.label": "Limit ostatnich gier",

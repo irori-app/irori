@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent} % · в очереди: {count}",
   "bigpicture.downloads.queued_one": "{title} · в очереди: {count}",
   "bigpicture.downloads.queued_other": "{title} · в очереди: {count}",
+  "bigpicture.downloads.running_multi": "Загружается {count} · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "Загружается {count}",
   "bigpicture.drawer.media_activity": "Медиа и активность",
   "bigpicture.drawer.mods": "Моды",
   "bigpicture.drawer.power": "Питание",

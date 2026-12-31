@@ -3,7 +3,9 @@
 
 use std::collections::VecDeque;
 
-use irori_core::{GameId, InstallProgress};
+#[cfg(test)]
+use irori_core::GameId;
+use irori_core::InstallProgress;
 
 /// Samples kept; at the backend's 250 ms progress cadence this is the last
 /// half minute or so.
@@ -16,13 +18,14 @@ pub(crate) struct SpeedSample {
     pub disk: u64,
 }
 
-/// Rate history of active transfers. Resets when the tracked transfer changes.
+/// Rate history of active transfers. Resets only when all active transfers stop.
 #[derive(Debug, Clone)]
 pub(crate) struct SpeedHistory {
     capacity: usize,
     samples: VecDeque<SpeedSample>,
     tracking: Option<String>,
     last: Option<InstallProgress>,
+    last_agg: Option<(u64, u64, u64)>,
     last_web: Option<(u64, u64)>,
 }
 
@@ -33,6 +36,7 @@ impl SpeedHistory {
             samples: VecDeque::with_capacity(capacity),
             tracking: None,
             last: None,
+            last_agg: None,
             last_web: None,
         }
     }
@@ -46,8 +50,51 @@ impl SpeedHistory {
         self.record_combined(id, progress, false, 0, 0)
     }
 
+    /// Record aggregated transfer speed across one or more concurrent store
+    /// downloads and active web/torrent downloads without clearing when one of
+    /// several concurrent downloads finishes.
+    pub fn record_multi(&mut self, store: (bool, u64, u64, u64), web: (bool, u64, u64)) -> bool {
+        let (store_active, store_down, store_disk, store_bytes_done) = store;
+        let (web_active, web_speed, web_bytes_done) = web;
+        if !store_active && !web_active {
+            let had = !self.samples.is_empty();
+            self.samples.clear();
+            self.tracking = None;
+            self.last = None;
+            self.last_agg = None;
+            self.last_web = None;
+            return had;
+        }
+        let store_sig = store_active.then_some((store_down, store_disk, store_bytes_done));
+        let web_sig = web_active.then_some((web_speed, web_bytes_done));
+        if self.tracking.as_deref() == Some("__multi__")
+            && self.last_agg == store_sig
+            && self.last_web == web_sig
+        {
+            return false;
+        }
+        self.tracking = Some("__multi__".to_string());
+        self.last_agg = store_sig;
+        self.last_web = web_sig;
+        let total_down = (if store_active { store_down } else { 0 })
+            .saturating_add(if web_active { web_speed } else { 0 });
+        let disk = if store_active { store_disk } else { 0 };
+        if total_down == 0 && disk == 0 && self.samples.is_empty() {
+            return false;
+        }
+        if self.samples.len() == self.capacity {
+            self.samples.pop_front();
+        }
+        self.samples.push_back(SpeedSample {
+            download: total_down,
+            disk,
+        });
+        true
+    }
+
     /// Record aggregated transfer speed across the active store download and
     /// active web/torrent downloads.
+    #[cfg(test)]
     pub fn record_combined(
         &mut self,
         store_id: Option<&GameId>,
@@ -63,6 +110,7 @@ impl SpeedHistory {
             let had = !self.samples.is_empty();
             self.samples.clear();
             self.last = None;
+            self.last_agg = None;
             self.last_web = None;
             self.tracking = key;
             if self.tracking.is_none() {
@@ -263,5 +311,20 @@ mod tests {
         h.record(Some(&id), p(700, 10));
         assert_eq!(h.peak_download(), Some(800));
         assert_eq!(h.latest_download(), Some(700));
+    }
+
+    #[test]
+    fn record_multi_aggregates_without_clearing_on_slot_completion() {
+        let mut h = SpeedHistory::new(10);
+        // Two store downloads (300 + 200) + web (100) = 600.
+        assert!(h.record_multi((true, 500, 100, 1_000), (true, 100, 200)));
+        // One store download finishes, the other continues (200) + web (100) = 300;
+        // history is preserved rather than cleared.
+        assert!(h.record_multi((true, 200, 50, 1_500), (true, 100, 300)));
+        assert_eq!(h.len(), 2);
+        assert_eq!(h.average_download(), Some(450));
+        // All stop -> clears.
+        assert!(h.record_multi((false, 0, 0, 0), (false, 0, 0)));
+        assert_eq!(h.len(), 0);
     }
 }

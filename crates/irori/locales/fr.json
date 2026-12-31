@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Est descendu à votre prix cible.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Échec du téléchargement de {title}",
+  "shell.notice.download_space_short": "Espace libre insuffisant sur {disk} ({needed} requis avec les téléchargements actifs, {free} libres)",
   "shell.notice.downloads_finished": "Téléchargements terminés",
   "shell.notice.downloads_paused": "Téléchargements en pause",
   "shell.notice.downloads_paused_message": "Vous êtes hors ligne. Les téléchargements reprendront dès le retour de la connexion.",

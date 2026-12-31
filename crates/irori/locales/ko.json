@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "설정한 목표 가격에 도달했습니다.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "{title} 다운로드 실패",
+  "shell.notice.download_space_short": "{disk}의 여유 공간이 부족합니다(진행 중인 다운로드 포함 {needed} 필요, {free} 사용 가능)",
   "shell.notice.downloads_finished": "다운로드 완료",
   "shell.notice.downloads_paused": "다운로드 일시 중지됨",
   "shell.notice.downloads_paused_message": "오프라인 상태입니다. 연결이 복구되면 다운로드가 다시 시작됩니다.",

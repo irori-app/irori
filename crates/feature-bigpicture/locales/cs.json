@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent} % · ve frontě: {count}",
   "bigpicture.downloads.queued_one": "{title} · ve frontě: {count}",
   "bigpicture.downloads.queued_other": "{title} · ve frontě: {count}",
+  "bigpicture.downloads.running_multi": "Stahují se {count} · {percent} %",
+  "bigpicture.downloads.running_multi_no_pct": "Stahují se {count}",
   "bigpicture.drawer.media_activity": "Média a aktivita",
   "bigpicture.drawer.mods": "Mody",
   "bigpicture.drawer.power": "Napájení",

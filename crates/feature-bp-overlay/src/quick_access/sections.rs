@@ -34,7 +34,9 @@ fn group_heading(tab: QuickTab, row: &QuickRow) -> Option<&'static str> {
         }
         (QuickTab::Menu, StopGame(_)) => Some("bigpicture.options.tab.manage"),
         (QuickTab::Menu, OpenWindowRow(_)) => Some("bigpicture.quick.group_open_windows"),
-        (QuickTab::Menu, ToggleDownloads) => Some("bigpicture.mods.sort.downloads"),
+        (QuickTab::Menu, DownloadItem(_) | ToggleDownloads) => {
+            Some("bigpicture.mods.sort.downloads")
+        }
         (QuickTab::Menu, NavHome | NavLibrary | NavMods | NavMediaActivity | Customize) => {
             Some("bigpicture.idle.hint_browse")
         }

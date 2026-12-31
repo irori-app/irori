@@ -212,6 +212,23 @@ fn checksum_of(f: &ZoomFile) -> Option<irori_depot::Digest> {
 
 /// Fetches a download link from the API right before each file starts (and
 /// again when one expires): links are short-lived.
+fn zoom_depot_options(
+    settings: &irori_settings_schema::AppSettings,
+    api: ZoomApi,
+    ctx: &OpContext,
+) -> irori_depot::Options {
+    irori_depot::Options {
+        workers: 0,
+        max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
+        signer: Some(irori_depot::Signer(Arc::new(LinkSigner(api)))),
+        rate_limiter: ctx
+            .rate_limiter
+            .clone()
+            .map(irori_depot::SharedRateLimiter::from_hook),
+        ..Default::default()
+    }
+}
+
 struct LinkSigner(ZoomApi);
 
 impl irori_depot::UrlSigner for LinkSigner {
@@ -426,7 +443,7 @@ impl ZoomStore {
             entries.push(file_entry(f, size)?);
             local.push(dest);
         }
-        let settings = (self.settings)();
+        let opts = zoom_depot_options(&(self.settings)(), api.clone(), ctx);
         let finished = irori_depot::download(
             &irori_core_io::http::download_client(),
             irori_depot::Job {
@@ -434,12 +451,7 @@ impl ZoomStore {
                 files: &entries,
                 remove: &[],
             },
-            &irori_depot::Options {
-                workers: 0,
-                max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
-                signer: Some(irori_depot::Signer(Arc::new(LinkSigner(api.clone())))),
-                ..Default::default()
-            },
+            &opts,
             progress_sink(ctx),
             &ctx.cancel,
         )

@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent} % · {count} i kö",
   "bigpicture.downloads.queued_one": "{title} · {count} i kö",
   "bigpicture.downloads.queued_other": "{title} · {count} i kö",
+  "bigpicture.downloads.running_multi": "{count} laddar ner · {percent} %",
+  "bigpicture.downloads.running_multi_no_pct": "{count} laddar ner",
   "bigpicture.drawer.media_activity": "Media och aktivitet",
   "bigpicture.drawer.mods": "Mods",
   "bigpicture.drawer.power": "Ström",

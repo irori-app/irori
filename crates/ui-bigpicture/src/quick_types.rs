@@ -158,6 +158,8 @@ pub enum QuickRow {
     OpenBluetooth,
     /// System tab: open 10-foot Display selector sheet.
     OpenDisplay,
+    /// Activity tab: pause or resume one active store download.
+    DownloadItem(GameId),
     /// Activity tab: pause or resume active downloads.
     ToggleDownloads,
     RefreshLibrary,

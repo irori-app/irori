@@ -113,6 +113,7 @@ pub fn start_install(release: Release, make_default: bool, cx: &mut App) -> Stri
         }),
         log_file: None,
         settings: None,
+        rate_limiter: None,
     };
     let version = release.version.clone();
     ops.update(cx, |o, cx| {

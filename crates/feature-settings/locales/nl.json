@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Vult ontbrekende beschrijvingen, genres en afbeeldingen aan wanneer je een game opent.",
   "settings.field.mangohud_hidden.help": "MangoHud laadt met de game zonder te verschijnen; de overlay in de game toont het wanneer je wilt.",
   "settings.field.mangohud_hidden.label": "MangoHud verborgen starten",
+  "settings.field.max_concurrent_downloads.label": "Gelijktijdige downloads",
+  "settings.field.max_concurrent_downloads.tip": "Hoeveel winkelinstallaties of updates tegelijk kunnen downloaden (1 tot 3).",
   "settings.field.max_download_speed.label": "Maximale downloadsnelheid",
   "settings.field.max_download_speed.tip": "Begrenst de downloadsnelheid in KB/s (5000 KB/s is bijvoorbeeld ongeveer 5 MB/s), zodat internetten en spraakgesprekken soepel blijven tijdens het downloaden.",
   "settings.field.max_recent_games.label": "Limiet voor recente games",

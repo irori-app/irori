@@ -572,6 +572,96 @@ async fn dynamic_shared_rate_limiter_updates_bottleneck_live() {
 }
 
 #[tokio::test]
+async fn shared_rate_limiter_hook_caps_concurrent_downloads_in_aggregate() {
+    let body_a = pattern(150_000, 11);
+    let body_b = pattern(150_000, 19);
+    let (sa, sb) = (body_a.clone(), body_b.clone());
+    let server = TestServer::start(move |req| {
+        if req.path == "/a.bin" {
+            serve_bytes(req, &sa, true)
+        } else {
+            serve_bytes(req, &sb, true)
+        }
+    });
+    // Cap aggregate throughput at 400 KB/s; 300 KB combined across 2 concurrent
+    // downloads must take ~750ms (well above the ~375ms two unshared limiters
+    // would take) and preserve live limit() reporting via the hook.
+    let shared = SharedRateLimiter::new(400_000);
+    let make_hook = |lim: SharedRateLimiter| {
+        SharedRateLimiter::from_hook(Arc::new(move |n| {
+            if n == 0 {
+                lim.limit()
+            } else {
+                lim.reserve(n).as_nanos().min(u64::MAX as u128) as u64
+            }
+        }))
+    };
+    let dir_a = tempfile::tempdir().unwrap();
+    let dir_b = tempfile::tempdir().unwrap();
+    let files_a = [FileEntry::whole(
+        "a.bin".into(),
+        body_a.len() as u64,
+        Some(sha256(&body_a)),
+        vec![server.url("/a.bin")],
+    )];
+    let files_b = [FileEntry::whole(
+        "b.bin".into(),
+        body_b.len() as u64,
+        Some(sha256(&body_b)),
+        vec![server.url("/b.bin")],
+    )];
+    let opts_a = Options {
+        rate_limiter: Some(make_hook(shared.clone())),
+        ..Default::default()
+    };
+    let opts_b = Options {
+        rate_limiter: Some(make_hook(shared.clone())),
+        ..Default::default()
+    };
+    assert_eq!(opts_a.rate_limiter.as_ref().unwrap().limit(), 400_000);
+
+    let http = client();
+    let cancel_a = CancellationToken::new();
+    let cancel_b = CancellationToken::new();
+    let start = std::time::Instant::now();
+    let (res_a, res_b) = tokio::join!(
+        download(
+            &http,
+            Job {
+                root: dir_a.path(),
+                files: &files_a,
+                remove: &[],
+            },
+            &opts_a,
+            ignore_progress(),
+            &cancel_a,
+        ),
+        download(
+            &http,
+            Job {
+                root: dir_b.path(),
+                files: &files_b,
+                remove: &[],
+            },
+            &opts_b,
+            ignore_progress(),
+            &cancel_b,
+        ),
+    );
+    let elapsed = start.elapsed();
+    assert_eq!(res_a.unwrap(), Finished::Done);
+    assert_eq!(res_b.unwrap(), Finished::Done);
+    assert!(
+        elapsed >= Duration::from_millis(550),
+        "expected aggregate cap (~750ms) across both downloads, finished in {elapsed:?}"
+    );
+    shared.set_limit(0);
+    assert_eq!(opts_a.rate_limiter.as_ref().unwrap().limit(), 0);
+    assert_eq!(std::fs::read(dir_a.path().join("a.bin")).unwrap(), body_a);
+    assert_eq!(std::fs::read(dir_b.path().join("b.bin")).unwrap(), body_b);
+}
+
+#[tokio::test]
 async fn segmented_fails_over_across_mirrors_on_status_error() {
     let body = pattern(600 * 1024, 8);
     let bad = TestServer::start(|_| Resp::status(404));

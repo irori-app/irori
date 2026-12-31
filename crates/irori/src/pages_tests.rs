@@ -142,6 +142,7 @@ fn pages_evict_secondary_routes_preserve_memory_and_respect_busy_guards(
                     title: "Busy Game".into(),
                     kind: DownloadKind::Update(irori_core::UpdateRequest::default()),
                     state: DownloadState::Running,
+                    user_paused: false,
                     added_at: 0,
                     started_at: None,
                     finished_at: None,

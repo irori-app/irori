@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent}% · {count} in coda",
   "bigpicture.downloads.queued_one": "{title} · {count} in coda",
   "bigpicture.downloads.queued_other": "{title} · {count} in coda",
+  "bigpicture.downloads.running_multi": "{count} in download · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "{count} in download",
   "bigpicture.drawer.media_activity": "Media e Attività",
   "bigpicture.drawer.mods": "Mod",
   "bigpicture.drawer.power": "Energia",

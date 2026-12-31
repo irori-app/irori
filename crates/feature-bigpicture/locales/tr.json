@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · %{percent} · {count} sırada",
   "bigpicture.downloads.queued_one": "{title} · {count} sırada",
   "bigpicture.downloads.queued_other": "{title} · {count} sırada",
+  "bigpicture.downloads.running_multi": "{count} indiriliyor · %{percent}",
+  "bigpicture.downloads.running_multi_no_pct": "{count} indiriliyor",
   "bigpicture.drawer.media_activity": "Medya ve Etkinlik",
   "bigpicture.drawer.mods": "Modlar",
   "bigpicture.drawer.power": "Güç",

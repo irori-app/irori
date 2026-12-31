@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Completează descrierile, genurile și imaginile lipsă când deschizi un joc.",
   "settings.field.mangohud_hidden.help": "MangoHud se încarcă odată cu jocul fără să apară; suprapunerea în joc îl arată când vrei.",
   "settings.field.mangohud_hidden.label": "Pornește MangoHud ascuns",
+  "settings.field.max_concurrent_downloads.label": "Descărcări simultane",
+  "settings.field.max_concurrent_downloads.tip": "Câte instalări sau actualizări din magazine se pot descărca simultan (între 1 și 3).",
   "settings.field.max_download_speed.label": "Limita vitezei de descărcare",
   "settings.field.max_download_speed.tip": "Limitează viteza de descărcare în KB/s (de exemplu 5000 KB/s înseamnă circa 5 MB/s) ca navigarea sau apelurile vocale să rămână fluide în timpul descărcării.",
   "settings.field.max_recent_games.label": "Limită jocuri recente",

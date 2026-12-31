@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Preenche descrições, géneros e imagens em falta ao abrir um jogo.",
   "settings.field.mangohud_hidden.help": "O MangoHud carrega com o jogo sem aparecer; a sobreposição no jogo mostra-o quando quiser.",
   "settings.field.mangohud_hidden.label": "Iniciar o MangoHud oculto",
+  "settings.field.max_concurrent_downloads.label": "Transferências simultâneas",
+  "settings.field.max_concurrent_downloads.tip": "Quantas instalações ou atualizações de lojas podem ser transferidas ao mesmo tempo (1 a 3).",
   "settings.field.max_download_speed.label": "Limite de velocidade de transferência",
   "settings.field.max_download_speed.tip": "Limita a velocidade de transferência em KB/s (por exemplo, 5000 KB/s são cerca de 5 MB/s) para navegar ou falar por voz sem falhas enquanto transfere.",
   "settings.field.max_recent_games.label": "Limite de jogos recentes",

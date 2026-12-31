@@ -683,6 +683,7 @@ fn pause_all_downloads_skips_empty_queues() {
             title: "StoreOnly".into(),
             kind: crate::DownloadKind::Update(irori_core::UpdateRequest::default()),
             state: crate::DownloadState::Running,
+            user_paused: false,
             added_at: 0,
             started_at: None,
             finished_at: None,

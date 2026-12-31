@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Doplní chybějící popisy, žánry a grafiku při otevření hry.",
   "settings.field.mangohud_hidden.help": "MangoHud se načte se hrou, ale nezobrazí se; překryv ve hře ho zobrazí, kdy chcete.",
   "settings.field.mangohud_hidden.label": "Spustit MangoHud skrytý",
+  "settings.field.max_concurrent_downloads.label": "Souběžná stahování",
+  "settings.field.max_concurrent_downloads.tip": "Kolik instalací nebo aktualizací z obchodů se může stahovat současně (1 až 3).",
   "settings.field.max_download_speed.label": "Limit rychlosti stahování",
   "settings.field.max_download_speed.tip": "Omezí rychlost stahování v KB/s (například 5000 KB/s je zhruba 5 MB/s), aby prohlížení webu nebo hlasové hovory běžely při stahování plynule.",
   "settings.field.max_recent_games.label": "Limit nedávných her",

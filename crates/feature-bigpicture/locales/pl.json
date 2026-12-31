@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent}% · w kolejce: {count}",
   "bigpicture.downloads.queued_one": "{title} · w kolejce: {count}",
   "bigpicture.downloads.queued_other": "{title} · w kolejce: {count}",
+  "bigpicture.downloads.running_multi": "Pobieranie: {count} · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "Pobieranie: {count}",
   "bigpicture.drawer.media_activity": "Media i Aktywność",
   "bigpicture.drawer.mods": "Mody",
   "bigpicture.drawer.power": "Zasilanie",

@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "ゲームを開いたときに不足している説明、ジャンル、アートワークを補完します。",
   "settings.field.mangohud_hidden.help": "MangoHud はゲームと一緒に読み込まれますが表示されません。ゲーム内オーバーレイから好きなときに表示できます。",
   "settings.field.mangohud_hidden.label": "MangoHud を非表示で開始",
+  "settings.field.max_concurrent_downloads.label": "同時ダウンロード数",
+  "settings.field.max_concurrent_downloads.tip": "ストアのインストールやアップデートを同時にダウンロードできる数（1〜3）。",
   "settings.field.max_download_speed.label": "ダウンロード速度の上限",
   "settings.field.max_download_speed.tip": "ダウンロード速度を KB/s 単位で制限し（例: 5000 KB/s で約 5 MB/s）、ダウンロード中もブラウザ閲覧やボイスチャットが快適に行えるようにします。",
   "settings.field.max_recent_games.label": "最近のゲーム上限",

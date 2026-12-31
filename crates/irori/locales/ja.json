@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "設定した目標価格に達しました。",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "{title} のダウンロードに失敗しました",
+  "shell.notice.download_space_short": "{disk} の空き容量が不足しています（進行中のダウンロードを含め {needed} 必要、空き {free}）",
   "shell.notice.downloads_finished": "ダウンロードが完了しました",
   "shell.notice.downloads_paused": "ダウンロードを一時停止しました",
   "shell.notice.downloads_paused_message": "オフラインです。接続が戻るとダウンロードを再開します。",

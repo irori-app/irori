@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Compila descrizioni, generi e immagini mancanti quando apri un gioco.",
   "settings.field.mangohud_hidden.help": "MangoHud si carica con il gioco senza mostrarsi; l’overlay in gioco lo mostra quando vuoi.",
   "settings.field.mangohud_hidden.label": "Avvia MangoHud nascosto",
+  "settings.field.max_concurrent_downloads.label": "Download simultanei",
+  "settings.field.max_concurrent_downloads.tip": "Quante installazioni o aggiornamenti dagli store possono essere scaricati contemporaneamente (da 1 a 3).",
   "settings.field.max_download_speed.label": "Limite di velocità di download",
   "settings.field.max_download_speed.tip": "Limita la velocità di download in KB/s (ad esempio 5000 KB/s sono circa 5 MB/s) per navigare o parlare in voce senza scatti mentre scarichi.",
   "settings.field.max_recent_games.label": "Limite giochi recenti",

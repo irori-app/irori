@@ -71,6 +71,7 @@
   "shell.notice.deals_price_alert_target": "Baixou para o seu preço alvo.",
   "shell.notice.deals_price_alert_title": "{title} ({price})",
   "shell.notice.download_failed": "Falha ao transferir {title}",
+  "shell.notice.download_space_short": "Espaço livre insuficiente em {disk} ({needed} necessários com transferências ativas, {free} livres)",
   "shell.notice.downloads_finished": "Transferências concluídas",
   "shell.notice.downloads_paused": "Transferências em pausa",
   "shell.notice.downloads_paused_message": "Está offline. As transferências retomam quando a ligação voltar.",

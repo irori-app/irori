@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "打开游戏时自动补全缺失的简介、类型和图片。",
   "settings.field.mangohud_hidden.help": "MangoHud 随游戏加载但不显示；需要时可在游戏内叠加层中显示。",
   "settings.field.mangohud_hidden.label": "启动时隐藏 MangoHud",
+  "settings.field.max_concurrent_downloads.label": "同时下载数",
+  "settings.field.max_concurrent_downloads.tip": "可同时进行的商店安装或更新下载数量（1 到 3）。",
   "settings.field.max_download_speed.label": "下载速度限制",
   "settings.field.max_download_speed.tip": "以 KB/s 为单位限制下载速度（例如 5000 KB/s 约为 5 MB/s），以便下载时网页浏览或语音通话依然流畅。",
   "settings.field.max_recent_games.label": "最近游玩上限",

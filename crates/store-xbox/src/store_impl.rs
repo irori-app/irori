@@ -37,6 +37,7 @@ impl XboxStore {
     ) -> Result<Outcome> {
         (ctx.step)("Preparing");
         irori_msixvc::bandwidth::set_limit_kib((self.settings)().max_download_speed);
+        irori_msixvc::bandwidth::set_external_hook(ctx.rate_limiter.clone());
         let (url, _) = self.package_url(content_id).await?;
         let download = irori_msixvc::http_client()?;
         let remote = match install::Remote::open(&download, &url, &dir).await {

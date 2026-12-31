@@ -804,6 +804,8 @@
   "settings.field.lutris.tip": "Preenche descrições, gêneros e imagens ausentes ao abrir um jogo.",
   "settings.field.mangohud_hidden.help": "O MangoHud carrega com o jogo sem aparecer; a sobreposição no jogo o mostra quando você quiser.",
   "settings.field.mangohud_hidden.label": "Iniciar o MangoHud oculto",
+  "settings.field.max_concurrent_downloads.label": "Downloads simultâneos",
+  "settings.field.max_concurrent_downloads.tip": "Quantas instalações ou atualizações de lojas podem baixar ao mesmo tempo (1 a 3).",
   "settings.field.max_download_speed.label": "Limite de download",
   "settings.field.max_download_speed.tip": "O limite vale para a fila de downloads. Zero remove o limite.",
   "settings.field.max_recent_games.label": "Limite de jogos recentes",

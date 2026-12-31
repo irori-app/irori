@@ -194,6 +194,10 @@ pub struct OpContext<G> {
     /// Effective settings of the game the operation is for (global defaults
     /// plus its overrides), when the caller knows the game.
     pub settings: Option<Arc<G>>,
+    /// Shared aggregate bandwidth limiter hook: `f(0)` returns `limit_bps`
+    /// (`0` = unlimited); `f(n)` for `n > 0` reserves `n` bytes and returns
+    /// the wait duration in nanoseconds.
+    pub rate_limiter: Option<Arc<dyn Fn(u64) -> u64 + Send + Sync>>,
 }
 
 impl<G> Clone for OpContext<G> {
@@ -204,6 +208,7 @@ impl<G> Clone for OpContext<G> {
             step: self.step.clone(),
             log_file: self.log_file.clone(),
             settings: self.settings.clone(),
+            rate_limiter: self.rate_limiter.clone(),
         }
     }
 }
@@ -216,6 +221,7 @@ impl<G> OpContext<G> {
             step: Arc::new(|_| {}),
             log_file: None,
             settings: None,
+            rate_limiter: None,
         }
     }
 }

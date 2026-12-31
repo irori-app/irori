@@ -185,7 +185,7 @@ impl EosOverlayPanel {
                 step: Arc::new(move |s| s2.context(&st_id, s)),
                 log_file: (!b.settings.app().disable_logs)
                     .then(|| Paths::get().operation_log_file(&id)),
-                settings: None,
+                ..OpContext::detached()
             };
             epic.eos_overlay_install(ctx).await
         });

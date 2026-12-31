@@ -136,6 +136,7 @@ impl Host {
             step: Arc::new(move |s| push_log(&progress, s)),
             log_file: Some(self.log_file.clone()),
             settings: None,
+            rate_limiter: None,
         }
     }
 

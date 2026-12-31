@@ -120,6 +120,8 @@
   "bigpicture.downloads.progress_queued_other": "{title} · {percent} % · în coadă: {count}",
   "bigpicture.downloads.queued_one": "{title} · în coadă: {count}",
   "bigpicture.downloads.queued_other": "{title} · în coadă: {count}",
+  "bigpicture.downloads.running_multi": "{count} în descărcare · {percent}%",
+  "bigpicture.downloads.running_multi_no_pct": "{count} în descărcare",
   "bigpicture.drawer.media_activity": "Media și Activitate",
   "bigpicture.drawer.mods": "Moduri",
   "bigpicture.drawer.power": "Alimentare",

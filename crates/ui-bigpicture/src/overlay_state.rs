@@ -153,10 +153,7 @@ pub fn downloads_pause_state(cx: &App) -> (usize, bool, bool) {
     let dl = irori_ui::models(cx).downloads.read(cx);
     let (queue, web) = (&dl.queue, &dl.web);
     let total = queue.active.len() + web.active.len();
-    let store_paused = queue.paused
-        || queue
-            .current()
-            .is_some_and(|c| c.state == irori_services::DownloadState::Paused);
+    let store_paused = queue.is_all_paused();
     let web_paused = web.paused
         || (!web.active.is_empty()
             && web
@@ -190,18 +187,71 @@ pub fn downloads_summary(cx: &App) -> Option<gpui_kit::SharedString> {
         ));
     }
     let (queue, web) = (&dl.queue, &dl.web);
+    let store_running_items: Vec<_> = if queue.paused {
+        Vec::new()
+    } else {
+        queue.running().collect()
+    };
+    let web_running_items: Vec<_> = if web.paused {
+        Vec::new()
+    } else {
+        web.active.iter().filter(|w| w.state.is_busy()).collect()
+    };
+    let running_count = store_running_items.len() + web_running_items.len() + local_active;
+    if running_count >= 2 {
+        let statuses = m.statuses.read(cx);
+        let mut pct_sum = 0.0_f64;
+        let mut pct_n = 0usize;
+        for item in &store_running_items {
+            if let Some(p) = statuses
+                .get(&item.id)
+                .and_then(|s| s.progress)
+                .and_then(|p| p.percent)
+                .filter(|v| v.is_finite())
+            {
+                pct_sum += f64::from(p.clamp(0.0, 100.0));
+                pct_n += 1;
+            }
+        }
+        for w in &web_running_items {
+            if let Some(p) = w.progress_percent().filter(|v| v.is_finite()) {
+                pct_sum += f64::from(p.clamp(0.0, 100.0));
+                pct_n += 1;
+            }
+        }
+        for lt in &dl.local_tasks.active {
+            if let Some(p) = lt.percent {
+                pct_sum += f64::from(p.min(100));
+                pct_n += 1;
+            }
+        }
+        let count_s = running_count.to_string();
+        return Some(if pct_n > 0 {
+            let avg = format!("{:.0}", pct_sum / pct_n as f64);
+            t_args(
+                "bigpicture.downloads.running_multi",
+                &[("count", count_s.as_str()), ("percent", avg.as_str())],
+            )
+        } else {
+            t_args(
+                "bigpicture.downloads.running_multi_no_pct",
+                &[("count", count_s.as_str())],
+            )
+        });
+    }
+
     let store_current = queue.current();
-    let web_running = (!web.paused)
-        .then(|| {
-            web.active.iter().find(|w| w.state.is_busy()).or_else(|| {
+    let web_running = web_running_items.first().copied().or_else(|| {
+        (!web.paused)
+            .then(|| {
                 web.active
                     .iter()
                     .find(|w| w.state != irori_services::WebDownloadState::Paused)
             })
-        })
-        .flatten();
+            .flatten()
+    });
     let local_current = dl.local_tasks.current();
-    let waiting = total_active.saturating_sub(1);
+    let waiting = total_active.saturating_sub(running_count.max(1));
     let (title, pct) = if let Some(cur) = store_current.filter(|_| !store_paused) {
         let pct = m
             .statuses

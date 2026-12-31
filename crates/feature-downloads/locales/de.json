@@ -109,6 +109,7 @@
   "manage.downloads.queue.added": "Hinzugefügt {time}",
   "manage.downloads.queue.download_now": "Jetzt herunterladen",
   "manage.downloads.queue.move_down": "Nach unten",
+  "manage.downloads.queue.move_to_top": "Nach oben verschieben",
   "manage.downloads.queue.move_up": "Nach oben",
   "manage.downloads.queue.remove": "Aus der Warteschlange entfernen",
   "manage.downloads.queue.starts": "Beginnt {when}",
