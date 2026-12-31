@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "比較を切り替えられませんでした",
+  "shell.addons.trial.icon_source": "アイコンの提供元は {name} です",
+  "shell.addons.trial.restore_icons": "元のアイコンに戻す",
+  "shell.addons.trial.use_icons": "このテーマのアイコンを使う",
   "shell.app_update.available": "Irori {version} が利用可能です",
   "shell.app_update.available_command": "現在のバージョンは {current} です。更新するには {command} を実行してください",
   "shell.app_update.available_message": "現在のバージョンは {current} です。",

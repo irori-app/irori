@@ -109,6 +109,21 @@ pub fn animated_art_frame(
     active: bool,
     cx: &mut App,
 ) -> Option<Arc<Img>> {
+    request_art_frame(url, max_size, active, cx)?.frame
+}
+
+/// A granted playback slot counts against the caller's limit even while the
+/// first frame is decoding. Pending probes and static images have no slot.
+pub struct ActiveArtwork {
+    pub frame: Option<Arc<Img>>,
+}
+
+pub fn request_art_frame(
+    url: &str,
+    max_size: (u32, u32),
+    active: bool,
+    cx: &mut App,
+) -> Option<ActiveArtwork> {
     if !url_could_be_animated(url)
         || (cx.has_global::<crate::Models>() && crate::style::reduce_motion(cx))
     {
@@ -155,7 +170,9 @@ pub fn animated_art_frame(
                 if !finished && (start_step || !h.tasks.contains_key(&key)) {
                     h.spawn_slot(key.clone(), cx);
                 }
-                h.frames.get(&key).cloned()
+                Some(ActiveArtwork {
+                    frame: h.frames.get(&key).cloned(),
+                })
             }
         }
     })
@@ -174,16 +191,18 @@ pub fn animated_art_overlay(
         .map(|f| animated_frame_overlay(f, radius, fit, opacity))
 }
 
-pub fn set_paused(reason: BackdropPauseReason, paused: bool, cx: &mut App) {
+fn update_hub(cx: &mut App, f: impl FnOnce(&mut AnimatedArtHub, &mut Context<AnimatedArtHub>)) {
     if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| h.set_paused(reason, paused, None, cx));
+        e.update(cx, f);
     }
 }
 
+pub fn set_paused(reason: BackdropPauseReason, paused: bool, cx: &mut App) {
+    update_hub(cx, |h, cx| h.set_paused(reason, paused, None, cx));
+}
+
 pub fn set_paused_in(reason: BackdropPauseReason, paused: bool, window: &mut Window, cx: &mut App) {
-    if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| h.set_paused(reason, paused, Some(window), cx));
-    }
+    update_hub(cx, |h, cx| h.set_paused(reason, paused, Some(window), cx));
 }
 
 pub fn sync_settings(reduced_motion: bool, mode: AnimatedArtworkMode, cx: &mut App) {
@@ -205,51 +224,41 @@ fn sync_settings_inner(
     mut window: Option<&mut Window>,
     cx: &mut App,
 ) {
-    if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| {
-            h.mode = mode;
-            if mode == AnimatedArtworkMode::Off {
-                h.evict_all(window.as_deref_mut(), cx);
-            }
-            h.set_paused(
-                BackdropPauseReason::ReducedMotion,
-                reduced_motion || mode == AnimatedArtworkMode::Off,
-                window,
-                cx,
-            );
-        });
-    }
+    update_hub(cx, |h, cx| {
+        h.mode = mode;
+        if mode == AnimatedArtworkMode::Off {
+            h.evict_all(window.as_deref_mut(), cx);
+        }
+        h.set_paused(
+            BackdropPauseReason::ReducedMotion,
+            reduced_motion || mode == AnimatedArtworkMode::Off,
+            window,
+            cx,
+        );
+    });
 }
 
 pub fn evict_active_slots(cx: &mut App) {
-    if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| h.evict_all(None, cx));
-    }
+    update_hub(cx, |h, cx| h.evict_all(None, cx));
 }
 
 pub fn evict_active_slots_in(window: &mut Window, cx: &mut App) {
-    if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| h.evict_all(Some(window), cx));
-    }
+    update_hub(cx, |h, cx| h.evict_all(Some(window), cx));
 }
 
 pub fn forget_urls(urls: &[String], cx: &mut App) {
-    if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| {
-            for k in h.engine.forget_urls(urls) {
-                h.drop_slot(&k, None, cx);
-            }
-        });
-    }
+    update_hub(cx, |h, cx| {
+        for k in h.engine.forget_urls(urls) {
+            h.drop_slot(&k, None, cx);
+        }
+    });
 }
 
 pub fn clear_cache(cx: &mut App) {
-    if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| {
-            h.evict_all(None, cx);
-            h.engine.clear_cache();
-        });
-    }
+    update_hub(cx, |h, cx| {
+        h.evict_all(None, cx);
+        h.engine.clear_cache();
+    });
 }
 
 impl AnimatedArtHub {
@@ -338,11 +347,15 @@ impl AnimatedArtHub {
         }
     }
 
-    fn evict_all(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) {
+    fn evict_all(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.engine.evict_all();
+        self.release_frames(window, cx);
+    }
+
+    fn release_frames(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) {
         let had_active = !self.tasks.is_empty() || !self.frames.is_empty();
         self.cancel_notify_coalesce();
         self.tasks.clear();
-        self.engine.evict_all();
         for (_, old) in self.frames.drain() {
             drop_retired_image(old, window.as_deref_mut(), cx);
         }
@@ -356,21 +369,12 @@ impl AnimatedArtHub {
         &mut self,
         reason: BackdropPauseReason,
         paused: bool,
-        mut window: Option<&mut Window>,
+        window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
         if paused {
-            let had_active = !self.tasks.is_empty() || !self.frames.is_empty();
-            self.cancel_notify_coalesce();
-            self.tasks.clear();
             self.engine.set_paused(reason, true);
-            for (_, old) in self.frames.drain() {
-                drop_retired_image(old, window.as_deref_mut(), cx);
-            }
-            if had_active {
-                cx.notify();
-                cx.defer(flush_art_store_notify);
-            }
+            self.release_frames(window, cx);
         } else {
             for k in self.engine.set_paused(reason, false) {
                 self.spawn_slot(k, cx);

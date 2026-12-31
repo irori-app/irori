@@ -598,27 +598,42 @@ impl Render for PrefixDetailView {
                 .child(self.render_links_section(&detail, cx))
                 .child(self.render_backups_section(&detail, cx));
 
-            let grid = if two_col {
-                h_flex()
-                    .w_full()
-                    .max_w(rems(MAX_CONTENT_REM))
-                    .mx_auto()
-                    .items_start()
-                    .gap_4()
-                    .child(left_col)
-                    .child(right_col)
-                    .into_any_element()
+            use irori_ui::pack_theme::{scene, scenes::Dashboard};
+            let plan = Dashboard::resolve(
+                scene::desktop("desktop.wine-prefix", cx),
+                scene::facts(window),
+                scene::safety(window, cx),
+                false,
+                1.,
+            );
+            let accent = cx.theme().primary;
+            let games = scene::animate(
+                left_col.into_any_element(),
+                "prefix-games",
+                plan.summary,
+                accent,
+                true,
+            );
+            let tools = scene::animate(
+                right_col.into_any_element(),
+                "prefix-tools",
+                plan.rows,
+                accent,
+                true,
+            );
+            let grid = irori_ui::components::panels::panel_pair(
+                plan.rows_first,
+                plan.gap,
+                plan.split.unwrap_or(two_col),
+                games,
+                tools,
+            )
+            .max_w(rems(if plan.split.unwrap_or(two_col) {
+                MAX_CONTENT_REM
             } else {
-                v_flex()
-                    .w_full()
-                    .max_w(rems(52.0))
-                    .mx_auto()
-                    .gap_4()
-                    .child(left_col)
-                    .child(right_col)
-                    .into_any_element()
-            };
-
+                52.
+            }))
+            .mx_auto();
             v_flex()
                 .w_full()
                 .flex_1()

@@ -1,8 +1,8 @@
 //! A labelled option for `Select`s whose items are store data (languages,
 //! branches, builds, Wine versions, launch options).
 
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::select::{SelectItem, SelectState};
-use gpui_kit::component::{IndexPath, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Render,
     SharedString, Window, rems,
@@ -96,7 +96,7 @@ pub(crate) fn open_entity_sheet<V: Render + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_sheet(cx, move |sheet, _, _| {
+    irori_ui::native::sheet(window, cx, move |sheet, _, _| {
         sheet
             .title(title.clone())
             .size(rems(width_rems))

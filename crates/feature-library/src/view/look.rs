@@ -25,8 +25,8 @@ use irori_settings_schema::{
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
+use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::{backend, models};
 
 use super::{LibraryView, display_mode_button, persist_ui};
 
@@ -58,12 +58,9 @@ pub(super) enum LookTab {
 
 /// Persist `AppSettings::library_top_section` off the UI thread.
 pub(super) fn persist_top_section(cx: &App, section: LibraryTopSection) {
-    let b = backend(cx);
-    irori_ui::state::run_infallible(cx, async move {
-        b.settings
-            .update_app(move |s| s.library_top_section = section)
-    })
-    .detach();
+    irori_ui::state::enqueue_blocking(cx, move |b| {
+        b.settings.update_app(|s| s.library_top_section = section)
+    });
 }
 
 /// Whether the Display popover offers `background`: a picture needs choosing

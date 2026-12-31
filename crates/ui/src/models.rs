@@ -10,9 +10,10 @@ use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
 use irori_core::{Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo};
+pub use irori_services::{AchievementIndex, CategoryIndex, LibrarySnapshot, UserData};
 use irori_services::{
-    AppUpdateStatus, ArtworkFillState, Backend, CategoryIndex, ComponentReport,
-    DownloadQueueSnapshot, LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
+    AppUpdateStatus, ArtworkFillState, Backend, ComponentReport, DownloadQueueSnapshot,
+    LocalTaskSnapshot, WebDownloadSnapshot,
 };
 use irori_settings_schema::AppSettings;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -170,6 +171,8 @@ pub use accounts::AccountsModel;
 /// Application settings snapshot.
 pub struct SettingsModel {
     pub app: Arc<AppSettings>,
+    /// Bumped whenever application settings change.
+    pub app_revision: u64,
     /// Bumped whenever any game's settings change.
     pub game_revision: u64,
     pub last_changed_game: Option<GameId>,
@@ -387,6 +390,7 @@ pub fn install(cx: &mut App) {
     });
     let settings = cx.new(|_| SettingsModel {
         app: b.settings.app(),
+        app_revision: 0,
         game_revision: 0,
         last_changed_game: None,
     });
@@ -643,6 +647,9 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         let app = b.settings.app();
         m.settings.update(cx, |s, cx| {
             s.app = app;
+            if settings {
+                s.app_revision = s.app_revision.wrapping_add(1);
+            }
             if changed_game.is_some() {
                 s.game_revision += 1;
                 s.last_changed_game = changed_game;

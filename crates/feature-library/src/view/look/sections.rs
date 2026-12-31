@@ -160,7 +160,7 @@ pub(super) fn density_control(ui: &UiPrefs, cx: &App) -> AnyElement {
     glyph_bar(
         None,
         "library.look.density",
-        ui.density,
+        irori_ui::pack_theme::card_density(ui, cx),
         &[
             (
                 Density::Compact,
@@ -179,7 +179,12 @@ pub(super) fn density_control(ui: &UiPrefs, cx: &App) -> AnyElement {
             ),
         ],
         density_glyph,
-        |value, cx| persist_ui(cx, move |u| u.density = value),
+        |value, cx| {
+            persist_ui(cx, move |u| {
+                u.density = value;
+                u.pack_layout.density = false;
+            })
+        },
         cx,
     )
 }
@@ -279,7 +284,12 @@ fn corners_control(ui: &UiPrefs, cx: &App) -> AnyElement {
             ),
         ],
         corners_glyph,
-        |value, cx| persist_ui(cx, move |u| u.cover_corners = value),
+        |value, cx| {
+            persist_ui(cx, move |u| {
+                u.cover_corners = value;
+                u.pack_layout.radius = false;
+            })
+        },
         cx,
     )
 }
@@ -431,7 +441,7 @@ fn grid_steps(
         grid::grid_metrics_shaped(
             width,
             size,
-            ui.density,
+            irori_ui::pack_theme::card_density(ui, cx),
             ui.cover_caption,
             tab_state.cover_shape,
         )

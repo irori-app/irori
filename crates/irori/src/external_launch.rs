@@ -92,7 +92,7 @@ pub(crate) fn confirm_link_launch(id: GameId, app: &Arc<Mutex<AppHandles>>, cx: 
         if window.has_active_dialog(cx) {
             return;
         }
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let (id, app) = (id.clone(), app_clone.clone());
             alert
                 .title(heading.clone())

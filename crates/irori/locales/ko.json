@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "비교를 전환할 수 없습니다",
+  "shell.addons.trial.icon_source": "{name} 아이콘",
+  "shell.addons.trial.restore_icons": "이전 아이콘 복원",
+  "shell.addons.trial.use_icons": "이 테마의 아이콘 사용",
   "shell.app_update.available": "Irori {version}을(를) 사용할 수 있습니다",
   "shell.app_update.available_command": "현재 버전은 {current}입니다. 업데이트하려면 {command}을(를) 실행하세요",
   "shell.app_update.available_message": "현재 버전은 {current}입니다.",

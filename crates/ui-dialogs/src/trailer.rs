@@ -24,8 +24,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -475,7 +474,7 @@ impl TrailerPlayer {
             ),
         };
         let this = cx.entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let (this, offer) = (this.clone(), offer.clone());
             alert
                 .title(t("ui.trailer.download_title"))
@@ -866,6 +865,6 @@ impl Render for TrailerPlayer {
 }
 
 mod local;
-
+pub mod marquee;
 #[cfg(test)]
 mod tests;

@@ -308,7 +308,7 @@ thread_local! {
 }
 
 /// Release the calling thread's cached translation lookups (for example on tray hide).
-pub fn clear_thread_cache() {
+pub(crate) fn clear_thread_cache() {
     TLS_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         cache.epoch = 0;
@@ -485,7 +485,7 @@ pub fn t_args(key: &str, args: &[(&str, &str)]) -> SharedString {
 
 /// Thousands separator for an interface language code (`en` -> `","`, `de` -> `"."`,
 /// `fr` -> narrow no-break space, etc.).
-pub fn thousands_separator(lang: &str) -> &'static str {
+pub(crate) fn thousands_separator(lang: &str) -> &'static str {
     match lang {
         "de" | "es" | "it" | "nl" | "pt_BR" | "ro" | "tr" => ".",
         "fr" => "\u{202f}",

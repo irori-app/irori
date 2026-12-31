@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Kan vergelijking niet wisselen",
+  "shell.addons.trial.icon_source": "Pictogrammen van {name}",
+  "shell.addons.trial.restore_icons": "Vorige pictogrammen herstellen",
+  "shell.addons.trial.use_icons": "Pictogrammen van dit thema gebruiken",
   "shell.app_update.available": "Irori {version} is beschikbaar",
   "shell.app_update.available_command": "Je hebt versie {current}. Voer {command} uit om bij te werken",
   "shell.app_update.available_message": "Je hebt versie {current}.",

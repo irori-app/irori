@@ -208,10 +208,15 @@ pub fn ambient(url: &str, cx: &mut App) -> Option<Ambient> {
 /// Already-cached blurred backdrop of `url` in memory, without triggering any
 /// download, disk read, or CPU blur encode.
 pub fn ambient_cached(url: &str, cx: &App) -> Option<Ambient> {
+    ambient_cached_with_blur(url, AmbientBlur::Standard, cx)
+}
+
+/// Outgoing layers can reuse a decoded backdrop but must never start a load.
+pub(crate) fn ambient_cached_with_blur(url: &str, blur: AmbientBlur, cx: &App) -> Option<Ambient> {
     if url.is_empty() {
         return None;
     }
-    let lookup = UrlKeyRef(url, AmbientBlur::Standard);
+    let lookup = UrlKeyRef(url, blur);
     art_store(cx)
         .read(cx)
         .ambient
@@ -280,7 +285,7 @@ pub(super) async fn acquire_download(
 impl ArtStore {
     /// Drop volatile in-memory path, ambient, and aspect lookups so hiding to
     /// the tray frees their hash maps while keeping disk thumbnails intact.
-    pub fn clear_volatile(&mut self) {
+    pub(crate) fn clear_volatile(&mut self) {
         clear_and_shrink!(
             self.ready,
             self.failed,
@@ -410,8 +415,8 @@ impl ArtStore {
         shown
     }
 
-    /// Find any already-ready thumbnail path for `url` in `self.ready`.
-    fn ready_thumb(&self, url: &str) -> Option<Arc<Path>> {
+    /// Look up a ready thumbnail without scheduling work or fetching an asset.
+    pub fn ready_thumb(&self, url: &str) -> Option<Arc<Path>> {
         [false, true].into_iter().find_map(|alpha| {
             BUCKETS
                 .iter()

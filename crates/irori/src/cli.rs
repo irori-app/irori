@@ -35,6 +35,8 @@ pub struct Cli {
     pub safe_mode: bool,
     /// Local declarative pack directory for live development (`--pack-dev <dir>`).
     pub pack_dev: Option<PathBuf>,
+    /// Open the bundled visual editor without installing a theme.
+    pub theme_studio: bool,
     /// Local extension directory for session development (`--ext-dev <dir>`).
     pub ext_dev: Option<PathBuf>,
     /// Addon pack or extension reference from an `irori://addon/...` deep link.
@@ -64,6 +66,10 @@ impl Cli {
                 "--quick-launch" => cli.quick_launch = true,
                 "--open-launcher" => cli.open_launcher = it.next().filter(|id| is_slug(id)),
                 "--safe-mode" => cli.safe_mode = true,
+                "--theme-studio" => {
+                    cli.theme_studio = true;
+                    cli.route = Some(Route::Settings("appearance".into()));
+                }
                 "--pack-dev" => {
                     cli.pack_dev = it
                         .next()
@@ -405,6 +411,7 @@ Options:
       --open-launcher <id>      Open a third-party launcher set up in Irori
                                 (battlenet, ea, ubisoft, rockstar)
       --safe-mode               Use builtin theme/layout and disable extensions for this session
+      --theme-studio             Open the visual theme editor (requires extension support)
       --pack-dev <dir>          Load a local declarative theme/layout pack folder for development
       --ext-dev <dir>           Load a local extension folder for session development
   -V, --version                 Print the version

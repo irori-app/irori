@@ -27,6 +27,25 @@ pub enum SettingsSection {
     About,
 }
 
+irori_ui::theme_destinations! {
+    SettingsSection {
+        Self::WineManager => "settings.wine-manager": Inherit;
+        Self::Emulators => "settings.emulators": Inherit;
+        Self::General => "settings.general": Inherit;
+        Self::Controller => "settings.controller": Inherit;
+        Self::GameDefaults => "settings.game-defaults": Inherit;
+        Self::PerformanceHud => "settings.performance-hud": Inherit;
+        Self::Appearance => "settings.appearance": Inherit;
+        Self::Media => "settings.media": Inherit;
+        Self::Storage => "settings.storage": Protected(Destructive);
+        Self::Addons => "settings.addons": Protected(Permission);
+        Self::Advanced => "settings.advanced": Protected(Recovery);
+        Self::Backup => "settings.backup": Protected(Recovery);
+        Self::Logs => "settings.logs": Protected(Account);
+        Self::About => "settings.about": Inherit;
+    }
+}
+
 impl SettingsSection {
     pub const ALL: [SettingsSection; 14] = [
         SettingsSection::WineManager,

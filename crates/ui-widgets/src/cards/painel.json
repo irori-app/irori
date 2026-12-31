@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "definitions": {
+    "painel": {
+      "name": "Painel",
+      "author": "Irori contributors",
+      "license": "MIT",
+      "version": 1,
+      "controls": [
+        "reverse",
+        "accent",
+        "gap"
+      ],
+      "root": {
+        "kind": "row",
+        "children": [
+          {
+            "kind": "cover",
+            "shape": "wide",
+            "percent": 36
+          },
+          {
+            "kind": "column",
+            "children": [
+              {
+                "kind": "title"
+              },
+              {
+                "kind": "developer"
+              },
+              {
+                "kind": "store",
+                "role": "accent"
+              },
+              {
+                "kind": "year",
+                "when": {
+                  "from": 10
+                }
+              },
+              {
+                "kind": "progress"
+              }
+            ]
+          }
+        ],
+        "stack_below": 30,
+        "inset": 0.5
+      },
+      "defaults": {
+        "gap": 0.35,
+        "accent": true
+      },
+      "on": {
+        "state": "pulse"
+      }
+    }
+  },
+  "sequences": {
+    "pulse": {
+      "target": "card",
+      "event": "select",
+      "effect": "lift",
+      "duration_ms": 140,
+      "intensity": 70,
+      "keyframes": [
+        {
+          "at": 35,
+          "value": 68
+        }
+      ]
+    }
+  }
+}

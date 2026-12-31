@@ -31,14 +31,14 @@ fn sample_section(ext_id: &str, ext_name: &str, node: UiSlotNode) -> RenderedSlo
 
 fn manifest_with_slots(id: &str, slots: &[&str]) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: id.into(),
         version: "1.0.0".into(),
         api_version: "1".into(),
         entry: "index.js".into(),
-        events: Default::default(),
-        options: None,
         permissions: ExtensionPermissions {
             ui_slots: slots.iter().map(|s| (*s).to_owned()).collect(),
             ..Default::default()
@@ -138,7 +138,7 @@ fn build_slot_action_params_populates_slot_action_os_and_optional_game() {
     let sidebar = build_slot_action_params(UiSlotKind::SidebarPage, "refresh", None);
     assert_eq!(sidebar["slot"], "sidebar_page");
     assert_eq!(sidebar["action_id"], "refresh");
-    assert_eq!(sidebar["os"], irori_extensions::current_os_name());
+    assert_eq!(sidebar["os"], current_os_name());
     assert!(sidebar.get("runner").is_none());
 
     let id = GameId::new(Runner::Steam, "620");
@@ -269,6 +269,8 @@ fn slot_cache_deduplicates_fetches_cancels_stale_epochs_and_replaces_nodes() {
 #[gpui_kit::test]
 fn slot_host_zero_spawns_when_suppressed_or_no_matching_extension(cx: &mut TestAppContext) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
@@ -367,6 +369,8 @@ fn slot_host_zero_spawns_when_suppressed_or_no_matching_extension(cx: &mut TestA
 #[gpui_kit::test]
 fn slot_host_renders_cached_badges_sidebar_pages_and_bp_shelves(cx: &mut TestAppContext) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
@@ -471,8 +475,9 @@ fn slot_host_renders_cached_badges_sidebar_pages_and_bp_shelves(cx: &mut TestApp
         struct Host {
             child: gpui_kit::AnyView,
         }
-        impl Render for Host {
+        impl gpui_kit::Render for Host {
             fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+                use gpui_kit::{ParentElement as _, Styled as _};
                 gpui_kit::div().size_full().child(self.child.clone())
             }
         }
@@ -484,6 +489,8 @@ fn slot_host_renders_cached_badges_sidebar_pages_and_bp_shelves(cx: &mut TestApp
 #[gpui_kit::test]
 fn slot_host_invalidates_on_library_revision_and_settings_change(cx: &mut TestAppContext) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
@@ -638,6 +645,8 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     cx: &mut TestAppContext,
 ) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
@@ -653,9 +662,9 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     // Enabled extension not yet registered in ext_host -> fails open for all slots.
     cx.read(|cx| {
         let m = model.read(cx);
-        assert!(m.has_potential_slot(&UiSlotKind::GameCardBadge));
-        assert!(m.has_potential_slot(&UiSlotKind::SidebarPage));
-        assert!(m.has_potential_slot(&UiSlotKind::BigpictureShelf));
+        assert!(m.has_potential_slot(UiSlotKind::GameCardBadge));
+        assert!(m.has_potential_slot(UiSlotKind::SidebarPage));
+        assert!(m.has_potential_slot(UiSlotKind::BigpictureShelf));
     });
 
     // After lazy manifest registration declaring only sidebar_page + refresh, mask narrows.
@@ -667,9 +676,9 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     cx.update(|cx| {
         refresh_potential_slots(cx);
         let m = model.read(cx);
-        assert!(!m.has_potential_slot(&UiSlotKind::GameCardBadge));
-        assert!(m.has_potential_slot(&UiSlotKind::SidebarPage));
-        assert!(!m.has_potential_slot(&UiSlotKind::BigpictureShelf));
+        assert!(!m.has_potential_slot(UiSlotKind::GameCardBadge));
+        assert!(m.has_potential_slot(UiSlotKind::SidebarPage));
+        assert!(!m.has_potential_slot(UiSlotKind::BigpictureShelf));
         // Uncached sidebar_page with a matching extension reports loading -> shell preserves ActiveAddonPage.
         assert!(is_sidebar_page_loading(cx));
         let rev = current_library_revision(cx);
@@ -691,8 +700,8 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     cx.update(|cx| {
         refresh_potential_slots(cx);
         let m = model.read(cx);
-        assert!(!m.has_potential_slot(&UiSlotKind::GameCardBadge));
-        assert!(!m.has_potential_slot(&UiSlotKind::SidebarPage));
-        assert!(!m.has_potential_slot(&UiSlotKind::BigpictureShelf));
+        assert!(!m.has_potential_slot(UiSlotKind::GameCardBadge));
+        assert!(!m.has_potential_slot(UiSlotKind::SidebarPage));
+        assert!(!m.has_potential_slot(UiSlotKind::BigpictureShelf));
     });
 }

@@ -9,10 +9,7 @@ use irori_extensions::{
 };
 use irori_services::Backend;
 
-use crate::model::{
-    AddonsTab, LocalAddonKind, capability_items, classify_local_addon_path, is_safe_addon_id,
-    short_sha256,
-};
+use crate::model::{AddonsTab, capability_items, is_safe_addon_id, short_sha256};
 use crate::ops::{self, ToggleOutcome};
 
 fn ensure_test_paths() -> &'static Path {
@@ -35,14 +32,14 @@ fn write_ext_dir(
 ) {
     std::fs::create_dir_all(dir).expect("create ext dir");
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: name.into(),
         version: version.into(),
         api_version: "1".into(),
         entry: "index.js".into(),
-        events: Default::default(),
-        options: None,
         permissions: permissions.clone(),
     };
     std::fs::write(
@@ -54,24 +51,7 @@ fn write_ext_dir(
 }
 
 #[test]
-fn headless_helpers_classify_paths_ids_capabilities_and_digests() {
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/midnight.irori-pack.zip")),
-        LocalAddonKind::PackArchive
-    );
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/legacy.irori-theme.json")),
-        LocalAddonKind::ExtensionSource
-    );
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/custom-store.irori-ext.zip")),
-        LocalAddonKind::ExtensionSource
-    );
-    assert_eq!(
-        classify_local_addon_path(Path::new("/tmp/my-ext-folder")),
-        LocalAddonKind::ExtensionSource
-    );
-
+fn headless_helpers_classify_ids_capabilities_and_digests() {
     assert!(is_safe_addon_id("community.midnight-shelf"));
     assert!(is_safe_addon_id("store_v1.alpha"));
     assert!(!is_safe_addon_id(""));
@@ -372,7 +352,10 @@ fn dev_session_consent_approves_in_memory_without_writing_grants_json() {
     // Toggle/uninstall lifecycle test on installed extension.
     let cand = backend
         .runtime()
-        .block_on(ops::inspect_extension_source(dev_dir, backend.clone()))
+        .block_on(ops::inspect_extension_source(
+            dev_dir.clone(),
+            backend.clone(),
+        ))
         .expect("inspect");
     backend
         .runtime()
@@ -401,6 +384,30 @@ fn dev_session_consent_approves_in_memory_without_writing_grants_json() {
         ))
         .expect("disable");
     assert_eq!(outcome, ToggleOutcome::Disabled);
+    assert!(
+        !backend
+            .settings
+            .app()
+            .enabled_extensions
+            .iter()
+            .any(|id| id == "community.dev-sample")
+    );
+
+    // Reviewing an update is independent of the enable switch.
+    std::fs::write(dev_dir.join("index.js"), "/* next */").unwrap();
+    let update = backend
+        .runtime()
+        .block_on(ops::inspect_extension_source(dev_dir, backend.clone()))
+        .unwrap();
+    assert!(update.is_upgrade);
+    backend
+        .runtime()
+        .block_on(ops::approve_and_install_extension(
+            update,
+            backend.clone(),
+            None,
+        ))
+        .unwrap();
     assert!(
         !backend
             .settings
@@ -465,4 +472,126 @@ fn hooks_populates_all_addon_surfaces() {
     assert!(bundle.sidebar_pages.is_some());
     assert!(bundle.bp_extension_shelves.is_some());
     assert!(bundle.bp_packs_panel.is_some());
+}
+
+#[test]
+fn a_renamed_extension_must_not_be_routed_as_a_theme() {
+    use std::io::Write as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let misleading = tmp.path().join("badge.irori-pack.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&misleading).unwrap());
+    zip.start_file("extension.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"{}").unwrap();
+    zip.finish().unwrap();
+    assert!(
+        matches!(irori_packs::local::review_local_source(&misleading).unwrap(), irori_packs::local::LocalReview::Extension(p) if p == misleading)
+    );
+}
+
+fn exercise_live_session(with_helper: bool) {
+    use crate::dev_extension::Edit;
+    ensure_test_paths();
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let id = "community.dev-watch";
+    let domain = "https://api.example.org".to_owned();
+    let mut permissions = ExtensionPermissions {
+        library_read: true,
+        hosts: vec![domain.clone()],
+        ..Default::default()
+    };
+    let save =
+        |p: &ExtensionPermissions, src: &str| write_ext_dir(&dir, id, "Watch", "0.2.1", p, src);
+    let valid = "irori.registerHook('metadata.resolve', async () => ({}));";
+    save(&permissions, valid);
+    b.runtime().block_on(async {
+        let read = || Edit::review_update(id.into(), b.clone());
+        let grant = || b.ext_host.dev_session_grant(id).unwrap();
+        let report = ops::inspect_dev_extension(dir.clone(), b.clone())
+            .await
+            .unwrap();
+        ops::approve_dev_extension(dir.clone(), report, b.clone(), None)
+            .await
+            .unwrap();
+        assert!(read().await.unwrap().is_none());
+        let revoked = ops::set_host_revoked(
+            id.into(),
+            domain.clone(),
+            true,
+            false,
+            true,
+            b.clone(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(revoked.effective_hosts().is_empty());
+        assert!(!b.ext_host.has_active_workers());
+        save(&permissions, "irori.registerHook(");
+        if with_helper {
+            let result = read()
+                .await
+                .unwrap()
+                .unwrap()
+                .apply_update(false, b.clone(), None)
+                .await;
+            assert!(format!("{:#}", result.unwrap_err()).contains("index.js"));
+            assert_eq!(b.ext_host.dev_project(id).unwrap().source, valid);
+        }
+        assert_eq!(grant(), revoked);
+        permissions.hosts.push("https://covers.example.org".into());
+        save(&permissions, "/* added host */");
+        let edit = read().await.unwrap().unwrap();
+        assert!(edit.report.requires_consent);
+        assert!(edit.apply_update(false, b.clone(), None).await.is_err());
+        let stale = read().await.unwrap().unwrap();
+        save(&permissions, "/* changed again */");
+        let err = stale.apply_update(true, b.clone(), None).await.unwrap_err();
+        assert!(err.to_string().contains("changed on disk"));
+        assert_eq!(grant(), revoked);
+        assert!(!b.ext_host.has_active_workers());
+        if with_helper {
+            read()
+                .await
+                .unwrap()
+                .unwrap()
+                .apply_update(true, b.clone(), None)
+                .await
+                .unwrap();
+            assert_eq!(
+                grant().effective_hosts(),
+                vec!["https://covers.example.org"]
+            );
+            permissions.hosts.pop();
+            save(&permissions, "/* reduced */");
+            let edit = read().await.unwrap().unwrap();
+            assert!(!edit.report.requires_consent);
+            edit.apply_update(false, b.clone(), None).await.unwrap();
+            assert!(grant().effective_hosts().is_empty());
+            assert_eq!(grant().revoked_hosts, vec![domain.clone()]);
+            assert!(!b.ext_host.has_active_workers());
+        }
+        save(&permissions, "/* stale after disable */");
+        let edit = read().await.unwrap().unwrap();
+        ops::toggle_extension(id.into(), false, false, b.clone(), None)
+            .await
+            .unwrap();
+        assert!(edit.apply_update(true, b.clone(), None).await.is_err());
+        assert!(b.ext_host.dev_project(id).is_none());
+        assert!(b.ext_host.dev_session_grant(id).is_none());
+        assert!(ops::consent_store(&b).read_grant(id).unwrap().is_none());
+    });
+}
+
+#[test]
+fn dev_edits_require_current_approval_and_preserve_revocation() {
+    exercise_live_session(false);
+}
+
+#[test]
+#[ignore = "requires irori-ext-host next to the test binary"]
+fn dev_edits_use_a_real_disposable_worker() {
+    exercise_live_session(true);
 }

@@ -77,11 +77,16 @@ pub(crate) fn title_bar_left_inset_px(
 /// Width of the brand rail so its right border aligns with the sidebar border
 /// wherever the leading window controls leave room, and stays usable when left
 /// controls (macOS traffic lights or left-side GNOME buttons) take the corner.
+#[cfg(test)]
 pub(crate) fn brand_rail_width(collapsed: bool, left_inset_px: f32, rem_px: f32) -> Pixels {
+    rail_width_for(collapsed, left_inset_px, rem_px, sidebar::WIDTH_REM)
+}
+
+fn rail_width_for(collapsed: bool, left_inset_px: f32, rem_px: f32, expanded_rem: f32) -> Pixels {
     let target_px = if collapsed {
         sidebar::COLLAPSED_REM * rem_px
     } else {
-        sidebar::WIDTH_REM * rem_px
+        expanded_rem * rem_px
     };
     if left_inset_px <= 0. {
         return px(target_px);
@@ -302,12 +307,20 @@ fn brand_rail(
 
 /// The command-palette trigger pill centred over the content area: left search
 /// icon and right shortcut badge (`Ctrl+K` / `⌘K`) without placeholder text.
-fn search_pill(
+pub(crate) fn search_pill(
     open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
     let dark = cx.theme().mode.is_dark();
+    let p = crate::palette::desktop::search(cx);
+    use irori_settings_schema::settings::widgets::Look;
+    let icon = p.look == Look::Icon;
+    let width = match p.look {
+        Look::Icon => 2.4,
+        Look::Compact => f32::from(p.width.min(14)),
+        _ => f32::from(p.width),
+    };
     let (pill_bg, pill_hover, kbd_bg) = if dark {
         (c.secondary.opacity(0.72), c.secondary, c.bg.opacity(0.75))
     } else {
@@ -327,20 +340,22 @@ fn search_pill(
         .debug_selector(|| "open-palette".into())
         .keyboard_focusable(cx)
         .relative()
-        .w(rems(24.))
+        .w(rems(width))
         .max_w_full()
         .min_w_0()
         .flex_shrink(1.)
-        .h(rems(2.0))
+        .h(rems(f32::from(p.height) / 10.))
         .pl_3()
         .pr_1p5()
         .gap_2()
         .items_center()
         .justify_between()
         .rounded_full()
-        .bg(pill_bg)
+        .bg(pill_bg.opacity(if p.clear { 0. } else { 1. }))
         .border_1()
-        .border_color(irori_ui::surface::hairline_strong(cx))
+        .border_color(
+            irori_ui::surface::hairline_strong(cx).opacity(if p.outline { 1. } else { 0. }),
+        )
         .text_sm()
         .text_color(muted)
         .cursor_pointer()
@@ -361,22 +376,33 @@ fn search_pill(
             irori_ui::tooltip::with_kbd(t("shell.search.placeholder"), shortcut, window, cx)
         })
         .child(Icon::new(IconName::Search).size(rems(1.05)).flex_shrink_0())
-        .child(
-            div()
-                .debug_selector(|| "open-palette-kbd".into())
-                .flex_shrink_0()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .bg(kbd_bg)
-                .border_1()
-                .border_color(kbd_border)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_color(muted)
-                .text_xs()
-                .line_height(relative(1.))
-                .child(shortcut),
-        )
+        .when(p.look == Look::Expanded, |d| {
+            d.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(t("shell.search.placeholder")),
+            )
+        })
+        .when(!icon, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "open-palette-kbd".into())
+                    .flex_shrink_0()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(kbd_bg)
+                    .border_1()
+                    .border_color(kbd_border)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(muted)
+                    .text_xs()
+                    .line_height(relative(1.))
+                    .child(shortcut),
+            )
+        })
         .child(irori_ui_dialogs::tour::mark(
             irori_ui_dialogs::tour::anchors::PALETTE,
         ))
@@ -447,8 +473,17 @@ pub(crate) fn content(
     let playing = crate::playing::pill(cx);
     let rem_px = f32::from(window.rem_size());
     let compact = f32::from(irori_ui::style::visible_size(window).width) < 75. * rem_px;
+    use irori_settings_schema::settings::widgets::Trigger;
+    let prefs = crate::palette::desktop::search(cx);
+    let show = prefs.trigger != Trigger::Bottom
+        && (prefs.trigger != Trigger::Sidebar || !rail.show || rail.collapsed);
     let rail_el = rail.show.then(|| {
-        let width = brand_rail_width(rail.collapsed, rail.left_inset_px, rem_px);
+        let width = rail_width_for(
+            rail.collapsed,
+            rail.left_inset_px,
+            rem_px,
+            sidebar::expanded_width(window, cx),
+        );
         brand_rail(rail.collapsed, width, on_toggle_sidebar, cx)
     });
 
@@ -470,7 +505,7 @@ pub(crate) fn content(
                 .child(
                     h_flex()
                         .debug_selector(|| "title-bar-nav".into())
-                        .flex_1()
+                        .when(prefs.trigger != Trigger::Left, |d| d.flex_1())
                         .min_w_0()
                         .items_center()
                         .gap_0p5()
@@ -515,13 +550,17 @@ pub(crate) fn content(
                         .min_w_0()
                         .items_center()
                         .justify_center()
-                        .when(!onboarding, |d| d.child(search_pill(open_palette, cx))),
+                        .when(prefs.trigger == Trigger::Left, |d| d.justify_start())
+                        .when(prefs.trigger == Trigger::Right, |d| d.justify_end())
+                        .when(!onboarding && show, |d| {
+                            d.child(search_pill(open_palette, cx))
+                        }),
                 )
                 .child(
                     h_flex()
                         .id("title-bar-status")
                         .debug_selector(|| "title-bar-status".into())
-                        .flex_1()
+                        .when(prefs.trigger != Trigger::Right, |d| d.flex_1())
                         .min_w_0()
                         .items_center()
                         .gap_1p5()

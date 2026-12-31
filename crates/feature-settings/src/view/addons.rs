@@ -1,5 +1,6 @@
 //! Manage declarative packs and inspect the local extension supervisor.
 use super::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{PathPromptOptions, component::button::ButtonVariants as _};
 use irori_services::settings::{LocalReview, PackInventory, ReviewedPack, review_local_source};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
@@ -36,17 +37,16 @@ impl Addons {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(t("settings.addons.choose")),
+            prompt: Some(t("settings.addons.local.import_zip_prompt")),
         });
         cx.spawn_in(w, async move |this, cx| {
             let picked = rx.await;
             if let Err(error) = this.update_in(cx, |this, w, cx| match picked {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(p) = paths.into_iter().next() {
+                Ok(Ok(paths)) => {
+                    if let Some(p) = paths.into_iter().flatten().next() {
                         this.perform(Operation::Inspect(p), w, cx);
                     }
                 }
-                Ok(Ok(None)) => {}
                 _ => {
                     this.failed = true;
                     cx.notify();
@@ -250,7 +250,7 @@ impl Render for Addons {
                     .child(
                         Button::new("addons-choose")
                             .primary()
-                            .label(t("settings.addons.choose"))
+                            .label(t("settings.addons.local.import_zip"))
                             .disabled(
                                 safe || self.busy
                                     || self.review.is_some()
@@ -276,6 +276,9 @@ impl Render for Addons {
                 surface(cx)
                     .child(format!("{} · {} · {}", m.name, m.version, m.id))
                     .child(div().text_sm().child(path.display().to_string()))
+                    .when(candidate.converted(), |card| {
+                        card.child(t("settings.addons.packs.legacy_copy"))
+                    })
                     .child(
                         h_flex()
                             .flex_wrap()

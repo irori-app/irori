@@ -81,9 +81,7 @@ pub(super) fn persist_ui(
     cx: &App,
     f: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) + Send + 'static,
 ) {
-    let b = backend(cx);
-    irori_ui::state::run_infallible(cx, async move { b.settings.update_app(|s| f(&mut s.ui)) })
-        .detach();
+    irori_ui::state::enqueue_blocking(cx, move |b| b.settings.update_app(|s| f(&mut s.ui)));
 }
 
 /// Label of a running operation: "Installing 42%".
@@ -267,7 +265,19 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ui = settings.read(cx).app.ui.clone();
+        let mut ui = settings.read(cx).app.ui.clone();
+        // A previous save may report an older collapse state while a second
+        // click is being persisted. Keep the current card and its hit target.
+        if let Some(write) = &self.top_write {
+            if write.strong_count() != 0 {
+                ui.library_top_collapsed = self.ui_prefs.library_top_collapsed;
+            } else {
+                // The write may have finished between the model taking its
+                // snapshot and this observer running. Read the cached value once.
+                self.top_write = None;
+                ui.library_top_collapsed = backend(cx).settings.app().ui.library_top_collapsed;
+            }
+        }
         let prev = self.ui_prefs.clone();
         let tab_prefs = self
             .active_tab
@@ -280,6 +290,13 @@ impl LibraryView {
                     .cloned()
             })
             .unwrap_or_default();
+        if prev.scenes.get("desktop.library") != ui.scenes.get("desktop.library")
+            || prev.library_background != ui.library_background
+            || prev.library_background_blur != ui.library_background_blur
+            || prev.library_layout != ui.library_layout
+        {
+            self.backdrop_history.clear();
+        }
         if prev.library_layout != ui.library_layout && tab_prefs.layout.is_none() {
             // Switched from elsewhere (Settings → Appearance).
             self.chosen_layout = ui.library_layout;
@@ -342,35 +359,4 @@ pub(super) fn warm_surprise_me(cx: &App) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::views::TabKey;
-    use irori_services::{SmartCategory, UserData};
-
-    #[test]
-    fn search_placeholder_follows_active_tab_and_compacts_in_focus() {
-        crate::i18n::register();
-        let mut user = UserData::default();
-        let mut cat = SmartCategory::default();
-        cat.name = "Souls-like".into();
-        user.smart_categories.insert("souls".into(), cat);
-
-        assert_eq!(
-            search_placeholder_for(Some(&TabKey::All), false, &user).as_ref(),
-            "Search library…"
-        );
-        assert_eq!(
-            search_placeholder_for(Some(&TabKey::Installed), false, &user).as_ref(),
-            "Search Installed…"
-        );
-        assert_eq!(
-            search_placeholder_for(Some(&TabKey::Collection("souls".into())), false, &user)
-                .as_ref(),
-            "Search Souls-like…"
-        );
-        assert_eq!(
-            search_placeholder_for(Some(&TabKey::Installed), true, &user).as_ref(),
-            "Search…"
-        );
-    }
-}
+mod tests;

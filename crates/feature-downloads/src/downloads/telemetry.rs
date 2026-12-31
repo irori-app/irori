@@ -6,7 +6,7 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    Window, div, px, relative, rems,
+    Window, div, px, rems,
 };
 use irori_ui::i18n::t;
 use irori_ui::models;
@@ -16,8 +16,7 @@ use super::{DownloadsView, space};
 use crate::common::card;
 use crate::format;
 
-/// Number of vertical bars displayed in the Transfer rate chart.
-const TELEMETRY_BARS: usize = 32;
+use irori_ui::components::panels::TELEMETRY_BARS;
 /// Content-area width threshold (in rems) below which the 2-column Bento stacks vertically.
 const NARROW_BENTO_REM: f32 = 52.0;
 
@@ -84,16 +83,8 @@ pub(crate) fn recent_bar_samples(history: &SpeedHistory) -> Vec<u64> {
     history.samples().skip(skip).map(|s| s.download).collect()
 }
 
-/// Progressive bar opacity brightening from the oldest visible bar (`0.22`)
-/// to the newest bar (`1.0`).
-pub(crate) fn bar_opacity(index: usize, count: usize) -> f32 {
-    if count <= 1 {
-        1.0
-    } else {
-        0.22 + (index as f32 / (count - 1) as f32) * 0.78
-    }
-}
-
+#[cfg(test)]
+use irori_ui::components::panels::bar_opacity;
 impl DownloadsView {
     /// Unified 2-column Bento telemetry strip (Transfer rate + Storage),
     /// stacking on narrow windows and expanding to 100% if only one panel applies.
@@ -291,29 +282,13 @@ impl DownloadsView {
         let mono = theme.mono_font_family.clone();
 
         let chart_body: AnyElement = if has_bars {
-            let count = bars.len();
-            let leading_empty = TELEMETRY_BARS.saturating_sub(count);
-            h_flex()
-                .relative()
-                .size_full()
-                .items_end()
-                .gap_1()
-                .pr(if show_chart_unit {
-                    rems(4.5)
-                } else {
-                    rems(2.5)
-                })
-                .children((0..leading_empty).map(|_| div().flex_1().h(px(0.))))
-                .children(bars.into_iter().enumerate().map(|(ix, sample)| {
-                    let frac = (sample as f64 / ceil as f64).clamp(0.04, 1.0) as f32;
-                    let opacity = bar_opacity(ix, count);
-                    div()
-                        .flex_1()
-                        .h(relative(frac))
-                        .rounded_t(rems(0.2))
-                        .bg(primary.opacity(opacity))
-                }))
-                .into_any_element()
+            irori_ui::components::panels::rate_chart(
+                &bars,
+                ceil,
+                primary,
+                if show_chart_unit { 4.5 } else { 2.5 },
+            )
+            .into_any_element()
         } else {
             div()
                 .relative()

@@ -10,8 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -270,7 +269,7 @@ pub(crate) fn offers_sign_in(error: &ClientLibraryError) -> bool {
 /// QR code the Steam Mobile App scans) instead.
 fn offer_sign_in(error: &ClientLibraryError, window: &mut Window, cx: &mut App) {
     let reason = error_text(error);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    irori_ui::native::alert(window, cx, move |alert, _, _| {
         alert
             .title(t("manage.steam_library.sign_in_instead.title"))
             .description(format!(
@@ -303,7 +302,7 @@ fn ask_to_restart(mode: ClientLibraryMode, window: &mut Window, cx: &mut App) {
         );
         return;
     }
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    irori_ui::native::alert(window, cx, move |alert, _, _| {
         alert
             .title(t("manage.steam_library.restart.title"))
             .description(t("manage.steam_library.restart.description"))

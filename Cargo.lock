@@ -4554,6 +4554,7 @@ dependencies = [
  "irori-store-extension",
  "irori-ui",
  "irori-ui-dialogs",
+ "irori-ui-widgets",
  "irori-wine",
  "irori-xbox",
  "irori-zoom",
@@ -5213,15 +5214,18 @@ dependencies = [
  "anyhow",
  "gpui-kit",
  "gpui-pre",
+ "irori-addon-options",
  "irori-core",
- "irori-core-io",
  "irori-extensions",
  "irori-packs",
  "irori-services",
  "irori-settings-schema",
  "irori-ui",
+ "irori-ui-widgets",
+ "semver",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "zip",
  "zstd",
@@ -7006,6 +7010,26 @@ version = "1.7.1"
 dependencies = [
  "gpui-kit",
  "gpui-pre",
+]
+
+[[package]]
+name = "irori-ui-widgets"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-pack-scenes",
+ "irori-packs",
+ "irori-settings-schema",
+ "irori-ui",
+ "irori-ui-kit",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

@@ -6,10 +6,21 @@ pub(crate) fn open_cli_addons(
     cli: &crate::cli::Cli,
     open: impl FnOnce(Box<dyn FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App)>),
 ) {
-    if cli.addon.is_some() || cli.ext_dev.is_some() {
+    let watch = cli.pack_dev.is_some();
+    let studio = cli.theme_studio && !cli.safe_mode && cli.addon.is_none() && cli.ext_dev.is_none();
+    if studio || watch || cli.addon.is_some() || cli.ext_dev.is_some() {
         let (a, d) = (cli.addon.clone(), cli.ext_dev.clone());
         open(Box::new(move |w, cx| {
-            irori_extensions_ui::handle_cli_addons(a, d, w, cx);
+            if watch {
+                irori_extensions_ui::watch_pack_edits(w, cx);
+            }
+            if studio {
+                if let Some(open) = irori_ui::hooks::studio::hooks(cx).and_then(|h| h.open_studio) {
+                    open(w, cx);
+                }
+            } else {
+                irori_extensions_ui::handle_cli_addons(a, d, w, cx);
+            }
         }));
     }
 }
@@ -38,17 +49,37 @@ pub(crate) fn maybe_run(args: &[String]) {
     }
 }
 
-pub(crate) fn apply_boot_safety(
+pub(crate) fn prepare_assets(
+    cli: &crate::cli::Cli,
+    backend: &irori_services::Backend,
+) -> (
+    crate::icons::IroriAssets,
+    impl FnOnce(&mut gpui_kit::App) + use<>,
+) {
+    let (icons, assets) = crate::icons::IroriAssets::shared();
+    (assets, prepare_boot_safety(cli, icons, backend))
+}
+
+fn prepare_boot_safety(
     cli: &crate::cli::Cli,
     icon_overlay: crate::icons::IconOverlayHandle,
     b: &irori_services::Backend,
-    cx: &mut gpui_kit::App,
-) {
-    cx.set_global(icon_overlay);
+) -> impl FnOnce(&mut gpui_kit::App) + use<> {
     let ui = b.settings.app().ui.clone();
     let mut prefs = b
         .boot_guard
         .begin_startup_prefs(cli.safe_mode, &b.ext_host, ui);
+    // A Keep can finish writing settings just before the process exits. Do
+    // not tell the user it was discarded if both halves already committed.
+    if !b.boot_guard.is_suppressed() {
+        match b.packs.recover_keep(&prefs.pack_slots) {
+            Ok(Some(id)) if b.boot_guard.discarded_trial().as_ref() == Some(&id) => {
+                drop(b.boot_guard.take_discarded_trial());
+            }
+            Err(e) => tracing::warn!("unable to recover interrupted Keep: {e:#}"),
+            _ => {}
+        }
+    }
     if let Some(trial_id) = b.boot_guard.discarded_trial()
         && irori_packs::is_valid_pack_id(&trial_id)
     {
@@ -61,57 +92,34 @@ pub(crate) fn apply_boot_safety(
             }
         }));
     }
-    if b.boot_guard.is_suppressed() {
+    let (desktop, icons) = if b.boot_guard.is_suppressed() {
         prefs.pack_slots.clear();
-        if let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() {
-            overlay.clear(cx);
+        (None, None)
+    } else {
+        if let Some(dir) = cli.pack_dev.as_deref()
+            && let Err(err) = b.packs.start_dev_watch(dir)
+        {
+            tracing::warn!("--pack-dev {}: {err:#}", dir.display());
         }
+        let view = irori_packs::composition::PackComposition::active(&b.packs, &prefs.pack_slots);
+        irori_ui::pack_theme::load_desktop_assets(&view)
+    };
+    move |cx| {
+        *icon_overlay.0.write() = icons.unwrap_or_default();
+        cx.set_global(icon_overlay);
+        irori_ui::pack_theme::stage_prepared_pack(desktop, cx);
         irori_ui::theme::apply(&prefs, None, cx);
-        return;
-    }
-    irori_ui::theme::apply(&prefs, None, cx);
-    let loaded = cli
-        .pack_dev
-        .as_deref()
-        .and_then(load_dev_pack_dir)
-        .or_else(|| {
-            prefs.pack_slots.effective_desktop_pack().and_then(|id| {
-                let root = irori_core::Paths::get().data.join("packs");
-                irori_ui::pack_theme::load_installed_pack(&root, id)
-            })
-        });
-    if let Some(pack) = loaded {
-        if let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() {
-            let icons =
-                crate::icons::IconOverlayStore::load_from_pack_dir(&pack.dir, &pack.discovered);
-            if !icons.is_empty() {
-                overlay.swap(icons, cx);
-            }
-        }
-        irori_ui::pack_theme::set_active_pack(Some(pack), cx);
     }
 }
 
-fn load_dev_pack_dir(dir: &std::path::Path) -> Option<irori_ui::pack_theme::LoadedDesktopPack> {
-    let bytes = std::fs::read(dir.join("manifest.json"))
-        .map_err(|e| tracing::warn!("--pack-dev read {}: {e}", dir.display()))
-        .ok()?;
-    let discovered = irori_packs::DiscoveredAssets::discover_dir(dir).unwrap_or_default();
-    let hint = dir.file_name().and_then(|n| n.to_str());
-    let manifest = irori_packs::PackManifest::parse_bytes_with_profile(
-        &bytes,
-        irori_packs::ValidationProfile::LocalDraft,
-        hint,
-        Some(&discovered),
-    )
-    .map_err(|e| tracing::warn!("--pack-dev manifest {}: {e:#}", dir.display()))
-    .ok()?;
-    Some(irori_ui::pack_theme::LoadedDesktopPack {
-        dir: dir.to_path_buf(),
-        manifest,
-        discovered,
-        is_dev: true,
-    })
+#[cfg(test)]
+fn apply_boot_safety(
+    cli: &crate::cli::Cli,
+    icons: crate::icons::IconOverlayHandle,
+    backend: &irori_services::Backend,
+    cx: &mut gpui_kit::App,
+) {
+    prepare_boot_safety(cli, icons, backend)(cx);
 }
 
 pub(crate) fn arm_boot_sentinel(b: &irori_services::Backend) -> Option<std::path::PathBuf> {

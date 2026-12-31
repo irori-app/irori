@@ -9,10 +9,8 @@ use irori_core::{Paths, Runner};
 use irori_extensions::{
     ConsentStore, DevSessionConsent, ExtensionConsentReport, ExtensionGrant,
     ExtensionStorageLayout, HostCapabilities, PermissionDiff, StagedExtensionCandidate,
-    UpgradeOutcome, inspect_local_extension, list_installed_extensions, load_extension_dir,
-    sha256_hex,
+    inspect_local_extension, list_installed_extensions, load_extension_dir, sha256_hex,
 };
-use irori_packs::{InstalledPack, PacksService};
 use irori_services::{Backend, UnregisterStoreResult};
 use irori_ui::store_ports::{ExtStoreSource, ExtensionStoreBuilder};
 
@@ -39,12 +37,6 @@ pub fn host_capabilities(backend: &Backend) -> Arc<HostCapabilities> {
     })
 }
 
-/// Construct a [`PacksService`] rooted at `<data>/packs` and `<cache>/pack-trials`.
-pub fn packs_service() -> PacksService {
-    let paths = Paths::get();
-    PacksService::with_cache_root(paths.data.join("packs"), paths.cache.clone())
-}
-
 /// Load installed extensions, installed declarative packs, active pack slots,
 /// safe-mode suppression, and kill-switch state strictly off the UI thread.
 pub async fn load_snapshot(backend: Backend) -> AddonsSnapshot {
@@ -65,6 +57,7 @@ pub async fn load_snapshot(backend: Backend) -> AddonsSnapshot {
     let dev_extensions = backend.ext_host.dev_session_extensions();
     let consent = consent_store(&backend);
     let auto_for_scan = auto_disabled_ids.clone();
+    let service = backend.packs.clone();
 
     backend
         .spawn_blocking(move || {
@@ -95,7 +88,7 @@ pub async fn load_snapshot(backend: Backend) -> AddonsSnapshot {
                 });
             }
             extensions.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
-            let packs = packs_service().list_installed();
+            let packs = service.inventory().entries().to_vec();
             AddonsSnapshot {
                 extensions,
                 packs,
@@ -121,19 +114,12 @@ pub async fn inspect_extension_source(
         .context("inspect extension task failed")?
 }
 
-/// Install a local `.irori-pack.zip` archive off the UI thread.
-pub async fn install_pack_archive(path: PathBuf, backend: Backend) -> Result<InstalledPack> {
-    backend
-        .spawn_blocking(move || packs_service().install_zip(&path))
-        .await
-        .context("install pack task failed")?
-}
-
 /// Uninstall an installed declarative pack and scrub orphaned `pack_slots`.
 pub async fn uninstall_pack(pack_id: String, backend: Backend) -> Result<()> {
     let id = pack_id.clone();
+    let service = backend.packs.clone();
     backend
-        .spawn_blocking(move || packs_service().uninstall(&id))
+        .spawn_blocking(move || service.uninstall(&id))
         .await
         .context("uninstall pack task failed")??;
     backend.settings.update_app(|s| {
@@ -155,6 +141,13 @@ fn verify_dir_matches_reviewed_report(
     expected: &ExtensionConsentReport,
 ) -> Result<(irori_extensions::ExtensionManifest, String)> {
     let (manifest, bundle) = load_extension_dir(dir)?;
+    if manifest.entry != expected.entry
+        || manifest.events != expected.events
+        || manifest.version != expected.version
+        || manifest.name != expected.name
+    {
+        bail!("extension manifest changed on disk after consent review");
+    }
     if manifest.id != expected.ext_id {
         bail!(
             "extension ID changed on disk after consent review (expected `{}`, got `{}`)",
@@ -187,29 +180,18 @@ pub async fn approve_and_install_extension(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ExtensionGrant> {
-    let ext_id = candidate.report.ext_id.clone();
     let is_store = candidate.report.permissions.store_adapter;
     let consent = consent_store(&backend);
-    let staging = candidate.staging_dir.clone();
-    let is_upgrade = candidate.is_upgrade;
-    let expected = candidate.report.clone();
-
+    let is_upgrade = candidate.report.previous.is_some();
+    if is_upgrade && let Err(error) = check_idle(&backend, &candidate.report.ext_id) {
+        candidate.cleanup();
+        return Err(error);
+    }
     let grant = backend
         .spawn_blocking(move || {
-            let res = verify_dir_matches_reviewed_report(&staging, &expected).and_then(|_| {
-                if is_upgrade {
-                    match consent.stage_upgrade(&staging)? {
-                        UpgradeOutcome::Applied { grant, .. } => Ok(grant),
-                        UpgradeOutcome::PendingConsent { .. } => {
-                            consent.approve_pending_upgrade(&ext_id)
-                        }
-                    }
-                } else {
-                    consent.install_with_consent(&staging).map(|(_, g)| g)
-                }
-            });
+            let result = consent.install_reviewed(&candidate.staging_dir, &candidate.report);
             candidate.cleanup();
-            res
+            result
         })
         .await
         .context("install extension task failed")??;
@@ -217,24 +199,12 @@ pub async fn approve_and_install_extension(
     backend
         .stores_registry()
         .set_pending_consent(&grant.ext_id, false);
-    enable_in_settings(&backend, &grant.ext_id, true);
-    backend.ext_host.reset_kill_switch(&grant.ext_id);
-
-    if is_upgrade {
-        backend.ext_host.unload_extension(&grant.ext_id).await?;
-        if let Some(runner) = Runner::extension(&grant.ext_id)
-            && let Err(e) = backend.stores_registry().unregister_store(&runner).await
-        {
-            tracing::warn!(
-                ext_id = %grant.ext_id,
-                "unregister previous extension store during upgrade: {e:#}"
-            );
-        }
+    if !is_upgrade {
+        enable_in_settings(&backend, &grant.ext_id, true);
+        backend.ext_host.reset_kill_switch(&grant.ext_id);
     }
 
-    if is_store && !backend.ext_host.is_suppressed() {
-        register_installed_store(&grant.ext_id, &backend, port).await?;
-    }
+    refresh_installed(&backend, &grant.ext_id, is_store, is_upgrade, port).await?;
     Ok(grant)
 }
 
@@ -246,6 +216,7 @@ pub async fn toggle_extension(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ToggleOutcome> {
+    let _edit = backend.ext_host.dev_edit().await;
     if enable {
         let consent = consent_store(&backend);
         let check_id = ext_id.clone();
@@ -289,6 +260,7 @@ pub async fn set_host_revoked(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ExtensionGrant> {
+    let _edit = backend.ext_host.dev_edit().await;
     let grant = if let Some(mut dev_grant) = backend.ext_host.dev_session_grant(&ext_id) {
         if revoke {
             if !dev_grant.revoked_hosts.contains(&host) {
@@ -296,6 +268,10 @@ pub async fn set_host_revoked(
             }
         } else {
             dev_grant.revoked_hosts.retain(|h| h != &host);
+        }
+        if let Some(project) = backend.ext_host.dev_project(&ext_id) {
+            crate::dev_extension::change_access(project, &dev_grant, &backend, port).await?;
+            return Ok(dev_grant);
         }
         backend.ext_host.set_dev_session_grant(dev_grant.clone());
         dev_grant
@@ -329,41 +305,74 @@ pub async fn set_host_revoked(
     Ok(grant)
 }
 
-/// Approve or discard a staged `.pending/<ext_id>` permission-escalating upgrade.
+async fn refresh_installed(
+    backend: &Backend,
+    id: &str,
+    store: bool,
+    replacing: bool,
+    port: Option<ExtensionStoreBuilder>,
+) -> Result<()> {
+    if replacing {
+        if let Some(runner) = Runner::extension(id)
+            && matches!(
+                backend.stores_registry().unregister_store(&runner).await?,
+                UnregisterStoreResult::DeferredRunningGames(_)
+            )
+        {
+            bail!(
+                "a game started during the update; restart after closing it to load the new version"
+            );
+        }
+        backend.ext_host.unload_extension(id).await?;
+    }
+    if store
+        && !backend.ext_host.is_suppressed()
+        && !backend.ext_host.is_auto_disabled(id)
+        && backend
+            .settings
+            .app()
+            .enabled_extensions
+            .iter()
+            .any(|v| v == id)
+    {
+        register_installed_store(id, backend, port).await?;
+    }
+    Ok(())
+}
+
+fn check_idle(backend: &Backend, id: &str) -> Result<()> {
+    if let Some(runner) = Runner::extension(id)
+        && backend
+            .running_games()
+            .iter()
+            .any(|game| game.runner == runner)
+    {
+        bail!("close games using this extension before updating it");
+    }
+    Ok(())
+}
+
+/// Apply only the pending version shown by this dialog. Another review or
+/// a change of the active version makes old actions stale.
 pub async fn resolve_pending_upgrade(
-    ext_id: String,
+    report: ExtensionConsentReport,
     approve: bool,
-    is_store_adapter: bool,
-    is_enabled: bool,
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<()> {
+    let id = report.ext_id.clone();
+    let store = report.permissions.store_adapter;
+    if approve {
+        check_idle(&backend, &id)?;
+    }
     let consent = consent_store(&backend);
-    let id = ext_id.clone();
     backend
-        .spawn_blocking(move || -> Result<()> {
-            if approve {
-                consent.approve_pending_upgrade(&id)?;
-            } else {
-                consent.discard_pending_upgrade(&id)?;
-            }
-            Ok(())
-        })
+        .spawn_blocking(move || consent.resolve_reviewed_pending(&report, approve))
         .await
         .context("resolve pending upgrade task failed")??;
-    backend
-        .stores_registry()
-        .set_pending_consent(&ext_id, false);
-    if approve && is_enabled {
-        backend.ext_host.unload_extension(&ext_id).await?;
-        if is_store_adapter && !backend.ext_host.is_suppressed() {
-            if let Some(runner) = Runner::extension(&ext_id)
-                && let Err(e) = backend.stores_registry().unregister_store(&runner).await
-            {
-                tracing::warn!(ext_id, "unregister extension store during upgrade: {e:#}");
-            }
-            register_installed_store(&ext_id, &backend, port).await?;
-        }
+    backend.stores_registry().set_pending_consent(&id, false);
+    if approve {
+        refresh_installed(&backend, &id, store, true, port).await?;
     }
     Ok(())
 }
@@ -398,6 +407,7 @@ pub async fn uninstall_extension(
     is_store_adapter: bool,
     backend: Backend,
 ) -> Result<ToggleOutcome> {
+    let _edit = backend.ext_host.dev_edit().await;
     if is_store_adapter
         && let Some(runner) = Runner::extension(&ext_id)
         && let UnregisterStoreResult::DeferredRunningGames(running) =
@@ -435,11 +445,7 @@ pub async fn inspect_dev_extension(
     backend: Backend,
 ) -> Result<ExtensionConsentReport> {
     backend
-        .spawn_blocking(move || {
-            let (manifest, bundle) = load_extension_dir(&dir)?;
-            let sha = sha256_hex(bundle.as_bytes());
-            Ok(ExtensionConsentReport::build(&manifest, sha, None))
-        })
+        .spawn_blocking(move || DevSessionConsent::initial_report(&dir))
         .await
         .context("inspect dev extension task failed")?
 }
@@ -454,51 +460,41 @@ pub async fn approve_dev_extension(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ExtensionConsentReport> {
-    let dir_clone = dir.clone();
-    let (report, manifest, bundle) = backend
+    let _edit = backend.ext_host.dev_edit().await;
+    crate::dev_extension::ensure_active(&backend, &expected.ext_id)?;
+    let consent = consent_store(&backend);
+    let (project, report) = backend
         .spawn_blocking(move || -> Result<_> {
-            let (manifest, bundle) = verify_dir_matches_reviewed_report(&dir_clone, &expected)?;
-            let mut session = DevSessionConsent::new();
-            let report = session.approve(&dir_clone)?;
-            if report.bundle_sha256 != expected.bundle_sha256
-                || !PermissionDiff::compute(&expected.permissions, &report.permissions).is_empty()
+            let (manifest, source) = verify_dir_matches_reviewed_report(&dir, &expected)?;
+            if ExtensionConsentReport::build(&manifest, expected.bundle_sha256.clone(), None)
+                != expected
             {
-                bail!(
-                    "dev extension `{}` changed on disk after consent review",
-                    expected.ext_id
-                );
+                bail!("extension manifest changed on disk after consent review");
             }
-            Ok((report, manifest, bundle))
+            if consent.layout().bundle_dir(&manifest.id).try_exists()?
+                || consent.read_grant(&manifest.id)?.is_some()
+            {
+                bail!("use a distinct development ID for an installed extension");
+            }
+            Ok((
+                irori_extensions::ext_host::development::DevProject {
+                    dir,
+                    manifest,
+                    source,
+                },
+                expected,
+            ))
         })
         .await
         .context("approve dev extension task failed")??;
-
-    let grant = ExtensionGrant {
-        ext_id: manifest.id.clone(),
-        version: manifest.version.clone(),
-        bundle_sha256: report.bundle_sha256.clone(),
-        granted_permissions: manifest.permissions.clone(),
-        revoked_hosts: Vec::new(),
-        granted_at_unix: 0,
-    };
-    backend.ext_host.set_dev_session_grant(grant);
-    backend.ext_host.register_extension(
-        irori_extensions::DEFAULT_SLOT_ID,
-        manifest.clone(),
-        bundle,
-    );
-
-    if manifest.permissions.store_adapter && !backend.ext_host.is_suppressed() {
-        let Some(builder) = port else {
-            bail!("extension store builder is not wired in this build");
-        };
-        let b = backend.clone();
-        let store = backend
-            .spawn_blocking(move || builder(ExtStoreSource::DevDir(dir), &b))
-            .await
-            .context("build dev extension store task failed")??;
-        backend.stores_registry().register_store(store).await?;
+    if backend
+        .ext_host
+        .dev_session_grant(&project.manifest.id)
+        .is_some()
+    {
+        bail!("development session is already running");
     }
+    crate::dev_extension::publish(Arc::new(project), &report, None, &backend, port).await?;
     Ok(report)
 }
 

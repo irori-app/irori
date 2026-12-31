@@ -148,6 +148,7 @@ pub fn init(cx: &mut App) {
         return;
     }
     cx.set_global(KeysBound);
+    cx.set_global(irori_ui::pack_theme::cards::DesktopCards(grid::preview_row));
     let (lib, grid) = (Some(LIBRARY_CONTEXT), Some(GRID_CONTEXT));
     cx.bind_keys([
         KeyBinding::new("ctrl-f", FocusSearch, lib),

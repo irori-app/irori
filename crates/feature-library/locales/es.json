@@ -263,7 +263,7 @@
   "library.edit.background_hint": "Rellena la página del juego y las tarjetas de “Seguir jugando”.",
   "library.edit.badge_custom": "Personalizada",
   "library.edit.badge_store": "Tienda",
-  "library.edit.cover_hint": "Imagen vertical para los mosaicos de la biblioteca.",
+  "library.edit.cover_hint": "Imagen vertical para los mosaicos de la biblioteca. Admite GIF y WebP animados.",
   "library.edit.field.title": "Título",
   "library.edit.hide_from_home": "Ocultar del inicio de Big Screen",
   "library.edit.hide_from_home_help": "Mantiene este juego fuera del inicio de Big Screen sin ocultarlo de la biblioteca.",

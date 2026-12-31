@@ -34,7 +34,7 @@ pub struct FomodCallbacks {
     pub on_closed: Option<FomodClosedFn>,
 }
 
-pub type OpenFomodDialogFn = Arc<
+pub(crate) type OpenFomodDialogFn = Arc<
     dyn Fn(&'static str, Box<dyn Any + Send>, FomodLabels, FomodCallbacks, &mut Window, &mut App)
         + Send
         + Sync,

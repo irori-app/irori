@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "definitions": {
+    "cinema": {
+      "name": "Cinema",
+      "author": "Irori contributors",
+      "license": "MIT",
+      "version": 1,
+      "controls": [
+        "badges",
+        "accent"
+      ],
+      "root": {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "cover",
+            "shape": "wide"
+          },
+          {
+            "kind": "title",
+            "anchor": "bottom_left",
+            "x": 0.35,
+            "y": 0.35,
+            "percent": 92
+          },
+          {
+            "kind": "badge",
+            "anchor": "top_right",
+            "width": 6,
+            "height": 1.5,
+            "x": 0.5,
+            "y": 0.5,
+            "when": {
+              "all": [
+                "provider"
+              ]
+            }
+          }
+        ]
+      },
+      "defaults": {
+        "gap": 0.35,
+        "accent": true
+      },
+      "provider": "example.badge",
+      "on": {
+        "focus": "pulse"
+      }
+    }
+  },
+  "sequences": {
+    "pulse": {
+      "target": "card",
+      "event": "select",
+      "effect": "lift",
+      "duration_ms": 140,
+      "intensity": 70,
+      "keyframes": [
+        {
+          "at": 35,
+          "value": 68
+        }
+      ]
+    }
+  }
+}

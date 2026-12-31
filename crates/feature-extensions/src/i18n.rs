@@ -7,15 +7,24 @@ use irori_ui::i18n::Catalogs;
 /// Embedded 19-locale key-split Zstandard catalog owned by this crate.
 pub static CATALOGS: Catalogs = irori_ui::include_locales!();
 
+const SHARED_NAMESPACES: &[&str] = &[
+    "ui.",
+    "library.",
+    "settings.",
+    "manage.",
+    "shell.",
+    "bigpicture.",
+    "game.",
+];
+
 /// Register [`CATALOGS`] and the shared core namespaces used by this crate once per process.
 pub(crate) fn register() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         irori_ui::i18n::register_catalog(CATALOGS);
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("manage."));
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("shell."));
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("bigpicture."));
+        for &namespace in SHARED_NAMESPACES {
+            irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped(namespace));
+        }
     });
 }
 
@@ -25,7 +34,7 @@ mod tests {
 
     use irori_ui::i18n::{LANGUAGES, missing_keys};
 
-    use super::{CATALOGS, register};
+    use super::{CATALOGS, SHARED_NAMESPACES, register};
 
     fn placeholders(text: &str) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
@@ -134,7 +143,6 @@ mod tests {
     fn every_used_key_is_registered_and_own_keys_are_used() {
         let en = CATALOGS.decode("en").expect("en catalog");
         let mut available: BTreeSet<String> = en.keys().cloned().collect();
-        const SHARED_NAMESPACES: &[&str] = &["settings.", "manage.", "shell.", "bigpicture."];
         for &ns in SHARED_NAMESPACES {
             let scoped = irori_ui::i18n::WORKSPACE_CATALOGS
                 .scoped(ns)
@@ -146,6 +154,7 @@ mod tests {
         let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = Vec::new();
         collect_rs_files(&src_dir, &mut files);
+        collect_rs_files(&src_dir.join("../../ui-widgets/src"), &mut files);
 
         let mut all_source = String::new();
         for file in &files {
@@ -156,6 +165,19 @@ mod tests {
                     "{} calls t({key:?}) which is neither in this crate's catalog nor registered via i18n::register()",
                     file.display()
                 );
+            }
+            // Studio also passes manage labels through variables. Some now
+            // live in the feature catalog, others in the shared catalog.
+            for (pos, _) in text.match_indices("\"manage.") {
+                if let Some(label) = text.get(pos + 1..)
+                    && let Some((key, _)) = label.split_once('"')
+                    && key.len() > "manage.".len()
+                    && key
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+                {
+                    assert!(available.contains(key), "{}: missing {key}", file.display());
+                }
             }
             all_source.push_str(&text);
             all_source.push('\n');

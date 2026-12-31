@@ -9,7 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, ThemeStyled as _, h_flex, v_flex,
+    Icon, Sizable as _, Size, StyledExt as _, ThemeStyled as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,11 +18,17 @@ use gpui_kit::{
     linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::{GameId, GameInfo, StatusKind};
-use irori_settings_schema::settings::{CoverCaption, CoverHover, CoverShape, LibraryLayout};
+use irori_settings_schema::settings::{CoverCaption, CoverShape, LibraryLayout};
 use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
 use irori_ui::motion::emphasis;
-use irori_ui::style::reduce_motion;
+use irori_ui::pack_theme::{
+    scene,
+    scenes::{
+        Kind, LibraryDetails,
+        motion::{Event, Playback},
+    },
+};
 use irori_ui::theme::UiColors;
 
 use super::TileLook;
@@ -41,8 +47,6 @@ use crate::view::tile_overlays::{
     COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row, tile_ext_badges,
 };
 use crate::view::{LibraryView, caption, store_badges_shown};
-
-const TILE_LIFT_PX: f32 = 3.0;
 
 /// Returns `(show_label, pad, gap, btn_px, max_w, pri_max)` in rem for a tile's
 /// hover action bar so narrow covers tighten padding or switch to icon-only.
@@ -254,35 +258,14 @@ impl LibraryView {
         let id = game.id();
         let key: SharedString = id.key().into();
         let state = self.state_for(game, in_recent, cx);
-        let (status, caption_text) = {
-            let statuses = models(cx).statuses.read(cx);
-            let raw = statuses.get(&id);
-            let summary = TileStatusSummary {
-                kind: raw.map(|s| s.kind),
-                percent: raw.and_then(|s| s.progress.and_then(|p| p.percent)),
-                busy: raw.is_some_and(|s| {
-                    s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
-                }),
-            };
-            (summary, caption(game, &state, raw))
-        };
-        let (show_badges, badges_always, cover_categories) = {
-            let ui = &models(cx).settings.read(cx).app.ui;
-            (
-                store_badges_shown(ui, self.frame.one_store),
-                ui.store_badges_always,
-                ui.cover_categories,
-            )
-        };
+        let (status, caption_text) = tile_status(game, &state, &id, cx);
+        let (show_badges, badges_always, cover_categories) = tile_badges(self.frame.one_store, cx);
         let focus_view = self.layout == LibraryLayout::Focus;
         let p = &self.ui_prefs;
-        let caption_kind = if focus_view {
-            p.focus_cover_caption()
-        } else {
-            p.cover_caption
-        };
-        let (corners, hover, favourite_star) = (p.cover_corners, p.cover_hover, p.cover_favourite);
-        let lifts = hover == CoverHover::Lift && !reduce_motion(cx);
+        let caption_kind = self.frame.caption;
+        let favourite_star = p.cover_favourite;
+        let (radius, lift_px) = irori_ui::pack_theme::cover_geometry(p, cx);
+        let lifts = lift_px > 0.;
         let (playtime_minutes, copies) = {
             let lib = models(cx).library.read(cx);
             (lib.playtime_minutes(&id), lib.snapshot.copies_of(&id).len())
@@ -301,30 +284,42 @@ impl LibraryView {
 
         let c = UiColors::of(cx);
         let (scrim, muted) = (c.bg.opacity(0.88), self.frame.muted_ink.unwrap_or(c.muted));
-        let cover_edge = if cx.theme().mode.is_dark() {
-            gpui_kit::white().opacity(0.09)
-        } else {
-            gpui_kit::black().opacity(0.07)
-        };
-        let radius = irori_ui::components::cover_radius(corners, cx);
-
+        let cover_edge = irori_ui::surface::grid_cover_edge(cx);
         let (selecting, picked) = (self.selection.is_active(), self.selection.contains(&id));
-        let draw_badges = show_badges && (active || badges_always) && !selecting;
+        let (details, pulse) = self.tile_scene(game, &key, (selected, active), window, cx);
+        let custom = custom_tile(
+            game,
+            look,
+            in_recent || focus_view || !self.frame.component_grid,
+            (active, selected || picked),
+            window,
+            cx,
+        );
+        let draw_badges = details.badges && show_badges && (active || badges_always) && !selecting;
         let show_copies_badge =
             copies > 1 && draw_badges && self.active_tab == Some(crate::views::TabKey::All);
-        let markers = render_tile_markers(&state, copies, show_copies_badge, favourite_star, scrim);
+        use irori_ui::pack_theme::scenes::Legend;
+        let mirrored = self.board.style.mirror == Some(true);
+        let markers = render_tile_markers(
+            &state,
+            copies,
+            show_copies_badge,
+            favourite_star,
+            scrim,
+            mirrored,
+        );
 
         let busy_more = (active && status.busy)
             .then(|| self.more_button(game, in_recent, cx).into_any_element());
         let status_overlay =
             render_tile_status_overlay(status, queue_place, busy_more, &key, scrim);
 
-        let compat_enabled = self.ui_prefs.cover_compat_badges && !focus_view;
+        let compat_enabled = details.badges && self.ui_prefs.cover_compat_badges && !focus_view;
         let compat_badge = (compat_enabled && !active && !selecting && status_overlay.is_none())
             .then(|| self.compat.get(&id))
             .flatten();
 
-        let card_meta = if caption_kind == CoverCaption::Full {
+        let card_meta = if details.information && caption_kind == CoverCaption::Full {
             self.compute_tile_card_meta(game, &id, &key, playtime_minutes, width.0, cx)
         } else {
             CardMetadata::default()
@@ -335,7 +330,8 @@ impl LibraryView {
                     .sorted_by
                     .as_ref()
                     .is_some_and(|(icon, _)| *icon == IconName::Clock));
-        let cover_playtime_text = (self.ui_prefs.cover_playtime
+        let cover_playtime_text = (details.information
+            && self.ui_prefs.cover_playtime
             && !playtime_in_caption
             && !active
             && !selecting
@@ -365,7 +361,7 @@ impl LibraryView {
             .then(|| {
                 let has_art = physical_img.is_some()
                     || irori_ui::components::cover_art_for(game, cover_shape).is_some();
-                let (top_tags, foot_tags) = if cover_categories && !focus_view {
+                let (top_tags, foot_tags) = if details.badges && cover_categories && !focus_view {
                     let lib = models(cx).library.read(cx);
                     let store_tags = lib.snapshot.store_tags(game);
                     let mut tag_refs = [""; COVER_TAGS];
@@ -391,10 +387,15 @@ impl LibraryView {
                 render_tile_footer_badges(
                     TileFooterBadges {
                         top_tags,
+                        mirrored,
                         foot_tags,
                         compat_badge,
                         playtime_text: cover_playtime_text,
-                        ext_badges: tile_ext_badges(&id, focus_view, cx),
+                        ext_badges: if details.badges && custom.is_none() {
+                            tile_ext_badges(&id, focus_view, cx)
+                        } else {
+                            Vec::new()
+                        },
                         width_rem: width.0,
                     },
                     &key,
@@ -410,46 +411,37 @@ impl LibraryView {
             && look.whole.is_none()
             && irori_ui::components::is_contained_emulated_cover(game, cover_shape, cx);
         let transparent_stage = is_physical || is_contained_emulated;
-        let hover_caption = (show_hover_title && actions.is_none())
-            .then(|| render_hover_caption(&game.title, radius, c.bg));
+        let hover_caption = ((show_hover_title
+            || (self.board.legend() == Legend::Overlay
+                && game.wide_cover_art().is_some()
+                && footer_overlay.is_none()
+                && status_overlay.is_none()))
+            && custom.is_none()
+            && actions.is_none())
+        .then(|| render_hover_caption(&game.title, radius, c.bg));
         let picked_glow = picked.then(|| glow(c.primary.opacity(0.36), 6., 20., -2.));
-        let cover_dim = match (selecting, picked, dim) {
-            (true, true, _) => 1.0,
-            (true, false, _) => 0.65,
-            (false, _, true) => 0.45,
-            _ => 1.0,
-        };
-        let border_ring = (!transparent_stage || active || selected).then(|| {
-            div().absolute().inset_0().rounded(radius).when_else(
-                active || selected,
-                |el| {
-                    el.border_2()
-                        .border_color(c.primary.opacity(if panel_selected {
-                            1.
-                        } else if active {
-                            0.9
-                        } else {
-                            0.72
-                        }))
-                },
-                |el| el.border_1().border_color(cover_edge),
-            )
-        });
+        let cover_dim = tile_opacity(selecting, picked, dim);
+        let state = (active, selected, panel_selected);
+        let border_ring = (!transparent_stage || active || selected)
+            .then(|| ring(radius, state, c.primary, cover_edge));
         let cover = div()
             .relative()
             .rounded(radius)
             .when_some(picked_glow, |el, glow| el.shadow(vec![glow]))
             .when(keyboard, |el| el.focus_ring_style(window, cx))
-            .child(div().opacity(cover_dim).child(render_tile_media(
-                game,
-                look,
-                physical_img,
-                radius,
-                active || selected,
-                &key,
-                cx,
-            )))
+            .child(div().opacity(cover_dim).child(custom.unwrap_or_else(|| {
+                render_tile_media(
+                    game,
+                    look,
+                    physical_img,
+                    radius,
+                    active || selected,
+                    (!in_recent).then_some(&key),
+                    cx,
+                )
+            })))
             .children(hover_caption)
+            .children(selection_glow(&key, radius, pulse, cx))
             .children(border_ring)
             .when(draw_badges, |el| {
                 let row = badge_row(irori_ui_dialogs::copies::badge_marks(game, cx), MAX_BADGES);
@@ -457,6 +449,7 @@ impl LibraryView {
                 el.child(
                     h_flex()
                         .debug_selector(move || format!("tile-badges:{badge_key}"))
+                        .when(mirrored, |d| d.justify_end())
                         .absolute()
                         .top_2()
                         .left_2()
@@ -514,7 +507,11 @@ impl LibraryView {
             &game.title,
             TileCaptionCtx {
                 caption_kind,
-                caption_text,
+                caption_text: if details.information {
+                    caption_text
+                } else {
+                    Default::default()
+                },
                 card_meta,
                 dim,
                 muted,
@@ -526,6 +523,9 @@ impl LibraryView {
             .debug_selector(move || tile_sel.to_string())
             .map(|el| crate::DraggedGame::attach(el, !selecting, game, &self.images))
             .w(width)
+            .when(self.board.legend() == Legend::Above, |d| {
+                d.flex_col_reverse()
+            })
             .gap_2()
             .when(focus_view, |el| {
                 let title: SharedString = game.title.clone().into();
@@ -541,7 +541,7 @@ impl LibraryView {
             }))
             .child(wrap_tile_cover(
                 cover.with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
-                    el.top(px(-TILE_LIFT_PX * lift)).when(
+                    el.top(px(-lift_px * lift)).when(
                         !keyboard && !picked && !transparent_stage && lift > 0.0,
                         |el| {
                             el.shadow(vec![glow(
@@ -634,7 +634,7 @@ fn render_tile_media(
     physical_img: Option<gpui_kit::Img>,
     radius: gpui_kit::Pixels,
     animated_active: bool,
-    key: &SharedString,
+    key: Option<&SharedString>,
     cx: &gpui_kit::App,
 ) -> AnyElement {
     if let Some(media_img) = physical_img {
@@ -646,14 +646,19 @@ fn render_tile_media(
             slot_h,
             radius,
             pad,
-            Some(SharedString::from(format!("tile-physical-media:{key}"))),
+            key.map(|key| SharedString::from(format!("tile-physical-media:{key}"))),
             cx,
         );
     }
     let cover = GameCover::new(game.clone())
+        .desktop("grid", cx)
         .shape(look.cover)
         .radius(radius)
-        .animated_active(animated_active);
+        .animated_active(animated_active)
+        .when(
+            key.is_some() && animated_active && look.whole.is_none(),
+            |cover| cover.shared(false),
+        );
     match look.whole {
         Some((w, h)) => cover.width(rems(w)).height(rems(h)),
         None => cover.width(look.width),
@@ -683,4 +688,90 @@ fn itertools_tags<'a>(
         len += 1;
     }
     len
+}
+
+impl LibraryView {
+    /// Only visible tiles reach this path. Keep metadata and motion on the
+    /// same snapshot, including when two adjacent games have different art.
+    fn tile_scene(
+        &self,
+        game: &GameInfo,
+        key: &str,
+        state: (bool, bool),
+        window: &Window,
+        cx: &gpui_kit::App,
+    ) -> (LibraryDetails, Option<Playback>) {
+        let Some((s, p)) = scene::desktop("desktop.library", cx) else {
+            return Default::default();
+        };
+        let (selected, active) = state;
+        let mut facts = Self::game_card_facts(self.card_facts(window), game, key, cx);
+        facts.focused = Some(active);
+        facts.selected = Some(selected);
+        let pulse = if p.motion && (selected || active) {
+            let event = if selected { Event::Select } else { Event::Move };
+            s.playback(
+                p,
+                Some(Kind::Cards),
+                event,
+                facts,
+                scene::safety(window, cx),
+            )
+        } else {
+            None
+        };
+        (s.library_details(p, facts), pulse)
+    }
+}
+
+fn selection_glow(
+    key: &SharedString,
+    radius: gpui_kit::Pixels,
+    pulse: Option<Playback>,
+    cx: &gpui_kit::App,
+) -> Option<AnyElement> {
+    let c = UiColors::of(cx);
+    pulse.map(|play| {
+        let ms = play.total_ms();
+        div()
+            .absolute()
+            .inset_0()
+            .rounded(radius)
+            .with_animation(
+                SharedString::from(format!("library-select-{key}")),
+                gpui_kit::Animation::new(std::time::Duration::from_millis(u64::from(ms))),
+                move |d, t| {
+                    let f = play.sample((t * f32::from(ms)).round() as u64);
+                    d.bg(c
+                        .primary
+                        .opacity(f.tint.max(f.y_rem.abs() * 0.5).max((f.scale - 1.) * 4.)))
+                },
+            )
+            .into_any_element()
+    })
+}
+
+mod status;
+use status::*;
+
+fn custom_tile(
+    game: &Arc<GameInfo>,
+    look: TileLook,
+    skip: bool,
+    state: (bool, bool),
+    window: &Window,
+    cx: &gpui_kit::App,
+) -> Option<AnyElement> {
+    if skip {
+        return None;
+    }
+    let (w, h) = tile_slot_dims(look);
+    irori_ui::hooks::addons::card(cx)?(
+        game,
+        irori_ui::pack_theme::scenes::templates::Slot::Grid,
+        (w.0, h.0),
+        state,
+        Some(window),
+        cx,
+    )
 }

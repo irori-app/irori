@@ -4,29 +4,53 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::Result;
-use gpui_kit::component::{ThemeConfig, ThemeMode, try_parse_color};
+use gpui_kit::component::{ActiveTheme as _, ThemeConfig, ThemeMode, try_parse_color};
 use gpui_kit::{App, Global, Hsla, Rgba, SharedString};
 use irori_core_io::archive_guard;
 use irori_packs::{
-    DerivedDesktopTheme, DiscoveredAssets, PackManifest, PacksService, ThemeModePref,
-    WallpaperSpec, parse_hex_rgba, vivaldi_derive,
+    DerivedDesktopTheme, DiscoveredAssets, PacksService, ThemeModePref, WallpaperSpec,
+    parse_hex_rgba, vivaldi_derive,
 };
 use irori_settings_schema::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 
 use crate::components::strongest_legible_weight;
 
-/// Loaded desktop pack manifest and folder-convention assets ready for resolution.
-#[derive(Debug, Clone)]
-pub struct LoadedDesktopPack {
-    pub dir: PathBuf,
-    pub manifest: PackManifest,
-    pub discovered: DiscoveredAssets,
-    pub is_dev: bool,
+use crate::style::ActionAccent;
+use irori_packs::composition::{IconOverlayStore, PackComposition};
+pub use irori_packs::{
+    composition::LoadedDesktopPack, drawer, layout::DesktopLayout, regions, scenes,
+};
+pub mod cards;
+pub mod fonts;
+pub mod library;
+pub mod media;
+pub mod scene;
+pub mod studio_art;
+pub use media::PreparedPack;
+
+pub fn load_desktop_assets(
+    view: &PackComposition<'_>,
+) -> (Option<PreparedPack>, Option<IconOverlayStore>) {
+    let (pack, icons) = view.desktop_assets(load_pack_icons);
+    let prepared = pack.map(|p| {
+        let options = view.resolved_options_for(&p);
+        let mut prepared = media::prepare(p, false);
+        prepared.options = options;
+        prepared
+    });
+    (prepared, icons)
+}
+
+pub fn load_pack_icons(root: &Path, assets: &DiscoveredAssets) -> IconOverlayStore {
+    use crate::components::StoreLogo;
+    IconOverlayStore::load(root, assets, |id| {
+        StoreLogo::from_asset_id(id).map(StoreLogo::asset_id)
+    })
 }
 
 /// Resolved desktop backdrop respecting `strongest_legible_weight` legibility caps.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ResolvedDesktopBackdrop {
+pub(crate) enum ResolvedDesktopBackdrop {
     Solid {
         color: Hsla,
     },
@@ -49,7 +73,7 @@ pub enum ResolvedDesktopBackdrop {
 }
 
 /// Inputs for pure desktop backdrop resolution.
-pub struct BackdropInputs<'a> {
+pub(crate) struct BackdropInputs<'a> {
     pub bg: Hsla,
     pub inks: &'a [Hsla],
     pub image_tones: Option<[[u8; 3]; 2]>,
@@ -59,30 +83,54 @@ pub struct BackdropInputs<'a> {
 
 /// Pure resolved output for a desktop pack in both light and dark variants.
 #[derive(Debug, Clone)]
-pub struct ResolvedDesktopPack {
-    pub pack_id: String,
+pub(crate) struct ResolvedDesktopPack {
     pub light: ThemeConfig,
     pub dark: ThemeConfig,
     pub preferred_dark: Option<bool>,
+    #[cfg(test)]
     pub derived: DerivedDesktopTheme,
     pub backdrop: ResolvedDesktopBackdrop,
 }
 
 struct ActivePackState {
-    pack: Option<LoadedDesktopPack>,
+    layout: DesktopLayout,
+    pack: Option<PreparedPack>,
     backdrop: Option<ResolvedDesktopBackdrop>,
     revision: u64,
 }
 
 impl Global for ActivePackState {}
 
-pub fn set_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
+/// Stage an in-memory palette or layout. Use prepare on a loading worker
+/// for packs with static media.
+pub fn stage_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
+    stage_prepared_pack(pack.map(PreparedPack::palette), cx);
+}
+
+#[cfg(test)]
+pub(crate) fn set_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
+    set_prepared_pack(pack.map(PreparedPack::palette), cx);
+}
+
+pub fn stage_prepared_pack(pack: Option<PreparedPack>, cx: &mut App) {
     let revision = cx.try_global::<ActivePackState>().map_or(0, |s| s.revision) + 1;
+    let layout = pack
+        .as_ref()
+        .and_then(|p| p.manifest.desktop.as_ref())
+        .map(DesktopLayout::from_config)
+        .unwrap_or_default();
+    fonts::apply(pack.as_ref(), false, cx);
+    scene::clear_dashboard_cache();
     cx.set_global(ActivePackState {
+        layout,
         pack,
         backdrop: None,
         revision,
     });
+}
+
+pub fn set_prepared_pack(pack: Option<PreparedPack>, cx: &mut App) {
+    stage_prepared_pack(pack, cx);
     if crate::state::try_backend(cx).is_some() {
         crate::theme::reapply(cx);
     }
@@ -100,24 +148,97 @@ pub fn active_pack_revision(cx: &App) -> u64 {
         .map_or(0, |s| s.revision)
 }
 
-pub fn active_backdrop(cx: &App) -> Option<ResolvedDesktopBackdrop> {
+/// Monotonic revision bumped on every pack change (including clearing to default).
+pub(crate) fn pack_revision(cx: &App) -> u64 {
+    cx.try_global::<ActivePackState>().map_or(0, |s| s.revision)
+}
+
+/// Typed hints work for layout-only packs without a palette. Do not
+/// expose stale hints between a settings edit and its worker completion.
+pub fn requested_layout(prefs: &UiPrefs, cx: &App) -> DesktopLayout {
+    media::selected(prefs, cx)
+        .map(|_| cx.global::<ActivePackState>().layout)
+        .unwrap_or_default()
+}
+
+/// Resolve the opt-in before requesting any artwork. The ordinary theme
+/// remains authoritative while the worker decodes the first image.
+pub fn game_accent(prefs: &UiPrefs, cx: &App) -> Option<ActionAccent> {
+    let pack = media::selected(prefs, cx)?;
+    let controls = pack.manifest.effective_desktop_controls()?;
+    if !controls.accent_from_game_art
+        || prefs.accent_rgb().is_some()
+        || crate::theme::system_contrast(cx)
+        || crate::state::try_backend(cx).is_some_and(|b| b.ext_host.is_suppressed())
+        || cx
+            .try_global::<crate::appearance::Override>()
+            .is_some_and(|o| o.appearance.chooses_primary(cx.theme().mode.is_dark()))
+        || pack.manifest.desktop.as_ref().is_some_and(|d| {
+            d.buttons
+                .as_ref()
+                .is_some_and(|b| b.primary_background.is_some() || b.primary_foreground.is_some())
+                || d.colors.keys().any(|key| key.starts_with("primary."))
+        })
+    {
+        return None;
+    }
+    Some(ActionAccent::new(
+        cx.theme().background,
+        controls.accent_saturation_cap,
+        controls.contrast_boost,
+    ))
+}
+
+pub fn active_layout(prefs: &UiPrefs, cx: &App) -> DesktopLayout {
+    requested_layout(prefs, cx).permitted(prefs.pack_layout)
+}
+
+pub fn card_density(prefs: &UiPrefs, cx: &App) -> irori_settings_schema::settings::Density {
+    active_layout(prefs, cx).density.unwrap_or(prefs.density)
+}
+
+/// Final cover geometry shared by the grid and both live previews.
+/// Explicit outline-only hover and reduced motion always win.
+pub fn cover_geometry(prefs: &UiPrefs, cx: &App) -> (gpui_kit::Pixels, f32) {
+    let layout = active_layout(prefs, cx);
+    let radius = layout
+        .radius
+        .map(gpui_kit::px)
+        .unwrap_or_else(|| crate::components::cover_radius(prefs.cover_corners, cx));
+    let lift = if prefs.cover_hover == irori_settings_schema::settings::CoverHover::Lift
+        && !prefs.reduce_motion
+        && !cx.reduce_motion()
+    {
+        layout.lift.unwrap_or(3.)
+    } else {
+        0.
+    };
+    (radius, lift)
+}
+
+#[cfg(test)]
+pub(crate) fn active_backdrop(cx: &App) -> Option<ResolvedDesktopBackdrop> {
     cx.try_global::<ActivePackState>()
         .and_then(|s| s.backdrop.clone())
 }
 
 /// Load an installed pack matching `pack_id` from `packs_root` via `PacksService`.
 pub fn load_installed_pack(packs_root: &Path, pack_id: &str) -> Option<LoadedDesktopPack> {
-    let installed = PacksService::new(packs_root.to_path_buf())
-        .list_installed()
-        .into_iter()
-        .find(|p| p.manifest.id == pack_id)?;
+    PacksService::new(packs_root.to_path_buf())
+        .get_installed(pack_id)
+        .map(load_pack_assets)
+}
+
+/// Discover assets only after a slot has selected this pack. Does disk I/O.
+pub(crate) fn load_pack_assets(installed: irori_packs::InstalledPack) -> LoadedDesktopPack {
     let discovered = DiscoveredAssets::discover_dir(&installed.dir).unwrap_or_default();
-    Some(LoadedDesktopPack {
+    LoadedDesktopPack {
         dir: installed.dir,
         manifest: installed.manifest,
         discovered,
+        parts: None,
         is_dev: false,
-    })
+    }
 }
 
 fn apply_derived_to_config(
@@ -125,31 +246,18 @@ fn apply_derived_to_config(
     pack_id: &str,
     derived: &DerivedDesktopTheme,
 ) -> ThemeConfig {
-    let Ok(mut doc) = serde_json::to_value(base) else {
+    let Ok(serde_json::Value::Object(mut colors)) = serde_json::to_value(&base.colors) else {
         return base.clone();
     };
-    if let Some(obj) = doc.as_object_mut() {
-        obj.insert("name".into(), serde_json::json!(format!("pack:{pack_id}")));
-        obj.insert(
-            "mode".into(),
-            serde_json::json!(if derived.is_dark { "dark" } else { "light" }),
-        );
-        obj.insert(
-            "radius".into(),
-            serde_json::json!(derived.radius.round() as u32),
-        );
-        obj.insert(
-            "radius_lg".into(),
-            serde_json::json!(derived.radius_lg.round() as u32),
-        );
-        if let Some(colors) = obj.get_mut("colors").and_then(|v| v.as_object_mut()) {
-            for (k, v) in &derived.colors {
-                colors.insert(k.clone(), serde_json::Value::String(v.clone()));
-            }
-        }
+    for (key, value) in &derived.colors {
+        colors.insert(key.clone(), value.clone().into());
     }
-    match serde_json::from_value::<ThemeConfig>(doc) {
-        Ok(mut cfg) => {
+    match serde_json::from_value(serde_json::Value::Object(colors)) {
+        Ok(colors) => {
+            let mut cfg = base.clone();
+            cfg.colors = colors;
+            cfg.radius = Some(derived.radius.round() as usize);
+            cfg.radius_lg = Some(derived.radius_lg.round() as usize);
             cfg.name = SharedString::from(format!("pack:{pack_id}"));
             cfg.mode = if derived.is_dark {
                 ThemeMode::Dark
@@ -178,7 +286,7 @@ fn default_blur_px(blur: LibraryBackgroundBlur) -> f32 {
 }
 
 /// Resolve the active desktop pack's backdrop while enforcing `strongest_legible_weight`.
-pub fn resolve_desktop_backdrop(
+pub(crate) fn resolve_desktop_backdrop(
     pack: &LoadedDesktopPack,
     input: &BackdropInputs<'_>,
 ) -> ResolvedDesktopBackdrop {
@@ -200,24 +308,10 @@ pub fn resolve_desktop_backdrop(
             dim,
         };
     }
-    let discovered_img = pack
-        .discovered
-        .wallpaper
-        .as_ref()
-        .map(|rel| WallpaperSpec::Image {
-            path: rel.to_string_lossy().into_owned(),
-            fit: None,
-            blur_px: None,
-            opacity: None,
-            dim: None,
-        });
-    let spec = pack
-        .manifest
-        .desktop
-        .as_ref()
-        .and_then(|d| d.wallpaper.as_ref())
-        .or(discovered_img.as_ref());
-    match spec {
+    let Some(pack) = pack.background_source(false) else {
+        return ResolvedDesktopBackdrop::Solid { color: input.bg };
+    };
+    match pack.wallpaper(false).as_deref() {
         None => ResolvedDesktopBackdrop::Solid { color: input.bg },
         Some(WallpaperSpec::Solid { color }) => ResolvedDesktopBackdrop::Solid {
             color: color
@@ -291,7 +385,7 @@ pub fn resolve_desktop_backdrop(
 }
 
 /// Resolve a loaded desktop pack via `vivaldi_derive` into light/dark `ThemeConfig`s and backdrop.
-pub fn resolve_desktop_pack(
+pub(crate) fn resolve_desktop_pack(
     pack: &LoadedDesktopPack,
     prefs: &UiPrefs,
     base_light: &ThemeConfig,
@@ -307,46 +401,19 @@ pub fn resolve_desktop_pack(
         .effective_desktop_controls()
         .cloned()
         .unwrap_or_default();
-    let derived = vivaldi_derive(
-        seed,
-        &controls,
-        pack.manifest.desktop.as_ref(),
-        Some(system_dark),
-        None,
-    )?;
-    let mut forced = controls.clone();
-    forced.prioritize_system_scheme = true;
-    let derived_light = vivaldi_derive(
-        seed,
-        &forced,
-        pack.manifest.desktop.as_ref(),
-        Some(false),
-        None,
-    )?;
-    let derived_dark = vivaldi_derive(
-        seed,
-        &forced,
-        pack.manifest.desktop.as_ref(),
-        Some(true),
-        None,
-    )?;
+    let desktop = pack.manifest.desktop.as_ref();
+    let derived = vivaldi_derive(seed, &controls, desktop, Some(system_dark), None)?;
     let preferred_dark = (!controls.prioritize_system_scheme && seed.mode != ThemeModePref::Auto)
         .then_some(derived.is_dark);
-    let bg = derived
-        .colors
-        .get("background")
-        .and_then(|s| try_parse_color(s).ok())
-        .unwrap_or_else(gpui_kit::black);
-    let fg = derived
-        .colors
-        .get("foreground")
-        .and_then(|s| try_parse_color(s).ok())
-        .unwrap_or_else(gpui_kit::white);
-    let muted = derived
-        .colors
-        .get("muted.foreground")
-        .and_then(|s| try_parse_color(s).ok())
-        .unwrap_or(fg);
+    let color = |key: &str| {
+        derived
+            .colors
+            .get(key)
+            .and_then(|s| try_parse_color(s).ok())
+    };
+    let bg = color("background").unwrap_or_else(gpui_kit::black);
+    let fg = color("foreground").unwrap_or_else(gpui_kit::white);
+    let muted = color("muted.foreground").unwrap_or(fg);
     let backdrop = resolve_desktop_backdrop(
         pack,
         &BackdropInputs {
@@ -357,11 +424,20 @@ pub fn resolve_desktop_pack(
             reduce_transparency,
         },
     );
+    // The resolved palette already supplies one half of the pair.
+    let mut forced = controls;
+    forced.prioritize_system_scheme = true;
+    let other = vivaldi_derive(seed, &forced, desktop, Some(!derived.is_dark), None)?;
+    let (light, dark) = if derived.is_dark {
+        (&other, &derived)
+    } else {
+        (&derived, &other)
+    };
     Ok(Some(ResolvedDesktopPack {
-        pack_id: pack.manifest.id.clone(),
-        light: apply_derived_to_config(base_light, &pack.manifest.id, &derived_light),
-        dark: apply_derived_to_config(base_dark, &pack.manifest.id, &derived_dark),
+        light: apply_derived_to_config(base_light, &pack.manifest.id, light),
+        dark: apply_derived_to_config(base_dark, &pack.manifest.id, dark),
         preferred_dark,
+        #[cfg(test)]
         derived,
         backdrop,
     }))
@@ -381,16 +457,12 @@ pub(crate) fn pair_for(
     reduce_transparency: bool,
     cx: &mut App,
 ) -> Option<ActivePackPair> {
-    let pack = cx
-        .try_global::<ActivePackState>()
-        .and_then(|s| s.pack.clone())?;
-    if !pack.is_dev && prefs.pack_slots.effective_desktop_pack() != Some(pack.manifest.id.as_str())
-    {
+    let Some(pack) = media::selected(prefs, cx) else {
         clear_backdrop(cx);
         return None;
-    }
+    };
     let resolved = match resolve_desktop_pack(
-        &pack,
+        pack,
         prefs,
         base_light.as_deref()?,
         base_dark.as_deref()?,
@@ -407,9 +479,7 @@ pub(crate) fn pair_for(
             return None;
         }
     };
-    if cx.has_global::<ActivePackState>() {
-        cx.global_mut::<ActivePackState>().backdrop = Some(resolved.backdrop);
-    }
+    cx.global_mut::<ActivePackState>().backdrop = Some(resolved.backdrop);
     Some(ActivePackPair {
         light: Rc::new(resolved.light),
         dark: Rc::new(resolved.dark),

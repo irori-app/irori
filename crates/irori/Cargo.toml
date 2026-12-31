@@ -99,6 +99,7 @@ irori-services-mods = { workspace = true, optional = true }
 irori-services-prefixes = { workspace = true, optional = true }
 irori-ui.workspace = true
 irori-ui-dialogs.workspace = true
+irori-ui-widgets.workspace = true
 irori-import-dialogs.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true

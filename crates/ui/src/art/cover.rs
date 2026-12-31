@@ -265,7 +265,13 @@ impl ArtStore {
     }
 
     /// Whether the cover thumbnail for these arguments arrived moments ago.
-    pub fn is_fresh_cover(&mut self, url: &str, box_w: u32, box_h: u32, keep_alpha: bool) -> bool {
+    pub(crate) fn is_fresh_cover(
+        &mut self,
+        url: &str,
+        box_w: u32,
+        box_h: u32,
+        keep_alpha: bool,
+    ) -> bool {
         if self.arrived.is_empty() {
             return false;
         }

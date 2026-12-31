@@ -57,70 +57,10 @@ pub const DEFAULT_LIGHT: &str = "Irori Day";
 
 pub use irori_ui_kit::style::UiColors;
 
-const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
-
-const BUNDLED_THEMES_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/themes.zst"));
-const BUNDLED_FONTS_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts.zst"));
-
-/// Decompress a `crates/ui/build.rs` `IRB1` Zstandard bundle into all entries.
-pub(crate) fn unpack_zstd_bundle(compressed: &[u8]) -> Option<Vec<Vec<u8>>> {
-    let raw = zstd::stream::decode_all(compressed).ok()?;
-    let rest = raw.strip_prefix(BUNDLE_MAGIC)?;
-    let count_bytes: [u8; 4] = rest.get(..4)?.try_into().ok()?;
-    let count = u32::from_le_bytes(count_bytes) as usize;
-    let mut out = Vec::with_capacity(count);
-    let mut off = 4usize;
-    for _ in 0..count {
-        let len_bytes: [u8; 4] = rest.get(off..off.checked_add(4)?)?.try_into().ok()?;
-        off = off.checked_add(4)?;
-        let len = u32::from_le_bytes(len_bytes) as usize;
-        let end = off.checked_add(len)?;
-        out.push(rest.get(off..end)?.to_vec());
-        off = end;
-    }
-    Some(out)
-}
-
-/// Decompress a `crates/ui/build.rs` `IRB1` Zstandard bundle and copy only
-/// entry `target_idx`, dropping the transient buffer before returning.
-pub(crate) fn unpack_zstd_bundle_at(compressed: &[u8], target_idx: usize) -> Option<Vec<u8>> {
-    let raw = zstd::stream::decode_all(compressed).ok()?;
-    let rest = raw.strip_prefix(BUNDLE_MAGIC)?;
-    let count_bytes: [u8; 4] = rest.get(..4)?.try_into().ok()?;
-    let count = u32::from_le_bytes(count_bytes) as usize;
-    if target_idx >= count {
-        return None;
-    }
-    let mut off = 4usize;
-    for idx in 0..=target_idx {
-        let len_bytes: [u8; 4] = rest.get(off..off.checked_add(4)?)?.try_into().ok()?;
-        off = off.checked_add(4)?;
-        let len = u32::from_le_bytes(len_bytes) as usize;
-        let end = off.checked_add(len)?;
-        if idx == target_idx {
-            return Some(rest.get(off..end)?.to_vec());
-        }
-        off = end;
-    }
-    None
-}
-
-fn bundled_themes() -> Vec<String> {
-    let Some(entries) = unpack_zstd_bundle(BUNDLED_THEMES_ZST) else {
-        tracing::warn!("could not decompress bundled themes");
-        return Vec::new();
-    };
-    entries
-        .into_iter()
-        .filter_map(|bytes| match String::from_utf8(bytes) {
-            Ok(text) => Some(text),
-            Err(e) => {
-                tracing::warn!("bundled theme is not UTF-8: {e}");
-                None
-            }
-        })
-        .collect()
-}
+mod bundles;
+pub use bundles::bundled_fonts;
+use bundles::bundled_themes;
+pub(crate) use bundles::{unpack_zstd_bundle, unpack_zstd_bundle_at};
 
 /// How long a desktop's theme files have to stay still before Irori reads
 /// them: a switch writes them in several steps.
@@ -137,18 +77,6 @@ pub const FONT_FAMILY: &str = "Manrope";
 /// Irori's monospace typeface (Noto Sans Mono, SIL Open Font License) for
 /// keyboard hints, tabular figures, and logs.
 pub const MONO_FONT_FAMILY: &str = "Noto Sans Mono";
-
-/// Decompress Irori's bundled font files on demand (for startup registration
-/// and off-window rendering such as shareable cards).
-pub fn bundled_fonts() -> Vec<Vec<u8>> {
-    match unpack_zstd_bundle(BUNDLED_FONTS_ZST) {
-        Some(fonts) => fonts,
-        None => {
-            tracing::warn!("could not decompress bundled fonts");
-            Vec::new()
-        }
-    }
-}
 
 /// The bundled themes by family, in file order.
 #[derive(Default)]
@@ -249,6 +177,8 @@ struct Applied {
     dark: SharedString,
     is_dark: bool,
     font_size: u32,
+    desktop_size: u32,
+    panel: crate::surface::PanelStyle,
     /// The desktop's theme keeps its name when its colours change.
     desktop: u64,
     /// So do the wallpaper's. Zero while they aren't there.
@@ -268,6 +198,23 @@ struct Applied {
 }
 
 impl Global for Applied {}
+impl Applied {
+    fn size(&self, cx: &App) -> f32 {
+        let bits = if zoom(cx).is_some() {
+            self.font_size
+        } else {
+            self.desktop_size
+        };
+        f32::from_bits(bits) * scale(cx)
+    }
+    fn panel_for(&self, cx: &App) -> crate::surface::PanelStyle {
+        if zoom(cx).is_none() {
+            self.panel
+        } else {
+            Default::default()
+        }
+    }
+}
 
 /// The font families installed, read once: the system's list doesn't change
 /// while Irori runs often enough to be worth watching.
@@ -316,7 +263,12 @@ fn font_family(prefs: &UiPrefs, cx: &mut App) -> SharedString {
 /// see-through ("Reduce transparency", "Transparency effects" off, COSMIC's
 /// frosted windows off). Pictures behind content stay off then too.
 pub fn reduce_transparency(cx: &App) -> bool {
-    desktop_frost(cx).is_some_and(|frost| !frost.on)
+    desktop_frost(cx).is_some_and(|frost| !frost.on) || system_contrast(cx)
+}
+
+pub fn system_contrast(cx: &App) -> bool {
+    cx.try_global::<SystemLook>()
+        .is_some_and(|s| s.more_contrast || s.high_contrast.is_some())
 }
 
 /// Base scale multiplier for desktop mode so the default 100% interface size
@@ -350,7 +302,7 @@ const INTERFACE_SIZES: [f32; 9] = [12.0, 13.0, 14.0, 15.0, 16.0, 18.0, 20.0, 22.
 /// The interface size after `step` from `current`. A size between two steps
 /// (set with the slider) moves to the next one in that direction; the ends
 /// stay where they are.
-pub fn interface_size_step(current: f32, step: SizeStep) -> f32 {
+pub(crate) fn interface_size_step(current: f32, step: SizeStep) -> f32 {
     match step {
         SizeStep::Reset => UiPrefs::default().font_size,
         SizeStep::Larger => INTERFACE_SIZES
@@ -369,10 +321,18 @@ pub fn interface_size_step(current: f32, step: SizeStep) -> f32 {
 /// Appearance settings' interface size does.
 pub fn change_interface_size(step: SizeStep, cx: &mut App) {
     let settings = &crate::backend(cx).settings;
-    let current = settings.app().ui.font_size;
-    let next = interface_size_step(current, step);
-    if next != current {
-        settings.update_app(|s| s.ui.font_size = next);
+    let app = settings.app();
+    let current = app.ui.font_size;
+    let effective = cx
+        .try_global::<Applied>()
+        .filter(|_| zoom(cx).is_none())
+        .map_or(current, |a| f32::from_bits(a.desktop_size));
+    let next = interface_size_step(effective, step);
+    if next != current || app.ui.pack_layout.typography {
+        settings.update_app(|s| {
+            s.ui.font_size = next;
+            s.ui.pack_layout.typography = false;
+        });
     }
 }
 
@@ -419,13 +379,11 @@ fn apply_font_size(theme: &mut Theme, size: f32) {
 
 /// Resize the interface for the size the user picked times [`scale`].
 fn rescale(cx: &mut App) {
-    let Some(base) = cx
-        .try_global::<Applied>()
-        .map(|a| f32::from_bits(a.font_size))
-    else {
+    let Some(applied) = cx.try_global::<Applied>() else {
         return;
     };
-    let size = base * scale(cx);
+    let size = applied.size(cx);
+    applied.panel_for(cx).apply(cx);
     Theme::update(cx, |theme| apply_font_size(theme, size));
     cx.refresh_windows();
 }
@@ -1199,7 +1157,17 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         ThemePreference::System => system_dark,
     };
     let font_size = prefs.font_size.clamp(12.0, 24.0);
-    let font_family = font_family(prefs, cx);
+    let layout = if suppressed || system_contrast(cx) {
+        Default::default()
+    } else {
+        crate::pack_theme::active_layout(prefs, cx)
+    };
+    let surface = layout.surfaces;
+    let desktop_size = (font_size * layout.typography.unwrap_or(1.)).clamp(12., 24.);
+    let font_family = (!suppressed && high_contrast.is_none())
+        .then(|| crate::pack_theme::fonts::family(prefs, false, cx))
+        .flatten()
+        .unwrap_or_else(|| font_family(prefs, cx));
     let (light, dark) = pair(prefs, pack_pair.as_ref(), cx);
     let name = |t: &Option<Rc<ThemeConfig>>| t.as_ref().map(|t| t.name.clone()).unwrap_or_default();
     let next = Applied {
@@ -1207,6 +1175,16 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         dark: name(&dark),
         is_dark,
         font_size: font_size.to_bits(),
+        desktop_size: desktop_size.to_bits(),
+        panel: crate::surface::PanelStyle {
+            panel: surface.panel,
+            cover_edge: surface.cover_edge,
+            border: surface.border,
+            opacity: surface.opacity,
+            tint: surface.tint,
+            blur: surface.blur,
+            opaque: prefs.translucency == irori_settings_schema::settings::Translucency::Off,
+        },
         desktop: cx.try_global::<DesktopTheme>().map_or(0, |d| d.revision),
         wallpaper: cx
             .try_global::<WallpaperTheme>()
@@ -1238,11 +1216,13 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     let only_size = previous.is_some_and(|p| {
         Applied {
             font_size: next.font_size,
+            desktop_size: next.desktop_size,
             ..p
         } == next
     });
+    let zoomed = next.size(cx);
+    let panel = next.panel_for(cx);
     cx.set_global(next);
-    let zoomed = font_size * scale(cx);
     if only_size {
         Theme::update(cx, |theme| apply_font_size(theme, zoomed));
         return;
@@ -1255,11 +1235,6 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         if let Some(d) = &dark {
             theme.apply_config(d);
         }
-        apply_font_size(theme, zoomed);
-        // The typeface is part of Irori's identity, whatever the colours,
-        // unless the user picked another.
-        theme.font_family = font_family;
-        theme.mono_font_family = MONO_FONT_FAMILY.into();
     });
     let mode = if is_dark {
         ThemeMode::Dark
@@ -1268,7 +1243,15 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     };
     Theme::change(mode, window, cx);
     sync_scrollbar_mode(cx);
-    Theme::update(cx, hold_status_colors);
+    // Changing mode reloads the theme file, including its typeface.
+    // Restore the resolved choices after both colour configs are installed.
+    Theme::update(cx, |theme| {
+        apply_font_size(theme, zoomed);
+        theme.font_family = font_family;
+        theme.mono_font_family = MONO_FONT_FAMILY.into();
+        hold_status_colors(theme);
+    });
+    panel.apply(cx);
     if cx
         .try_global::<SystemLook>()
         .is_some_and(|s| s.more_contrast)

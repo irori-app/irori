@@ -112,7 +112,7 @@ pub(super) fn open(
             .detach()
         });
     }
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, _| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, _| {
         dialog
             .title(title.clone())
             .w(clamped_modal_width(39., window))

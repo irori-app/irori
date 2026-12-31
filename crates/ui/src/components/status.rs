@@ -28,7 +28,7 @@ fn preparing_text(p: &InstallProgress) -> Option<SharedString> {
 }
 
 /// "42% · 1.2 GiB of 4.0 GiB · 18.3 MiB/s · 3m 10s left".
-pub fn progress_text(p: &InstallProgress) -> String {
+pub(crate) fn progress_text(p: &InstallProgress) -> String {
     let mut parts = Vec::with_capacity(5);
     if let Some(prep) = preparing_text(p) {
         parts.push(prep.to_string());

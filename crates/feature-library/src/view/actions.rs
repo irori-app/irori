@@ -217,7 +217,7 @@ impl LibraryView {
         let view = cx.entity().downgrade();
         let title = game.title.clone();
         if !online && !game.can_run_offline {
-            window.open_alert_dialog(cx, move |alert, _, _| {
+            irori_ui::native::alert(window, cx, move |alert, _, _| {
                 let view = view.clone();
                 let id = id.clone();
                 alert
@@ -233,7 +233,7 @@ impl LibraryView {
                     })
             });
         } else if has_update && game.runner() != Runner::Sideload {
-            window.open_alert_dialog(cx, move |alert, _, _| {
+            irori_ui::native::alert(window, cx, move |alert, _, _| {
                 let (update_view, play_view) = (view.clone(), view.clone());
                 let (update_id, play_id) = (id.clone(), id.clone());
                 alert
