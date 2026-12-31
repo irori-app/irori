@@ -560,6 +560,7 @@ impl DealsSection {
         p: &CatalogProduct,
         region: &'static DealsRegion,
         hover: Rc<Cell<Option<usize>>>,
+        allow_split: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -570,14 +571,8 @@ impl DealsSection {
             .filter(|v| !v.is_empty());
         let best_offer = alt_slice.and_then(|s| s.first()).unwrap_or(p);
         let secondary_all = alt_slice.and_then(|s| s.get(1..)).unwrap_or(&[]);
-        let secondary_discounted: Vec<&CatalogProduct> = secondary_all
-            .iter()
-            .filter(|o| !is_full_price_offer(o))
-            .collect();
-        let full_price_offers: Vec<&CatalogProduct> = secondary_all
-            .iter()
-            .filter(|o| is_full_price_offer(o))
-            .collect();
+        let (secondary_discounted, full_price_offers): (Vec<_>, Vec<_>) =
+            secondary_all.iter().partition(|o| !is_full_price_offer(o));
         let best_is_full_price = is_full_price_offer(best_offer);
         let show_full_price = self.filters.include_full_price || best_is_full_price;
         let show_toggle = !best_is_full_price && !full_price_offers.is_empty();
@@ -725,7 +720,8 @@ impl DealsSection {
                 )
             }))
             .child(history_el);
-        let split = alternatives.is_some()
+        let split = allow_split
+            && alternatives.is_some()
             && irori_ui::style::visible_size(window).width / window.rem_size() >= 50.;
         let panel = if split {
             h_flex()
@@ -749,6 +745,12 @@ impl DealsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let wide_modal = self.alt_offers.get(&p.id).is_some_and(|offers| {
+            let best_full = offers.first().is_some_and(is_full_price_offer);
+            let rest = offers.get(1..).unwrap_or(&[]);
+            rest.iter().any(|o| !is_full_price_offer(o))
+                || ((self.filters.include_full_price || best_full) && !rest.is_empty())
+        });
         let (view, product) = (cx.entity().downgrade(), p.clone());
         let chart_hover = Rc::new(Cell::new(None));
         let body: ModalBodyFn = Rc::new(move |window, cx| {
@@ -759,6 +761,7 @@ impl DealsSection {
                             &product,
                             region,
                             chart_hover.clone(),
+                            wide_modal,
                             window,
                             cx,
                         )
@@ -775,12 +778,6 @@ impl DealsSection {
                 )],
                 cx,
             )
-        });
-        let wide_modal = self.alt_offers.get(&p.id).is_some_and(|offers| {
-            let best_full = offers.first().is_some_and(is_full_price_offer);
-            let rest = offers.get(1..).unwrap_or(&[]);
-            rest.iter().any(|o| !is_full_price_offer(o))
-                || ((self.filters.include_full_price || best_full) && !rest.is_empty())
         });
         let spec = ModalShellSpec {
             scroll: Some(("deals-compact-scroll".into(), 52.0)),

@@ -179,3 +179,81 @@ fn comparison_panel_opt_in_toggles_full_price_stores_under_regular_price_header(
         Some("https://store.steampowered.com/app/1145360/")
     );
 }
+
+#[gpui_kit::test]
+fn narrow_comparison_modal_stacks_full_price_offers_vertically_on_desktop(cx: &mut TestAppContext) {
+    use irori_extras::discounts::{CatalogPrice, DealStore, Money};
+
+    crate::ui_tests::setup(cx);
+    let _guard = crate::ui_tests::write_settings_lock();
+
+    let make = |id: &str, store: DealStore, disc: &str, fin: &str, url: &str| CatalogProduct {
+        id: id.into(),
+        title: "Celeste".into(),
+        steam_app_id: Some("504230".into()),
+        store,
+        store_link: url.into(),
+        price: CatalogPrice {
+            r#final: format!("${fin}"),
+            discount: disc.into(),
+            final_money: Some(Money {
+                amount: fin.into(),
+                currency: "USD".into(),
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.deals_hidden_stores.clear();
+            s.deals_hide_owned = false;
+        });
+        super::super::seed_deals_cache_for_test(
+            vec![],
+            vec![
+                make(
+                    "itad-celeste-gmg",
+                    DealStore::Gmg,
+                    "-50%",
+                    "9.99",
+                    "https://www.greenmangaming.com/games/celeste/",
+                ),
+                make(
+                    "itad-celeste-steam",
+                    DealStore::Steam,
+                    "",
+                    "19.99",
+                    "https://store.steampowered.com/app/504230/",
+                ),
+            ],
+            cx,
+        );
+    });
+
+    // Desktop window >= 50rem wide, but modal opens at 32rem because only 1 discounted offer exists.
+    let (mut vcx, _view) = open_root_window(cx, 1440., 900., DealsSection::new);
+    let tile = vcx
+        .debug_bounds("deal-grid-art-itad-celeste-gmg")
+        .expect("deal card renders");
+    vcx.simulate_click(tile.center(), Modifiers::none());
+    draw(&mut vcx);
+
+    let sw = vcx
+        .debug_bounds("deals-panel-full-price-sw")
+        .expect("inline full-price switch renders in 32rem modal");
+    vcx.simulate_click(sw.center(), Modifiers::none());
+    draw(&mut vcx);
+
+    let buy_bounds = vcx
+        .debug_bounds("deals-buy-best")
+        .expect("best offer buy button renders");
+    let steam_row = vcx
+        .debug_bounds("deals-full-price-offer-0")
+        .expect("full-price Steam row renders");
+    assert!(
+        steam_row.top() >= buy_bounds.bottom(),
+        "32rem modal must stack full-price stores vertically below summary: buy={buy_bounds:?}, steam={steam_row:?}"
+    );
+}
