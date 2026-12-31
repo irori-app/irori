@@ -34,7 +34,7 @@ impl Svc {
         if let Some(found) = self.ludusavi().await {
             return Ok((found, false));
         }
-        if !crate::ludusavi::can_install() {
+        if self.is_isolated() || !crate::ludusavi::can_install() {
             bail!(
                 "Ludusavi isn’t installed. Install it, or choose its program in Settings → Saves."
             );

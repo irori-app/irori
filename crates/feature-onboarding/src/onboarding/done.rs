@@ -197,7 +197,7 @@ impl OnboardingView {
                 cx,
             ))
             .when(self.gdrive_oauth_configured, |row| {
-                let (gdrive_val, gdrive_dim) = self.gdrive_summary_value();
+                let (gdrive_val, gdrive_dim) = self.gdrive_summary_value(cx);
                 row.child(irori_ui::surface::hairline_vertical(cx))
                     .child(summary_cell(
                         "onboarding-summary-gdrive",

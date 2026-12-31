@@ -21,13 +21,15 @@ pub mod art;
 pub mod copies;
 pub mod game_settings;
 mod gdrive;
+mod gdrive_saves;
+pub use gdrive_saves::{cancel_gdrive_save_setup, configure_gdrive_saves};
 pub mod merge;
 pub mod saves;
 pub mod sideload;
 mod transport;
 mod types;
 pub use irori_sync::{rclone, target};
-pub use types::{RcloneInfo, SyncConflict, SyncDevice, SyncReport, SyncStatus};
+pub use types::{RcloneInfo, SyncConflict, SyncDevice, SyncReport, SyncStatus, SyncedDevice};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

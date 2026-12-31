@@ -6,8 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div,
+    Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, div,
 };
 use irori_core::util::format_bytes;
 use irori_services_backups::BackupsServiceExt as _;
@@ -15,7 +14,7 @@ use irori_services_backups::backup_schedule::local_time;
 use irori_services_backups::sync::copies::{CopyKind, CopySize, CopyStatus};
 use irori_settings_schema::CopyMode;
 use irori_ui::components::gdrive_sync::sync_outline_xs_btn;
-use irori_ui::components::sync_widgets::{sync_copies_bar, sync_copy_row, sync_section_header};
+use irori_ui::components::sync_widgets::{sync_copies_bar, sync_copy_row};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{UiColors, backend};
 
@@ -29,14 +28,11 @@ fn size_text(size: &CopySize) -> SharedString {
     if size.files == 0 {
         return t("settings.sync.copies.size_empty");
     }
-    let held = if size.files == 1 {
-        t("settings.sync.copies.size_one")
-    } else {
-        t_args(
-            "settings.sync.copies.size_other",
-            &[("count", &size.files.to_string())],
-        )
-    };
+    let held = counted(
+        "settings.sync.copies.size_one",
+        "settings.sync.copies.size_other",
+        size.files,
+    );
     let waiting = if size.waiting_files == 0 {
         t("settings.sync.copies.all_sent")
     } else {
@@ -143,8 +139,8 @@ impl SyncPanel {
                     label,
                     tooltip: None,
                     selected: status.mode == target,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                        this.set_copy_mode(kind, target, cx);
+                    on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                        this.set_copy_mode(kind, target, window, cx);
                     })),
                 }
             })
@@ -160,7 +156,8 @@ impl SyncPanel {
                 ],
             ),
         });
-        let setup_btn = (kind == CopyKind::Saves && ludusavi_missing).then(|| {
+        let preparing = kind == CopyKind::Saves && self.gdrive.preparing_saves.is_some();
+        let setup_btn = (kind == CopyKind::Saves && ludusavi_missing && !preparing).then(|| {
             Button::new("copies-setup-ludusavi")
                 .ghost()
                 .xsmall()
@@ -170,19 +167,16 @@ impl SyncPanel {
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(SyncPanelEvent::OpenSaves)))
                 .into_any_element()
         });
+        let last = if preparing && ludusavi_missing {
+            Some(t("ui.backups.installing"))
+        } else {
+            last
+        };
         sync_copy_row(kind_label(kind), setup_btn, size, last, mode_items, cx)
     }
 }
 
-pub(super) fn section_header(
-    title: SharedString,
-    tip_id: &'static str,
-    tip: SharedString,
-    action: AnyElement,
-    cx: &App,
-) -> gpui_kit::Div {
-    sync_section_header(title, tip_id, tip, action, cx)
-}
+pub(super) use irori_ui::components::sync_widgets::sync_section_header as section_header;
 
 pub(super) fn os_name(os: &str) -> &str {
     match os {

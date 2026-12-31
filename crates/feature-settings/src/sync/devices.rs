@@ -1,7 +1,6 @@
 //! Card 3 of `Sync`: unified Other computers card (merging previously
 //! duplicated status & cloud-copies device lists) plus optional Conflicts card.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -9,6 +8,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _};
 use irori_services_backups::SyncDevice;
 use irori_services_backups::backup_schedule::{backup_folder, local_time};
+use irori_services_backups::sync::SyncedDevice;
 use irori_services_backups::sync::copies::CopyKind;
 use irori_ui::UiColors;
 use irori_ui::components::gdrive_sync::{
@@ -22,41 +22,7 @@ use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 use super::{SyncPanel, kind_label, os_name, section_header};
 
-/// One entry in the unified devices list, tracking whether cloud copies have
-/// been discovered for bring-back actions.
-struct UnifiedDevice {
-    device: SyncDevice,
-    has_cloud_copies: bool,
-}
-
 impl SyncPanel {
-    fn merged_devices(&self) -> Vec<UnifiedDevice> {
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        let sources = [
-            (self.devices.as_deref().unwrap_or(&[]), true),
-            (self.status.cloud_save_devices.as_slice(), true),
-            (
-                self.status
-                    .last
-                    .as_ref()
-                    .map_or(&[][..], |l| l.devices.as_slice()),
-                false,
-            ),
-        ];
-        for (list, has_cloud_copies) in sources {
-            for d in list {
-                if seen.insert(d.id.clone()) {
-                    out.push(UnifiedDevice {
-                        device: d.clone(),
-                        has_cloud_copies,
-                    });
-                }
-            }
-        }
-        out
-    }
-
     pub(super) fn bring_back(
         &mut self,
         device: SyncDevice,
@@ -109,7 +75,9 @@ impl SyncPanel {
     }
 
     pub(super) fn render_devices_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let devices = self.merged_devices();
+        let devices = self
+            .status
+            .merged_devices(self.devices.as_deref().unwrap_or_default());
         let copies_loaded = self.devices.is_some();
 
         let header = section_header(
@@ -132,18 +100,20 @@ impl SyncPanel {
         } else {
             t("settings.sync.no_devices")
         };
+        let footer = (copies_loaded && !devices.iter().any(|e| e.has_cloud_copies))
+            .then(|| t("settings.sync.copies.no_devices"));
         let entity = cx.entity();
         let rows = devices
-            .iter()
+            .into_iter()
             .enumerate()
             .map(|(row, entry)| {
-                let d = &entry.device;
-                let trailing = if entry.has_cloud_copies {
+                let SyncedDevice {
+                    device: d,
+                    has_cloud_copies,
+                } = entry;
+                let trailing = if has_cloud_copies {
                     let device = d.clone();
-                    let device_bringing = self
-                        .bringing
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id == device.id);
+                    let device_bringing = self.bringing.as_ref().is_some_and(|(id, _)| *id == d.id);
                     let ent = entity.clone();
                     let label = if device_bringing {
                         t("settings.sync.copies.bringing")
@@ -184,8 +154,6 @@ impl SyncPanel {
                 )
             })
             .collect();
-        let footer = (copies_loaded && !devices.iter().any(|e| e.has_cloud_copies))
-            .then(|| t("settings.sync.copies.no_devices"));
         let card = sync_devices_card(rows, empty_msg, footer, cx);
         v_flex().w_full().gap_1().child(header).child(card)
     }
