@@ -30,12 +30,15 @@ rusqlite.workspace = true
 nix.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# `DeviceIoControl(FSCTL_SET_SPARSE)` for multi-range download sparse files (`fs_part`)
-# and `QueryFullProcessImageNameW` for elevated process tracking (`process`).
+# `DeviceIoControl(FSCTL_SET_SPARSE)` for multi-range download sparse files (`fs_part`),
+# `QueryFullProcessImageNameW` for elevated process tracking (`process`), and Win32
+# Job Objects + Toolhelp snapshots for full process-tree termination (`process::tree`).
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }
 

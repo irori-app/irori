@@ -111,22 +111,16 @@ impl GameWatch for XboxWatch {
     }
 
     fn stop(&self, force: bool) {
-        self.with_processes(|sys| {
-            for p in sys.processes().values() {
-                if self.runs_here(p) {
-                    if force {
-                        p.kill();
-                    } else if p.kill_with(sysinfo::Signal::Term).is_none() {
-                        // Not supported on Windows; the forced stop that follows
-                        // ends the game there.
-                        tracing::debug!(
-                            "SIGTERM unsupported for Xbox watched process {}",
-                            p.pid().as_u32()
-                        );
-                    }
-                }
-            }
-        });
+        let pids: Vec<u32> = self
+            .with_processes(|sys| {
+                sys.processes()
+                    .values()
+                    .filter(|p| self.runs_here(p))
+                    .map(|p| p.pid().as_u32())
+                    .collect()
+            })
+            .unwrap_or_default();
+        process::kill_pids_tree(&pids, force);
     }
 }
 

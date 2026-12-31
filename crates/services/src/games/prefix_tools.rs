@@ -180,6 +180,7 @@ impl TrackedToolHost for Backend {
         };
 
         let mut child = process::spawn(&command, log_file.as_deref())?;
+        let process_job = process::ProcessJob::attach_child(&child);
         let open = can_track.then(|| child.id()).flatten().and_then(|pid| {
             let mut running = self.running.lock();
             if running.contains_key(id) || self.statuses.is_busy(id) {
@@ -195,6 +196,9 @@ impl TrackedToolHost for Backend {
                     watch: None,
                     sandbox: None,
                     sandbox_job: None,
+                    process_job,
+                    stop_tokens: Vec::new(),
+                    watch_folder: None,
                     elevated: false,
                     handoff: Some(handoff.clone()),
                     wine_prefix: wine_prefix.clone(),

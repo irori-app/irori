@@ -11,7 +11,7 @@ use irori_core_io::process;
 use irori_settings_schema::AppSettings;
 use serde_json::Value;
 
-use super::{stop_elevated_game, stop_handoff};
+use super::stop_elevated_game;
 use crate::Backend;
 
 impl Backend {
@@ -114,29 +114,71 @@ impl Backend {
                     r.handoff.clone(),
                     r.wine_prefix.clone(),
                     r.sandbox_job.clone(),
+                    r.process_job.clone(),
+                    r.stop_tokens.clone(),
+                    r.watch_folder.clone(),
                     r.elevated,
                 )
             });
         if expected.is_some() && target.is_none() {
             bail!("Game session changed before confirmation");
         }
-        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated) = target.unwrap_or_default();
+        let (
+            pid,
+            watch,
+            handoff,
+            wine_prefix,
+            sandbox_job,
+            process_job,
+            stop_tokens,
+            watch_folder,
+            elevated,
+        ) = target.unwrap_or_default();
+
+        // Cancel session-scoped companion programs (`stop_with_game: true`)
+        // and `before_launch_script_alongside` immediately on Stop.
+        for token in &stop_tokens {
+            token.cancel();
+        }
         if let Some(job) = &sandbox_job {
             job.terminate();
         }
+
+        let mut tree_snapshot: Option<process::ProcessTreeSnapshot> = None;
         if let Some(watch) = &watch {
             let w = watch.clone();
-            let _ = irori_core::task::spawn_blocking(move || w.stop(false)).await;
-        } else if elevated {
-            stop_elevated_game(pid, handoff.clone()).await;
-        } else {
-            if let Some(pid) = pid.filter(|&p| p != 0) {
-                process::kill_group(pid, false);
+            if let Err(err) = irori_core::task::spawn_blocking(move || w.stop(false)).await {
+                tracing::warn!("stopping watched game {id}: {err}");
             }
-            stop_handoff(handoff.clone(), false).await;
+        } else if elevated {
+            stop_elevated_game(pid, handoff.clone(), process_job.clone()).await;
+        } else if let Some(folder) = watch_folder.clone() {
+            if let Err(err) =
+                irori_core::task::spawn_blocking(move || stop_folder_processes(&folder, false))
+                    .await
+            {
+                tracing::warn!("stopping folder-watched game {id}: {err}");
+            }
+        } else {
+            let job = process_job.clone();
+            let handoff_grace = handoff.clone();
+            tree_snapshot = irori_core::task::spawn_blocking(move || {
+                let seeds = collect_stop_seeds(pid, job.as_ref(), handoff_grace.as_deref());
+                if seeds.is_empty() {
+                    None
+                } else {
+                    Some(process::kill_tree_graceful(&seeds, true))
+                }
+            })
+            .await
+            .ok()
+            .flatten();
         }
+
         if let Some((wine, prefix)) = wine_prefix {
-            let _ = irori_runtime::kill_wine_prefix(&wine, &prefix).await;
+            if let Err(err) = irori_runtime::kill_wine_prefix(&wine, &prefix).await {
+                tracing::debug!("stopping Wine prefix for {id}: {err:#}");
+            }
         } else if let Some(game) = self.game(id)
             && should_kill_managed_prefix(
                 self.store_manages_installs_directly(&id.runner),
@@ -145,18 +187,49 @@ impl Backend {
             )
         {
             let app = self.settings.app();
-            let _ = irori_runtime::kill_game_prefix(&app, &self.settings.game(id), &game).await;
-        }
-        if let Some(watch) = watch {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if self.is_running(id) {
-                let _ = irori_core::task::spawn_blocking(move || watch.stop(true)).await;
+            if let Err(err) =
+                irori_runtime::kill_game_prefix(&app, &self.settings.game(id), &game).await
+            {
+                tracing::debug!("stopping managed Wine prefix for {id}: {err:#}");
             }
-        } else if !elevated && let Some(pid) = pid.filter(|&p| p != 0) {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        }
+
+        let needs_escalation = watch.is_some()
+            || watch_folder.is_some()
+            || (!elevated && has_stop_target(pid, &process_job, &handoff));
+        if needs_escalation {
+            wait_for_session_exit(self, id, std::time::Duration::from_secs(3)).await;
             if self.is_running(id) {
-                process::kill_group(pid, true);
-                stop_handoff(handoff, true).await;
+                if let Some(watch) = watch {
+                    if let Err(err) =
+                        irori_core::task::spawn_blocking(move || watch.stop(true)).await
+                    {
+                        tracing::warn!("force-stopping watched game {id}: {err}");
+                    }
+                } else if let Some(folder) = watch_folder {
+                    if let Err(err) = irori_core::task::spawn_blocking(move || {
+                        stop_folder_processes(&folder, true)
+                    })
+                    .await
+                    {
+                        tracing::warn!("force-stopping folder-watched game {id}: {err}");
+                    }
+                } else {
+                    if let Some(job) = &process_job {
+                        job.terminate_force();
+                    }
+                    let job = process_job.clone();
+                    if let Err(err) = irori_core::task::spawn_blocking(move || {
+                        let seeds = collect_stop_seeds(pid, job.as_ref(), handoff.as_deref());
+                        if !seeds.is_empty() || tree_snapshot.is_some() {
+                            process::kill_tree_force(&seeds, true, tree_snapshot.as_ref());
+                        }
+                    })
+                    .await
+                    {
+                        tracing::warn!("force-stopping process tree for {id}: {err}");
+                    }
+                }
             }
         }
         Ok(())
@@ -488,6 +561,125 @@ pub(super) async fn remove_prefix_dir(prefix: &Path, app: &AppSettings) -> Resul
         .with_context(|| format!("Could not delete {}", prefix.display()))
 }
 
+/// Shared third-party launcher binaries never targeted when stopping a
+/// folder-watched game session.
+const SHARED_LAUNCHER_BINARIES: &[&str] = &[
+    "agent.exe",
+    "battle.net.exe",
+    "battle.net helper.exe",
+    "eabackgroundservice.exe",
+    "eadesktop.exe",
+    "ealauncher.exe",
+    "epicgameslauncher.exe",
+    "galaxyclient.exe",
+    "galaxyclient helper.exe",
+    "galaxyclientservice.exe",
+    "galaxycommunication.exe",
+    "playnite.desktopapp.exe",
+    "playnite.fullscreenapp.exe",
+    "steam.exe",
+    "steamwebhelper.exe",
+    "ubisoftconnect.exe",
+    "ubisoftgamelauncher.exe",
+    "ubisoftgamelauncher64.exe",
+    "upc.exe",
+];
+
+fn is_shared_launcher_binary(name: Option<&str>, exe: Option<&Path>) -> bool {
+    let matches_name = |raw: &str| {
+        let lower = raw
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(raw)
+            .to_ascii_lowercase();
+        SHARED_LAUNCHER_BINARIES.contains(&lower.as_str())
+    };
+    name.is_some_and(matches_name) || exe.is_some_and(|path| matches_name(&path.to_string_lossy()))
+}
+
+fn has_stop_target(
+    pid: Option<u32>,
+    process_job: &Option<process::ProcessJob>,
+    handoff: &Option<std::sync::Arc<crate::follow::Handoff>>,
+) -> bool {
+    pid.is_some_and(|p| p != 0) || process_job.is_some() || handoff.is_some()
+}
+
+fn collect_stop_seeds(
+    pid: Option<u32>,
+    process_job: Option<&process::ProcessJob>,
+    handoff: Option<&crate::follow::Handoff>,
+) -> Vec<u32> {
+    let mut seeds = Vec::new();
+    if let Some(p) = pid.filter(|&p| p != 0) {
+        seeds.push(p);
+    }
+    if let Some(job) = process_job {
+        seeds.extend(job.pids());
+    }
+    #[cfg(windows)]
+    if let Some(handoff) = handoff {
+        seeds.extend(handoff.pids());
+    }
+    #[cfg(not(windows))]
+    let _ = handoff;
+    seeds.sort_unstable();
+    seeds.dedup();
+    seeds
+}
+
+async fn wait_for_session_exit(backend: &Backend, id: &GameId, max_wait: std::time::Duration) {
+    let deadline = std::time::Instant::now() + max_wait;
+    while backend.is_running(id) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// Stop processes running from `folder` (and their descendants) without ever
+/// targeting Irori itself, its ancestors, or shared third-party launcher clients.
+fn stop_folder_processes(folder: &str, force: bool) {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+    // Guard matches `process::runs_from`'s minimum path length before scanning.
+    if folder.trim_end_matches(['\\', '/']).len() < 6 {
+        return;
+    }
+    let Ok(mut sys) =
+        System::new().inspect_err(|e| tracing::warn!("listing folder processes to stop: {e}"))
+    else {
+        return;
+    };
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cmd(UpdateKind::OnlyIfNotSet)
+            .with_exe(UpdateKind::OnlyIfNotSet),
+    );
+    let self_pid = std::process::id();
+    let pids: Vec<u32> = sys
+        .processes()
+        .values()
+        .filter_map(|p| {
+            let pid = p.pid().as_u32();
+            if pid == 0 || pid == self_pid {
+                return None;
+            }
+            let exe = process::resolve_process_exe(pid, p.exe());
+            if is_shared_launcher_binary(p.name().to_str(), exe.as_deref()) {
+                return None;
+            }
+            let cmd: Vec<String> = p
+                .cmd()
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            process::runs_from(folder, exe.as_deref(), &cmd).then_some(pid)
+        })
+        .collect();
+    process::kill_pids_tree(&pids, force);
+}
+
 /// Whether stopping a game without a tracked Wine process should also run
 /// `kill_game_prefix` on Irori's Wine prefix. Non-managed stores (Steam,
 /// third-party launchers) own their own prefixes and must never be touched.
@@ -525,6 +717,25 @@ mod tests {
             Runner::Gog.manages_installs(),
             InstallPlatform::Linux,
             HostPlatform::Linux,
+        ));
+    }
+
+    #[test]
+    fn shared_launcher_binaries_are_excluded_from_folder_stop() {
+        assert!(is_shared_launcher_binary(
+            Some("Battle.net.exe"),
+            Some(Path::new(
+                r"C:\Program Files (x86)\Battle.net\Battle.net.exe"
+            )),
+        ));
+        assert!(is_shared_launcher_binary(
+            None,
+            Some(Path::new(r"C:\Program Files (x86)\Ubisoft\upc.exe")),
+        ));
+        assert!(is_shared_launcher_binary(Some("EADesktop.exe"), None,));
+        assert!(!is_shared_launcher_binary(
+            Some("Diablo IV.exe"),
+            Some(Path::new(r"C:\Games\Diablo IV\Diablo IV.exe")),
         ));
     }
 }

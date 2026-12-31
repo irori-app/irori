@@ -77,6 +77,7 @@ pub(super) struct SpawnedGame {
     pub pid: u32,
     pub child: LaunchedChild,
     pub sandbox_job: Option<SandboxJob>,
+    pub process_job: Option<process::ProcessJob>,
     pub firewall: Option<SandboxFirewallGuard>,
     pub elevated: bool,
 }
@@ -268,6 +269,7 @@ pub(super) async fn spawn_game(
     game: &GameInfo,
     sandbox: Option<SandboxSettings>,
     has_watch: bool,
+    track_tree: bool,
     command: &CommandSpec,
     log_file: &Path,
     disable_logs: bool,
@@ -309,6 +311,7 @@ pub(super) async fn spawn_game(
                     pid,
                     child: LaunchedChild::WindowsSandbox(sb_child),
                     sandbox_job: Some(job),
+                    process_job: None,
                     firewall: prepared.firewall,
                     elevated: false,
                 });
@@ -339,13 +342,19 @@ pub(super) async fn spawn_game(
 
     match process::spawn(command, Some(log_file)) {
         Ok(child) => match child.id().context("game exited immediately") {
-            Ok(pid) => Ok(SpawnedGame {
-                pid,
-                child: LaunchedChild::Regular(Box::new(child)),
-                sandbox_job: None,
-                firewall: app_firewall,
-                elevated: false,
-            }),
+            Ok(pid) => {
+                let process_job = track_tree
+                    .then(|| process::ProcessJob::attach_child(&child))
+                    .flatten();
+                Ok(SpawnedGame {
+                    pid,
+                    child: LaunchedChild::Regular(Box::new(child)),
+                    sandbox_job: None,
+                    process_job,
+                    firewall: app_firewall,
+                    elevated: false,
+                })
+            }
             Err(err) => {
                 cleanup_firewall(app_firewall, log_file).await;
                 Err(err)
@@ -362,6 +371,7 @@ pub(super) async fn spawn_game(
                     pid: elevated.id(),
                     child: LaunchedChild::WindowsElevated(elevated),
                     sandbox_job: None,
+                    process_job: None,
                     firewall: app_firewall,
                     elevated: true,
                 }),

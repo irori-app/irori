@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use irori_core::GameWatch;
 use irori_core_io::host::{self, HostProcess};
 use parking_lot::Mutex;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use crate::scan::{self, state};
 
@@ -254,12 +254,14 @@ impl GameWatch for SteamGameWatch {
         self.seen_any.load(Ordering::Relaxed)
     }
 
-    /// Ends the reaper and the game's processes. The Steam client itself
-    /// never matches, so it keeps running.
+    /// Ends the reaper, the game's processes, and their spawned descendants.
+    /// The Steam client itself never matches, so it keeps running.
     fn stop(&self, force: bool) {
-        let pids = self.find(false);
+        let pids: Vec<u32> = self.find(false).into_iter().map(|p| p.as_u32()).collect();
+        if pids.is_empty() {
+            return;
+        }
         if self.on_host {
-            let pids: Vec<u32> = pids.iter().map(|p| p.as_u32()).collect();
             if let Ok(runtime) = tokio::runtime::Handle::try_current()
                 && let Err(e) = runtime.block_on(host::signal(&pids, force))
             {
@@ -267,28 +269,7 @@ impl GameWatch for SteamGameWatch {
             }
             return;
         }
-        let Ok(mut sys) =
-            System::new().inspect_err(|e| tracing::warn!("listing Steam processes to stop: {e}"))
-        else {
-            return;
-        };
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&pids),
-            true,
-            ProcessRefreshKind::nothing(),
-        );
-        for pid in pids {
-            if let Some(process) = sys.process(pid) {
-                // Windows has no polite signal; terminating is the only stop.
-                let sent = (!force)
-                    .then(|| process.kill_with(Signal::Term))
-                    .flatten()
-                    .unwrap_or(false);
-                if !sent {
-                    process.kill();
-                }
-            }
-        }
+        irori_core_io::process::kill_pids_tree(&pids, force);
     }
 
     fn wait_for_exit(&self, timeout: std::time::Duration) -> bool {

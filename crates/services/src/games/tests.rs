@@ -673,6 +673,9 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
                 watch: None,
                 sandbox: None,
                 sandbox_job: None,
+                process_job: None,
+                stop_tokens: Vec::new(),
+                watch_folder: None,
                 elevated: false,
                 handoff: None,
                 wine_prefix: None,
@@ -1105,6 +1108,9 @@ fn old_confirmation_cannot_end_a_relaunched_game() {
             watch: None,
             sandbox: None,
             sandbox_job: None,
+            process_job: None,
+            stop_tokens: Vec::new(),
+            watch_folder: None,
             elevated: false,
             handoff: None,
             wine_prefix: None,
@@ -1122,4 +1128,105 @@ fn old_confirmation_cannot_end_a_relaunched_game() {
         assert_eq!(b.session_started(&id), Some(started));
     }
     b.running.lock().remove(&id);
+}
+
+#[test]
+fn stop_session_cancels_companion_tokens_and_terminates_process_tree() {
+    crate::tests::isolate_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let id = GameId::new(irori_core::Runner::Sideload, "stop-process-tree");
+    let companion_token = CancellationToken::new();
+
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("child.pid");
+    let spec = if cfg!(windows) {
+        let pid_str = pid_file.to_string_lossy().replace('\'', "''");
+        irori_core_io::process::CommandSpec::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!(
+                    "$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru; \
+                     Set-Content -Path '{pid_str}' -Value $p.Id -NoNewline; \
+                     Start-Sleep -Seconds 60"
+                ),
+            ])
+            .console(irori_core_io::process::ConsoleWindow::Hidden)
+    } else {
+        irori_core_io::process::CommandSpec::new("sh").args([
+            "-c",
+            &format!("sleep 60 & echo $! > '{}'; wait", pid_file.display()),
+        ])
+    };
+
+    let mut child = backend
+        .runtime()
+        .block_on(async { irori_core_io::process::spawn(&spec, None) })
+        .unwrap();
+    let root_pid = child.id().unwrap();
+    let process_job = irori_core_io::process::ProcessJob::attach_child(&child);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let child_pid: u32 = loop {
+        if let Ok(raw) = std::fs::read_to_string(&pid_file)
+            && let Ok(pid) = raw.trim().parse::<u32>()
+        {
+            break pid;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "spawned child did not write pid file"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+
+    backend.running.lock().insert(
+        id.clone(),
+        super::RunningGame {
+            pid: root_pid,
+            started: std::time::Instant::now(),
+            stopping: false,
+            watch: None,
+            sandbox: None,
+            sandbox_job: None,
+            process_job,
+            stop_tokens: vec![companion_token.clone()],
+            watch_folder: None,
+            elevated: false,
+            handoff: Some(crate::follow::Handoff::new(root_pid)),
+            wine_prefix: None,
+            background: Default::default(),
+            auto_play_revert: None,
+        },
+    );
+
+    let b_watch = backend.clone();
+    let id_watch = id.clone();
+    let reaper = backend.spawn(async move {
+        let _ = child.wait().await;
+        b_watch.running.lock().remove(&id_watch);
+    });
+
+    backend.runtime().block_on(backend.stop(&id)).unwrap();
+    assert!(
+        companion_token.is_cancelled(),
+        "Stop must immediately cancel companion stop_tokens"
+    );
+    backend
+        .runtime()
+        .block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), reaper).await })
+        .unwrap()
+        .unwrap();
+    assert!(!backend.is_running(&id));
+
+    let end_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while irori_core_io::process::has_live_descendants(child_pid)
+        && std::time::Instant::now() < end_deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        !irori_core_io::process::has_live_descendants(child_pid),
+        "spawned child {child_pid} must not survive Backend::stop"
+    );
 }

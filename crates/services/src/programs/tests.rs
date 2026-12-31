@@ -416,3 +416,110 @@ async fn a_script_alongside_starts_at_once_and_stops_with_the_session() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+#[tokio::test]
+async fn cancel_token_stops_stop_with_game_programs_immediately() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("game.log");
+    std::fs::write(&log, "").unwrap();
+
+    let (bin, short_args, long_args) = if cfg!(windows) {
+        (
+            "powershell.exe",
+            "-NoProfile -Command \"Start-Sleep -Milliseconds 300\"",
+            "-NoProfile -Command \"Start-Sleep -Seconds 30\"",
+        )
+    } else {
+        ("sleep", "0.3", "30")
+    };
+
+    let mut keep = program(bin);
+    keep.name = "Kept".into();
+    keep.args = short_args.into();
+    keep.stop_with_game = false;
+
+    let mut stop = program(bin);
+    stop.name = "Stopped".into();
+    stop.args = long_args.into();
+    stop.stop_with_game = true;
+
+    let mut delayed = program(bin);
+    delayed.name = "Delayed".into();
+    delayed.args = long_args.into();
+    delayed.delay_seconds = 60;
+
+    let env = LaunchEnvironment::default();
+    let programs = [keep, stop, delayed];
+    let mut plan_input = input(&programs, &env);
+    plan_input.host = HostPlatform::current();
+    let session = Programs::start(plan(&plan_input), &log);
+    let token = session.cancel_token();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    // Simulates clicking Stop before `session.end().await` runs.
+    token.cancel();
+    session.end().await;
+
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(text.contains("Stopping Stopped: the game ended"), "{text}");
+    assert!(!text.contains("Stopping Kept"), "{text}");
+    assert!(
+        text.contains("Not starting Delayed: the game ended first"),
+        "{text}"
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn early_exiting_companion_wrapper_still_stops_spawned_child_on_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("game.log");
+    std::fs::write(&log, "").unwrap();
+    let pid_file = dir.path().join("companion_child.pid");
+    let pid_str = pid_file.to_string_lossy().replace('\'', "''");
+
+    let mut wrapper = program("powershell.exe");
+    wrapper.name = "Wrapper".into();
+    wrapper.args = format!(
+        "-NoProfile -WindowStyle Hidden -Command \"$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru; Set-Content -Path '{pid_str}' -Value $p.Id -NoNewline\""
+    );
+    wrapper.stop_with_game = true;
+
+    let env = LaunchEnvironment::default();
+    let programs = [wrapper];
+    let mut plan_input = input(&programs, &env);
+    plan_input.host = HostPlatform::Windows;
+    let session = Programs::start(plan(&plan_input), &log);
+
+    // Wait until the wrapper wrote the child's PID and exited on its own.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let child_pid: u32 = loop {
+        if let Ok(raw) = std::fs::read_to_string(&pid_file)
+            && let Ok(pid) = raw.trim().parse::<u32>()
+            && std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .contains("Wrapper exited with 0")
+        {
+            break pid;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "wrapper did not exit after spawning child; log={}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+
+    session.end().await;
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(text.contains("Stopping Wrapper: the game ended"), "{text}");
+
+    let end_deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while process::process_exe_path(child_pid).is_some() && std::time::Instant::now() < end_deadline
+    {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        process::process_exe_path(child_pid).is_none(),
+        "companion child {child_pid} survived session.end()"
+    );
+}

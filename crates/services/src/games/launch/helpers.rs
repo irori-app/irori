@@ -116,3 +116,68 @@ pub(crate) fn running_wine_prefix_from(
         )
     })
 }
+
+pub(super) fn should_track_process_tree(
+    has_watch: bool,
+    runner: &irori_core::Runner,
+    platform: irori_core::InstallPlatform,
+) -> bool {
+    !has_watch
+        && *runner != irori_core::Runner::Launchers
+        && platform != irori_core::InstallPlatform::Browser
+}
+
+pub(super) fn collect_companion_stop_tokens(
+    programs: Option<&crate::programs::Programs>,
+    alongside: Option<&crate::programs::Programs>,
+) -> Vec<irori_core::CancellationToken> {
+    programs
+        .into_iter()
+        .chain(alongside)
+        .map(crate::programs::Programs::cancel_token)
+        .collect()
+}
+
+pub(super) fn launcher_watch_folder(
+    has_watch: bool,
+    runner: &irori_core::Runner,
+    game: &irori_core::GameInfo,
+) -> Option<String> {
+    (!has_watch && *runner == irori_core::Runner::Launchers)
+        .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
+        .flatten()
+        .filter(|p| !p.is_empty())
+}
+
+pub(super) async fn teardown_session_companions(
+    wait_prefix: bool,
+    needs_wine: bool,
+    install_path: Option<&str>,
+    settings: &irori_settings_schema::GameSettings,
+    programs: Option<crate::programs::Programs>,
+    alongside: Option<crate::programs::Programs>,
+) {
+    match crate::programs::prefix_wait(
+        wait_prefix,
+        needs_wine,
+        programs.as_ref().is_some_and(|p| p.running_in_prefix()),
+        install_path,
+    ) {
+        crate::programs::PrefixWait::None => {}
+        crate::programs::PrefixWait::Wineserver => {
+            if let Err(err) = irori_runtime::wait_prefix(settings).await {
+                tracing::debug!("waiting on Wine prefix during teardown: {err:#}");
+            }
+        }
+        crate::programs::PrefixWait::Folder(folder) => {
+            let (probe, wait) = crate::follow::folder_watch(folder);
+            crate::follow::wait_while_with(probe, wait).await;
+        }
+    }
+    if let Some(programs) = programs {
+        programs.end().await;
+    }
+    if let Some(script) = alongside {
+        script.end().await;
+    }
+}

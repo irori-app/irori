@@ -18,8 +18,11 @@ use serde_json::Value;
 use crate::Backend;
 use crate::inhibit::Inhibitor;
 
-use self::helpers::prepare_game_log_header;
 pub(crate) use self::helpers::running_wine_prefix_from;
+use self::helpers::{
+    collect_companion_stop_tokens, launcher_watch_folder, prepare_game_log_header,
+    should_track_process_tree, teardown_session_companions,
+};
 use super::log::{append_log, run_script};
 use super::sandbox_spawn::{SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game};
 use super::{
@@ -415,10 +418,13 @@ impl Backend {
         self.run_before_spawn_hooks(id, &game.title, &app, &settings, sandbox)
             .await;
         let virtual_xbox_pad = start_virtual_xbox_pad(self.isolated, &app.controller, &settings);
+        let track_tree =
+            should_track_process_tree(plan.watch.is_some(), &id.runner, target.platform);
         let SpawnedGame {
             pid,
             mut child,
             sandbox_job,
+            process_job,
             firewall: windows_sandbox_firewall,
             elevated,
         } = match spawn_game(
@@ -427,6 +433,7 @@ impl Backend {
             &game,
             sandbox,
             plan.watch.is_some(),
+            track_tree,
             &plan.command,
             &log_file,
             app.disable_logs,
@@ -459,11 +466,9 @@ impl Backend {
         // A game another program owns is followed through it below. A browser
         // opened through `xdg-open` may start the user's whole browser, which
         // is no game's to keep.
-        let handoff = (pid != 0
-            && plan.watch.is_none()
-            && id.runner != irori_core::Runner::Launchers
-            && target.platform != InstallPlatform::Browser)
-            .then(|| crate::follow::Handoff::new(pid));
+        let handoff = (pid != 0 && track_tree).then(|| crate::follow::Handoff::new(pid));
+        let stop_tokens = collect_companion_stop_tokens(programs.as_ref(), alongside.as_ref());
+        let watch_folder = launcher_watch_folder(plan.watch.is_some(), &id.runner, &game);
         let started = Instant::now();
         let started_at = util::now_rfc3339();
         let open = crate::power::OpenSession::new(self);
@@ -481,6 +486,9 @@ impl Backend {
                 watch: plan.watch.clone(),
                 sandbox,
                 sandbox_job,
+                process_job,
+                stop_tokens,
+                watch_folder,
                 elevated,
                 handoff: handoff.clone(),
                 wine_prefix: running_wine_prefix,
@@ -587,28 +595,20 @@ impl Backend {
             let install_path = game
                 .install_path()
                 .map(|p| p.to_string_lossy().into_owned());
-            // A sandbox ends with everything in it, its wineserver too.
-            match crate::programs::prefix_wait(
-                plan.track_wineserver && sandbox.is_none(),
+            // A sandbox ends with everything in it, its wineserver too;
+            // skip waiting if the user already clicked Stop.
+            let wait_prefix = plan.track_wineserver
+                && sandbox.is_none()
+                && !b.running.lock().get(&id).is_some_and(|r| r.stopping);
+            teardown_session_companions(
+                wait_prefix,
                 Self::target_platform(&game).needs_wine(),
-                programs.as_ref().is_some_and(|p| p.running_in_prefix()),
                 install_path.as_deref(),
-            ) {
-                crate::programs::PrefixWait::None => {}
-                crate::programs::PrefixWait::Wineserver => {
-                    let _ = irori_runtime::wait_prefix(&settings).await;
-                }
-                crate::programs::PrefixWait::Folder(folder) => {
-                    let (probe, wait) = crate::follow::folder_watch(folder);
-                    crate::follow::wait_while_with(probe, wait).await;
-                }
-            }
-            if let Some(programs) = programs {
-                programs.end().await;
-            }
-            if let Some(script) = alongside {
-                script.end().await;
-            }
+                &settings,
+                programs,
+                alongside,
+            )
+            .await;
             if let Some(watcher) = live_achievements {
                 watcher.stop().await;
             }

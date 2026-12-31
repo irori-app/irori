@@ -86,17 +86,8 @@ impl GameWatch for GalaxyFolderWatch {
     }
 
     fn stop(&self, force: bool) {
-        self.with_refreshed((), |sys| {
-            for p in sys.processes().values() {
-                if self.runs_here(p) {
-                    if force {
-                        p.kill();
-                    } else {
-                        let _ = p.kill_with(sysinfo::Signal::Term);
-                    }
-                }
-            }
-        });
+        let pids = self.live_pids();
+        irori_core_io::process::kill_pids_tree(&pids, force);
     }
 
     fn live_pids(&self) -> Vec<u32> {

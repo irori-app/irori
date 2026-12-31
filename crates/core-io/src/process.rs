@@ -3,6 +3,7 @@
 
 mod run;
 mod track;
+mod tree;
 pub use irori_core::cmd_spec::{
     CREATE_NO_WINDOW, CancellationToken, CommandSpec, ConsoleWindow, LAUNCH_ENV, hide_console,
     host_mangohud, is_secret_var, program_command, save_host_mangohud, shell_quote, split_args,
@@ -13,8 +14,12 @@ pub use run::{probe_with_timeout, run, run_with_timeout};
 #[cfg(unix)]
 pub use track::group_alive;
 pub use track::{
-    kill_group, process_exe_path, resolve_process_exe, runs_from, terminate, wait_pid_exit,
-    wait_pids_exit,
+    kill_group, process_exe_path, resolve_process_exe, runs_from, terminate, terminate_with_job,
+    wait_pid_exit, wait_pids_exit,
+};
+pub use tree::{
+    ProcessJob, ProcessTreeSnapshot, has_live_descendants, kill_pids_tree, kill_tree_force,
+    kill_tree_graceful,
 };
 
 use std::ffi::OsStr;
