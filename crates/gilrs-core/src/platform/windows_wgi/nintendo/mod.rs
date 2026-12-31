@@ -318,6 +318,79 @@ impl StickCalibration {
     fn both_user_loaded(&self) -> bool {
         self.user_loaded[0] && self.user_loaded[1]
     }
+
+    /// Parse a `0x21` `SUBCMD_SPI_READ` reply (`0x8010` user / `0x603D` factory) into `self`,
+    /// rejecting invalid entries and keeping user over factory.
+    fn apply_spi_reply(&mut self, buf: &[u8]) -> SpiCalParseResult {
+        if buf.len() < 15 || buf[0] != REPORT_IN_SUBCMD_REPLY || buf[14] != SUBCMD_SPI_READ {
+            return SpiCalParseResult::NotSpiReply;
+        }
+        if buf[13] & 0x80 == 0 {
+            return SpiCalParseResult::Nack;
+        }
+        if buf.len() < 20 {
+            return SpiCalParseResult::Malformed;
+        }
+        let addr = u32::from_le_bytes([buf[15], buf[16], buf[17], buf[18]]);
+        let Some(data) = buf.get(20..20 + usize::from(buf[19])) else {
+            return SpiCalParseResult::Malformed;
+        };
+        if addr == SPI_USER_CAL_ADDR && data.len() >= 22 {
+            self.apply_user_block(data)
+        } else if addr == SPI_FACTORY_CAL_ADDR && data.len() >= 18 {
+            self.apply_factory_block(data)
+        } else {
+            SpiCalParseResult::Malformed
+        }
+    }
+
+    fn apply_user_block(&mut self, data: &[u8]) -> SpiCalParseResult {
+        // `[0xB2, 0xA1]` is Nintendo's user-calibration presence magic.
+        let slot = |off: usize| {
+            (data[off] == 0xB2 && data[off + 1] == 0xA1).then(|| &data[off + 2..off + 11])
+        };
+        let slices = [slot(0), slot(11)];
+        if slices[0].is_none() && slices[1].is_none() {
+            return SpiCalParseResult::UserAbsent;
+        }
+        self.apply_stick_slices(slices, true)
+    }
+
+    fn apply_factory_block(&mut self, data: &[u8]) -> SpiCalParseResult {
+        let slices = [
+            (!self.user_loaded[0]).then(|| &data[0..9]),
+            (!self.user_loaded[1]).then(|| &data[9..18]),
+        ];
+        self.apply_stick_slices(slices, false)
+    }
+
+    fn apply_stick_slices(
+        &mut self,
+        slices: [Option<&[u8]>; 2],
+        is_user: bool,
+    ) -> SpiCalParseResult {
+        let mut loaded = [false; 2];
+        let mut any_rejected = false;
+        for (i, slot) in slices.into_iter().enumerate() {
+            let Some(bytes) = slot else { continue };
+            if let Some(pair) = unpack_stick_cal(bytes, i == 0) {
+                self.full[i] = pair;
+                self.user_loaded[i] |= is_user;
+                loaded[i] = true;
+            } else {
+                any_rejected = true;
+            }
+        }
+        if !loaded[0] && !loaded[1] && any_rejected {
+            SpiCalParseResult::Malformed
+        } else {
+            SpiCalParseResult::Loaded {
+                left: loaded[0],
+                right: loaded[1],
+                any_rejected,
+            }
+        }
+    }
 }
 
 /// Suppresses resting noise on 60-120 Hz `0x30` (12-bit) and `0x3F` (16-bit) streams without a deadzone.
@@ -399,77 +472,6 @@ enum SpiCalParseResult {
         any_rejected: bool,
     },
     Malformed,
-}
-
-/// Parse a `0x21` `SUBCMD_SPI_READ` reply (`0x8010` user / `0x603D` factory) into `cal`,
-/// rejecting invalid entries and keeping user over factory.
-fn parse_spi_calibration_reply(buf: &[u8], cal: &mut StickCalibration) -> SpiCalParseResult {
-    if buf.len() < 15 || buf[0] != REPORT_IN_SUBCMD_REPLY || buf[14] != SUBCMD_SPI_READ {
-        return SpiCalParseResult::NotSpiReply;
-    }
-    if buf[13] & 0x80 == 0 {
-        return SpiCalParseResult::Nack;
-    }
-    if buf.len() < 20 {
-        return SpiCalParseResult::Malformed;
-    }
-    let addr = u32::from_le_bytes([buf[15], buf[16], buf[17], buf[18]]);
-    let Some(data) = buf.get(20..20 + usize::from(buf[19])) else {
-        return SpiCalParseResult::Malformed;
-    };
-    if addr == SPI_USER_CAL_ADDR && data.len() >= 22 {
-        let mut saw_magic = false;
-        let mut loaded = [false; 2];
-        let mut any_rejected = false;
-        for (i, off) in [(0, 0), (1, 11)] {
-            // `[0xB2, 0xA1]` is Nintendo's user-calibration presence magic.
-            if data[off] == 0xB2 && data[off + 1] == 0xA1 {
-                saw_magic = true;
-                if let Some(pair) = unpack_stick_cal(&data[off + 2..off + 11], i == 0) {
-                    cal.full[i] = pair;
-                    cal.user_loaded[i] = true;
-                    loaded[i] = true;
-                } else {
-                    any_rejected = true;
-                }
-            }
-        }
-        if !saw_magic {
-            SpiCalParseResult::UserAbsent
-        } else if !loaded[0] && !loaded[1] && any_rejected {
-            SpiCalParseResult::Malformed
-        } else {
-            SpiCalParseResult::Loaded {
-                left: loaded[0],
-                right: loaded[1],
-                any_rejected,
-            }
-        }
-    } else if addr == SPI_FACTORY_CAL_ADDR && data.len() >= 18 {
-        let mut loaded = [false; 2];
-        let mut any_rejected = false;
-        for i in 0..2 {
-            if !cal.user_loaded[i] {
-                if let Some(pair) = unpack_stick_cal(&data[i * 9..i * 9 + 9], i == 0) {
-                    cal.full[i] = pair;
-                    loaded[i] = true;
-                } else {
-                    any_rejected = true;
-                }
-            }
-        }
-        if !loaded[0] && !loaded[1] && any_rejected {
-            SpiCalParseResult::Malformed
-        } else {
-            SpiCalParseResult::Loaded {
-                left: loaded[0],
-                right: loaded[1],
-                any_rejected,
-            }
-        }
-    } else {
-        SpiCalParseResult::Malformed
-    }
 }
 
 /// N64 (`0x2019`) requires zero-amplitude neutral to avoid startup buzz.

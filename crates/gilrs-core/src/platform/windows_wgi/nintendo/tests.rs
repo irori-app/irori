@@ -467,7 +467,7 @@ fn parses_spi_calibration_and_normalizes_axes() {
     // Right stick absent initially.
     user[31..33].copy_from_slice(&[0xFF, 0xFF]);
     assert_eq!(
-        parse_spi_calibration_reply(&user, &mut cal),
+        cal.apply_spi_reply(&user),
         SpiCalParseResult::Loaded {
             left: true,
             right: false,
@@ -491,7 +491,7 @@ fn parses_spi_calibration_and_normalizes_axes() {
     pack_12(&mut fac[32..35], 1200, 1300);
     pack_12(&mut fac[35..38], 1400, 1500);
     assert_eq!(
-        parse_spi_calibration_reply(&fac, &mut cal),
+        cal.apply_spi_reply(&fac),
         SpiCalParseResult::Loaded {
             left: false,
             right: true,
@@ -509,7 +509,7 @@ fn parses_spi_calibration_and_normalizes_axes() {
     absent[19] = 0x18;
     absent[20..44].fill(0xFF);
     assert_eq!(
-        parse_spi_calibration_reply(&absent, &mut StickCalibration::default()),
+        StickCalibration::default().apply_spi_reply(&absent),
         SpiCalParseResult::UserAbsent
     );
     // User magic followed by invalid 0xFF data returns Malformed and does not set user_loaded.
@@ -517,49 +517,49 @@ fn parses_spi_calibration_and_normalizes_axes() {
     bad_user[20..22].copy_from_slice(&[0xB2, 0xA1]);
     let mut bad_cal = StickCalibration::default();
     assert_eq!(
-        parse_spi_calibration_reply(&bad_user, &mut bad_cal),
+        bad_cal.apply_spi_reply(&bad_user),
         SpiCalParseResult::Malformed
     );
     assert!(!bad_cal.user_loaded[0]);
 
     // Boundary lengths, unknown SPI address, NACK, and partial reject.
     assert_eq!(
-        parse_spi_calibration_reply(&user[..19], &mut cal),
+        cal.apply_spi_reply(&user[..19]),
         SpiCalParseResult::Malformed
     );
     let mut short_user = user;
     short_user[19] = 21;
     assert_eq!(
-        parse_spi_calibration_reply(&short_user, &mut cal),
+        cal.apply_spi_reply(&short_user),
         SpiCalParseResult::Malformed
     );
     let mut short_fac = fac;
     short_fac[19] = 17;
     assert_eq!(
-        parse_spi_calibration_reply(&short_fac, &mut cal),
+        cal.apply_spi_reply(&short_fac),
         SpiCalParseResult::Malformed
     );
     let mut unknown_addr = fac;
     unknown_addr[15..19].copy_from_slice(&0x1234u32.to_le_bytes());
     assert_eq!(
-        parse_spi_calibration_reply(&unknown_addr, &mut cal),
+        cal.apply_spi_reply(&unknown_addr),
         SpiCalParseResult::Malformed
     );
     let mut nack = user;
     nack[13] = 0x00;
     assert_eq!(
-        parse_spi_calibration_reply(&nack, &mut cal),
+        cal.apply_spi_reply(&nack),
         SpiCalParseResult::Nack
     );
     assert_eq!(
-        parse_spi_calibration_reply(&subcmd_reply(SUBCMD_DEVICE_INFO, 0x82), &mut cal),
+        cal.apply_spi_reply(&subcmd_reply(SUBCMD_DEVICE_INFO, 0x82)),
         SpiCalParseResult::NotSpiReply
     );
     let mut partial = fac;
     partial[29..38].fill(0xFF);
     let mut partial_cal = StickCalibration::default();
     assert_eq!(
-        parse_spi_calibration_reply(&partial, &mut partial_cal),
+        partial_cal.apply_spi_reply(&partial),
         SpiCalParseResult::Loaded {
             left: true,
             right: false,

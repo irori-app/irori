@@ -21,7 +21,7 @@ use super::init::{UsbInitAction, UsbInitMachine};
 use super::{
     classify_transport, default_name, encode_rumble_into, encode_subcommand_into,
     encode_usb_proprietary_into, identify_model, is_gamepad_collection, parse_device_info_reply,
-    parse_input_report, parse_spi_calibration_reply, refine_model_from_device_info, NintendoModel,
+    parse_input_report, refine_model_from_device_info, NintendoModel,
     RawStickFilter, SpiCalParseResult, StickCalibration, CHARGING_GRIP_PID, NSO_SNES_PID,
     REPORT_IN_USB_REPLY, SUBCMD_ENABLE_VIBRATION, USB_CMD_CLEAR_USB, USB_CMD_FORCE_USB,
 };
@@ -144,7 +144,7 @@ impl HidInput for NintendoInput {
                 );
             }
         }
-        match parse_spi_calibration_reply(packet, &mut self.cal) {
+        match self.cal.apply_spi_reply(packet) {
             SpiCalParseResult::NotSpiReply | SpiCalParseResult::UserAbsent => {}
             SpiCalParseResult::Loaded {
                 any_rejected: false,
