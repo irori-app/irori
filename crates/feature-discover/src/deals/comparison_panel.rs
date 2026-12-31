@@ -33,8 +33,8 @@ use crate::common::{
 use super::comparison_chart::render_price_history_chart;
 use super::sections::{cover_art_el, mono_xs, render_steam_review_badge};
 use super::{
-    DealsSection, display_money, is_deal_owned, open_deal_url, open_external_url,
-    product_cover_url, store_label, wishlist_entry_for_product,
+    DealsSection, discount_percent, display_money, is_deal_owned, is_full_price_offer,
+    open_deal_url, open_external_url, product_cover_url, store_label, wishlist_entry_for_product,
 };
 
 fn render_coupon_pill(
@@ -77,7 +77,13 @@ fn panel_action_pill(
         .when_some(label, |el, lbl| el.child(lbl))
 }
 
-fn store_identity(o: &CatalogProduct, cx: &App) -> Div {
+enum OfferRowMode {
+    Best,
+    DiscountedAlt(usize),
+    FullPriceAlt(usize),
+}
+
+fn store_identity(o: &CatalogProduct, muted: bool, cx: &App) -> Div {
     let c = UiColors::of(cx);
     let name = store_label(o.store, o.store_name.as_deref());
     let key = super::deal_store_key(o.store, o.store_name.as_deref());
@@ -87,8 +93,8 @@ fn store_identity(o: &CatalogProduct, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(c.fg.opacity(0.07))
-        .text_color(c.fg);
+        .bg(c.fg.opacity(if muted { 0.05 } else { 0.07 }))
+        .text_color(if muted { c.muted } else { c.fg });
     let mark = match super::controls::store_chip_icon(&key) {
         Some(icon) => mark.child(icon),
         None => mark
@@ -96,30 +102,30 @@ fn store_identity(o: &CatalogProduct, cx: &App) -> Div {
             .font_bold()
             .child(name.chars().take(1).collect::<String>().to_uppercase()),
     };
+    let label = div().min_w_0().text_sm().truncate().child(name);
+    let label = if muted {
+        label.font_medium().text_color(c.muted)
+    } else {
+        label.font_semibold()
+    };
     h_flex()
         .flex_1()
         .min_w_0()
         .items_center()
         .gap_2()
         .child(mark)
-        .child(
-            div()
-                .min_w_0()
-                .text_sm()
-                .font_semibold()
-                .truncate()
-                .child(name),
-        )
+        .child(label)
 }
 
 fn render_offer_row(
     o: &CatalogProduct,
     eff_steam_id: Option<&str>,
-    alt_ix: Option<usize>,
+    mode: OfferRowMode,
     cx: &App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
     let price = display_money(o.price.final_money.as_ref(), &o.price.r#final);
+    let disc = discount_percent(o);
     let (store, url) = (o.store, o.store_link.clone());
     let sid = o
         .steam_app_id
@@ -127,8 +133,8 @@ fn render_offer_row(
         .or_else(|| eff_steam_id.map(str::to_string));
     let base = row_between().gap_2().px_3();
 
-    match alt_ix {
-        None => {
+    match mode {
+        OfferRowMode::Best => {
             let primary_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
             let mut buy = cap_btn(
                 "deals-buy-best",
@@ -138,11 +144,40 @@ fn render_offer_row(
                 move |_, w, cx| open_deal_url(store, &url, sid.as_deref(), w, cx),
             );
             buy.debug_id = Some("deals-buy-best".into());
-            let price = div()
-                .text_lg()
-                .font_bold()
-                .text_color(primary_fg)
-                .child(price);
+            let base_txt = (disc > 0 && (!o.price.base.is_empty() || o.price.base_money.is_some()))
+                .then(|| display_money(o.price.base_money.as_ref(), &o.price.base))
+                .filter(|s| !s.is_empty());
+            let price_group = h_flex()
+                .gap_1p5()
+                .items_baseline()
+                .flex_wrap()
+                .when_some(base_txt, |r, b| {
+                    r.child(mono_xs(b, cx).line_through().text_color(c.muted))
+                })
+                .child(
+                    div()
+                        .text_lg()
+                        .font_bold()
+                        .text_color(primary_fg)
+                        .child(price),
+                )
+                .when(disc > 0, |r| {
+                    let tone = if o.is_historical_low {
+                        PillTone::Warning
+                    } else {
+                        PillTone::Success
+                    };
+                    r.child(Pill::tonal(
+                        t_args("manage.deals.discount", &[("percent", &disc.to_string())]),
+                        tone,
+                    ))
+                })
+                .when(is_full_price_offer(o), |r| {
+                    r.child(
+                        muted_xs(t("manage.deals.wishlist.regular_price"), cx)
+                            .debug_selector(|| "deals-best-regular-price".into()),
+                    )
+                });
             let offer = v_flex()
                 .gap_2()
                 .p_3()
@@ -150,7 +185,7 @@ fn render_offer_row(
                 .bg(c.primary.opacity(0.09))
                 .border_1()
                 .border_color(c.primary.opacity(0.32));
-            let identity = store_identity(o, cx);
+            let identity = store_identity(o, false, cx);
             let action = row_between().gap_2().flex_wrap();
             if let Some(code) = o.voucher.as_ref().filter(|s| !s.is_empty()) {
                 let coupon = render_coupon_pill(
@@ -161,15 +196,22 @@ fn render_offer_row(
                     cx,
                 );
                 offer
-                    .child(row_between().gap_2().child(identity).child(price))
+                    .child(row_between().gap_2().child(identity).child(price_group))
                     .child(action.child(coupon).child(buy))
             } else {
-                offer.child(identity).child(action.child(price).child(buy))
+                offer
+                    .child(identity)
+                    .child(action.child(price_group).child(buy))
             }
             .into_any_element()
         }
-        Some(ix) => {
+        OfferRowMode::DiscountedAlt(ix) => {
             let hover = hover_wash(cx);
+            let tone = if o.is_historical_low {
+                PillTone::Warning
+            } else {
+                PillTone::Success
+            };
             base.id(ElementId::Name(format!("deals-alt-offer-{ix}").into()))
                 .debug_selector(move || format!("deals-alt-offer-{ix}"))
                 .py_1p5()
@@ -177,7 +219,7 @@ fn render_offer_row(
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .on_click(move |_, w, cx| open_deal_url(store, &url, sid.as_deref(), w, cx))
-                .child(store_identity(o, cx))
+                .child(store_identity(o, false, cx))
                 .child(
                     h_flex()
                         .gap_1p5()
@@ -192,6 +234,21 @@ fn render_offer_row(
                                 cx,
                             ))
                         })
+                        .when(disc > 0, |r| {
+                            r.child(
+                                pill_div(
+                                    t_args(
+                                        "manage.deals.discount",
+                                        &[("percent", &disc.to_string())],
+                                    ),
+                                    tone,
+                                    None,
+                                    false,
+                                    cx,
+                                )
+                                .debug_selector(move || format!("deals-alt-discount-{ix}")),
+                            )
+                        })
                         .child(mono_xs(price, cx).font_bold())
                         .child(
                             Icon::new(IconName::ExternalLink)
@@ -200,6 +257,32 @@ fn render_offer_row(
                         ),
                 )
                 .into_any_element()
+        }
+        OfferRowMode::FullPriceAlt(ix) => {
+            let hover = hover_wash(cx);
+            base.id(ElementId::Name(
+                format!("deals-full-price-offer-{ix}").into(),
+            ))
+            .debug_selector(move || format!("deals-full-price-offer-{ix}"))
+            .py_1p5()
+            .rounded_full()
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .on_click(move |_, w, cx| open_deal_url(store, &url, sid.as_deref(), w, cx))
+            .child(store_identity(o, true, cx))
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .items_center()
+                    .flex_shrink_0()
+                    .child(mono_xs(price, cx).text_color(c.muted))
+                    .child(
+                        Icon::new(IconName::ExternalLink)
+                            .xsmall()
+                            .text_color(c.muted.opacity(0.7)),
+                    ),
+            )
+            .into_any_element()
         }
     }
 }
@@ -369,6 +452,109 @@ impl DealsSection {
             .into_any_element()
     }
 
+    fn render_full_price_toggle(
+        &self,
+        full_price_count: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let sw = Switch::new("deals-panel-full-price-sw")
+            .small()
+            .checked(self.filters.include_full_price)
+            .on_click(cx.listener(|this, _, w, cx| {
+                this.filters.include_full_price = !this.filters.include_full_price;
+                this.apply_filter_change(w, cx);
+            }));
+        row_between()
+            .id("deals-panel-full-price-row")
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .items_center()
+                    .min_w_0()
+                    .child(muted_xs(t("manage.deals.include_full_price"), cx).truncate())
+                    .child(Pill::neutral(full_price_count.to_string().into())),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .debug_selector(|| "deals-panel-full-price-sw".into())
+                    .child(sw),
+            )
+            .into_any_element()
+    }
+
+    fn render_alternatives_panel(
+        &self,
+        secondary_discounted: &[&CatalogProduct],
+        full_price_offers: &[&CatalogProduct],
+        show_full_price: bool,
+        show_toggle: bool,
+        eff_steam_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let visible_count = secondary_discounted.len()
+            + if show_full_price {
+                full_price_offers.len()
+            } else {
+                0
+            };
+        let has_discounted = !secondary_discounted.is_empty();
+        v_flex()
+            .p_1()
+            .rounded(cx.theme().radius_lg)
+            .overflow_hidden()
+            .bg(c.secondary.opacity(0.48))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(c.muted)
+                    .child(Icon::new(IconName::ShoppingBag).xsmall())
+                    .child(t("manage.deals.stores_official_title"))
+                    .child(Pill::neutral(visible_count.to_string().into())),
+            )
+            .children(secondary_discounted.iter().enumerate().map(|(ix, o)| {
+                render_offer_row(o, eff_steam_id, OfferRowMode::DiscountedAlt(ix), cx)
+            }))
+            .when(show_toggle && !full_price_offers.is_empty(), |el| {
+                el.child(
+                    div()
+                        .when(has_discounted, |d| {
+                            d.mt_1().pt_1().border_t_1().border_color(c.hairline)
+                        })
+                        .child(self.render_full_price_toggle(full_price_offers.len(), cx)),
+                )
+            })
+            .when(show_full_price && !full_price_offers.is_empty(), |el| {
+                el.child(
+                    div()
+                        .debug_selector(|| "deals-regular-price-header".into())
+                        .px_3()
+                        .pt_1p5()
+                        .pb_1()
+                        .when(has_discounted && !show_toggle, |d| {
+                            d.mt_1().border_t_1().border_color(c.hairline)
+                        })
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(c.muted)
+                        .child(t("manage.deals.wishlist.regular_price")),
+                )
+                .children(full_price_offers.iter().enumerate().map(|(ix, o)| {
+                    render_offer_row(o, eff_steam_id, OfferRowMode::FullPriceAlt(ix), cx)
+                }))
+            })
+            .into_any_element()
+    }
+
     pub(super) fn render_comparison_panel(
         &self,
         p: &CatalogProduct,
@@ -383,7 +569,20 @@ impl DealsSection {
             .map(Vec::as_slice)
             .filter(|v| !v.is_empty());
         let best_offer = alt_slice.and_then(|s| s.first()).unwrap_or(p);
-        let secondary_offers = alt_slice.and_then(|s| s.get(1..)).unwrap_or(&[]);
+        let secondary_all = alt_slice.and_then(|s| s.get(1..)).unwrap_or(&[]);
+        let secondary_discounted: Vec<&CatalogProduct> = secondary_all
+            .iter()
+            .filter(|o| !is_full_price_offer(o))
+            .collect();
+        let full_price_offers: Vec<&CatalogProduct> = secondary_all
+            .iter()
+            .filter(|o| is_full_price_offer(o))
+            .collect();
+        let best_is_full_price = is_full_price_offer(best_offer);
+        let show_full_price = self.filters.include_full_price || best_is_full_price;
+        let show_toggle = !best_is_full_price && !full_price_offers.is_empty();
+        let has_alternatives_panel =
+            !secondary_discounted.is_empty() || (show_full_price && !full_price_offers.is_empty());
         let chart_currency = best_offer
             .price
             .final_money
@@ -467,31 +666,23 @@ impl DealsSection {
                     );
                 })),
             );
-        let best = render_offer_row(best_offer, eff_steam_id.as_deref(), None, cx);
-        let alternatives = v_flex()
-            .p_1()
-            .rounded(cx.theme().radius_lg)
-            .overflow_hidden()
-            .bg(c.secondary.opacity(0.48))
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(c.muted)
-                    .child(Icon::new(IconName::ShoppingBag).xsmall())
-                    .child(t("manage.deals.stores_official_title"))
-                    .child(Pill::neutral(secondary_offers.len().to_string().into())),
+        let best = render_offer_row(best_offer, eff_steam_id.as_deref(), OfferRowMode::Best, cx);
+        let inline_toggle = (!has_alternatives_panel && show_toggle).then(|| {
+            surface_inset(cx)
+                .rounded(cx.theme().radius_lg)
+                .p_0p5()
+                .child(self.render_full_price_toggle(full_price_offers.len(), cx))
+        });
+        let alternatives = has_alternatives_panel.then(|| {
+            self.render_alternatives_panel(
+                &secondary_discounted,
+                &full_price_offers,
+                show_full_price,
+                show_toggle,
+                eff_steam_id.as_deref(),
+                cx,
             )
-            .children(
-                secondary_offers
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, o)| render_offer_row(o, eff_steam_id.as_deref(), Some(ix), cx)),
-            );
+        });
         let history_el = chart_el.unwrap_or_else(|| {
             surface_inset(cx)
                 .id("deals-itad-history-fallback")
@@ -522,6 +713,7 @@ impl DealsSection {
             ))
             .child(header)
             .child(best)
+            .children(inline_toggle)
             .children(self.editing_alert.then(|| {
                 self.render_alert_editor(
                     p,
@@ -533,19 +725,16 @@ impl DealsSection {
                 )
             }))
             .child(history_el);
-        let split = !secondary_offers.is_empty()
+        let split = alternatives.is_some()
             && irori_ui::style::visible_size(window).width / window.rem_size() >= 50.;
         let panel = if split {
             h_flex()
                 .items_start()
                 .gap_4()
                 .child(summary.flex_1().min_w_0())
-                .child(alternatives.flex_1().min_w_0())
+                .children(alternatives.map(|el| div().flex_1().min_w_0().child(el)))
         } else {
-            v_flex()
-                .gap_2()
-                .child(summary)
-                .when(!secondary_offers.is_empty(), |el| el.child(alternatives))
+            v_flex().gap_2().child(summary).children(alternatives)
         };
         panel
             .id("deals-comparison-panel")
@@ -587,19 +776,17 @@ impl DealsSection {
                 cx,
             )
         });
+        let wide_modal = self.alt_offers.get(&p.id).is_some_and(|offers| {
+            let best_full = offers.first().is_some_and(is_full_price_offer);
+            let rest = offers.get(1..).unwrap_or(&[]);
+            rest.iter().any(|o| !is_full_price_offer(o))
+                || ((self.filters.include_full_price || best_full) && !rest.is_empty())
+        });
         let spec = ModalShellSpec {
             scroll: Some(("deals-compact-scroll".into(), 52.0)),
             ..ModalShellSpec::new(
                 t("manage.deals.panel.title"),
-                if self
-                    .alt_offers
-                    .get(&p.id)
-                    .is_some_and(|offers| offers.len() > 1)
-                {
-                    56.
-                } else {
-                    32.
-                },
+                if wide_modal { 56. } else { 32. },
             )
         };
         open_modal_shell(spec, body, Some(footer), window, cx);

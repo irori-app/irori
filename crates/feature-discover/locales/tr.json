@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} mağaza gizli",
   "manage.deals.hide_owned": "Sahip olunanları gizle",
   "manage.deals.historical_low": "Tarihi en düşük",
+  "manage.deals.include_full_price": "Normal fiyatlı mağazaları göster",
   "manage.deals.including_dlcs": "DLC’ler dahil",
   "manage.deals.loading": "Fırsatlar yükleniyor…",
   "manage.deals.more": "Daha fazla yükle ({count})",

@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} lojas ocultas",
   "manage.deals.hide_owned": "Ocultar obtidos",
   "manage.deals.historical_low": "Menor histórico",
+  "manage.deals.include_full_price": "Mostrar lojas a preço normal",
   "manage.deals.including_dlcs": "Incluindo DLCs",
   "manage.deals.loading": "Carregando ofertas…",
   "manage.deals.more": "Carregar mais ({count})",

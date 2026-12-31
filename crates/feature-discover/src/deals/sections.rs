@@ -29,7 +29,8 @@ use crate::common::{cap_btn, card, muted_xs, row_between, title_sm, wrapped_tool
 
 use super::{
     DealsScopeTab, DealsSection, discount_percent, display_money, has_divergent_currency,
-    is_deal_owned, open_external_url, open_free_url, product_cover_url, store_short_label,
+    is_deal_owned, is_full_price_offer, open_external_url, open_free_url, product_cover_url,
+    store_short_label,
 };
 
 const PREVIEW_GAMES: usize = 4;
@@ -415,10 +416,7 @@ impl DealsSection {
         })
         .when(is_owned, |el| el.child(deal_owned_overlay(p, &c)));
 
-        let extra = self
-            .alt_offers
-            .get(&p.id)
-            .map_or(0, |v| v.len().saturating_sub(1));
+        let extra = self.visible_alt_store_count(&p.id, cx);
         let note = if extra > 0 {
             Some(t_args(
                 "manage.deals.more_stores",
@@ -426,7 +424,7 @@ impl DealsSection {
             ))
         } else if p.product_type == "wishlist_upcoming" {
             Some(t("manage.deals.wishlist.coming_soon"))
-        } else if p.product_type == "wishlist_regular" {
+        } else if p.product_type == "wishlist_regular" || is_full_price_offer(p) {
             Some(t("manage.deals.wishlist.regular_price"))
         } else {
             None

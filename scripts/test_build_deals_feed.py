@@ -352,6 +352,186 @@ class BuildDealsFeedTests(unittest.TestCase):
         )
         self.assertEqual([d["id"] for d in deals_doc["deals"]], ["with-art"])
 
+    def test_fetch_prices_requests_full_price_offers_and_unlimited_capacity(self) -> None:
+        client = bdf.ItadClient("test-key")
+        captured: list[tuple[str, dict[str, object], object]] = []
+
+        def fake_request(path: str, params=None, body=None):
+            captured.append((path, dict(params or {}), body))
+            return []
+
+        client._request_json = fake_request  # type: ignore[method-assign]
+        client.fetch_prices(["game-1", "game-2"], "US")
+        self.assertEqual(len(captured), 1)
+        path, params, body = captured[0]
+        self.assertEqual(path, "/games/prices/v3")
+        self.assertEqual(params["country"], "US")
+        self.assertEqual(params["deals"], "false")
+        self.assertEqual(params["vouchers"], "true")
+        self.assertEqual(params["capacity"], 0)
+        self.assertEqual(
+            params["shops"],
+            ",".join(str(sid) for sid in bdf.OFFICIAL_SHOPS),
+        )
+        self.assertEqual(body, ["game-1", "game-2"])
+
+    def test_map_shop_strictly_rejects_non_official_shops(self) -> None:
+        self.assertEqual(bdf.map_shop({"id": 61, "name": "Steam"}), (61, "steam", "Steam"))
+        self.assertIsNone(bdf.map_shop({"id": 9999, "name": "Keyshop"}))
+        self.assertIsNone(
+            bdf.normalize_offer(
+                {
+                    "shop": {"id": 9999, "name": "Keyshop"},
+                    "price": {"amountInt": 500, "currency": "USD"},
+                    "regular": {"amountInt": 2000, "currency": "USD"},
+                    "cut": 75,
+                    "url": "https://example.com/keyshop",
+                },
+                "USD",
+                is_dlc=False,
+            )
+        )
+
+    def test_full_price_offer_never_sets_historical_low(self) -> None:
+        raw = {
+            "shop": {"id": 61, "name": "Steam"},
+            "price": {"amountInt": 2999, "currency": "USD"},
+            "regular": {"amountInt": 2999, "currency": "USD"},
+            "cut": 0,
+            "flag": "H",
+            "url": "https://store.steampowered.com/app/123/",
+        }
+        offer = bdf.normalize_offer(raw, "USD", is_dlc=False, history_low_cents=2999)
+        self.assertIsNotNone(offer)
+        assert offer is not None
+        self.assertEqual(offer["cut"], 0)
+        self.assertFalse(offer["is_historical_low"])
+
+    def test_build_region_snapshot_keeps_full_price_offers_picks_best_per_shop_and_drops_expired(self) -> None:
+        class FakeClient:
+            def fetch_deals(self, country: str, limit: int = 400, sort: str = "-hot"):
+                if sort != "-hot":
+                    return []
+                return [
+                    {
+                        "id": "active-game",
+                        "title": "Active Game",
+                        "assets": {"banner300": "https://example.com/active.jpg"},
+                    },
+                    {
+                        "id": "expired-game",
+                        "title": "Expired Game",
+                        "assets": {"banner300": "https://example.com/expired.jpg"},
+                    },
+                ]
+
+            def fetch_prices(self, ids, country):
+                return [
+                    {
+                        "id": "active-game",
+                        "historyLow": {"all": {"amountInt": 1499, "currency": "USD"}},
+                        "deals": [
+                            # Higher-priced Steam listing before cheaper Steam listing.
+                            {
+                                "shop": {"id": 61, "name": "Steam"},
+                                "price": {"amountInt": 2999, "currency": "USD"},
+                                "regular": {"amountInt": 2999, "currency": "USD"},
+                                "cut": 0,
+                                "url": "https://store.steampowered.com/app/100/",
+                            },
+                            {
+                                "shop": {"id": 36, "name": "GMG"},
+                                "price": {"amountInt": 1999, "currency": "USD"},
+                                "regular": {"amountInt": 2999, "currency": "USD"},
+                                "cut": 33,
+                                "url": "https://www.greenmangaming.com/games/active/",
+                            },
+                            {
+                                "shop": {"id": 36, "name": "GMG"},
+                                "price": {"amountInt": 1499, "currency": "USD"},
+                                "regular": {"amountInt": 2999, "currency": "USD"},
+                                "cut": 50,
+                                "url": "https://www.greenmangaming.com/games/active-voucher/",
+                            },
+                            {
+                                "shop": {"id": 35, "name": "GOG"},
+                                "price": {"amountInt": 2999, "currency": "USD"},
+                                "regular": {"amountInt": 2999, "currency": "USD"},
+                                "cut": 0,
+                                "url": "https://www.gog.com/en/game/active",
+                            },
+                            {
+                                "shop": {"id": 9999, "name": "Unofficial"},
+                                "price": {"amountInt": 100, "currency": "USD"},
+                                "regular": {"amountInt": 2999, "currency": "USD"},
+                                "cut": 97,
+                                "url": "https://example.com/unofficial",
+                            },
+                        ],
+                    },
+                    {
+                        "id": "expired-game",
+                        "deals": [
+                            {
+                                "shop": {"id": 61, "name": "Steam"},
+                                "price": {"amountInt": 1999, "currency": "USD"},
+                                "regular": {"amountInt": 1999, "currency": "USD"},
+                                "cut": 0,
+                                "url": "https://store.steampowered.com/app/200/",
+                            },
+                        ],
+                    },
+                ]
+
+            def fetch_steam_app_ids(self, ids):
+                return {gid: None for gid in ids}
+
+            def fetch_history(self, game_id, country, since_iso):
+                return []
+
+        deals_doc, _ = bdf.build_region_snapshot(
+            FakeClient(),  # type: ignore[arg-type]
+            bdf.RegionSpec("US", "US", "USD"),
+            self.now,
+            deal_limit=10,
+            history_refresh_budget=0,
+            steam_id_cache={},
+            review_cache={},
+        )
+        self.assertEqual([d["id"] for d in deals_doc["deals"]], ["active-game"])
+        offers = deals_doc["deals"][0]["offers"]
+        self.assertEqual(
+            [(o["store_key"], o["price_cents"], o["cut"], o["is_historical_low"]) for o in offers],
+            [
+                ("gmg", 1499, 50, True),
+                ("steam", 2999, 0, False),
+                ("gog", 2999, 0, False),
+            ],
+        )
+
+    def test_official_shops_parity_across_python_itad_rs_and_query_rs(self) -> None:
+        import re
+
+        repo_root = Path(__file__).resolve().parent.parent
+        itad_rs = (repo_root / "crates/extras/src/discounts/itad.rs").read_text(encoding="utf-8")
+        query_rs = (repo_root / "crates/feature-discover/src/deals/query.rs").read_text(encoding="utf-8")
+
+        csv_match = re.search(r'const OFFICIAL_SHOP_IDS_CSV: &str = "([^"]+)";', itad_rs)
+        self.assertIsNotNone(csv_match, "OFFICIAL_SHOP_IDS_CSV must exist in itad.rs")
+        assert csv_match is not None
+        expected_csv = ",".join(str(sid) for sid in bdf.OFFICIAL_SHOPS)
+        self.assertEqual(csv_match.group(1), expected_csv)
+
+        rust_pairs = [
+            (int(sid), key)
+            for sid, key in re.findall(
+                r'OfficialDealStore\s*\{\s*shop_id:\s*(\d+),\s*key:\s*"([^"]+)"',
+                query_rs,
+            )
+        ]
+        py_pairs = [(sid, key) for sid, (key, _) in bdf.OFFICIAL_SHOPS.items()]
+        self.assertEqual(rust_pairs, py_pairs)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "스토어 {count}개 숨김",
   "manage.deals.hide_owned": "보유 게임 숨기기",
   "manage.deals.historical_low": "역대 최저가",
+  "manage.deals.include_full_price": "정가 스토어 표시",
   "manage.deals.including_dlcs": "DLC 포함",
   "manage.deals.loading": "할인 정보를 불러오는 중…",
   "manage.deals.more": "더 보기 ({count})",

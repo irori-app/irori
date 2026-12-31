@@ -12,23 +12,150 @@ use irori_services_discover::deals_wishlist::{WishlistEntry, wishlist_matches_pr
 
 use super::{DealSort, DealsScopeTab};
 
-pub(super) const CANONICAL_DEAL_STORES: &[(&str, &str)] = &[
-    ("steam", "Steam"),
-    ("gog", "GOG"),
-    ("epic", "Epic"),
-    ("nuuvem", "Nuuvem"),
-    ("gmg", "GMG"),
-    ("fanatical", "Fanatical"),
-    ("humble", "Humble"),
-    ("gamesplanet", "Gamesplanet"),
-    ("gamersgate", "GamersGate"),
-    ("gamebillet", "GameBillet"),
-    ("ubisoft", "Ubisoft Store"),
-    ("indiegala", "IndieGala"),
-    ("dreamgame", "DreamGame"),
-    ("wingamestore", "WinGameStore"),
-    ("allyouplay", "AllYouPlay"),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct OfficialDealStore {
+    pub shop_id: u32,
+    pub key: &'static str,
+    pub label: &'static str,
+    pub short_label: &'static str,
+}
+
+/// Fixed canonical list of official ITAD storefronts (mirrors
+/// `scripts/build_deals_feed.py::OFFICIAL_SHOPS` and `itad.rs::OFFICIAL_SHOP_IDS_CSV` 1:1).
+pub(super) const OFFICIAL_DEAL_STORES: &[OfficialDealStore] = &[
+    OfficialDealStore {
+        shop_id: 61,
+        key: "steam",
+        label: "Steam",
+        short_label: "Steam",
+    },
+    OfficialDealStore {
+        shop_id: 35,
+        key: "gog",
+        label: "GOG",
+        short_label: "GOG",
+    },
+    OfficialDealStore {
+        shop_id: 16,
+        key: "epic",
+        label: "Epic Games",
+        short_label: "Epic",
+    },
+    OfficialDealStore {
+        shop_id: 36,
+        key: "gmg",
+        label: "GreenManGaming",
+        short_label: "GMG",
+    },
+    OfficialDealStore {
+        shop_id: 6,
+        key: "fanatical",
+        label: "Fanatical",
+        short_label: "Fanatical",
+    },
+    OfficialDealStore {
+        shop_id: 37,
+        key: "humble",
+        label: "Humble Store",
+        short_label: "Humble",
+    },
+    OfficialDealStore {
+        shop_id: 50,
+        key: "nuuvem",
+        label: "Nuuvem",
+        short_label: "Nuuvem",
+    },
+    OfficialDealStore {
+        shop_id: 62,
+        key: "ubisoft",
+        label: "Ubisoft Store",
+        short_label: "Ubisoft Store",
+    },
+    OfficialDealStore {
+        shop_id: 24,
+        key: "gamersgate",
+        label: "GamersGate",
+        short_label: "GamersGate",
+    },
+    OfficialDealStore {
+        shop_id: 20,
+        key: "gamebillet",
+        label: "GameBillet",
+        short_label: "GameBillet",
+    },
+    OfficialDealStore {
+        shop_id: 66,
+        key: "wingamestore",
+        label: "WinGameStore",
+        short_label: "WinGameStore",
+    },
+    OfficialDealStore {
+        shop_id: 42,
+        key: "indiegala",
+        label: "IndieGala",
+        short_label: "IndieGala",
+    },
+    OfficialDealStore {
+        shop_id: 27,
+        key: "gamesplanet",
+        label: "Gamesplanet",
+        short_label: "Gamesplanet",
+    },
+    OfficialDealStore {
+        shop_id: 15,
+        key: "dreamgame",
+        label: "DreamGame",
+        short_label: "DreamGame",
+    },
 ];
+
+pub(super) fn official_store_by_key(key: &str) -> Option<&'static OfficialDealStore> {
+    OFFICIAL_DEAL_STORES
+        .iter()
+        .find(|s| s.key.eq_ignore_ascii_case(key.trim()))
+}
+
+pub(super) fn official_store_rank(key: &str) -> usize {
+    OFFICIAL_DEAL_STORES
+        .iter()
+        .position(|s| s.key.eq_ignore_ascii_case(key.trim()))
+        .unwrap_or(usize::MAX)
+}
+
+pub(super) fn normalize_official_store_key(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let compact: String = trimmed
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    match compact.as_str() {
+        "steam" => Some("steam"),
+        "gog" | "gogcom" => Some("gog"),
+        "epic" | "epicgames" | "epicgamesstore" => Some("epic"),
+        "gmg" | "greenmangaming" => Some("gmg"),
+        "fanatical" => Some("fanatical"),
+        "humble" | "humblebundle" | "humblestore" => Some("humble"),
+        "nuuvem" => Some("nuuvem"),
+        "uplay" | "ubisoft" | "ubisoftstore" | "ubisoftconnect" => Some("ubisoft"),
+        "gamersgate" => Some("gamersgate"),
+        "gamebillet" => Some("gamebillet"),
+        "wingamestore" => Some("wingamestore"),
+        "indiegala" => Some("indiegala"),
+        "gamesplanet" => Some("gamesplanet"),
+        "dreamgame" => Some("dreamgame"),
+        _ => None,
+    }
+}
+
+/// Whether `p` is a priced offer with zero active discount (regular/full price).
+/// Price-less test stubs (`final_money == None` and empty `final`) return `false`.
+pub(crate) fn is_full_price_offer(p: &CatalogProduct) -> bool {
+    discount_percent(p) == 0
+        && (p.price.final_money.is_some() || !p.price.r#final.trim().is_empty())
+}
 
 pub(super) fn product_cover_url(p: &CatalogProduct) -> Option<&str> {
     p.cover_horizontal
@@ -86,17 +213,20 @@ pub(crate) fn deal_store_key(store: DealStore, custom_name: Option<&str>) -> Str
         DealStore::Gmg => "gmg".into(),
         DealStore::Fanatical => "fanatical".into(),
         DealStore::Humble => "humble".into(),
-        DealStore::Other => match custom_name
-            .map(|n| n.trim().to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("uplay" | "ubisoft" | "ubisoft store") => "ubisoft".into(),
-            Some("epic" | "epic games" | "epic games store") => "epic".into(),
-            Some("greenmangaming" | "green man gaming" | "gmg") => "gmg".into(),
-            Some("humble" | "humble bundle" | "humble store") => "humble".into(),
-            Some("nuuvem") => "nuuvem".into(),
-            Some(s) if !s.is_empty() => s.to_string(),
-            _ => "other".into(),
+        DealStore::Other => match custom_name {
+            Some(name) => {
+                if let Some(key) = normalize_official_store_key(name) {
+                    key.into()
+                } else {
+                    let trimmed = name.trim().to_ascii_lowercase();
+                    if trimmed.is_empty() {
+                        "other".into()
+                    } else {
+                        trimmed
+                    }
+                }
+            }
+            None => "other".into(),
         },
     }
 }
@@ -147,6 +277,7 @@ pub(crate) struct DealQuery<'a> {
     pub hide_owned: bool,
     pub base_only: bool,
     pub historical_lows_only: bool,
+    pub include_full_price: bool,
     pub proton_only: bool,
     pub max_price_major: Option<u64>,
     pub region: &'static DealsRegion,
@@ -161,6 +292,10 @@ impl DealQuery<'_> {
         let store_key = deal_store_key(p.store, p.store_name.as_deref());
         if (!self.hidden_stores.is_empty() && store_key_hidden(self.hidden_stores, &store_key))
             || (!self.selected_stores.is_empty() && !self.selected_stores.contains(&store_key))
+            || (self.scope_tab == DealsScopeTab::Sales
+                && !self.global_search_active
+                && !self.include_full_price
+                && is_full_price_offer(p))
             || (self.historical_lows_only && !p.is_historical_low)
             || (self.hide_owned && is_deal_owned(p, self.owned))
             || (self.base_only
@@ -234,22 +369,70 @@ pub(crate) fn filter_and_sort_deals(
     ix
 }
 
+pub(super) fn game_group_key(
+    p: &CatalogProduct,
+    resolved_steam_ids: &HashMap<String, String>,
+) -> String {
+    deal_effective_steam_id(p, resolved_steam_ids)
+        .map(|id| format!("s:{id}"))
+        .or_else(|| p.itad_id.as_deref().map(|id| format!("i:{id}")))
+        .unwrap_or_else(|| format!("t:{}", sort_key(&p.title)))
+}
+
+fn cmp_offers(pa: &CatalogProduct, pb: &CatalogProduct, region: &'static DealsRegion) -> Ordering {
+    has_divergent_currency(pa, region)
+        .is_some()
+        .cmp(&has_divergent_currency(pb, region).is_some())
+        .then_with(|| cmp_f64(final_amount(pa), final_amount(pb)))
+        .then_with(|| discount_percent(pb).cmp(&discount_percent(pa)))
+        .then_with(|| {
+            let ka = deal_store_key(pa.store, pa.store_name.as_deref());
+            let kb = deal_store_key(pb.store, pb.store_name.as_deref());
+            official_store_rank(&ka).cmp(&official_store_rank(&kb))
+        })
+        .then_with(|| pb.itad_id.is_some().cmp(&pa.itad_id.is_some()))
+        .then_with(|| {
+            pb.steam_review_pct
+                .is_some()
+                .cmp(&pa.steam_review_pct.is_some())
+        })
+}
+
+/// Keep only indices whose game has at least one discounted offer across
+/// `products`, preventing 0%-discount-only entries from flooding the Sales tab.
+pub(super) fn retain_games_with_discount(
+    products: &[CatalogProduct],
+    indices: &mut Vec<usize>,
+    resolved_steam_ids: &HashMap<String, String>,
+) {
+    let discounted_games: HashSet<String> = products
+        .iter()
+        .filter(|p| !is_full_price_offer(p))
+        .map(|p| game_group_key(p, resolved_steam_ids))
+        .collect();
+    indices.retain(|&idx| {
+        products
+            .get(idx)
+            .is_some_and(|p| discounted_games.contains(&game_group_key(p, resolved_steam_ids)))
+    });
+}
+
 /// Deduplicate cross-store offers for the same game, returning kept indices and
-/// a map from each kept product ID to all store offers sorted best-first.
+/// a map from each kept product ID to all allowed-store offers (discounted and
+/// full-price) sorted best-first.
 pub(super) fn dedupe_cross_store(
     products: &[CatalogProduct],
     indices: &[usize],
     resolved_steam_ids: &HashMap<String, String>,
+    selected_stores: &HashSet<String>,
+    hidden_stores: &[String],
     region: &'static DealsRegion,
 ) -> (Vec<usize>, HashMap<String, Vec<CatalogProduct>>) {
     let mut order = Vec::with_capacity(indices.len());
     let mut groups: HashMap<String, Vec<usize>> = HashMap::with_capacity(indices.len());
     for &idx in indices {
         let Some(p) = products.get(idx) else { continue };
-        let key = deal_effective_steam_id(p, resolved_steam_ids)
-            .map(|id| format!("s:{id}"))
-            .or_else(|| p.itad_id.as_deref().map(|id| format!("i:{id}")))
-            .unwrap_or_else(|| format!("t:{}", sort_key(&p.title)));
+        let key = game_group_key(p, resolved_steam_ids);
         groups
             .entry(key.clone())
             .or_insert_with(|| {
@@ -259,36 +442,55 @@ pub(super) fn dedupe_cross_store(
             .push(idx);
     }
 
+    // Collect every allowed-store offer per surviving game (including full-price
+    // and above-cap offers excluded from `indices` by max-price / historical-low).
+    let mut full_groups: HashMap<String, Vec<usize>> = HashMap::with_capacity(groups.len());
+    for (idx, p) in products.iter().enumerate() {
+        let key = game_group_key(p, resolved_steam_ids);
+        if !groups.contains_key(&key) {
+            continue;
+        }
+        let store_key = deal_store_key(p.store, p.store_name.as_deref());
+        if (!hidden_stores.is_empty() && store_key_hidden(hidden_stores, &store_key))
+            || (!selected_stores.is_empty() && !selected_stores.contains(&store_key))
+        {
+            continue;
+        }
+        full_groups.entry(key).or_default().push(idx);
+    }
+
     let mut kept = Vec::with_capacity(order.len());
     let mut offers_by_id = HashMap::new();
     for key in order {
         let Some(mut group) = groups.remove(&key) else {
             continue;
         };
-        if let [only] = group.as_slice() {
-            kept.push(*only);
+        group.sort_by(|&a, &b| match (products.get(a), products.get(b)) {
+            (Some(pa), Some(pb)) => cmp_offers(pa, pb, region),
+            _ => Ordering::Equal,
+        });
+        let Some(&primary_idx) = group.first() else {
             continue;
-        }
-        group.sort_by(|&a, &b| {
-            let (Some(pa), Some(pb)) = (products.get(a), products.get(b)) else {
-                return Ordering::Equal;
-            };
-            has_divergent_currency(pa, region)
-                .is_some()
-                .cmp(&has_divergent_currency(pb, region).is_some())
-                .then_with(|| cmp_f64(final_amount(pa), final_amount(pb)))
-                .then_with(|| discount_percent(pb).cmp(&discount_percent(pa)))
-                .then_with(|| pb.itad_id.is_some().cmp(&pa.itad_id.is_some()))
-                .then_with(|| {
-                    pb.steam_review_pct
-                        .is_some()
-                        .cmp(&pa.steam_review_pct.is_some())
+        };
+        let Some(primary) = products.get(primary_idx) else {
+            continue;
+        };
+
+        let mut all_idx = full_groups.remove(&key).unwrap_or_else(|| group.clone());
+        all_idx.sort_by(|&a, &b| {
+            let a_primary = a == primary_idx;
+            let b_primary = b == primary_idx;
+            b_primary
+                .cmp(&a_primary)
+                .then_with(|| match (products.get(a), products.get(b)) {
+                    (Some(pa), Some(pb)) => cmp_offers(pa, pb, region),
+                    _ => Ordering::Equal,
                 })
         });
 
         let (mut seen, mut unique_offers) = (HashSet::new(), Vec::new());
         let (mut rev, mut rev_n, mut sid, mut itad, mut any_low) = (None, None, None, None, false);
-        for p in group.iter().filter_map(|&i| products.get(i)) {
+        for p in all_idx.iter().filter_map(|&i| products.get(i)) {
             rev = rev.or(p.steam_review_pct);
             rev_n = rev_n.or(p.steam_review_count);
             sid = sid.or_else(|| p.steam_app_id.clone());
@@ -307,45 +509,85 @@ pub(super) fn dedupe_cross_store(
             first.steam_review_count = first.steam_review_count.or(rev_n);
             first.steam_app_id = first.steam_app_id.take().or(sid);
             first.itad_id = first.itad_id.take().or(itad);
-            if any_low && !first.is_historical_low {
+            if any_low && !first.is_historical_low && !is_full_price_offer(first) {
                 first.is_historical_low = low_amt.is_some_and(|l| final_amount(first) <= l + 0.01);
             }
         }
-        if let Some(&primary_idx) = group.first()
-            && let Some(primary) = products.get(primary_idx)
-        {
+        if unique_offers.len() > 1 {
             offers_by_id.insert(primary.id.clone(), unique_offers);
-            kept.push(primary_idx);
         }
+        kept.push(primary_idx);
     }
     (kept, offers_by_id)
 }
 
-pub(super) fn store_label(store: DealStore, custom_name: Option<&str>) -> String {
-    match store {
-        DealStore::Epic => "Epic Games".into(),
-        DealStore::Gmg => "GreenManGaming".into(),
-        _ => store_short_label(store, custom_name),
+/// Re-sort deduplicated game indices by their displayed primary offer so
+/// full-price secondary offers never skew `HighestPrice` or store-filtered lists.
+pub(super) fn sort_deduped_deals(
+    products: &[CatalogProduct],
+    deduped: &mut [usize],
+    alt_offers: &HashMap<String, Vec<CatalogProduct>>,
+    sort: DealSort,
+    scope_tab: DealsScopeTab,
+    prefer_discounted_first: bool,
+) {
+    let primary = |i: usize| -> Option<&CatalogProduct> {
+        let raw = products.get(i)?;
+        Some(
+            alt_offers
+                .get(&raw.id)
+                .and_then(|v| v.first())
+                .unwrap_or(raw),
+        )
+    };
+    let amt = |i: usize| primary(i).map_or(f64::INFINITY, final_amount);
+    let disc = |i: usize| primary(i).map_or(0, discount_percent);
+    match sort {
+        DealSort::Featured => {
+            if prefer_discounted_first {
+                deduped.sort_by_key(|&i| primary(i).is_some_and(is_full_price_offer));
+            }
+        }
+        DealSort::Discount => deduped.sort_by_key(|&i| Reverse(disc(i))),
+        DealSort::LowestPrice => deduped.sort_by(|&a, &b| cmp_f64(amt(a), amt(b))),
+        DealSort::HighestPrice => deduped.sort_by(|&a, &b| cmp_f64(amt(b), amt(a))),
+        DealSort::TopRated => deduped.sort_by(|&a, &b| {
+            let score = |i: usize| {
+                primary(i).map_or(-1.0, |p| {
+                    bayesian_review_score(p.steam_review_pct, p.steam_review_count)
+                })
+            };
+            cmp_f64(score(b), score(a)).then_with(|| disc(b).cmp(&disc(a)))
+        }),
     }
+    if scope_tab == DealsScopeTab::Wishlist {
+        deduped.sort_by_key(|&i| match primary(i) {
+            None => 2u8,
+            Some(p) if p.product_type == "wishlist_upcoming" => 2u8,
+            Some(p) if p.product_type == "wishlist_regular" || discount_percent(p) == 0 => 1u8,
+            Some(_) => 0u8,
+        });
+    }
+}
+
+pub(super) fn store_label(store: DealStore, custom_name: Option<&str>) -> String {
+    let key = deal_store_key(store, custom_name);
+    if let Some(official) = official_store_by_key(&key) {
+        return official.label.to_string();
+    }
+    store_short_label(store, custom_name)
 }
 
 pub(super) fn store_short_label(store: DealStore, custom_name: Option<&str>) -> String {
-    match store {
-        DealStore::Steam => "Steam".into(),
-        DealStore::Gog => "GOG".into(),
-        DealStore::Epic => "Epic".into(),
-        DealStore::Gmg => "GMG".into(),
-        DealStore::Fanatical => "Fanatical".into(),
-        DealStore::Humble => "Humble".into(),
-        DealStore::Other => custom_name.unwrap_or("Store").to_string(),
+    let key = deal_store_key(store, custom_name);
+    if let Some(official) = official_store_by_key(&key) {
+        return official.short_label.to_string();
     }
+    custom_name.unwrap_or("Store").to_string()
 }
 
 pub(super) fn store_display_for_key(key: &str) -> String {
-    CANONICAL_DEAL_STORES
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map_or_else(|| key.to_string(), |(_, l)| (*l).to_string())
+    official_store_by_key(key).map_or_else(|| key.to_string(), |s| s.short_label.to_string())
 }
 
 #[cfg(test)]

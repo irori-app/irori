@@ -17,7 +17,6 @@
   "crates/feature-controller/src/controller_map/calibrate/dashboard.rs::render_cal_stage_wing": 202,
   "crates/feature-controller/src/controller_map/overview/diagram_stage.rs::render_nav_diagram": 219,
   "crates/feature-controller/src/replay/hero.rs::render_recorder_footer": 240,
-  "crates/feature-discover/src/deals/controls.rs::render_filters_body": 217,
   "crates/feature-downloads/src/downloads/add_dialog_parts.rs::render_bt_notice": 276,
   "crates/feature-downloads/src/downloads/add_dialog_render.rs::render": 201,
   "crates/feature-downloads/src/downloads/sections.rs::render_current": 377,

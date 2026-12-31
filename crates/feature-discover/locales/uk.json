@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "Приховано крамниць: {count}",
   "manage.deals.hide_owned": "Сховати наявні",
   "manage.deals.historical_low": "Історичний мінімум",
+  "manage.deals.include_full_price": "Показати магазини за повною ціною",
   "manage.deals.including_dlcs": "Включно з DLC",
   "manage.deals.loading": "Завантаження знижок…",
   "manage.deals.more": "Завантажити ще ({count})",
