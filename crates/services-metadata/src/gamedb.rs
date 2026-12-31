@@ -49,11 +49,7 @@ impl MetadataService {
         let own_store_id = match game.runner() {
             Runner::Steam => game.app_name.parse::<u32>().ok().map(OwnStoreId::Steam),
             Runner::Gog => game.app_name.parse::<u64>().ok().map(OwnStoreId::Gog),
-            _ => self
-                .steam_links
-                .linked(game)
-                .app_id()
-                .map(OwnStoreId::Steam),
+            _ => self.steam_link(game).app_id().map(OwnStoreId::Steam),
         };
         Lookup {
             runner: game.runner(),
@@ -64,6 +60,7 @@ impl MetadataService {
                 .release_date(game)
                 .and_then(|d| d.get(..4))
                 .and_then(|y| y.parse().ok()),
+            platforms: irori_core_io::metadata_platforms::platforms_for_game(game),
             own_store_id,
             chosen: Some(chosen.trim().to_string()).filter(|c| !c.is_empty()),
         }

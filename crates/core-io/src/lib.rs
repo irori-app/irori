@@ -19,6 +19,7 @@ pub mod http;
 pub mod json_store;
 pub mod live_file;
 pub mod log_cap;
+pub mod metadata_platforms;
 pub mod net;
 pub mod process;
 pub mod relocation;

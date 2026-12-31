@@ -166,3 +166,24 @@ fn desktop_hltb_fallback_populates_all_three_milestones_without_overwriting_live
         Some("https://howlongtobeat.com/game/1")
     );
 }
+
+#[test]
+fn load_compat_skips_pc_lookups_for_unlinked_psn_only() {
+    use irori_core::Runner;
+    use irori_extras::wiki::skips_pc_lookups;
+    use irori_services::SteamLink;
+
+    let linked = |link: SteamLink| matches!(link, SteamLink::Chosen(_));
+    for unlinked in [
+        SteamLink::Unknown,
+        SteamLink::NoneChosen,
+        SteamLink::Wiki(1593500),
+        SteamLink::Title(1593500),
+    ] {
+        assert!(skips_pc_lookups(&Runner::Psn, linked(unlinked)));
+    }
+    assert!(!skips_pc_lookups(
+        &Runner::Psn,
+        linked(SteamLink::Chosen(1593500))
+    ));
+}

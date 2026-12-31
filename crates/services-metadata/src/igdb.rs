@@ -140,7 +140,8 @@ impl MetadataService {
                 .release_date(game)
                 .and_then(|d| d.get(..4))
                 .and_then(|y| y.parse().ok()),
-            steam_app_id: self.steam_links.linked(game).app_id(),
+            platforms: irori_core_io::metadata_platforms::platforms_for_game(game),
+            steam_app_id: self.steam_link(game).app_id(),
             chosen: Some(chosen.trim().to_string()).filter(|c| !c.is_empty()),
         }
     }

@@ -14,7 +14,7 @@ const IMAGE_BASE: &str = "https://images.igdb.com/igdb/image/upload";
 
 /// The fields every game query asks for: what the game page and the art
 /// picker use, nothing more.
-pub(crate) const GAME_FIELDS: &str = "name,summary,storyline,first_release_date,genres.name,\
+pub(crate) const GAME_FIELDS: &str = "name,summary,storyline,first_release_date,platforms,genres.name,\
      themes.name,game_modes.name,collection.name,franchises.name,\
      involved_companies.company.name,involved_companies.developer,\
      involved_companies.publisher,cover.image_id,artworks.image_id,screenshots.image_id,url,\
@@ -56,6 +56,9 @@ pub struct IgdbGame {
     pub age_ratings: Vec<AgeRating>,
     /// The critics' rating, 0–100, when critics reviewed the game.
     pub critic_rating: Option<u8>,
+    /// Official IGDB platform IDs the game was released on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<u64>,
 }
 
 impl IgdbGame {
@@ -126,9 +129,26 @@ pub(crate) fn escape(text: &str) -> String {
 }
 
 /// The search for games named like `title`.
+#[cfg(test)]
 pub(crate) fn search_query(title: &str) -> String {
+    search_query_for_platforms(title, &[])
+}
+
+/// The search for games named like `title`, optionally constrained to IGDB
+/// platform IDs (`where platforms = (...);`).
+pub(crate) fn search_query_for_platforms(title: &str, platforms: &[u64]) -> String {
+    if platforms.is_empty() {
+        return format!(
+            "search \"{}\"; fields {GAME_FIELDS}; limit {SEARCH_LIMIT};",
+            escape(title)
+        );
+    }
+    let mut ids = platforms.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    let csv = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
     format!(
-        "search \"{}\"; fields {GAME_FIELDS}; limit {SEARCH_LIMIT};",
+        "search \"{}\"; fields {GAME_FIELDS}; where platforms = ({csv}); limit {SEARCH_LIMIT};",
         escape(title)
     )
 }
@@ -292,6 +312,7 @@ struct RawGame {
     summary: Option<String>,
     storyline: Option<String>,
     first_release_date: Option<i64>,
+    platforms: Vec<u64>,
     genres: Vec<Named>,
     themes: Vec<Named>,
     game_modes: Vec<Named>,
@@ -408,6 +429,7 @@ impl From<RawGame> for IgdbGame {
                     .map(|p| age_ratings(&p.age_ratings))
                     .unwrap_or_default(),
             },
+            platforms: raw.platforms,
         }
     }
 }
@@ -431,13 +453,37 @@ pub fn best_match<'a>(
     title: &str,
     year: Option<u32>,
 ) -> Option<&'a IgdbGame> {
+    best_match_for_platforms(found, title, year, &[])
+}
+
+/// Platform-aware variant of [`best_match`]. When `platforms` is non-empty,
+/// only candidates whose `platforms` intersect `platforms` are eligible, and
+/// undated multi-candidate ties return `None` rather than guessing.
+pub(crate) fn best_match_for_platforms<'a>(
+    found: &'a [IgdbGame],
+    title: &str,
+    year: Option<u32>,
+    platforms: &[u64],
+) -> Option<&'a IgdbGame> {
     let wanted = title_match::fold_words(title);
     if wanted.is_empty() {
         return None;
     }
+    let require_platform = !platforms.is_empty();
+    let eligible: Vec<&'a IgdbGame> = found
+        .iter()
+        .filter(|g| !require_platform || g.platforms.iter().any(|p| platforms.contains(p)))
+        .collect();
     let pick = |candidates: Vec<&'a IgdbGame>| -> Option<&'a IgdbGame> {
         let Some(y) = year else {
-            return candidates.first().copied();
+            return if require_platform {
+                candidates
+                    .first()
+                    .copied()
+                    .filter(|_| candidates.len() == 1)
+            } else {
+                candidates.first().copied()
+            };
         };
         candidates
             .iter()
@@ -451,16 +497,18 @@ pub fn best_match<'a>(
             .or_else(|| candidates.iter().find(|g| g.release_year().is_none()))
             .copied()
     };
-    let exact: Vec<&IgdbGame> = found
+    let exact: Vec<&IgdbGame> = eligible
         .iter()
+        .copied()
         .filter(|g| title_match::fold_words(&g.name) == wanted)
         .collect();
     if !exact.is_empty() {
         return pick(exact);
     }
     let base = title_match::without_edition(&wanted);
-    let edition: Vec<&IgdbGame> = found
+    let edition: Vec<&IgdbGame> = eligible
         .iter()
+        .copied()
         .filter(|g| {
             let words = title_match::fold_words(&g.name);
             title_match::without_edition(&words) == base
@@ -473,8 +521,8 @@ pub fn best_match<'a>(
     if !edition.is_empty() {
         return pick(edition);
     }
-    let confident: Vec<&IgdbGame> = found
-        .iter()
+    let confident: Vec<&IgdbGame> = eligible
+        .into_iter()
         .filter(|g| title_match::same_game(title, year, &g.name, g.release_year()))
         .collect();
     pick(confident)

@@ -202,6 +202,13 @@ impl RawGame {
             .any(|id| matches!(id, 3 | 6 | 13 | 14))
     }
 
+    pub(super) fn has_any_platform(&self, wanted: &[u64]) -> bool {
+        self.platforms
+            .iter()
+            .filter_map(PlatformRef::id)
+            .any(|id| wanted.contains(&id))
+    }
+
     pub(super) fn year(&self) -> Option<u32> {
         if let Some(ts) = self.first_release_date
             && let Ok(dt) = time::OffsetDateTime::from_unix_timestamp(ts)

@@ -104,6 +104,18 @@ fn escapes_search_text() {
         )
     );
     assert_eq!(
+        search_query_for_platforms("Demon's Souls", &[167]),
+        format!(
+            "search \"Demon's Souls\"; fields {GAME_FIELDS}; where platforms = (167); limit {SEARCH_LIMIT};"
+        )
+    );
+    assert_eq!(
+        search_query_for_platforms("Chrono Trigger", &[58, 19, 19]),
+        format!(
+            "search \"Chrono Trigger\"; fields {GAME_FIELDS}; where platforms = (19,58); limit {SEARCH_LIMIT};"
+        )
+    );
+    assert_eq!(
         game_query(42),
         format!("fields {GAME_FIELDS}; where id = 42; limit 1;")
     );
@@ -161,6 +173,99 @@ fn matches_only_the_same_title() {
             None
         ),
         None
+    );
+}
+
+#[test]
+fn parses_and_filters_by_platform() {
+    let raw = br#"[
+        {"id": 10, "name": "Demon's Souls", "first_release_date": 1233792000, "platforms": [9]},
+        {"id": 20, "name": "Demon's Souls", "first_release_date": 1605139200, "platforms": [167]},
+        {"id": 30, "name": "PC Only Game", "first_release_date": 1600000000, "platforms": [6]}
+    ]"#;
+    let games = parse_games(raw).unwrap();
+    assert_eq!(games[0].platforms, vec![9]);
+    assert_eq!(games[1].platforms, vec![167]);
+
+    // PS5 lookup picks the PS5 remake over the PS3 original without a release year.
+    assert_eq!(
+        best_match_for_platforms(&games, "Demon's Souls", None, &[167])
+            .unwrap()
+            .id,
+        20
+    );
+    // PS3 lookup picks the PS3 original.
+    assert_eq!(
+        best_match_for_platforms(&games, "Demon's Souls", None, &[9])
+            .unwrap()
+            .id,
+        10
+    );
+    // Wrong platform returns None so fields stay empty.
+    assert_eq!(
+        best_match_for_platforms(&games, "PC Only Game", None, &[167]),
+        None
+    );
+    assert_eq!(
+        best_match_for_platforms(&games, "Demon's Souls", None, &[48]),
+        None
+    );
+
+    // Ambiguous undated same-platform ties return None; year resolves them.
+    let tied = [
+        IgdbGame {
+            id: 100,
+            name: "Resident Evil 4".into(),
+            release_date: Some("2005-01-11".into()),
+            platforms: vec![21, 8, 48],
+            ..Default::default()
+        },
+        IgdbGame {
+            id: 200,
+            name: "Resident Evil 4".into(),
+            release_date: Some("2023-03-24".into()),
+            platforms: vec![6, 48, 167],
+            ..Default::default()
+        },
+    ];
+    assert_eq!(
+        best_match_for_platforms(&tied, "Resident Evil 4", None, &[48]),
+        None
+    );
+    assert_eq!(
+        best_match_for_platforms(&tied, "Resident Evil 4", Some(2023), &[48])
+            .unwrap()
+            .id,
+        200
+    );
+    // PS5 uniquely identifies the 2023 remake without a release year.
+    assert_eq!(
+        best_match_for_platforms(&tied, "Resident Evil 4", None, &[167])
+            .unwrap()
+            .id,
+        200
+    );
+
+    // Emulated SNES matches Super Famicom/SNES record instead of PC port.
+    let emu_hits = [
+        IgdbGame {
+            id: 300,
+            name: "Chrono Trigger".into(),
+            platforms: vec![6],
+            ..Default::default()
+        },
+        IgdbGame {
+            id: 301,
+            name: "Chrono Trigger".into(),
+            platforms: vec![19],
+            ..Default::default()
+        },
+    ];
+    assert_eq!(
+        best_match_for_platforms(&emu_hits, "Chrono Trigger", None, &[19, 58])
+            .unwrap()
+            .id,
+        301
     );
 }
 

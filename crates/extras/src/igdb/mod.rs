@@ -25,6 +25,7 @@ use irori_core::Runner;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
+use model::best_match_for_platforms;
 pub use model::{IgdbGame, ImageSize, SOURCE_NAME, TimeToBeat, best_match, fill_extra, image_url};
 
 use crate::util;
@@ -269,11 +270,24 @@ impl Client {
 
     /// Games named like `title`, IGDB's best matches first.
     pub async fn search(&self, title: &str) -> Result<Vec<IgdbGame>> {
+        self.search_for_platforms(title, &[]).await
+    }
+
+    /// Games named like `title`, optionally constrained to IGDB `platforms`.
+    pub(crate) async fn search_for_platforms(
+        &self,
+        title: &str,
+        platforms: &[u64],
+    ) -> Result<Vec<IgdbGame>> {
         if model::escape(title).is_empty() {
             return Ok(Vec::new());
         }
-        self.query("games", &model::search_query(title), model::parse_games)
-            .await
+        self.query(
+            "games",
+            &model::search_query_for_platforms(title, platforms),
+            model::parse_games,
+        )
+        .await
     }
 
     /// Game `id`, if IGDB has it.
@@ -318,6 +332,8 @@ pub struct Lookup {
     pub app_name: String,
     pub title: String,
     pub release_year: Option<u32>,
+    /// Official IGDB platform IDs known for this game; empty leaves search unconstrained.
+    pub platforms: Vec<u64>,
     /// Verified Steam App ID (own or linked), queried via `external_games` before title search.
     pub steam_app_id: Option<u32>,
     /// The user's choice (`iroriIgdbId`): an IGDB id or [`IGDB_NONE`];
@@ -331,14 +347,33 @@ pub fn cache_dir() -> PathBuf {
 }
 
 fn cache_file(dir: &Path, lookup: &Lookup) -> PathBuf {
-    // The choice is part of the name, so changing it reads the game again.
-    let choice = lookup
-        .chosen
-        .as_deref()
-        .map(|c| format!("-id{}", irori_core::paths::sanitize(c)))
-        .unwrap_or_default();
+    // Include choice, non-native Steam link, and platform IDs so changes and
+    // platform constraints read their own cache entries without stale hits.
+    let suffix = if let Some(c) = lookup.chosen.as_deref() {
+        format!("-id{}", irori_core::paths::sanitize(c))
+    } else {
+        let mut out = String::new();
+        if lookup.runner != Runner::Steam
+            && let Some(app) = lookup.steam_app_id
+        {
+            out.push_str(&format!("-s{app}"));
+        }
+        if !lookup.platforms.is_empty() {
+            let mut ids = lookup.platforms.clone();
+            ids.sort_unstable();
+            ids.dedup();
+            out.push_str("-p");
+            for (ix, id) in ids.iter().enumerate() {
+                if ix > 0 {
+                    out.push('_');
+                }
+                out.push_str(&id.to_string());
+            }
+        }
+        out
+    };
     dir.join(format!(
-        "{}-{}{choice}.json",
+        "{}-{}{suffix}.json",
         lookup.runner.id(),
         irori_core::paths::sanitize(&lookup.app_name)
     ))
@@ -419,8 +454,16 @@ pub async fn game_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<Op
             match by_steam {
                 Some(found) => Some(found),
                 None => {
-                    let results = client.search(&lookup.title).await?;
-                    best_match(&results, &lookup.title, lookup.release_year).cloned()
+                    let results = client
+                        .search_for_platforms(&lookup.title, &lookup.platforms)
+                        .await?;
+                    best_match_for_platforms(
+                        &results,
+                        &lookup.title,
+                        lookup.release_year,
+                        &lookup.platforms,
+                    )
+                    .cloned()
                 }
             }
         }
@@ -432,225 +475,4 @@ pub async fn game_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<Op
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use irori_test_server::{Req, Resp, TestServer};
-
-    use super::*;
-
-    fn creds() -> Credentials {
-        Credentials::new(" id-1 ", "secret-1").unwrap()
-    }
-
-    fn form(req: &Req) -> Vec<(String, String)> {
-        url::form_urlencoded::parse(&req.body)
-            .into_owned()
-            .collect()
-    }
-
-    /// Twitch's token endpoint and IGDB's games endpoint. The first token
-    /// is refused by IGDB once, as an expired one would be.
-    fn server(tokens: Arc<AtomicUsize>) -> TestServer {
-        TestServer::start(move |req| match (req.method.as_str(), req.path.as_str()) {
-            ("POST", "/token") => {
-                let f = form(req);
-                let has = |k: &str, v: &str| f.iter().any(|(a, b)| a == k && b == v);
-                if !(has("client_id", "id-1")
-                    && has("client_secret", "secret-1")
-                    && has("grant_type", "client_credentials"))
-                {
-                    return Resp::status(400);
-                }
-                let n = tokens.fetch_add(1, Ordering::SeqCst) + 1;
-                Resp::json(serde_json::json!({
-                    "access_token": format!("token-{n}"), "expires_in": 5_000_000, "token_type": "bearer"
-                }))
-            }
-            ("POST", "/v4/external_games") => {
-                let body = String::from_utf8_lossy(&req.body);
-                if body.contains("\"1145360\"") {
-                    Resp::json(serde_json::json!([{"game": 2}]))
-                } else {
-                    Resp::json(serde_json::json!([]))
-                }
-            }
-            ("POST", "/v4/games") => {
-                assert_eq!(req.header("Client-ID"), Some("id-1"));
-                if req.header("Authorization") == Some("Bearer token-1") {
-                    return Resp::status(401);
-                }
-                assert_eq!(req.header("Authorization"), Some("Bearer token-2"));
-                let body = String::from_utf8_lossy(&req.body).to_string();
-                if body.starts_with("search \"Hades\"") {
-                    Resp::json(serde_json::json!([
-                        {"id": 2, "name": "Hades II", "first_release_date": 1715212800},
-                        {"id": 1, "name": "Hades", "summary": "Defy the god of the dead.",
-                         "first_release_date": 1600300800, "cover": {"id": 1, "image_id": "co1"}}
-                    ]))
-                } else if body.contains("where id = 2;") {
-                    Resp::json(serde_json::json!([{"id": 2, "name": "Hades II"}]))
-                } else {
-                    Resp::json(serde_json::json!([]))
-                }
-            }
-            ("POST", "/v4/game_time_to_beats") => {
-                assert_eq!(req.header("Client-ID"), Some("id-1"));
-                if req.header("Authorization") == Some("Bearer token-1") {
-                    return Resp::status(401);
-                }
-                let body = String::from_utf8_lossy(&req.body);
-                if body.contains("where game_id = 1;") {
-                    Resp::json(serde_json::json!([{
-                        "id": 99,
-                        "hastily": 91800,
-                        "normally": 217000,
-                        "completely": 374400,
-                        "count": 42
-                    }]))
-                } else if body.contains("where game_id = 3;") {
-                    Resp::json(serde_json::json!([{"id": 100, "hastily": 0, "count": 0}]))
-                } else {
-                    Resp::json(serde_json::json!([]))
-                }
-            }
-            _ => Resp::status(404),
-        })
-    }
-
-    fn client(s: &TestServer) -> Client {
-        Client::with_endpoints(
-            creds(),
-            Endpoints {
-                token: s.url("/token"),
-                api: s.url("/v4"),
-            },
-            Duration::from_millis(1),
-        )
-    }
-
-    #[tokio::test]
-    async fn finds_caches_and_honours_the_users_choice() {
-        let tokens = Arc::new(AtomicUsize::new(0));
-        let s = server(tokens.clone());
-        let c = client(&s);
-        let dir = tempfile::tempdir().unwrap();
-        let mut lookup = Lookup {
-            runner: Runner::Sideload,
-            app_name: "abc".into(),
-            title: "Hades".into(),
-            release_year: None,
-            steam_app_id: None,
-            chosen: None,
-        };
-        let found = game_for(&c, dir.path(), &lookup).await.unwrap().unwrap();
-        assert_eq!(found.id, 1);
-        assert_eq!(found.summary.as_deref(), Some("Defy the god of the dead."));
-        // The refused token was replaced once.
-        assert_eq!(tokens.load(Ordering::SeqCst), 2);
-        let asked = s.requests().len();
-        // Cached: IGDB isn't asked again.
-        assert_eq!(
-            game_for(&c, dir.path(), &lookup).await.unwrap(),
-            Some(found)
-        );
-        assert_eq!(s.requests().len(), asked);
-
-        lookup.chosen = Some("2".into());
-        let chosen = game_for(&c, dir.path(), &lookup).await.unwrap().unwrap();
-        assert_eq!(chosen.name, "Hades II");
-        lookup.chosen = Some(IGDB_NONE.into());
-        assert_eq!(game_for(&c, dir.path(), &lookup).await.unwrap(), None);
-
-        lookup.chosen = None;
-        lookup.app_name = "other".into();
-        lookup.title = "Nothing Like It".into();
-        assert_eq!(game_for(&c, dir.path(), &lookup).await.unwrap(), None);
-        assert_eq!(cached(dir.path(), &lookup).await, Some(None));
-
-        // Steam external_games ID resolves before title search.
-        let by_steam = Lookup {
-            runner: Runner::Steam,
-            app_name: "1145360".into(),
-            title: "Unrelated Local Title".into(),
-            release_year: None,
-            steam_app_id: Some(1145360),
-            chosen: None,
-        };
-        let steam_hit = game_for(&c, dir.path(), &by_steam).await.unwrap().unwrap();
-        assert_eq!(steam_hit.id, 2);
-    }
-
-    #[tokio::test]
-    async fn refused_credentials_say_so_without_the_secret() {
-        let s = server(Arc::new(AtomicUsize::new(0)));
-        let c = Client::with_endpoints(
-            Credentials::new("id-1", "wrong").unwrap(),
-            Endpoints {
-                token: s.url("/token"),
-                api: s.url("/v4"),
-            },
-            Duration::from_millis(1),
-        );
-        let e = c.verify().await.unwrap_err();
-        assert_eq!(
-            e.downcast_ref::<IgdbError>(),
-            Some(&IgdbError::BadCredentials)
-        );
-        assert!(!format!("{e:#}").contains("wrong"));
-        assert!(!format!("{c:?}").contains("wrong"));
-        assert!(Credentials::new("id", " ").is_none());
-    }
-
-    #[tokio::test]
-    async fn spaces_requests_to_the_limit() {
-        let limiter = RateLimiter::new(Duration::from_millis(40));
-        let start = Instant::now();
-        for _ in 0..4 {
-            limiter.wait().await;
-        }
-        // The first goes at once; each later one waits its turn.
-        assert!(start.elapsed() >= Duration::from_millis(120));
-    }
-
-    #[tokio::test]
-    async fn time_to_beat_queries_maps_and_caches() {
-        let tokens = Arc::new(AtomicUsize::new(0));
-        let s = server(tokens);
-        let c = client(&s);
-        let dir = tempfile::tempdir().unwrap();
-
-        let ttb = time_to_beat_for(&c, dir.path(), 1).await.unwrap().unwrap();
-        assert_eq!(
-            ttb,
-            TimeToBeat {
-                hastily: Some(91800),
-                normally: Some(217000),
-                completely: Some(374400),
-                count: 42,
-            }
-        );
-        let hltb = ttb.to_hltb().unwrap();
-        assert_eq!(hltb.minutes, [1530, 3617, 6240]);
-        assert_eq!(
-            (hltb.main_story, hltb.main_extra, hltb.completionist),
-            (26, 60, 104)
-        );
-        assert_eq!(hltb.durations()[0], 25.5);
-        assert_eq!(hltb.game_web_link, None);
-
-        // Cached: second call makes no network request.
-        let asked = s.requests().len();
-        assert_eq!(
-            time_to_beat_for(&c, dir.path(), 1).await.unwrap(),
-            Some(ttb)
-        );
-        assert_eq!(s.requests().len(), asked);
-
-        // Zero-only or empty response maps to None and caches the negative hit.
-        assert_eq!(time_to_beat_for(&c, dir.path(), 3).await.unwrap(), None);
-        assert_eq!(cached_time_to_beat(dir.path(), 3).await, Some(None));
-        assert_eq!(time_to_beat_for(&c, dir.path(), 999).await.unwrap(), None);
-    }
-}
+mod tests;

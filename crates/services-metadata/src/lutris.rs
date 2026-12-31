@@ -117,6 +117,12 @@ impl MetadataService {
             return;
         }
         if !explicitly_pinned
+            && id.runner == irori_core::Runner::Psn
+            && !matches!(self.steam_link(&game), crate::SteamLink::Chosen(_))
+        {
+            return;
+        }
+        if !explicitly_pinned
             && !crate::store_facts::needs_lutris_metadata(&game, info, library.release_date(&game))
         {
             return;
