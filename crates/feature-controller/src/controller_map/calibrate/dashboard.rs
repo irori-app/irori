@@ -9,8 +9,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
-    div, rems,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, rems,
 };
 use irori_ui::components::CapsuleBtnVariant as V;
 use irori_ui::gamepad::bindings::CALIBRATION_ORDER;
@@ -180,18 +180,16 @@ impl ButtonMapPanel {
             cx.theme().radius,
             cx.theme().mono_font_family.clone(),
         );
-        let (t_btn, t_key, t_raw, t_tr) = if left {
+        let (t_btn, t_key, t_tr) = if left {
             (
                 PadButton::LeftTrigger,
                 "settings.controller_map.cal.left_trigger",
-                snap.left_trigger,
                 &self.calibrate.left_trigger,
             )
         } else {
             (
                 PadButton::RightTrigger,
                 "settings.controller_map.cal.right_trigger",
-                snap.right_trigger,
                 &self.calibrate.right_trigger,
             )
         };
@@ -223,7 +221,7 @@ impl ButtonMapPanel {
                 .child(txt_xs_bold(val, vc).when(m_on, |d| d.font_family(mono.clone())))
         };
 
-        let t_val = t_raw.clamp(0.0, 1.0);
+        let t_val = snap.button_level(t_btn);
         let (t_pct, pk, rel) = (
             (t_val * 100.0).round() as u32,
             (t_tr.peak * 100.0).round() as u32,
@@ -359,8 +357,9 @@ impl ButtonMapPanel {
             );
 
         v_flex()
+            .debug_selector(move || format!("test-{}-panel", if left { "left" } else { "right" }))
             .flex_1()
-            .min_w(rems(11.5))
+            .min_w(rems(super::MIN_WING_REM))
             .max_w(rems(wing_max_w))
             .gap_2()
             .child(trigger_box)

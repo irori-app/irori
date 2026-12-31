@@ -67,7 +67,7 @@ fn control(item: Item, text: SharedString, cx: &Context<ButtonMapPanel>) -> Butt
 }
 
 impl Studio {
-    fn field(&self, item: Item, kind: ControllerKind) -> (SharedString, SharedString) {
+    pub(super) fn field(&self, item: Item, kind: ControllerKind) -> (SharedString, SharedString) {
         let chosen = self.draft.selected();
         match item {
             Item::Profile => (
@@ -134,11 +134,16 @@ impl Studio {
             ),
             Item::Device => (
                 t("settings.controller_map.studio.device"),
-                self.devices
-                    .targets
-                    .get(self.device)
-                    .map(|(_, name)| name.clone().into())
-                    .unwrap_or_else(|| t("settings.controller_map.universal.missing")),
+                self.device
+                    .and_then(|index| self.devices.targets.get(index))
+                    .map(|(id, name)| universal::device_name(&self.devices.targets, id, name))
+                    .unwrap_or_else(|| {
+                        if self.devices.targets.is_empty() {
+                            t("settings.controller_map.universal.missing")
+                        } else {
+                            t("game.common.select")
+                        }
+                    }),
             ),
             Item::Game => (
                 t("settings.gamescope.stage_game"),
@@ -157,8 +162,14 @@ impl Studio {
         match item {
             Item::Listen => t("settings.controller_map.studio.listen"),
             Item::Undo => t("settings.mods_quick.undo"),
+            Item::Link if self.discovering => t("settings.common.loading"),
+            Item::Link
+                if !cfg!(windows) && self.device.is_none() && !self.devices.targets.is_empty() =>
+            {
+                t("game.common.select")
+            }
             Item::Link => {
-                if self.linked(cx) {
+                if self.linked(cx) || (!cfg!(windows) && self.devices.targets.is_empty()) {
                     t("settings.saves.ludusavi_check_again")
                 } else {
                     t("settings.controller_map.universal.link")
@@ -231,7 +242,18 @@ impl Studio {
                 .button_for(input, kind)
                 .map(|b| key(render_button_badge(b, kind, cx), label))
         };
-        if status.is_empty() {
+        if self.previewing {
+            hints = hints.child(
+                row()
+                    .gap_1p5()
+                    .child(render_button_badge(PadButton::Start, kind, cx))
+                    .child("/")
+                    .child(key(
+                        render_text_keycap("Esc", cx),
+                        t("settings.controller_map.job.back"),
+                    )),
+            );
+        } else if status.is_empty() {
             let current = self.items().get(self.cursor).copied();
             let osk = self.keyboard.is_some();
             hints = hints.child(key(
@@ -266,7 +288,9 @@ impl Studio {
                 })
                 .child(status);
         }
-        let close = if self.confirm == Some(Item::Close) {
+        let close = if self.previewing {
+            t("settings.controller_map.cal.rumble_stop")
+        } else if self.confirm == Some(Item::Close) {
             t("settings.optiscaler.discard")
         } else if self.confirm.is_some()
             || self.listening
@@ -366,14 +390,32 @@ impl Studio {
         }
         let message = match item {
             Item::Preview => {
-                return line.py_2().child(
-                    div()
-                        .text_sm()
-                        .child(t("settings.controller_map.studio.preview")),
+                if self.previewing {
+                    return line.py_2().child(
+                        div()
+                            .text_sm()
+                            .text_color(c.success_fg)
+                            .child(t("settings.controller_map.studio.press")),
+                    );
+                }
+                let badge = self
+                    .pad
+                    .button_for(GamepadInput::Confirm, kind)
+                    .map(|b| irori_ui_dialogs::controller_ui::render_button_badge(b, kind, cx));
+                return line.child(
+                    control(item, t("settings.controller_map.studio.preview"), cx)
+                        .w_full()
+                        .ghost()
+                        .disabled(self.busy)
+                        .children(badge),
                 );
             }
             Item::Assign if self.dirty(cx) || self.local.matching(&self.draft.layout).is_none() => {
                 t("settings.controller_map.studio.local")
+            }
+            Item::Link if self.discovering => "".into(),
+            Item::Link if !cfg!(windows) && self.devices.targets.is_empty() => {
+                t("settings.controller_map.universal.discovery")
             }
             Item::Link if !self.linked(cx) => t("game.steam_link.not_linked"),
             Item::Link if !cfg!(target_os = "linux") => {
@@ -561,7 +603,9 @@ impl Studio {
             .rounded_lg()
             .p_1()
             .bg(c.muted_bg.opacity(0.53))
-            .child(shoulder(GamepadInput::PrevPage));
+            .when(!self.previewing && self.trial.is_none(), |r| {
+                r.child(shoulder(GamepadInput::PrevPage))
+            });
         for page in PAGES {
             let button = Button::new(ElementId::Name(format!("studio-tab-{page:?}").into()))
                 .debug_selector(move || format!("studio-tab-{page:?}"))
@@ -583,7 +627,9 @@ impl Studio {
                 button.ghost()
             });
         }
-        tabs.child(shoulder(GamepadInput::NextPage))
+        tabs.when(!self.previewing && self.trial.is_none(), |r| {
+            r.child(shoulder(GamepadInput::NextPage))
+        })
     }
     pub(super) fn shortcut(&self, kind: ControllerKind, input: GamepadInput) -> &'static str {
         self.pad

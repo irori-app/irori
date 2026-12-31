@@ -107,6 +107,26 @@ fn internal_preview_honors_thresholds_and_releases_on_neutral() {
 }
 
 #[test]
+fn digital_trigger_preview_uses_the_same_level_as_the_diagram() {
+    let layout = Preferences::default().resolve(DESK).unwrap();
+    for button in [PadButton::LeftTrigger, PadButton::RightTrigger] {
+        let binding = layout
+            .bindings
+            .iter()
+            .find(|b| b.input == source(button))
+            .unwrap();
+        let mut snap = LivePadSnapshot {
+            pressed_mask: gamepad::telemetry::button_bit(button),
+            ..Default::default()
+        };
+        assert_eq!(draft::active(binding, &snap), std::slice::from_ref(binding));
+        snap.left_trigger = 0.1;
+        snap.right_trigger = 0.1;
+        assert!(draft::active(binding, &snap).is_empty());
+    }
+}
+
+#[test]
 fn revision_cannot_clobber_other_updates_and_invalidates_local_link() {
     let mut p = Preferences::default();
     let mut old = p.resolve(DESK).unwrap();
@@ -209,7 +229,8 @@ fn controller_studio_gamepad_creates_and_assigns_without_changing_global(cx: &mu
         assert_eq!(s.page, Page::Test);
         assert!(s.trial.is_none() && s.confirm.is_none() && s.notice.is_none());
     });
-    press(Start, cx);
+    press(Start, cx); // Exit the local preview.
+    press(RightShoulder, cx);
     press(North, cx);
     press(South, cx);
     cx.update_window(handle, |_, w, cx| {
@@ -333,6 +354,136 @@ fn controller_studio_cancel_and_release_do_not_save_or_keep_the_device(cx: &mut 
                 .is_empty()
         );
     });
+}
+
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn studio_asks_which_identical_controller_to_use_and_never_retargets_an_absent_one(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _) = open_host(cx);
+    let view = cx
+        .update_window(handle, |_, w, cx| open_editor(None, None, w, cx))
+        .unwrap();
+    wait_for(&view, cx, |s| s.library.is_some() && !s.discovering);
+    cx.update_window(handle, |_, w, cx| {
+        view.update(cx, |panel, cx| {
+            let s = panel.studio.as_mut().unwrap();
+            s.go(Page::Test);
+            s.draft = Draft::new(Preferences::default().resolve(DESK).unwrap());
+            s.devices.targets = vec![
+                ("pad-1".into(), "Pro".into()),
+                ("pad-2".into(), "Pro".into()),
+            ];
+            s.reset_name(w, cx);
+            let name = |s: &Studio| s.field(Item::Device, ControllerKind::Xbox).1;
+            assert_eq!(name(s), t("game.common.select"));
+            s.apply(Item::Device, 1, w, cx);
+            let first = name(s);
+            s.apply(Item::Device, 1, w, cx);
+            assert_ne!(name(s), first);
+            s.local.beta = true;
+            s.local.links.insert(
+                DESK.into(),
+                service::Link {
+                    layout: s.draft.layout.clone(),
+                    target: "pad-2".into(),
+                    output: String::new(),
+                },
+            );
+            s.reset_name(w, cx);
+            assert!(s.linked(cx));
+            s.devices.targets.pop();
+            s.reset_name(w, cx);
+            assert_eq!(name(s), t("game.common.select"));
+            assert!(s.disabled(Item::Trial, cx));
+            s.devices.targets.clear();
+            s.reset_name(w, cx);
+            assert!(s.disabled(Item::Trial, cx));
+            assert_eq!(s.local.links[DESK].target, "pad-2");
+            s.apply(Item::Link, 1, w, cx);
+            assert!(s.disabled(Item::Link, cx));
+            assert!(!s.disabled(Item::Preview, cx));
+            assert!(s.confirm.is_none() && s.trial.is_none());
+        })
+    })
+    .unwrap();
+    press(PadButton::East, cx);
+}
+
+#[gpui_kit::test]
+fn local_preview_captures_buttons_without_editing_or_leaving_the_page(cx: &mut TestAppContext) {
+    use PadButton::*;
+    let (handle, _) = open_host(cx);
+    let view = cx
+        .update_window(handle, |_, w, cx| open_editor(None, None, w, cx))
+        .unwrap();
+    wait_for(&view, cx, |s| s.library.is_some());
+    press(RightShoulder, cx);
+    press(South, cx);
+    for btn in [
+        DPadDown,
+        DPadLeft,
+        DPadUp,
+        DPadRight,
+        LeftShoulder,
+        RightShoulder,
+        LeftTrigger,
+        RightTrigger,
+        South,
+        West,
+        North,
+        Select,
+        Guide,
+        LeftStickClick,
+        RightStickClick,
+        East,
+    ] {
+        press(btn, cx);
+        cx.read(|cx| {
+            let s = view.read(cx).studio.as_ref().unwrap();
+            assert_eq!(s.page, Page::Test, "{btn:?}");
+            assert_eq!(s.items()[s.cursor], Item::Preview, "{btn:?}");
+            assert_eq!(s.destination, local_platform());
+            assert!(s.trial.is_none() && s.confirm.is_none() && !s.dirty(cx));
+            assert!(gamepad::is_capturing(cx));
+        });
+    }
+    press(Start, cx);
+    press(DPadDown, cx);
+    cx.read(|cx| {
+        let s = view.read(cx).studio.as_ref().unwrap();
+        assert_eq!(s.items()[s.cursor], Item::Platform);
+    });
+    press(East, cx);
+    cx.read(|cx| assert!(!gamepad::is_capturing(cx)));
+}
+
+#[gpui_kit::test]
+fn timed_trial_keeps_the_live_diagram_responsive_without_navigating(cx: &mut TestAppContext) {
+    let (handle, _) = open_host(cx);
+    let view = cx
+        .update_window(handle, |_, w, cx| open_editor(None, None, w, cx))
+        .unwrap();
+    wait_for(&view, cx, |s| s.library.is_some());
+    cx.update_window(handle, |_, w, cx| {
+        view.update(cx, |panel, cx| {
+            let s = panel.studio.as_mut().unwrap();
+            s.go(Page::Test);
+            let (stop, _cancel) = tokio::sync::oneshot::channel();
+            s.trial = Some(stop);
+            s.busy = true;
+            let mut snap = LivePadSnapshot::default();
+            s.motion.prime(&snap);
+            snap.left_stick = (0., 1.);
+            assert!(s.on_snapshot(&snap, w, cx));
+            assert_eq!(s.cursor, 0);
+            s.cancel_trial();
+            s.busy = false;
+        })
+    })
+    .unwrap();
+    press(PadButton::East, cx);
 }
 
 #[gpui_kit::test]

@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Styrkors ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Styrkors ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "Kontrollsystem",
   "settings.controller_map.universal.fallback": "Använd Irori som reserv",
   "settings.controller_map.universal.missing": "Inte tillgänglig",

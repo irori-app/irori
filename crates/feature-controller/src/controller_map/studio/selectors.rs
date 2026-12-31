@@ -42,14 +42,19 @@ impl Studio {
                 (i, choices.iter().map(|k| label(k, kind)).collect())
             }
             Item::Platform => (self.destination, (0..4).map(platform).collect()),
-            Item::Device => (
-                self.device,
-                self.devices
-                    .targets
-                    .iter()
-                    .map(|(_, name)| name.clone().into())
-                    .collect(),
-            ),
+            Item::Device => {
+                let targets = &self.devices.targets;
+                let mut names = Vec::new();
+                if self.device.is_none() {
+                    names.push(t("game.common.select"));
+                }
+                names.extend(
+                    targets
+                        .iter()
+                        .map(|(id, name)| universal::device_name(targets, id, name)),
+                );
+                (self.device.unwrap_or(0), names)
+            }
             Item::Game => {
                 let Some(data) = &self.library else {
                     return (0, Vec::new());

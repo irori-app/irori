@@ -27,7 +27,7 @@ use irori_ui::theme::UiColors;
 use crate::controllers::render_connection_badge;
 use irori_ui::settings_widgets::CAPSULE_RADIUS;
 
-use super::calibrate::RumbleSide;
+use super::calibrate::{self, RumbleSide};
 use super::universal::bindings;
 use super::wizard::{calibration_button_name, calibration_cap_label};
 use super::{
@@ -483,17 +483,32 @@ impl ButtonMapPanel {
                 )
                 .into_any_element()
         } else if is_test {
-            wrap_row()
+            let left = self.render_cal_stage_wing(true, live, shown, wing_max_w, cx);
+            let right = self.render_cal_stage_wing(false, live, shown, wing_max_w, cx);
+            let panels = wrap_row()
                 .w_full()
                 .min_w_0()
                 .justify_center()
-                .when(avail_w >= 80.0, |r| r.gap_6())
-                .when(avail_w < 80.0, |r| r.gap_3())
-                .py_1()
-                .child(self.render_cal_stage_wing(true, live, shown, wing_max_w, cx))
-                .child(diagram)
-                .child(self.render_cal_stage_wing(false, live, shown, wing_max_w, cx))
-                .into_any_element()
+                .gap_3()
+                .py_1();
+            // Keep the two measurements on the same row when the diagram
+            // and both minimum-width wings cannot fit side by side.
+            if avail_w < box_w + 2. * (calibrate::MIN_WING_REM + 0.75) {
+                v_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_3()
+                    .child(diagram)
+                    .child(panels.child(left).child(right))
+                    .into_any_element()
+            } else {
+                panels
+                    .when(avail_w >= 80., |r| r.gap_6())
+                    .child(left)
+                    .child(diagram)
+                    .child(right)
+                    .into_any_element()
+            }
         } else {
             h_flex()
                 .w_full()

@@ -54,7 +54,8 @@ impl Studio {
         let changed = self.motion.kind != Some(snap.kind);
         if changed || self.busy {
             self.motion.prime(snap);
-            return changed;
+            // A timed trial locks the editor, but telemetry still drives the diagram.
+            return changed || self.trial.is_some();
         }
         let edge = Motion::edge(&mut self.motion.left, snap.left_stick);
         let right = Motion::edge(&mut self.motion.right, snap.right_stick);

@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "十字键 ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "十字键 ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "手柄系统",
   "settings.controller_map.universal.fallback": "使用 Irori 作为备用方案",
   "settings.controller_map.universal.missing": "不可用",

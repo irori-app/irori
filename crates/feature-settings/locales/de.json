@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Steuerkreuz ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Steuerkreuz ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "Controller-System",
   "settings.controller_map.universal.fallback": "Irori als Ersatz verwenden",
   "settings.controller_map.universal.missing": "Nicht verfügbar",

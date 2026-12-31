@@ -2,7 +2,6 @@
 use super::{Binding, Layout, PadButton, Preferences, button};
 use irori_ui::gamepad::LivePadSnapshot;
 use irori_ui::gamepad::bindings::CALIBRATION_ORDER;
-use irori_ui::gamepad::telemetry::button_bit;
 use std::collections::VecDeque;
 
 pub(super) const KEYS: [&str; 34] = [
@@ -329,9 +328,10 @@ pub(super) fn active(b: &Binding, s: &LivePadSnapshot) -> Vec<Binding> {
             }
             x.hypot(y) > 0.05
         }
-        "trigger.left" => s.left_trigger > 0. && s.left_trigger >= ratio(b) as f32,
-        "trigger.right" => s.right_trigger > 0. && s.right_trigger >= ratio(b) as f32,
-        code => physical(code).is_some_and(|btn| s.pressed_mask & button_bit(btn) != 0),
+        code => physical(code).is_some_and(|btn| {
+            let level = s.button_level(btn);
+            level > 0. && level >= ratio(b) as f32
+        }),
     };
     if pressed { vec![b.clone()] } else { Vec::new() }
 }

@@ -13,27 +13,11 @@ use gpui_kit::{
 use irori_ui::appearance::hex;
 use irori_ui::gamepad::{
     LivePadSnapshot,
-    PadButton::{self, *},
+    PadButton::*,
     bindings::CALIBRATION_ORDER,
     drawing::{self, Part, Shape, Sprite},
 };
 use irori_ui::theme::UiColors;
-
-fn level(live: &LivePadSnapshot, button: PadButton) -> f32 {
-    let analog = match button {
-        LeftTrigger => live.left_trigger,
-        RightTrigger => live.right_trigger,
-        // The cap is always present. The click travels with it.
-        LeftStickClick | RightStickClick => return 1.,
-        _ => return if live.is_pressed(button) { 1. } else { 0. },
-    };
-    if analog == 0. && live.is_pressed(button) {
-        // Some devices only expose a digital trigger.
-        1.
-    } else {
-        analog.clamp(0., 1.)
-    }
-}
 
 fn travel((x, y): (f32, f32)) -> (f32, f32) {
     // Keep full diagonal deflection inside the circular gate.
@@ -75,15 +59,20 @@ impl ButtonMapPanel {
         let scale = w / drawing::ART_WIDTH;
         let (sw, sh) = Sprite::SHEET;
         for button in CALIBRATION_ORDER {
-            let amount = level(live, button);
-            if amount <= 0. {
-                continue;
-            }
             let axes = match button {
                 LeftStickClick => Some(live.left_stick),
                 RightStickClick => Some(live.right_stick),
                 _ => None,
             };
+            // A stick cap remains visible at rest and travels with its click.
+            let amount = if axes.is_some() {
+                1.
+            } else {
+                live.button_level(button)
+            };
+            if amount <= 0. {
+                continue;
+            }
             let (dx, dy) = axes.map(travel).unwrap_or_default();
             let (cx, cy) = drawing::spot(shape, Part::Button(button));
             let Sprite {
@@ -136,14 +125,14 @@ mod tests {
             right_trigger: 0.78,
             ..Default::default()
         };
-        assert_eq!(level(&live, LeftTrigger), 0.34);
-        assert_eq!(level(&live, RightTrigger), 0.78);
+        assert_eq!(live.button_level(LeftTrigger), 0.34);
+        assert_eq!(live.button_level(RightTrigger), 0.78);
         live.left_trigger = 1.1;
         live.right_trigger = 0.;
-        assert_eq!(level(&live, LeftTrigger), 1.);
-        assert_eq!(level(&live, RightTrigger), 1.);
+        assert_eq!(live.button_level(LeftTrigger), 1.);
+        assert_eq!(live.button_level(RightTrigger), 1.);
         live.pressed_mask = 0;
-        assert_eq!(level(&live, RightTrigger), 0.);
+        assert_eq!(live.button_level(RightTrigger), 0.);
     }
 
     #[test]
@@ -153,12 +142,12 @@ mod tests {
             live.pressed_mask |= button_bit(key);
         }
         for key in [DPadUp, DPadRight, South, Guide] {
-            assert_eq!(level(&live, key), 1.);
+            assert_eq!(live.button_level(key), 1.);
         }
         live.pressed_mask &= !button_bit(DPadUp);
-        assert_eq!(level(&live, DPadUp), 0.);
-        assert_eq!(level(&live, DPadRight), 1.);
-        assert_eq!(level(&live, North), 0.);
+        assert_eq!(live.button_level(DPadUp), 0.);
+        assert_eq!(live.button_level(DPadRight), 1.);
+        assert_eq!(live.button_level(North), 0.);
         let (x, y) = travel((1., -1.));
         assert!((x.hypot(y) - 12.).abs() < 0.001 && x == -y);
         assert_eq!(travel((0., 0.)), (0., 0.));

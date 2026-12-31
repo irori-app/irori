@@ -14,9 +14,10 @@ use irori_ui::gamepad::bindings::CALIBRATION_ORDER;
 use irori_ui::gamepad::telemetry::{
     CIRCULARITY_SECTORS, SECTOR_MIN_RADIUS, button_bit, record_circularity_sector,
 };
-use irori_ui::gamepad::{LivePadSnapshot, RumblePattern};
+use irori_ui::gamepad::{LivePadSnapshot, PadButton, RumblePattern};
 use irori_ui::theme::UiColors;
 
+pub(super) const MIN_WING_REM: f32 = 11.5;
 const MIN_CIRCULARITY_SECTORS: usize = 8;
 const DRIFT_WARN_THRESHOLD: f32 = 0.04;
 const DRIFT_MAX_REST_RADIUS: f32 = 0.25;
@@ -158,8 +159,10 @@ impl CalibrateState {
             self.left_stick.merge_sectors(&snap.left_sectors);
             self.right_stick.merge_sectors(&snap.right_sectors);
         }
-        self.left_trigger.record(snap.left_trigger);
-        self.right_trigger.record(snap.right_trigger);
+        self.left_trigger
+            .record(snap.button_level(PadButton::LeftTrigger));
+        self.right_trigger
+            .record(snap.button_level(PadButton::RightTrigger));
     }
 
     pub fn active_rumble(&self) -> Option<RumbleSide> {

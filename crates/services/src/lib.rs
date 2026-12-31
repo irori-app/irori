@@ -93,10 +93,11 @@ pub mod power;
 pub mod prefixes;
 mod programs;
 pub use irori_services_userdata::related;
+#[path = "system/controllers.rs"]
+mod controllers;
 #[path = "launch_support/running.rs"]
 mod running;
-pub use irori_services_hardware::sc_controller;
-pub use irori_services_hardware::universal;
+pub use irori_services_hardware::{sc_controller, universal};
 #[path = "system/satellite_wiring.rs"]
 mod satellite_wiring;
 #[path = "system/screen.rs"]
@@ -143,7 +144,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use irori_core::{Event, EventBus, Notice, NoticeLevel, Runner, SessionExpired};
-use irori_settings_schema::{AppSettings, DynStore, SettingsFn, controller_prefs};
+use irori_settings_schema::{AppSettings, DynStore, SettingsFn};
 use parking_lot::{Mutex, RwLock};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, broadcast};
@@ -564,16 +565,7 @@ impl Backend {
             backend.hw.start_now_playing_watcher();
             backend.start_sleep_watcher();
             backend.sync_dsu_server();
-            let notices = backend.bus.clone();
-            backend.spawn(async move {
-                if let Err(err) = Box::pin(universal::recover()).await {
-                    tracing::warn!("controller recovery: {err:#}");
-                    notices.startup_notice(
-                        irori_core::Notice::new(irori_core::NoticeLevel::Warning, "Controller")
-                            .keys("shell.notice.controller_recovery", None, &[]),
-                    );
-                }
-            });
+            backend.recover_controller_session();
         }
         Ok(backend)
     }
@@ -1459,21 +1451,6 @@ impl Backend {
                     tracing::debug!(hibernated, "hibernated idle extension workers");
                 }
             });
-        }
-    }
-
-    /// Discover external Linux SC Controller daemon and `.sccprofile` profiles.
-    pub fn sc_controller_status(&self) -> sc_controller::ScControllerStatus {
-        if self.isolated {
-            return sc_controller::ScControllerStatus::default();
-        }
-        sc_controller::detect()
-    }
-
-    /// Sync SDL controller remap profile files to disk (skipped in isolated test backends).
-    pub fn sync_controller_profiles(&self, prefs: &controller_prefs::ControllerPrefs) {
-        if !self.isolated {
-            prefs.sync_profile_files(irori_core::Paths::get());
         }
     }
 

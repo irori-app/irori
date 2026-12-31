@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "D-pad ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "D-pad ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "Sistem de control",
   "settings.controller_map.universal.fallback": "Folosește Irori ca rezervă",
   "settings.controller_map.universal.missing": "Indisponibil",

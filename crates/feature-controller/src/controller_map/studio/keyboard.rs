@@ -13,6 +13,7 @@ impl Studio {
         if self.busy || !self.has_text_field() {
             return;
         }
+        self.previewing = false;
         self.confirm = None;
         self.sharing.conflict = None;
         self.keyboard = self.keyboard.is_none().then(OskState::for_password);

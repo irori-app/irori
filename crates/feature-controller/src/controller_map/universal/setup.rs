@@ -54,20 +54,7 @@ impl Setup {
         choices
             .targets
             .iter()
-            .map(|(id, label)| {
-                let shown = if label.is_empty() {
-                    id.to_owned()
-                } else if choices
-                    .targets
-                    .iter()
-                    .any(|(other, name)| other != id && name == label)
-                {
-                    format!("{label} · {id}")
-                } else {
-                    label.clone()
-                };
-                (id.clone(), shown.into())
-            })
+            .map(|(id, name)| (id.clone(), device_name(&choices.targets, id, name)))
             .collect()
     }
 }

@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Křížový ovladač ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Křížový ovladač ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "Systém ovladače",
   "settings.controller_map.universal.fallback": "Použít Irori jako zálohu",
   "settings.controller_map.universal.missing": "Nedostupné",

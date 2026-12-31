@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Krzyżak ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Krzyżak ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "System kontrolera",
   "settings.controller_map.universal.fallback": "Użyj Irori jako opcji zapasowej",
   "settings.controller_map.universal.missing": "Niedostępny",

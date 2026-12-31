@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "十字キー ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "十字キー ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "コントローラー方式",
   "settings.controller_map.universal.fallback": "代替として Irori を使用",
   "settings.controller_map.universal.missing": "利用不可",

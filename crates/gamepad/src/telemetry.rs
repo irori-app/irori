@@ -140,6 +140,21 @@ impl Default for LivePadSnapshot {
 }
 
 impl LivePadSnapshot {
+    /// Normalized travel for triggers, or a binary level on digital-only pads.
+    /// Keep the measured travel when a controller reports both signals.
+    pub fn button_level(&self, button: PadButton) -> f32 {
+        let travel = match button {
+            PadButton::LeftTrigger => self.left_trigger,
+            PadButton::RightTrigger => self.right_trigger,
+            _ => 0.,
+        };
+        if travel == 0. && self.is_pressed(button) {
+            1.
+        } else {
+            travel.clamp(0., 1.)
+        }
+    }
+
     /// Whether `button` is currently held down in this snapshot.
     pub fn is_pressed(&self, button: PadButton) -> bool {
         (self.pressed_mask & button_bit(button)) != 0

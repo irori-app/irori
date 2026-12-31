@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Direcional ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Direcional ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "Sistema de comando",
   "settings.controller_map.universal.fallback": "Usar o Irori como alternativa",
   "settings.controller_map.universal.missing": "Indisponível",

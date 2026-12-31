@@ -44,7 +44,7 @@ struct Lease {
 pub struct Session {
     pub route: Route,
     lease: Option<Lease>,
-    _native: Option<File>,
+    native_guard: Option<File>,
 }
 
 trait Endpoint: Sync {
@@ -153,7 +153,7 @@ impl Session {
         Self {
             route,
             lease: None,
-            _native: None,
+            native_guard: None,
         }
     }
 
@@ -168,7 +168,13 @@ impl Session {
     }
     fn shared_in(route: Route, root: &Path) -> Self {
         let Ok(lock) = lock_file(root) else {
-            return Self::plain(route);
+            // Preserve native input on read-only installs only when no pending
+            // external switch could be hidden by the failed lock open.
+            return Self::plain(if matches!(journal(root).try_exists(), Ok(false)) {
+                route
+            } else {
+                Route::Conflict
+            });
         };
         if lock.try_lock_shared().is_err() || journal(root).try_exists().unwrap_or(true) {
             return Self::plain(Route::Conflict);
@@ -176,12 +182,12 @@ impl Session {
         Self {
             route,
             lease: None,
-            _native: Some(lock),
+            native_guard: Some(lock),
         }
     }
     pub async fn start(mode: Mode, prefs: &Preferences, profile: &str, can_follow: bool) -> Self {
         let session = Self::select(mode, prefs, profile, can_follow).await;
-        if session.route.native() {
+        if session.route.native() && session.native_guard.is_none() {
             return Self::shared(session.route);
         }
         session
@@ -199,15 +205,20 @@ impl Session {
         let Some(layout) = prefs.resolve(profile) else {
             return Self::plain(Route::Fallback);
         };
-        let root = root();
-        let Ok(lock) = reserve(&root) else {
-            return Self::plain(Route::Conflict);
+        Self::external_in(&layout, &root()).await
+    }
+
+    async fn external_in(layout: &super::Layout, root: &Path) -> Self {
+        let Ok(lock) = reserve(root) else {
+            // A game using native remaps can coexist with another native game.
+            // An exclusive owner or a pending journal still blocks both routes.
+            return Self::shared_in(Route::Fallback, root);
         };
-        let path = journal(&root);
+        let path = journal(root);
         if path.try_exists().unwrap_or(true) {
             return Self::plain(Route::Conflict);
         }
-        let change = match check(&layout).await {
+        let change = match check(layout).await {
             Ok(c) => c,
             Err(error) => {
                 tracing::warn!("controller profile unavailable: {error:#}");
@@ -274,7 +285,7 @@ impl Session {
         Self {
             route: Route::External,
             lease: Some(lease),
-            _native: None,
+            native_guard: None,
         }
     }
 
@@ -480,6 +491,18 @@ mod tests {
     }
 
     #[test]
+    fn failed_lock_open_never_bypasses_an_existing_journal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("external.lock")).unwrap();
+        std::fs::write(journal(root), b"pending").unwrap();
+        assert_eq!(
+            Session::shared_in(Route::Fallback, root).route,
+            Route::Conflict
+        );
+    }
+
+    #[test]
     fn shared_native_reservations_are_exclusive_with_external_sessions() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
@@ -496,6 +519,33 @@ mod tests {
             Session::shared_in(Route::Native, root).route,
             Route::Conflict
         );
+    }
+
+    #[tokio::test]
+    async fn a_native_game_allows_safe_fallback_but_external_ownership_blocks_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let layout = Preferences::default()
+            .resolve(irori_settings_schema::controller_prefs::universal::SWAP)
+            .unwrap();
+        let first = Session::shared_in(Route::Native, root);
+        let second = Session::external_in(&layout, root).await;
+        assert_eq!(second.route, Route::Fallback);
+        drop(first);
+        assert!(reserve(root).is_err());
+        drop(second);
+        let (lease, _) = setup(root, false);
+        assert_eq!(
+            Session::external_in(&layout, root).await.route,
+            Route::Conflict
+        );
+        lease.save_journal().unwrap();
+        drop(lease);
+        assert_eq!(
+            Session::external_in(&layout, root).await.route,
+            Route::Conflict
+        );
+        assert!(journal(root).exists());
     }
 
     #[tokio::test]

@@ -8,16 +8,15 @@ impl Studio {
         self.target
             .update(cx, |field, cx| field.set_value("", w, cx));
         self.checked = None;
-        self.device = self
-            .local
-            .matching(&self.draft.base)
-            .and_then(|l| {
-                self.devices
-                    .targets
-                    .iter()
-                    .position(|(id, _)| id == &l.target)
-            })
-            .unwrap_or(0);
+        self.reset_device();
+    }
+
+    fn reset_device(&mut self) {
+        let targets = &self.devices.targets;
+        self.device = match self.local.matching(&self.draft.base) {
+            Some(link) => targets.iter().position(|(id, _)| id == &link.target),
+            None => (targets.len() == 1).then_some(0),
+        };
     }
 
     pub(super) fn dirty(&self, cx: &App) -> bool {
@@ -119,6 +118,10 @@ impl Studio {
         self.discover(cx);
     }
     fn discover(&mut self, cx: &mut Context<ButtonMapPanel>) {
+        if self.discovering {
+            return;
+        }
+        self.discovering = true;
         let task = irori_ui::run(cx, async {
             let local = service::local()?;
             let choices = service::choices().await.unwrap_or_default();
@@ -127,18 +130,28 @@ impl Studio {
         cx.spawn(async move |view, cx| {
             let result = task.await;
             view.update(cx, |p, cx| {
-                if let Some(s) = &mut p.studio
-                    && let Ok((local, choices)) = result
-                {
+                let Some(s) = &mut p.studio else { return };
+                s.discovering = false;
+                if let Ok((local, choices)) = result {
+                    let selected = s.items().get(s.cursor).copied();
                     s.local = local;
                     s.devices = choices;
-                    s.device = s
-                        .local
-                        .matching(&s.draft.base)
-                        .and_then(|l| s.devices.targets.iter().position(|(id, _)| id == &l.target))
-                        .unwrap_or(0);
-                    cx.notify();
+                    s.reset_device();
+                    if let Some(selected) = selected {
+                        let items = s.items();
+                        s.cursor = items
+                            .iter()
+                            .position(|i| *i == selected)
+                            .unwrap_or_else(|| s.cursor.min(items.len().saturating_sub(1)));
+                    }
+                    s.checked = None;
+                    if matches!(s.confirm, Some(Item::Link | Item::Trial)) {
+                        s.confirm = None;
+                    }
+                } else if s.page == Page::Test {
+                    s.notice = Some(t("settings.controller_map.universal.unavailable"));
                 }
+                cx.notify();
             })
             .ok();
         })
@@ -162,7 +175,7 @@ impl Studio {
     }
 
     pub(super) fn caps(&self) -> Option<&[String]> {
-        let id = &self.devices.targets.get(self.device)?.0;
+        let id = &self.devices.targets.get(self.device?)?.0;
         self.devices.capabilities.get(id).map(Vec::as_slice)
     }
 
@@ -171,7 +184,8 @@ impl Studio {
             self.notice = None;
             return;
         }
-        if self.trial.take().is_some()
+        if std::mem::take(&mut self.previewing)
+            || self.trial.take().is_some()
             || self.keyboard.take().is_some()
             || std::mem::take(&mut self.listening)
         {
@@ -224,9 +238,49 @@ impl Studio {
                     || self.name.read(cx).value().trim().is_empty()
                     || (item == Item::Save && self.custom() && !self.dirty(cx))
             }
+            Item::Link | Item::Trial if self.discovering => true,
             Item::Trial => !self.linked(cx),
             _ => false,
         }
+    }
+
+    fn choose_profile(
+        &mut self,
+        p: &Preferences,
+        delta: i32,
+        confirmed: bool,
+        w: &mut Window,
+        cx: &mut Context<ButtonMapPanel>,
+    ) {
+        let mut keys = vec![String::new()];
+        keys.extend(layout_choices(p, false).into_iter().map(|(id, _)| id));
+        let i = keys
+            .iter()
+            .position(|id| *id == self.draft.base.id)
+            .unwrap_or(0);
+        // Confirm the actual selection, even for a multi-step mouse menu
+        // selection or when the library changes before confirmation.
+        let selected_id = if confirmed && delta == 0 {
+            self.pending_profile.take()
+        } else {
+            keys.get(step(i, keys.len(), delta)).cloned()
+        };
+        let Some(id) = selected_id else { return };
+        if self.dirty(cx) && (!confirmed || delta != 0) {
+            self.pending_profile = Some(id);
+            self.confirm = Some(Item::Profile);
+            return;
+        }
+        let selected = if id.is_empty() {
+            blank(p)
+        } else {
+            let Some(layout) = p.resolve(&id) else { return };
+            layout
+        };
+        self.chose_profile = true;
+        self.draft = Draft::new(selected);
+        self.scroll.scroll_to_top_of_item(0);
+        self.reset_name(w, cx);
     }
 
     pub(super) fn apply(
@@ -253,6 +307,9 @@ impl Studio {
             return;
         }
         self.notice = None;
+        if item != Item::Preview {
+            self.previewing = false;
+        }
         if item != Item::Share {
             self.sharing.conflict = None;
         }
@@ -264,37 +321,7 @@ impl Studio {
             self.cursor = i;
         }
         match item {
-            Item::Profile => {
-                let mut keys = vec![String::new()];
-                keys.extend(layout_choices(p, false).into_iter().map(|(id, _)| id));
-                let i = keys
-                    .iter()
-                    .position(|id| *id == self.draft.base.id)
-                    .unwrap_or(0);
-                // Confirm the actual selection, even for a multi-step mouse menu
-                // selection or when the library changes before confirmation.
-                let selected_id = if confirmed && delta == 0 {
-                    self.pending_profile.take()
-                } else {
-                    keys.get(step(i, keys.len(), delta)).cloned()
-                };
-                let Some(id) = selected_id else { return };
-                if self.dirty(cx) && (!confirmed || delta != 0) {
-                    self.pending_profile = Some(id);
-                    self.confirm = Some(item);
-                    return;
-                }
-                let selected = if id.is_empty() {
-                    blank(p)
-                } else {
-                    let Some(layout) = p.resolve(&id) else { return };
-                    layout
-                };
-                self.chose_profile = true;
-                self.draft = Draft::new(selected);
-                self.scroll.scroll_to_top_of_item(0);
-                self.reset_name(w, cx);
-            }
+            Item::Profile => self.choose_profile(p, delta, confirmed, w, cx),
             Item::Source => {
                 let inputs = self.inputs();
                 let i = inputs
@@ -330,7 +357,14 @@ impl Studio {
                 self.focus_item();
             }
             Item::Device => {
-                self.device = step(self.device, self.devices.targets.len(), delta);
+                let count = self.devices.targets.len();
+                if count != 0 {
+                    self.device = Some(step(
+                        self.device.unwrap_or(0),
+                        count,
+                        delta - i32::from(self.device.is_none() && delta > 0),
+                    ));
+                }
                 self.checked = None;
             }
             Item::Game => {
@@ -393,6 +427,14 @@ impl Studio {
                     self.assign(cx)
                 }
             }
+            Item::Link if !cfg!(windows) && self.device.is_none() => {
+                if self.devices.targets.is_empty() {
+                    self.discover(cx);
+                } else if let Some(i) = self.items().iter().position(|i| *i == Item::Device) {
+                    self.cursor = i;
+                    self.focus_item();
+                }
+            }
             Item::Link | Item::Trial => {
                 if self.dirty(cx)
                     || p.resolve(&self.draft.base.id).as_ref() != Some(&self.draft.layout)
@@ -409,7 +451,12 @@ impl Studio {
                     _ => self.trial(cx),
                 }
             }
-            Item::Preview | Item::Close => {}
+            Item::Preview => {
+                self.previewing = !self.previewing;
+                self.scroll.scroll_to_top_of_item(0);
+                self.details.scroll_to_top_of_item(0);
+            }
+            Item::Close => {}
         }
     }
 
@@ -603,9 +650,8 @@ impl Studio {
         if cfg!(windows) {
             self.target.read(cx).value().trim().to_string()
         } else {
-            self.devices
-                .targets
-                .get(self.device)
+            self.device
+                .and_then(|index| self.devices.targets.get(index))
                 .map(|x| x.0.clone())
                 .unwrap_or_default()
         }
@@ -614,7 +660,11 @@ impl Studio {
     pub(super) fn linked(&self, cx: &App) -> bool {
         self.local.matching(&self.draft.layout).is_some_and(|l| {
             let target = self.target_id(cx);
-            target.is_empty() || target == l.target
+            if cfg!(windows) {
+                target.is_empty() || target == l.target
+            } else {
+                !target.is_empty() && target == l.target
+            }
         })
     }
     fn link(&mut self, cx: &mut Context<ButtonMapPanel>) {

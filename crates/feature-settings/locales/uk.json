@@ -421,6 +421,7 @@
   "settings.controller_map.overview.volume_dpad_horizontal": "Хрестовина ← / →",
   "settings.controller_map.overview.volume_dpad_vertical": "Хрестовина ↑ / ↓",
   "settings.controller_map.overview.volume_shoulders": "{left} / {right}",
+  "settings.controller_map.studio.title": "Controller Studio",
   "settings.controller_map.universal.backend": "Система геймпада",
   "settings.controller_map.universal.fallback": "Використовувати Irori як резерв",
   "settings.controller_map.universal.missing": "Недоступно",

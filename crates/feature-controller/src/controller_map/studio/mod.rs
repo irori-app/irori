@@ -82,9 +82,11 @@ pub(super) struct Studio {
     target: Entity<InputState>,
     local: Local,
     devices: Choices,
-    device: usize,
+    discovering: bool,
+    device: Option<usize>,
     busy: bool,
     listening: bool,
+    previewing: bool,
     notice: Option<SharedString>,
     confirm: Option<Item>,
     capture: Option<gamepad::ButtonCapture>,
@@ -177,9 +179,11 @@ pub(super) fn open_editor(
             target,
             local: Local::default(),
             devices: Choices::default(),
-            device: 0,
+            discovering: false,
+            device: None,
             busy: false,
             listening: false,
+            previewing: false,
             notice: None,
             confirm: None,
             capture: None,
@@ -226,6 +230,7 @@ impl ButtonMapPanel {
             s.trial = None;
             s.keyboard = None;
             s.listening = false;
+            s.previewing = false;
             self.telemetry_guard = None;
         }
     }
@@ -265,6 +270,15 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
     ) {
         let Some(s) = &mut self.studio else { return };
+        // Test physical buttons, including Back and the shoulders, without
+        // dispatching any of their remapped editor actions.
+        if s.previewing {
+            if btn == PadButton::Start {
+                s.previewing = false;
+                cx.notify();
+            }
+            return;
+        }
         let input = s.pad.input(nav, kind);
         if s.trial.is_some() {
             if matches!(btn, PadButton::Guide | PadButton::Start)
@@ -337,6 +351,9 @@ impl ButtonMapPanel {
         let Some(s) = &mut self.studio else { return };
         if event.keystroke.key == "escape" {
             s.back(w, cx)
+        } else if s.previewing {
+            cx.stop_propagation();
+            return;
         } else if s.busy {
             return;
         } else if s.keyboard.is_some() {
@@ -420,6 +437,7 @@ impl Studio {
             return;
         }
         self.sharing.conflict = None;
+        self.previewing = false;
         self.page = page;
         self.cursor = usize::from(page == Page::Save && self.origin.is_some());
         self.details.scroll_to_top_of_item(0);
@@ -459,7 +477,7 @@ impl Studio {
             Page::Test => {
                 let mut items = vec![Preview, Platform];
                 if self.destination == local_platform() && self.destination != 0 {
-                    if !cfg!(windows) {
+                    if !cfg!(windows) && !self.devices.targets.is_empty() {
                         items.push(Device)
                     }
                     items.extend([Link, Trial]);

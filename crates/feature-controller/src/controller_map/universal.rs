@@ -18,6 +18,20 @@ use irori_ui::settings_widgets::{capsule_input_shell, neutral_pill_tag};
 use picker::{Field, engine};
 use setup::{LocalAction, Setup};
 
+/// Show the stable ID only when the controller name is missing or ambiguous.
+pub(super) fn device_name(targets: &[(String, String)], id: &str, label: &str) -> SharedString {
+    if label.is_empty() {
+        id.to_owned().into()
+    } else if targets
+        .iter()
+        .any(|(other, name)| other != id && name == label)
+    {
+        format!("{label} · {id}").into()
+    } else {
+        label.to_owned().into()
+    }
+}
+
 pub(super) struct Controls {
     input: Entity<InputState>,
     setup: Setup,

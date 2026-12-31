@@ -191,6 +191,63 @@ fn calibration_wizard_cancel_releases_capture_without_saving(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn compact_test_window_keeps_both_measurements_together_below_the_diagram(cx: &mut TestAppContext) {
+    use crate::controller_map::stage::HeroStageCtx;
+    use gpui_kit::{
+        Context, Entity, IntoElement, Render, VisualTestContext, Window, WindowBounds,
+        WindowOptions, px, size,
+    };
+    struct ConnectedPad(Entity<ButtonMapPanel>);
+    impl Render for ConnectedPad {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let pad = gamepad::ControllerInfo::new("Xbox", ControllerKind::Xbox, None, None);
+            self.0.update(cx, |panel, cx| {
+                panel.render_hero_stage(
+                    HeroStageCtx {
+                        prefs: &Default::default(),
+                        pad: &pad,
+                        selected_pad: Some(pad.clone()),
+                        shown: pad.kind,
+                        live: &Default::default(),
+                    },
+                    w,
+                    cx,
+                )
+            })
+        }
+    }
+    let (_original, _) = open_host(cx);
+    let (handle, _host) = cx.update(|cx| {
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                None,
+                size(px(800.), px(600.)),
+                cx,
+            ))),
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(opts, cx, |w, cx| {
+            let panel = cx.new(|cx| ButtonMapPanel::new_test(w, cx));
+            cx.new(|_| ConnectedPad(panel))
+        })
+        .unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.activate_window();
+        w.set_rem_size(px(18.));
+        w.refresh();
+        drop(w.draw(cx));
+    });
+    let left = vcx.debug_bounds("test-left-panel").unwrap();
+    let right = vcx.debug_bounds("test-right-panel").unwrap();
+    let pad = vcx.debug_bounds("profile-controller-svg").unwrap();
+    assert_eq!(left.origin.y, right.origin.y);
+    assert!(pad.bottom() <= left.origin.y);
+    assert!(left.right() <= right.origin.x);
+}
+
+#[gpui_kit::test]
 fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContext) {
     let (handle, host) = open_host_in(PanelMode::Test, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
