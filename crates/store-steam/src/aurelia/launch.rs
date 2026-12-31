@@ -10,15 +10,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use irori_core::{
     GameInfo, InstallPlatform, Paths, WineKind,
-    cmd_spec::{CommandSpec, is_secret_var, split_args},
+    cmd_spec::{is_secret_var, split_args},
 };
 use irori_runtime::env::{EnvMap, HostEnv};
 use irori_runtime::hud::launch_env::steam_launch_snippet;
-use irori_runtime::wrappers::{WrapperParts, gamescope_args, gamescope_enabled, setup_wrappers};
+use irori_runtime::wrappers::{
+    GamescopeHelpCaps, WrapperParts, gamescope_args_with_caps, gamescope_enabled, setup_wrappers,
+};
 use irori_settings_schema::{
     AppSettings, AureliaSteamMode, FrameGenLayer, GameHudMode, GameSettings, HudBackend,
     LaunchRequest, ResolvedHud, WineInstallation,
@@ -149,21 +150,27 @@ pub struct AureliaLaunchHost {
     pub has_mangohud_bin: bool,
     pub mako_bin: Option<String>,
     pub gamescope_new_cli: bool,
+    pub gamescope_caps: GamescopeHelpCaps,
     pub hud_backend: HudBackend,
 }
 
 impl AureliaLaunchHost {
     pub async fn detect(settings: &GameSettings) -> Self {
-        let gamescope_new_cli =
-            if cfg!(target_os = "linux") && gamescope_enabled(&settings.gamescope) {
-                cached_gamescope_new_cli().await
-            } else {
-                true
-            };
+        Self::detect_for(&AppSettings::default(), settings).await
+    }
+
+    pub async fn detect_for(app: &AppSettings, settings: &GameSettings) -> Self {
+        let gamescope_caps = if cfg!(target_os = "linux") && gamescope_enabled(&settings.gamescope)
+        {
+            irori_runtime::wrappers::detect_gamescope_caps(&app.gamescope_path).await
+        } else {
+            GamescopeHelpCaps::default()
+        };
         Self {
             has_mangohud_bin: cached_has_mangohud_bin(),
             mako_bin: cached_mako_bin().map(str::to_string),
-            gamescope_new_cli,
+            gamescope_new_cli: gamescope_caps.new_cli,
+            gamescope_caps,
             hud_backend: HudBackend::current(),
         }
     }
@@ -188,34 +195,6 @@ fn cached_mako_bin() -> Option<&'static str> {
                 .map(|p| p.to_string_lossy().into_owned())
         })
         .as_deref()
-}
-
-async fn cached_gamescope_new_cli() -> bool {
-    static GAMESCOPE_NEW: OnceLock<bool> = OnceLock::new();
-    if let Some(&cached) = GAMESCOPE_NEW.get() {
-        return cached;
-    }
-    let new_cli = match irori_runtime::wrappers::find_gamescope().await {
-        Some(irori_runtime::wrappers::GamescopeBin::Local(bin)) => {
-            let spec = CommandSpec::new(bin).arg("--help");
-            irori_core_io::process::run_with_timeout(
-                &spec,
-                irori_core_io::process::RunOptions::default(),
-                Duration::from_secs(5),
-            )
-            .await
-            .ok()
-            .is_some_and(|(out, timed_out)| {
-                !timed_out
-                    && (out.stderr.contains("-F, --filter") || out.stdout.contains("-F, --filter"))
-            })
-        }
-        Some(irori_runtime::wrappers::GamescopeBin::Host(bin)) => {
-            irori_runtime::wrappers::gamescope_host_new_cli(&bin).await
-        }
-        None => true,
-    };
-    *GAMESCOPE_NEW.get_or_init(|| new_cli)
 }
 
 /// Normalize `launch-targets` output across Aurelia versions.
@@ -409,6 +388,34 @@ pub struct BuiltAureliaLaunchOptions {
     pub redacted_line: Option<String>,
     /// User environment variable keys dropped because they are not valid shell identifiers.
     pub skipped_env: Vec<String>,
+}
+
+/// Build the Gamescope wrapper prefix for an Aurelia launch when enabled.
+fn aurelia_gamescope_wrapper(
+    app: &AppSettings,
+    settings: &GameSettings,
+    hud_active_for_gamescope: bool,
+    host: &AureliaLaunchHost,
+) -> Vec<String> {
+    if !gamescope_enabled(&settings.gamescope) {
+        return Vec::new();
+    }
+    let bin = app.gamescope_path.trim();
+    let mut gs = vec![if bin.is_empty() {
+        "gamescope".to_string()
+    } else {
+        bin.to_string()
+    }];
+    let caps = GamescopeHelpCaps {
+        new_cli: host.gamescope_new_cli,
+        ..host.gamescope_caps
+    };
+    gs.extend(gamescope_args_with_caps(
+        &settings.gamescope,
+        hud_active_for_gamescope,
+        caps,
+    ));
+    gs
 }
 
 /// Match Aurelia's `env_assignment` validation: `[A-Za-z_][A-Za-z0-9_]*`.
@@ -627,15 +634,7 @@ pub fn build_aurelia_launch_options(
         ..Default::default()
     };
     if cfg!(target_os = "linux") {
-        if gamescope_enabled(&settings.gamescope) {
-            let mut gs = vec!["gamescope".to_string()];
-            gs.extend(gamescope_args(
-                &settings.gamescope,
-                hud_active_for_gamescope,
-                host.gamescope_new_cli,
-            ));
-            parts.gamescope = gs;
-        }
+        parts.gamescope = aurelia_gamescope_wrapper(app, settings, hud_active_for_gamescope, host);
         if settings.use_game_mode {
             parts.gamemode = Some("gamemoderun".into());
         }
@@ -712,6 +711,7 @@ mod tests {
             has_mangohud_bin: false,
             mako_bin: None,
             gamescope_new_cli: true,
+            gamescope_caps: GamescopeHelpCaps::default(),
             hud_backend: HudBackend::Unsupported,
         };
         let req = LaunchRequest {

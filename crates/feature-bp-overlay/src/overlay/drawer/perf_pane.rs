@@ -6,7 +6,7 @@
 
 use gpui_kit::{App, Context, SharedString};
 use irori_core::Runner;
-use irori_services::gamescope_atoms::{GamescopeLiveUpdate, MAX_SHARPNESS};
+use irori_services::gamescope_atoms::GamescopeLiveUpdate;
 use irori_settings_schema::{
     GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile,
 };
@@ -164,11 +164,7 @@ impl OverlayDrawerView {
             items.push(DrawerItem::plain(DrawerRow::OpenTrial));
         }
         if gs {
-            items.push(DrawerItem::plain(DrawerRow::GsScalingFilter));
-            if self.gamescope_live.scaling_filter.supports_sharpness() {
-                items.push(DrawerItem::plain(DrawerRow::GsSharpness));
-            }
-            items.push(DrawerItem::plain(DrawerRow::GsAllowTearing));
+            super::gamescope_rows::push_gamescope_live_rows(&self.gamescope_live, &mut items);
         }
         if let Some(item) = items.get_mut(start) {
             item.section = Some(SectionHeader::LiveTuning);
@@ -216,7 +212,11 @@ impl OverlayDrawerView {
         .detach();
     }
 
-    fn apply_gamescope_live_update(&mut self, update: GamescopeLiveUpdate, cx: &mut Context<Self>) {
+    pub(super) fn apply_gamescope_live_update(
+        &mut self,
+        update: GamescopeLiveUpdate,
+        cx: &mut Context<Self>,
+    ) {
         if self.live.gs_busy || !self.gamescope_live.available {
             return;
         }
@@ -234,16 +234,11 @@ impl OverlayDrawerView {
             );
             let live = b.apply_gamescope_live(&id, update.clone()).await?;
             anyhow::ensure!(
-                live.available
-                    && live.display == display
-                    && update.fps_limit.is_none_or(|v| v == live.fps_limit)
-                    && update
-                        .scaling_filter
-                        .is_none_or(|v| v == live.scaling_filter)
-                    && update
-                        .scaling_sharpness
-                        .is_none_or(|v| v == live.scaling_sharpness)
-                    && update.allow_tearing.is_none_or(|v| v == live.allow_tearing),
+                super::gamescope_rows::confirm_gamescope_live_update(
+                    display.as_deref(),
+                    &update,
+                    &live
+                ),
                 "Gamescope did not confirm the update"
             );
             Ok(live)
@@ -392,64 +387,6 @@ impl OverlayDrawerView {
         cx.notify();
     }
 
-    fn step_gamescope(&mut self, row: &DrawerRow, step: isize, cx: &mut Context<Self>) -> bool {
-        match row {
-            DrawerRow::GsFpsLimit => {
-                let current = Some(self.gamescope_live.fps_limit).filter(|&fps| fps != 0);
-                let next = step_slice(
-                    &irori_ui_dialogs::perf::perf_domain::fps_cap_options(current),
-                    current,
-                    step,
-                )
-                .unwrap_or_default();
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        fps_limit: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
-            }
-            DrawerRow::GsScalingFilter => {
-                let next = self.gamescope_live.scaling_filter.step(step);
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        scaling_filter: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
-            }
-            DrawerRow::GsSharpness => {
-                let cur = self.gamescope_live.scaling_sharpness as i32;
-                let next =
-                    (cur + if step > 0 { 1 } else { -1 }).clamp(0, MAX_SHARPNESS as i32) as u32;
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        scaling_sharpness: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
-            }
-            DrawerRow::GsAllowTearing => {
-                let next = !self.gamescope_live.allow_tearing;
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        allow_tearing: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
-            }
-            _ => false,
-        }
-    }
-
     pub(super) fn step_perf_row(
         &mut self,
         row: &DrawerRow,
@@ -463,7 +400,7 @@ impl OverlayDrawerView {
             self.step_session(row, step, cx);
             return true;
         }
-        if self.step_gamescope(row, step, cx) {
+        if self.step_gamescope_row(row, step, cx) {
             return true;
         }
         let snap = self.perf_snapshot(cx);

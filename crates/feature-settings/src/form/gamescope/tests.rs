@@ -343,3 +343,46 @@ fn gamescope_status_distinguishes_flatpak_missing_and_unknown_version() {
         GamescopeStatus::NotInstalled
     );
 }
+
+#[test]
+fn refresh_editor_and_sgsr_label_validate_handheld_and_anatase_bounds() {
+    assert_eq!(super::upscale_short_label("sgsr"), "SGSR");
+    for ok in ["", "0", "24", "60", "90", "120", "500"] {
+        assert!(Editor::Refresh.valid(ok), "expected valid refresh: {ok}");
+    }
+    for bad in ["23", "501", "-60", "+90", "60.5", "hz"] {
+        assert!(
+            !Editor::Refresh.valid(bad),
+            "expected invalid refresh: {bad}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn handheld_session_overlay_toggle_updates_session_config_not_gamescope_steam_integration(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let (handle, form) =
+        crate::ui_tests::open(cx, |w, cx| SettingsForm::new(FormTarget::Defaults, w, cx));
+    cx.update_window(handle, |_, w, cx| {
+        let b = irori_ui::backend(cx);
+        let initial_steam_integration = b.settings.app().game.gamescope.steam_integration;
+        form.update(cx, |f, cx| {
+            f.apply_handheld_action(
+                irori_ui_dialogs::gamescope_cards::HandheldSessionAction::SetOverlayE(true),
+                w,
+                cx,
+            );
+            assert!(
+                f.session_config
+                    .as_ref()
+                    .is_some_and(|c| c.gamescope_integration)
+            );
+            assert_eq!(
+                b.settings.app().game.gamescope.steam_integration,
+                initial_steam_integration
+            );
+        });
+    })
+    .expect("Defaults Gamescope test window");
+}

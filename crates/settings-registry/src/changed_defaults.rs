@@ -62,6 +62,7 @@ fn is_excluded_from_changed(spec: &FieldSpec) -> bool {
             | "wineVersion"
             | "iroriWebDownloads.aria2Path"
             | "iroriLudusaviPath"
+            | "iroriGamescopePath"
             | "iroriUi.wallpaperColorsFile"
             | "iroriUi.libraryBackgroundPicture"
     )

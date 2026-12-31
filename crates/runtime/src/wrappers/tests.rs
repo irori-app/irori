@@ -1,4 +1,7 @@
 use super::*;
+use irori_core_io::gamescope_caps::{
+    parse_gamescope_version, parse_gamescope_version_output as parse_gamescope_output,
+};
 use irori_settings_schema::Wrapper;
 
 #[test]
@@ -603,6 +606,7 @@ fn preview_selects_installed_cli_and_resolves_shared_hud_limits() {
         version: Some("3.11.1".into()),
         new_cli: false,
         has_mango: true,
+        ..Default::default()
     };
     let (legacy, limit) = gamescope_preview(&app, &game, true, false, Some(&probe));
     assert_eq!(limit.map(|l| l.fps), Some(72));
@@ -666,4 +670,103 @@ async fn gamescope_version_for_caches_positive_results_and_invalidates_on_change
         gamescope_version_for(&GamescopeBin::Local(broken)).await,
         None
     );
+}
+
+#[test]
+fn gamescope_args_decouples_refresh_from_fps_cap_and_handles_sgsr_fallback() {
+    let gs = GamescopeSettings {
+        enabled: Some(true),
+        enable_upscaling: true,
+        upscale_method: "sgsr".into(),
+        sharpness: "7".into(),
+        enable_limiter: true,
+        fps_limiter: "45".into(),
+        refresh_rate: "90".into(),
+        ..Default::default()
+    };
+    let anatase = GamescopeHelpCaps {
+        new_cli: true,
+        supports_sgsr: true,
+        is_anatase: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        gamescope_args_with_caps(&gs, false, anatase),
+        vec![
+            "-F",
+            "sgsr",
+            "-f",
+            "-r",
+            "90",
+            "--framerate-limit",
+            "45",
+            "--sharpness",
+            "7",
+            "--"
+        ]
+    );
+
+    // Mainline falls back -F sgsr -> -F fsr while keeping --sharpness and decoupled -r.
+    let mainline = GamescopeHelpCaps {
+        new_cli: true,
+        supports_sgsr: false,
+        is_anatase: false,
+        ..Default::default()
+    };
+    assert_eq!(
+        gamescope_args_with_caps(&gs, false, mainline),
+        vec![
+            "-F",
+            "fsr",
+            "-f",
+            "-r",
+            "90",
+            "--framerate-limit",
+            "45",
+            "--sharpness",
+            "7",
+            "--"
+        ]
+    );
+
+    // With frame_gen enabled and no explicit refresh rate, omit -r so 2x interpolation has headroom.
+    let fg_gs = GamescopeSettings {
+        enabled: Some(true),
+        enable_limiter: true,
+        fps_limiter: "45".into(),
+        enable_frame_gen: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        gamescope_args_with_caps(&fg_gs, false, anatase),
+        vec!["-f", "--framerate-limit", "45", "--"]
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn detect_for_custom_anatase_and_missing_paths() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let missing = GamescopeProbe::detect_for("/nonexistent/anatase-gamescope").await;
+    assert!(!missing.installed);
+    assert!(missing.custom_path_missing);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let fake = tmp.path().join("gamescope-anatase");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'gamescope version 3.16.2-anatase'\nelse\n  echo '-F, --filter upscale filter (linear, nearest, fsr, nis, pixel, sgsr)'\nfi\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let probe = GamescopeProbe::detect_for(fake.to_str().unwrap()).await;
+    assert!(probe.installed);
+    assert!(!probe.custom_path_missing);
+    assert!(probe.new_cli);
+    assert!(probe.supports_sgsr);
+    assert!(probe.is_anatase);
+    assert_eq!(probe.version.as_deref(), Some("3.16.2-anatase"));
+    assert_eq!(probe.binary_path.as_deref(), Some(fake.as_path()));
 }

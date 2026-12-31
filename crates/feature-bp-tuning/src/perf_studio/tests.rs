@@ -62,9 +62,30 @@ fn stepping_helpers_clamp_and_wrap() {
     assert_eq!(OptiFsr4Mode::Rdna23.step(1), OptiFsr4Mode::Int8Lite);
     assert_eq!(OptiFsr4Mode::Int8Lite.step(1), OptiFsr4Mode::Off);
     assert_eq!(step_gamescope_resolution("", "", 1), ("1280", "720"));
-    assert_eq!(step_gamescope_resolution("1280", "720", 1), ("1600", "900"));
+    assert_eq!(step_gamescope_resolution("1280", "720", 1), ("1280", "800"));
+    assert_eq!(step_gamescope_resolution("1280", "800", 1), ("1600", "900"));
     assert_eq!(step_gamescope_resolution("2560", "1440", 1), ("", ""));
     assert_eq!(step_gamescope_resolution("", "", -1), ("2560", "1440"));
+}
+
+#[test]
+fn gamescope_scaler_options_ignores_stale_sgsr_when_upscaling_is_disabled() {
+    // Mainline Gamescope with upscaling disabled must NOT expose SGSR even if stale upscale_method == "sgsr".
+    let disabled_stale = gamescope_scaler_options(false, false, "sgsr");
+    assert_eq!(disabled_stale, &GAMESCOPE_SCALERS);
+    assert_eq!(disabled_stale.get(3).copied(), Some("integer"));
+    assert_eq!(disabled_stale.get(4).copied(), Some("stretch"));
+
+    // Active SGSR on mainline stays selectable so user sees current value.
+    assert_eq!(
+        gamescope_scaler_options(false, true, "sgsr"),
+        &GAMESCOPE_SCALERS_WITH_SGSR
+    );
+    // Anatase host always offers SGSR.
+    assert_eq!(
+        gamescope_scaler_options(true, false, "fsr"),
+        &GAMESCOPE_SCALERS_WITH_SGSR
+    );
 }
 
 #[test]

@@ -229,8 +229,12 @@ pub fn perf_row_icon(row: &PerfRow) -> IconName {
         PerfRow::GamescopeEnabled
         | PerfRow::GamescopeUpscale
         | PerfRow::GamescopeResolution
+        | PerfRow::GamescopeSharpness
+        | PerfRow::GamescopeRefreshRate
         | PerfRow::GamescopeHdr
         | PerfRow::GamescopeWindow
+        | PerfRow::GamescopeFrameGen
+        | PerfRow::GamescopeFrameGenQuality
         | PerfRow::OptiProxyDll
         | PerfRow::OptiPatcher
         | PerfRow::OptiDx12Upscaler

@@ -574,7 +574,7 @@ impl SteamStore {
             game.installed_platform(),
         );
 
-        let host = super::launch::AureliaLaunchHost::detect(&request.settings).await;
+        let host = super::launch::AureliaLaunchHost::detect_for(&app, &request.settings).await;
         let built = super::launch::build_aurelia_launch_options(
             &app,
             game,

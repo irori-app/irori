@@ -26,13 +26,14 @@ pub(crate) use irori_ui_bigpicture::types::{
     hud_preset_label, visible_frame_gen_methods,
 };
 pub(crate) use irori_ui_dialogs::perf::perf_domain::{
-    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
-    HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS, HUD_PRESETS_ALL as STUDIO_HUD_PRESETS,
-    LSFG_MULTIPLIERS, MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode,
-    active_opti_fsr4, apply_opti_fsr4, fps_cap_options, step_bg_alpha, step_flow_scale,
-    step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
-    step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
-    step_perf_fps_limit as step_studio_fps_limit, step_slice, step_str_slice, step_vsync,
+    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_REFRESH_RATES, GAMESCOPE_RESOLUTIONS,
+    GAMESCOPE_SCALERS, GAMESCOPE_SCALERS_WITH_SGSR, HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS,
+    HUD_PRESETS_ALL as STUDIO_HUD_PRESETS, LSFG_MULTIPLIERS, MAKO_TARGET_FPS,
+    OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode, active_opti_fsr4, apply_opti_fsr4,
+    fps_cap_options, step_bg_alpha, step_flow_scale, step_font_scale, step_gamescope_resolution,
+    step_hud_orientation, step_hud_position_six, step_hud_preset_all, step_lsfg_multiplier,
+    step_opti_latency_flex, step_percent_clamped, step_perf_fps_limit as step_studio_fps_limit,
+    step_slice, step_str_slice, step_vsync,
 };
 #[cfg(test)]
 pub(crate) use irori_ui_dialogs::perf::perf_domain::{OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS};
@@ -88,6 +89,8 @@ pub struct PerfStudioState {
     pub mesa_anti_lag_available: bool,
     /// Whether Feral GameMode's `gamemoderun` binary exists on `$PATH` on this Linux host.
     pub gamemode_available: bool,
+    /// Probed Gamescope/Anatase binary capabilities for the configured path.
+    pub gamescope_probe: Option<irori_runtime::wrappers::GamescopeProbe>,
     pub busy_label: Option<SharedString>,
     pub busy_pack: Option<ShaderPackId>,
     pub busy_fg: Option<FrameGenInstallKind>,
@@ -145,6 +148,7 @@ impl PerfStudioState {
             has_nvidia_gpu: false,
             mesa_anti_lag_available: has_mesa_anti_lag_layer(),
             gamemode_available: irori_ui_dialogs::perf::perf_probes::cached_has_gamemode_bin(),
+            gamescope_probe: None,
             busy_label: None,
             busy_pack: None,
             busy_fg: None,
@@ -229,6 +233,18 @@ pub(crate) fn frame_gen_rows(
         }
     }
     rows
+}
+
+pub(crate) fn gamescope_scaler_options(
+    supports_sgsr: bool,
+    enable_upscaling: bool,
+    upscale_method: &str,
+) -> &'static [&'static str] {
+    if supports_sgsr || (enable_upscaling && upscale_method == "sgsr") {
+        &GAMESCOPE_SCALERS_WITH_SGSR
+    } else {
+        &GAMESCOPE_SCALERS
+    }
 }
 
 #[cfg(test)]

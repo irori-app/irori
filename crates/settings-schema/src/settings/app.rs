@@ -532,6 +532,9 @@ serde_flat::define_app_settings! {
     /// Per-store default sandbox settings (`iroriStoreSandbox`, keyed by `runner.id()`).
     #[serde(default, rename = "iroriStoreSandbox")]
     pub store_sandbox: BTreeMap<String, SandboxSettings>,
+    /// Custom Gamescope executable path (e.g. an Anatase build); empty uses `PATH`.
+    #[serde(rename = "iroriGamescopePath", default, skip_serializing_if = "String::is_empty")]
+    pub gamescope_path: String,
     /// Enabled out-of-process extension IDs (`iroriEnabledExtensions`). Irori-only.
     #[serde(
         default,
@@ -640,6 +643,7 @@ impl Default for AppSettings {
             mac_steam_bottle: None,
             firewall_mode: FirewallMode::default(),
             store_sandbox: BTreeMap::new(),
+            gamescope_path: String::new(),
             enabled_extensions: Vec::new(),
             game: GameSettings::default(),
             add_desktop_shortcuts: false,

@@ -762,3 +762,78 @@ fn next_hud_steam_compose_uses_mangohud_limiter_without_classic_bin() {
     assert!(!cmd.contains("DXVK_CONFIG"), "{cmd}");
     assert!(comp.features.contains(&SteamLaunchFeature::FpsCap(60)));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gamescope_anatase_sgsr_custom_bin_and_decoupled_refresh_in_steam_compose() {
+    let app = AppSettings {
+        gamescope_path: "/opt/anatase/bin/gamescope-anatase".into(),
+        ..Default::default()
+    };
+    let game = GameSettings {
+        gamescope: GamescopeSettings {
+            enabled: Some(true),
+            enable_upscaling: true,
+            upscale_method: "sgsr".into(),
+            sharpness: "7".into(),
+            refresh_rate: "120".into(),
+            enable_frame_gen: true,
+            frame_gen_quality: 8,
+            ..Default::default()
+        },
+        enable_dxvk_fps_limit: true,
+        dxvk_fps_cap: "60".into(),
+        fps_limiter: FpsLimiter::Gamescope,
+        ..Default::default()
+    };
+    let anatase_extras = SteamGameLaunchExtras {
+        is_proton_build: true,
+        gamescope_caps: irori_core_io::gamescope_caps::GamescopeHelpCaps {
+            new_cli: true,
+            supports_sgsr: true,
+            supports_hide_cursor_delay: true,
+            is_anatase: true,
+        },
+        ..Default::default()
+    };
+    let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
+    let comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        None,
+        &anatase_extras,
+    );
+    let cmd = comp.command.as_deref().expect("composed command");
+    assert!(cmd.contains("/opt/anatase/bin/gamescope-anatase"), "{cmd}");
+    assert!(cmd.contains("-F sgsr"), "{cmd}");
+    assert!(cmd.contains("--sharpness 7"), "{cmd}");
+    assert!(cmd.contains("-r 120"), "{cmd}");
+    assert!(cmd.contains("--framerate-limit 60"), "{cmd}");
+
+    // On mainline Gamescope (no SGSR support), `-F sgsr` falls back to `-F fsr`.
+    let mainline_extras = SteamGameLaunchExtras {
+        is_proton_build: true,
+        gamescope_caps: irori_core_io::gamescope_caps::GamescopeHelpCaps {
+            new_cli: true,
+            supports_sgsr: false,
+            supports_hide_cursor_delay: false,
+            is_anatase: false,
+        },
+        ..Default::default()
+    };
+    let fallback = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        None,
+        &mainline_extras,
+    );
+    let fallback_cmd = fallback.command.as_deref().expect("fallback command");
+    assert!(fallback_cmd.contains("-F fsr"), "{fallback_cmd}");
+    assert!(!fallback_cmd.contains("-F sgsr"), "{fallback_cmd}");
+}

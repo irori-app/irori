@@ -62,13 +62,52 @@ impl Compositor {
 
 /// Resolve the compositor to launch given an optional override and a lookup
 /// function returning the binary path when installed.
+#[cfg(test)]
 pub fn resolve_compositor(
     override_raw: Option<&str>,
     find_bin: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<(Compositor, PathBuf), String> {
+    resolve_compositor_with_gamescope_bin(override_raw, None, find_bin)
+}
+
+/// Validate `IRORI_GAMESCOPE_BIN` against control characters and leading `-`.
+pub fn is_valid_gamescope_bin(raw: &str) -> bool {
+    if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return false;
+    }
+    let trimmed = raw.trim();
+    !trimmed.is_empty() && trimmed.len() <= 4096 && !trimmed.starts_with('-')
+}
+
+/// Resolve the compositor to launch, honoring an optional `IRORI_GAMESCOPE_BIN`
+/// override when `Compositor::Gamescope` is selected.
+pub fn resolve_compositor_with_gamescope_bin(
+    override_raw: Option<&str>,
+    custom_gamescope_bin: Option<&str>,
+    find_bin: impl Fn(&str) -> Option<PathBuf>,
+) -> Result<(Compositor, PathBuf), String> {
+    let custom_gs = custom_gamescope_bin
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let resolve_gs = || -> Result<PathBuf, String> {
+        if let Some(custom) = custom_gs {
+            if !is_valid_gamescope_bin(custom) {
+                return Err(format!("invalid IRORI_GAMESCOPE_BIN '{custom}'"));
+            }
+            return find_bin(custom).ok_or_else(|| {
+                format!("IRORI_GAMESCOPE_BIN '{custom}' is not an executable file")
+            });
+        }
+        find_bin(Compositor::Gamescope.binary()).ok_or_else(|| {
+            "requested compositor 'gamescope' (gamescope) was not found on PATH".to_string()
+        })
+    };
     if let Some(raw) = override_raw
         && let Some(explicit) = Compositor::parse_override(raw)?
     {
+        if explicit == Compositor::Gamescope {
+            return resolve_gs().map(|p| (Compositor::Gamescope, p));
+        }
         return find_bin(explicit.binary())
             .map(|path| (explicit, path))
             .ok_or_else(|| {
@@ -80,7 +119,14 @@ pub fn resolve_compositor(
             });
     }
     for candidate in Compositor::AUTO_ORDER {
-        if let Some(path) = find_bin(candidate.binary()) {
+        if candidate == Compositor::Gamescope {
+            if let Ok(path) = resolve_gs() {
+                return Ok((Compositor::Gamescope, path));
+            }
+            if custom_gs.is_some() {
+                return resolve_gs().map(|p| (Compositor::Gamescope, p));
+            }
+        } else if let Some(path) = find_bin(candidate.binary()) {
             return Ok((candidate, path));
         }
     }
@@ -236,6 +282,41 @@ pub struct GamescopeLaunchOptions<'a> {
     pub supports_hide_cursor_delay: bool,
     pub integration_mode: bool,
     pub has_mangoapp: bool,
+    pub hdr: bool,
+    pub vrr: bool,
+    pub refresh_hz: Option<u32>,
+}
+
+fn env_bool(env: &BTreeMap<String, String>, key: &str) -> bool {
+    env.get(key).is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// Build [`GamescopeLaunchOptions`] directly from the merged session environment.
+pub fn gamescope_launch_options<'a>(
+    env: &'a BTreeMap<String, String>,
+    supports_hide_cursor_delay: bool,
+    has_mangoapp: bool,
+) -> GamescopeLaunchOptions<'a> {
+    let refresh_hz = env
+        .get("IRORI_GAMESCOPE_REFRESH")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|hz| (24..=500).contains(hz));
+    GamescopeLaunchOptions {
+        user_args: env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
+        vulkan_adapter: env.get("VULKAN_ADAPTER").map(String::as_str),
+        preferred_output: env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+        supports_hide_cursor_delay,
+        integration_mode: gamescope_integration_enabled(env),
+        has_mangoapp,
+        hdr: env_bool(env, "IRORI_GAMESCOPE_HDR"),
+        vrr: env_bool(env, "IRORI_GAMESCOPE_VRR"),
+        refresh_hz,
+    }
 }
 
 /// Build the argument vector passed to `gamescope` before `-- <self> --run-client`.
@@ -259,6 +340,20 @@ pub fn gamescope_args(opts: GamescopeLaunchOptions<'_>) -> Vec<String> {
             args.push("--mangoapp".to_string());
         }
     }
+    if opts.hdr && !args.iter().any(|a| a == "--hdr-enabled") {
+        args.push("--hdr-enabled".to_string());
+    }
+    if opts.vrr && !args.iter().any(|a| a == "--adaptive-sync") {
+        args.push("--adaptive-sync".to_string());
+    }
+    if let Some(hz) = opts.refresh_hz.filter(|hz| (24..=500).contains(hz))
+        && !args
+            .iter()
+            .any(|a| a == "-r" || a == "--nested-refresh" || a.starts_with("--nested-refresh="))
+    {
+        args.push("-r".to_string());
+        args.push(hz.to_string());
+    }
     if let Some(output) = opts
         .preferred_output
         .map(str::trim)
@@ -281,12 +376,20 @@ pub fn gamescope_args(opts: GamescopeLaunchOptions<'_>) -> Vec<String> {
 
 /// Whether `IRORI_GAMESCOPE_INTEGRATION` opts into `gamescope -e` integration mode.
 pub fn gamescope_integration_enabled(env: &BTreeMap<String, String>) -> bool {
-    env.get("IRORI_GAMESCOPE_INTEGRATION").is_some_and(|v| {
-        matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
+    env_bool(env, "IRORI_GAMESCOPE_INTEGRATION")
+}
+
+/// Probe `gamescope --help` for `--hide-cursor-delay` support.
+pub fn probe_gamescope_hide_cursor_delay(gamescope_bin: &Path) -> bool {
+    std::process::Command::new(gamescope_bin)
+        .arg("--help")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+        .is_some_and(|out| {
+            String::from_utf8_lossy(&out.stdout).contains("--hide-cursor-delay")
+                || String::from_utf8_lossy(&out.stderr).contains("--hide-cursor-delay")
+        })
 }
 
 /// Extra environment variables injected for `compositor`.
@@ -474,6 +577,58 @@ mod tests {
         assert_eq!(
             gs_env.get("XDG_CURRENT_DESKTOP").map(String::as_str),
             Some("Irori:gamescope")
+        );
+    }
+
+    #[test]
+    fn custom_gamescope_bin_and_hdr_vrr_refresh_flags() {
+        let lookup = |bin: &str| {
+            (bin == "/opt/anatase/bin/gamescope")
+                .then(|| PathBuf::from("/opt/anatase/bin/gamescope"))
+        };
+        assert_eq!(
+            resolve_compositor_with_gamescope_bin(
+                Some("gamescope"),
+                Some("/opt/anatase/bin/gamescope"),
+                lookup
+            )
+            .unwrap(),
+            (
+                Compositor::Gamescope,
+                PathBuf::from("/opt/anatase/bin/gamescope")
+            )
+        );
+        assert!(
+            resolve_compositor_with_gamescope_bin(
+                Some("gamescope"),
+                Some("/missing/gamescope"),
+                lookup
+            )
+            .is_err()
+        );
+        assert!(
+            resolve_compositor_with_gamescope_bin(Some("gamescope"), Some("-bad"), lookup).is_err()
+        );
+
+        let mut env = BTreeMap::new();
+        env.insert("IRORI_GAMESCOPE_HDR".into(), "1".into());
+        env.insert("IRORI_GAMESCOPE_VRR".into(), "true".into());
+        env.insert("IRORI_GAMESCOPE_REFRESH".into(), "90".into());
+        let opts = gamescope_launch_options(&env, false, false);
+        assert_eq!(
+            gamescope_args(opts),
+            vec!["-f", "--hdr-enabled", "--adaptive-sync", "-r", "90"]
+        );
+
+        // User args already specifying -r / --hdr-enabled are not duplicated.
+        env.insert(
+            "IRORI_GAMESCOPE_ARGS".into(),
+            "-f --hdr-enabled -r 120".into(),
+        );
+        let opts = gamescope_launch_options(&env, false, false);
+        assert_eq!(
+            gamescope_args(opts),
+            vec!["-f", "--hdr-enabled", "-r", "120", "--adaptive-sync"]
         );
     }
 }

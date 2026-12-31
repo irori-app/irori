@@ -514,6 +514,7 @@ impl Backend {
         // The game's own program names its sound for "game" audio.
         let sound_app = crate::gpu_preference::sound_app_name(&game, &plan.command);
         let session_handles = self.run_session_started_hooks(id, &game, &settings, pid, sound_app);
+        let gs_guard = start_gs_guard(self, pid, &settings.gamescope).await;
         // New achievements are announced as they unlock, not only after.
         let live_achievements = self
             .spawn_live_achievements(id, &game.title, app.achievement_notices)
@@ -612,11 +613,7 @@ impl Backend {
             if let Some(watcher) = live_achievements {
                 watcher.stop().await;
             }
-            // Stop per-session satellite guards (replay buffer, periodic Ludusavi
-            // backup) before finishing the session and syncing saves.
-            for handle in session_handles {
-                handle.stop().await;
-            }
+            stop_session_guards(session_handles, gs_guard).await;
             let (started, started_at) = started_timing.lock().clone();
             b.finish_session(SessionEnd {
                 id,
@@ -738,5 +735,25 @@ impl Backend {
             crashed,
             exit_code,
         });
+    }
+}
+
+async fn start_gs_guard(
+    backend: &Backend,
+    pid: u32,
+    gs: &irori_settings_schema::GamescopeSettings,
+) -> Option<super::gamescope_session::GamescopeLiveSessionGuard> {
+    super::gamescope_session::GamescopeLiveSessionGuard::start_for_session(backend, pid, gs).await
+}
+
+async fn stop_session_guards(
+    session_handles: Vec<Box<dyn crate::SessionHandle>>,
+    gs_guard: Option<super::gamescope_session::GamescopeLiveSessionGuard>,
+) {
+    for handle in session_handles {
+        handle.stop().await;
+    }
+    if let Some(gs_guard) = gs_guard {
+        gs_guard.stop().await;
     }
 }

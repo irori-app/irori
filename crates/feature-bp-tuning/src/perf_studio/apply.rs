@@ -12,12 +12,12 @@ use super::descriptors::{
     find_bool_row, find_hud_metric_row, find_percent_row, find_str_choice_by_row,
 };
 use super::{
-    AFMF_MIN_FPS, GAMESCOPE_SCALERS, MAKO_TARGET_FPS, OPTI_SPOOF_STATES, PerfRow,
+    AFMF_MIN_FPS, GAMESCOPE_REFRESH_RATES, MAKO_TARGET_FPS, OPTI_SPOOF_STATES, PerfRow,
     active_frame_gen_method, active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4,
-    has_gamescope_bin, has_mangohud_bin, step_bg_alpha, step_flow_scale, step_font_scale,
-    step_gamescope_resolution, step_hud_orientation, step_hud_position_six, step_hud_preset_all,
-    step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped, step_slice, step_str_slice,
-    step_studio_fps_limit, step_vsync, visible_frame_gen_methods,
+    gamescope_scaler_options, has_gamescope_bin, has_mangohud_bin, step_bg_alpha, step_flow_scale,
+    step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
+    step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
+    step_slice, step_str_slice, step_studio_fps_limit, step_vsync, visible_frame_gen_methods,
 };
 use crate::BpTuningView;
 use irori_ui_bigpicture::quick_types::step_bg_fps_cap;
@@ -105,6 +105,140 @@ impl BpTuningView {
         }
     }
 
+    fn apply_gamescope_row(&mut self, row: &PerfRow, step: isize, cx: &mut Context<Self>) -> bool {
+        match row {
+            PerfRow::GamescopeEnabled => {
+                let on = self.perf_snapshot(cx).gamescope.is_enabled();
+                let installed = self
+                    .perf_studio
+                    .as_ref()
+                    .and_then(|s| s.gamescope_probe.as_ref())
+                    .map_or_else(has_gamescope_bin, |p| p.installed);
+                if self.require_available(
+                    !cfg!(target_os = "linux") || installed || on,
+                    "bigpicture.perf.gamescope_missing",
+                    cx,
+                ) {
+                    self.mutate_perf(
+                        |g| g.gamescope.enabled = Some(!g.gamescope.is_enabled()),
+                        cx,
+                    );
+                }
+                true
+            }
+            PerfRow::GamescopeUpscale => {
+                let supports_sgsr = self
+                    .perf_studio
+                    .as_ref()
+                    .and_then(|s| s.gamescope_probe.as_ref())
+                    .is_some_and(|p| p.supports_sgsr);
+                self.mutate_perf(
+                    move |g| {
+                        let cur = if g.gamescope.enable_upscaling {
+                            g.gamescope.upscale_method.as_str()
+                        } else {
+                            ""
+                        };
+                        let opts = gamescope_scaler_options(
+                            supports_sgsr,
+                            g.gamescope.enable_upscaling,
+                            &g.gamescope.upscale_method,
+                        );
+                        let next = step_str_slice(opts, cur, step);
+                        g.gamescope.enable_upscaling = !next.is_empty();
+                        if !next.is_empty() {
+                            g.gamescope.upscale_method = next.into();
+                        }
+                    },
+                    cx,
+                );
+                true
+            }
+            PerfRow::GamescopeResolution => {
+                self.mutate_perf(
+                    move |g| {
+                        let (w, h) = step_gamescope_resolution(
+                            &g.gamescope.game_width,
+                            &g.gamescope.game_height,
+                            step,
+                        );
+                        g.gamescope.game_width = w.into();
+                        g.gamescope.game_height = h.into();
+                    },
+                    cx,
+                );
+                true
+            }
+            PerfRow::GamescopeSharpness => {
+                self.mutate_perf(
+                    move |g| {
+                        let cur = g
+                            .gamescope
+                            .sharpness
+                            .trim()
+                            .parse::<i32>()
+                            .unwrap_or(5)
+                            .clamp(0, 20);
+                        let next = (cur + if step > 0 { 1 } else { -1 }).clamp(0, 20);
+                        g.gamescope.sharpness = next.to_string();
+                    },
+                    cx,
+                );
+                true
+            }
+            PerfRow::GamescopeRefreshRate => {
+                self.mutate_perf(
+                    move |g| {
+                        let mut opts = GAMESCOPE_REFRESH_RATES.to_vec();
+                        let cur = g.gamescope.parsed_refresh_rate();
+                        if let Some(hz) = cur
+                            && !opts.contains(&Some(hz))
+                        {
+                            opts.push(Some(hz));
+                            opts.sort_by_key(|o| o.unwrap_or(0));
+                        }
+                        let next = step_slice(&opts, cur, step);
+                        g.gamescope.refresh_rate =
+                            next.map(|hz| hz.to_string()).unwrap_or_default();
+                    },
+                    cx,
+                );
+                true
+            }
+            PerfRow::GamescopeFrameGen => {
+                let on = self.perf_snapshot(cx).gamescope.enable_frame_gen;
+                let is_anatase = self
+                    .perf_studio
+                    .as_ref()
+                    .and_then(|s| s.gamescope_probe.as_ref())
+                    .is_some_and(|p| p.is_anatase);
+                if self.require_available(
+                    is_anatase || on,
+                    "bigpicture.perf.gs_frame_gen_requires_anatase",
+                    cx,
+                ) {
+                    self.mutate_perf(
+                        |g| g.gamescope.enable_frame_gen = !g.gamescope.enable_frame_gen,
+                        cx,
+                    );
+                }
+                true
+            }
+            PerfRow::GamescopeFrameGenQuality => {
+                self.mutate_perf(
+                    move |g| {
+                        let cur = i32::from(g.gamescope.effective_frame_gen_quality());
+                        let next = (cur + if step > 0 { 1 } else { -1 }).clamp(1, 10) as u8;
+                        g.gamescope.frame_gen_quality = next;
+                    },
+                    cx,
+                );
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn perf_studio_apply_row(&mut self, row: PerfRow, step: isize, cx: &mut Context<Self>) {
         self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::Toggle, cx);
         if let Some(spec) = find_hud_metric_row(&row) {
@@ -146,6 +280,9 @@ impl BpTuningView {
             return;
         }
 
+        if self.apply_gamescope_row(&row, step, cx) {
+            return;
+        }
         match row {
             PerfRow::SteamApply => self.trigger_perf_steam_apply(false, cx),
             PerfRow::RtssStatus => self.activate_perf_rtss_status(cx),
@@ -242,47 +379,7 @@ impl BpTuningView {
                 },
                 cx,
             ),
-            PerfRow::GamescopeEnabled => {
-                let on = self.perf_snapshot(cx).gamescope.is_enabled();
-                if self.require_available(
-                    !cfg!(target_os = "linux") || has_gamescope_bin() || on,
-                    "bigpicture.perf.gamescope_missing",
-                    cx,
-                ) {
-                    self.mutate_perf(
-                        |g| g.gamescope.enabled = Some(!g.gamescope.is_enabled()),
-                        cx,
-                    );
-                }
-            }
             PerfRow::OptiInstall => self.install_perf_optiscaler(false, cx),
-            PerfRow::GamescopeUpscale => self.mutate_perf(
-                move |g| {
-                    let cur = if g.gamescope.enable_upscaling {
-                        g.gamescope.upscale_method.as_str()
-                    } else {
-                        ""
-                    };
-                    let next = step_str_slice(&GAMESCOPE_SCALERS, cur, step);
-                    g.gamescope.enable_upscaling = !next.is_empty();
-                    if !next.is_empty() {
-                        g.gamescope.upscale_method = next.into();
-                    }
-                },
-                cx,
-            ),
-            PerfRow::GamescopeResolution => self.mutate_perf(
-                move |g| {
-                    let (w, h) = step_gamescope_resolution(
-                        &g.gamescope.game_width,
-                        &g.gamescope.game_height,
-                        step,
-                    );
-                    g.gamescope.game_width = w.into();
-                    g.gamescope.game_height = h.into();
-                },
-                cx,
-            ),
             PerfRow::OptiFsr4Mode => self.mutate_optiscaler_game(
                 move |g| {
                     let next = active_opti_fsr4(

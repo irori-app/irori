@@ -16,6 +16,7 @@ use crate::Backend;
 mod executables;
 mod ext_launch_hook;
 pub(crate) use ext_launch_hook::ExtensionLaunchHook;
+mod gamescope_session;
 pub(crate) mod launch;
 mod launch_hooks;
 mod lifecycle;

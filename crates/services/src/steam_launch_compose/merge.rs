@@ -13,12 +13,36 @@ use irori_settings_schema::GameSettings;
 
 use super::{SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchFeature, format_env_token};
 
+pub(super) fn steam_trailing_args(
+    is_per_game: bool,
+    game: &GameSettings,
+    extras: &SteamGameLaunchExtras,
+) -> Vec<String> {
+    let mut trailing_args: Vec<String> = Vec::new();
+    if is_per_game {
+        for tok in irori_core::cmd_spec::split_args(&game.launcher_args) {
+            if !tok.is_empty() && !trailing_args.contains(&tok) {
+                trailing_args.push(tok);
+            }
+        }
+    }
+    for arg in &extras.extra_mod_args {
+        let t = arg.trim();
+        if !t.is_empty() && !trailing_args.iter().any(|x| x == t) {
+            trailing_args.push(t.to_string());
+        }
+    }
+    trailing_args
+}
+
 pub(super) struct WrapperChainInput<'a> {
     pub game: &'a GameSettings,
     pub effective_game: &'a GameSettings,
     pub is_linux: bool,
     pub is_per_game: bool,
     pub gamescope_on: bool,
+    pub gamescope_bin: &'a str,
+    pub gamescope_caps: irori_runtime::wrappers::GamescopeHelpCaps,
     pub mangohud_active_in_gamescope: bool,
     pub has_gamemode_bin: bool,
     pub mako_wrapper: Option<String>,
@@ -31,11 +55,16 @@ pub(super) fn append_canonical_wrappers(
     features: &mut Vec<SteamLaunchFeature>,
 ) -> Vec<Vec<String>> {
     if input.gamescope_on {
-        wrappers.push("gamescope".into());
-        wrappers.extend(irori_runtime::wrappers::gamescope_args(
+        let bin = if input.gamescope_bin.is_empty() {
+            "gamescope".to_string()
+        } else {
+            irori_runtime::wrappers::shell_join(&[input.gamescope_bin.to_string()])
+        };
+        wrappers.push(bin);
+        wrappers.extend(irori_runtime::wrappers::gamescope_args_with_caps(
             &input.effective_game.gamescope,
             input.mangohud_active_in_gamescope,
-            true,
+            input.gamescope_caps,
         ));
         features.push(SteamLaunchFeature::Gamescope);
     }
@@ -268,6 +297,15 @@ fn is_wrapper_basename(token: &str, names: &[&str]) -> bool {
     names.contains(&base)
 }
 
+fn is_gamescope_wrapper_token(token: &str) -> bool {
+    let unquoted = unquote(token);
+    let base = Path::new(&unquoted)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&unquoted);
+    base == "gamescope" || base.starts_with("gamescope-") || base.ends_with("-gamescope")
+}
+
 /// Merge Irori's composed Steam Launch Options into `existing` (the current
 /// `LaunchOptions` stored in Steam's `localconfig.vdf`).
 ///
@@ -316,7 +354,7 @@ pub fn merge_into_steam_line(
         // Remaining tokens before `%command%` are wrappers.
         while idx < ci {
             let tok = words[idx].raw;
-            if is_wrapper_basename(tok, &["gamescope"]) {
+            if is_gamescope_wrapper_token(tok) {
                 // Skip everything through the matching `--` delimiter (or up to `%command%`).
                 idx += 1;
                 while idx < ci {

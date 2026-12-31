@@ -6,7 +6,9 @@ use anyhow::Result;
 use irori_core::GameId;
 
 pub use irori_platform::gamescope_atoms::{
-    GamescopeLiveState, GamescopeLiveUpdate, GamescopeScalingFilter, MAX_SHARPNESS,
+    GamescopeFrameGenFeedback, GamescopeLiveState, GamescopeLiveUpdate, GamescopeScalingFilter,
+    MAX_DYNAMIC_REFRESH, MAX_FLOW_SCALE, MAX_SHARPNESS, MIN_DYNAMIC_REFRESH, MIN_FLOW_SCALE,
+    flow_scale_to_quality, quality_to_flow_scale,
 };
 
 use crate::Backend;

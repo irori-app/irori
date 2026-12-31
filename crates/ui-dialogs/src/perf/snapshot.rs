@@ -293,4 +293,26 @@ mod tests {
         assert!(conflicts.contains(&PerfConflict::MakoNotInstalled));
         assert!(!conflicts.contains(&PerfConflict::LsfgMissingDll));
     }
+
+    #[test]
+    fn detect_conflicts_allows_anatase_gamescope_fg_alone_and_flags_external_fg() {
+        let mut snap = base_snapshot();
+        snap.gamescope.enabled = Some(true);
+        snap.gamescope.enable_frame_gen = true;
+        let status = FrameGenToolStatus {
+            lsfg_dll_found: true,
+            mako_installed: true,
+            ..Default::default()
+        };
+        assert!(detect_conflicts(&snap, &status).is_empty());
+
+        // Combining Anatase Gamescope FG with external LSFG-VK/MAKO/AFMF conflicts.
+        snap.lsfg.enabled = true;
+        snap.lsfg.layer = LAYER_MAKO.into();
+        assert!(detect_conflicts(&snap, &status).contains(&PerfConflict::GamescopeAndFrameGen));
+
+        snap.lsfg.enabled = false;
+        snap.afmf.enabled = true;
+        assert!(detect_conflicts(&snap, &status).contains(&PerfConflict::GamescopeAndFrameGen));
+    }
 }

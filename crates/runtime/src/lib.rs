@@ -55,13 +55,11 @@ pub mod xbox;
 
 use std::collections::HashMap;
 use std::hash::Hasher as _;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
     GameId, GameInfo, InstallPlatform, LaunchEnvironment, PrepareStep, WineKind, WineLaunch,
-    cmd_spec::CommandSpec,
 };
 use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 use once_cell::sync::Lazy;
@@ -270,23 +268,6 @@ fn with_wine<'a>(
             ..settings.clone()
         })
     }
-}
-
-/// Cached result of the gamescope CLI probe per binary.
-static GAMESCOPE_NEW_CLI: Lazy<Mutex<HashMap<PathBuf, bool>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
-
-/// Whether this gamescope uses the 3.12+ CLI (`-F, --filter` in `--help`).
-async fn gamescope_new_cli(bin: &Path) -> bool {
-    if let Some(v) = GAMESCOPE_NEW_CLI.lock().get(bin) {
-        return *v;
-    }
-    let spec = CommandSpec::new(bin).arg("--help");
-    let new = discovery::run_with_timeout(&spec, Duration::from_secs(10))
-        .await
-        .is_some_and(|r| r.stderr.contains("-F, --filter") || r.stdout.contains("-F, --filter"));
-    GAMESCOPE_NEW_CLI.lock().insert(bin.to_path_buf(), new);
-    new
 }
 
 fn find_on_path(name: &str) -> Option<String> {

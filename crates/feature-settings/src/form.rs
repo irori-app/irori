@@ -212,6 +212,7 @@ pub struct SettingsForm {
     /// settings exist).
     displays: Option<Arc<irori_services::displays::DisplayReport>>,
     gamescope_probe: Option<irori_runtime::wrappers::GamescopeProbe>,
+    session_config: Option<irori_core_io::session_config::SessionConfig>,
     gamescope_draft: Option<gamescope::Draft>,
     /// Probed `gamemoderun` availability on Linux: `None` before probe.
     gamemode_available: Option<bool>,
@@ -359,6 +360,7 @@ impl SettingsForm {
             hideable_gpus: None,
             displays: None,
             gamescope_probe: None,
+            session_config: None,
             gamescope_draft: None,
             gamemode_available: None,
             sc_controller: irori_services::sc_controller::ScControllerStatus::default(),

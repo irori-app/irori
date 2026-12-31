@@ -5,8 +5,8 @@ use gpui_kit::{App, SharedString};
 use irori_settings_schema::{GlobalHudMode, HudPreset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui_bigpicture::hooks::BpHostSnapshot;
-use irori_ui_bigpicture::types::{FrameGenMethod, active_frame_gen_method};
 
+use super::super::gamescope::{quick_frame_gen_summary, quick_upscaling_summary};
 use super::super::{QuickAccessDrawer, QuickRow};
 use super::{DotTone, QuickAccessory, RowSpec, door, spec};
 
@@ -47,24 +47,18 @@ impl QuickAccessDrawer {
                 )
             }
             QuickRow::OpenPerfFrameGen => {
-                let lsfg = &settings.game.lsfg;
-                let method = active_frame_gen_method(lsfg, &settings.game.afmf);
-                let value: SharedString = match method {
-                    FrameGenMethod::Off => off,
-                    FrameGenMethod::LsfgVk => format!("LSFG-VK {}x", lsfg.multiplier.max(2)).into(),
-                    FrameGenMethod::Mako if lsfg.adaptive_mode => {
-                        format!("MAKO {} FPS", lsfg.target_fps.max(60)).into()
-                    }
-                    FrameGenMethod::Mako => format!("MAKO {}x", lsfg.multiplier.max(2)).into(),
-                    FrameGenMethod::Afmf => "AFMF".into(),
-                    FrameGenMethod::SmoothMotion => "Smooth Motion".into(),
-                };
+                let (value, active) = quick_frame_gen_summary(
+                    &settings.game.gamescope,
+                    &settings.game.lsfg,
+                    &settings.game.afmf,
+                    off,
+                );
                 door(
                     "bp-qa-perf-fg",
                     I::Scaling,
                     "bigpicture.perf.card.framegen",
                     value,
-                    method != FrameGenMethod::Off,
+                    active,
                 )
             }
             QuickRow::OpenPerfPostFx => {
@@ -84,23 +78,13 @@ impl QuickAccessDrawer {
                     vk.enabled,
                 )
             }
-            QuickRow::OpenPerfUpscaling => {
-                let gs = &settings.game.gamescope;
-                let value: SharedString = if !gs.is_enabled() {
-                    "OptiScaler".into()
-                } else if gs.enable_upscaling && !gs.upscale_method.is_empty() {
-                    format!("Gamescope {}", gs.upscale_method.to_uppercase()).into()
-                } else {
-                    "Gamescope".into()
-                };
-                door(
-                    "bp-qa-perf-upscaling",
-                    I::Monitor,
-                    "bigpicture.perf.card.upscaling",
-                    value,
-                    true,
-                )
-            }
+            QuickRow::OpenPerfUpscaling => door(
+                "bp-qa-perf-upscaling",
+                I::Monitor,
+                "bigpicture.perf.card.upscaling",
+                quick_upscaling_summary(&settings.game.gamescope),
+                true,
+            ),
             QuickRow::OpenPerfSystem => {
                 let mut parts: Vec<String> = Vec::new();
                 if cfg!(target_os = "linux") && settings.game.use_game_mode {

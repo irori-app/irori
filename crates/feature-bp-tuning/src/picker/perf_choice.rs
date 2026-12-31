@@ -11,10 +11,10 @@ use crate::perf_studio::rows::{
     gamescope_resolution_label, hud_position_label, spoof_label, vsync_label,
 };
 use crate::perf_studio::{
-    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS, LSFG_MULTIPLIERS,
-    MAKO_TARGET_FPS, OPTI_SPOOF_STATES, OptiFsr4Mode, PerfRow, STUDIO_HUD_POSITIONS,
-    STUDIO_HUD_PRESETS, active_frame_gen_method, active_opti_fsr4, fps_cap_options,
-    frame_gen_method_label, hud_preset_label,
+    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_REFRESH_RATES, GAMESCOPE_RESOLUTIONS,
+    GAMESCOPE_SCALERS, LSFG_MULTIPLIERS, MAKO_TARGET_FPS, OPTI_SPOOF_STATES, OptiFsr4Mode, PerfRow,
+    STUDIO_HUD_POSITIONS, STUDIO_HUD_PRESETS, active_frame_gen_method, active_opti_fsr4,
+    fps_cap_options, frame_gen_method_label, hud_preset_label,
 };
 use irori_ui_bigpicture::quick_types::BG_FPS_CAPS;
 use irori_ui_bigpicture::row_helpers::slice_index;
@@ -53,6 +53,9 @@ impl PerfChoiceRowExt for PerfChoiceRow {
             PerfRow::AfmfMinFps => Self::AfmfMinFps,
             PerfRow::GamescopeUpscale => Self::GamescopeUpscale,
             PerfRow::GamescopeResolution => Self::GamescopeResolution,
+            PerfRow::GamescopeSharpness => Self::GamescopeSharpness,
+            PerfRow::GamescopeRefreshRate => Self::GamescopeRefreshRate,
+            PerfRow::GamescopeFrameGenQuality => Self::GamescopeFrameGenQuality,
             PerfRow::OptiFsr4Mode => Self::OptiFsr4Mode,
             PerfRow::OptiChannel => Self::OptiChannel,
             PerfRow::OptiReflex => Self::OptiReflex,
@@ -80,6 +83,9 @@ impl PerfChoiceRowExt for PerfChoiceRow {
             Self::AfmfMinFps => "bigpicture.perf.min_fps",
             Self::GamescopeUpscale => "bigpicture.perf.upscaling",
             Self::GamescopeResolution => "bigpicture.perf.gs_resolution",
+            Self::GamescopeSharpness => "bigpicture.perf.sharpness",
+            Self::GamescopeRefreshRate => "bigpicture.perf.gs_refresh_rate",
+            Self::GamescopeFrameGenQuality => "bigpicture.perf.gs_frame_gen_quality",
             Self::OptiChannel => "bigpicture.perf.opti_channel",
             Self::OptiSpoofDxgi => "bigpicture.perf.opti_spoof_dxgi",
             Self::OptiSpoofStreamline => "bigpicture.perf.opti_spoof_streamline",
@@ -129,6 +135,13 @@ impl PerfChoiceRowExt for PerfChoiceRow {
                 .iter()
                 .position(|&(w, h)| w == gs.game_width.trim() && h == gs.game_height.trim())
                 .unwrap_or(0),
+            Self::GamescopeSharpness => gs.sharpness.trim().parse::<usize>().unwrap_or(5).min(20),
+            Self::GamescopeRefreshRate => {
+                slice_index(&GAMESCOPE_REFRESH_RATES, &gs.parsed_refresh_rate())
+            }
+            Self::GamescopeFrameGenQuality => {
+                usize::from(gs.effective_frame_gen_quality().saturating_sub(1))
+            }
             Self::OptiFsr4Mode => slice_index(
                 &OptiFsr4Mode::ALL,
                 &active_opti_fsr4(
@@ -189,6 +202,16 @@ impl PerfChoiceRowExt for PerfChoiceRow {
             Self::GamescopeResolution => map_opts(&GAMESCOPE_RESOLUTIONS, |(w, h)| {
                 gamescope_resolution_label(w, h)
             }),
+            Self::GamescopeSharpness => (0u8..=20)
+                .map(|v| SharedString::from(format!("{v}")))
+                .collect(),
+            Self::GamescopeRefreshRate => map_opts(&GAMESCOPE_REFRESH_RATES, |hz| match hz {
+                Some(v) => SharedString::from(format!("{v} Hz")),
+                None => t("bigpicture.perf.auto"),
+            }),
+            Self::GamescopeFrameGenQuality => (1u8..=10)
+                .map(irori_ui_dialogs::gamescope_cards::format_frame_gen_quality)
+                .collect(),
             Self::OptiFsr4Mode => map_opts(&OptiFsr4Mode::ALL, |m| {
                 m.brand_name().map_or_else(off, SharedString::new_static)
             }),

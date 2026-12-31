@@ -1225,6 +1225,7 @@ fn build_aurelia_launch_options_composes_env_wrappers_args_quoting_and_redaction
         has_mangohud_bin: false,
         mako_bin: None,
         gamescope_new_cli: true,
+        gamescope_caps: Default::default(),
         hud_backend: HudBackend::Unsupported,
     };
 
