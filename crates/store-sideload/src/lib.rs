@@ -21,6 +21,7 @@
 //! its own browser profile under `browser-profiles/`.
 
 mod app;
+mod desktop_entry;
 mod files;
 mod flatpak;
 mod heroic;
@@ -151,6 +152,7 @@ impl State {
                 if platform == Some(InstallPlatform::Browser)
                     || g.flatpak_app_id.is_some()
                     || g.ms_store_aumid.is_some()
+                    || g.desktop_entry_id.is_some()
                 {
                     return None;
                 }
@@ -260,12 +262,20 @@ impl SideloadStore {
     pub async fn add_app(&self, app: SideloadApp) -> Result<GameId> {
         let app = app.normalized()?;
         if app.ms_store_aumid.is_none()
+            && app.desktop_entry_id.is_none()
             && let Some(exe) = &app.executable
         {
             ensure_file(exe).await?;
         }
         let _write = self.write_lock.lock().await;
         let mut apps = self.state.read().all_stored();
+        if let Some(desktop_id) = &app.desktop_entry_id
+            && let Some(existing) = apps
+                .iter()
+                .find(|a| a.app.desktop_entry_id.as_deref() == Some(desktop_id.as_str()))
+        {
+            return Ok(GameId::new(Runner::Sideload, existing.app_name.clone()));
+        }
         let app_name = loop {
             let id = generate_app_name();
             if !apps.iter().any(|a| a.app_name == id) {
@@ -291,6 +301,7 @@ impl SideloadStore {
             .find(|a| a.app_name == app_name)
             .with_context(|| format!("{app_name} is not in the library"))?;
         if app.ms_store_aumid.is_none()
+            && app.desktop_entry_id.is_none()
             && let Some(exe) = &app.executable
             && !app::paths_equal_opt(entry.app.executable.as_deref(), Some(exe.as_path()))
         {
@@ -373,7 +384,8 @@ impl SideloadStore {
                 if delete_files
                     && apps[index].app.launch_link.is_none()
                     && apps[index].app.flatpak_id.is_none()
-                    && apps[index].app.ms_store_aumid.is_none() =>
+                    && apps[index].app.ms_store_aumid.is_none()
+                    && apps[index].app.desktop_entry_id.is_none() =>
             {
                 self.deletable_dir(&dir, &apps, app_name).await?
             }
@@ -513,23 +525,13 @@ impl SideloadStore {
     /// Look for every program again; republish and announce when one came
     /// or went.
     async fn recheck(&self) {
-        let (entries, flatpaks) = {
-            let state = self.state.read();
-            (state.presence_entries(), state.flatpak_entries())
-        };
-        let mut missing = presence::missing_paths(entries, &self.timed_out_dirs).await;
-        missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
+        let missing = self.probe_missing_now().await;
         if missing == self.state.read().missing {
             return;
         }
         let _write = self.write_lock.lock().await;
         // The list may have changed while looking; look at the current one.
-        let (entries, flatpaks) = {
-            let state = self.state.read();
-            (state.presence_entries(), state.flatpak_entries())
-        };
-        let mut missing = presence::missing_paths(entries, &self.timed_out_dirs).await;
-        missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
+        let missing = self.probe_missing_now().await;
         {
             let mut state = self.state.write();
             let updated: Vec<Arc<GameInfo>> = state
@@ -557,11 +559,26 @@ impl SideloadStore {
         self.bus.emit(Event::LibraryChanged(Runner::Sideload));
     }
 
+    async fn probe_missing_now(&self) -> HashSet<String> {
+        let (entries, flatpaks, desktop) = {
+            let state = self.state.read();
+            (
+                state.presence_entries(),
+                state.flatpak_entries(),
+                desktop_entry::collect_entries(&state.games, &state.extras),
+            )
+        };
+        let mut missing = presence::missing_paths(entries, &self.timed_out_dirs).await;
+        missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
+        missing.extend(desktop_entry::missing_desktop_apps(&desktop).await);
+        missing
+    }
+
     /// Watch the folders holding the programs (or, for a folder that is
     /// gone, the nearest one still there) and recheck after changes
     /// settle. Re-armed when the folders change.
     async fn watch(&self) {
-        let (parents, has_flatpaks) = {
+        let (parents, has_flatpaks, desktop_roots) = {
             let state = self.state.read();
             (
                 presence::presence_parent_dirs(
@@ -571,28 +588,31 @@ impl SideloadStore {
                 ),
                 !irori_core_io::host::is_flatpak()
                     && state.games.iter().any(|g| g.flatpak_app_id.is_some()),
+                desktop_entry::watch_roots(&state.games),
             )
         };
-        let folders: BTreeSet<PathBuf> = if parents.is_empty() && !has_flatpaks {
-            BTreeSet::new()
-        } else {
-            irori_core::task::spawn_blocking(move || {
-                let mut folders: BTreeSet<PathBuf> = parents
-                    .into_iter()
-                    .filter_map(|p| presence::nearest_existing(&p))
-                    .collect();
-                if has_flatpaks {
-                    for root in irori_core_io::flatpak::flatpak_app_roots() {
-                        if let Some(existing) = presence::nearest_existing(&root) {
-                            folders.insert(existing);
+        let folders: BTreeSet<PathBuf> =
+            if parents.is_empty() && !has_flatpaks && desktop_roots.is_empty() {
+                BTreeSet::new()
+            } else {
+                irori_core::task::spawn_blocking(move || {
+                    let mut folders: BTreeSet<PathBuf> = parents
+                        .into_iter()
+                        .filter_map(|p| presence::nearest_existing(&p))
+                        .collect();
+                    folders.extend(desktop_roots);
+                    if has_flatpaks {
+                        for root in irori_core_io::flatpak::flatpak_app_roots() {
+                            if let Some(existing) = presence::nearest_existing(&root) {
+                                folders.insert(existing);
+                            }
                         }
                     }
-                }
-                folders
-            })
-            .await
-            .unwrap_or_default()
-        };
+                    folders
+                })
+                .await
+                .unwrap_or_default()
+            };
         self.install_watcher(folders);
     }
 
@@ -703,43 +723,11 @@ impl SideloadStore {
 }
 
 /// Fail unless `path` is an existing regular file.
-async fn ensure_file(path: &Path) -> Result<()> {
-    match tokio::time::timeout(AVAILABILITY_TIMEOUT, tokio::fs::metadata(path)).await {
-        Ok(Ok(m))
-            if m.is_file()
-                || (cfg!(target_os = "macos")
-                    && m.is_dir()
-                    && path.extension().is_some_and(|e| e == "app")) =>
-        {
-            Ok(())
-        }
-        Ok(Ok(_)) => bail!("{} is not a file", path.display()),
-        Ok(Err(_)) => bail!("{} was not found", path.display()),
-        Err(_) => bail!(
-            "{} did not respond; is the drive connected?",
-            path.display()
-        ),
-    }
+pub(crate) async fn ensure_file(path: &Path) -> Result<()> {
+    files::ensure_file(path, AVAILABILITY_TIMEOUT).await
 }
 
-/// Add execute permission to a native program that lacks it.
-#[cfg(unix)]
-async fn ensure_executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let Ok(meta) = tokio::fs::metadata(path).await else {
-        return;
-    };
-    let mode = meta.permissions().mode();
-    if mode & 0o111 == 0 {
-        let perms = std::fs::Permissions::from_mode(mode | 0o755);
-        if let Err(e) = tokio::fs::set_permissions(path, perms).await {
-            tracing::warn!("making {} executable: {e}", path.display());
-        }
-    }
-}
-
-#[cfg(not(unix))]
-async fn ensure_executable(_path: &Path) {}
+use files::ensure_executable;
 
 #[async_trait]
 impl Store<irori_settings_schema::GameSettings> for SideloadStore {
@@ -1094,6 +1082,9 @@ impl Store<irori_settings_schema::GameSettings> for SideloadStore {
         if stored.app.ms_store_aumid.is_some() {
             return true;
         }
+        if stored.app.desktop_entry_id.is_some() {
+            return desktop_entry::is_desktop_app_available(&stored.app).await;
+        }
         match (
             stored.app.platform,
             stored.app.presence_path().map(Path::to_path_buf),
@@ -1156,6 +1147,15 @@ impl Store<irori_settings_schema::GameSettings> for SideloadStore {
                 watch,
                 in_flatpak,
             ));
+        }
+        if app.desktop_entry_id.is_some() {
+            let track = launch::effective_track(&app.track, &request.settings);
+            return desktop_entry::launch_desktop_app(
+                app,
+                request,
+                launch::watch_for_track(&track),
+            )
+            .await;
         }
         anyhow::ensure!(
             irori_core::HostPlatform::current().supports(app.platform.install_platform()),

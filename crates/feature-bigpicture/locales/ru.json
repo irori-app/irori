@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "Отмена",
   "bigpicture.uninstall.confirm": "Удалить",
   "bigpicture.uninstall.description": "Файлы игры будут удалены. Сохранения и настройки останутся.",
+  "bigpicture.uninstall.desktop_app_note": "Запись будет удалена только из Irori. Установленное приложение останется в системе.",
   "bigpicture.uninstall.emulation_note": "Файлы ROM защищены и останутся на диске.",
   "bigpicture.uninstall.external_note": "Откроет {store} для удаления игры.",
   "bigpicture.uninstall.opt_files": "Удалить файлы: {value}",

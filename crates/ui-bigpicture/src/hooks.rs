@@ -487,6 +487,14 @@ pub trait QuickAccessController {
     fn handle_input(&self, ix: usize, input: GamepadInput, window: &mut Window, cx: &mut App);
     fn render(&self, ix: usize, c: Colors, m: Metrics, cx: &mut App) -> AnyElement;
     fn hints(&self, ix: usize, cx: &App) -> Vec<Hint>;
+    fn open_desktop_apps(&self, _cx: &mut App) {}
+    fn desktop_apps_input(&self, _input: GamepadInput, _window: &mut Window, _cx: &mut App) {}
+    fn render_desktop_apps(&self, _c: Colors, _m: Metrics, _cx: &mut App) -> AnyElement {
+        gpui_kit::IntoElement::into_any_element(gpui_kit::div())
+    }
+    fn desktop_apps_hints(&self, _cx: &App) -> Vec<Hint> {
+        Vec::new()
+    }
 }
 
 /// Controller trait implemented by `irori-bp-tuning`'s `Entity<BpTuningView>`.

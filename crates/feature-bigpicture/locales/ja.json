@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "キャンセル",
   "bigpicture.uninstall.confirm": "アンインストール",
   "bigpicture.uninstall.description": "ゲームファイルは削除されます。セーブデータと設定は保持されます。",
+  "bigpicture.uninstall.desktop_app_note": "Irori のライブラリからのみ削除されます。インストール済みのアプリはシステムに残ります。",
   "bigpicture.uninstall.emulation_note": "ROMファイルは保護されディスクに残ります。",
   "bigpicture.uninstall.external_note": "{store} を開いてアンインストールします。",
   "bigpicture.uninstall.opt_files": "ファイル削除: {value}",

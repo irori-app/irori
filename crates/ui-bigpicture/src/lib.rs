@@ -15,6 +15,7 @@ pub mod ach_summary;
 pub mod animated_art;
 pub mod backdrop_style;
 pub mod colors;
+pub mod desktop_apps;
 pub mod display_modes;
 pub mod editor_draft;
 pub mod emu_cheats;

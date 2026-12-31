@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "Avbryt",
   "bigpicture.uninstall.confirm": "Avinstallera",
   "bigpicture.uninstall.description": "Spelfilerna raderas. Sparfiler och inställningar behålls.",
+  "bigpicture.uninstall.desktop_app_note": "Detta tar bara bort posten från Irori. Den installerade appen finns kvar på datorn.",
   "bigpicture.uninstall.emulation_note": "ROM-filer skyddas och ligger kvar på disken.",
   "bigpicture.uninstall.external_note": "Öppnar {store} för att avinstallera spelet.",
   "bigpicture.uninstall.opt_files": "Ta bort filer: {value}",

@@ -60,10 +60,27 @@ impl Render for SideloadFooter {
         let (adding, saving, error) =
             (state.editing.is_none(), state.s.saving, state.error.clone());
         let browser = !state.s.emulated && state.platform == SideloadPlatform::Browser;
+        let desktop_apps = state.s.desktop_apps_mode;
+        let desktop_selected = if desktop_apps {
+            state.desktop_apps_selected_count(cx)
+        } else {
+            0
+        };
         let (hint, ready) = state.readiness_hint(cx);
         let (dialog, c) = (self.dialog.clone(), UiColors::of(cx));
         let submit_label = if !adding {
             t("library.common.save")
+        } else if desktop_apps {
+            if desktop_selected == 1 {
+                t("library.sideload.desktop_apps.add_one")
+            } else if desktop_selected > 1 {
+                t_args(
+                    "library.sideload.desktop_apps.add_other",
+                    &[("count", &desktop_selected.to_string())],
+                )
+            } else {
+                t("library.sideload.add_game")
+            }
         } else if browser {
             t("library.sideload.add_web_app")
         } else {
@@ -92,7 +109,7 @@ impl Render for SideloadFooter {
             IconName::Check
         })
         .with_loading(saving)
-        .with_disabled(saving);
+        .with_disabled(saving || (desktop_apps && desktop_selected == 0));
 
         v_flex()
             .id("sideload-footer")

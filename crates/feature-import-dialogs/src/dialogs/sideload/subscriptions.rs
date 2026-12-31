@@ -69,6 +69,7 @@ impl SideloadDialog {
             &self.arguments,
             &self.command,
             &self.flatpak_search,
+            &self.desktop_apps_search,
             &self.ms_store_search,
             &self.track_process,
             &self.track_folder,

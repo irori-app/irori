@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "Smazat nainstalované soubory portu",
   "game.uninstall.delete_port_files_help": "Odstraní pouze staženou složku vydání portu. Pokud je vypnuto, Irori na instalaci zapomene a soubory ponechá na místě.",
   "game.uninstall.delete_prefix": "Smazat prefix Wine",
+  "game.uninstall.desktop_app_kept": "Tím se odebere pouze záznam z Irori. Nainstalovaná aplikace a její soubory zůstanou v systému.",
   "game.uninstall.failed": "{title} se nepodařilo odinstalovat",
   "game.uninstall.flatpak_kept": "Odstraní tuto položku pouze z Irori. Aplikace Flatpak a její data zůstanou zachována.",
   "game.uninstall.keep_in_library": "Ponechat v knihovně (jako nenainstalované)",

@@ -963,6 +963,7 @@
   "game.uninstall.delete_port_files": "Geïnstalleerde port-bestanden verwijderen",
   "game.uninstall.delete_port_files_help": "Verwijdert alleen de gedownloade release-map van de port. Als dit uit staat, vergeet Irori de installatie en blijven die bestanden staan.",
   "game.uninstall.delete_prefix": "Wine-prefix verwijderen",
+  "game.uninstall.desktop_app_kept": "Dit verwijdert alleen de vermelding uit Irori. De geïnstalleerde app en bestanden blijven op je systeem.",
   "game.uninstall.failed": "{title} kon niet worden verwijderd",
   "game.uninstall.flatpak_kept": "Verwijdert dit item alleen uit Irori. De Flatpak-app en bijbehorende gegevens blijven behouden.",
   "game.uninstall.keep_in_library": "In bibliotheek bewaren (als niet geïnstalleerd)",

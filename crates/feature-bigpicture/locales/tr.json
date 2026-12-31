@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "İptal",
   "bigpicture.uninstall.confirm": "Kaldır",
   "bigpicture.uninstall.description": "Oyun dosyaları silinir. Kayıtlar ve ayarlar korunur.",
+  "bigpicture.uninstall.desktop_app_note": "Bu yalnızca Irori'deki kaydı kaldırır. Yüklü uygulama sisteminizde kalır.",
   "bigpicture.uninstall.emulation_note": "ROM dosyaları korunur ve diskte kalır.",
   "bigpicture.uninstall.external_note": "Oyunu kaldırmak için {store} açılır.",
   "bigpicture.uninstall.opt_files": "Dosyaları sil: {value}",

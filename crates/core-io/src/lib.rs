@@ -5,6 +5,7 @@
 pub mod achievement_cache;
 pub mod archive_guard;
 pub mod crash;
+pub mod desktop_apps;
 pub mod display_size;
 pub mod exe_detect;
 pub mod flatpak;
@@ -24,4 +25,5 @@ pub mod process;
 pub mod relocation;
 pub mod session_config;
 pub mod store_helpers;
+pub mod terminal;
 pub mod windows_file;

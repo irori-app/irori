@@ -122,3 +122,30 @@ fn select_all_leaves_out_hidden_games_behind_the_pin() {
     assert_eq!(removed, ["added", "rom"]);
     assert!(!selection.contains(&secret.id()));
 }
+
+#[test]
+fn non_destructive_sideload_apps_are_excluded_from_delete_files() {
+    let mut desktop = (*game(Runner::Sideload, "stk")).clone();
+    desktop.desktop_entry_id = Some("org.supertuxkart.SuperTuxKart.desktop".into());
+    let mut flatpak = (*game(Runner::Sideload, "fp")).clone();
+    flatpak.flatpak_app_id = Some("org.example.Game".into());
+    let mut ms_store = (*game(Runner::Sideload, "ms")).clone();
+    ms_store.ms_store_aumid = Some("Vendor.Game_123!App".into());
+    let mut browser = (*game(Runner::Sideload, "web")).clone();
+    browser.browser_url = Some("https://example.com".into());
+
+    let non_destructive = vec![
+        Arc::new(desktop),
+        Arc::new(flatpak),
+        Arc::new(ms_store),
+        Arc::new(browser),
+    ];
+    let plan = plan_removal(&non_destructive, |_| false);
+    assert_eq!(plan.remove.len(), 4);
+    assert!(!plan.has_added());
+
+    let mut mixed = non_destructive;
+    mixed.push(game(Runner::Sideload, "manual"));
+    let mixed_plan = plan_removal(&mixed, |_| false);
+    assert!(mixed_plan.has_added());
+}

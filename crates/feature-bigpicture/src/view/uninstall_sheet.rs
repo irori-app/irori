@@ -67,7 +67,7 @@ impl UninstallOption {
 impl BigPictureView {
     pub(crate) fn open_uninstall_sheet(&mut self, id: GameId, cx: &mut Context<Self>) {
         self.uninstall_opts = RemoveArgs {
-            delete_files: id.runner != Runner::Emulation,
+            delete_files: !irori_ui_bigpicture::desktop_apps::is_non_destructive_game(&id, cx),
             ..Default::default()
         };
         self.overlay = Some(Overlay::Uninstall { id, choice: 0 });
@@ -80,8 +80,13 @@ impl BigPictureView {
         {
             return Vec::new();
         }
-        let mut opts = vec![UninstallOption::DeleteFiles];
-        if cfg!(not(windows)) && id.runner != Runner::Recomp {
+        let keep = irori_ui_bigpicture::desktop_apps::is_non_destructive_game(id, cx);
+        let mut opts = if keep {
+            Vec::new()
+        } else {
+            vec![UninstallOption::DeleteFiles]
+        };
+        if cfg!(not(windows)) && id.runner != Runner::Recomp && !keep {
             opts.push(UninstallOption::RemovePrefix);
         }
         opts.push(UninstallOption::RemoveSettings);
@@ -158,6 +163,8 @@ impl BigPictureView {
             t("bigpicture.uninstall.romm_description")
         } else if id.runner == Runner::Emulation {
             t("bigpicture.uninstall.emulation_note")
+        } else if irori_ui_bigpicture::desktop_apps::is_desktop_entry_game(&id, cx) {
+            t("bigpicture.uninstall.desktop_app_note")
         } else if !managed {
             t_args(
                 "bigpicture.uninstall.external_note",

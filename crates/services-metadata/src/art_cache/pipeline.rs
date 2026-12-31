@@ -14,7 +14,8 @@ use tokio::sync::Semaphore;
 use super::encode::{resize, try_passthrough};
 use super::paths::{
     BUCKETS, MAX_LOCAL_SVG_BYTES, aspect_of, bucket, cover_required_width, digest, download_url,
-    local_path, original_path, physical_thumb_path, thumb_path,
+    original_path, physical_thumb_path, resolve_local_path, resolve_local_path_blocking,
+    thumb_path,
 };
 use super::physical::write_physical_cutout;
 
@@ -157,11 +158,17 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<G>>,
 {
-    if let Some(p) = local_path(url) {
+    if let Some(p) = resolve_local_path(url).await {
         if is_video_path(&p) {
             return crate::media::posters::poster(&p).await;
         }
         return Ok(p);
+    }
+    if url
+        .trim()
+        .starts_with(irori_core_io::desktop_apps::XDG_ICON_PREFIX)
+    {
+        bail!("unresolved XDG icon: {url}");
     }
     let orig = original_path(url);
     let check_path = orig.clone();
@@ -278,7 +285,7 @@ where
     Fut: Future<Output = Result<G>>,
 {
     let thumb = thumb_path(url, width, keep_alpha);
-    if let Some(p) = local_path(url) {
+    if let Some(p) = resolve_local_path(url).await {
         if irori_core::util::is_svg_path(&p) {
             let check = p.clone();
             anyhow::ensure!(
@@ -311,6 +318,12 @@ where
             path,
             from_disk: false,
         });
+    }
+    if url
+        .trim()
+        .starts_with(irori_core_io::desktop_apps::XDG_ICON_PREFIX)
+    {
+        bail!("unresolved XDG icon: {url}");
     }
 
     let key_digest = digest(url);
@@ -416,7 +429,7 @@ enum DiskCoverProbe {
 }
 
 fn read_existing_aspect(url: &str, keep_alpha: bool) -> Option<f32> {
-    if let Some(p) = local_path(url) {
+    if let Some(p) = resolve_local_path_blocking(url) {
         if is_video_path(&p) {
             return None;
         }
@@ -514,7 +527,10 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<G>>,
 {
-    if let Some(local) = local_path(url).filter(|p| irori_core::util::is_svg_path(p)) {
+    if let Some(local) = resolve_local_path(url)
+        .await
+        .filter(|p| irori_core::util::is_svg_path(p))
+    {
         let check = local.clone();
         anyhow::ensure!(
             irori_core::task::spawn_blocking(move || {
@@ -599,4 +615,25 @@ fn is_video_path(path: &std::path::Path) -> bool {
                 "mp4" | "webm" | "mkv" | "mov" | "avi" | "m4v"
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unresolved_xdg_icon_bails_before_download_in_original_and_resolve_thumb() {
+        let url = "xdg-icon:irori-nonexistent-pipeline-icon-1311";
+        let orig = original::<_, _, ()>(url, || async {
+            panic!("original must not attempt download for unresolved xdg-icon")
+        })
+        .await;
+        assert!(orig.is_err());
+
+        let thumb = resolve_thumb::<_, _, ()>(url, 160, true, || async {
+            panic!("resolve_thumb must not attempt download for unresolved xdg-icon")
+        })
+        .await;
+        assert!(thumb.is_err());
+    }
 }

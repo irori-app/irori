@@ -128,3 +128,43 @@ pub fn reconcile_install_folder(
     }
     if keep_explicit { new_dir } else { None }
 }
+
+/// Refuse a command line that can't be run as written: an unclosed quote,
+/// no program, or a program named by a relative path (it would depend on
+/// the folder Irori runs from; a bare name is looked up on `PATH`).
+pub(crate) fn check_command(command: &str) -> anyhow::Result<()> {
+    use anyhow::{Context as _, bail};
+    if has_unclosed_quote(command) {
+        bail!("The command has a quote that isn't closed: {command}");
+    }
+    let words = irori_core::cmd_spec::split_args(command);
+    let program = words
+        .first()
+        .filter(|p| !p.is_empty())
+        .context("Enter the program the command starts")?;
+    let expanded = irori_core::paths::expand_home(program);
+    if program.contains(['/', '\\']) && !expanded.is_absolute() {
+        bail!("The program of the command must be a full path or a name on PATH, got {program}");
+    }
+    Ok(())
+}
+
+/// Whether `s` leaves a quote open, as a POSIX shell reads it (a `'…'` is
+/// literal, `\` escapes outside single quotes).
+fn has_unclosed_quote(s: &str) -> bool {
+    let mut quote: Option<char> = None;
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => {
+                chars.next();
+            }
+            (Some('"'), '"') => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+    }
+    quote.is_some()
+}

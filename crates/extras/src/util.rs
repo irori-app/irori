@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use irori_core::task::spawn_blocking;
+use irori_core_io::desktop_apps::{XDG_ICON_PREFIX, resolve_xdg_icon_url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -163,10 +165,23 @@ pub(crate) async fn get_bytes(url: &str, timeout: Duration) -> Result<Vec<u8>> {
     Ok(resp.bytes().await?.to_vec())
 }
 
-/// Load image bytes from an `http(s)` URL, a `file://` URL or a local path.
-/// Web images come from Irori's art store, the originals the library already
-/// downloaded (`Paths::art_original`), and are kept there when downloaded
-/// here.
+pub(crate) async fn local_image_path(source: &str) -> Option<PathBuf> {
+    let s = source.trim();
+    if s.starts_with("http://") || s.starts_with("https://") || s.starts_with("data:") {
+        return None;
+    }
+    if s.starts_with(XDG_ICON_PREFIX) {
+        let u = s.to_string();
+        return spawn_blocking(move || resolve_xdg_icon_url(&u))
+            .await
+            .ok()?;
+    }
+    Some(match s.strip_prefix("file://") {
+        Some(p) => PathBuf::from(decode_component(p).unwrap_or_else(|| p.to_string())),
+        None => irori_core::paths::expand_home(s),
+    })
+}
+
 pub(crate) async fn load_image_source(source: &str) -> Result<Vec<u8>> {
     let source = source.trim();
     if source.starts_with("http://") || source.starts_with("https://") {
@@ -185,13 +200,9 @@ pub(crate) async fn load_image_source(source: &str) -> Result<Vec<u8>> {
         }
         return Ok(bytes);
     }
-    if source.starts_with("data:") {
-        bail!("inline images are not supported");
-    }
-    let path = match source.strip_prefix("file://") {
-        Some(p) => PathBuf::from(decode_component(p).unwrap_or_else(|| p.to_string())),
-        None => irori_core::paths::expand_home(source),
-    };
+    let path = local_image_path(source)
+        .await
+        .context("inline images are not supported")?;
     tokio::fs::read(&path)
         .await
         .with_context(|| format!("reading {}", path.display()))
@@ -328,6 +339,14 @@ mod tests {
             load_image_source("http://127.0.0.1:9/other.png")
                 .await
                 .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn unresolved_xdg_icon_does_not_fall_through_to_expand_home() {
+        assert_eq!(
+            local_image_path("xdg-icon:irori-nonexistent-icon-1311").await,
+            None
         );
     }
 }

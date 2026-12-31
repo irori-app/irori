@@ -174,6 +174,13 @@ impl BigPictureView {
                     .map(|qa| qa.hints(*ix, cx))
                     .unwrap_or_else(|| vec![select(), close()])
             }
+            Overlay::DesktopApps => {
+                let _g = self.enter_bridge_read(cx);
+                self.quick_access
+                    .as_ref()
+                    .map(|qa| qa.desktop_apps_hints(cx))
+                    .unwrap_or_else(|| vec![close()])
+            }
             Overlay::TransferSheet | Overlay::ModStore | Overlay::MediaActivity => {
                 let _g = self.enter_bridge_read(cx);
                 self.store

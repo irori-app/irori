@@ -33,6 +33,9 @@ fn sideload_app_and_platform_round_trip_preserves_every_field() {
         command: Some("./run.sh --fast".into()),
         flatpak_id: Some("org.prismlauncher.PrismLauncher".into()),
         ms_store_aumid: Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into()),
+        desktop_entry_id: Some("org.supertuxkart.SuperTuxKart.desktop".into()),
+        terminal: true,
+        try_exec: Some("supertuxkart".into()),
         track: SessionTrack::Process {
             query: "java".into(),
         },

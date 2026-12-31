@@ -772,6 +772,7 @@
   "bigpicture.uninstall.cancel": "取消",
   "bigpicture.uninstall.confirm": "解除安裝",
   "bigpicture.uninstall.description": "遊戲檔案將被刪除。存檔和設定會保留。",
+  "bigpicture.uninstall.desktop_app_note": "這只會從 Irori 移除此項目。已安裝的應用程式會保留在系統中。",
   "bigpicture.uninstall.emulation_note": "ROM 檔案受保護，將保留在磁碟上。",
   "bigpicture.uninstall.external_note": "將開啟 {store} 以解除安裝此遊戲。",
   "bigpicture.uninstall.opt_files": "刪除遊戲檔案：{value}",

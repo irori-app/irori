@@ -498,6 +498,38 @@ impl QuickAccessDrawer {
         }
     }
 
+    fn media_quick_row_spec(row: &QuickRow, cx: &App) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        match row {
+            QuickRow::MediaPlayPause => spec(
+                "bp-qa-media-play",
+                I::Play,
+                t("bigpicture.media.play"),
+                A::None,
+            ),
+            QuickRow::MediaVolume => spec(
+                "bp-qa-media-vol",
+                I::Volume2,
+                label_only("bigpicture.media.volume", "value"),
+                A::VolumeBar(active_bp_media_volume(cx)),
+            ),
+            QuickRow::MediaSwitchPlayer => stepper(
+                "bp-qa-media-player",
+                I::Speaker,
+                "bigpicture.media.player",
+                "name",
+                match active_bp_media(cx) {
+                    Some(BpMediaSource::External(p)) => p.identity.into(),
+                    Some(BpMediaSource::Ambient(_)) => SharedString::new_static("Irori"),
+                    None => SharedString::default(),
+                },
+            ),
+            QuickRow::LaunchYtmRs => nav("bp-qa-ytm-rs", I::Music, "bigpicture.media.launch_ytm"),
+            _ => unreachable!("media rows only"),
+        }
+    }
+
     pub(super) fn quick_row_spec(
         &self,
         snap: &BpHostSnapshot,
@@ -569,33 +601,10 @@ impl QuickAccessDrawer {
             | QuickRow::BackgroundMute
             | QuickRow::BackgroundPause
             | QuickRow::BackgroundFps => self.shortcut_spec(row, settings),
-            QuickRow::MediaPlayPause => spec(
-                "bp-qa-media-play",
-                I::Play,
-                t("bigpicture.media.play"),
-                A::None,
-            ),
-            QuickRow::MediaVolume => {
-                let pct = active_bp_media_volume(cx);
-                spec(
-                    "bp-qa-media-vol",
-                    I::Volume2,
-                    label_only("bigpicture.media.volume", "value"),
-                    A::VolumeBar(pct),
-                )
-            }
-            QuickRow::MediaSwitchPlayer => stepper(
-                "bp-qa-media-player",
-                I::Speaker,
-                "bigpicture.media.player",
-                "name",
-                match active_bp_media(cx) {
-                    Some(BpMediaSource::External(p)) => p.identity.into(),
-                    Some(BpMediaSource::Ambient(_)) => SharedString::new_static("Irori"),
-                    None => SharedString::default(),
-                },
-            ),
-            QuickRow::LaunchYtmRs => nav("bp-qa-ytm-rs", I::Music, "bigpicture.media.launch_ytm"),
+            QuickRow::MediaPlayPause
+            | QuickRow::MediaVolume
+            | QuickRow::MediaSwitchPlayer
+            | QuickRow::LaunchYtmRs => Self::media_quick_row_spec(row, cx),
             QuickRow::AudioOutput => RowSpec {
                 loading: snap.switching_output,
                 ..stepper(
@@ -691,6 +700,11 @@ impl QuickAccessDrawer {
                 I::RefreshCw,
                 t("bigpicture.quick.refresh_library"),
                 A::None,
+            ),
+            QuickRow::OpenDesktopApps => nav(
+                "bp-qa-desktop-apps",
+                I::AppWindow,
+                "bigpicture.desktop_apps.title",
             ),
         }
     }

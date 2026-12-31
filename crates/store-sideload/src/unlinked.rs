@@ -99,7 +99,8 @@ impl SideloadStore {
                 if delete_files
                     && apps[index].app.launch_link.is_none()
                     && apps[index].app.flatpak_id.is_none()
-                    && apps[index].app.ms_store_aumid.is_none() =>
+                    && apps[index].app.ms_store_aumid.is_none()
+                    && apps[index].app.desktop_entry_id.is_none() =>
             {
                 self.deletable_dir(&dir, &apps, app_name).await?
             }

@@ -119,6 +119,12 @@ pub struct SideloadApp {
     /// `WindowsApps` folder renames, and never deletes app files on removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ms_store_aumid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_entry_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub try_exec: Option<String>,
     /// Optional session tracking override for games started through an
     /// intermediate launcher (for example Prism Launcher opening Minecraft).
     #[serde(default, skip_serializing_if = "SessionTrack::is_auto")]
@@ -137,7 +143,10 @@ impl SideloadApp {
     /// The file or folder whose presence makes the app installed: the
     /// install folder of an app another launcher starts, else the program.
     pub fn presence_path(&self) -> Option<&Path> {
-        if self.flatpak_id.is_some() || self.ms_store_aumid.is_some() {
+        if self.flatpak_id.is_some()
+            || self.ms_store_aumid.is_some()
+            || self.desktop_entry_id.is_some()
+        {
             None
         } else if self.launch_link.is_some() {
             self.install_folder.as_deref()
@@ -195,7 +204,12 @@ impl SideloadApp {
         self.remote_path_hint = None;
         self.flatpak_id = non_empty(self.flatpak_id);
         self.ms_store_aumid = non_empty(self.ms_store_aumid);
+        self.desktop_entry_id = non_empty(self.desktop_entry_id);
+        self.try_exec = non_empty(self.try_exec);
         self.track = normalize_track(self.track)?;
+        if let Some(desktop_id) = self.desktop_entry_id.clone() {
+            return crate::desktop_entry::normalize_desktop_entry(self, &desktop_id);
+        }
         if let Some(aumid) = &self.ms_store_aumid {
             if self.platform != SideloadPlatform::Windows
                 || self.launch_link.is_some()
@@ -321,6 +335,7 @@ impl SideloadApp {
         self.launch_link = None;
         self.flatpak_id = None;
         self.ms_store_aumid = None;
+        crate::desktop_entry::clear_desktop_entry(&mut self);
         self.track = SessionTrack::Auto;
         self.launcher_args.clear();
         match self.platform {
@@ -354,6 +369,7 @@ impl SideloadApp {
         self.launch_link = None;
         self.flatpak_id = None;
         self.ms_store_aumid = None;
+        crate::desktop_entry::clear_desktop_entry(&mut self);
         self.track = SessionTrack::Auto;
         self.launcher_args.clear();
         self.browser_url = None;
@@ -396,6 +412,8 @@ pub(crate) struct AppExtras {
     pub launcher_args: String,
     pub launch_link: Option<String>,
     pub command: Option<String>,
+    pub terminal: bool,
+    pub try_exec: Option<String>,
     pub track: SessionTrack,
     /// Original `cover_art` only when `art_from_url` does not recover it identically.
     pub cover_art_raw: Option<String>,
@@ -411,6 +429,8 @@ impl AppExtras {
             && self.launcher_args.is_empty()
             && self.launch_link.is_none()
             && self.command.is_none()
+            && !self.terminal
+            && self.try_exec.is_none()
             && self.track.is_auto()
             && self.cover_art_raw.is_none()
             && self.background_art_raw.is_none()
@@ -563,6 +583,7 @@ impl StoredApp {
             launch_full_screen: app.launch_fullscreen,
             flatpak_app_id: app.flatpak_id,
             ms_store_aumid: app.ms_store_aumid,
+            desktop_entry_id: app.desktop_entry_id,
             ..Default::default()
         }
         .finalize();
@@ -571,6 +592,8 @@ impl StoredApp {
             launcher_args: app.launcher_args,
             launch_link: app.launch_link,
             command: app.command,
+            terminal: app.terminal,
+            try_exec: app.try_exec,
             track: app.track,
             cover_art_raw,
             background_art_raw,
@@ -640,6 +663,9 @@ impl StoredApp {
                 command: extras.and_then(|e| e.command.clone()),
                 flatpak_id: game.flatpak_app_id.clone(),
                 ms_store_aumid: game.ms_store_aumid.clone(),
+                desktop_entry_id: game.desktop_entry_id.clone(),
+                terminal: extras.is_some_and(|e| e.terminal),
+                try_exec: extras.and_then(|e| e.try_exec.clone()),
                 track: extras.map(|e| e.track.clone()).unwrap_or_default(),
                 remote_path_hint: install.and_then(|i| i.remote_path_hint.clone()),
             },
@@ -702,49 +728,10 @@ pub(crate) fn generate_app_name() -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Refuse a command line that can't be run as written: an unclosed quote,
-/// no program, or a program named by a relative path (it would depend on
-/// the folder Irori runs from; a bare name is looked up on `PATH`).
-fn check_command(command: &str) -> Result<()> {
-    if has_unclosed_quote(command) {
-        bail!("The command has a quote that isn't closed: {command}");
-    }
-    let words = irori_core::cmd_spec::split_args(command);
-    let program = words
-        .first()
-        .filter(|p| !p.is_empty())
-        .context("Enter the program the command starts")?;
-    let expanded = expand_home(program);
-    if program.contains(['/', '\\']) && !expanded.is_absolute() {
-        bail!("The program of the command must be a full path or a name on PATH, got {program}");
-    }
-    Ok(())
-}
-
-/// Whether `s` leaves a quote open, as a POSIX shell reads it (a `'…'` is
-/// literal, `\` escapes outside single quotes).
-fn has_unclosed_quote(s: &str) -> bool {
-    let mut quote: Option<char> = None;
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        match (quote, c) {
-            (Some('\''), '\'') => quote = None,
-            (Some('\''), _) => {}
-            (_, '\\') => {
-                chars.next();
-            }
-            (Some('"'), '"') => quote = None,
-            (None, '"' | '\'') => quote = Some(c),
-            _ => {}
-        }
-    }
-    quote.is_some()
-}
-
 mod paths;
 use paths::default_install_dir;
-pub(crate) use paths::paths_equal_opt;
 pub use paths::reconcile_install_folder;
+pub(crate) use paths::{check_command, paths_equal_opt};
 
 fn normalize_track(track: SessionTrack) -> Result<SessionTrack> {
     match track {
