@@ -53,11 +53,16 @@ fn every_app_and_shared_field_on_subtabbed_pages_has_a_subtab() {
         }
         let tab = subtab_of(f).unwrap_or_else(|| panic!("{} lacks a sub-tab", f.path));
         let valid = match f.section {
-            FieldSection::General => tab == "artwork" || GENERAL_TABS.iter().any(|t| t.id == tab),
+            FieldSection::General => {
+                (tab == "folders" && f.path == "iroriInstallPerStore")
+                    || tab == "artwork"
+                    || GENERAL_TABS.iter().any(|t| t.id == tab)
+            }
             FieldSection::Controller => CONTROLLER_TABS.iter().any(|t| t.id == tab),
             FieldSection::Saves => BACKUP_TABS.iter().any(|t| t.id == tab),
             FieldSection::Advanced => {
-                matches!(tab, "artwork" | "integrations" | "app" | "recovery")
+                (tab == "wine" && f.path == "allowInstallationBrokenAnticheat")
+                    || matches!(tab, "artwork" | "integrations" | "app" | "recovery")
             }
             _ => DEFAULTS_TABS
                 .iter()

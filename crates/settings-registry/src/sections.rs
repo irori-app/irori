@@ -8,7 +8,8 @@ use irori_ui::nav;
 use crate::FieldSection;
 use crate::english;
 
-pub const PLAYBACK: [&str; 4] = [
+pub const PLAYBACK: [&str; 5] = [
+    "iroriUi.trailerAutoplay",
     "iroriAmbientMedia.scope",
     "iroriAmbientMedia.gamePreviews",
     "iroriAmbientMedia.previewDelayMs",
@@ -24,11 +25,8 @@ pub const AUDIO: [&str; 5] = [
 ];
 
 /// Artwork controls shown alongside playback and audio.
-pub const PLAYBACK_IMAGES: [&str; 3] = [
-    "iroriPhysicalMediaLogos",
-    "iroriUi.programIconArt",
-    "iroriUi.animatedArtwork",
-];
+pub const ART_IMAGES: [&str; 2] = ["iroriPhysicalMediaLogos", "iroriUi.programIconArt"];
+pub const PLAYBACK_IMAGES: [&str; 1] = ["iroriUi.animatedArtwork"];
 
 /// Sections of the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -210,7 +208,10 @@ impl SettingsSection {
     pub fn home_for_spec(spec: &crate::FieldSpec) -> (Self, Option<&'static str>) {
         match spec.path {
             "disableLogs" | "iroriShowLogOnLaunch" => (SettingsSection::Logs, None),
-            "panel.libraryFolders" => (SettingsSection::Storage, Some("folders")),
+            "allowInstallationBrokenAnticheat" => (Self::GameDefaults, Some("wine")),
+            "iroriInstallPerStore" | "panel.libraryFolders" => {
+                (SettingsSection::Storage, Some("folders"))
+            }
             "iroriArtCacheLimit" => (SettingsSection::Storage, Some("cleanup")),
             "iroriCompatToolsPath"
             | "defaultWinePrefixDir"
@@ -221,6 +222,7 @@ impl SettingsSection {
                 let tab = crate::layout::subtab_of(spec);
                 if tab == Some("artwork") {
                     let display = spec.path.starts_with("iroriAmbientMedia.")
+                        || PLAYBACK.contains(&spec.path)
                         || PLAYBACK_IMAGES.contains(&spec.path);
                     (
                         Self::Media,

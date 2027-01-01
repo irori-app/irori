@@ -1,10 +1,11 @@
 mod saves;
+mod sidebar;
 pub(super) use saves::SAVES;
 
 use super::options::{
     ABOUT_SECTION_SIZE, ANIMATED_ARTWORK, ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS,
     LIBRARY_BACKGROUND, LIBRARY_BACKGROUND_BLUR, NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL,
-    SIDEBAR_GAME_ART, THEME_MODE, TRANSLUCENCY,
+    THEME_MODE, TRANSLUCENCY,
 };
 use super::types::{
     ActionKind, CustomKind,
@@ -15,7 +16,6 @@ use super::types::{
     PanelKind, TextKind, app,
 };
 
-const G_SIDEBAR: &str = "settings.group.sidebar";
 const G_THEME: &str = "settings.group.theme";
 const G_UI: &str = "settings.group.interface";
 const G_BG: &str = "settings.group.background";
@@ -136,6 +136,22 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
     ])
     .requires(NEEDS_WALLPAPER_COLORS),
     ui(
+        "iroriUi.middleClickScroll",
+        "settings.field.ui_middle_click_scroll.label",
+        "settings.group.interface",
+        Toggle,
+    )
+    .tooltip("settings.field.ui_middle_click_scroll.tip")
+    .keywords(&[
+        "middle",
+        "mouse",
+        "scroll",
+        "autoscroll",
+        "wheel",
+        "drag",
+        "scrollanywhere",
+    ]),
+    ui(
         "iroriUi.fontFamily",
         "settings.field.ui_font_family.label",
         G_UI,
@@ -176,20 +192,9 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "accessibility",
         "motion",
     ]),
-    ui(
-        "iroriUi.sidebarGameArt",
-        "settings.field.ui_sidebar_game_art.label",
-        G_SIDEBAR,
-        Choice(SIDEBAR_GAME_ART),
-    )
-    .keywords(&["sidebar", "icon", "cover", "artwork", "thumbnail", "pinned"]),
-    ui(
-        "iroriUi.sidebarRecentGames",
-        "settings.field.ui_sidebar_recent_games.label",
-        G_SIDEBAR,
-        Toggle,
-    )
-    .keywords(&["recent", "recently played", "sidebar", "hide", "history"]),
+    sidebar::RECENT_LIMIT,
+    sidebar::GAME_ART,
+    sidebar::SHOW_RECENT,
     ui(
         "iroriUi.libraryBackground",
         "settings.field.ui_library_background.label",
@@ -741,7 +746,7 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     adv(
         "allowInstallationBrokenAnticheat",
         "settings.field.allow_installation_broken_anticheat.label",
-        G_PATHS,
+        "settings.group.install_exceptions",
         Toggle,
     )
     .tag(Verbatim("Linux"))

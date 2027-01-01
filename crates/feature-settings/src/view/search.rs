@@ -12,93 +12,12 @@ use irori_ui::components::EmptyState;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::nav;
 
-use crate::i18n::english;
 use crate::widgets::{CAPSULE_RADIUS, group_heading};
+use irori_settings_registry::layout::search::{
+    general_matches, match_specials, section_matches_query,
+};
 
 use super::{SettingsSection, SettingsView};
-
-const STORES_KEYWORDS: &str = "lojas contas entrar vincular conectar desconectar desvincular stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals comet galaxy presence online status eos overlay egl sync import heroic lutris bottles faugus playnite auto-sync";
-const CONFIG_FOLDER_KEYWORDS: &str =
-    "settings folder config directory open json state irori appdata";
-const HIGHLIGHT_CHANGED_KEYWORDS: &str =
-    "highlight changed settings modified non-default default defaults diff reset kde";
-
-fn matches_folded(q: &str, text: &str) -> bool {
-    let hay = irori_services::search::fold(text);
-    q.split(' ').all(|tok| hay.contains(tok))
-}
-
-fn section_matches_query(s: SettingsSection, q: &str) -> bool {
-    if s == SettingsSection::Advanced {
-        return false;
-    }
-    let extra = if s == SettingsSection::Media {
-        format!(
-            " {} {} {} capas imagens musica previews",
-            t("settings.media.display"),
-            t("settings.nav.metadata"),
-            t("settings.media.playback")
-        )
-    } else if s == SettingsSection::Logs {
-        format!(
-            " {} {}",
-            t("settings.logs.write_diagnostic"),
-            t("settings.logs.logs_folder")
-        )
-    } else {
-        String::new()
-    };
-    matches_folded(
-        q,
-        &format!(
-            "{} {} {}{}",
-            s.label(),
-            s.english_label(),
-            s.search_keywords(),
-            extra
-        ),
-    )
-}
-
-fn general_matches(q: &str) -> Vec<crate::layout::SubTab> {
-    crate::layout::GENERAL_TABS
-        .iter()
-        .copied()
-        .filter(|tab| {
-            tab.id != "app"
-                && !q.is_empty()
-                && matches_folded(
-                    q,
-                    &format!("{} {} {}", t(tab.label_key), english(tab.label_key), tab.id),
-                )
-        })
-        .collect()
-}
-fn match_action(q: &str, key: &str, tip_key: Option<&str>, kw: &str) -> bool {
-    let tip = tip_key.map(t).unwrap_or_default();
-    matches_folded(q, &format!("{} {} {} {kw}", t(key), english(key), tip))
-}
-
-fn match_specials(q: &str) -> (bool, bool, bool) {
-    if q.is_empty() {
-        return (false, false, false);
-    }
-    (
-        match_action(
-            q,
-            "settings.nav.highlight_changed",
-            Some("settings.nav.highlight_changed_tip"),
-            HIGHLIGHT_CHANGED_KEYWORDS,
-        ),
-        match_action(q, "settings.page.stores", None, STORES_KEYWORDS),
-        match_action(
-            q,
-            "settings.nav.settings_folder",
-            None,
-            CONFIG_FOLDER_KEYWORDS,
-        ),
-    )
-}
 
 fn search_chip(id: &'static str, icon: IconName, label: gpui_kit::SharedString) -> Button {
     Button::new(id)
@@ -111,11 +30,13 @@ fn search_chip(id: &'static str, icon: IconName, label: gpui_kit::SharedString) 
 
 impl SettingsView {
     pub(super) fn clear_search(&mut self, window: &mut gpui_kit::Window, cx: &mut Context<Self>) {
-        if self.query.is_empty() {
+        if self.query.is_empty() && !self.only_changes {
             return;
         }
+        self.only_changes = false;
+        self.query.clear();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        self.set_query(String::new(), window, cx);
+        self.apply_search(window, cx);
     }
 
     pub(super) fn open_first_search_match(
@@ -124,6 +45,16 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         let q = irori_services::search::fold(&self.query);
+        if self.only_changes {
+            if let Some(spec) = self.app_form.read(cx).first_visible_field().or_else(|| {
+                self.defaults_form
+                    .as_ref()
+                    .and_then(|f| f.read(cx).first_visible_field())
+            }) {
+                self.jump_to_field(spec.path, window, cx);
+            }
+            return;
+        }
         if q.is_empty() {
             return;
         }
@@ -181,15 +112,20 @@ impl SettingsView {
                 .as_ref()
                 .map_or(0, |f| f.read(cx).visible_count());
         let direct = general_matches(&q);
-        let has_pages = !direct.is_empty()
-            || !pages.is_empty()
-            || stores_match
-            || config_folder_match
-            || highlight_changed_match;
+        let has_pages = !self.only_changes
+            && (!direct.is_empty()
+                || !pages.is_empty()
+                || stores_match
+                || config_folder_match
+                || highlight_changed_match);
         if count == 0 && !has_pages {
             return EmptyState::new(
                 IconName::Search,
-                t_args("settings.common.no_match", &[("query", self.query.trim())]),
+                if self.only_changes && q.is_empty() {
+                    t("settings.nav.highlight_changed_none")
+                } else {
+                    t_args("settings.common.no_match", &[("query", self.query.trim())])
+                },
             )
             .description(t("settings.search.empty_hint"))
             .into_any_element();
@@ -197,6 +133,12 @@ impl SettingsView {
         let highlight_on = self.changed_index.is_some();
         v_flex()
             .w_full()
+            .when(self.only_changes, |v| {
+                v.child(group_heading(
+                    format!("{} · {count}", t("settings.nav.changed_only")),
+                    cx,
+                ))
+            })
             .when(has_pages, |v| {
                 v.child(group_heading(t("settings.search.pages"), cx))
                     .child(

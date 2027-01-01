@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, rems,
@@ -65,7 +65,7 @@ impl SettingsView {
         use crate::layout::{
             GENERAL_TABS, SIDEBAR_GROUPS, supported_defaults_tabs, tabs::SidebarItem,
         };
-        let searching = !self.query.trim().is_empty();
+        let searching = self.only_changes || !self.query.trim().is_empty();
         let mut rows = Vec::new();
         let mut target = None;
         for (gx, group) in SIDEBAR_GROUPS.iter().enumerate() {
@@ -382,26 +382,6 @@ impl SettingsView {
             .border_t_1()
             .border_color(hairline)
             .child(highlight_btn)
-            .children((highlight_on && changed_count > 0).then(|| {
-                let label = t("settings.nav.changed_only");
-                Button::new("settings-only-changed")
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::ListFilter)
-                    .tooltip(label.clone())
-                    .accessibility_label(label.clone())
-                    .debug_selector(|| "settings-only-changed".into())
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if this.query == label.as_ref() {
-                            this.clear_search(w, cx);
-                        } else {
-                            this.search
-                                .update(cx, |s, cx| s.set_value(label.clone(), w, cx));
-                            this.set_query(label.to_string(), w, cx);
-                        }
-                    }))
-            }))
             .child(folder_btn);
         v_flex()
             .relative()
@@ -434,6 +414,39 @@ impl SettingsView {
                             .cleanable(true),
                     ),
             )
+            .child(
+                Button::new("settings-only-changed")
+                    .small()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::ListFilter)
+                    .label(t("settings.nav.changed_only"))
+                    .selected(self.only_changes)
+                    .debug_selector(|| "settings-only-changed".into())
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.only_changes = !this.only_changes;
+                        this.apply_search(w, cx);
+                    })),
+            )
+            .children(self.search_return.is_some().then(|| {
+                Button::new("settings-return-search")
+                    .small()
+                    .outline()
+                    .icon(IconName::ArrowLeft)
+                    .label(t("settings.common.search_results"))
+                    .debug_selector(|| "settings-return-search".into())
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        if let Some((query, only)) = this.search_return.take() {
+                            this.query = query.clone();
+                            this.only_changes = only;
+                            this.search.update(cx, |s, cx| {
+                                s.set_value(query, w, cx);
+                                s.focus(w, cx);
+                            });
+                            this.apply_search(w, cx);
+                        }
+                    }))
+            }))
             .child(self.navigation_items(cx))
             .child(config_footer)
             .child(irori_ui::focus_zones::track_zone_bounds(

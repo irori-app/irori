@@ -3,20 +3,23 @@ use super::*;
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 
 impl SettingsView {
-    pub(super) fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, tabs, current): (&'static str, Vec<crate::layout::SubTab>, &'static str) =
-            match self.section {
-                SettingsSection::General => (
-                    "settings-general-tabs",
-                    crate::layout::GENERAL_TABS.to_vec(),
-                    self.general_tab,
-                ),
-                SettingsSection::Controller => (
-                    "settings-controller-tabs",
-                    crate::layout::CONTROLLER_TABS.to_vec(),
-                    self.controller_tab,
-                ),
-                SettingsSection::GameDefaults => (
+    pub(super) fn visible_subtabs(
+        &self,
+    ) -> Option<(&'static str, Vec<crate::layout::SubTab>, &'static str)> {
+        Some(match self.section {
+            SettingsSection::Controller if self.controller_tab != "test" => (
+                "settings-controller-tabs",
+                crate::layout::CONTROLLER_TABS
+                    .iter()
+                    .filter(|t| t.id != "test")
+                    .cloned()
+                    .collect(),
+                self.controller_tab,
+            ),
+            SettingsSection::GameDefaults
+                if matches!(self.defaults_tab, "performance" | "gamescope") =>
+            {
+                (
                     "settings-defaults-tabs",
                     crate::layout::supported_defaults_tabs()
                         .into_iter()
@@ -29,9 +32,13 @@ impl SettingsView {
                         })
                         .collect(),
                     self.defaults_tab,
-                ),
-                _ => return None,
-            };
+                )
+            }
+            _ => return None,
+        })
+    }
+    pub(super) fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (id, tabs, current) = self.visible_subtabs()?;
         if tabs.len() <= 1 {
             return None;
         }

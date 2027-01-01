@@ -1139,7 +1139,7 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
     })
     .unwrap();
     assert!(vcx.debug_bounds("speed-preset-15360").is_some());
-    assert!(vcx.debug_bounds("network-mode-offline").is_some());
+    assert!(vcx.debug_bounds("network-mode-offline").is_none());
 
     // General: achievement notices are ON by default so detail chips render immediately,
     // and disappear when turned off.
@@ -2684,13 +2684,17 @@ fn media_page_sources_and_legacy_routes(cx: &mut TestAppContext) {
             "{alias}"
         );
     }
-    // Deep-linking legacy "advanced/compat" switches directly to System.
+    // Legacy compatibility links follow the global exception on Linux.
     redraw(&mut vcx, &mut |window, cx| {
         view.update(cx, |v, cx| v.set_section("advanced/compat", window, cx));
     });
     assert_eq!(
         vcx.read(|cx| view.read(cx).section()),
-        SettingsSection::General
+        if cfg!(target_os = "linux") {
+            SettingsSection::GameDefaults
+        } else {
+            SettingsSection::General
+        }
     );
     let compat_paths = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
     assert!(!compat_paths.contains(&"defaultSteamPath"));

@@ -166,54 +166,82 @@ impl ReplayPanel {
                         cx,
                     ))
                     .child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(self.choice_field(
-                                ReplayFieldMeta {
-                                    id: "capture",
-                                    label: t("settings.field.replay_capture.label"),
-                                    tip: Some(t("settings.field.replay_capture.tip")),
-                                    overridden: settings.capture != defaults.capture,
-                                    right_note: None,
-                                },
-                                "replay-cap",
-                                vec![
-                                    ("screen".into(), t("settings.option.replay_capture.screen")),
-                                    ("portal".into(), t("settings.option.replay_capture.portal")),
-                                ],
-                                (&settings.capture, defaults.capture.clone()),
-                                |r, v| r.capture = v,
-                                cx,
-                            ))
-                            .when(is_flatpak && settings.capture == "screen", |col| {
-                                let mut switch_btn = CapsuleBtn::ghost(
-                                    "replay-switch-portal",
-                                    t("settings.replay.use_ask_desktop"),
-                                );
-                                switch_btn.size = Size::XSmall;
-                                switch_btn.on_click =
-                                    Some(Box::new(cx.listener(|this, _, _, cx| {
-                                        this.update_replay(|r| r.capture = "portal".into(), cx);
-                                    })));
-                                col.child(
-                                    h_flex()
-                                        .w_full()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_2()
-                                        .pt_0p5()
-                                        .child(
-                                            muted(t("settings.replay.flatpak_kms_hint"), cx)
-                                                .text_xs()
-                                                .flex_1()
-                                                .min_w_0(),
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_start()
+                            .gap_3()
+                            .child(
+                                v_flex()
+                                    .min_w_0()
+                                    .flex_grow(1.)
+                                    .flex_basis(gpui_kit::rems(14.))
+                                    .gap_1p5()
+                                    .child(self.choice_field(
+                                        ReplayFieldMeta {
+                                            id: "capture",
+                                            label: t("settings.field.replay_capture.label"),
+                                            tip: Some(t("settings.field.replay_capture.tip")),
+                                            overridden: settings.capture != defaults.capture,
+                                            right_note: None,
+                                        },
+                                        "replay-cap",
+                                        vec![
+                                            (
+                                                "screen".into(),
+                                                t("settings.option.replay_capture.screen"),
+                                            ),
+                                            (
+                                                "portal".into(),
+                                                t("settings.option.replay_capture.portal"),
+                                            ),
+                                        ],
+                                        (&settings.capture, defaults.capture.clone()),
+                                        |r, v| r.capture = v,
+                                        cx,
+                                    ))
+                                    .when(is_flatpak && settings.capture == "screen", |col| {
+                                        let mut switch_btn = CapsuleBtn::ghost(
+                                            "replay-switch-portal",
+                                            t("settings.replay.use_ask_desktop"),
+                                        );
+                                        switch_btn.size = Size::XSmall;
+                                        switch_btn.on_click =
+                                            Some(Box::new(cx.listener(|this, _, _, cx| {
+                                                this.update_replay(
+                                                    |r| r.capture = "portal".into(),
+                                                    cx,
+                                                );
+                                            })));
+                                        col.child(
+                                            h_flex()
+                                                .w_full()
+                                                .flex_wrap()
+                                                .items_center()
+                                                .justify_between()
+                                                .gap_2()
+                                                .pt_0p5()
+                                                .child(
+                                                    muted(
+                                                        t("settings.replay.flatpak_kms_hint"),
+                                                        cx,
+                                                    )
+                                                    .text_xs()
+                                                    .flex_1()
+                                                    .min_w_0(),
+                                                )
+                                                .child(switch_btn),
                                         )
-                                        .child(switch_btn),
-                                )
-                            }),
+                                    }),
+                            )
+                            .children(monitor_section.map(|m| {
+                                div()
+                                    .min_w_0()
+                                    .flex_grow(1.)
+                                    .flex_basis(gpui_kit::rems(14.))
+                                    .child(m)
+                            })),
                     )
-                    .children(monitor_section)
                     .child(self.choice_field(
                         ReplayFieldMeta {
                             id: "audio",

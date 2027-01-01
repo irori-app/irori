@@ -46,6 +46,39 @@ pub(super) fn show_tabs(cx: &gpui_kit::App) -> Option<AnyElement> {
                             ));
                     }
                 }
+                if recomp && app.recomps {
+                    menu = menu.item(
+                        PopupMenuItem::new(t("settings.field.recomps_catalog_url.label")).on_click(
+                            |_, w, cx| {
+                                if let Some(view) = irori_ui::hooks::global_settings_view(
+                                    "stores/recomp-catalog",
+                                    w,
+                                    cx,
+                                ) {
+                                    irori_ui::components::open_dialog(
+                                        w,
+                                        cx,
+                                        move |dialog, _, _| {
+                                            dialog
+                                                .title(t(
+                                                    "settings.field.recomps_catalog_url.label",
+                                                ))
+                                                .child(view.clone())
+                                                .overlay(true)
+                                        },
+                                    );
+                                } else {
+                                    irori_ui::navigate(
+                                        irori_ui::Route::Settings(
+                                            "field:iroriRecompsCatalogUrl".into(),
+                                        ),
+                                        cx,
+                                    );
+                                }
+                            },
+                        ),
+                    );
+                }
                 menu
             })
             .into_any_element(),

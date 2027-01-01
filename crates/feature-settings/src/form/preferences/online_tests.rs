@@ -12,24 +12,19 @@ fn resize(vcx: &mut VisualTestContext, width: f32) {
 }
 
 #[gpui_kit::test]
-fn downloads_connection_precedes_speed_files_and_cache(cx: &mut TestAppContext) {
+fn downloads_speed_files_and_updates_are_separate_from_connection(cx: &mut TestAppContext) {
     let (h, _) = open(cx, |w, cx| {
         SettingsView::new("general/downloads".into(), w, cx)
     });
     let mut vcx = VisualTestContext::from_window(h, cx);
     for width in [1440., 960., 1920.] {
         resize(&mut vcx, width);
-        let mode = vcx.debug_bounds("network-mode-offline").unwrap();
+        assert!(vcx.debug_bounds("network-mode-offline").is_none());
         let speed = vcx.debug_bounds("row-maxDownloadSpeed").unwrap();
         let web = vcx
             .debug_bounds("row-iroriWebDownloads.defaultFolder")
             .unwrap();
         let updates = vcx.debug_bounds("row-checkForUpdatesOnStartup").unwrap();
-        assert!(
-            mode.bottom() <= speed.top(),
-            "Connection belongs above speed"
-        );
-        assert!(mode.right() <= px(width));
         assert!(speed.bottom() < updates.top());
         for n in [
             "speed-preset-0",
@@ -57,6 +52,8 @@ fn general_notifications_and_integrations_reflow(cx: &mut TestAppContext) {
     for width in [1440., 960., 1920.] {
         vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("general/app", w, cx)));
         resize(&mut vcx, width);
+        let mode = vcx.debug_bounds("network-mode-offline").unwrap();
+        assert!(mode.right() <= px(width));
         let notifications = vcx.debug_bounds("row-iroriNotificationEmoji").unwrap();
         let notices = vcx.debug_bounds("row-iroriAchievementNotices").unwrap();
         assert!(notifications.bottom() <= notices.top() && notices.right() <= px(width));
@@ -168,6 +165,8 @@ fn downloads_presets_custom_limits_and_offline_summary(cx: &mut TestAppContext) 
         vcx.read(|cx| irori_ui::backend(cx).settings.app().max_download_speed),
         15360
     );
+    vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("general/app", w, cx)));
+    resize(&mut vcx, 1440.);
     click(&mut vcx, "network-mode-offline");
     assert_eq!(
         vcx.read(|cx| view.read(cx).app_form().read(cx).speed_summary()),
@@ -178,6 +177,8 @@ fn downloads_presets_custom_limits_and_offline_summary(cx: &mut TestAppContext) 
         vcx.read(|cx| view.read(cx).app_form().read(cx).speed_summary()),
         "15 MB/s"
     );
+    vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("general/downloads", w, cx)));
+    resize(&mut vcx, 1440.);
     click(&mut vcx, "download-custom");
     for (text, valid) in [("10000000", true), ("10000001", false)] {
         vcx.update(|w, cx| {
@@ -486,7 +487,7 @@ fn reset_connection_then_use_keyboard_without_losing_the_speed_limit(cx: &mut Te
             app.network_mode = NetworkMode::Offline;
             app.max_download_speed = 30720;
         });
-        SettingsView::new("general/downloads".into(), w, cx)
+        SettingsView::new("general/app".into(), w, cx)
     });
     let mut vcx = VisualTestContext::from_window(h, cx);
     resize(&mut vcx, 1440.);

@@ -71,6 +71,12 @@ impl SettingsView {
             self.open(SettingsSection::Logs, false, window, cx);
             return;
         }
+        if id == "backup/create" {
+            self.open_route_id("backup/library", false, window, cx);
+            self.ensure_backup(window, cx)
+                .update(cx, |b, cx| b.open_save_copy_dialog(window, cx));
+            return;
+        }
         if id == "storage/folders" {
             self.open(SettingsSection::Storage, false, window, cx);
             self.ensure_storage(window, cx)
@@ -161,6 +167,7 @@ impl SettingsView {
         let target = SettingsSection::from_id(id);
         if !force
             && target == self.section
+            && !self.only_changes
             && self.query.is_empty()
             && (!target.is_embedded() || self.embedded_view(target).is_some())
         {
@@ -312,7 +319,7 @@ impl SettingsView {
             self.open(SettingsSection::Logs, false, window, cx);
             return true;
         }
-        if path == "panel.libraryFolders" {
+        if matches!(path, "panel.libraryFolders" | "iroriInstallPerStore") {
             self.open_route_id("storage/folders", false, window, cx);
             return true;
         }
@@ -366,9 +373,11 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.query.is_empty()
-            && (self.section == SettingsSection::Appearance
-                || (self.section == SettingsSection::General && self.general_tab == "big-picture"))
+        if self.only_changes || !self.query.trim().is_empty() {
+            return;
+        }
+        if self.section == SettingsSection::Appearance
+            || (self.section == SettingsSection::General && self.general_tab == "big-picture")
         {
             let appearance = self.section == SettingsSection::Appearance;
             self.app_form.update(cx, |form, cx| {
@@ -376,9 +385,7 @@ impl SettingsView {
             });
             return;
         }
-        if let Some((system, index)) = self.family(cx)
-            && self.query.is_empty()
-        {
+        if let Some((system, index)) = self.family(cx) {
             let next = (index as isize + delta).rem_euclid(3) as usize;
             self.select_family(system, next, true, window, cx);
             return;
@@ -393,15 +400,8 @@ impl SettingsView {
             storage.update(cx, |s, cx| s.step_tab(delta, cx));
             return;
         }
-        let (tabs, current): (Vec<crate::layout::SubTab>, &'static str) = match self.section {
-            SettingsSection::General => (crate::layout::GENERAL_TABS.to_vec(), self.general_tab),
-            SettingsSection::Controller => {
-                (crate::layout::CONTROLLER_TABS.to_vec(), self.controller_tab)
-            }
-            SettingsSection::GameDefaults => {
-                (crate::layout::supported_defaults_tabs(), self.defaults_tab)
-            }
-            _ => return,
+        let Some((_, tabs, current)) = self.visible_subtabs() else {
+            return;
         };
         if tabs.len() <= 1 {
             return;
@@ -419,3 +419,6 @@ impl SettingsView {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

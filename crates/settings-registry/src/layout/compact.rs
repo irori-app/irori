@@ -2,6 +2,16 @@
 use crate::{FieldKind, FieldSpec};
 const GROUPS: &[&[&str]] = &[
     &[
+        "startInConsoleMode",
+        "iroriUi.bigPictureInGameMode",
+        "iroriUi.bigPictureOnController",
+    ],
+    &["iroriAchievementNotices", "iroriAchievementToast.overGame"],
+    &[
+        "iroriUi.libraryBackground",
+        "iroriUi.libraryBackgroundPicture",
+    ],
+    &[
         "addDesktopShortcuts",
         "addStartMenuShortcuts",
         "addSteamShortcuts",
@@ -54,6 +64,7 @@ pub fn basis(f: &FieldSpec) -> f32 {
     match f.kind {
         FieldKind::Toggle if version_switch(path) => 12.,
         FieldKind::Toggle => 10.,
+        FieldKind::Text(_) if f.path == "iroriUi.libraryBackgroundPicture" => 16.,
         FieldKind::Text(_) => 9.,
         FieldKind::Choice(_) => 12.,
         FieldKind::Custom(crate::CustomKind::ToolVersion(_) | crate::CustomKind::DxmtVersion) => {

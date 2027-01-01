@@ -84,6 +84,9 @@ impl SettingsView {
             defaults_tab,
             search,
             query: String::new(),
+            search_return: None,
+            search_scroll: Default::default(),
+            only_changes: false,
             app_form: app_form.clone(),
             defaults_form: None,
             hud: None,
@@ -256,6 +259,7 @@ impl SettingsView {
             return storage.clone();
         }
         let storage = cx.new(|cx| StoragePanel::new(window, cx));
+        storage.update(cx, |s, _| s.folder_settings = Some(self.app_form.clone()));
         self.storage_sub = Some(cx.observe(&storage, |_, _, cx| cx.notify()));
         self.storage = Some(storage.clone());
         storage

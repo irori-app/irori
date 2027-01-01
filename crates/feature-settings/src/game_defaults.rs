@@ -109,6 +109,7 @@ impl SettingsView {
             .w_full()
             .gap_3()
             .children(self.defaults_form().cloned())
+            .children((self.defaults_tab == "wine").then(|| self.app_form().clone()))
             .into_any_element()
     }
 }

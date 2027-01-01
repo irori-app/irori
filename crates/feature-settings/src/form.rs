@@ -185,6 +185,7 @@ pub struct SettingsForm {
     prefs_scroll: control_helpers::ColumnScroll,
     look_tab: usize,
     screen_tab: usize,
+    preference_target: Option<&'static str>,
     pref_open: HashSet<&'static str>,
     pref_game: usize,
     overridden: HashSet<String>,
@@ -194,6 +195,7 @@ pub struct SettingsForm {
     shared_build_conflict: Option<irori_services_prefixes::SharedBuildConflict>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
+    only_changes: bool,
     /// App/Defaults target: field paths currently differing from `AppSettings::default()`.
     changed_app_fields: HashSet<&'static str>,
     texts: HashMap<&'static str, Entity<InputState>>,
@@ -343,11 +345,13 @@ impl SettingsForm {
             look_tab: 0,
             screen_tab: 0,
             pref_open: HashSet::new(),
+            preference_target: None,
             pref_game: 0,
             overridden: HashSet::new(),
             prefix_provenance: None,
             shared_build_conflict: None,
             highlight_changed: false,
+            only_changes: false,
             changed_app_fields: HashSet::new(),
             texts: HashMap::new(),
             choices: HashMap::new(),
@@ -524,6 +528,8 @@ impl SettingsForm {
         self.prefs_scroll.focus_requested.set(None);
         self.prefs_scroll.reveal.set(None);
         self.prefs_scroll.scroll.set_offset(Default::default());
+        self.preference_target = None;
+        self.only_changes = false;
         self.filter = FormFilter::Sections(sections);
         self.sync_controller_test_telemetry(cx);
         cx.notify();
@@ -564,6 +570,14 @@ impl SettingsForm {
     #[cfg(test)]
     pub(crate) fn is_compact(&self) -> bool {
         self.compact
+    }
+
+    pub(crate) fn search_settings(&mut self, q: &str, only: bool, cx: &mut Context<Self>) {
+        if self.only_changes != only {
+            self.only_changes = only;
+            self.read_snapshot(cx);
+        }
+        self.set_query(q, cx);
     }
 
     /// Show the fields matching a search query, grouped by section.
@@ -696,7 +710,16 @@ impl Render for SettingsForm {
             FormFilter::Sections(s) => s.len() > 1 && self.subtab.is_none(),
             FormFilter::Query(_) | FormFilter::Changed => true,
         };
-        let fields: Vec<&'static FieldSpec> = self.visible_fields().collect();
+        // The device map already includes the connected-device selector and rumble control.
+        let mapped = !searching
+            && self.subtab == Some("overview")
+            && cx
+                .try_global::<irori_ui::hooks::Hooks>()
+                .is_some_and(|h| h.button_map_panel.is_some());
+        let fields: Vec<_> = self
+            .visible_fields()
+            .filter(|f| !mapped || f.path != "panel.controllers")
+            .collect();
         if !searching {
             self.ensure_visible_panels(&fields, window, cx);
         }
@@ -734,6 +757,11 @@ impl Render for SettingsForm {
                         .pt_3()
                         .child(muted(note, cx).text_xs()),
                 );
+            }
+            if self.subtab == Some("wine") && matches!(self.target, FormTarget::App) {
+                return self
+                    .prefs_scroll
+                    .target("allowInstallationBrokenAnticheat", body);
             }
             return body;
         }

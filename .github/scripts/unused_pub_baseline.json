@@ -817,7 +817,6 @@
   "crates/feature-settings/src/crash_report.rs::CrashReportSheet": 1,
   "crates/feature-settings/src/form.rs::FormTarget": 1,
   "crates/feature-settings/src/form.rs::GameSettingsForm": 1,
-  "crates/feature-settings/src/form.rs::SettingsForm": 1,
   "crates/feature-settings/src/logs.rs::LogsHubView": 1,
   "crates/feature-settings/src/setup_card.rs::SetupCard": 1,
   "crates/feature-settings/src/setup_card.rs::section_route": 1,

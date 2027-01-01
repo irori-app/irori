@@ -63,8 +63,7 @@ pub fn area(f: &FieldSpec) -> &'static str {
         | "iroriRecomps"
         | "iroriRecompsCatalogUrl"
         | "iroriLaunchersRescan"
-        | "disablePlaytimeSync"
-        | "iroriUi.trailerAutoplay" => "settings.pref.stores",
+        | "disablePlaytimeSync" => "settings.pref.stores",
         _ if f.group == "settings.group.game_page" => "settings.pref.game",
         _ => f.group,
     }
@@ -72,7 +71,9 @@ pub fn area(f: &FieldSpec) -> &'static str {
 
 pub fn tab(key: &str) -> usize {
     match key {
-        "settings.group.background"
+        "settings.group.display"
+        | "settings.field.nav_sounds.label"
+        | "settings.group.background"
         | "settings.field.ui_translucency.label"
         | "settings.group.big_picture" => 1,
         "settings.group.interface"

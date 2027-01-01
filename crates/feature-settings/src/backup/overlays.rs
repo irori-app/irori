@@ -28,7 +28,7 @@ use super::{BackupPanel, file_name};
 
 impl BackupPanel {
     /// Open the "Save copy to file" modal dialog.
-    pub(super) fn open_save_copy_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_save_copy_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.manual_save_dialog_open {
             return;
         }

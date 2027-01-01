@@ -552,7 +552,7 @@ pub(super) fn build_layout_tab(
 ) -> Vec<AnyElement> {
     let c = UiColors::of(cx);
     let theme = cx.theme();
-    match layout {
+    let mut items = match layout {
         LibraryLayout::Grid => {
             vec![
                 grid_sizing(tab_state, ui, tile_slider, view, cx),
@@ -700,12 +700,36 @@ pub(super) fn build_layout_tab(
                 ),
             ]
         }
-    }
+    };
+    items.push(
+        v_flex()
+            .w_full()
+            .gap_1p5()
+            .child(switch_row(
+                "look-quick-controls",
+                IconName::SlidersHorizontal,
+                c.info,
+                t("settings.field.ui_library_quick_controls.label"),
+                ui.library_quick_controls,
+                |next, cx| persist_ui(cx, move |u| u.library_quick_controls = next),
+                cx,
+            ))
+            .child(switch_row(
+                "look-auto-layout",
+                IconName::PanelRightOpen,
+                c.info,
+                t("settings.field.ui_auto_layout.label"),
+                ui.library_auto_layout,
+                |next, cx| persist_ui(cx, move |u| u.library_auto_layout = next),
+                cx,
+            ))
+            .into_any_element(),
+    );
+    items
 }
 
 mod cards;
 pub(super) use cards::build_cards_tab;
-
 fn tile_readout(tab_state: &TabLookState, ui: &UiPrefs) -> String {
     format!(
         "{} px",

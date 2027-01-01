@@ -176,20 +176,6 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
     )
     .tooltip("settings.field.hide_window_on_protocol_launch.tip")
     .keywords(&["protocol", "url", "heroic://", "link", "shortcut"]),
-    tray(
-        "iroriUi.middleClickScroll",
-        "settings.field.ui_middle_click_scroll.label",
-    )
-    .tooltip("settings.field.ui_middle_click_scroll.tip")
-    .keywords(&[
-        "middle",
-        "mouse",
-        "scroll",
-        "autoscroll",
-        "wheel",
-        "drag",
-        "scrollanywhere",
-    ]),
     general(
         "iroriUi.quickLaunchShortcut",
         "settings.field.quick_launch_shortcut.label",
@@ -320,14 +306,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.ui_open_details_on_select.help")
     .keywords(&["click", "drawer", "details", "select", "grid", "panel"]),
-    general(
-        "maxRecentGames",
-        "settings.field.max_recent_games.label",
-        G_LIB,
-        Text(TextKind::Number { min: 1, max: 20 }),
-    )
-    .tooltip("settings.field.max_recent_games.tip")
-    .keywords(&["recent", "tray", "history", "recently played"]),
     lib(
         "iroriUi.showAgeRatings",
         "settings.field.ui_show_age_ratings.label",

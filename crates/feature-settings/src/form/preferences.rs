@@ -35,11 +35,20 @@ use irori_settings_registry::layout::preferences::{
 };
 
 impl SettingsForm {
+    /// Embed just the validated catalog editor in the Stores menu.
+    pub fn recomp_catalog(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut form = Self::new(super::FormTarget::App, window, cx);
+        form.fields.retain(|f| f.path == "iroriRecompsCatalogUrl");
+        form.set_sections(vec![FieldSection::General], cx);
+        form
+    }
+
     pub(crate) fn preference_scroll(&self) -> &gpui_kit::ScrollHandle {
         &self.prefs_scroll.scroll
     }
 
     pub(super) fn reveal_preference(&mut self, f: &FieldSpec) {
+        self.preference_target = Some(f.path);
         let key = area(f);
         if f.section == FieldSection::Appearance {
             self.look_tab = tab(key);
@@ -105,23 +114,31 @@ impl SettingsForm {
             .gap_2()
             .flex_wrap()
             .justify_between()
-            .child(
-                CapsuleTabs::new("pref-mode")
-                    .selected_index(
-                        modes
-                            .iter()
-                            .position(|(mode, _)| *mode == current)
-                            .unwrap_or(0),
+            .when(
+                cx.try_global::<irori_ui::hooks::Hooks>()
+                    .is_none_or(|h| h.open_library_look.is_none()),
+                |row| {
+                    row.child(
+                        CapsuleTabs::new("pref-mode")
+                            .selected_index(
+                                modes
+                                    .iter()
+                                    .position(|(mode, _)| *mode == current)
+                                    .unwrap_or(0),
+                            )
+                            .children(
+                                modes
+                                    .iter()
+                                    .map(|(_, label)| CapsuleTab::new(label.clone())),
+                            )
+                            .on_click(cx.listener(move |_, ix: &usize, w, cx| {
+                                crate::appearance::set_ui(w, cx, |p| {
+                                    p.library_layout = modes[*ix].0
+                                });
+                                cx.notify();
+                            })),
                     )
-                    .children(
-                        modes
-                            .iter()
-                            .map(|(_, label)| CapsuleTab::new(label.clone())),
-                    )
-                    .on_click(cx.listener(move |_, ix: &usize, w, cx| {
-                        crate::appearance::set_ui(w, cx, |p| p.library_layout = modes[*ix].0);
-                        cx.notify();
-                    })),
+                },
             )
             .child(
                 CapsuleBtn::outline("library-look-entry", t("settings.appearance.open_look"))
@@ -478,31 +495,84 @@ impl SettingsForm {
         let appearance = fields[0].section == FieldSection::Appearance;
         let screen = self.subtab == Some("big-picture");
         let mut out = v_flex().w_full().min_w_0().gap_3();
+        if self.subtab == Some("recovery") {
+            out = out.child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        CapsuleBtn::outline("recovery-backup", t("settings.backup.save")).on_press(
+                            |_, _, cx| navigate(Route::Settings("backup/create".into()), cx),
+                        ),
+                    )
+                    .child(
+                        CapsuleBtn::outline("recovery-restore", t("settings.backup.restore_title"))
+                            .on_press(|_, _, cx| navigate(Route::Settings("restore".into()), cx)),
+                    ),
+            );
+        }
         let banner = match self.subtab {
-            Some("downloads") => Some("iroriNetworkMode"),
             Some("app") => Some("iroriNotificationEmoji"),
             _ => None,
         };
         if matches!(self.subtab, Some("app" | "library" | "big-picture")) && !appearance {
             out = out.child(self.pref_banner(window, cx));
         }
-        if let Some(spec) = fields.iter().find(|f| Some(f.path) == banner) {
+        let promoted = |f: &&&FieldSpec| {
+            Some(f.path) == banner || (banner.is_some() && f.path == "iroriNetworkMode")
+        };
+        for spec in fields.iter().filter(promoted) {
             out = out.child(self.online_banner(spec, window, cx));
         }
         if appearance || screen {
             out = out.child(self.preference_tabs(appearance, cx));
-        } else if self.subtab == Some("library") {
-            out = out.child(self.library_modes(cx));
         }
         if appearance && self.look_tab == 3 {
             return out
                 .child(self.preference_group("settings.pref.game", fields, false, window, cx))
                 .child(self.game_pages(cx));
         }
+        let hooks = cx.try_global::<irori_ui::hooks::Hooks>();
+        let look = hooks.is_some_and(|h| h.open_library_look.is_some());
+        let stores = hooks.is_some_and(|h| h.stores_view.is_some());
+        let discover = stores && irori_ui::hooks::has_discover(cx);
+        let recomp = stores && irori_ui::hooks::has_recomps(cx);
+        if self.subtab == Some("library") {
+            out = out.child(self.library_modes(cx).when(discover || recomp, |row| {
+                row.child(
+                    CapsuleBtn::outline(
+                        "preferences-stores",
+                        format!(
+                            "{} · {}",
+                            t("settings.page.stores"),
+                            t("manage.stores.show_tabs")
+                        )
+                        .into(),
+                    )
+                    .btn_icon(IconName::SlidersHorizontal)
+                    .on_press(|_, _, cx| {
+                        irori_ui::hooks::request_stores_tab("stores", cx);
+                        navigate(Route::Stores, cx);
+                    }),
+                )
+            }));
+        }
         let filtered: Vec<_> = fields
             .iter()
             .copied()
-            .filter(|f| Some(f.path) != banner)
+            .filter(|f| {
+                !promoted(&f)
+                    && (self.preference_target == Some(f.path)
+                        || match f.path {
+                            "iroriNews" | "iroriDeals" => !discover,
+                            "iroriRecomps" | "iroriRecompsCatalogUrl" => !recomp,
+                            "iroriUi.libraryQuickControls"
+                            | "iroriUi.coverHover"
+                            | "iroriUi.libraryFocusColumns"
+                            | "iroriUi.libraryAutoLayout" => !look,
+                            _ => true,
+                        })
+            })
             .collect();
         let fields = &filtered;
         let mut keys = Vec::new();

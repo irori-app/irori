@@ -631,7 +631,11 @@ impl HudPanel {
                 .map(|g| SharedString::from(g.title.clone()))
                 .unwrap_or_else(|| id.key().into()),
         };
-        let mut right = v_flex().w_full().gap_3().child(self.monitoring_card(cx));
+        let mut right = v_flex()
+            .w_full()
+            .gap_3()
+            .when(!edit, |d| d.child(form.render(w, cx)))
+            .child(self.monitoring_card(cx));
         #[cfg(target_os = "linux")]
         if !edit && (self.is_editing_profile() || self.using_user_config()) {
             if !form.gamescope(cx) {
@@ -664,28 +668,24 @@ impl HudPanel {
                 );
             }
         }
-        if edit {
-            if self.inline_slot.is_none() {
-                right = right.child(self.render_metrics_tab(false, cx));
-                right = right
-                    .child(irori_ui::settings_widgets::disclosure_row(
-                        "hud-extra-controls",
-                        Some(IconName::Settings),
-                        t("settings.section.advanced"),
-                        None,
-                        self.extra_controls,
-                        cx,
-                        cx.listener(|this, _, _, cx| {
-                            this.extra_controls = !this.extra_controls;
-                            cx.notify();
-                        }),
-                    ))
-                    .when(self.extra_controls, |d| {
-                        d.child(self.render_extra_controls(cx))
-                    });
-            }
-        } else {
-            right = right.child(form.render(w, cx));
+        if edit && self.inline_slot.is_none() {
+            right = right.child(self.render_metrics_tab(false, cx));
+            right = right
+                .child(irori_ui::settings_widgets::disclosure_row(
+                    "hud-extra-controls",
+                    Some(IconName::Settings),
+                    t("settings.section.advanced"),
+                    None,
+                    self.extra_controls,
+                    cx,
+                    cx.listener(|this, _, _, cx| {
+                        this.extra_controls = !this.extra_controls;
+                        cx.notify();
+                    }),
+                ))
+                .when(self.extra_controls, |d| {
+                    d.child(self.render_extra_controls(cx))
+                });
         }
         if !edit {
             let steam = self.render_steam_launch_bar(cx);

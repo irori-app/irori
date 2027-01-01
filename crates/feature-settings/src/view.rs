@@ -47,6 +47,8 @@ pub struct SettingsView {
     pub(super) defaults_tab: &'static str,
     pub(super) search: Entity<InputState>,
     pub(super) query: String,
+    search_return: Option<(String, bool)>,
+    search_scroll: gpui_kit::ScrollHandle,
     pub(super) app_form: Entity<SettingsForm>,
     pub(super) defaults_form: Option<Entity<SettingsForm>>,
     pub(super) hud: Option<irori_ui::hooks::HudPanelHandle>,
@@ -66,6 +68,7 @@ pub struct SettingsView {
     pub(super) nav_focus: gpui_kit::FocusHandle,
     pub(super) content_focus: gpui_kit::FocusHandle,
     pub(super) images: Entity<irori_ui::art::LruImageCache>,
+    pub(super) only_changes: bool,
     pub(super) changed_index: Option<ChangedSettingsIndex>,
     pub(super) language: LanguageStamp,
     pub(super) _subscriptions: Vec<Subscription>,
@@ -206,11 +209,26 @@ impl SettingsView {
             SettingsSection::GameDefaults | SettingsSection::PerformanceHud
         );
         self.section = section;
+        self.search_return = (self.only_changes || !self.query.trim().is_empty())
+            .then(|| (self.query.clone(), self.only_changes));
+        self.only_changes = false;
         if !self.query.is_empty() {
             self.query.clear();
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
         }
-        if let Some(fs) = section.field_section() {
+        let embedded = match section {
+            SettingsSection::Storage => Some((crate::registry::FieldSection::General, "folders")),
+            SettingsSection::GameDefaults if self.defaults_tab == "wine" => {
+                Some((crate::registry::FieldSection::Advanced, "wine"))
+            }
+            _ => None,
+        };
+        if let Some((fs, tab)) = embedded {
+            self.app_form.update(cx, |f, cx| {
+                f.set_sections(vec![fs], cx);
+                f.set_subtab(Some(tab), cx);
+            });
+        } else if let Some(fs) = section.field_section() {
             let subtab = match section {
                 SettingsSection::General => Some(self.general_tab),
                 SettingsSection::Controller => Some(self.controller_tab),
@@ -320,18 +338,26 @@ impl SettingsView {
             self.query = query;
             return;
         }
+        self.search_scroll.set_offset(Default::default());
         self.query = query;
-        if self.query.trim().is_empty() {
+        self.apply_search(window, cx);
+    }
+
+    fn apply_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_return = None;
+        if !self.only_changes && self.query.trim().is_empty() {
             let section = self.section;
             self.query.clear();
             self.open(section, false, window, cx);
             return;
         }
-        let q = self.query.clone();
-        self.app_form.update(cx, |f, cx| f.set_query(&q, cx));
+        let q = self.query.trim().to_owned();
+        let only = self.only_changes;
+        self.app_form
+            .update(cx, |f, cx| f.search_settings(&q, only, cx));
         let defaults = self.ensure_defaults_form(window, cx);
         defaults.update(cx, |f, cx| {
-            f.set_query(&q, cx);
+            f.search_settings(&q, only, cx);
             f.load_wine_versions(window, cx);
         });
         cx.notify();
@@ -365,7 +391,7 @@ impl SettingsView {
             .small()
             .rounded(CAPSULE_RADIUS)
             .icon(IconName::RotateCcw)
-            .label(t("settings.game_defaults.reset"))
+            .label(t("settings.hud.reset_overlay"))
             .disabled(!customized)
             .on_click(|_, _, cx| {
                 backend(cx).settings.update_app(|s| {
@@ -425,6 +451,31 @@ impl SettingsView {
 
     fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         match self.section {
+            SettingsSection::Controller
+                if self.controller_tab == "test"
+                    || (self.controller_tab == "overview"
+                        && cx
+                            .try_global::<irori_ui::hooks::Hooks>()
+                            .is_none_or(|h| h.button_map_panel.is_none())) =>
+            {
+                let testing = self.controller_tab == "test";
+                Some(
+                    Button::new("controller-open-test")
+                        .debug_selector(|| "controller-open-test".into())
+                        .small()
+                        .outline()
+                        .rounded_full()
+                        .label(t(if testing {
+                            "settings.subtab.controller.overview"
+                        } else {
+                            "settings.subtab.controller.test"
+                        }))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.set_subtab(if testing { "overview" } else { "test" }, w, cx)
+                        }))
+                        .into_any_element(),
+                )
+            }
             SettingsSection::GameDefaults => Some(self.render_game_defaults_header_action(cx)),
             _ => None,
         }
@@ -459,10 +510,13 @@ impl SettingsView {
         if matches!(
             self.section,
             SettingsSection::Media | SettingsSection::General | SettingsSection::Appearance
-        ) && !searching
+        ) || searching
+            || (self.section == SettingsSection::GameDefaults && self.defaults_tab == "wine")
         {
             let app = self.app_form.read(cx);
-            let scroll = if self.section == SettingsSection::Media {
+            let scroll = if searching {
+                &self.search_scroll
+            } else if self.section == SettingsSection::Media {
                 app.media_scroll()
             } else {
                 app.preference_scroll()
@@ -496,7 +550,7 @@ impl Render for SettingsView {
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             });
         }
-        let searching = !self.query.trim().is_empty();
+        let searching = self.only_changes || !self.query.trim().is_empty();
         let section = self.section;
         let subtab = match section {
             SettingsSection::General => self.general_tab,
@@ -511,13 +565,9 @@ impl Render for SettingsView {
             self.embedded_content(section, cx)
         } else {
             let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
-            let subtabs = (!searching
-                && (section == SettingsSection::Controller
-                    || (section == SettingsSection::GameDefaults
-                        && matches!(self.defaults_tab, "performance" | "gamescope"))))
-            .then(|| self.render_subtabs(cx))
-            .flatten()
-            .or_else(|| (!searching).then(|| self.family_tabs(cx)).flatten());
+            let subtabs = (!searching)
+                .then(|| self.render_subtabs(cx).or_else(|| self.family_tabs(cx)))
+                .flatten();
             let title = if searching {
                 t("settings.common.search_results")
             } else if self.in_system() {
@@ -643,7 +693,8 @@ impl Render for SettingsView {
             .items_stretch()
             .on_key_down(
                 cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
-                    if ev.keystroke.key == "escape" && !this.query.is_empty() {
+                    if ev.keystroke.key == "escape" && (this.only_changes || !this.query.is_empty())
+                    {
                         this.clear_search(window, cx);
                     }
                 }),

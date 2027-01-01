@@ -92,6 +92,7 @@ use rows::GameRow;
 
 /// The Storage section's content.
 pub(crate) struct StoragePanel {
+    pub(super) folder_settings: Option<gpui_kit::Entity<crate::form::SettingsForm>>,
     report: Option<Arc<StorageReport>>,
     loading: bool,
     error: Option<SharedString>,
@@ -179,6 +180,7 @@ impl StoragePanel {
                 }
             });
         Self {
+            folder_settings: None,
             report: None,
             loading: false,
             error: None,
@@ -467,6 +469,7 @@ impl Render for StoragePanel {
                 .w_full()
                 .gap_3()
                 .child(self.render_tabs(self.report.as_deref(), cx))
+                .children(self.folder_settings.clone())
                 .child(div().max_w(rems(64.)).child(folders))
                 .into_any_element();
         }

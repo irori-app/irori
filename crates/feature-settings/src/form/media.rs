@@ -11,7 +11,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    AppContext as _, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::screenscraper::RomMedia as _;
@@ -35,101 +35,20 @@ pub(super) struct MediaPage {
     position: super::control_helpers::ColumnScroll,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Provider {
-    Roms,
-    Grid,
-    Igdb,
-    Local,
-}
-
-impl Provider {
-    const ALL: [Self; 4] = [Self::Roms, Self::Grid, Self::Igdb, Self::Local];
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Roms => "ScreenScraper",
-            Self::Grid => "SteamGridDB",
-            Self::Igdb => "IGDB",
-            Self::Local => "LaunchBox",
-        }
-    }
-
-    fn field(self) -> &'static str {
-        match self {
-            Self::Roms => "panel.screenscraper",
-            Self::Grid => "steamGridDbApiKey",
-            Self::Igdb => "panel.igdb",
-            Self::Local => "iroriLaunchBox",
-        }
-    }
-
-    fn contains(self, path: &str) -> bool {
-        self.field() == path
-            || matches!(
-                (self, path),
-                (Self::Igdb, "iroriIgdb") | (Self::Local, "panel.launchbox")
-            )
-    }
-
-    fn card(self, cx: &Context<SettingsForm>) -> (&'static str, SharedString, IconName, Hsla) {
-        let theme = cx.theme();
-        match self {
-            Self::Roms => (
-                "media-roms",
-                t("settings.media.roms"),
-                IconName::Gamepad2,
-                theme.magenta,
-            ),
-            Self::Grid => (
-                "media-grid",
-                t("settings.media.grid"),
-                IconName::Image,
-                theme.blue,
-            ),
-            Self::Igdb => (
-                "media-igdb",
-                t("settings.media.igdb"),
-                IconName::LibraryBig,
-                theme.primary,
-            ),
-            Self::Local => (
-                "media-local",
-                t("settings.media.local"),
-                IconName::DatabaseBackup,
-                theme.success,
-            ),
-        }
-    }
-}
-
-pub(super) const PROVIDERS: [&str; 5] = [
-    "iroriGameDb",
-    "iroriLutris",
-    "iroriWikipedia",
-    "iroriIgdb",
-    "iroriVndb",
-];
-
-fn source_path(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "GameDB" => "iroriGameDb",
-        "VNDB" => "iroriVndb",
-        "Wikipedia" => "iroriWikipedia",
-        "Lutris" => "iroriLutris",
-        _ => return None,
-    })
-}
-
-use irori_settings_registry::sections::{AUDIO, PLAYBACK, PLAYBACK_IMAGES as IMAGES};
+use gpui_kit::Hsla;
+pub(super) use irori_settings_registry::layout::media::{PROVIDERS, Provider, source_path};
+use irori_settings_registry::sections::{ART_IMAGES, AUDIO, PLAYBACK, PLAYBACK_IMAGES as IMAGES};
 impl MediaPage {
     pub(super) fn reveal(&mut self, path: &'static str) {
-        self.display = path.starts_with("iroriAmbientMedia.") || IMAGES.contains(&path);
+        self.display = path.starts_with("iroriAmbientMedia.")
+            || PLAYBACK.contains(&path)
+            || IMAGES.contains(&path);
         if let Some(provider) = Provider::ALL.into_iter().find(|p| p.contains(path)) {
             self.provider = Some(provider);
             self.position.reveal.set(Some(provider.field()));
         } else {
             if !self.display
+                && !ART_IMAGES.contains(&path)
                 && !matches!(
                     path,
                     "iroriAutoFillArtwork" | "panel.artwork-backlog" | "panel.score-refresh"
@@ -495,5 +414,13 @@ impl SettingsForm {
             }
         }
         body.child(self.priority_rows(fields, window, cx))
+            .child(self.display_group(
+                t("settings.media.alternative"),
+                IconName::Image,
+                &ART_IMAGES,
+                fields,
+                window,
+                cx,
+            ))
     }
 }
