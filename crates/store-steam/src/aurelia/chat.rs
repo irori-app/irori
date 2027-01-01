@@ -32,6 +32,8 @@ pub struct ChatMessage {
 }
 
 pub enum ChatEvent {
+    Typing,
+    GameInvite,
     Message(ChatMessage),
     History(Vec<ChatMessage>),
     Unconfirmed,
@@ -324,6 +326,8 @@ impl Timeline {
                 text,
                 timestamp,
             },
+            Frame::Typing { from } if from == friend => return emit(ChatEvent::Typing),
+            Frame::GameInvite { from } if from == friend => return emit(ChatEvent::GameInvite),
             Frame::Other => return Ok(()),
             _ => bail!("Aurelia chat ended or changed participant"),
         };

@@ -239,6 +239,14 @@ impl FriendsDialog {
                 Pad::Back => self.close_chat(window, cx),
                 Pad::Alt if chat.connected() => self.send_message(window, cx),
                 Pad::Menu => self.external_chat(window, cx),
+                Pad::NextTrigger if chat.unread > 0 => {
+                    if let Some(chat) = &mut self.chat {
+                        chat.latest();
+                    }
+                }
+                Pad::Search if chat.invited.is_some() => {
+                    self.invite_action(chat.invite_link(&self.steam_friends), window, cx)
+                }
                 Pad::Confirm if chat.connected() && (self.mini || self.detached) => {
                     chat.draft.update(cx, |input, cx| input.focus(window, cx));
                 }
@@ -371,6 +379,19 @@ impl FriendsDialog {
             if chat.connected() {
                 hints.push((Pad::Confirm, t("manage.friends.chat.draft")));
                 hints.push((Pad::Alt, t("manage.friends.chat.send")));
+                if chat.unread > 0 {
+                    hints.push((Pad::NextTrigger, chat.unread_label()));
+                }
+                if chat.invited.is_some() {
+                    hints.push((
+                        Pad::Search,
+                        if chat.invite_link(&self.steam_friends).is_some() {
+                            t("manage.friends.chat.current")
+                        } else {
+                            t("manage.friends.refresh")
+                        },
+                    ));
+                }
             } else {
                 hints.push((Pad::Confirm, t("manage.friends.chat.open")));
                 hints.push((Pad::Menu, t("manage.friends.open_steam")));

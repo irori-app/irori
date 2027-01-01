@@ -287,6 +287,8 @@ pub struct SteamChatMessage {
 }
 
 pub enum SteamChatEvent {
+    Typing,
+    GameInvite,
     Message(SteamChatMessage),
     /// Replace the view with the reconciled, chronological history after a send.
     History(Vec<SteamChatMessage>),

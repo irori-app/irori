@@ -104,6 +104,7 @@ case "$2 $3" in
         printf '%s\n' '{"event":"message","from":2,"text":"reply","timestamp":6}'
         if [ -f incoming ]; then
             printf '%s\n' '{"event":"typing","from":2,"timestamp":7}'
+            printf '%s\n' '{"event":"game_invite","from":2,"text":"untrusted","timestamp":7}'
             printf '%s\n' '{"event":"message","from":2,"text":"hi!","timestamp":8}'
         fi
         while IFS= read -r line || [ -n "$line" ]; do
@@ -240,6 +241,11 @@ esac
                 .first()
                 .is_some_and(|m| m.timestamp == 5 && m.from_self)
         );
+        assert!(matches!(next(&mut chat).await?, Some(ChatEvent::Typing)));
+        assert!(matches!(
+            next(&mut chat).await?,
+            Some(ChatEvent::GameInvite)
+        ));
         assert!(
             matches!(next(&mut chat).await?, Some(ChatEvent::Message(m)) if !m.from_self && m.text == "hi!")
         );
@@ -317,4 +323,17 @@ esac
         assert!(!temp.path().join("sent").exists());
         Ok(())
     }
+}
+
+#[test]
+fn signals_from_another_participant_fail_closed() {
+    let mut timeline = Timeline::new(vec![]);
+    for frame in [Frame::Typing { from: 3 }, Frame::GameInvite { from: 3 }] {
+        assert!(
+            timeline
+                .receive(frame, 2, &|_| panic!("unexpected event"))
+                .is_err()
+        );
+    }
+    assert!(timeline.items.is_empty());
 }

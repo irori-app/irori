@@ -30,6 +30,8 @@ fn from_chat_message(msg: ChatMessage) -> SteamChatMessage {
 
 fn from_chat_event(event: ChatEvent) -> SteamChatEvent {
     match event {
+        ChatEvent::Typing => SteamChatEvent::Typing,
+        ChatEvent::GameInvite => SteamChatEvent::GameInvite,
         ChatEvent::Message(msg) => SteamChatEvent::Message(from_chat_message(msg)),
         ChatEvent::History(messages) => {
             SteamChatEvent::History(messages.into_iter().map(from_chat_message).collect())

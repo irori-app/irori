@@ -68,7 +68,11 @@ impl FriendsDialog {
                                         .truncate()
                                         .text_size(rems(0.76))
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(t("manage.news.source_steam")),
+                                        .child(if chat.typing.is_some() {
+                                            t("manage.friends.chat.typing")
+                                        } else {
+                                            t("manage.news.source_steam")
+                                        }),
                                 ),
                         ),
                 ),

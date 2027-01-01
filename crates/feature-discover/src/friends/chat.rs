@@ -2,6 +2,7 @@
 //! to the session. History, the composer and pending state live with this view.
 mod compact;
 mod history;
+mod live;
 mod transfer;
 
 pub(super) use transfer::Handoff;
@@ -74,6 +75,7 @@ impl Thread {
                 self.uncertain = false;
             }
             Some(SteamChatEvent::Message(message)) => self.messages.push(message),
+            Some(SteamChatEvent::Typing | SteamChatEvent::GameInvite) => return,
             Some(SteamChatEvent::Unconfirmed) => {
                 self.pending = false;
                 self.uncertain = true;
@@ -103,6 +105,10 @@ pub(super) struct Chat {
     destination: watch::Sender<Option<gpui_kit::WeakEntity<FriendsDialog>>>,
     profile: Option<irori_ui::store_ports::steam::SteamFriend>,
     language: LanguageStamp,
+    typing: Option<Task<()>>,
+    pub(super) invited: Option<std::time::Instant>,
+    pub(super) unread: usize,
+    anchor: Option<(usize, gpui_kit::Pixels)>,
     scroll: ScrollHandle,
     thread: Thread,
     pub loading: bool,
@@ -214,6 +220,10 @@ impl FriendsDialog {
             cancel: CancellationToken::new(),
             _subscription: subscription,
             _page_activation: self.page_activation(window, cx),
+            typing: None,
+            invited: None,
+            unread: 0,
+            anchor: None,
             scroll: ScrollHandle::new(),
             thread: Thread::default(),
             _stream: None,
@@ -336,8 +346,7 @@ impl FriendsDialog {
                         if ended {
                             this.keyboard = None;
                         }
-                        chat.thread.accept(event);
-                        chat.scroll.scroll_to_bottom();
+                        chat.receive(event, cx);
                         if incoming && (this.page || this.mini || this.detached) {
                             super::floating::incoming(identity, friend, cx);
                         }
@@ -378,7 +387,11 @@ impl FriendsDialog {
             Load::Ready(data) => data.list.iter().find(|f| f.steamid == chat.friend),
             _ => None,
         };
-        let status = friend.map(super::steam::state_text);
+        let status = if chat.typing.is_some() {
+            Some(t("manage.friends.chat.typing"))
+        } else {
+            friend.map(super::steam::state_text)
+        };
         let avatar = friend.map(|f| f.avatar.as_str()).unwrap_or_default();
         let presence = friend.map(|f| Self::steam_presence(f, cx));
         let face = super::person::portrait(&chat.name, avatar, presence, 2.65, window, cx);
@@ -494,6 +507,9 @@ impl FriendsDialog {
                 s.set_placeholder(t("manage.friends.chat.draft"), window, cx)
             });
         }
+        if chat.at_end() {
+            chat.unread = 0;
+        }
         let header = mini_header.unwrap_or_else(|| {
             Self::chat_header(
                 &self.steam_friends,
@@ -587,66 +603,79 @@ impl FriendsDialog {
         } else {
             hairline_color(cx)
         };
-        body.child(Self::history(chat, side, compact, height, cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .when_else(
-                        compact,
-                        |d| d.rounded(theme.radius_lg),
-                        |d| d.rounded_full(),
-                    )
-                    .border_1()
-                    .border_color(edge)
-                    .bg(if compact {
-                        theme.secondary
-                    } else {
-                        theme.background
-                    })
-                    .pl_3()
-                    .pr_1()
-                    .py_1()
-                    .child(
-                        div()
-                            .debug_selector(|| "friends-composer".into())
-                            .min_w_0()
-                            .flex_1()
-                            .child(Input::new(&chat.draft).appearance(false)),
-                    )
-                    .child(
-                        Button::new("friends-send")
-                            .primary()
-                            .when_else(
-                                compact,
-                                |b| b.size(rems(2.)).rounded(theme.radius),
-                                |b| b.rounded_full(),
-                            )
-                            .accessibility_label(t("manage.friends.chat.send"))
-                            .when_else(
-                                side || compact,
-                                |b| {
-                                    b.icon(if compact {
-                                        IconName::Send
-                                    } else {
-                                        IconName::ArrowUp
-                                    })
-                                    .tooltip(t("manage.friends.chat.send"))
-                                },
-                                |b| b.label(t("manage.friends.chat.send")),
-                            )
-                            .disabled(!valid || chat.thread.pending)
-                            .loading(chat.thread.pending)
-                            .on_click(cx.listener(|this, _, w, cx| this.send_message(w, cx))),
-                    ),
-            )
-            .when(compact, |v| v.child(Self::mini_transport(cx)))
-            .when(!text.trim().is_empty() && !valid, |v| {
-                v.child(div().text_sm().child(t("manage.friends.chat.limit")))
-            })
-            .into_any_element()
+        let height = if chat.invited.is_some() {
+            (height - 3.).max(2.)
+        } else {
+            height
+        };
+        body.when(chat.invited.is_some(), |d| {
+            d.child(chat.invite_row(
+                &self.steam_friends,
+                self.refreshing.contains(&super::FriendsSource::Steam),
+                cx,
+            ))
+        })
+        .child(Self::history(chat, side, compact, height, cx))
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .flex_shrink_0()
+                .gap_2()
+                .when_else(
+                    compact,
+                    |d| d.rounded(theme.radius_lg),
+                    |d| d.rounded_full(),
+                )
+                .border_1()
+                .border_color(edge)
+                .bg(if compact {
+                    theme.secondary
+                } else {
+                    theme.background
+                })
+                .pl_3()
+                .pr_1()
+                .py_1()
+                .child(
+                    div()
+                        .debug_selector(|| "friends-composer".into())
+                        .min_w_0()
+                        .flex_1()
+                        .child(Input::new(&chat.draft).appearance(false)),
+                )
+                .when(chat.unread > 0, |d| d.child(chat.latest_button(cx)))
+                .child(
+                    Button::new("friends-send")
+                        .primary()
+                        .when_else(
+                            compact,
+                            |b| b.size(rems(2.)).rounded(theme.radius),
+                            |b| b.rounded_full(),
+                        )
+                        .accessibility_label(t("manage.friends.chat.send"))
+                        .when_else(
+                            side || compact,
+                            |b| {
+                                b.icon(if compact {
+                                    IconName::Send
+                                } else {
+                                    IconName::ArrowUp
+                                })
+                                .tooltip(t("manage.friends.chat.send"))
+                            },
+                            |b| b.label(t("manage.friends.chat.send")),
+                        )
+                        .disabled(!valid || chat.thread.pending)
+                        .loading(chat.thread.pending)
+                        .on_click(cx.listener(|this, _, w, cx| this.send_message(w, cx))),
+                ),
+        )
+        .when(compact, |v| v.child(Self::mini_transport(cx)))
+        .when(!text.trim().is_empty() && !valid, |v| {
+            v.child(div().text_sm().child(t("manage.friends.chat.limit")))
+        })
+        .into_any_element()
     }
 }
 

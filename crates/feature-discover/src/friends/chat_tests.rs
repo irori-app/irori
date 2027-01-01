@@ -369,6 +369,8 @@ fn friends_chat_handoff_keeps_live_events_input_and_in_flight_send(cx: &mut Test
         })
     });
     // New messages can arrive while GPUI is between windows.
+    emit.try_send(SteamChatEvent::GameInvite).unwrap();
+    emit.try_send(SteamChatEvent::Typing).unwrap();
     emit.try_send(SteamChatEvent::Message(SteamChatMessage {
         from_self: false,
         text: "During handoff".into(),
@@ -396,6 +398,7 @@ fn friends_chat_handoff_keeps_live_events_input_and_in_flight_send(cx: &mut Test
     }
     draw(&mut other);
     assert!(other.debug_bounds("friends-mini-chat-header").is_some());
+    assert!(other.debug_bounds("friends-invite").is_some());
     assert!(other.debug_bounds("friends-mini-chat-game").is_some());
     assert!(other.debug_bounds("friends-composer").is_some());
     let cancel = social.cancel.lock().unwrap().as_ref().unwrap().clone();
@@ -403,6 +406,7 @@ fn friends_chat_handoff_keeps_live_events_input_and_in_flight_send(cx: &mut Test
         destination.update(cx, |view, cx| {
             let chat = view.chat.as_ref().unwrap();
             assert_eq!(chat.thread.messages.len(), 2);
+            assert!(chat.typing.is_none());
             assert!(sent.try_recv().is_err());
             chat.draft
                 .update(cx, |d, cx| d.set_value("one send", w, cx));
@@ -563,4 +567,138 @@ fn friends_chat_parked_counts_only_new_inbound_messages_and_forgets_logout(
     });
     assert!(cancel.is_cancelled());
     assert!(sent.try_recv().is_err());
+}
+
+#[gpui_kit::test]
+fn chat_signals_expire_and_only_offer_the_current_friends_session(cx: &mut TestAppContext) {
+    use std::time::{Duration, Instant};
+    setup(cx);
+    let (mut v, view) = open_root_window(cx, 1440., 960., |w, cx| {
+        let mut hub = FriendsDialog::new(None, None, None, FriendsSource::All, w, cx);
+        hub.page = true;
+        hub
+    });
+    let (tx, mut rx) = mpsc::channel(1);
+    v.update(|w, cx| {
+        view.update(cx, |hub, cx| {
+            hub.show(fixture(), cx);
+            hub.start_chat(20, "Ada".into(), w, cx);
+            let chat = hub.chat.as_mut().unwrap();
+            chat.thread.outgoing = Some(tx);
+            chat.receive(Some(SteamChatEvent::Typing), cx);
+            let link = FriendLink::JoinLobby {
+                friend: 20,
+                app: 10,
+                lobby: 5,
+            };
+            let mut data = fixture();
+            data.list[0].join = Some(link);
+            data.read_at = Some(Instant::now() - Duration::from_secs(1));
+            chat.receive(Some(SteamChatEvent::GameInvite), cx);
+            assert_eq!(chat.invite_link(&Load::Ready(data.clone())), None);
+            data.read_at = Some(Instant::now());
+            assert_eq!(chat.invite_link(&Load::Ready(data.clone())), Some(link));
+            data.list[0].playing = Some((12, "Different game".into()));
+            assert_eq!(chat.invite_link(&Load::Ready(data.clone())), None);
+            data.list[0].playing = None;
+            assert_eq!(chat.invite_link(&Load::Ready(data)), None);
+            assert_eq!(chat.unread, 0);
+            assert!(chat.thread.messages.is_empty());
+            cx.notify();
+        })
+    });
+    draw(&mut v);
+    assert!(v.debug_bounds("friends-invite").is_some());
+    cx.executor().advance_clock(Duration::from_secs(4));
+    v.update(|_, cx| {
+        view.update(cx, |hub, cx| {
+            hub.chat
+                .as_mut()
+                .unwrap()
+                .receive(Some(SteamChatEvent::Typing), cx)
+        })
+    });
+    v.run_until_parked();
+    for (interval, active) in [(3, true), (4, false)] {
+        cx.executor().advance_clock(Duration::from_secs(interval));
+        v.run_until_parked();
+        v.update(|_, cx| {
+            assert_eq!(
+                view.read(cx).chat.as_ref().unwrap().typing.is_some(),
+                active
+            )
+        });
+    }
+    assert!(rx.try_recv().is_err());
+}
+
+#[gpui_kit::test]
+fn chat_keeps_reading_position_and_jumps_without_sending(cx: &mut TestAppContext) {
+    setup(cx);
+    let (mut v, view) = open_root_window(cx, 1440., 960., |w, cx| {
+        let mut hub = FriendsDialog::new(None, None, None, FriendsSource::All, w, cx);
+        hub.page = true;
+        hub
+    });
+    let (tx, mut rx) = mpsc::channel(1);
+    let message = |timestamp| SteamChatMessage {
+        timestamp,
+        from_self: false,
+        text: format!("Message {timestamp}"),
+    };
+    let scroll = v.update(|w, cx| {
+        view.update(cx, |hub, cx| {
+            hub.show(fixture(), cx);
+            hub.start_chat(20, "Ada".into(), w, cx);
+            let chat = hub.chat.as_mut().unwrap();
+            chat.thread.outgoing = Some(tx);
+            chat.thread.messages = (1..=MAX_MESSAGES as u64).map(message).collect();
+            chat.thread.messages[0].text = "Wrapped text ".repeat(14);
+            chat.draft.update(cx, |d, cx| d.set_value("draft", w, cx));
+            chat.scroll.clone()
+        })
+    });
+    draw(&mut v);
+    scroll.set_offset(gpui_kit::point(px(0.), -scroll.max_offset().y * 0.5));
+    draw(&mut v);
+    let (row, y) = scroll.logical_scroll_top();
+    v.update(|_, cx| {
+        view.update(cx, |hub, cx| {
+            let chat = hub.chat.as_mut().unwrap();
+            chat.receive(Some(SteamChatEvent::Typing), cx);
+            chat.receive(Some(SteamChatEvent::Message(message(81))), cx);
+            let mut echo = message(82);
+            echo.from_self = true;
+            chat.receive(Some(SteamChatEvent::Message(echo)), cx);
+            chat.receive(Some(SteamChatEvent::Unconfirmed), cx);
+            assert!(chat.typing.is_none());
+            chat.receive(
+                Some(SteamChatEvent::History(chat.thread.messages.clone())),
+                cx,
+            );
+            assert_eq!(chat.unread, 1);
+            cx.notify();
+        })
+    });
+    draw(&mut v);
+    let (new_row, new_y) = scroll.logical_scroll_top();
+    assert_eq!(new_row, row - 2);
+    assert!((new_y - y).abs() <= px(1.));
+    let button = v.debug_bounds("friends-latest").unwrap();
+    v.simulate_click(button.center(), Default::default());
+    draw(&mut v);
+    assert!(v.debug_bounds("friends-latest").is_none());
+    v.update(|_, cx| {
+        view.update(cx, |hub, cx| {
+            let chat = hub.chat.as_mut().unwrap();
+            assert!(chat.at_end());
+            assert_eq!(chat.draft.read(cx).value().as_ref(), "draft");
+            chat.receive(Some(SteamChatEvent::Message(message(83))), cx);
+            assert_eq!(chat.unread, 0);
+            cx.notify();
+        })
+    });
+    draw(&mut v);
+    assert!(rx.try_recv().is_err());
+    v.update(|_, cx| assert!(view.read(cx).chat.as_ref().unwrap().at_end()));
 }

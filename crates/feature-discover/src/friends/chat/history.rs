@@ -13,11 +13,11 @@ use irori_ui::surface::hairline_color;
 
 impl FriendsDialog {
     pub(super) fn history(
-        chat: &Chat,
+        chat: &mut Chat,
         side: bool,
         compact: bool,
         height: f32,
-        cx: &gpui_kit::App,
+        cx: &gpui_kit::Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
         let (muted, primary, bg, radius) = (
@@ -37,6 +37,7 @@ impl FriendsDialog {
         );
         let language = irori_ui::i18n::language();
         let mut previous = None;
+        let anchor = chat.anchor.take();
         let messages = chat.thread.messages.iter().enumerate().map(|(index, msg)| {
             let local = i64::try_from(msg.timestamp)
                 .ok()
@@ -124,6 +125,22 @@ impl FriendsDialog {
                 .child(line)
         });
         v_flex()
+            .when_some(anchor, |d, (row, y)| {
+                let scroll = chat.scroll.clone();
+                let index = row + usize::from(!compact);
+                // Use the new layout so wrapped text and date separators count.
+                d.on_children_prepainted(move |_, window, _| {
+                    if let Some(bounds) = scroll.bounds_for_item(index) {
+                        let mut offset = scroll.offset();
+                        offset.y = (scroll.bounds().top() + y - bounds.top())
+                            .clamp(-scroll.max_offset().y, gpui_kit::Pixels::ZERO);
+                        if offset != scroll.offset() {
+                            scroll.set_offset(offset);
+                            window.request_animation_frame();
+                        }
+                    }
+                })
+            })
             .id("friends-messages")
             .debug_selector(|| "friends-messages".into())
             .w_full()
@@ -135,6 +152,9 @@ impl FriendsDialog {
             .gap_2()
             .overflow_y_scroll()
             .track_scroll(&chat.scroll)
+            .when(chat.unread > 0, |d| {
+                d.on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+            })
             // Keep short threads by the editor. When the list overflows,
             // a zero-height spacer leaves the first message reachable.
             .when(!compact, |d| d.child(div().flex_1().min_h_0()))

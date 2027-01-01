@@ -49,7 +49,13 @@ pub(super) enum Frame {
     },
     Closed,
     Error,
-    // Includes typing, game invites and unrecognised future notifications.
+    Typing {
+        from: u64,
+    },
+    // Ignore opaque invite text. Only the verified roster can provide a join target.
+    GameInvite {
+        from: u64,
+    },
     #[serde(other)]
     Other,
 }
