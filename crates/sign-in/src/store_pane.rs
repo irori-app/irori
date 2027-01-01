@@ -299,7 +299,7 @@ impl Pane {
             && image.stride() == w * 4
             && image.device_scale() == (1., 1.)
         {
-            return self.write_frame(&image);
+            return self.write_store_pixels(&image);
         }
         let mut buffer = self.buffer.borrow_mut();
         if buffer
@@ -314,10 +314,10 @@ impl Pane {
         ctx.set_source_surface(&surface, 0., 0.)?;
         ctx.paint()?;
         drop(ctx);
-        self.write_frame(image)
+        self.write_store_pixels(image)
     }
 
-    fn write_frame(&self, image: &cairo::ImageSurface) -> Result<()> {
+    fn write_store_pixels(&self, image: &cairo::ImageSurface) -> Result<()> {
         let w = image.width();
         let h = image.height();
         let popup = self.popup.borrow();

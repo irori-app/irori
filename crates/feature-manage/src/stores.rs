@@ -29,7 +29,7 @@ mod sites;
 
 pub use pane::browse_store;
 
-pub use sites::open_store_in_browser;
+use sites::open_store_in_browser;
 pub(crate) use sites::{store_site, website_url_and_blurb};
 
 /// Whether the user wants deals on the Stores page (`iroriDeals`).
