@@ -1,8 +1,6 @@
 //! Unified tab-strip ordering and visibility helpers supporting both smart
 //! (`TabKey::Collection`) and manual (`TabKey::ManualCollection`) collections.
 
-use std::collections::BTreeSet;
-
 use super::{SavedViews, TabKey};
 
 /// Every collection tab (smart and manual) in the user's canonical category
@@ -34,62 +32,7 @@ impl SavedViews {
         collections: &[TabKey],
         include_emulated: bool,
     ) -> Vec<TabKey> {
-        let mut valid: BTreeSet<TabKey> = [
-            TabKey::All,
-            TabKey::Installed,
-            TabKey::Favorites,
-            TabKey::RecentlyAdded,
-        ]
-        .into_iter()
-        .collect();
-        if include_emulated {
-            valid.insert(TabKey::Emulated);
-        }
-        for key in collections {
-            valid.insert(key.clone());
-        }
-
-        let mut out = Vec::with_capacity(valid.len());
-        let mut seen = BTreeSet::new();
-        for key in &self.tab_order {
-            if valid.contains(key) && seen.insert(key.clone()) {
-                out.push(key.clone());
-            }
-        }
-        for preset in [
-            TabKey::All,
-            TabKey::Installed,
-            TabKey::Favorites,
-            TabKey::RecentlyAdded,
-        ] {
-            if seen.insert(preset.clone()) {
-                out.push(preset);
-            }
-        }
-        for key in collections {
-            if seen.insert(key.clone()) {
-                if let Some(fav_ix) = out.iter().position(|t| *t == TabKey::Favorites) {
-                    let mut insert_at = fav_ix + 1;
-                    while matches!(
-                        out.get(insert_at),
-                        Some(TabKey::Collection(_) | TabKey::ManualCollection(_))
-                    ) {
-                        insert_at += 1;
-                    }
-                    out.insert(insert_at, key.clone());
-                } else {
-                    out.push(key.clone());
-                }
-            }
-        }
-        if include_emulated && seen.insert(TabKey::Emulated) {
-            if let Some(recent_ix) = out.iter().position(|t| *t == TabKey::RecentlyAdded) {
-                out.insert(recent_ix, TabKey::Emulated);
-            } else {
-                out.push(TabKey::Emulated);
-            }
-        }
-        out
+        TabKey::resolve(&self.tab_order, collections, include_emulated)
     }
 
     pub fn visible_tabs_all(&self, collections: &[TabKey]) -> Vec<TabKey> {

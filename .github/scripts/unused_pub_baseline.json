@@ -752,7 +752,6 @@
   "crates/feature-library/src/views.rs::BuiltinView": 1,
   "crates/feature-library/src/views.rs::NameError": 1,
   "crates/feature-library/src/views.rs::SavedView": 1,
-  "crates/feature-library/src/views.rs::TabKey": 1,
   "crates/feature-library/src/views.rs::TabViewPrefs": 1,
   "crates/feature-library/src/views.rs::ViewsModel": 1,
   "crates/feature-library/src/views.rs::smart_collection_ids": 1,
