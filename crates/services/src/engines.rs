@@ -204,8 +204,10 @@ impl Backend {
 
     /// Load pre-resolved downloadable releases for every engine supported on
     /// this host using a single conditional fetch of `releases-index.v2.json`.
-    /// Falls back to direct per-engine forge fetches on manual `refresh`,
-    /// user channel overrides, subscribed/custom manifests, or local overrides.
+    /// Uninstalled official engines stay on the refreshed index even on manual
+    /// `refresh` (0 GitHub API calls), while installed engines, channel
+    /// overrides, subscribed/custom manifests, and local overrides revalidate
+    /// directly on `refresh` via Atom feed and ETag.
     pub async fn all_engine_releases(&self, refresh: bool) -> HashMap<String, Vec<Release>> {
         let host = Host::current();
         let allow_network = !self.isolated && self.is_online();
@@ -231,18 +233,25 @@ impl Backend {
         {
             let channel_override = state.channel_overrides.get(&m.id).copied();
             let origin = irori_engines::engine_origin(&m.id);
-            let needs_direct = refresh
-                || channel_override.is_some()
-                || irori_engines::catalog::has_user_override(&m.id)
-                || origin != CatalogOrigin::Official;
+            let installed = state.managed.get(&m.id).is_some_and(|v| !v.is_empty())
+                || state.external_portables.contains_key(&m.id);
+            let can_use_index = channel_override.is_none()
+                && !irori_engines::catalog::has_user_override(&m.id)
+                && origin == CatalogOrigin::Official
+                && !(refresh && installed);
+            if can_use_index
+                && let Some(list) = index.as_ref().and_then(|idx| idx.releases_for(&m.id, host))
+            {
+                out.insert(m.id.clone(), list.to_vec());
+                continue;
+            }
+            let needs_direct = !can_use_index || refresh;
             if allow_network
                 && needs_direct
                 && let Ok(list) = self.engine_releases(&m.id, refresh).await
             {
                 out.insert(m.id.clone(), list);
-                continue;
-            }
-            if channel_override.is_none()
+            } else if channel_override.is_none()
                 && let Some(list) = index.as_ref().and_then(|idx| idx.releases_for(&m.id, host))
             {
                 out.insert(m.id.clone(), list.to_vec());

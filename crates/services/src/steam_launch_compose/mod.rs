@@ -166,19 +166,14 @@ pub fn compose_steam_launch_for_settings(
     mako_bin: Option<&str>,
     extra_mod_args: &[String],
 ) -> SteamLaunchComposition {
-    let extras = SteamGameLaunchExtras {
-        extra_mod_args: extra_mod_args.to_vec(),
-        has_gamemode_bin: cached_has_gamemode_bin(),
-        ..Default::default()
-    };
-    compose_steam_launch_for_settings_with_extras(
+    compose_steam_launch_for_settings_with_backend(
         app,
         game,
         scope,
         HudBackend::current(),
         has_mangohud_bin,
         mako_bin,
-        &extras,
+        extra_mod_args,
     )
 }
 
@@ -209,28 +204,104 @@ pub fn compose_steam_launch_for_settings_with_backend(
 }
 
 #[cfg(target_os = "linux")]
+fn next_hud_supported() -> bool {
+    irori_runtime::next_hud::supported()
+}
+#[cfg(not(target_os = "linux"))]
+fn next_hud_supported() -> bool {
+    false
+}
+fn is_hud_shown(resolved_hud: &ResolvedHud) -> bool {
+    matches!(
+        resolved_hud,
+        ResolvedHud::MangoHudProfile(_) | ResolvedHud::MangoHudUserConfig
+    )
+}
 fn steam_next_wrapper(
     use_next: bool,
     gamescope_on: bool,
     resolved_hud: &ResolvedHud,
 ) -> Option<String> {
-    if !gamescope_on
-        && use_next
-        && matches!(
-            resolved_hud,
-            ResolvedHud::MangoHudProfile(_) | ResolvedHud::MangoHudUserConfig
-        )
-        && irori_runtime::next_hud::supported()
-        && let Ok(exe) = std::env::current_exe()
-        && let Some(bin) = exe.to_str().filter(|s| !s.contains(['\n', '\r', '%']))
-    {
-        return Some(format!(
-            "'{}' --steam-next-hud",
-            bin.replace(char::from(39), "'\\''")
-        ));
+    steam_next_wrapper_for(
+        use_next,
+        gamescope_on,
+        resolved_hud,
+        next_hud_supported(),
+        std::env::var_os("APPIMAGE").as_deref(),
+        std::env::current_exe().ok().as_deref(),
+    )
+}
+fn steam_next_wrapper_for(
+    use_next: bool,
+    gamescope_on: bool,
+    resolved_hud: &ResolvedHud,
+    supported: bool,
+    appimage: Option<&std::ffi::OsStr>,
+    current_exe: Option<&std::path::Path>,
+) -> Option<String> {
+    if gamescope_on || !use_next || !supported || !is_hud_shown(resolved_hud) {
+        return None;
     }
-
-    None
+    let bin = appimage
+        .filter(|v| !v.is_empty())
+        .and_then(|v| v.to_str())
+        .or_else(|| current_exe.and_then(|p| p.to_str()))
+        .filter(|s| !s.contains(['\n', '\r', '%']))?;
+    Some(format!("'{}' --steam-next-hud", bin.replace('\'', "'\\''")))
+}
+fn resolve_steam_frame_limit_with_context(
+    app: &AppSettings,
+    game: &GameSettings,
+    cx: LimitContext,
+    hud_disabled: bool,
+) -> Option<irori_runtime::frame_limit::FrameLimit> {
+    if !game.enable_dxvk_fps_limit && game.dxvk_fps_cap.trim() == "0" {
+        return None;
+    }
+    if game.enable_dxvk_fps_limit {
+        return irori_runtime::frame_limit::resolve(game, cx);
+    }
+    let hud_fps = match (hud_disabled, game.game_hud.mode) {
+        (true, _) => None,
+        (_, irori_settings_schema::GameHudMode::Custom) => game
+            .game_hud
+            .custom_mangohud
+            .as_ref()
+            .and_then(|p| p.fps_limit),
+        _ => app.hud.mangohud.fps_limit,
+    };
+    if let Some(fps) = hud_fps.filter(|&n| n > 0) {
+        let limiter = irori_runtime::frame_limit::select_limiter(game.fps_limiter, cx)?;
+        return Some(irori_runtime::frame_limit::FrameLimit { limiter, fps });
+    }
+    irori_runtime::frame_limit::resolve(game, cx)
+}
+fn resolve_steam_frame_limit(
+    app: &AppSettings,
+    game: &GameSettings,
+    resolved_hud: &ResolvedHud,
+    flags: (bool, bool, bool, bool, bool),
+) -> Option<irori_runtime::frame_limit::FrameLimit> {
+    let (is_linux, gamescope_on, mangohud_available, has_mangohud_bin, is_proton_build) = flags;
+    let hud_shown = is_hud_shown(resolved_hud);
+    let next_active = mangohud_available
+        && !gamescope_on
+        && hud_shown
+        && game.game_hud.use_next.unwrap_or(app.hud.use_next)
+        && next_hud_supported();
+    let cx = LimitContext {
+        linux: is_linux,
+        gamescope: gamescope_on,
+        mangohud: mangohud_available && (has_mangohud_bin || next_active),
+        mangohud_shown: hud_shown,
+        wine: is_proton_build,
+    };
+    resolve_steam_frame_limit_with_context(
+        app,
+        game,
+        cx,
+        matches!(resolved_hud, ResolvedHud::Disabled),
+    )
 }
 
 fn steam_trailing_args(
@@ -321,23 +392,22 @@ pub fn compose_steam_launch_for_settings_with_extras(
         hud_backend,
     );
     let mangohud_available = is_linux && hud_backend == HudBackend::MangoHud;
-    let frame_limit = if is_per_game {
-        irori_runtime::frame_limit::resolve(
-            game,
-            LimitContext {
-                linux: is_linux,
-                gamescope: gamescope_on,
-                mangohud: mangohud_available && has_mangohud_bin,
-                mangohud_shown: matches!(
-                    resolved_hud,
-                    ResolvedHud::MangoHudProfile(_) | ResolvedHud::MangoHudUserConfig
+    let frame_limit = is_per_game
+        .then(|| {
+            resolve_steam_frame_limit(
+                app,
+                game,
+                &resolved_hud,
+                (
+                    is_linux,
+                    gamescope_on,
+                    mangohud_available,
+                    has_mangohud_bin,
+                    extras.is_proton_build,
                 ),
-                wine: extras.is_proton_build,
-            },
-        )
-    } else {
-        None
-    };
+            )
+        })
+        .flatten();
     let effective_game = irori_runtime::frame_limit::apply(game, frame_limit);
     if let Some(limit) = frame_limit {
         features.push(SteamLaunchFeature::FpsCap(limit.fps));
@@ -653,7 +723,6 @@ pub fn compose_steam_launch_for_settings_with_extras(
         _ => {}
     }
 
-    #[cfg(target_os = "linux")]
     if let Some(wrapper) = steam_next_wrapper(
         game.game_hud.use_next.unwrap_or(app.hud.use_next),
         gamescope_on,

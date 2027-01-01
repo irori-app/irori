@@ -124,6 +124,8 @@ def _configure_compiler_launcher(env: dict[str, str], wrapper: str) -> None:
     if wrapper and "sccache" in Path(wrapper).name.lower():
         env.setdefault("CMAKE_C_COMPILER_LAUNCHER", wrapper)
         env.setdefault("CMAKE_CXX_COMPILER_LAUNCHER", wrapper)
+        # Keep the local sccache daemon alive across long single-threaded fat-LTO links.
+        env.setdefault("SCCACHE_IDLE_TIMEOUT", "0")
 
 
 def resolve_lld_link_args(shim_dir: Path) -> list[str]:
@@ -270,7 +272,10 @@ def main(argv: list[str] | None = None) -> int:
             build_stage1_flags(profraw_dir, lld_args)
         )
 
-        print(f"[1/3] Building instrumented irori (target={host_triple}, lto={args.gen_lto}, temporal PGO)...")
+        print(
+            f"[1/3] Building instrumented irori (target={host_triple}, lto={args.gen_lto}, temporal PGO)...",
+            flush=True,
+        )
         subprocess.run(
             ["cargo", "build", "--locked", "--release", "--target", host_triple, "-p", "irori"],
             cwd=ROOT,
@@ -280,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
 
         # Stage 2: Deterministic offline PGO training.
         gen_bin = triple_dir / "release" / "irori"
-        print("[2/3] Running deterministic offline PGO training...")
+        print("[2/3] Running deterministic offline PGO training...", flush=True)
         train_cmd = [
             sys.executable,
             str(ROOT / "scripts" / "pgo_train.py"),
@@ -325,7 +330,10 @@ def main(argv: list[str] | None = None) -> int:
             build_stage3_flags(profdata, lld_args, use_dt_relr=use_dt_relr)
         )
 
-        print(f"[3/3] Building final PGO release binary (target={host_triple}, DT_RELR={use_dt_relr})...")
+        print(
+            f"[3/3] Building final PGO release binary (target={host_triple}, DT_RELR={use_dt_relr})...",
+            flush=True,
+        )
         subprocess.run(
             ["cargo", "build", "--locked", "--release", "--target", host_triple, "-p", "irori"],
             cwd=ROOT,
@@ -341,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(triple_dir, ignore_errors=True)
 
     size_mib = final_bin.stat().st_size / (1024 * 1024)
-    print(f"Built PGO release binary: {final_bin} ({size_mib:.2f} MiB)")
+    print(f"Built PGO release binary: {final_bin} ({size_mib:.2f} MiB)", flush=True)
     return 0
 
 

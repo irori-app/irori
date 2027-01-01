@@ -453,12 +453,24 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
 /// umu-run is the Wine layer's program ([`WineLaunch::bin`]), never a
 /// wrapper.
 /// Prepare everything needed to start `target` and return per-step setup
-/// results alongside the resolved [`LaunchEnvironment`].
+/// results alongside the resolved [`LaunchEnvironment`]. Does not spawn
+/// live HUD daemons (reserved for [`prepare_launch`]) so standalone Prepare
+/// runs never hold the MangoHud Next D-Bus name before a subsequent launch.
 pub async fn prepare_launch_with_report(
     app: &AppSettings,
     settings: &GameSettings,
     target: Target<'_>,
     ctx: &OpContext,
+) -> Result<(LaunchEnvironment, Vec<PrepareStep>)> {
+    Box::pin(prepare_launch_inner(app, settings, target, ctx, false)).await
+}
+
+async fn prepare_launch_inner(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    ctx: &OpContext,
+    start_next_hud: bool,
 ) -> Result<(LaunchEnvironment, Vec<PrepareStep>)> {
     anyhow::ensure!(
         irori_core::HostPlatform::current().supports(target.platform),
@@ -496,8 +508,10 @@ pub async fn prepare_launch_with_report(
         )
         .await;
     }
-    #[cfg(target_os = "linux")]
-    next_hud::session::apply(app, settings, &mut facts, &mut vars, ctx).await;
+    if start_next_hud {
+        #[cfg(target_os = "linux")]
+        next_hud::session::apply(app, settings, &mut facts, &mut vars, ctx).await;
+    }
     let mut hud_ro_binds = facts.hud_plan.sandbox_ro_binds.clone();
     if facts.mango.loads {
         let session_dir = irori_core::Paths::get().state_dir().join("mangohud");
@@ -539,7 +553,7 @@ pub async fn prepare_launch(
     target: Target<'_>,
     ctx: &OpContext,
 ) -> Result<LaunchEnvironment> {
-    let (env, _) = Box::pin(prepare_launch_with_report(app, settings, target, ctx)).await?;
+    let (env, _) = Box::pin(prepare_launch_inner(app, settings, target, ctx, true)).await?;
     Ok(env)
 }
 
