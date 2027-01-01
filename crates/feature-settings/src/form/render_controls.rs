@@ -90,11 +90,11 @@ impl SettingsForm {
                     let preview = sample.map(|game| {
                         if opt.value == crate::registry::ChoiceValue::Str("icon") {
                             irori_ui_dialogs::library_icon::list_thumbnail(
-                                game, 1.25, 1.75, window, cx,
+                                game, 1.5, 2.1, window, cx,
                             )
                         } else {
                             GameCover::new(game.clone())
-                                .width(rems(0.85))
+                                .width(rems(1.0))
                                 .into_any_element()
                         }
                     });

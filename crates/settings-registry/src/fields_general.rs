@@ -3,20 +3,14 @@ use super::options::{
     NEEDS_EXIT_TO_TRAY, NEEDS_START_WITH_SYSTEM, NEEDS_SUNSHINE, NEEDS_TRAY, SUNSHINE_GAMES,
     UPDATE_HOURS,
 };
-use super::primitives::str_opt;
 use super::types::{
-    ChoiceOption, CustomKind,
+    CustomKind,
     FieldKind::{self, Choice, Custom, Panel, Text, Toggle},
     FieldSection::General,
     FieldSpec,
     Label::{Key, Verbatim},
     PanelKind, TextKind, app, when,
 };
-
-const SIDEBAR_GAME_ART: &[ChoiceOption] = &[
-    str_opt("cover", "settings.option.sidebar_game_art.cover"),
-    str_opt("icon", "settings.option.sidebar_game_art.icon"),
-];
 
 const G_TRAY: &str = "settings.group.tray_and_window";
 const G_FOLDERS: &str = "settings.group.folders";
@@ -315,6 +309,26 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .tooltip("settings.field.ui_group_copies.tip")
     .keywords(&["copies", "duplicate", "stores", "merge", "combine", "group"]),
     lib(
+        "iroriUi.trailerAutoplay",
+        "settings.field.ui_trailer_autoplay.label",
+    )
+    .tooltip("settings.field.ui_trailer_autoplay.help")
+    .keywords(&["trailer", "video", "movie", "autoplay", "ffmpeg"]),
+    lib(
+        "iroriUi.libraryOpenDetailsOnSelect",
+        "settings.field.ui_open_details_on_select.label",
+    )
+    .tooltip("settings.field.ui_open_details_on_select.help")
+    .keywords(&["click", "drawer", "details", "select", "grid", "panel"]),
+    general(
+        "maxRecentGames",
+        "settings.field.max_recent_games.label",
+        G_LIB,
+        Text(TextKind::Number { min: 1, max: 20 }),
+    )
+    .tooltip("settings.field.max_recent_games.tip")
+    .keywords(&["recent", "tray", "history", "recently played"]),
+    lib(
         "iroriUi.showAgeRatings",
         "settings.field.ui_show_age_ratings.label",
     )
@@ -331,54 +345,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "age", "rating", "pegi", "esrb", "usk", "cero", "board", "region",
     ])
     .requires(NEEDS_AGE_RATINGS),
-    lib(
-        "iroriUi.trailerAutoplay",
-        "settings.field.ui_trailer_autoplay.label",
-    )
-    .tooltip("settings.field.ui_trailer_autoplay.help")
-    .keywords(&["trailer", "video", "movie", "autoplay", "ffmpeg"]),
-    lib(
-        "iroriUi.libraryOpenDetailsOnSelect",
-        "settings.field.ui_open_details_on_select.label",
-    )
-    .tooltip("settings.field.ui_open_details_on_select.help")
-    .keywords(&["click", "drawer", "details", "select", "grid", "panel"]),
-    lib(
-        "iroriUi.sidebarRecentGames",
-        "settings.field.ui_sidebar_recent_games.label",
-    )
-    .tooltip("settings.field.ui_sidebar_recent_games.tip")
-    .keywords(&[
-        "recent",
-        "recently played",
-        "sidebar",
-        "hide",
-        "navigation",
-        "history",
-    ]),
-    general(
-        "maxRecentGames",
-        "settings.field.max_recent_games.label",
-        G_LIB,
-        Text(TextKind::Number { min: 1, max: 20 }),
-    )
-    .tooltip("settings.field.max_recent_games.tip")
-    .keywords(&["recent", "tray", "history", "recently played"]),
-    general(
-        "iroriUi.sidebarGameArt",
-        "settings.field.ui_sidebar_game_art.label",
-        G_LIB,
-        Choice(SIDEBAR_GAME_ART),
-    )
-    .keywords(&[
-        "sidebar",
-        "icon",
-        "cover",
-        "artwork",
-        "thumbnail",
-        "pinned",
-        "recent",
-    ]),
     general(
         "iroriLaunchersRescan",
         "settings.field.launchers_rescan.label",
