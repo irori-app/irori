@@ -14,7 +14,7 @@ fn sample() -> GameInfo {
 #[test]
 fn manual_store_program_logo_square_in_order() {
     let game = sample();
-    let all = candidates(&game, Some("original"), None, true).collect::<Vec<_>>();
+    let all = candidates(&game, Some("original"), None, true, || None).collect::<Vec<_>>();
     assert_eq!(
         all,
         [
@@ -25,7 +25,7 @@ fn manual_store_program_logo_square_in_order() {
             ("square", ArtSlotKind::Square)
         ]
     );
-    assert!(!candidates(&game, None, None, false).any(|(url, _)| url == "program"));
+    assert!(!candidates(&game, None, None, false, || None).any(|(url, _)| url == "program"));
 }
 #[test]
 fn explicit_removals_also_block_program_art() {
@@ -35,7 +35,7 @@ fn explicit_removals_also_block_program_art() {
         .extend([ArtSlotKind::Icon, ArtSlotKind::Logo]);
     let game = sample();
     assert_eq!(
-        candidates(&game, Some("original"), Some(&overrides), true).collect::<Vec<_>>(),
+        candidates(&game, Some("original"), Some(&overrides), true, || None).collect::<Vec<_>>(),
         [("square", ArtSlotKind::Square)]
     );
 }
@@ -45,7 +45,11 @@ fn store_headers_are_not_square_art() {
     game.art_icon = None;
     game.art_logo = Some(" ".into());
     game.art_background = game.art_square.clone();
-    assert!(candidates(&game, None, None, false).next().is_none());
+    assert!(
+        candidates(&game, None, None, false, || None)
+            .next()
+            .is_none()
+    );
 }
 #[test]
 fn offline_and_installation_do_not_gate_custom_icons() {
@@ -64,7 +68,7 @@ fn offline_and_installation_do_not_gate_custom_icons() {
                 ..sample()
             };
             assert_eq!(
-                candidates(&game, None, None, false).next(),
+                candidates(&game, None, None, false, || None).next(),
                 Some(("manual", ArtSlotKind::Icon))
             );
         }
@@ -84,7 +88,7 @@ fn fallback_is_short_and_never_blank() {
     assert_eq!(initials("中文"), "中");
     assert_eq!(initials(""), "?");
     assert!(
-        candidates(&GameInfo::default(), None, None, false)
+        candidates(&GameInfo::default(), None, None, false, || None)
             .next()
             .is_none()
     );
@@ -126,4 +130,34 @@ fn floating_art_reserves_a_selection_inset_at_each_scale() {
             assert_eq!(icon_geometry(side, Pixels::ZERO, rem), (size, Pixels::ZERO));
         }
     }
+}
+
+#[test]
+fn grouped_copy_fallback_is_lazy_local_and_respects_removals() {
+    let mut game = sample();
+    game.custom_art_icon = false;
+    game.art_icon = Some("file:///game.png".into());
+    assert_eq!(local_copy_icon(&game), Some("file:///game.png"));
+    assert_eq!(
+        candidates(&game, None, None, false, || panic!("unnecessary lookup")).next(),
+        Some(("file:///game.png", ArtSlotKind::Icon))
+    );
+    game.art_cover = game.art_icon.clone();
+    assert_eq!(local_copy_icon(&game), None);
+    assert_eq!(
+        candidates(&game, None, None, false, || Some("linked")).next(),
+        Some(("linked", ArtSlotKind::Icon))
+    );
+    let mut overrides = GameOverrides::default();
+    overrides.cleared_art.insert(ArtSlotKind::Icon);
+    assert_eq!(
+        candidates(&game, None, Some(&overrides), true, || panic!("cleared")).next(),
+        Some(("logo", ArtSlotKind::Logo))
+    );
+    game.custom_art_icon = true;
+    assert_eq!(store_icon(&game), Some("file:///game.png"));
+    assert_eq!(local_copy_icon(&game), None);
+    game.custom_art_icon = false;
+    game.art_icon = Some("https://example.org/i.jpg".into());
+    assert_eq!(local_copy_icon(&game), None);
 }

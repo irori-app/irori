@@ -52,15 +52,15 @@ pub const ICON_BUCKETS: [u32; 15] = [
 pub fn icon_variant(prefix: &str) -> Option<(&str, bool)> {
     let (key, kind) = prefix.rsplit_once('-')?;
     match kind {
-        "icon2" | "icon4" => Some((key, false)),
-        "icon2a" | "icon3a" | "icon4a" => Some((key, true)),
+        "icon2" | "icon4" | "icon5" | "icon6" => Some((key, false)),
+        "icon2a" | "icon3a" | "icon4a" | "icon5a" | "icon6a" => Some((key, true)),
         _ => None,
     }
 }
 
 /// Include the original digest so the existing disk budget accounts for all variants.
 pub(super) fn icon_path(url: &str, width: u32, transparent: bool) -> PathBuf {
-    let kind = if transparent { "icon4a" } else { "icon4" };
+    let kind = if transparent { "icon6a" } else { "icon6" };
     Paths::get()
         .images_dir()
         .join("thumbs")
@@ -191,7 +191,9 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
         files.push(dir.join(format!("{key_digest}-{suffix}.rgb")));
     }
     for width in ICON_BUCKETS {
-        for kind in ["icon2", "icon2a", "icon3a", "icon4", "icon4a"] {
+        for kind in [
+            "icon2", "icon2a", "icon3a", "icon4", "icon4a", "icon5", "icon5a", "icon6", "icon6a",
+        ] {
             files.push(dir.join(format!("{key_digest}-{kind}-{width}.png")));
         }
     }

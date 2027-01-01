@@ -1583,5 +1583,9 @@ fn icon_thumbnails_evict_prior_sizes_without_evicting_cover_art() {
     assert_eq!(icon, group("0123456789abcdef-icon3a-87.png"));
     assert_eq!(icon, group("0123456789abcdef-icon4-72.png"));
     assert_eq!(icon, group("0123456789abcdef-icon4a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon5-72.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon5a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon6-72.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon6a-87.png"));
     assert_ne!(icon, group("0123456789abcdef-160.png"));
 }

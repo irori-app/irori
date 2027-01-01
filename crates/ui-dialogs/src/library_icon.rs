@@ -1,7 +1,6 @@
 //! Shared compact artwork for native desktop views and real-game previews.
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::h_flex;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, IntoElement, ObjectFit, ParentElement as _, Pixels, Rems, Styled as _,
     StyledImage as _, Window, div, rems,
@@ -25,22 +24,46 @@ fn initials(title: &str) -> String {
     s
 }
 
+// Some catalogs put the portrait cover or a wide banner in their icon
+// field. An explicit choice by the user always takes precedence.
+fn store_icon(g: &GameInfo) -> Option<&str> {
+    g.art_icon.as_deref().filter(|&url| {
+        g.custom_art_icon
+            || ![&g.art_cover, &g.art_wide, &g.art_background]
+                .into_iter()
+                .any(|art| art.as_deref() == Some(url))
+    })
+}
+
+fn local_copy_icon(copy: &GameInfo) -> Option<&str> {
+    store_icon(copy).filter(|url| !copy.custom_art_icon && url.starts_with("file://"))
+}
+
 fn candidates<'a>(
     g: &'a GameInfo,
     original: Option<&'a str>,
     overrides: Option<&GameOverrides>,
     program: bool,
+    linked: impl FnOnce() -> Option<&'a str>,
 ) -> impl Iterator<Item = (&'a str, ArtSlotKind)> {
     let allowed = |slot| !overrides.is_some_and(|o| o.is_art_cleared(slot));
     let icon = allowed(ArtSlotKind::Icon);
     [
-        (icon, g.art_icon.as_deref(), ArtSlotKind::Icon),
+        (icon, store_icon(g), ArtSlotKind::Icon),
         (icon, original, ArtSlotKind::Icon),
         (
             icon && program,
             g.program_icon.as_deref(),
             ArtSlotKind::Icon,
         ),
+    ]
+    .into_iter()
+    // Only consult the existing copy group once the current game's icon
+    // and program sources are exhausted. Never schedule another store fetch.
+    .chain(std::iter::once_with(move || {
+        (icon, icon.then(linked).flatten(), ArtSlotKind::Icon)
+    }))
+    .chain([
         (
             allowed(ArtSlotKind::Logo),
             g.art_logo.as_deref(),
@@ -54,8 +77,7 @@ fn candidates<'a>(
             g.art_square.as_deref(),
             ArtSlotKind::Square,
         ),
-    ]
-    .into_iter()
+    ])
     .filter_map(|(ok, s, slot)| Some((s.map(str::trim).filter(|s| ok && !s.is_empty())?, slot)))
 }
 
@@ -81,14 +103,25 @@ fn resolve(game: &GameInfo, width: u32, radius: Pixels, cx: &mut App) -> ArtImag
     } else {
         user.overrides.get(game.key_str().as_str())
     };
-    let snapshot = game
+    let snapshot = m.library.read(cx).snapshot.clone();
+    let original = game
         .custom_art_icon
-        .then(|| m.library.read(cx).snapshot.clone());
-    let original = snapshot
-        .as_ref()
-        .and_then(|lib| lib.original_icons.get(&game.id()))
+        .then(|| snapshot.original_icons.get(&game.id()))
+        .flatten()
         .map(String::as_str);
-    for (url, slot) in candidates(game, original, overrides, program) {
+    let linked = || {
+        if snapshot.other_copies.is_empty() {
+            return None;
+        }
+        let id = game.id();
+        snapshot
+            .copies_of(&id)
+            .iter()
+            .filter(|other| **other != id)
+            .filter_map(|other| snapshot.get(other))
+            .find_map(|copy| local_copy_icon(copy))
+    };
+    for (url, slot) in candidates(game, original, overrides, program, linked) {
         let mut round = opaque_jpeg(url);
         let art = if slot == ArtSlotKind::Icon
             && !(game.custom_art_icon && game.art_icon.as_deref() == Some(url))
@@ -170,19 +203,27 @@ fn artwork(
 ) -> AnyElement {
     let c = UiColors::of(cx);
     let fallback = Arc::clone(game);
-    let text_size = rems((size.0 * 0.32).clamp(0.65, 1.5));
+    let text_size = rems((size.0 * 0.38).clamp(0.65, 1.8));
     let letters = move || {
+        // Keep the empty state unboxed too. Use a stable hint of a theme
+        // colour to distinguish neighbouring games with the same initials.
+        let colour = if card_radius.is_some() {
+            let accents = [c.primary, c.info, c.success, c.warning, c.danger];
+            let hash = fallback.app_name.bytes().fold(0usize, |h, b| {
+                h.wrapping_mul(31).wrapping_add(usize::from(b))
+            });
+            c.fg.blend(accents[hash % accents.len()].opacity(0.32))
+        } else {
+            c.fg
+        };
         div()
             .size_full()
-            .when_some(card_radius, |el, radius| {
-                el.rounded(radius).bg(c.secondary.opacity(0.88))
-            })
             .flex()
             .items_center()
             .justify_center()
             .text_size(text_size)
             .font_semibold()
-            .text_color(c.fg)
+            .text_color(colour)
             .child(initials(&fallback.title))
             .into_any_element()
     };

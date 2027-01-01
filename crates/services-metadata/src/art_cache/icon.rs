@@ -14,12 +14,24 @@ use super::paths::{icon_path, local_path, original_path, write_atomic};
 use super::pipeline::{self, DECODES, ProducedThumb};
 use crate::MetadataService;
 
+/// Preferred native source side before downscaling to the requested physical size.
+const PREFERRED_NATIVE_SIDE: u32 = 256;
+
 fn steam_id(path: &Path) -> Option<(&Path, u32)> {
+    // The store also recognises a single version directory below the app ID.
     let dir = path.parent()?;
-    let id = dir.file_name()?.to_str()?.parse().ok()?;
-    let root = dir.parent()?.parent()?.parent()?;
-    (root.is_absolute() && dir.parent()? == root.join("appcache/librarycache"))
-        .then_some((root, id))
+    for app in [dir, dir.parent()?] {
+        let Some(cache) = app.parent() else {
+            continue;
+        };
+        if cache.is_absolute() && cache.ends_with("appcache/librarycache") {
+            return Some((
+                cache.parent()?.parent()?,
+                app.file_name()?.to_str()?.parse().ok()?,
+            ));
+        }
+    }
+    None
 }
 
 fn alternatives(service: &MetadataService, source: &Path) -> Vec<PathBuf> {
@@ -41,15 +53,56 @@ fn alternatives(service: &MetadataService, source: &Path) -> Vec<PathBuf> {
     files
 }
 
+fn corner_backdrop(img: &RgbaImage) -> [u8; 3] {
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return [0; 3];
+    }
+    let corners = [
+        img.get_pixel(0, 0),
+        img.get_pixel(w - 1, 0),
+        img.get_pixel(0, h - 1),
+        img.get_pixel(w - 1, h - 1),
+    ];
+    let mut sum = [0u32; 3];
+    for p in corners {
+        for c in 0..3 {
+            sum[c] += u32::from(p[c]);
+        }
+    }
+    [(sum[0] / 4) as u8, (sum[1] / 4) as u8, (sum[2] / 4) as u8]
+}
+
+fn composite_backdrop(img: &RgbaImage, bg: [u8; 3]) -> RgbaImage {
+    let mut out = img.clone();
+    for p in out.pixels_mut() {
+        let a = u32::from(p[3]);
+        if a == 255 {
+            continue;
+        }
+        let inv = 255 - a;
+        for c in 0..3 {
+            p[c] = ((u32::from(p[c]) * a + u32::from(bg[c]) * inv + 127) / 255) as u8;
+        }
+        p[3] = 255;
+    }
+    out
+}
+
 // A Steam shortcut can still depict an older release of the same app ID.
-// Compare coarse colour blocks, ignoring the backdrop of a transparent icon.
+// Compare coarse colour blocks; for transparent candidates also test
+// composited over the original's corner backdrop so genuine cutouts are not
+// penalised by alpha bleeding during downscale.
 fn resembles(original: &DynamicImage, candidate: &DynamicImage) -> bool {
-    let small = |img: &DynamicImage| img.thumbnail_exact(8, 8).into_rgba8();
-    let a = small(original);
-    let b = small(candidate);
+    let a = original.thumbnail_exact(8, 8).into_rgba8();
+    let b = candidate.thumbnail_exact(8, 8).into_rgba8();
     let mut samples = 0;
     let mut error = 0u32;
+    let mut has_transparency = false;
     for (x, y) in a.pixels().zip(b.pixels()) {
+        if y[3] < 255 {
+            has_transparency = true;
+        }
         if x[3] < 128 || y[3] < 128 {
             continue;
         }
@@ -58,10 +111,72 @@ fn resembles(original: &DynamicImage, candidate: &DynamicImage) -> bool {
         }
         samples += 3;
     }
-    samples == 0 || error <= 64 * samples
+    if samples == 0 {
+        return false;
+    }
+    if error <= 64 * samples {
+        return true;
+    }
+    if !has_transparency {
+        return false;
+    }
+    let cand_rgba = candidate.to_rgba8();
+    for bg in [corner_backdrop(&a), [0, 0, 0]] {
+        let comp = DynamicImage::ImageRgba8(composite_backdrop(&cand_rgba, bg))
+            .thumbnail_exact(8, 8)
+            .into_rgba8();
+        let mut comp_err = 0u32;
+        let mut comp_n = 0u32;
+        for (x, y) in a.pixels().zip(comp.pixels()) {
+            if x[3] < 128 {
+                continue;
+            }
+            for c in 0..3 {
+                comp_err += u32::from(x[c].abs_diff(y[c]));
+            }
+            comp_n += 3;
+        }
+        if comp_n > 0 && comp_err <= 52 * comp_n {
+            return true;
+        }
+    }
+    false
+}
+
+// Reject a large file that is strictly a nearest-neighbour integer blow-up of
+// a tiny source (no genuine detail added beyond the original).
+fn is_nearest_blowup(candidate: &DynamicImage, base_side: u32) -> bool {
+    let (w, h) = candidate.dimensions();
+    if w != h
+        || base_side == 0
+        || base_side > 48
+        || w < base_side * 4
+        || !w.is_multiple_of(base_side)
+    {
+        return false;
+    }
+    let scale = w / base_side;
+    let first = candidate.get_pixel(0, 0);
+    let mut varied = false;
+    for (x, y, p) in candidate.pixels() {
+        if p != candidate.get_pixel(x - x % scale, y - y % scale) {
+            return false;
+        }
+        varied |= p != first;
+    }
+    varied
 }
 
 fn read_original(source: &Path) -> Result<DynamicImage> {
+    // Program and store artwork may itself be a multi-size container.
+    if source
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ico") || ext.eq_ignore_ascii_case("icns"))
+        && let Some(icon) = steam_icons::read_icon(source)
+    {
+        return Ok(icon);
+    }
     let mut reader = ImageReader::open(source)?.with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -72,21 +187,29 @@ fn read_original(source: &Path) -> Result<DynamicImage> {
 }
 
 fn source_image(source: &Path, files: &[PathBuf], width: u32) -> Result<DynamicImage> {
-    let mut best = read_original(source);
+    let original = read_original(source);
+    let mut best: Option<DynamicImage> = None;
+    let base_side = original
+        .as_ref()
+        .map_or(0, |img| img.width().max(img.height()));
+    let goal = width.max(PREFERRED_NATIVE_SIDE);
     for file in files {
-        let side = best.as_ref().map_or(0, |img| img.width().max(img.height()));
-        if side >= width {
+        let side = best.as_ref().map_or(base_side, DynamicImage::width);
+        if side >= goal {
             break;
         }
         if let Some(candidate) = steam_icons::read_icon(file)
             && candidate.width() > side
             && candidate.pixels().any(|(_, _, p)| p[3] != 0)
-            && best.as_ref().map_or(true, |img| resembles(img, &candidate))
+            && !is_nearest_blowup(&candidate, base_side)
+            && original
+                .as_ref()
+                .map_or(true, |img| resembles(img, &candidate))
         {
-            best = Ok(candidate);
+            best = Some(candidate);
         }
     }
-    best
+    best.map_or(original, Ok)
 }
 
 // Sharpen only mid-contrast opaque edges. The local envelope and a small
@@ -137,14 +260,12 @@ fn resample(img: DynamicImage, width: u32) -> (RgbaImage, bool) {
     if longest == width {
         return (rgba, transparent);
     }
-    let style = (longest <= 64 && width * 2 >= longest * 3 && rgba.width().min(rgba.height()) >= 8)
-        .then(|| adaptive::classify(&rgba));
-    if style == Some(adaptive::Style::Pixel) {
-        let out = DynamicImage::ImageRgba8(rgba).resize(width, width, FilterType::Nearest);
-        return (out.into_rgba8(), transparent);
-    }
-    if style.is_some() {
-        adaptive::denoise(&mut rgba);
+    if longest <= 64 && width * 2 >= longest * 3 && rgba.width().min(rgba.height()) >= 8 {
+        let style = adaptive::classify(&rgba);
+        return (
+            adaptive::magnify(rgba, width, style, transparent),
+            transparent,
+        );
     }
     // Filter premultiplied colours so hidden RGB cannot leak outside a symbol.
     if transparent {
@@ -169,9 +290,7 @@ fn resample(img: DynamicImage, width: u32) -> (RgbaImage, bool) {
             }
         }
     }
-    if let Some(style) = style {
-        adaptive::refine(&mut resized, style, longest);
-    } else if width * 4 >= longest * 5 {
+    if width * 4 >= longest * 5 {
         sharpen(&mut resized);
     }
     (resized, transparent)
@@ -257,24 +376,54 @@ mod tests {
             steam_id(&dir.path().join("appcache/librarycache/570/abc.jpg")),
             Some((dir.path(), 570))
         );
+        assert_eq!(
+            steam_id(&dir.path().join("appcache/librarycache/570/rev/abc.jpg")),
+            Some((dir.path(), 570))
+        );
+        assert!(steam_id(&dir.path().join("appcache/librarycache/570/a/b/abc.jpg")).is_none());
         assert!(steam_id(&dir.path().join("custom/570/abc.jpg")).is_none());
         assert!(steam_id(&dir.path().join("appcache/librarycache/oops/abc.jpg")).is_none());
     }
 
     #[test]
-    fn chooses_a_larger_icon_and_falls_back_if_it_breaks() {
+    fn chooses_highest_native_icon_past_target_width_and_falls_back_if_it_breaks() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("small.png");
-        let other = dir.path().join("large.png");
+        let mid = dir.path().join("mid.png");
+        let large = dir.path().join("large.png");
         DynamicImage::new_rgb8(32, 32).save(&src).unwrap();
-        DynamicImage::new_rgb8(256, 256).save(&other).unwrap();
-        let files = std::slice::from_ref(&other);
-        assert_eq!(source_image(&src, files, 72).unwrap().width(), 256);
-        assert_eq!(source_image(&src, files, 24).unwrap().width(), 32);
-        std::fs::write(&other, b"broken").unwrap();
-        assert_eq!(source_image(&src, files, 72).unwrap().width(), 32);
+        DynamicImage::new_rgb8(48, 48).save(&mid).unwrap();
+        DynamicImage::new_rgb8(256, 256).save(&large).unwrap();
+        let files = [mid.clone(), large.clone()];
+        assert_eq!(source_image(&src, &files, 72).unwrap().width(), 256);
+        // Even for a compact 40 px thumbnail, prefer native 256 px over 48 px.
+        assert_eq!(source_image(&src, &files, 40).unwrap().width(), 256);
+        std::fs::write(&large, b"broken").unwrap();
+        assert_eq!(source_image(&src, &files, 72).unwrap().width(), 48);
+        std::fs::write(&mid, b"broken").unwrap();
+        assert_eq!(source_image(&src, &files, 72).unwrap().width(), 32);
         std::fs::write(&src, b"broken").unwrap();
-        assert!(source_image(&src, files, 72).is_err());
+        assert!(source_image(&src, &files, 72).is_err());
+    }
+
+    #[test]
+    fn rejects_nearest_neighbour_fake_256_upscale_of_tiny_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("orig32.png");
+        let fake = dir.path().join("fake256.png");
+        let orig = RgbaImage::from_fn(32, 32, |x, y| {
+            if (x + y) % 2 == 0 {
+                Rgba([220, 40, 20, 255])
+            } else {
+                Rgba([20, 30, 50, 255])
+            }
+        });
+        orig.save(&src).unwrap();
+        DynamicImage::ImageRgba8(orig)
+            .resize(256, 256, FilterType::Nearest)
+            .save(&fake)
+            .unwrap();
+        assert_eq!(source_image(&src, &[fake], 72).unwrap().width(), 32);
     }
 
     #[test]
@@ -294,12 +443,29 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_different_shortcut_design_even_when_larger() {
+    fn rejects_a_different_shortcut_design_and_accepts_transparent_cutout_matching_backdrop() {
         let a = DynamicImage::new_rgb8(32, 32);
         let b =
             DynamicImage::ImageRgba8(RgbaImage::from_pixel(128, 128, Rgba([240, 200, 180, 255])));
         assert!(!resembles(&a, &b));
         assert!(resembles(&a, &DynamicImage::new_rgb8(128, 128)));
+        assert!(!resembles(&a, &DynamicImage::new_rgba8(256, 256)));
+
+        let orig = DynamicImage::ImageRgba8(RgbaImage::from_fn(32, 32, |x, y| {
+            if (8..24).contains(&x) && (8..24).contains(&y) {
+                Rgba([190, 195, 200, 255])
+            } else {
+                Rgba([60, 60, 60, 255])
+            }
+        }));
+        let cutout = DynamicImage::ImageRgba8(RgbaImage::from_fn(256, 256, |x, y| {
+            if (64..192).contains(&x) && (64..192).contains(&y) {
+                Rgba([190, 195, 200, 255])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        }));
+        assert!(resembles(&orig, &cutout));
     }
 
     #[test]
@@ -325,6 +491,7 @@ mod tests {
             assert_eq!(a.0[1..], b.0[1..]);
         }
     }
+
     #[test]
     fn magnified_pixel_art_preserves_palette_and_pixel_boundaries() {
         let src = RgbaImage::from_fn(24, 24, |x, y| {

@@ -1,5 +1,5 @@
 //! CPU filters for magnifying tiny icons once on a thumbnail cache miss.
-use image::{Rgba, RgbaImage};
+use image::{DynamicImage, Rgba, RgbaImage, imageops::FilterType};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Style {
@@ -60,7 +60,7 @@ pub(super) fn classify(src: &RgbaImage) -> Style {
 
 // Suppress small compression fluctuations in flat areas at source size.
 // Exclude neighbours across colour or alpha boundaries.
-pub(super) fn denoise(src: &mut RgbaImage) {
+fn denoise(src: &mut RgbaImage) {
     let input = src.clone();
     for y in 1..src.height() - 1 {
         for x in 1..src.width() - 1 {
@@ -69,104 +69,159 @@ pub(super) fn denoise(src: &mut RgbaImage) {
                 continue;
             }
             let mut sum = [0i32; 3];
+            let mut edge = 0;
+            let mut below = 0;
+            let mut above = 0;
+            let lum = luma(p);
             for q in [
                 input.get_pixel(x - 1, y),
                 input.get_pixel(x + 1, y),
                 input.get_pixel(x, y - 1),
                 input.get_pixel(x, y + 1),
             ] {
+                if q[3] == 255 {
+                    let diff = lum - luma(q);
+                    below = below.max(diff);
+                    above = above.max(-diff);
+                    edge += diff.clamp(-64, 64);
+                }
                 if q[3] == 255 && (0..3).all(|c| p[c].abs_diff(q[c]) <= 18) {
                     for (c, s) in sum.iter_mut().enumerate() {
                         *s += i32::from(q[c]) - i32::from(p[c]);
                     }
                 }
             }
+            // Strengthen a transition only inside the local luminance range.
+            // Never add a new extremum to a flat fill or to a thin stroke.
+            let boost =
+                (edge.signum() * (edge.abs() - 32).max(0) / 6).clamp(-below.min(12), above.min(12));
             for (c, s) in sum.into_iter().enumerate() {
-                p[c] = (i32::from(p[c]) + s / 7) as u8;
+                p[c] = (i32::from(p[c]) + s / 7 + boost).clamp(0, 255) as u8;
             }
         }
     }
 }
 
-// Smooth along edges first, then steepen colour transitions toward one
-// of the two endpoints of the normal. One weight for all three channels
-// keeps hues together. Convex interpolation cannot overshoot either end.
-pub(super) fn refine(image: &mut RgbaImage, style: Style, source_side: u32) {
-    let (w, h) = image.dimensions();
-    let r = (w.max(h) / source_side).clamp(1, 3);
-    if w <= 2 * r || h <= 2 * r {
-        return;
-    }
-    let src = image.clone();
-    let graphic = style == Style::Graphic;
-    for y in r..h - r {
-        for x in r..w - r {
-            let p = image.get_pixel_mut(x, y);
-            if p[3] != 255 {
-                continue;
-            }
-            let l = src.get_pixel(x - r, y);
-            let t = src.get_pixel(x, y - r);
-            let b = src.get_pixel(x, y + r);
-            let right = src.get_pixel(x + r, y);
-            let gx = luma(right) - luma(l);
-            let gy = luma(b) - luma(t);
-            if gx.abs().max(gy.abs()) < 10 {
-                continue;
-            }
-            let (a, b, u, v) = if gx.abs() > 2 * gy.abs() {
-                (l, right, src.get_pixel(x, y - 1), src.get_pixel(x, y + 1))
-            } else if gy.abs() > 2 * gx.abs() {
-                (t, b, src.get_pixel(x - 1, y), src.get_pixel(x + 1, y))
-            } else if gx.signum() == gy.signum() {
-                (
-                    src.get_pixel(x - r, y - r),
-                    src.get_pixel(x + r, y + r),
-                    src.get_pixel(x - 1, y + 1),
-                    src.get_pixel(x + 1, y - 1),
-                )
-            } else {
-                (
-                    src.get_pixel(x - r, y + r),
-                    src.get_pixel(x + r, y - r),
-                    src.get_pixel(x - 1, y - 1),
-                    src.get_pixel(x + 1, y + 1),
-                )
-            };
-            if [a, b, u, v].iter().any(|q| q[3] != 255) {
-                continue;
-            }
-            let (lo, hi) = if luma(a) < luma(b) { (a, b) } else { (b, a) };
-            let low = luma(lo);
-            let high = luma(hi);
-            let range = high - low;
-            if range < 24 {
-                continue;
-            }
-            let centre = luma(p);
-            let aligned = (luma(u) - centre).abs() + (luma(v) - centre).abs();
-            let tangent = if graphic {
-                (range / 2 - aligned).clamp(0, 32)
-            } else {
-                0
-            };
-            let light = centre + ((luma(u) + luma(v) - 2 * centre) * tangent) / 128;
-            let offset = 2 * light - low - high;
-            if light <= low || light >= high {
-                continue;
-            }
-            let target = if offset > 0 { hi } else { lo };
-            // Fixed-point gains for clean contours versus textured images.
-            let strength = if graphic { 356 } else { 184 };
-            let weight = (offset.abs() * strength / range).min(176);
-            for c in 0..3 {
-                let value = i32::from(p[c]);
-                let mid = value + (i32::from(u[c]) + i32::from(v[c]) - 2 * value) * tangent / 128;
-                let delta = ((i32::from(target[c]) - mid) * weight / 256).clamp(-36, 36);
-                p[c] = (mid + delta) as u8;
-            }
+fn premultiply(rgba: &mut RgbaImage) {
+    for p in rgba.pixels_mut() {
+        let a = u16::from(p[3]);
+        for c in &mut p.0[..3] {
+            *c = ((u16::from(*c) * a + 127) / 255) as u8;
         }
     }
+}
+
+fn unpremultiply(rgba: &mut RgbaImage) {
+    for p in rgba.pixels_mut() {
+        let a = u16::from(p[3]);
+        for c in &mut p.0[..3] {
+            *c = (u16::from(*c) * 255 + a / 2)
+                .checked_div(a)
+                .unwrap_or(0)
+                .min(255) as u8;
+        }
+    }
+}
+
+// A separable four-tap cubic filter. Compute coordinates and signed weights
+// once per column/row. Adjacent samples bound the result at sharp transitions.
+#[derive(Clone, Copy)]
+struct Tap {
+    index: [usize; 4],
+    weights: [i32; 4],
+}
+
+fn taps(input: usize, output: usize, style: Style) -> Vec<Tap> {
+    let tension = if style == Style::Graphic { 0.58 } else { 0.82 };
+    let step = input as f32 / output as f32;
+    (0..output)
+        .map(|i| {
+            let pos = (i as f32 + 0.5) * step - 0.5;
+            let base = pos.floor();
+            let t = pos - base;
+            let u = 1.0 - t;
+            let index =
+                [-1, 0, 1, 2].map(|d| (base as isize + d).clamp(0, input as isize - 1) as usize);
+            let a = (-1024.0 * tension * t * u * u).round() as i32;
+            let d = (-1024.0 * tension * u * t * t).round() as i32;
+            // The two centre samples divide the residual weight symmetrically.
+            let c = (1024.0 * t * t * (3.0 - 2.0 * t)).round() as i32 - a;
+            Tap {
+                index,
+                weights: [a, 1024 - a - c - d, c, d],
+            }
+        })
+        .collect()
+}
+
+#[inline]
+fn sample([a, b, c, d]: [Rgba<u8>; 4], weights: [i32; 4]) -> Rgba<u8> {
+    let [l, m, n, r] = weights;
+    Rgba(std::array::from_fn(|k| {
+        let p = i32::from(b[k]);
+        let q = i32::from(c[k]);
+        let value = (l * i32::from(a[k]) + m * p + n * q + r * i32::from(d[k]) + 512) >> 10;
+        value.clamp(p.min(q), p.max(q)) as u8
+    }))
+}
+
+// Only four horizontal scanlines are needed for any destination row.
+// Retain their source-row indices across rows instead of enlarging a full
+// floating-point intermediate image, even at high DPI.
+fn resize(src: &RgbaImage, dw: usize, dh: usize, style: Style) -> RgbaImage {
+    let xs = taps(src.width() as usize, dw, style);
+    let ys = taps(src.height() as usize, dh, style);
+    let mut out = RgbaImage::new(dw as u32, dh as u32);
+    let mut lines: [Vec<Rgba<u8>>; 4] = std::array::from_fn(|_| Vec::with_capacity(dw));
+    let mut ids = [usize::MAX; 4];
+    for (row, tap) in out.rows_mut().zip(ys) {
+        for y in tap.index {
+            let slot = y % 4;
+            if ids[slot] == y {
+                continue;
+            }
+            ids[slot] = y;
+            let dst = &mut lines[slot];
+            dst.clear();
+            dst.extend(xs.iter().map(|t| {
+                sample(
+                    t.index.map(|x| *src.get_pixel(x as u32, y as u32)),
+                    t.weights,
+                )
+            }));
+        }
+        let [a, b, c, d] = tap.index.map(|y| &lines[y % 4]);
+        for (x, p) in row.enumerate() {
+            *p = sample([a[x], b[x], c[x], d[x]], tap.weights);
+        }
+    }
+    out
+}
+
+pub(super) fn magnify(
+    mut src: RgbaImage,
+    width: u32,
+    style: Style,
+    transparent: bool,
+) -> RgbaImage {
+    if style == Style::Pixel {
+        return DynamicImage::ImageRgba8(src)
+            .resize(width, width, FilterType::Nearest)
+            .into_rgba8();
+    }
+    denoise(&mut src);
+    if transparent {
+        premultiply(&mut src);
+    }
+    let (sw, sh) = src.dimensions();
+    let longest = sw.max(sh);
+    let scale = |v: u32| ((v * width + longest / 2) / longest).max(1) as usize;
+    let (dw, dh) = (scale(sw), scale(sh));
+    let mut result = resize(&src, dw, dh, style);
+    if transparent {
+        unpremultiply(&mut result);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -175,6 +230,23 @@ mod tests {
 
     fn grey(v: u8) -> Rgba<u8> {
         Rgba([v, v, v, 255])
+    }
+
+    #[test]
+    fn preserves_thin_lines_and_does_not_add_ringing_to_flat_fills() {
+        let src = RgbaImage::from_fn(9, 9, |x, _| {
+            grey(match x {
+                0..4 => 0,
+                4 => 255,
+                _ => 64,
+            })
+        });
+        for style in [Style::Photo, Style::Graphic] {
+            let out = magnify(src.clone(), 27, style, false);
+            assert_eq!(*out.get_pixel(13, 13), grey(255));
+            assert_eq!(*out.get_pixel(17, 13), grey(64));
+            assert_eq!(*out.get_pixel(9, 13), grey(0));
+        }
     }
 
     #[test]
@@ -204,26 +276,40 @@ mod tests {
     }
 
     #[test]
-    fn low_contrast_areas_stay_flat_and_photos_receive_less_sharpening() {
-        let mut graphic = RgbaImage::from_fn(32, 32, |x, _| {
-            grey(match x {
-                0..=14 => 15,
-                15 => 65,
-                16 => 160,
-                _ => 230,
-            })
+    fn keeps_centres_aligned_at_fractional_sizes_and_preserves_alpha() {
+        let img = RgbaImage::from_fn(32, 24, |x, y| {
+            if (6..26).contains(&x) && (6..18).contains(&y) {
+                Rgba([0, 210, 55, 255])
+            } else {
+                Rgba([255, 0, 0, 0])
+            }
         });
-        let mut photo = graphic.clone();
-        refine(&mut graphic, Style::Graphic, 16);
-        refine(&mut photo, Style::Photo, 16);
-        assert!(graphic.get_pixel(15, 10)[0] < photo.get_pixel(15, 10)[0]);
-        assert!(photo.get_pixel(15, 10)[0] < 65);
-        for img in [graphic, photo] {
-            assert_eq!(img.get_pixel(9, 9), &grey(15));
-            assert!(img.pixels().all(|p| (15..=230).contains(&p[0])
-                && p[0] == p[1]
-                && p[1] == p[2]
-                && p[3] == 255));
+        for width in [48, 72, 87, 144, 224, 256] {
+            let out = magnify(img.clone(), width, Style::Graphic, true);
+            assert_eq!(out.dimensions(), (width, (width * 3 + 2) / 4));
+            assert!(out.pixels().all(|p| p[0] == 0));
+            for (x, y, p) in out.enumerate_pixels() {
+                let mirror = out.get_pixel(out.width() - x - 1, out.height() - y - 1);
+                assert!(p[3].abs_diff(mirror[3]) <= 1);
+            }
         }
+    }
+
+    #[test]
+    fn opaque_flat_background_stays_uniform_to_all_four_edges() {
+        let src = RgbaImage::from_pixel(32, 32, grey(215));
+        let out = magnify(src, 87, Style::Photo, false);
+        assert!(out.pixels().all(|p| *p == grey(215)));
+    }
+
+    #[test]
+    fn interpolation_does_not_overshoot_the_palette_of_a_diagonal() {
+        let src = RgbaImage::from_fn(32, 32, |x, y| grey(if x > y { 210 } else { 40 }));
+        let out = magnify(src, 72, Style::Graphic, false);
+        assert!(
+            out.pixels()
+                .all(|p| p[0].abs_diff(p[1]) <= 1 && (30..=220).contains(&p[0]) && p[3] == 255)
+        );
+        assert!(out.pixels().any(|p| (75..=170).contains(&p[0])));
     }
 }
