@@ -260,7 +260,7 @@ pub(crate) struct NavItem {
     pub suffix: Option<AnyElement>,
 }
 
-fn route_shortcut(route: &Route) -> Option<&'static str> {
+pub(crate) fn route_shortcut(route: &Route) -> Option<&'static str> {
     let (mac, other) = match route {
         Route::Library => ("⌘1", "Ctrl+1"),
         Route::Downloads => ("⌘2", "Ctrl+2"),

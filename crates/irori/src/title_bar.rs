@@ -127,6 +127,13 @@ pub(crate) fn vertical_divider(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum NavState {
+    Disabled,
+    Normal,
+    Selected,
+}
+
 /// Circular title-bar icon trigger sized to fill `BAR_HEIGHT_REM` comfortably
 /// while blocking window drag/double-click handlers on mouse-down.
 fn nav_icon_button(
@@ -134,10 +141,11 @@ fn nav_icon_button(
     icon: IconName,
     icon_rem: f32,
     tip: SharedString,
-    enabled: bool,
+    state: NavState,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
+    let enabled = state != NavState::Disabled;
     let hover_bg = irori_ui::surface::hover_wash(cx);
     let fg = cx.theme().muted_foreground;
     let hover_fg = cx.theme().foreground;
@@ -151,9 +159,15 @@ fn nav_icon_button(
         .size(rems(2.0))
         .rounded_full()
         .text_color(fg)
+        .role(gpui_kit::Role::Button)
+        .aria_label(tip.clone())
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
+        })
+        .when(state == NavState::Selected, |el| {
+            el.bg(cx.theme().primary.opacity(0.14))
+                .text_color(cx.theme().primary)
         })
         .when(enabled, |el| {
             el.keyboard_focusable(cx)
@@ -167,6 +181,50 @@ fn nav_icon_button(
         .when(!enabled, |el| el.opacity(0.38))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .child(Icon::new(icon).size(rems(icon_rem)))
+        .into_any_element()
+}
+
+pub(crate) fn destination(item: sidebar::NavItem, cx: &App) -> AnyElement {
+    let tip = match sidebar::route_shortcut(&item.route) {
+        Some(key) => format!("{} ({key})", item.label).into(),
+        None => item.label,
+    };
+    let warning = matches!(item.route, Route::Stores);
+    let button = nav_icon_button(
+        item.id,
+        item.icon,
+        1.12,
+        tip,
+        if item.active {
+            NavState::Selected
+        } else {
+            NavState::Normal
+        },
+        move |_, _, cx| {
+            sidebar::clear_active_addon_page(cx);
+            nav::navigate(item.route.clone(), cx);
+        },
+        cx,
+    );
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(button)
+        .when(item.suffix.is_some(), |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .size_2()
+                    .rounded_full()
+                    .bg(if warning {
+                        cx.theme().warning
+                    } else {
+                        cx.theme().primary
+                    }),
+            )
+        })
         .into_any_element()
 }
 
@@ -290,7 +348,7 @@ fn brand_rail(
                 IconName::PanelLeftClose,
                 1.15,
                 toggle_tooltip,
-                true,
+                NavState::Normal,
                 on_toggle_sidebar,
                 cx,
             ))
@@ -535,7 +593,11 @@ pub(crate) fn content(
                                             icon,
                                             1.2,
                                             t(tip),
-                                            enabled,
+                                            if enabled {
+                                                NavState::Normal
+                                            } else {
+                                                NavState::Disabled
+                                            },
                                             move |_, _, cx| cb(cx),
                                             cx,
                                         )

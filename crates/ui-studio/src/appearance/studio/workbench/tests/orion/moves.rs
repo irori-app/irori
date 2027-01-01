@@ -531,3 +531,63 @@ fn timeline_moves_a_real_clip_and_seeks_without_writing(cx: &mut TestAppContext)
     assert_eq!(p.design(), before);
     assert_eq!(prefs, backend.settings.app().ui);
 }
+
+#[gpui_kit::test]
+fn stores_moves_between_sidebar_and_title_bar_and_undo_restores_it(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    v.simulate_resize(size(px(1600.), px(1000.)));
+    v.update(|w, cx| {
+        view.update(cx, |ed, cx| {
+            let surface = available(ed.session.current().draft.scope, cx)
+                .into_iter()
+                .find(|s| s.id == "desktop.navigation")
+                .unwrap();
+            ed.invoke(Action::Screen(surface), w, cx);
+            ed.invoke(Action::Start(Preset::Compact), w, cx);
+            ed.invoke(Action::Pick("links".into()), w, cx);
+            ed.invoke(Action::Pane(Pane::Design), w, cx);
+        })
+    });
+    let mut p = Player { v: &mut v, view };
+    let initial = p.design();
+    let move_stores = |p: &mut Player<'_>, top: bool| {
+        let before = p.design();
+        begin_drag(p, "studio-link-shell.nav.stores");
+        let dest =
+            p.v.debug_bounds(if top {
+                "studio-sidebar-links"
+            } else {
+                "studio-title-links"
+            })
+            .unwrap()
+            .center();
+        assert!(before == p.design());
+        release(p, dest);
+    };
+    move_stores(&mut p, false);
+    let moved = p.design();
+    let doc = moved.scenes["desktop.navigation"]
+        .composition
+        .as_ref()
+        .unwrap();
+    let links = doc.root.find("links").unwrap().style.title_links.unwrap();
+    assert_eq!(links.iter().collect::<Vec<_>>(), [scenes::NavLink::Stores]);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("navigation.irori-draft");
+    moved.save_new(&path).unwrap();
+    let reopened = Design::load(&path, true).unwrap();
+    assert_eq!(
+        reopened.scenes["desktop.navigation"],
+        moved.scenes["desktop.navigation"]
+    );
+    move_stores(&mut p, true);
+    assert!(p.design() == initial);
+    p.press(gamepad::Alt);
+    assert!(p.design() == moved);
+    p.press(gamepad::Alt);
+    assert!(p.design() == initial);
+    begin_drag(&mut p, "studio-rail-shell.nav.stores");
+    let target = p.v.debug_bounds("preview-title-links").unwrap().center();
+    release(&mut p, target);
+    assert!(p.design() == moved);
+}

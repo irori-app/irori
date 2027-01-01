@@ -14,6 +14,7 @@ macro_rules! choices {
 }
 
 choices!(Tone, Plain, Subtle, Accent, Ink);
+choices!(NavLink, Library, Downloads, Stores, Stats, Settings);
 choices!(Dock, Start, End, Top, Bottom);
 choices!(Deck, Auto, Grid, List);
 choices!(Picture, Native, Portrait, Square, Banner);
@@ -75,7 +76,10 @@ impl Composition {
                         && std::iter::once(node.style)
                             .chain(node.variants.iter().map(|v| v.style))
                             .all(|s| {
-                                s.dock.is_none() && s.spotlight.is_none() && !s.board_fields()
+                                s.title_links.is_none()
+                                    && s.dock.is_none()
+                                    && s.spotlight.is_none()
+                                    && !s.board_fields()
                             });
                 });
             }
@@ -87,6 +91,11 @@ impl Composition {
 impl Node {
     pub(super) fn check_desktop(&self, template: Template) -> Result<()> {
         for s in std::iter::once(self.style).chain(self.variants.iter().map(|v| v.style)) {
+            ensure!(
+                s.title_links.is_none()
+                    || (template == Template::Navigation && self.kind == Kind::Links),
+                "title links require desktop navigation"
+            );
             let game = template == Template::Game;
             let library = template == Template::Library;
             ensure!(

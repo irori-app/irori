@@ -470,6 +470,11 @@ fn controls(
     view: &WeakEntity<Sheet>,
     cx: &App,
 ) -> Div {
+    if let Some(ws) = display.workspace
+        && options.first().is_some_and(|b| b.navigation.is_some())
+    {
+        return navigation::line(row, options, cursor, busy, view, ws, cx);
+    }
     let mut line = h_flex().min_w_0().gap_1().flex_wrap().when(
         row >= MENU_ROWS || display.destinations || options.iter().any(|b| b.art.is_some()),
         |d| d.w_full(),

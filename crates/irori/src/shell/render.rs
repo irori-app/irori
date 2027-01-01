@@ -109,6 +109,7 @@ impl AppShell {
     fn render_title_bar(
         &self,
         show_sidebar: bool,
+        layout: navigation::Layout,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -149,6 +150,25 @@ impl AppShell {
             Some(self.media_pill.clone().into_any_element()),
             self.downloads_pill.clone().into_any_element(),
         );
+        let links = layout.title;
+        // Reserve the icon strip outside the three flexible status/search tracks.
+        let content =
+            if show_sidebar && links.iter().any(navigation::available) {
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .items_center()
+                    .gap_1()
+                    .pr_2()
+                    .child(content)
+                    .children(links.iter().filter(|&l| navigation::available(l)).map(|l| {
+                        crate::title_bar::destination(self.destination(l, layout, cx), cx)
+                    }))
+                    .into_any_element()
+            } else {
+                content
+            };
         if let Some(layout) = desktop {
             return crate::title_bar::DesktopTitleBar::new(layout, content)
                 .flat(chrome_bg)
@@ -179,18 +199,21 @@ impl AppShell {
     fn render_sidebar(
         &self,
         horizontal: bool,
+        layout: navigation::Layout,
         addon_pages: &[irori_ui::hooks::AddonSidebarEntry],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active_addon = sidebar::active_addon_page(cx);
-        let section = navigator(cx).read(cx).current().section();
-        let no_addon = active_addon.is_none();
-        let pinned_library_active =
-            no_addon && section == "library" && irori_library::any_sidebar_pin_active(cx);
-        let (downloads, updates) = Self::counts(cx);
+        use irori_ui::pack_theme::scenes::NavLink;
+        let links = layout.title;
         let collapsed = self.sidebar_collapsed_now(window, cx);
-        let (motion, nav_gap, show_recent) = navigation_layout(window, cx);
+        let navigation::Layout {
+            motion,
+            nav_gap,
+            show_recent,
+            ..
+        } = layout;
         self.update_nav_density(collapsed, cx);
         let target_width_px = f32::from(window.rem_size())
             * if collapsed {
@@ -198,22 +221,12 @@ impl AppShell {
             } else {
                 sidebar::expanded_width(window, cx)
             };
-        let accounts_expired = models(cx).accounts.read(cx).any_expired();
         let extras = Self::extra_widgets(horizontal, collapsed, window, cx);
         let theme = cx.theme();
-        let item = |id, label, icon, active, route, suffix, cx: &App| {
-            let row = sidebar::nav_item(
-                sidebar::NavItem {
-                    id,
-                    label,
-                    icon,
-                    route,
-                    active,
-                    suffix,
-                },
-                collapsed,
-                cx,
-            );
+        let item = |link| {
+            let dest = self.destination(link, layout, cx);
+            let (active, id) = (dest.active, dest.id);
+            let row = sidebar::nav_item(dest, collapsed, cx);
             if motion {
                 irori_ui::motion::RowFeedback {
                     id: format!("nav-highlight-{id}").into(),
@@ -226,53 +239,13 @@ impl AppShell {
                 row
             }
         };
-        // Active download percent, else queue count, else pending updates count.
-        let download_count =
-            (downloads > 0 || updates > 0).then(|| self.downloads_badge.clone().into_any_element());
-        let stores_dot = accounts_expired.then(|| {
-            div()
-                .flex_none()
-                .size_2()
-                .rounded_full()
-                .bg(theme.warning)
-                .into_any_element()
-        });
-
-        let top_items = [
-            (
-                "nav-library",
-                t("shell.nav.library"),
-                IconName::LibraryBig,
-                no_addon && section == "library" && !pinned_library_active,
-                Route::Library,
-                None,
-            ),
-            (
-                "nav-downloads",
-                t("shell.nav.downloads"),
-                IconName::Download,
-                no_addon && section == "downloads",
-                Route::Downloads,
-                download_count,
-            ),
-            (
-                "nav-stores",
-                t("shell.nav.stores"),
-                IconName::Store,
-                no_addon && section == "stores",
-                Route::Stores,
-                stores_dot,
-            ),
-            #[cfg(feature = "feature-stats")]
-            (
-                "nav-stats",
-                t("shell.nav.stats"),
-                IconName::ChartColumn,
-                no_addon && section == "stats",
-                Route::Stats,
-                None,
-            ),
-        ];
+        let top_items = NavLink::ALL
+            .into_iter()
+            .filter(|&link| {
+                link != NavLink::Settings && navigation::available(link) && !links.contains(link)
+            })
+            .map(item);
+        let settings = (!links.contains(NavLink::Settings)).then(|| item(NavLink::Settings));
         let addon_rows: Vec<AnyElement> = addon_pages
             .iter()
             .map(|entry| {
@@ -282,21 +255,7 @@ impl AppShell {
             .collect();
 
         if horizontal {
-            let rows = top_items
-                .into_iter()
-                .map(|(id, label, icon, active, route, suffix)| {
-                    item(id, label, icon, active, route, suffix, cx)
-                })
-                .chain(addon_rows);
-            let settings = item(
-                "nav-settings",
-                t("shell.nav.settings"),
-                IconName::Settings,
-                no_addon && section == "settings",
-                Route::Settings("general".into()),
-                None,
-                cx,
-            );
+            let rows = top_items.chain(addon_rows);
             return self.horizontal_nav(collapsed, rows, settings, cx);
         }
         v_flex()
@@ -315,13 +274,7 @@ impl AppShell {
             .can_drop(sidebar::can_drop_to_pin)
             .on_drop(sidebar::on_drop_tab_to_pin)
             .on_drop(sidebar::on_drop_game_to_pin)
-            .children(
-                top_items
-                    .into_iter()
-                    .map(|(id, label, icon, active, route, suffix)| {
-                        item(id, label, icon, active, route, suffix, cx)
-                    }),
-            )
+            .children(top_items)
             .child(
                 div()
                     .relative()
@@ -350,15 +303,7 @@ impl AppShell {
                     .child(sidebar::drop_tab_overlay(collapsed, cx)),
             )
             .child(self.getting_started_badge.clone())
-            .child(item(
-                "nav-settings",
-                t("shell.nav.settings"),
-                IconName::Settings,
-                no_addon && section == "settings",
-                Route::Settings("general".into()),
-                None,
-                cx,
-            ))
+            .children(settings)
             .child(sidebar::footer(collapsed, cx))
             .child(irori_ui_dialogs::tour::mark(
                 irori_ui_dialogs::tour::anchors::SIDEBAR,
@@ -387,7 +332,7 @@ impl AppShell {
         &self,
         collapsed: bool,
         items: impl Iterator<Item = AnyElement>,
-        settings: AnyElement,
+        settings: Option<AnyElement>,
         cx: &Context<Self>,
     ) -> AnyElement {
         let search = (!collapsed)
@@ -427,12 +372,12 @@ impl AppShell {
                     .children(items.map(cell)),
             )
             .children(search.map(|pill| div().w(rems(13.)).child(pill)))
-            .child(
+            .children(settings.map(|settings| {
                 div()
                     .flex_shrink_0()
                     .w(rems(if collapsed { 3. } else { 12. }))
-                    .child(settings),
-            )
+                    .child(settings)
+            }))
             .child(
                 div()
                     .w(rems(3.))
@@ -520,10 +465,10 @@ impl Render for AppShell {
         }
         focus_zones::register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
         use irori_ui::pack_theme::scenes::Dock;
-        let dock = if show_sidebar {
-            sidebar::dock(window, cx)
+        let (dock, layout) = if show_sidebar {
+            (sidebar::dock(window, cx), navigation_layout(window, cx))
         } else {
-            Dock::Start
+            (Dock::Start, Default::default())
         };
         let horizontal = !self.rail_override && matches!(dock, Dock::Top | Dock::Bottom);
         let right_rail = dock == Dock::End;
@@ -620,7 +565,7 @@ impl Render for AppShell {
                 }
             }))
             .when(!fullscreen_mode, |this| {
-                this.child(self.render_title_bar(show_sidebar, window, cx))
+                this.child(self.render_title_bar(show_sidebar, layout, window, cx))
             })
             .child(
                 h_flex()
@@ -633,7 +578,7 @@ impl Render for AppShell {
                             .when(dock == Dock::Bottom, |d| d.flex_col_reverse())
                     })
                     .when(show_sidebar, |this| {
-                        let bar = self.render_sidebar(horizontal, &addon_pages, window, cx);
+                        let bar = self.render_sidebar(horizontal, layout, &addon_pages, window, cx);
                         this.child(stage::rail(bar, horizontal, window, cx))
                     })
                     .child(

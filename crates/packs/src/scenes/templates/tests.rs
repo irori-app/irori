@@ -120,7 +120,7 @@ fn stable_provider_is_optional_and_scoped_to_game() {
 fn schema_includes_desktop_styles_and_component_vocabulary() {
     let v: Value = serde_json::from_str(include_str!("../../pack-v2.schema.json")).unwrap();
     let defs = &v["$defs"];
-    for key in "spotlight dock deck region legend picture art widget tone mirror search_first separate rounding stroke".split_whitespace(){
+    for key in "spotlight dock title_links deck region legend picture art widget tone mirror search_first separate rounding stroke".split_whitespace(){
  assert!(defs["style"]["properties"][key].is_object(),"{key}");
  }
     assert_eq!(

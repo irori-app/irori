@@ -532,6 +532,7 @@
         "rounding": {"type": "integer", "minimum": 0, "maximum": 24},
         "stroke": {"type": "integer", "minimum": 0, "maximum": 3},
         "tone": {"enum": ["plain", "subtle", "accent", "ink"]},
+        "title_links": {"type": "array", "uniqueItems": true, "maxItems": 5, "items": {"enum": ["library", "downloads", "stores", "stats", "settings"]}},
         "dock": {"enum": ["start", "end", "top", "bottom"]},
         "deck": {"enum": ["auto", "grid", "list"]},
         "picture": {"enum": ["native", "portrait", "square", "banner"]},

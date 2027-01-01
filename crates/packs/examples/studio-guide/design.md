@@ -18,6 +18,12 @@ For Panel and Icons, choose **My games** to check a sample of your own library. 
 
 ![The Library tab with sample tiles, spacing and corner controls](../../../../docs/screenshots/theme-studio/editor.webp)
 
+## Move Stores to the title bar
+
+In **Layout**, choose **Desktop · Navigation**. Pick a starting layout if the screen is empty, then select **Links**. Drag **Stores** from **Sidebar** to **Title bar**, or select the shortcut to move it. It becomes an icon next to the window controls. Move more shortcuts in the order you want them to appear. Drag an icon back to restore its sidebar label.
+
+Save the draft. When installing the theme, turn on **Layout** for **Desktop · Navigation**.
+
 ## Choose the picture
 
 For a grid of game icons, open **Widgets → Images**, select **Grid** and choose **Game icon**. Set **Shelves** to **Cover** if you want to keep artwork in the rows above your library. For a single tile, use **Library → Edit** after applying the theme.
