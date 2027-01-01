@@ -107,7 +107,7 @@ impl AppShell {
         layout: Layout,
         cx: &App,
     ) -> Option<sidebar::NavItem> {
-        let (label, icon) = irori_ui::pack_theme::navigation_link(link);
+        let (label, icon) = irori_ui_widgets::navigation_link(link);
         let (id, route) = match link {
             NavLink::Library => ("nav-library", Route::Library),
             NavLink::Downloads => ("nav-downloads", Route::Downloads),
