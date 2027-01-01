@@ -84,6 +84,7 @@ fn drop_cached_image(img: Arc<gpui_kit::Image>, cx: &mut App) {
 
 #[derive(Default)]
 pub(super) struct Live {
+    pub social: live_tools::Social,
     pub panel: Option<Arc<Panel>>,
     pub values: Arc<Vec<Reading>>,
     load: Option<Task<()>>,
@@ -238,6 +239,19 @@ impl Live {
     pub fn attach(panel: Arc<Panel>, cx: &mut Context<Self>) -> Self {
         let m = crate::host::models(cx).clone();
         cx.observe(&m.library, |s, _, cx| s.refresh(cx)).detach();
+        if has(&panel, Source::Music) {
+            cx.observe(&m.now_playing, |_, _, cx| cx.notify()).detach();
+            if let Some(a) = irori_ui::ambient_media::try_controller(cx) {
+                cx.observe(&a, |_, _, cx| cx.notify()).detach();
+            }
+        }
+        if has(&panel, Source::Friends) {
+            cx.observe(&m.accounts, |s, _, cx| {
+                s.social = Default::default();
+                cx.notify()
+            })
+            .detach();
+        }
         if has(&panel, Source::Downloads) {
             cx.observe(&m.downloads, |_, _, cx| cx.notify()).detach();
         }

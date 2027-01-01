@@ -21,6 +21,7 @@ mod data;
 pub mod grid;
 pub mod images;
 pub mod library;
+mod live_tools;
 pub mod media;
 pub mod panel;
 pub mod shelf;
@@ -41,6 +42,8 @@ impl Labels for Source {
                 | Self::Downloads
                 | Self::Activity
                 | Self::Selection
+                | Self::Music
+                | Self::Friends
                 | Self::Media
                 | Self::Decor
         )
@@ -69,6 +72,8 @@ impl Labels for Source {
             Media => "addons.widgets.media",
             Decor => "addons.widgets.decor",
             Slideshow => "addons.widgets.slides",
+            Music => "addons.widgets.live.scope_label",
+            Friends => "addons.widgets.live.title",
         })
     }
     fn icon(self) -> gpui_kit::assets::IconName {
@@ -96,6 +101,8 @@ impl Labels for Source {
             Media => I::Image,
             Decor => I::Palette,
             Slideshow => I::Images,
+            Music => I::Music,
+            Friends => I::Users,
         }
     }
 }
