@@ -80,12 +80,12 @@ impl TitleLinks {
             self.0[index] = None;
             self.0[index..].rotate_left(1);
         }
-        if let Some(zone) = target {
-            let index = self
+        if let Some(zone) = target
+            && let Some(index) = self
                 .0
                 .iter()
                 .position(|v| v.is_none_or(|(l, z)| z > zone || (z == zone && Some(l) == before)))
-                .expect("one free slot per destination");
+        {
             self.0[index..].rotate_right(1);
             self.0[index] = Some((link, zone));
         }
@@ -143,6 +143,21 @@ mod tests {
         for bad in [r#"["stores","stores"]"#, r#"["custom"]"#] {
             assert!(serde_json::from_str::<TitleLinks>(bad).is_err());
         }
+    }
+
+    #[test]
+    fn a_full_bar_can_move_search_without_losing_a_destination() {
+        let links = NavLink::ALL
+            .into_iter()
+            .fold(TitleLinks::default(), |bar, link| {
+                bar.place(link, Some(TitleZone::Right), None)
+            })
+            .place(Search, Some(TitleZone::Left), None);
+        let moved = links.place(Search, Some(TitleZone::Right), Some(Stores));
+        assert_eq!(
+            moved.in_zone(TitleZone::Right).collect::<Vec<_>>(),
+            [Library, Downloads, Search, Stores, Stats, Settings]
+        );
     }
 
     #[test]
