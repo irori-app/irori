@@ -7,7 +7,7 @@ mod render;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::select::{SelectEvent, SelectState};
+use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window,
 };
@@ -69,7 +69,7 @@ fn addon_active(status: &RenodxStatus) -> bool {
 pub struct RenodxPanel {
     id: GameId,
     state: ModState<RenodxStatus>,
-    select: Entity<SelectState<Vec<ChoiceItem>>>,
+    select: Entity<SelectState<SearchableVec<ChoiceItem>>>,
     picked: Option<String>,
     overlay_key: SharedString,
     show_picker: bool,
@@ -86,12 +86,12 @@ impl EventEmitter<EnableReshadeRequested> for RenodxPanel {}
 impl RenodxPanel {
     pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let select = cx.new(|cx| {
-            SelectState::new(Vec::<ChoiceItem>::new(), None, window, cx).searchable(true)
+            SelectState::new(SearchableVec::new(Vec::new()), None, window, cx).searchable(true)
         });
         let sub = cx.subscribe_in(
             &select,
             window,
-            |this, _, ev: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
+            |this, _, ev: &SelectEvent<SearchableVec<ChoiceItem>>, _, cx| {
                 let SelectEvent::Confirm(key) = ev;
                 this.picked = key.as_ref().map(|k| k.to_string());
                 cx.notify();
@@ -198,7 +198,7 @@ impl RenodxPanel {
             .collect();
         let picked = preselect(status, self.picked.as_deref());
         self.select.update(cx, |s, cx| {
-            s.set_items(items, window, cx);
+            s.set_items(SearchableVec::new(items), window, cx);
             if let Some(key) = &picked {
                 s.set_selected_value(&SharedString::from(key.clone()), window, cx);
             }
@@ -305,8 +305,8 @@ mod tests {
         let index = serde_json::json!({"games": [{"title": "Hades II", "mods": [
             {"id": "hades2", "title": "Hades II",
              "artifacts": [{"name": "renodx-hades2.addon64", "arch": "x64"}]},
-            {"id": "other", "title": "Other",
-             "artifacts": [{"name": "renodx-other.addon64", "arch": "x64"}]}
+            {"id": "unrealengine", "title": "Unreal Engine",
+             "artifacts": [{"name": "renodx-unrealengine.addon64", "arch": "x64"}]}
         ]}]});
         let asset = |name: &str| {
             serde_json::json!({
@@ -318,7 +318,7 @@ mod tests {
         };
         let release = serde_json::json!({"assets": [
             asset("renodx-hades2.addon64"),
-            asset("renodx-other.addon64"),
+            asset("renodx-unrealengine.addon64"),
         ]});
         Arc::new(
             Catalog::parse(
@@ -373,6 +373,38 @@ mod tests {
         }
     }
 
+    #[gpui_kit::test]
+    fn searching_the_mod_picker_confirms_the_matching_mod(cx: &mut gpui_kit::TestAppContext) {
+        let _guard = crate::lock_test_settings();
+        let (handle, panel, _, _root) = crate::ui_tests::open_at_with_win_game(
+            1024.,
+            760.,
+            "renodx-search",
+            cx,
+            |id, window, cx| {
+                let mut panel = RenodxPanel::new(id, window, cx);
+                panel.set_status_for_test(
+                    RenodxStatus {
+                        catalog: Some(catalog()),
+                        ..Default::default()
+                    },
+                    window,
+                    cx,
+                );
+                panel
+            },
+        );
+        let mut view = gpui_kit::VisualTestContext::from_window(handle, cx);
+        view.run_until_parked();
+        let picker = view.debug_bounds("renodx-select-wrap").unwrap();
+        view.simulate_click(picker.center(), Default::default());
+        view.simulate_input("Unreal");
+        view.run_until_parked();
+        view.simulate_keystrokes("enter");
+        view.run_until_parked();
+        view.read(|cx| assert_eq!(panel.read(cx).picked.as_deref(), Some("unrealengine")));
+    }
+
     #[test]
     fn preselects_the_pick_then_the_games_mod() {
         let mut status = RenodxStatus {
@@ -381,12 +413,15 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(preselect(&status, None).as_deref(), Some("hades2"));
-        assert_eq!(preselect(&status, Some("other")).as_deref(), Some("other"));
+        assert_eq!(
+            preselect(&status, Some("unrealengine")).as_deref(),
+            Some("unrealengine")
+        );
         assert_eq!(preselect(&status, Some("gone")).as_deref(), Some("hades2"));
         status.suggested.clear();
         assert_eq!(preselect(&status, None), None);
         status.catalog = None;
-        assert_eq!(preselect(&status, Some("other")), None);
+        assert_eq!(preselect(&status, Some("unrealengine")), None);
     }
 
     #[test]
