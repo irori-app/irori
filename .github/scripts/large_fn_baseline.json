@@ -46,7 +46,6 @@
   "crates/feature-library/src/view/bulk/bar.rs::render_bulk_bar": 270,
   "crates/feature-library/src/view/continue_card.rs::render_card": 258,
   "crates/feature-library/src/view/frame.rs::prepare_frame": 330,
-  "crates/feature-library/src/view/look/sections.rs::build_layout_tab": 206,
   "crates/feature-library/src/view/render_focus_list.rs::render_focus_list_row": 274,
   "crates/feature-library/src/view/render_grid/tile.rs::render_tile": 320,
   "crates/feature-library/src/view/render_list.rs::render_list_row": 351,

@@ -419,3 +419,54 @@ fn ultrawide_list_uses_spare_space_without_expanding_the_action_buttons() {
     assert!((used / 176. - 0.61).abs() < 0.001);
     assert_eq!(list_widths(32., shown), LIST_COLUMNS);
 }
+
+#[test]
+fn square_icon_rows_fit_every_size_and_density() {
+    use irori_settings_schema::{FocusCoverSize as Size, IconStyle};
+    for density in [Density::Compact, Density::Comfortable, Density::Spacious] {
+        for (size, expected) in [(Size::Small, 64.), (Size::Medium, 80.), (Size::Large, 96.)] {
+            let tile = icon_side(size);
+            assert!((tile * 18. - expected).abs() < 0.001);
+            for n in 1..=3 {
+                let w = crate::layouts::focus_column_rem_at(n, tile, density) - EDGE_REM * 2.;
+                let m = icon_metrics(
+                    w,
+                    IconStyle {
+                        size,
+                        hide_titles: true,
+                    },
+                    density,
+                );
+                let labels = icon_metrics(
+                    w,
+                    IconStyle {
+                        size,
+                        hide_titles: false,
+                    },
+                    density,
+                );
+                assert_eq!((m.columns, labels.columns), (n, n));
+                assert!(m.row_rem > tile && m.row_rem < tile * 1.5);
+                assert!((labels.row_rem - m.row_rem - 1.35).abs() < 0.001);
+            }
+        }
+    }
+}
+
+#[test]
+fn icon_navigation_reflows_from_selected_game() {
+    let groups = [0..89, 89..1000];
+    for w in [960., 1280., 1366., 1920., 2560.] {
+        for rem in [18., 24.] {
+            let m = icon_metrics(w / rem - 12., Default::default(), Density::Comfortable);
+            assert_eq!(
+                move_in_sections(Some(92), &groups, m.columns, Move::Down),
+                Some(92 + m.columns)
+            );
+            assert_eq!(
+                row_count(10_000, m.columns),
+                10_000_usize.div_ceil(m.columns)
+            );
+        }
+    }
+}

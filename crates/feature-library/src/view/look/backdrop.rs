@@ -9,9 +9,9 @@ use irori_settings_schema::settings::{
 };
 use irori_ui::i18n::t;
 
-use super::card_preview::{glass_swatch, panel_surface_swatch};
 use super::controls::{labeled_bar, labeled_tiles};
 use super::previews::{backdrop_glyph, visual_tile};
+use super::previews::{glass_swatch, panel_surface_swatch};
 use super::{Segment, control_label_with_icon, offers_background, surface_card};
 use crate::view::persist_ui;
 

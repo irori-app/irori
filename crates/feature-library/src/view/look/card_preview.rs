@@ -10,8 +10,7 @@ use gpui_kit::{
     Styled as _, Window, div, px, rems,
 };
 use irori_settings_schema::settings::{
-    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, FocusCoverSize,
-    LibraryLayout, ListRowSize, Translucency, UiPrefs,
+    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, LibraryLayout, UiPrefs,
 };
 use irori_ui::UiColors;
 use irori_ui::style::{ICON_CONTRAST, legible};
@@ -250,7 +249,7 @@ fn render_preview_cover(
             .max(irori_ui::components::physical_width(h_rem, window));
         if let Some(media_img) = irori_ui::art::physical_art_img(&game.art_media, px_side, cx) {
             let pad = rems((w_rem.0.min(h_rem.0) * 0.12).clamp(0.25, 0.45));
-            return crate::view::render_grid::render_physical_media_stage(
+            return super::previews::render_physical_media_stage(
                 media_img,
                 w_rem,
                 h_rem,
@@ -288,103 +287,6 @@ fn render_preview_cover(
     } else {
         placeholder_cover(spec.art_bg, spec.c).into_any_element()
     }
-}
-
-fn bar_glyph_color(selected: bool, cx: &App) -> Hsla {
-    if selected {
-        super::active_accent(cx)
-    } else {
-        cx.theme().muted_foreground.opacity(0.75)
-    }
-}
-
-/// Three-bar geometric density glyph (gap reflects `Compact`, `Comfortable`, `Spacious`).
-pub(super) fn density_glyph(density: Density, selected: bool, cx: &App) -> AnyElement {
-    let color = bar_glyph_color(selected, cx);
-    let gap = match density {
-        Density::Compact => px(1.5),
-        Density::Comfortable => px(2.5),
-        Density::Spacious => px(3.5),
-    };
-    v_flex()
-        .w(px(10.))
-        .h(px(12.))
-        .justify_center()
-        .gap(gap)
-        .flex_shrink_0()
-        .children((0..3).map(|_| div().w_full().h(px(1.5)).rounded_full().bg(color)))
-        .into_any_element()
-}
-
-/// Two-bar geometric height glyph for list row size and Focus cover size.
-pub(super) fn size_bars_glyph(bar_h: f32, selected: bool, cx: &App) -> AnyElement {
-    let color = bar_glyph_color(selected, cx);
-    v_flex()
-        .w(px(10.))
-        .h(px(12.))
-        .justify_center()
-        .gap(px(2.))
-        .flex_shrink_0()
-        .children((0..2).map(|_| div().w_full().h(px(bar_h)).rounded(px(1.)).bg(color)))
-        .into_any_element()
-}
-
-pub(super) fn row_size_glyph(size: ListRowSize, selected: bool, cx: &App) -> AnyElement {
-    let h = match size {
-        ListRowSize::Compact => 1.5,
-        ListRowSize::Medium => 2.5,
-        ListRowSize::Large => 3.5,
-    };
-    size_bars_glyph(h, selected, cx)
-}
-
-pub(super) fn focus_size_glyph(size: FocusCoverSize, selected: bool, cx: &App) -> AnyElement {
-    let h = match size {
-        FocusCoverSize::Small => 1.5,
-        FocusCoverSize::Medium => 2.5,
-        FocusCoverSize::Large => 3.5,
-    };
-    size_bars_glyph(h, selected, cx)
-}
-
-fn tiny_swatch(fill: Hsla, selected: bool, cx: &App) -> AnyElement {
-    let c = UiColors::of(cx);
-    div()
-        .size(px(9.))
-        .rounded(px(2.5))
-        .bg(fill)
-        .border_1()
-        .border_color(if selected {
-            c.primary.opacity(0.65)
-        } else {
-            c.hairline
-        })
-        .flex_shrink_0()
-        .into_any_element()
-}
-
-/// Tiny translucency swatch square for `Window glass` rail items.
-pub(super) fn glass_swatch(level: Translucency, selected: bool, cx: &App) -> AnyElement {
-    let c = UiColors::of(cx);
-    let tone = if selected { c.primary } else { c.muted };
-    let fill = match level {
-        Translucency::Auto => tone.opacity(0.55),
-        Translucency::Off => c.fg.opacity(0.78),
-        Translucency::Subtle => tone.opacity(0.32),
-        Translucency::Strong => tone.opacity(0.14),
-    };
-    tiny_swatch(fill, selected, cx)
-}
-
-/// Tiny surface swatch square for `Info panel` (`Translucent` | `Solid`) items.
-pub(super) fn panel_surface_swatch(solid: bool, selected: bool, cx: &App) -> AnyElement {
-    let c = UiColors::of(cx);
-    let fill = if solid {
-        c.fg.opacity(0.78)
-    } else {
-        (if selected { c.primary } else { c.muted }).opacity(0.24)
-    };
-    tiny_swatch(fill, selected, cx)
 }
 
 fn placeholder_cover(art_bg: Hsla, c: UiColors) -> gpui_kit::Div {

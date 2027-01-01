@@ -80,6 +80,12 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.icon_style().is_some()
+            || (self.layout == LibraryLayout::List && self.icons.list_icons)
+        {
+            self.prefetch = Default::default();
+            return;
+        }
         if range.is_empty() || self.frame.items.is_empty() {
             return;
         }
@@ -315,6 +321,30 @@ impl LibraryView {
             .into_any_element()
     }
 
+    fn list_thumbnail(
+        &self,
+        game: &std::sync::Arc<irori_core::GameInfo>,
+        thumb_rem: f32,
+        window: &Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let row_size = self.list_row_size;
+        if self.icons.list_icons {
+            irori_ui_dialogs::library_icon::list_thumbnail(
+                game,
+                thumb_rem,
+                self.frame.metrics.list_row_rem,
+                window,
+                cx,
+            )
+        } else {
+            GameCover::new(game.clone())
+                .shape(grid::list_thumb_shape(row_size))
+                .width(rems(thumb_rem))
+                .radius(cx.theme().radius * 0.9)
+                .into_any_element()
+        }
+    }
     fn render_list_row(
         &mut self,
         ix: usize,
@@ -557,6 +587,7 @@ impl LibraryView {
         let subtitle = list_subtitle(&game, row_size, state.hidden, &snapshot);
         let row_inset = 0.5_f32;
         let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
+        let thumbnail = self.list_thumbnail(&game, thumb_rem, window, cx);
         let row = h_flex().id(ElementId::Name(format!("row:{key}").into()));
         div()
             .w_full()
@@ -595,12 +626,7 @@ impl LibraryView {
                     .when(selecting, |el| {
                         el.child(div().flex_shrink_0().child(pick_mark(picked, cx)))
                     })
-                    .child(
-                        GameCover::new(game.clone())
-                            .shape(grid::list_thumb_shape(row_size))
-                            .width(rems(thumb_rem))
-                            .radius(cx.theme().radius * 0.9),
-                    )
+                    .child(thumbnail)
                     .child(
                         v_flex()
                             .flex_1()

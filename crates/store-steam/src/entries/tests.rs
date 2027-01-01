@@ -123,6 +123,7 @@ fn art_prefers_the_cache_then_the_store() {
 #[test]
 fn remote_2x_upgrades_1x_local_cache_while_local_2x_stays_local() {
     let local_1x = LocalArt {
+        icon: None,
         cover: Some(PathBuf::from("/steam/3321460/library_capsule.jpg")),
         hero: Some(PathBuf::from("/steam/3321460/library_hero.jpg")),
         logo: Some(PathBuf::from("/steam/3321460/logo.png")),
@@ -156,6 +157,7 @@ fn remote_2x_upgrades_1x_local_cache_while_local_2x_stays_local() {
 
     // Local 2x files stay local with zero network traffic.
     let local_2x = LocalArt {
+        icon: None,
         cover: Some(PathBuf::from("/steam/3321460/library_600x900_2x.jpg")),
         hero: Some(PathBuf::from("/steam/3321460/library_hero_2x.jpg")),
         logo: Some(PathBuf::from("/steam/3321460/library_logo_2x.png")),

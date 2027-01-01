@@ -204,10 +204,19 @@ pub enum FocusCoverSize {
     Medium,
 }
 
+/// Compact desktop artwork. Reuse the three size names, independently of posters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IconStyle {
+    pub size: FocusCoverSize,
+    pub hide_titles: bool,
+}
+
 /// How the Focus view's left sidebar displays games (`libraryFocusSidebarMode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FocusSidebarMode {
+    Icons,
     /// Single-column compact list (icon, full title, micro-badges, secondary info).
     List,
     /// Multi-column poster cover grid. Last, so newer values fall back to it.
@@ -467,6 +476,10 @@ pub struct UiPrefs {
     pub cover_fit: CoverFit,
     /// The shape of the grid's covers (`coverShape`).
     pub cover_shape: CoverShape,
+    pub grid_icons: bool,
+    pub list_icons: bool,
+    pub grid_icon_style: IconStyle,
+    pub focus_icon_style: IconStyle,
     /// Show cartridge or disc cutouts instead of box art on grid covers for
     /// emulated games (`emulatedPhysicalMedia`, off by default).
     #[serde(default)]
@@ -724,6 +737,10 @@ impl Default for UiPrefs {
             cover_hover: CoverHover::Lift,
             cover_fit: CoverFit::Crop,
             cover_shape: CoverShape::Portrait,
+            grid_icons: Default::default(),
+            list_icons: Default::default(),
+            grid_icon_style: Default::default(),
+            focus_icon_style: Default::default(),
             emulated_physical_media: false,
             cover_favourite: true,
             cover_playtime: true,

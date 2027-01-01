@@ -484,12 +484,14 @@ impl LibraryView {
         let c = UiColors::of(cx);
         let ring = cx.theme().ring;
         let list_mode = self.focus_sidebar_mode == FocusSidebarMode::List;
-        let tile = layouts::focus_tile_rem(self.focus_cover_size);
+        let tile = self.sidebar_tile();
         let density = self.density;
         let now_cols = layouts::focus_columns_near_at(self.frame.focus_rem, tile, density);
         let now_rem = self.frame.focus_rem;
         let tip_key = if list_mode {
             "library.focus.resize_list"
+        } else if self.focus_sidebar_mode == FocusSidebarMode::Icons {
+            "library.focus.resize_icons"
         } else {
             "library.focus.resize"
         };
@@ -554,7 +556,7 @@ impl LibraryView {
         if self.focus_sidebar_mode == FocusSidebarMode::List {
             self.resize_focus_list(width, window, cx);
         } else {
-            let tile = layouts::focus_tile_rem(self.focus_cover_size);
+            let tile = self.sidebar_tile();
             self.set_focus_columns(
                 layouts::focus_columns_near_at(width, tile, self.density),
                 cx,

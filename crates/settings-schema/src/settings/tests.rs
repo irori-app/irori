@@ -1892,3 +1892,21 @@ fn battlenet_friends_defaults_false_and_round_trips() {
 fn app_settings_default_enables_auto_fill_artwork() {
     assert!(crate::AppSettings::default().auto_fill_artwork);
 }
+
+#[test]
+fn desktop_icons_are_opt_in_and_do_not_overwrite_cover_sizes() {
+    let mut ui:UiPrefs=serde_json::from_str(r#"{"tileSize":12.5,"coverShape":"banner","libraryFocusCoverSize":"large","focusIconStyle":{"size":"unknown"},"gridIconStyle":{"size":"medium","newField":true}}"#).unwrap();
+    assert!(!ui.grid_icons && !ui.list_icons);
+    assert_eq!(ui.library_focus_sidebar_mode, FocusSidebarMode::Covers);
+    assert_eq!(ui.focus_icon_style, IconStyle::default());
+    ui.grid_icons = true;
+    ui.focus_icon_style.hide_titles = true;
+    ui.library_focus_sidebar_mode = FocusSidebarMode::Icons;
+    let mut restored: UiPrefs = serde_json::from_slice(&serde_json::to_vec(&ui).unwrap()).unwrap();
+    assert_eq!(restored, ui);
+    restored.grid_icons = false;
+    assert!(!restored.grid_icon_style.hide_titles);
+    assert_eq!(restored.cover_shape, CoverShape::Banner);
+    assert_eq!(restored.tile_size, 12.5);
+    assert_eq!(restored.library_focus_cover_size, FocusCoverSize::Large);
+}

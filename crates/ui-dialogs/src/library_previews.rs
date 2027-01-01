@@ -14,7 +14,11 @@ use irori_settings_schema::settings::{
 use irori_ui::UiColors;
 use irori_ui::style::KeyboardFocusable as _;
 
-use super::active_accent;
+use gpui_kit::{Img, ObjectFit, Pixels, Rems, StyledImage as _};
+use irori_settings_schema::{
+    Density, FocusCoverSize, LibraryLayout, ListRowSize, Translucency, UiPrefs,
+};
+use irori_ui::components::popover_controls::active_accent;
 
 fn glyph_tones(selected: bool, cx: &App) -> (Hsla, Hsla, Hsla) {
     let c = UiColors::of(cx);
@@ -44,7 +48,7 @@ fn centered_box(h: f32, child: Div) -> AnyElement {
 }
 
 /// Clickable preview tile: geometric miniature above a short label.
-pub(super) fn visual_tile(
+pub fn visual_tile(
     id: &'static str,
     label: SharedString,
     selected: bool,
@@ -101,7 +105,7 @@ pub(super) fn visual_tile(
 }
 
 /// Miniature `Grid` mode wireframe (3x2 cover grid).
-pub(super) fn grid_mode_glyph(selected: bool, cx: &App) -> AnyElement {
+pub fn grid_mode_glyph(selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, _) = glyph_tones(selected, cx);
     let row = |h: f32, r: f32, bg: Hsla| {
         h_flex()
@@ -123,7 +127,7 @@ pub(super) fn grid_mode_glyph(selected: bool, cx: &App) -> AnyElement {
 }
 
 /// Miniature `List` mode wireframe (3 rows with thumb + title + value).
-pub(super) fn list_mode_glyph(selected: bool, cx: &App) -> AnyElement {
+pub fn list_mode_glyph(selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, _) = glyph_tones(selected, cx);
     v_flex()
         .w(px(40.))
@@ -146,24 +150,25 @@ pub(super) fn list_mode_glyph(selected: bool, cx: &App) -> AnyElement {
 }
 
 /// Miniature `Focus` mode wireframe (left sidebar covers or list + right detail pane).
-pub(super) fn focus_mode_glyph(
-    sidebar_mode: FocusSidebarMode,
-    selected: bool,
-    cx: &App,
-) -> AnyElement {
+pub fn focus_mode_glyph(sidebar_mode: FocusSidebarMode, selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, faint) = glyph_tones(selected, cx);
     let left_rail: AnyElement = match sidebar_mode {
-        FocusSidebarMode::Covers => {
+        FocusSidebarMode::Icons | FocusSidebarMode::Covers => {
+            let height = if sidebar_mode == FocusSidebarMode::Icons {
+                5.
+            } else {
+                9.
+            };
             let row = |hi: bool| {
                 h_flex()
                     .w_full()
                     .gap(px(2.))
-                    .child(div().flex_1().h(px(9.)).rounded(px(1.5)).bg(if hi {
+                    .child(div().flex_1().h(px(height)).rounded(px(1.5)).bg(if hi {
                         strong
                     } else {
                         soft
                     }))
-                    .child(div().flex_1().h(px(9.)).rounded(px(1.5)).bg(soft))
+                    .child(div().flex_1().h(px(height)).rounded(px(1.5)).bg(soft))
             };
             v_flex()
                 .w(px(12.))
@@ -212,7 +217,7 @@ pub(super) fn focus_mode_glyph(
 }
 
 /// Miniature cover caption preview (`Full`, `Title`, `Hover`, `None`).
-pub(super) fn caption_glyph(caption: CoverCaption, selected: bool, cx: &App) -> AnyElement {
+pub fn caption_glyph(caption: CoverCaption, selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, _) = glyph_tones(selected, cx);
     let fg = cx.theme().background;
     v_flex()
@@ -258,7 +263,7 @@ pub(super) fn caption_glyph(caption: CoverCaption, selected: bool, cx: &App) -> 
 }
 
 /// Miniature aspect-ratio silhouette (`2:3`, `1:1`, `16:9`).
-pub(super) fn shape_glyph(shape: CoverShape, selected: bool, cx: &App) -> AnyElement {
+pub fn shape_glyph(shape: CoverShape, selected: bool, cx: &App) -> AnyElement {
     let (strong, _, _) = glyph_tones(selected, cx);
     let (w, h) = match shape {
         CoverShape::Portrait => (px(16.), px(23.)),
@@ -269,7 +274,7 @@ pub(super) fn shape_glyph(shape: CoverShape, selected: bool, cx: &App) -> AnyEle
 }
 
 /// Miniature cover corner-radius silhouette (`Square`, `Rounded`, `Round`).
-pub(super) fn corners_glyph(corners: CoverCorners, selected: bool, cx: &App) -> AnyElement {
+pub fn corners_glyph(corners: CoverCorners, selected: bool, cx: &App) -> AnyElement {
     let (strong, _, _) = glyph_tones(selected, cx);
     let r = match corners {
         CoverCorners::Square => px(0.),
@@ -280,7 +285,7 @@ pub(super) fn corners_glyph(corners: CoverCorners, selected: bool, cx: &App) -> 
 }
 
 /// Miniature hover-feel silhouette (`Lift` vs `Outline`).
-pub(super) fn hover_glyph(hover: CoverHover, selected: bool, cx: &App) -> AnyElement {
+pub fn hover_glyph(hover: CoverHover, selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, _) = glyph_tones(selected, cx);
     let box_el = match hover {
         CoverHover::Lift => div()
@@ -302,7 +307,7 @@ pub(super) fn hover_glyph(hover: CoverHover, selected: bool, cx: &App) -> AnyEle
 }
 
 /// Miniature library backdrop silhouette (`None`, `Game art`, `Picture`).
-pub(super) fn backdrop_glyph(bg: LibraryBackground, selected: bool, cx: &App) -> AnyElement {
+pub fn backdrop_glyph(bg: LibraryBackground, selected: bool, cx: &App) -> AnyElement {
     let (strong, soft, faint) = glyph_tones(selected, cx);
     let border = irori_ui::surface::hairline_color(cx);
     let frame = div().w(px(38.)).h(px(24.)).rounded(px(4.)).border_1();
@@ -360,4 +365,172 @@ pub(super) fn backdrop_glyph(bg: LibraryBackground, selected: bool, cx: &App) ->
             )
             .into_any_element(),
     }
+}
+fn bar_glyph_color(selected: bool, cx: &App) -> Hsla {
+    if selected {
+        active_accent(cx)
+    } else {
+        cx.theme().muted_foreground.opacity(0.75)
+    }
+}
+
+/// Three-bar geometric density glyph (gap reflects `Compact`, `Comfortable`, `Spacious`).
+pub fn density_glyph(density: Density, selected: bool, cx: &App) -> AnyElement {
+    let color = bar_glyph_color(selected, cx);
+    let gap = match density {
+        Density::Compact => px(1.5),
+        Density::Comfortable => px(2.5),
+        Density::Spacious => px(3.5),
+    };
+    v_flex()
+        .w(px(10.))
+        .h(px(12.))
+        .justify_center()
+        .gap(gap)
+        .flex_shrink_0()
+        .children((0..3).map(|_| div().w_full().h(px(1.5)).rounded_full().bg(color)))
+        .into_any_element()
+}
+
+/// Two-bar geometric height glyph for list row size and Focus cover size.
+fn size_bars_glyph(bar_h: f32, selected: bool, cx: &App) -> AnyElement {
+    let color = bar_glyph_color(selected, cx);
+    v_flex()
+        .w(px(10.))
+        .h(px(12.))
+        .justify_center()
+        .gap(px(2.))
+        .flex_shrink_0()
+        .children((0..2).map(|_| div().w_full().h(px(bar_h)).rounded(px(1.)).bg(color)))
+        .into_any_element()
+}
+
+pub fn row_size_glyph(size: ListRowSize, selected: bool, cx: &App) -> AnyElement {
+    let h = match size {
+        ListRowSize::Compact => 1.5,
+        ListRowSize::Medium => 2.5,
+        ListRowSize::Large => 3.5,
+    };
+    size_bars_glyph(h, selected, cx)
+}
+
+pub fn focus_size_glyph(size: FocusCoverSize, selected: bool, cx: &App) -> AnyElement {
+    let h = match size {
+        FocusCoverSize::Small => 1.5,
+        FocusCoverSize::Medium => 2.5,
+        FocusCoverSize::Large => 3.5,
+    };
+    size_bars_glyph(h, selected, cx)
+}
+
+fn tiny_swatch(fill: Hsla, selected: bool, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    div()
+        .size(px(9.))
+        .rounded(px(2.5))
+        .bg(fill)
+        .border_1()
+        .border_color(if selected {
+            c.primary.opacity(0.65)
+        } else {
+            c.hairline
+        })
+        .flex_shrink_0()
+        .into_any_element()
+}
+
+/// Tiny translucency swatch square for `Window glass` rail items.
+pub fn glass_swatch(level: Translucency, selected: bool, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    let tone = if selected { c.primary } else { c.muted };
+    let fill = match level {
+        Translucency::Auto => tone.opacity(0.55),
+        Translucency::Off => c.fg.opacity(0.78),
+        Translucency::Subtle => tone.opacity(0.32),
+        Translucency::Strong => tone.opacity(0.14),
+    };
+    tiny_swatch(fill, selected, cx)
+}
+
+/// Tiny surface swatch square for `Info panel` (`Translucent` | `Solid`) items.
+pub fn panel_surface_swatch(solid: bool, selected: bool, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    let fill = if solid {
+        c.fg.opacity(0.78)
+    } else {
+        (if selected { c.primary } else { c.muted }).opacity(0.24)
+    };
+    tiny_swatch(fill, selected, cx)
+}
+
+/// Transparent stage displaying a validated cartridge or disc PNG cutout
+/// (`ObjectFit::Contain`) floating directly over the library backdrop.
+pub fn render_physical_media_stage(
+    image: Img,
+    width: Rems,
+    height: Rems,
+    radius: Pixels,
+    padding: Rems,
+    debug_id: Option<SharedString>,
+    _cx: &App,
+) -> AnyElement {
+    div()
+        .when_some(debug_id, |el, sel| {
+            el.debug_selector(move || sel.to_string())
+        })
+        .relative()
+        .w(width)
+        .h(height)
+        .flex_shrink_0()
+        .overflow_hidden()
+        .rounded(radius)
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(padding)
+        .child(image.size_full().object_fit(ObjectFit::Contain))
+        .into_any_element()
+}
+
+pub fn live_look_summary(tab: irori_ui::hooks::ActiveLibraryLook, prefs: &UiPrefs) -> SharedString {
+    use irori_ui::i18n::t;
+    let mode = tab.layout.unwrap_or(prefs.library_layout);
+    let layout = match mode {
+        LibraryLayout::Grid => t("settings.option.library_layout.grid"),
+        LibraryLayout::List => t("settings.option.library_layout.list"),
+        LibraryLayout::Focus => t("settings.option.library_layout.focus"),
+    };
+    use irori_settings_schema::FocusSidebarMode;
+    let sidebar = tab
+        .focus_sidebar_mode
+        .unwrap_or(prefs.library_focus_sidebar_mode);
+    let art = match mode {
+        LibraryLayout::List if tab.list_icons.unwrap_or(prefs.list_icons) => {
+            Some(t("library.edit.slot.icon"))
+        }
+        LibraryLayout::List => Some(t("library.look.thumbnail_default")),
+        LibraryLayout::Focus => Some(match sidebar {
+            FocusSidebarMode::Icons => t("library.look.icons"),
+            FocusSidebarMode::List => t("library.look.focus_sidebar_rows"),
+            FocusSidebarMode::Covers => t("library.look.focus_sidebar_covers"),
+        }),
+        LibraryLayout::Grid if tab.grid_icons.unwrap_or(prefs.grid_icons) => {
+            Some(t("library.edit.slot.icon"))
+        }
+        LibraryLayout::Grid => None,
+    };
+    if let Some(art) = art {
+        return format!("{layout} · {art}").into();
+    }
+    let shape = match tab.shape.unwrap_or(prefs.cover_shape) {
+        CoverShape::Portrait => t("settings.option.cover_shape.portrait"),
+        CoverShape::Square => t("settings.option.cover_shape.square"),
+        CoverShape::Banner => t("settings.option.cover_shape.banner"),
+    };
+    let corners = match prefs.cover_corners {
+        CoverCorners::Square => t("settings.option.cover_corners.square"),
+        CoverCorners::Rounded => t("settings.option.cover_corners.rounded"),
+        CoverCorners::Round => t("settings.option.cover_corners.round"),
+    };
+    format!("{layout} · {shape} · {corners}").into()
 }

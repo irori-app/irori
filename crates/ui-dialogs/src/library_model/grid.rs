@@ -482,3 +482,27 @@ fn row_step(ix: usize, sections: &[Range<usize>], columns: usize, down: bool) ->
             .map_or(ix, |prev| target(prev, row_count(prev.len(), columns) - 1))
     }
 }
+
+use irori_settings_schema::{FocusCoverSize, IconStyle};
+// Desktop is 18 logical pixels per rem at the default interface scale.
+pub fn icon_side(size: FocusCoverSize) -> f32 {
+    match size {
+        FocusCoverSize::Small => 64. / 18.,
+        FocusCoverSize::Medium => 80. / 18.,
+        FocusCoverSize::Large => 96. / 18.,
+    }
+}
+pub fn icon_metrics(available: f32, style: IconStyle, density: Density) -> GridMetrics {
+    let tile_rem = icon_side(style.size);
+    let gap_rem = GAP_REM * density.spacing_scale();
+    let columns = (((available + gap_rem) / (tile_rem + gap_rem) + 1e-4).floor() as usize).max(1);
+    let caption = if style.hide_titles { 0. } else { 1.35 };
+    GridMetrics {
+        columns,
+        tile_rem,
+        gap_rem,
+        row_rem: ROW_INSET_REM + tile_rem + caption + gap_rem * 0.55,
+        list_row_rem: LIST_ROW_REM * density.row_scale(),
+        focus_list_row_rem: focus_list_row_rem(density),
+    }
+}

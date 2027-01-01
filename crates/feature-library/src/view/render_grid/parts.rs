@@ -6,8 +6,8 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Hsla, Img, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Pixels, Rems, SharedString, Styled as _, StyledImage as _, div,
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, SharedString, Styled as _, div,
 };
 use irori_core::StatusKind;
 use irori_settings_schema::settings::CoverCaption;
@@ -50,35 +50,6 @@ pub(super) struct TileCaptionCtx {
     pub(super) dim: bool,
     pub(super) muted: Hsla,
     pub(super) key: SharedString,
-}
-
-/// Transparent stage displaying a validated cartridge or disc PNG cutout
-/// (`ObjectFit::Contain`) floating directly over the library backdrop.
-pub(in crate::view) fn render_physical_media_stage(
-    image: Img,
-    width: Rems,
-    height: Rems,
-    radius: Pixels,
-    padding: Rems,
-    debug_id: Option<SharedString>,
-    _cx: &App,
-) -> AnyElement {
-    div()
-        .when_some(debug_id, |el, sel| {
-            el.debug_selector(move || sel.to_string())
-        })
-        .relative()
-        .w(width)
-        .h(height)
-        .flex_shrink_0()
-        .overflow_hidden()
-        .rounded(radius)
-        .flex()
-        .items_center()
-        .justify_center()
-        .p(padding)
-        .child(image.size_full().object_fit(ObjectFit::Contain))
-        .into_any_element()
 }
 
 pub(super) fn render_tile_markers(

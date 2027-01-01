@@ -15,10 +15,35 @@ pub(in super::super) fn build_cards_tab(
     if let Some(shape) = view.upgrade().and_then(|v| v.read(cx).shape_preview) {
         preview.cover_shape = shape;
     }
-    let mut style_card = vec![live_cover_preview(layout, &preview, ui, window, cx)];
+    let icons = layout == LibraryLayout::Grid && tab_state.icons.grid_icons;
+    let mut style_card = Vec::new();
+    if !icons {
+        style_card.push(live_cover_preview(layout, &preview, ui, window, cx));
+    }
     if layout == LibraryLayout::Grid {
         let view = view.clone();
         use gpui_kit::StatefulInteractiveElement as _;
+        let glyph = match &tab_state.sample {
+            Some(game) => crate::view::icons::card_artwork(
+                game,
+                rems(1.55),
+                irori_ui::components::cover_radius(ui.cover_corners, cx),
+                window,
+                cx,
+            ),
+            None => Icon::new(IconName::Grid2x2).into_any_element(),
+        };
+        let pick = view.clone();
+        let icon_tile = visual_tile(
+            "look-shape-icon",
+            t("library.edit.slot.icon"),
+            icons,
+            glyph,
+            move |_, cx| {
+                pick.update(cx, |this, cx| this.enable_grid_icons(cx)).ok();
+            },
+            cx,
+        );
         style_card.push(labeled_tiles(
             None,
             t("library.look.shape"),
@@ -41,7 +66,7 @@ pub(in super::super) fn build_cards_tab(
             ]
             .into_iter()
             .map(|(value, id, key)| {
-                let selected = tab_state.cover_shape == value;
+                let selected = !icons && tab_state.cover_shape == value;
                 let glyph = if let Some(game) = &tab_state.sample {
                     let w = match value {
                         CoverShape::Banner => 2.7,
@@ -67,7 +92,7 @@ pub(in super::super) fn build_cards_tab(
                         hover
                             .update(cx, |this, cx| {
                                 this.shape_preview = None;
-                                this.shape_timer = over.then(|| {
+                                this.shape_timer = (*over && !icons).then(|| {
                                     cx.spawn(async move |weak, cx| {
                                         cx.background_executor()
                                             .timer(std::time::Duration::from_millis(300))
@@ -102,9 +127,20 @@ pub(in super::super) fn build_cards_tab(
                         cx,
                     ))
                     .into_any_element()
-            }),
+            })
+            .chain([icon_tile]),
             cx,
         ));
+    }
+    if icons {
+        style_card.extend(super::icon_controls(
+            tab_state.icons.grid_icon_style,
+            false,
+            view,
+            cx,
+        ));
+        style_card.push(corners_control(ui, cx));
+        return vec![surface_card(style_card, cx)];
     }
     let hover_picker = div().w(rems(8.2)).flex_shrink_0().child(tile_picker(
         "library.look.hover",

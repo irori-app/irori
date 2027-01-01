@@ -9,6 +9,9 @@ use crate::art::LruImageCache;
 /// Only values overridden by the active tab. Unset fields use global settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActiveLibraryLook {
+    pub focus_sidebar_mode: Option<irori_settings_schema::FocusSidebarMode>,
+    pub list_icons: Option<bool>,
+    pub grid_icons: Option<bool>,
     pub layout: Option<irori_settings_schema::LibraryLayout>,
     pub shape: Option<irori_settings_schema::CoverShape>,
 }

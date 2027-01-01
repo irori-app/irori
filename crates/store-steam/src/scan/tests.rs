@@ -300,6 +300,7 @@ fn reads_playtime_of_the_latest_user() {
 
 #[test]
 fn finds_cached_art_in_both_layouts() {
+    let icon = "0123456789abcdef0123456789abcdef01234567.jpg";
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("appcache/librarycache");
     // Older layout: files directly in the app's folder.
@@ -312,7 +313,9 @@ fn finds_cached_art_in_both_layouts() {
     ] {
         std::fs::write(cache.join("10").join(name), "x").unwrap();
     }
+    std::fs::write(cache.join("10").join(icon), "icon").unwrap();
     let old = local_art(dir.path(), "10");
+    assert!(old.icon.unwrap().ends_with(icon));
     assert!(old.cover.unwrap().ends_with("10/library_600x900.jpg"));
     assert!(old.header.unwrap().ends_with("10/header.jpg"));
     assert!(old.hero.is_some() && old.logo.is_some());

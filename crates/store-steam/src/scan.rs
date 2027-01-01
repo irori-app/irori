@@ -782,6 +782,7 @@ pub(crate) struct LocalArt {
     pub hero: Option<PathBuf>,
     pub logo: Option<PathBuf>,
     pub header: Option<PathBuf>,
+    pub icon: Option<PathBuf>,
 }
 
 mod art;

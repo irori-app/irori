@@ -35,7 +35,7 @@ mod card_preview;
 mod controls;
 mod focus;
 mod media;
-mod previews;
+use irori_ui_dialogs::library_previews as previews;
 mod sections;
 use backdrop::build_backdrop_tab;
 pub(crate) use controls::{Segment, UnderlineTab, segmented_bar, underline_tab};
@@ -229,6 +229,7 @@ fn studio_tabs(
 pub(super) struct TabLookState {
     sample: Option<std::sync::Arc<irori_core::GameInfo>>,
     pub(super) cover_shape: CoverShape,
+    icons: super::icons::IconPrefs,
     pub(super) emulated_physical_media: bool,
     pub(super) show_physical_media_toggle: bool,
     pub(super) list_row_size: ListRowSize,
@@ -503,7 +504,7 @@ fn tab_state_for(
             } else {
                 f32::from(irori_ui::style::visible_size(window).width) / rem_px
             };
-            let focus_tile = crate::layouts::focus_tile_rem(lib.focus_cover_size);
+            let focus_tile = lib.sidebar_tile();
             let focus_max_columns =
                 crate::layouts::focus_columns_at(body_rem, focus_tile, lib.density);
             let show_physical_media_toggle = lib.active_tab == Some(crate::views::TabKey::Emulated)
@@ -535,6 +536,7 @@ fn tab_state_for(
             TabLookState {
                 sample,
                 cover_shape: lib.cover_shape,
+                icons: lib.icons,
                 emulated_physical_media: lib.emulated_physical_media,
                 show_physical_media_toggle,
                 list_row_size: lib.list_row_size,
@@ -549,6 +551,7 @@ fn tab_state_for(
         .unwrap_or(TabLookState {
             sample: None,
             cover_shape: ui.cover_shape,
+            icons: super::icons::IconPrefs::resolve(&Default::default(), ui),
             emulated_physical_media: ui.emulated_physical_media,
             show_physical_media_toggle: ui.emulated_physical_media,
             list_row_size: ui.library_list_row_size,

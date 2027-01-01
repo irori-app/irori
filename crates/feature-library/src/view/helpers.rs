@@ -286,6 +286,7 @@ impl LibraryView {
             self.layout = ui.library_layout;
             self.scroll_to_focused();
         }
+        self.icons = super::icons::IconPrefs::resolve(&tab_prefs, &ui);
         if prev.cover_shape != ui.cover_shape && tab_prefs.cover_shape.is_none() {
             self.cover_shape = ui.cover_shape;
         }

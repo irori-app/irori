@@ -29,10 +29,14 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.library_column_widths = source.library_column_widths.clone();
             u.library_column_order = source.library_column_order.clone();
             u.library_list_row_size = source.library_list_row_size;
+            u.focus_icon_style = source.focus_icon_style;
+            u.list_icons = source.list_icons;
             u.library_open_details_on_select = source.library_open_details_on_select;
         }
         LookTab::Cards => {
             u.cover_shape = source.cover_shape;
+            u.grid_icon_style = source.grid_icon_style;
+            u.grid_icons = source.grid_icons;
             u.emulated_physical_media = source.emulated_physical_media;
             u.cover_fit = source.cover_fit;
             u.cover_corners = source.cover_corners;
@@ -61,12 +65,16 @@ fn copy_tab(p: &mut TabViewPrefs, source: &TabViewPrefs, section: LookTab) {
     match section {
         LookTab::Cards => {
             p.cover_shape = source.cover_shape;
+            p.grid_icon_style = source.grid_icon_style;
+            p.grid_icons = source.grid_icons;
             p.emulated_physical_media = source.emulated_physical_media;
         }
         LookTab::Layout => {
             p.layout = source.layout;
             p.tile_size = source.tile_size;
             p.list_row_size = source.list_row_size;
+            p.focus_icon_style = source.focus_icon_style;
+            p.list_icons = source.list_icons;
             p.focus_cover_size = source.focus_cover_size;
             p.focus_sidebar_mode = source.focus_sidebar_mode;
         }
@@ -248,6 +256,10 @@ impl LibraryView {
                             TabViewPrefs {
                                 layout: Some(v.layout),
                                 cover_shape: Some(v.cover_shape),
+                                focus_icon_style: Some(v.icons.focus_icon_style),
+                                grid_icon_style: Some(v.icons.grid_icon_style),
+                                list_icons: Some(v.icons.list_icons),
+                                grid_icons: Some(v.icons.grid_icons),
                                 emulated_physical_media: Some(v.emulated_physical_media),
                                 tile_size: Some(v.tile_rem),
                                 list_row_size: Some(v.list_row_size),
@@ -283,50 +295,5 @@ impl LibraryView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn backdrop_reset_undo_preserves_game_page_and_distinct_blur_choice() {
-        use irori_settings_schema::settings::LibraryBackgroundBlur;
-        let mut ui = UiPrefs {
-            library_background_blur: LibraryBackgroundBlur::Sharp,
-            hero_banner_strength: 0,
-            show_hero_logos: false,
-            ..UiPrefs::default()
-        };
-        let original = ui.clone();
-        copy_section(&mut ui, &Default::default(), LookTab::Backdrop);
-        assert_eq!(ui.library_background_blur, LibraryBackgroundBlur::Standard);
-        assert_eq!(ui.hero_banner_strength, 0);
-        assert!(!ui.show_hero_logos);
-        copy_section(&mut ui, &original, LookTab::Backdrop);
-        assert_eq!(ui, original);
-    }
-
-    #[test]
-    fn cards_reset_preserves_density_and_sort() {
-        let mut prefs = TabViewPrefs {
-            descending: Some(true),
-            tile_size: Some(11.),
-            cover_shape: Some(Default::default()),
-            emulated_physical_media: Some(true),
-            ..Default::default()
-        };
-        copy_tab(&mut prefs, &TabViewPrefs::default(), LookTab::Cards);
-        assert!(prefs.cover_shape.is_none());
-        assert!(prefs.emulated_physical_media.is_none());
-        assert_eq!(prefs.tile_size, Some(11.));
-        assert_eq!(prefs.descending, Some(true));
-        let mut ui = UiPrefs::default();
-        ui.tile_size = 13.;
-        ui.cover_playtime = !ui.cover_playtime;
-        ui.emulated_physical_media = true;
-        let original = ui.clone();
-        copy_section(&mut ui, &Default::default(), LookTab::Cards);
-        assert_eq!(ui.tile_size, 13.);
-        assert_ne!(ui.cover_playtime, original.cover_playtime);
-        assert!(!ui.emulated_physical_media);
-        copy_section(&mut ui, &original, LookTab::Cards);
-        assert_eq!(ui, original);
-    }
-}
+#[path = "reset_tests.rs"]
+mod tests;

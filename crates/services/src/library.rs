@@ -35,6 +35,26 @@ fn in_library(user: &crate::UserData, game: &GameInfo) -> bool {
             || !user.removed.contains_key(game.key_str().as_str()))
 }
 
+fn library_owners(
+    grouped: &crate::copies::Grouped,
+    raw_owners: Vec<(GameId, Vec<String>)>,
+) -> HashMap<GameId, Vec<String>> {
+    if raw_owners.is_empty() {
+        HashMap::new()
+    } else {
+        let known: std::collections::HashSet<GameId> = grouped
+            .entries
+            .iter()
+            .chain(&grouped.others)
+            .map(|g| g.id())
+            .collect();
+        raw_owners
+            .into_iter()
+            .filter(|(id, _)| known.contains(id))
+            .collect()
+    }
+}
+
 fn apply_display_overrides(cloned: &mut GameInfo, o: &irori_core::GameOverrides) {
     if let Some(t) = &o.title
         && *t != cloned.title
@@ -191,6 +211,7 @@ impl Backend {
         let tag_language = irori_steam_api::achievements::steam_language(&app.ui_language);
         let (program_icons, tag_limit) = (app.ui.program_icon_art, app.steam_tag_limit);
         let has_field_rules = !user.field_rules.is_empty();
+        let mut original_icons = HashMap::new();
         let mut enrichment: EnrichmentMap = Vec::new();
         let games: Vec<Arc<GameInfo>> = {
             // Fixed lock acquisition order for sync enrichment reads; dropped before any `.await`.
@@ -221,6 +242,14 @@ impl Backend {
                     if let Some(o) = override_entry
                         && o.would_change_display(owned.as_ref().unwrap_or(g.as_ref()))
                     {
+                        if let Some(replacement) = o.art_icon.as_ref()
+                            && !o.is_art_cleared(irori_core::ArtSlotKind::Icon)
+                            && let Some(icon) =
+                                owned.as_ref().unwrap_or(g.as_ref()).art_icon.as_ref()
+                            && icon != replacement
+                        {
+                            original_icons.insert(g.id(), icon.clone());
+                        }
                         apply_display_overrides(owned.get_or_insert_with(|| (*g).clone()), o);
                     }
 
@@ -323,23 +352,11 @@ impl Backend {
                 .cmp(&b.sort_title)
                 .then(a.runner_ref().cmp(b.runner_ref()))
         });
-        let owners = if raw_owners.is_empty() {
-            HashMap::new()
-        } else {
-            let known: std::collections::HashSet<GameId> = grouped
-                .entries
-                .iter()
-                .chain(&grouped.others)
-                .map(|g| g.id())
-                .collect();
-            raw_owners
-                .into_iter()
-                .filter(|(id, _)| known.contains(id))
-                .collect()
-        };
+        let owners = library_owners(&grouped, raw_owners);
         let revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
         let mut snapshot = LibrarySnapshot::with_enrichment(revision, grouped, owners, enrichment);
         snapshot.hidden_locked = self.hidden_locked();
+        snapshot.original_icons = original_icons;
         let snapshot = Arc::new(snapshot);
         *self.library.write() = Arc::clone(&snapshot);
         drop(rebuild_guard);

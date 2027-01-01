@@ -27,9 +27,8 @@ use irori_ui::theme::UiColors;
 
 use super::TileLook;
 use super::parts::{
-    TileCaptionCtx, TileFooterBadges, TileHoverCtx, TileStatusSummary, render_physical_media_stage,
-    render_tile_caption, render_tile_footer_badges, render_tile_markers,
-    render_tile_status_overlay,
+    TileCaptionCtx, TileFooterBadges, TileHoverCtx, TileStatusSummary, render_tile_caption,
+    render_tile_footer_badges, render_tile_markers, render_tile_status_overlay,
 };
 use crate::commands::{self, GameState};
 use crate::filter::GroupKind;
@@ -41,6 +40,7 @@ use crate::view::tile_overlays::{
     COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row, tile_ext_badges,
 };
 use crate::view::{LibraryView, caption, store_badges_shown};
+use irori_ui_dialogs::library_previews::render_physical_media_stage;
 
 const TILE_LIFT_PX: f32 = 3.0;
 
@@ -506,10 +506,8 @@ impl LibraryView {
                 )
             });
 
-        let (view, menu_game, hover_id, click_id) =
-            (cx.entity().downgrade(), game.clone(), id.clone(), id);
         let lift_key: SharedString = format!("tile-lift:{key}").into();
-        let tile_sel: SharedString = format!("tile:{key}").into();
+
         let caption_el = render_tile_caption(
             &game.title,
             TileCaptionCtx {
@@ -521,13 +519,58 @@ impl LibraryView {
                 key,
             },
         );
+        let media = wrap_tile_cover(
+            cover.with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
+                el.top(px(-TILE_LIFT_PX * lift)).when(
+                    !keyboard && !picked && !transparent_stage && lift > 0.0,
+                    |el| {
+                        el.shadow(vec![glow(
+                            gpui_kit::black().opacity(0.48 * lift),
+                            10.0 * lift,
+                            24.,
+                            -4.,
+                        )])
+                    },
+                )
+            }),
+            shape.is_some(),
+            width,
+        );
+        self.tile_shell(game, id, width, media, caption_el, cx)
+    }
+    pub(super) fn tile_shell(
+        &self,
+        game: &Arc<GameInfo>,
+        id: GameId,
+        width: gpui_kit::Rems,
+        media: AnyElement,
+        caption: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let compact = self.icon_style().is_some();
+        let tile_sel: SharedString = format!("tile:{}", id.key()).into();
+        let selecting = self.selection.is_active();
+        let (view, menu_game, hover_id, click_id) =
+            (cx.entity().downgrade(), game.clone(), id.clone(), id);
         v_flex()
             .id(ElementId::Name(tile_sel.clone()))
             .debug_selector(move || tile_sel.to_string())
             .map(|el| crate::DraggedGame::attach(el, !selecting, game, &self.images))
             .w(width)
-            .gap_2()
-            .when(focus_view, |el| {
+            .when_else(
+                compact,
+                |el| {
+                    el.gap_1()
+                        .aria_label(game.title.clone())
+                        .aria_selected(if selecting {
+                            self.selection.contains(&click_id)
+                        } else {
+                            self.focused.as_ref() == Some(&click_id)
+                        })
+                },
+                |el| el.gap_2(),
+            )
+            .when(compact || self.layout == LibraryLayout::Focus, |el| {
                 let title: SharedString = game.title.clone().into();
                 el.tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
@@ -539,26 +582,10 @@ impl LibraryView {
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 this.click_game(&click_id, e.modifiers(), e.click_count(), window, cx)
             }))
-            .child(wrap_tile_cover(
-                cover.with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
-                    el.top(px(-TILE_LIFT_PX * lift)).when(
-                        !keyboard && !picked && !transparent_stage && lift > 0.0,
-                        |el| {
-                            el.shadow(vec![glow(
-                                gpui_kit::black().opacity(0.48 * lift),
-                                10.0 * lift,
-                                24.,
-                                -4.,
-                            )])
-                        },
-                    )
-                }),
-                shape.is_some(),
-                width,
-            ))
-            .children(caption_el)
+            .child(media)
+            .children(caption)
             .context_menu(move |menu, window, cx| {
-                game_menu(menu, &view, &menu_game, in_recent, window, cx)
+                game_menu(menu, &view, &menu_game, false, window, cx)
             })
             .into_any_element()
     }

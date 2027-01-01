@@ -8,8 +8,8 @@ use gpui_kit::{AnyElement, App, SharedString, WeakEntity};
 use irori_settings_schema::settings::{FocusCoverSize, FocusSidebarMode, UiPrefs};
 use irori_ui::i18n::t;
 
-use super::card_preview::focus_size_glyph;
 use super::controls::labeled_bar;
+use super::previews::focus_size_glyph;
 use super::sections::{caption_control, density_control, glyph_bar};
 use super::{Segment, TabLookState, control_label, surface_card};
 use crate::view::LibraryView;
@@ -31,6 +31,12 @@ pub(super) fn build_focus_layout_controls(
                 "look-focus-sidebar-covers",
                 "library.look.focus_sidebar_covers",
                 IconName::LayoutGrid,
+            ),
+            (
+                FocusSidebarMode::Icons,
+                "look-focus-sidebar-icons",
+                "library.look.icons",
+                IconName::Grid3x3,
             ),
             (
                 FocusSidebarMode::List,
@@ -61,7 +67,15 @@ pub(super) fn build_focus_layout_controls(
     );
 
     let mut primary_card = vec![sidebar_selector];
-    if sidebar_mode == FocusSidebarMode::Covers {
+    let (columns, tip) = if sidebar_mode == FocusSidebarMode::Icons {
+        ("library.look.columns", "library.look.icon_columns_tip")
+    } else {
+        (
+            "library.look.focus_columns",
+            "library.look.focus_columns_disabled_tip",
+        )
+    };
+    if sidebar_mode != FocusSidebarMode::List {
         let max_cols = tab_state.focus_max_columns.clamp(1, 3) as u32;
         let focus_columns = ui.library_focus_columns.min(3);
         let effective_cols = if focus_columns == 0 {
@@ -70,8 +84,15 @@ pub(super) fn build_focus_layout_controls(
             focus_columns.min(max_cols)
         };
         let size_view = view.clone();
-        primary_card.extend([
-            glyph_bar(
+        if sidebar_mode == FocusSidebarMode::Icons {
+            primary_card.extend(super::sections::icon_controls(
+                tab_state.icons.focus_icon_style,
+                true,
+                view,
+                cx,
+            ));
+        } else {
+            primary_card.push(glyph_bar(
                 Some("look-section-focus-size"),
                 "library.look.focus_size",
                 tab_state.focus_cover_size,
@@ -99,35 +120,37 @@ pub(super) fn build_focus_layout_controls(
                         .ok();
                 },
                 cx,
-            ),
-            labeled_bar(
-                Some("look-section-focus-columns"),
-                control_label(t("library.look.focus_columns"), cx),
-                [
-                    (
-                        0u32,
-                        "look-focus-cols-auto",
-                        t("library.look.focus_columns_auto"),
-                    ),
-                    (1, "look-focus-cols-1", SharedString::from("1")),
-                    (2, "look-focus-cols-2", SharedString::from("2")),
-                    (3, "look-focus-cols-3", SharedString::from("3")),
-                ]
-                .into_iter()
-                .map(move |(value, id, label)| {
-                    let view = view.clone();
-                    let disabled = value > max_cols;
-                    Segment::new(id, label, !disabled && effective_cols == value, move |cx| {
-                        view.update(cx, |this, cx| this.set_focus_columns(value as usize, cx))
-                            .ok();
-                    })
-                    .disabled(disabled)
-                    .tooltip(disabled.then(|| t("library.look.focus_columns_disabled_tip")))
-                }),
-                cx,
-            ),
-            caption_control(ui.focus_cover_caption(), true, cx),
-        ]);
+            ));
+        }
+        primary_card.push(labeled_bar(
+            Some("look-section-focus-columns"),
+            control_label(t(columns), cx),
+            [
+                (
+                    0u32,
+                    "look-focus-cols-auto",
+                    t("library.look.focus_columns_auto"),
+                ),
+                (1, "look-focus-cols-1", SharedString::from("1")),
+                (2, "look-focus-cols-2", SharedString::from("2")),
+                (3, "look-focus-cols-3", SharedString::from("3")),
+            ]
+            .into_iter()
+            .map(move |(value, id, label)| {
+                let view = view.clone();
+                let disabled = value > max_cols;
+                Segment::new(id, label, !disabled && effective_cols == value, move |cx| {
+                    view.update(cx, |this, cx| this.set_focus_columns(value as usize, cx))
+                        .ok();
+                })
+                .disabled(disabled)
+                .tooltip(disabled.then(|| t(tip)))
+            }),
+            cx,
+        ));
+        if sidebar_mode == FocusSidebarMode::Covers {
+            primary_card.push(caption_control(ui.focus_cover_caption(), true, cx));
+        }
     }
 
     vec![

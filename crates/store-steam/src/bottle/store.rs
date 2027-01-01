@@ -397,6 +397,7 @@ impl SteamStore {
                         local.hero = local.hero.or(b_art.hero);
                         local.logo = local.logo.or(b_art.logo);
                         local.header = local.header.or(b_art.header);
+                        local.icon = local.icon.or(b_art.icon);
                     }
                     (id.to_string(), local)
                 })
