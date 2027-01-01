@@ -1,3 +1,4 @@
+mod desktop_contract;
 mod properties;
 use super::motion::*;
 use super::*;

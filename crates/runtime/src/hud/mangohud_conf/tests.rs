@@ -382,3 +382,20 @@ fn renders_vsync_benchmark_logging_and_extended_metrics() {
     assert!(!conf_default.contains("vsync="));
     assert!(!conf_default.contains("gl_vsync="));
 }
+
+#[test]
+fn custom_metric_order_is_stable_and_forward_compatible() {
+    let p = MangoHudProfile {
+        gpu_stats: true,
+        cpu_stats: true,
+        fps: true,
+        resolution: true,
+        metric_order: vec![2, 9, 2, 3],
+        ..Default::default()
+    };
+    let mut text = String::new();
+    render_preset_body(&mut text, &p);
+    let offsets = ["fps\n", "resolution\n", "gpu_stats\n", "cpu_stats\n"]
+        .map(|needle| text.find(needle).unwrap());
+    assert!(offsets.is_sorted());
+}

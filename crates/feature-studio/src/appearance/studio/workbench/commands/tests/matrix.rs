@@ -248,6 +248,7 @@ fn styles(surface: Surface, scene: &Scene, node: &Node) {
                     | "stroke"
                     | "art"
                     | "widget"
+                    | "title_links"
                     | "dock"
                     | "spotlight"
                     | "deck"
@@ -276,6 +277,9 @@ fn styles(surface: Surface, scene: &Scene, node: &Node) {
                     )
                     .is_some(),
                     "widget" => style.widget.unwrap_or_default() != scenes::Widget::Playtime,
+                    "title_links" => style
+                        .title_links
+                        .is_some_and(|links| links.iter().next().is_some()),
                     "dock" => {
                         prepared
                             .native_style(&profile(), node.kind, facts(true))

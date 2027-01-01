@@ -81,6 +81,7 @@ use crate::external_launch::{
     blocked_by_viewer_mode, confirm_link_launch, launch_from_outside, open_launcher,
 };
 use crate::shell::AppShell;
+use crate::tray_hide::schedule_art_burst_reclaim;
 
 /// Requests from outside the GPUI thread (tray, second instances).
 #[derive(Debug, Clone)]
@@ -249,7 +250,7 @@ fn main() -> Result<()> {
         })?;
     }
 
-    let (assets, apply_boot) = helpers::prepare_assets(&cli, &backend);
+    let (icon_overlay, assets) = icons::IroriAssets::shared();
     let application = gpui_kit::application().with_assets(assets);
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
@@ -259,6 +260,7 @@ fn main() -> Result<()> {
     application.on_reopen(move |_| {
         let _ = reopen_tx.unbounded_send(ShellCommand::Show);
     });
+    let apply_boot = helpers::prepare_boot_safety(&cli, icon_overlay, &backend);
     application.run(move |cx| {
         gpui_kit::init(cx);
         crash::install_pending(last_crash, cx);
@@ -268,9 +270,7 @@ fn main() -> Result<()> {
         irori_ui::hooks::install(stores::hooks(&backend), cx);
         irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
         irori_ui::art_picker::install(irori_import_dialogs::open_art_picker_dialog, cx);
-        irori_ui::art::set_burst_drain_hook(|cx| {
-            cx.defer(crate::tray_hide::schedule_art_burst_reclaim);
-        });
+        irori_ui::art::set_burst_drain_hook(|cx| cx.defer(schedule_art_burst_reclaim));
         registry::init_features(cx);
         irori_game::install_hooks(stores::game_hooks(), cx);
         registry::install_feature_store_handles(cx);
@@ -644,7 +644,7 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     if cli.addon.is_some() {
         open_route(app, Route::Settings("addons".into()), cx);
     }
-    #[cfg(feature = "feature-extensions")]
+    #[cfg(any(feature = "feature-extensions", feature = "feature-studio"))]
     helpers::open_cli_addons(cli, |f| open_deferred_dialog(app, cx, f));
     if let Some(id) = &cli.launch {
         if cli.launch_from_link {

@@ -240,6 +240,7 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
             local.widget = None;
             local.art = None;
             local.dock = None;
+            local.title_links = None;
             local.spotlight = None;
             local.rounding = None;
             local.stroke = None;

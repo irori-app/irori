@@ -224,13 +224,13 @@ impl Sheet {
             .when(compact, |v| {
                 v.child(muted(cx, t("addons.studio.compact_view")))
             })
-            .children(
-                prepared
-                    .root
-                    .as_ref()
-                    .and_then(|root| plan.caption_conflict(root))
-                    .map(|(a, b)| muted(cx, format!("{} · {a} / {b}", t("addons.scene.overlap")))),
-            )
+            .children(caption_warning(prepared, &plan, cx))
+            .children(navigation::title(
+                &plan,
+                ws,
+                scale,
+                (!self.busy && !display_only).then_some(cx),
+            ))
             .child(
                 div()
                     .relative()
@@ -571,7 +571,8 @@ pub(super) fn sample_block(
     } else if let Some(metrics) = rail
         && let Some(host) = prepared.template.rail()
     {
-        sample = sample.child(rail_sample(host, metrics, p, scale, accent));
+        let row = draw_rail(host, metrics, p, ws, interaction, scale, accent);
+        sample = sample.child(row);
     } else if p.kind == Kind::Rows
         && let Some(metrics) = spacing
     {
@@ -696,3 +697,43 @@ fn host_sample(
 mod chrome;
 use chrome::*;
 mod deck;
+
+fn caption_warning(
+    prepared: &Prepared,
+    plan: &geometry::Plan<'_>,
+    cx: &App,
+) -> Option<gpui_kit::Div> {
+    let (a, b) = plan.caption_conflict(prepared.root.as_ref()?)?;
+    Some(muted(
+        cx,
+        format!("{} · {a} / {b}", t("addons.scene.overlap")),
+    ))
+}
+
+fn draw_rail(
+    host: scenes::Rail,
+    metrics: scenes::Spacing,
+    p: &Placed<'_>,
+    ws: &Workspace,
+    interaction: Interaction<'_, '_>,
+    scale: f32,
+    accent: gpui_kit::Hsla,
+) -> AnyElement {
+    if host != scenes::Rail::NAVIGATION || p.kind != Kind::Links {
+        return rail_sample(host, metrics, p, scale, accent).into_any_element();
+    }
+    let cx = match interaction {
+        Interaction::Select(cx) if ws.edit_links(p.id) => Some(cx),
+        _ => None,
+    };
+    let wide = matches!(p.style.dock, Some(scenes::Dock::Top | scenes::Dock::Bottom));
+    navigation::sample(
+        false,
+        p.style.title_links.unwrap_or_default(),
+        ws,
+        cx,
+        scale,
+        metrics.gap,
+        wide,
+    )
+}
