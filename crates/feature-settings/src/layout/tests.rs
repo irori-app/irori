@@ -448,3 +448,23 @@ fn game_performance_tabs_for(is_steam: bool, supports_optiscaler: bool) -> Vec<S
         })
         .collect()
 }
+
+#[test]
+fn compact_fields_keep_platform_filters_and_independent_neighbors() {
+    let paths = [
+        "iroriUseDxmt",
+        "iroriDxmtVersion",
+        "eacRuntime",
+        "battlEyeRuntime",
+        "addDesktopShortcuts",
+        "addSteamShortcuts",
+        "iroriShortcutIconFromExe",
+    ];
+    let fields = paths.map(|path| find(path).unwrap());
+    let groups: Vec<_> = compact::groups(&fields).map(|g| g.len()).collect();
+    assert_eq!(groups, [2, 2, 2, 1]);
+    // With the first member hidden, the version must survive as a standalone control.
+    let filtered: Vec<_> = fields.into_iter().skip(1).collect();
+    let groups: Vec<_> = compact::groups(&filtered).map(|g| g.len()).collect();
+    assert_eq!(groups, [1, 2, 2, 1]);
+}

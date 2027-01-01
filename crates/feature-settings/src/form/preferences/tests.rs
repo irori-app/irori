@@ -94,6 +94,15 @@ fn library_exposes_real_removed_entries_and_disclosures(cx: &mut TestAppContext)
     assert!(folders.right() <= nav.left());
     click(&mut vcx, "pref-open-settings.group.new_installs");
     assert!(vcx.debug_bounds("row-addDesktopShortcuts").is_some());
+    let group = vcx.debug_bounds("compact-addDesktopShortcuts").unwrap();
+    for id in [
+        "row-addDesktopShortcuts",
+        "row-addStartMenuShortcuts",
+        "row-addSteamShortcuts",
+    ] {
+        let member = vcx.debug_bounds(id).unwrap();
+        assert!(group.contains(&member.center()), "{id}");
+    }
     vcx.update(|_, cx| {
         models(cx).library.clone().update(cx, |lib, cx| {
             std::sync::Arc::make_mut(&mut lib.user).removed.insert(
@@ -222,6 +231,10 @@ fn rating_system_follows_the_age_rating_switch(cx: &mut TestAppContext) {
             })
         });
         redraw(&mut vcx);
+        assert_eq!(
+            vcx.debug_bounds("compact-iroriUi.showAgeRatings").is_some(),
+            show
+        );
         assert_eq!(
             vcx.debug_bounds("row-iroriUi.ageRatingBoard").is_some(),
             show
@@ -658,4 +671,46 @@ fn only_changes_excludes_unmodified_controls_and_can_be_cleared(cx: &mut TestApp
     });
     click(&mut vcx, "settings-only-changed");
     assert!(vcx.debug_bounds("startup-banner").is_some());
+}
+
+#[gpui_kit::test]
+fn compact_preferences_follow_conditional_fields(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |w, cx| SettingsView::new("general/app".into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1440.), px(1800.)));
+    let form = vcx.read(|cx| view.read(cx).app_form().clone());
+    for (route, field, row, group, dependent, on, off) in [
+        (
+            "general/app",
+            "iroriUi.quickLaunchShortcut",
+            "row-iroriUi.quickLaunchShortcut",
+            "compact-iroriUi.quickLaunchShortcut",
+            "row-panel.quick_launch",
+            serde_json::json!(true),
+            serde_json::json!(false),
+        ),
+        (
+            "general/big-picture",
+            "iroriBigPicture.idleMinutes",
+            "row-iroriBigPicture.idleMinutes",
+            "compact-iroriBigPicture.idleMinutes",
+            "row-iroriBigPicture.idleScreen",
+            serde_json::json!(5),
+            serde_json::json!(0),
+        ),
+    ] {
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section(route, w, cx)));
+        for (value, visible) in [(on, true), (off, false)] {
+            vcx.update(|w, cx| form.update(cx, |f, cx| f.write_for_test(field, value, w, cx)));
+            redraw(&mut vcx);
+            assert!(vcx.debug_bounds(row).is_some());
+            assert_eq!(
+                vcx.debug_bounds(dependent).is_some(),
+                visible,
+                "{dependent}"
+            );
+            assert_eq!(vcx.debug_bounds(group).is_some(), visible, "{field}");
+        }
+    }
+    assert!(vcx.debug_bounds("compact-iroriBigPicture.sounds").is_some());
 }

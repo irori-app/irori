@@ -30,20 +30,9 @@ use irori_ui::{
     theme::UiColors,
 };
 
-const LOOK: [(&str, &str); 4] = [
-    ("look-tab-0", "settings.group.theme"),
-    ("look-tab-1", "settings.pref.background"),
-    ("look-tab-2", "settings.group.interface"),
-    ("look-tab-3", "settings.pref.game"),
-];
-const SCREEN: [(&str, &str); 4] = [
-    ("big-screen-start", "settings.pref.start_sound"),
-    ("big-screen-look", "settings.pref.visual"),
-    ("big-screen-nav", "settings.big_screen.navigation"),
-    ("big-screen-game", "settings.big_screen.during"),
-];
-
-use irori_settings_registry::layout::preferences::{area, folded, position, tab};
+use irori_settings_registry::layout::preferences::{
+    LOOK, SCREEN, area, folded, ordered_fields, position, tab,
+};
 
 impl SettingsForm {
     pub(crate) fn preference_scroll(&self) -> &gpui_kit::ScrollHandle {
@@ -321,15 +310,7 @@ impl SettingsForm {
         if collapsed {
             return card;
         }
-        let mut rows: Vec<_> = fields.iter().copied().filter(|f| area(f) == key).collect();
-        if key == "settings.group.sunshine" {
-            rows.sort_by_key(|f| match f.path {
-                "iroriSunshine.enabled" => 0,
-                "iroriSunshine.address" => 1,
-                "panel.sunshine" => 2,
-                _ => 3,
-            });
-        }
+        let rows = ordered_fields(key, fields);
         let mut index = 0;
         while index < rows.len() {
             let f = rows[index];
@@ -339,7 +320,14 @@ impl SettingsForm {
                 index += 1;
                 continue;
             }
-            let content = if path == "panel.libraryFolders" {
+            let content = if let Some(group) = rows
+                .get(index..)
+                .and_then(|tail| crate::layout::compact::groups(tail).next())
+                .filter(|g| g.len() > 1)
+            {
+                index += group.len();
+                self.compact_row(group, Some(&self.prefs_scroll), window, cx)
+            } else if path == "panel.libraryFolders" {
                 index += 1;
                 Self::folders_shortcut(cx)
             } else if matches!(

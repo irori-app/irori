@@ -45,6 +45,16 @@ fn compatibility_separates_graphics_from_wine_libraries_without_changing_default
     click(&mut vcx, "wine-libraries");
     assert!(vcx.debug_bounds("row-autoInstallDxvk").is_some());
     assert!(vcx.debug_bounds("row-autoInstallVkd3d").is_some());
+    for selector in [
+        "compact-autoInstallDxvk",
+        "compact-autoInstallVkd3d",
+        "compact-eacRuntime",
+        "row-iroriDxvkVersion",
+        "row-iroriVkd3dVersion",
+        "row-battlEyeRuntime",
+    ] {
+        assert!(vcx.debug_bounds(selector).is_some(), "{selector}");
+    }
     click(&mut vcx, "wine-libraries");
     assert!(vcx.debug_bounds("row-autoInstallDxvk").is_none());
     vcx.read(|cx| {

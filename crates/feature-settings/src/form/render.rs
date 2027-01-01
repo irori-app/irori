@@ -11,7 +11,7 @@ use gpui_kit::{
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 
-use crate::registry::{CustomKind, FieldKind, FieldSpec, PanelKind, PanelLayoutMode};
+use crate::registry::{CustomKind, FieldKind, FieldSpec, PanelLayoutMode};
 use crate::widgets::{
     PairedRow, RowState, SegmentedOption, capsule_choice_gated, field_row, group_header,
     group_panel, paired_field_row, section_heading,
@@ -170,10 +170,11 @@ impl SettingsForm {
                 .into_any_element(),
         )
     }
-    pub(super) fn render_field(
+    pub(super) fn field_layout(
         &self,
         spec: &'static FieldSpec,
         narrow_rail: bool,
+        compact: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -253,17 +254,22 @@ impl SettingsForm {
             changed_from_default,
             disabled_reason,
             error: self.errors.get(spec.path).cloned(),
-            stacked: matches!(
-                path,
-                "iroriUmuId" | "iroriDxvkVersion" | "iroriVkd3dVersion" | "iroriDxmtVersion"
-            ) || super::render_controls::full_width_text(path)
+            compact_switch: compact
+                && matches!(spec.kind, FieldKind::Toggle)
+                && !crate::layout::compact::version_switch(path),
+            stacked: compact
+                || matches!(
+                    path,
+                    "iroriUmuId" | "iroriDxvkVersion" | "iroriVkd3dVersion" | "iroriDxmtVersion"
+                )
+                || super::render_controls::full_width_text(path)
                 || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
             ..RowState::default()
         };
         let control = if path == "iroriShaderCacheSize" {
             self.shader_cache_control(spec, disabled, &mut row, window, cx)
         } else {
-            self.render_control(spec, disabled, false, Some(&mut row), window, cx)
+            self.render_control(spec, disabled, compact, Some(&mut row), window, cx)
         };
         let highlighted = self.highlighted_field == Some(path);
         let theme = cx.theme();
@@ -755,7 +761,7 @@ impl SettingsForm {
                 first_group = false;
             }
             let first = rows.is_none();
-            let attached_inset = is_attached_inset(spec.kind);
+            let attached_inset = super::control_helpers::is_attached_inset(spec.kind);
             let row_content = self.render_next_row(
                 fields,
                 &mut i,
@@ -784,17 +790,4 @@ impl SettingsForm {
         }
         body.children(rows)
     }
-}
-
-fn is_attached_inset(kind: FieldKind) -> bool {
-    matches!(
-        kind,
-        FieldKind::Panel(
-            PanelKind::Igdb
-                | PanelKind::LaunchBox
-                | PanelKind::ArtworkBacklog
-                | PanelKind::Sunshine
-                | PanelKind::ScreenScraper
-        )
-    )
 }

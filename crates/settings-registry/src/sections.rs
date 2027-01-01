@@ -8,6 +8,21 @@ use irori_ui::nav;
 use crate::FieldSection;
 use crate::english;
 
+pub const PLAYBACK: [&str; 4] = [
+    "iroriAmbientMedia.scope",
+    "iroriAmbientMedia.gamePreviews",
+    "iroriAmbientMedia.previewDelayMs",
+    "iroriAmbientMedia.storeTrailerFallback",
+];
+
+pub const AUDIO: [&str; 5] = [
+    "iroriAmbientMedia.previewSound",
+    "iroriAmbientMedia.previewVolume",
+    "iroriAmbientMedia.collectionMusic",
+    "iroriAmbientMedia.themeMusic",
+    "iroriAmbientMedia.musicVolume",
+];
+
 /// Artwork controls shown alongside playback and audio.
 pub const PLAYBACK_IMAGES: [&str; 3] = [
     "iroriPhysicalMediaLogos",

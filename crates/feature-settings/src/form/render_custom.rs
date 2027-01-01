@@ -87,6 +87,7 @@ impl SettingsForm {
         h_flex()
             .gap_3()
             .w_80()
+            .max_w_full()
             .child(if inactive {
                 Slider::new(state)
                     .disabled(true)
@@ -306,7 +307,7 @@ impl SettingsForm {
             }
             CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {
                 Some(state) => capsule_input_shell(cx)
-                    .w_64()
+                    .w_full()
                     .child(
                         Select::new(state)
                             .id(path)

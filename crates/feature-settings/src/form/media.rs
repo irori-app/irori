@@ -121,21 +121,7 @@ fn source_path(key: &str) -> Option<&'static str> {
     })
 }
 
-const PLAYBACK: [&str; 4] = [
-    "iroriAmbientMedia.scope",
-    "iroriAmbientMedia.gamePreviews",
-    "iroriAmbientMedia.previewDelayMs",
-    "iroriAmbientMedia.storeTrailerFallback",
-];
-use irori_settings_registry::sections::PLAYBACK_IMAGES as IMAGES;
-const AUDIO: [&str; 5] = [
-    "iroriAmbientMedia.previewSound",
-    "iroriAmbientMedia.previewVolume",
-    "iroriAmbientMedia.collectionMusic",
-    "iroriAmbientMedia.themeMusic",
-    "iroriAmbientMedia.musicVolume",
-];
-
+use irori_settings_registry::sections::{AUDIO, PLAYBACK, PLAYBACK_IMAGES as IMAGES};
 impl MediaPage {
     pub(super) fn reveal(&mut self, path: &'static str) {
         self.display = path.starts_with("iroriAmbientMedia.") || IMAGES.contains(&path);
@@ -408,13 +394,20 @@ impl SettingsForm {
                 .child(Icon::new(icon).text_color(cx.theme().primary))
                 .child(title),
         );
-        for path in paths {
-            if let Some(field) = fields.iter().copied().find(|f| f.path == *path) {
-                let row = self.render_field(field, true, window, cx);
-                panel = panel
-                    .child(hairline(cx))
-                    .child(self.media.position.target(path, row));
-            }
+        let visible: Vec<_> = paths
+            .iter()
+            .filter_map(|path| fields.iter().copied().find(|f| f.path == *path))
+            .collect();
+        for group in crate::layout::compact::groups(&visible) {
+            let row = if let [field] = group {
+                self.media
+                    .position
+                    .target(field.path, self.render_field(field, true, window, cx))
+                    .into_any_element()
+            } else {
+                self.compact_row(group, Some(&self.media.position), window, cx)
+            };
+            panel = panel.child(hairline(cx)).child(row);
         }
         panel
     }

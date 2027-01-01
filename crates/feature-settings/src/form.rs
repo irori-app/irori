@@ -4,6 +4,7 @@
 mod actions;
 mod bento;
 mod changed_view;
+mod compact;
 mod control_helpers;
 mod controls;
 mod disclosures;

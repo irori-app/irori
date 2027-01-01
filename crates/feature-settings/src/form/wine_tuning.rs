@@ -29,6 +29,19 @@ use super::{FormTarget, PrefixAction, SettingsForm, wave_card::card};
 const WINE_TWO_COL_MIN_REM: f32 = 68.;
 
 impl SettingsForm {
+    fn wine_rows(
+        &self,
+        fields: &[&'static FieldSpec],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui_kit::AnyElement> {
+        crate::layout::compact::groups(fields)
+            .map(|group| match group {
+                [field] => self.render_field(field, true, window, cx),
+                _ => self.compact_row(group, None, window, cx),
+            })
+            .collect()
+    }
     /// Dedicated responsive Compatibility layout shared by `Game Settings` and
     /// `Settings -> Game defaults`: `Runner & prefix` on the left, consolidated
     /// `Runtime tuning` + collapsible `Advanced` disclosure on the right (or
@@ -109,13 +122,16 @@ impl SettingsForm {
         });
         let tuning =
             self.render_wine_tuning_card(active_fields, two_col && first_tight, window, cx);
-        let mut ac = Vec::new();
-        for spec in active_fields.iter().filter(|f| {
-            matches!(
-                f.path,
-                "eacRuntime" | "battlEyeRuntime" | "disableUMU" | "iroriUmuId" | "panel.umu"
-            )
-        }) {
+        let runtimes: Vec<_> = active_fields
+            .iter()
+            .copied()
+            .filter(|f| matches!(f.path, "eacRuntime" | "battlEyeRuntime"))
+            .collect();
+        let mut ac = self.wine_rows(&runtimes, window, cx);
+        for spec in active_fields
+            .iter()
+            .filter(|f| matches!(f.path, "disableUMU" | "iroriUmuId" | "panel.umu"))
+        {
             if spec.path == "panel.umu" {
                 ac.push(
                     div()
@@ -132,11 +148,7 @@ impl SettingsForm {
             }
         }
         let security = (!ac.is_empty()).then(|| {
-            let paths = active_fields
-                .iter()
-                .filter(|f| matches!(f.path, "eacRuntime" | "battlEyeRuntime"))
-                .map(|f| f.path)
-                .collect();
+            let paths = runtimes.iter().map(|f| f.path).collect();
             super::wave_card::card_with_action(
                 if active_fields.iter().any(|f| f.path == "disableUMU") {
                     format!("{} · UMU", t("settings.group.anti_cheat")).into()

@@ -1,6 +1,35 @@
 //! Group placement shared by the preference cards and field navigation.
 use crate::FieldSpec;
 
+pub const LOOK: [(&str, &str); 4] = [
+    ("look-tab-0", "settings.group.theme"),
+    ("look-tab-1", "settings.pref.background"),
+    ("look-tab-2", "settings.group.interface"),
+    ("look-tab-3", "settings.pref.game"),
+];
+pub const SCREEN: [(&str, &str); 4] = [
+    ("big-screen-start", "settings.pref.start_sound"),
+    ("big-screen-look", "settings.pref.visual"),
+    ("big-screen-nav", "settings.big_screen.navigation"),
+    ("big-screen-game", "settings.big_screen.during"),
+];
+
+pub fn ordered_fields(key: &str, fields: &[&'static FieldSpec]) -> Vec<&'static FieldSpec> {
+    let mut rows: Vec<_> = fields.iter().copied().filter(|f| area(f) == key).collect();
+    if key == "settings.group.sunshine" {
+        rows.sort_by_key(|f| match f.path {
+            "iroriSunshine.enabled" => 0,
+            "iroriSunshine.address" => 1,
+            "panel.sunshine" => 2,
+            _ => 3,
+        });
+    }
+    if key == "settings.group.new_installs" {
+        rows.sort_by_key(|f| f.path == "iroriShortcutIconFromExe");
+    }
+    rows
+}
+
 pub fn area(f: &FieldSpec) -> &'static str {
     match f.path {
         "iroriUi.heroBannerStrength" | "iroriUi.showHeroLogos" => "settings.pref.game",
