@@ -105,7 +105,12 @@ impl LibraryView {
                 (Key::View, look),
             ]);
             items.extend(trailing.buttons);
-            let rows = bar::rows(&self.ui_prefs.library_toolbar, items);
+            let rows = bar::rows(
+                &self.ui_prefs.library_toolbar,
+                items,
+                self.spotlight_game().map(|g| g.title.as_str()),
+                self.search_open || !filter.query.is_empty(),
+            );
             let strip = self
                 .tab_strip(vec![rows], cx)
                 .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Tabs))

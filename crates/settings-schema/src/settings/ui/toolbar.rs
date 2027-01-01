@@ -118,6 +118,10 @@ pub enum LibraryControl {
     Widgets,
     Refresh,
     Add,
+    Downloads,
+    Settings,
+    Selection,
+    Clock,
 }
 
 /// Quarter-rem increments. Missing dimensions retain the native intrinsic size.
@@ -127,20 +131,46 @@ pub struct Placement {
     pub row: u8,
     pub width: Option<u8>,
     pub height: Option<u8>,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub caption: Option<bool>,
 }
 
 impl Placement {
     pub fn new(key: LibraryControl) -> Self {
         Self {
+            hidden: matches!(
+                key,
+                LibraryControl::Downloads
+                    | LibraryControl::Settings
+                    | LibraryControl::Selection
+                    | LibraryControl::Clock
+            ),
+            caption: None,
             key,
             row: 0,
             width: None,
             height: None,
         }
     }
+    pub fn show_text(&self) -> bool {
+        self.caption.unwrap_or(matches!(
+            self.key,
+            LibraryControl::Tab(_)
+                | LibraryControl::View
+                | LibraryControl::Account
+                | LibraryControl::Add
+                | LibraryControl::Selection
+                | LibraryControl::Clock
+        ))
+    }
     pub fn min_width(&self) -> u8 {
         match self.key {
+            LibraryControl::Tab(_) if !self.show_text() => 8,
             LibraryControl::Tab(_) => 28,
+            LibraryControl::Selection => 32,
+            LibraryControl::Clock => 16,
             LibraryControl::Account | LibraryControl::View => 32,
             LibraryControl::Add => 24,
             _ => 6,
@@ -220,6 +250,19 @@ impl LibraryToolbar {
 }
 
 impl LibraryToolbar {
+    pub fn visible_tabs(&self, tabs: Vec<TabKey>) -> Vec<TabKey> {
+        if self.is_empty() {
+            return tabs;
+        }
+        let items = tabs
+            .into_iter()
+            .map(|k| (LibraryControl::Tab(k.clone()), k))
+            .collect();
+        self.arrange(items)
+            .into_iter()
+            .filter_map(|(p, k)| (!p.hidden).then_some(k))
+            .collect()
+    }
     pub fn move_tab(&self, from: &TabKey, to: &TabKey) -> Option<Self> {
         if self.is_empty() || from == to {
             return None;

@@ -45,6 +45,8 @@ fn toolbar_keeps_independent_sizes_and_rows_after_reload() {
 #[test]
 fn toolbar_bounds_untrusted_dimensions_and_skips_duplicate_controls() {
     let slot = Placement {
+        hidden: false,
+        caption: None,
         key: Search,
         row: 255,
         width: Some(0),
@@ -70,4 +72,21 @@ fn toolbar_dragging_new_tab_preserves_actions_and_target_row() {
     assert_eq!(moved.0[1].key, Tab(TabKey::Favorites));
     assert_eq!(moved.0[1].row, 2);
     assert_eq!(layout.0.len(), 2);
+}
+
+#[test]
+fn toolbar_hidden_tabs_are_skipped_by_controller_and_extra_actions_opt_in() {
+    let mut first = Placement::new(Tab(TabKey::Installed));
+    first.hidden = true;
+    let layout = LibraryToolbar(vec![first, Placement::new(Tab(TabKey::Favorites))].into());
+    assert_eq!(
+        layout.visible_tabs(vec![TabKey::All, TabKey::Installed, TabKey::Favorites]),
+        [TabKey::Favorites, TabKey::All]
+    );
+    for key in [Clock, Settings, Downloads, Selection] {
+        assert!(Placement::new(key).hidden);
+    }
+    let old: Placement = serde_json::from_str(r#"{"key":"search","row":1}"#).unwrap();
+    assert!(!old.hidden);
+    assert_eq!(old.caption, None);
 }

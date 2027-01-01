@@ -131,7 +131,7 @@ impl Editor {
         let accent = cx.theme().primary;
         let active = i == self.active;
         let bg = cx.theme().secondary;
-        let show = matches!(p.key, Key::Tab(_) | Key::View | Key::Account | Key::Add);
+        let show = p.show_text();
         h_flex()
             .id(("bar-slot", i))
             .debug_selector(move || format!("bar-slot-{i}"))
@@ -148,6 +148,7 @@ impl Editor {
             .bg(if active { accent.opacity(0.16) } else { bg })
             .when(active, |el| el.text_color(accent))
             .hover(move |s| s.border_color(accent))
+            .when(p.hidden, |el| el.opacity(0.45))
             .cursor_pointer()
             .h(rems(p.height_rem().unwrap_or(2.)))
             .max_w_full()
@@ -305,6 +306,42 @@ impl Render for Editor {
                     .gap_2()
                     .child(Icon::new(icon).small())
                     .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
+                        CapsuleBtn::outline(
+                            "bar-visibility",
+                            t(if p.hidden {
+                                "library.filters.hidden.show"
+                            } else {
+                                "library.filters.hidden.hide"
+                            }),
+                        )
+                        .debug("bar-visibility")
+                        .on_press(cx.listener(|ed, _, _, cx| {
+                            let p = &mut ed.slots[ed.active];
+                            p.hidden = !p.hidden;
+                            ed.dirty = true;
+                            cx.notify()
+                        })),
+                    )
+                    .when(!matches!(p.key, Key::Selection | Key::Clock), |el| {
+                        el.child(
+                            CapsuleBtn::outline(
+                                "bar-caption",
+                                if p.show_text() {
+                                    t("addons.shelf.icons")
+                                } else {
+                                    t("addons.scene.block.library.edit.field.title")
+                                },
+                            )
+                            .debug("bar-caption")
+                            .on_press(cx.listener(|ed, _, _, cx| {
+                                let p = &mut ed.slots[ed.active];
+                                p.caption = Some(!p.show_text());
+                                ed.dirty = true;
+                                cx.notify()
+                            })),
+                        )
+                    })
                     .child(moves),
             )
             .child(
