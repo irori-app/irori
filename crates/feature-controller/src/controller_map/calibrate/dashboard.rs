@@ -84,8 +84,12 @@ impl ButtonMapPanel {
         };
         let dur = Duration::from_millis(pattern_spec(pattern).1);
         let scale = f32::from(self.calibrate.rumble_intensity_pct.clamp(10, 100)) / 100.0;
+        let Some(pad) = crate::controllers::active_controller(cx) else {
+            return;
+        };
         gamepad::trigger_rumble(
-            RumbleCommand::with_pattern(strong * scale, weak * scale, dur, pattern),
+            RumbleCommand::with_pattern(strong * scale, weak * scale, dur, pattern)
+                .for_controller(&pad),
             cx,
         );
         self.calibrate.rumble_visual = Some((side, Instant::now() + dur));
@@ -423,7 +427,13 @@ impl ButtonMapPanel {
                 };
                 v_flex()
                     .flex_1()
-                    .min_w(rems(2.15))
+                    .min_w(rems(
+                        if matches!(btn, PadButton::Select | PadButton::Start) {
+                            3.7
+                        } else {
+                            2.15
+                        },
+                    ))
                     .gap_1()
                     .items_center()
                     .child(div().w_full().h(rems(0.24)).rounded_full().bg(bar_c))
@@ -531,7 +541,7 @@ impl ButtonMapPanel {
                 "cal-rumble-run",
                 V::Primary,
                 IconName::Vibrate,
-                "settings.subtab.controller.test",
+                "settings.controller_map.overview.test_rumble",
             )
         };
         let mut test_action = btn_ic(

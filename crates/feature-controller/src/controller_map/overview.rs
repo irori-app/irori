@@ -338,26 +338,6 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
     ) -> (AnyElement, AnyElement) {
         let muted = UiColors::of(cx).muted;
-        let rumble_btn = active_controller(cx)
-            .is_some_and(|p| p.rumble_supported)
-            .then(|| {
-                let lbl = t(if self.is_overview_rumbling() {
-                    "settings.controller_map.cal.rumble_vibrating"
-                } else {
-                    "settings.controller_map.overview.test_rumble"
-                });
-                btn_ic(
-                    "overview-test-rumble",
-                    CapsuleBtnVariant::Outline,
-                    Size::XSmall,
-                    IconName::Vibrate,
-                    Some(lbl),
-                    cx.listener(|this, _, _, cx| this.trigger_overview_rumble(cx)),
-                )
-                .dbg("overview-test-rumble")
-                .into_any_element()
-            });
-
         let resolved_btn = map
             .button_for(GamepadInput::Confirm, actual)
             .unwrap_or(PadButton::South);
@@ -484,16 +464,24 @@ impl ButtonMapPanel {
                 .children(reset_btn)
                 .into_any_element()
         };
-        let strip = render_controller_strip(
-            controllers,
-            ControllerStripSpec {
-                id_prefix: "overview-controllers",
-                extra_action: rumble_btn,
-                footer: None,
-            },
-            Some(notify_refresh(cx)),
-            cx,
-        );
+        let strip = if self.devices_only {
+            irori_ui_dialogs::controller_ui::strip::render_grid_toolbar(
+                controllers,
+                notify_refresh(cx),
+                cx,
+            )
+        } else {
+            render_controller_strip(
+                controllers,
+                ControllerStripSpec {
+                    id_prefix: "overview-controllers",
+                    extra_action: None,
+                    footer: None,
+                },
+                Some(notify_refresh(cx)),
+                cx,
+            )
+        };
         (strip, footer)
     }
 
@@ -637,7 +625,7 @@ impl ButtonMapPanel {
                     prefs,
                     shown,
                     (avail_w_rem, vis_h_rem),
-                    strip,
+                    (&controllers, strip),
                     controls,
                     cx,
                 );

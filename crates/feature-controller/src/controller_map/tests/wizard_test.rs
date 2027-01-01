@@ -245,6 +245,14 @@ fn compact_test_window_keeps_both_measurements_together_below_the_diagram(cx: &m
     assert_eq!(left.origin.y, right.origin.y);
     assert!(pad.bottom() <= left.origin.y);
     assert!(left.right() <= right.origin.x);
+    for _ in 0..3 {
+        for expected in [true, false] {
+            let hit = vcx.debug_bounds("controller-input-test").unwrap().center();
+            vcx.simulate_click(hit, gpui_kit::Modifiers::default());
+            vcx.run_until_parked();
+            vcx.read(|cx| assert_eq!(gamepad::is_capturing(cx), expected));
+        }
+    }
 }
 
 #[gpui_kit::test]
@@ -268,7 +276,16 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
         );
         assert_eq!(panel.read(cx).base_svgs.len(), 1);
     });
-    let sheet = cx.read(|cx| panel.read(cx).live_sheet.as_ref().unwrap().3.clone());
+    let sheet = cx.read(|cx| {
+        panel
+            .read(cx)
+            .live_sheets
+            .values()
+            .next()
+            .unwrap()
+            .2
+            .clone()
+    });
 
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |this, cx| {
@@ -297,12 +314,21 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
         );
         assert!(std::sync::Arc::ptr_eq(
             &sheet,
-            &p.live_sheet.as_ref().unwrap().3
+            &p.live_sheets.values().next().unwrap().2
         ));
         assert_eq!(p.calibrate.tested_count(), 1);
         assert!((p.calibrate.left_trigger_peak() - 1.0).abs() < 1e-4);
     });
 
+    // A route change ends capture. Re-entering the same cached tester must rearm it.
+    cx.update(|cx| irori_ui::navigate(irori_ui::Route::Settings("controller/overview".into()), cx));
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert!(!gamepad::is_capturing(cx));
+        assert!(!panel.read(cx).telemetry_active);
+    });
+    cx.update(|cx| panel.update(cx, |p, cx| p.set_telemetry_active(true, cx)));
+    cx.read(|cx| assert!(gamepad::is_capturing(cx)));
     // Leaving Test tab releases capture cleanly.
     cx.update(|cx| {
         panel.update(cx, |this, cx| {

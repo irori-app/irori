@@ -20,7 +20,6 @@ use irori_ui::theme::UiColors;
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, neutral_pill_tag};
 use irori_ui_dialogs::controller_ui::render_text_keycap;
 
-use super::super::calibrate::RumbleSide;
 use super::super::stage::OverlaySpec;
 use super::super::{
     ButtonMapPanel, Job, card_box, col, studio_halo_backdrop, studio_svg_colours, wrap_row,
@@ -503,7 +502,7 @@ impl ButtonMapPanel {
             active: &active_parts,
             remapped_mask: 0,
             live,
-            rumble: self.is_overview_rumbling().then_some(RumbleSide::Both),
+            rumble: None,
         };
         let overlays = self.build_front_overlays(&spec, cx);
         let svg_layer = div()

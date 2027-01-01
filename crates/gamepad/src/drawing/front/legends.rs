@@ -60,18 +60,23 @@ pub(super) fn write(
     let (label, scale) = match button {
         RightStickClick if shape == Shape::SteamController => ("RP", 0.92),
         LeftStickClick | RightStickClick if shape == Shape::Offset => return Ok(()),
-        LeftTrigger | RightTrigger if shape == Shape::Offset => (family.button_label(button), 0.77),
-        LeftShoulder | RightShoulder if shape == Shape::Offset => {
-            (family.button_label(button), 0.84)
-        }
+        LeftTrigger | RightTrigger => (family.button_label(button), 0.76),
+        LeftShoulder | RightShoulder => (family.button_label(button), 0.84),
         Guide | Start | Select | DPadUp | DPadDown | DPadLeft | DPadRight => return Ok(()),
         South | East | West | North => (family.button_label(button), 1.22),
         _ => (family.button_label(button), 0.92),
     };
+    let angle = match button {
+        LeftTrigger if shape == Shape::PlayStation => -10,
+        RightTrigger if shape == Shape::PlayStation => 10,
+        LeftTrigger | LeftShoulder => -5,
+        RightTrigger | RightShoulder => 5,
+        _ => 0,
+    };
     let colour = ink.unwrap_or_else(|| colour(shape, button));
     write!(
         out,
-        r#"<g transform="scale({scale})" fill="none" stroke="{colour}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">"#
+        r#"<g transform="rotate({angle}) scale({scale})" fill="none" stroke="{colour}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">"#
     )?;
     let mut x = if label.chars().count() == 2 { -8 } else { 0 };
     for letter in label.chars() {

@@ -1,5 +1,6 @@
 //! Hero interactive controller diagram stage for `In-game remaps` and `Test`.
 
+mod gallery;
 mod live;
 mod overlays;
 
@@ -31,10 +32,10 @@ use super::calibrate::{self, RumbleSide};
 use super::universal::bindings;
 use super::wizard::{calibration_button_name, calibration_cap_label};
 use super::{
-    ButtonMapPanel, PanelMode, abs_rect, btn_ic, btn_xs, col, dot, game_and_test_lit_parts,
-    is_round_button, layout_family_name, panel_card, render_glyph_dropdown, render_keycap, row,
-    row_between, stage_viewport_rems, studio_halo_backdrop, studio_svg_colours, txt_xs,
-    txt_xs_bold, wizard, wrap_row,
+    ButtonMapPanel, CapBtnExt as _, PanelMode, abs_rect, btn_ic, btn_xs, col, dot,
+    game_and_test_lit_parts, is_round_button, layout_family_name, panel_card,
+    render_glyph_dropdown, render_keycap, row, row_between, stage_viewport_rems,
+    studio_halo_backdrop, studio_svg_colours, txt_xs, txt_xs_bold, wizard, wrap_row,
 };
 use irori_settings_schema::controller_prefs::universal::Layout;
 
@@ -130,92 +131,6 @@ impl ButtonMapPanel {
             .h(rems(height))
             .child(img(image).size_full())
             .children(keys)
-            .into_any_element()
-    }
-
-    /// A device preview is read-only. Pinning a key shows what the current game
-    /// profile sends, without starting a remap or changing the Big Screen bindings.
-    pub(super) fn render_device_preview(
-        &mut self,
-        prefs: &ControllerPrefs,
-        shown: ControllerKind,
-        available: (f32, f32),
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let shape = Shape::of(shown);
-        let image = self.base_svg_image(shape, &studio_svg_colours(cx), cx);
-        // Leave room for the selected key's readout on a short desktop window.
-        let max_width = (available.1 - 20.) * drawing::WIDTH / drawing::HEIGHT;
-        let width = (available.0 - 2.).max(17.).min(max_width.clamp(17., 30.));
-        let height = width * drawing::HEIGHT / drawing::WIDTH;
-        let choice = match self.hovered_part {
-            Some(Part::Button(b)) => Some(b),
-            _ => self.preview_button,
-        };
-        let keys = self.device_keys(shape, (width, height), choice, cx);
-        let details = if !prefs.game_remap_enabled {
-            t("settings.controller_map.games.disabled_note")
-        } else if let Some(physical) = choice {
-            let pad = Self::active_game_pad(shown, cx);
-            let logical = ButtonMap::translate_for_game_profile(
-                prefs,
-                prefs.active_game_profile_id(),
-                physical,
-                &pad.identity(),
-            );
-            if physical == logical {
-                t_args(
-                    "settings.controller_map.games.row_default",
-                    &[("button", calibration_button_name(physical, shown).as_ref())],
-                )
-            } else {
-                t_args(
-                    "settings.controller_map.games.row_remapped",
-                    &[
-                        (
-                            "physical",
-                            calibration_button_name(physical, shown).as_ref(),
-                        ),
-                        ("logical", calibration_button_name(logical, shown).as_ref()),
-                    ],
-                )
-            }
-        } else {
-            layout_family_name(shown).into()
-        };
-        let stage = div()
-            .debug_selector(|| "device-controller-svg".into())
-            .image_cache(self.images.clone())
-            .relative()
-            .flex_shrink_0()
-            .w(rems(width))
-            .h(rems(height))
-            .child(img(image).size_full())
-            .children(keys);
-        panel_card(cx)
-            .debug_selector(|| "device-controller-map".into())
-            .child(super::overview::devices::heading(
-                IconName::Gamepad2,
-                "settings.field.panel_button_map.label",
-                cx,
-            ))
-            .child(div().w_full().flex().justify_center().py_2().child(stage))
-            .child(
-                row_between()
-                    .flex_wrap()
-                    .gap_2()
-                    .px_3p5()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(c.hairline)
-                    .child(txt_xs_bold(details, c.fg))
-                    .child(super::overview::devices::link(
-                        "device-test",
-                        "settings.subtab.controller.test",
-                        "controller/test",
-                    )),
-            )
             .into_any_element()
     }
 
@@ -367,6 +282,36 @@ impl ButtonMapPanel {
             .child(btn)
     }
 
+    fn input_test_action(&self, cx: &Context<Self>) -> irori_ui::components::CapsuleBtn {
+        let running = self.telemetry_active;
+        btn_ic(
+            "controller-input-test",
+            if running {
+                CapsuleBtnVariant::Outline
+            } else {
+                CapsuleBtnVariant::Primary
+            },
+            Size::Small,
+            if running {
+                IconName::Square
+            } else {
+                IconName::Play
+            },
+            Some(t(if running {
+                "settings.controller_map.cal.stop"
+            } else {
+                "settings.controller_map.cal.start"
+            })),
+            cx.listener(|this, _, window, cx| {
+                if !this.telemetry_active {
+                    this.focus.focus(window, cx);
+                }
+                this.set_telemetry_active(!this.telemetry_active, cx);
+            }),
+        )
+        .dbg("controller-input-test")
+    }
+
     pub(super) fn render_hero_stage(
         &mut self,
         HeroStageCtx {
@@ -449,7 +394,6 @@ impl ButtonMapPanel {
                 prefs,
                 shown,
             );
-            let scope_key = "settings.controller_map.scope_calibrate";
             row_between()
                 .flex_wrap()
                 .gap_2()
@@ -459,9 +403,13 @@ impl ButtonMapPanel {
                         .child(txt_xs_bold(layout_family_name(shown), c.fg))
                         .child(glyph_chip)
                         .children(conn_badge)
-                        .child(txt_xs(t(scope_key), c.muted)),
+                        .when(self.telemetry_active, |el| {
+                            el.child(self.render_cal_header_badges(live, true, cx))
+                        }),
                 )
-                .child(self.render_cal_header_badges(live, selected_pad.is_some(), cx))
+                .when(selected_pad.is_some(), |el| {
+                    el.child(self.input_test_action(cx))
+                })
         });
 
         let has_pad = selected_pad.is_some();

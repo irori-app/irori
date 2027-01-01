@@ -1,7 +1,6 @@
 //! The two textured shells have empty stick wells. Reuse one cap both on
 //! the static front and as the moving surface in the input tester.
 
-use crate::input::PadButton::{self, *};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::fmt::{self, Write as _};
 
@@ -24,6 +23,14 @@ pub(super) fn shell(out: &mut String, light: bool) -> fmt::Result {
         include_bytes!("black.webp")
     };
     webp(out, bytes);
+    // Fine bevels make the two wells and the Guide legible on small cards.
+    for (x, y, r) in [(133, 149, 53), (417, 222, 53), (320, 98, 30)] {
+        write!(
+            out,
+            r#"<circle cx="{x}" cy="{y}" r="{r}" fill="none" stroke="{}" stroke-width="1.6" opacity=".32"/>"#,
+            ink(light)
+        )?;
+    }
     // Share is a physical engraving only. The input model exposes 17 keys.
     write!(
         out,
@@ -34,24 +41,4 @@ pub(super) fn shell(out: &mut String, light: bool) -> fmt::Result {
 
 pub(super) fn ink(light: bool) -> &'static str {
     if light { "#21232b" } else { "#f8faff" }
-}
-
-// Visible edges where each trigger meets its bumper and the case. Mirror
-// only the contour on the right so that RT and RB stay readable.
-pub(super) fn profile(out: &mut String, button: PadButton) -> fmt::Result {
-    let dir = if matches!(button, RightTrigger | RightShoulder) {
-        -1
-    } else {
-        1
-    };
-    let path = match button {
-        LeftTrigger | RightTrigger => {
-            "M-42 14 Q-40 0 -29 -5 C-15 -12 10 -13 26 -10 Q40 -8 43 7 C14 6 -19 8 -42 14Z"
-        }
-        LeftShoulder | RightShoulder => {
-            "M-64 25 C-55 -10 -12 -16 39 -15 Q72 -15 76 10 C23 10 -25 2 -64 25Z"
-        }
-        _ => "M-16 -14 Q0 -20 16 -14 L15 16 H-15Z",
-    };
-    write!(out, r#"<path transform="scale({dir} 1)" d="{path}"/>"#)
 }

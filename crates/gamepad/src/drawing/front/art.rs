@@ -1,6 +1,6 @@
 //! Intrinsic SVG materials and local paths. All key paths are relative to their centres.
 
-pub(super) const MATERIALS: &str = r##"<defs>
+pub(super) const PEARL: &str = r##"<defs>
 <radialGradient id="pearl" cx="43%" cy="30%" r="72%">
 <stop offset="0%" stop-color="#ffffff"/>
 <stop offset="24%" stop-color="#e8edf6"/>
@@ -25,6 +25,15 @@ pub(super) const MATERIALS: &str = r##"<defs>
 <stop offset="98%" stop-color="#cdd7e5"/>
 <stop offset="100%" stop-color="#9eabbd"/>
 </linearGradient>
+<linearGradient id="whiteKey" x2="0" y2="1">
+<stop offset="0%" stop-color="#ffffff"/>
+<stop offset="33%" stop-color="#e8edf7"/>
+<stop offset="82%" stop-color="#cdd7e5"/>
+<stop offset="100%" stop-color="#929eb0"/>
+</linearGradient>
+</defs>"##;
+
+pub(super) const MATERIALS: &str = r##"<defs>
 <linearGradient id="plastic" x2="0" y2="1">
 <stop offset="0%" stop-color="#556077"/>
 <stop offset="7%" stop-color="#384358"/>
@@ -77,12 +86,6 @@ pub(super) const MATERIALS: &str = r##"<defs>
 <stop offset="88%" stop-color="#121725"/>
 <stop offset="100%" stop-color="#0b0f18"/>
 </linearGradient>
-<linearGradient id="whiteKey" x2="0" y2="1">
-<stop offset="0%" stop-color="#ffffff"/>
-<stop offset="33%" stop-color="#e8edf7"/>
-<stop offset="82%" stop-color="#cdd7e5"/>
-<stop offset="100%" stop-color="#929eb0"/>
-</linearGradient>
 <linearGradient id="led" x2="0" y2="1">
 <stop offset="0%" stop-color="#2058ff"/>
 <stop offset="44%" stop-color="#54e3ff"/>
@@ -95,6 +98,28 @@ pub(super) const MATERIALS: &str = r##"<defs>
 <pattern id="knurl" patternUnits="userSpaceOnUse" width="6" height="6">
 <path d="M0 0L6 6M0 6L6 0" stroke="#020913" stroke-width="1" opacity=".25"/>
 </pattern>
+</defs>"##;
+
+// The graphite front uses the same silhouettes and centres as the pearl shell.
+// These gradients replace the light materials only on the PlayStation front.
+pub(super) const GRAPHITE: &str = r##"<defs>
+<linearGradient id="whiteGrip">
+<stop stop-color="#12151b"/><stop offset=".08" stop-color="#313741"/>
+<stop offset=".35" stop-color="#414650"/><stop offset=".83" stop-color="#242931"/>
+<stop offset="1" stop-color="#12151d"/>
+</linearGradient>
+<radialGradient id="pearl" cx="50%" cy="10%" r="80%">
+<stop stop-color="#444852"/><stop offset=".6" stop-color="#232731"/>
+<stop offset="1" stop-color="#101218"/>
+</radialGradient>
+<linearGradient id="touch" x2="0" y2="1">
+<stop stop-color="#434954"/><stop offset=".12" stop-color="#30343e"/>
+<stop offset="1" stop-color="#20232a"/>
+</linearGradient>
+<linearGradient id="whiteKey" x2="0" y2="1">
+<stop stop-color="#545963"/><stop offset=".26" stop-color="#30343b"/>
+<stop offset=".92" stop-color="#22262e"/><stop offset="1" stop-color="#14161e"/>
+</linearGradient>
 </defs>"##;
 
 pub(super) const DUALSENSE: &str = r##"<path d="M320 64 C240 64 181 53 127 60 Q72 61 53 149 L102 338 L164 288 C192 281 193 318 247 302 Q320 293 393 302 C447 318 448 281 476 288 L538 338 L587 149 Q568 61 513 60 C459 53 400 64 320 64Z" fill="url(#plastic)" stroke="#0c101a" stroke-width="3"/>
@@ -144,6 +169,9 @@ pub(super) const DUALSENSE: &str = r##"<path d="M320 64 C240 64 181 53 127 60 Q7
 <path d="M305 295 H335 V301 H305Z" fill="#060a10"/>
 <circle cx="320" cy="297" r="4" stroke="#606e80" stroke-width="1.2" fill="#000"/>"##;
 
+pub(super) const TOUCH_RIM: &str = r##"<path d="M211 79L229 154Q232 171 249 171H391Q408 171 411 154L429 79" fill="none" stroke="url(#led)" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M224 74Q320 64 416 74" stroke="#edf7ff" opacity=".28" stroke-width="2" fill="none"/>"##;
+
 pub(super) const SWITCH: &str = r##"<path d="M320 66 C235 66 188 49 129 61 Q73 70 52 147 C3 319 14 389 61 395 Q96 399 132 335 C154 296 163 293 198 293 H442 C477 293 486 296 508 335 Q544 399 579 395 C626 389 637 319 588 147 Q567 70 511 61 C452 49 405 66 320 66Z" stroke="#697688" stroke-width="3" fill="url(#graphite)"/>
 <path d="M320 66 C235 66 188 49 129 61 Q73 70 52 147 C3 319 14 389 61 395 Q96 399 132 335 C154 296 163 293 198 293 H442 C477 293 486 296 508 335 Q544 399 579 395 C626 389 637 319 588 147 Q567 70 511 61 C452 49 405 66 320 66Z" fill="url(#carbon)" opacity=".8"/>
 <path d="M51 155 C35 222 106 275 167 297 C132 337 97 429 47 386 Q-4 354 51 155Z" stroke="#111722" stroke-width="2" fill="url(#grip)"/>
@@ -158,8 +186,21 @@ pub(super) const SWITCH: &str = r##"<path d="M320 66 C235 66 188 49 129 61 Q73 7
 <g transform="translate(640 0) scale(-1 1)">
 <path d="M67 116 Q84 55 187 62" stroke="#a8b6cb" stroke-width="3" fill="none" opacity=".46"/>
 </g>
+<path d="M63 155C74 205 113 245 170 274M577 155C566 205 527 245 470 274" stroke="#b6c2d2" opacity=".14" stroke-width="2" fill="none"/>
+<path d="M184 67Q320 90 456 67" stroke="#b7c1ce" opacity=".28" stroke-width="2" fill="none"/>
+<g id="capture" transform="translate(280 175)">
+<rect x="-14" y="-14" width="28" height="28" rx="5" fill="#080d14" stroke="#596473"/>
+<rect x="-12" y="-12" width="24" height="24" rx="4" fill="url(#graphite)"/>
+<circle r="7" fill="#111720" stroke="#697583" stroke-width="1.4"/>
+</g>
+<g transform="translate(320 239)">
+<rect x="-30" y="-18" width="60" height="36" rx="18" fill="#121722" opacity=".38"/>
+<path d="M-3 -12H-7Q-17 -12 -17 -2V2Q-17 12 -7 12H-3ZM3 -12H7Q17 -12 17 -2V2Q17 12 7 12H3Z" fill="none" stroke="#aebaca" opacity=".68" stroke-width="2"/>
+<circle cx="-10" cy="-4" r="3" fill="#b5bfcb"/><circle cx="10" cy="4" r="3" fill="#b5bfcb"/>
+</g>
 <path d="M262 276 H378" stroke="#848d9b" opacity=".18" stroke-width="2"/>
-<rect x="299" y="279" width="42" height="6" rx="3" fill="#080c13"/>"##;
+<rect x="296" y="279" width="48" height="7" rx="3" fill="#080c13"/>
+<path stroke="#657286" stroke-width="3" d="M300 282.5h6m5 0h6m5 0h6m5 0h6"/>"##;
 
 pub(super) const STICK: &str = r##"<circle r="53" fill="url(#edge)" stroke="#0a0f19" stroke-width="1.5"/>
 <circle r="48" fill="#050812" stroke="#39475d" stroke-width="1.5"/>
@@ -190,10 +231,6 @@ pub(super) const DISH_ARM: &str = r##"<path d="M-19 -17 H19 L14 17 H-14Z" fill="
 
 pub(super) const CROSS_ARM: &str = r##"<path d="M-15 -18 H15 V14 H-15Z" fill="#272d39"/>
 <path d="M-8 2 L0 -6 L8 2" fill="none" stroke="#d1dbe6" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.8"/>"##;
-
-pub(super) const TRIGGER: &str = r##"<path d="M-43 14 L-40 -2 Q-37 -17 -18 -17 H18 Q37 -17 40 -2 L43 14Z" fill="url(#metal)" stroke="#737f91" stroke-width="1.6"/>"##;
-
-pub(super) const BUMPER: &str = r##"<path d="M-60 17 Q-57 -14 -32 -16 Q0 -21 46 -15 Q59 -13 61 17 Q8 10 -60 17Z" fill="url(#metal)" stroke="#737f91" stroke-width="1.6"/>"##;
 
 pub(super) const PEARL_KEY: &str = r##"<circle r="26.5" cy="1" fill="url(#edge)" stroke="#a2aec1" stroke-width="1.5"/>
 <circle r="24" fill="#060c19"/>

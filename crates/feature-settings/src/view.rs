@@ -171,6 +171,10 @@ impl SettingsView {
             _ => return,
         }
         self.open(self.section, false, window, cx);
+        if self.section == SettingsSection::Controller {
+            // Replace stale deep links without adding tab clicks to Back history.
+            self.sync_settings_route(nav::Route::Settings(format!("controller/{tab}").into()), cx);
+        }
     }
 
     pub(super) fn open(

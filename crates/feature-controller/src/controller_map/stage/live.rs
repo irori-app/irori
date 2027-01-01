@@ -28,17 +28,17 @@ fn travel((x, y): (f32, f32)) -> (f32, f32) {
 
 impl ButtonMapPanel {
     fn live_sheet(&mut self, shape: Shape, fill: Hsla, cx: &mut Context<Self>) -> Arc<Image> {
-        let ink = cx.theme().success_foreground;
-        if let Some((family, bg, fg, sheet)) = &self.live_sheet
-            && (*family, *bg, *fg) == (shape, fill, ink)
+        let ink = cx.theme().primary_foreground;
+        if let Some((bg, fg, sheet)) = self.live_sheets.get(&shape)
+            && (*bg, *fg) == (fill, ink)
         {
             return Arc::clone(sheet);
         }
         let svg = drawing::live_controls_svg(shape, &hex(fill), &hex(ink));
         let sheet = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
-        if let Some((_, _, _, old)) =
-            self.live_sheet
-                .replace((shape, fill, ink, Arc::clone(&sheet)))
+        if let Some((_, _, old)) = self
+            .live_sheets
+            .insert(shape, (fill, ink, Arc::clone(&sheet)))
         {
             let window = self.window_handle;
             cx.defer(move |cx| irori_ui::art::drop_image_asset_in(old, window, cx));
@@ -54,7 +54,7 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
         out: &mut Vec<AnyElement>,
     ) {
-        let fill = UiColors::of(cx).success;
+        let fill = UiColors::of(cx).primary;
         let sheet = self.live_sheet(shape, fill, cx);
         let scale = w / drawing::ART_WIDTH;
         let (sw, sh) = Sprite::SHEET;
@@ -75,26 +75,40 @@ impl ButtonMapPanel {
             }
             let (dx, dy) = axes.map(travel).unwrap_or_default();
             let (cx, cy) = drawing::spot(shape, Part::Button(button));
+            if axes.is_some() && (dx.hypot(dy) > 1. || live.is_pressed(button)) {
+                let r = 54. * scale;
+                out.push(
+                    abs_rect(cx * w - r, cy * h - r, 2. * r, 2. * r)
+                        .rounded_full()
+                        .border_2()
+                        .border_color(fill)
+                        .into_any_element(),
+                );
+            }
             let Sprite {
                 source: (sx, sy),
                 offset: (ox, oy),
                 size: (bw, bh),
             } = Sprite::for_button(shape, button);
-            // Advance the source and destination together, keeping the label
-            // stationary while the fill rises from the bottom of the trigger.
-            let cut = bh * (1. - amount);
+            // Sweep along the lip from the outer edge of either grip.
+            let visible = bw * amount;
+            let inset = if button == RightTrigger {
+                bw - visible
+            } else {
+                0.
+            };
             let key = abs_rect(
-                cx * w + (ox + dx) * scale,
-                cy * h + (oy + dy + cut) * scale,
-                bw * scale,
-                (bh - cut) * scale,
+                cx * w + (ox + dx + inset) * scale,
+                cy * h + (oy + dy) * scale,
+                visible * scale,
+                bh * scale,
             )
             .overflow_hidden()
             .child(
                 img(Arc::clone(&sheet))
                     .absolute()
-                    .left(rems(-sx * scale))
-                    .top(rems(-(sy + cut) * scale))
+                    .left(rems(-(sx + inset) * scale))
+                    .top(rems(-sy * scale))
                     .w(rems(sw as f32 * scale))
                     .h(rems(sh as f32 * scale)),
             )

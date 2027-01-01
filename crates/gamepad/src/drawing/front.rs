@@ -5,6 +5,7 @@ mod art;
 mod legends;
 pub(crate) mod live;
 mod offset;
+mod shoulders;
 use offset::thumb;
 mod steam_controller;
 
@@ -16,11 +17,12 @@ use super::{
 use crate::bindings::CALIBRATION_ORDER;
 use crate::input::PadButton::{self, *};
 
-fn key(shape: Shape, button: PadButton) -> &'static str {
+fn key(out: &mut String, shape: Shape, button: PadButton) -> fmt::Result {
     use art::*;
-    match button {
-        LeftTrigger | RightTrigger => TRIGGER,
-        LeftShoulder | RightShoulder => BUMPER,
+    out.push_str(match button {
+        LeftTrigger | RightTrigger | LeftShoulder | RightShoulder => {
+            return shoulders::cap(out, shape, button);
+        }
         LeftStickClick | RightStickClick => STICK,
         South | East | North | West if shape == Shape::PlayStation => PEARL_KEY,
         South | East | North | West => DARK_KEY,
@@ -40,7 +42,8 @@ fn key(shape: Shape, button: PadButton) -> &'static str {
             Shape::Nintendo => SWITCH_START,
         },
         Guide => GUIDE,
-    }
+    });
+    Ok(())
 }
 
 fn angle(button: PadButton) -> u16 {
@@ -86,23 +89,8 @@ fn engrave(out: &mut String, shape: Shape, button: PadButton, ink: Option<&str>)
 fn outline(out: &mut String, shape: Shape, button: PadButton) -> fmt::Result {
     let (w, h) = art_size(shape, button);
     match button {
-        LeftTrigger | RightTrigger | LeftShoulder | RightShoulder | DPadUp | DPadDown
-        | DPadLeft | DPadRight
-            if shape == Shape::Offset =>
-        {
-            offset::profile(out, button)
-        }
-        LeftTrigger | RightTrigger => {
-            out.push_str(
-                r#"<path d="M-43 14 L-40 -2 Q-37 -17 -18 -17 H18 Q37 -17 40 -2 L43 14Z"/>"#,
-            );
-            Ok(())
-        }
-        LeftShoulder | RightShoulder => {
-            out.push_str(
-                r#"<path d="M-60 17 Q-57 -14 -32 -16 Q0 -21 46 -15 Q59 -13 61 17 Q8 10 -60 17Z"/>"#,
-            );
-            Ok(())
+        LeftTrigger | RightTrigger | LeftShoulder | RightShoulder => {
+            shoulders::outline(out, shape, button)
         }
         DPadUp | DPadDown | DPadLeft | DPadRight => {
             out.push_str(match shape {
@@ -110,6 +98,7 @@ fn outline(out: &mut String, shape: Shape, button: PadButton) -> fmt::Result {
                     r#"<path d="M-18 -14 Q-18 -20 -12 -20 H12 Q18 -20 18 -14 V8 L0 24 L-18 8Z"/>"#
                 }
                 Shape::Nintendo => r#"<path d="M-15 -16 H15 V16 H-15Z"/>"#,
+                Shape::Offset => r#"<path d="M-16 -14 Q0 -20 16 -14 L15 16 H-15Z"/>"#,
                 _ => r#"<path d="M-19 -17 H19 L14 17 H-14Z"/>"#,
             });
             Ok(())
@@ -164,9 +153,11 @@ fn write_front(
     live: bool,
 ) -> fmt::Result {
     use art::*;
+    let graphite = shape == Shape::PlayStation && !colours.light;
     if shape == Shape::Offset {
         offset::shell(out, colours.light)?;
     } else {
+        out.push_str(if graphite { GRAPHITE } else { PEARL });
         out.push_str(MATERIALS);
     }
     if shape == Shape::SteamController {
@@ -180,11 +171,14 @@ fn write_front(
             )?;
         }
     } else {
-        out.push_str(match shape {
-            Shape::PlayStation => DUALSENSE,
-            Shape::Nintendo => SWITCH,
-            Shape::Offset | Shape::SteamController => "",
-        });
+        match shape {
+            Shape::PlayStation => {
+                out.push_str(DUALSENSE);
+                out.push_str(TOUCH_RIM);
+            }
+            Shape::Nintendo => out.push_str(SWITCH),
+            Shape::Offset | Shape::SteamController => {}
+        }
     }
     if matches!(shape, Shape::SteamController | Shape::Nintendo) {
         let (x, y) = direction_centre(shape);
@@ -207,17 +201,20 @@ fn write_front(
         if live && stick {
             if shape != Shape::Offset {
                 out.push_str(
-                    r##"<circle r="52" fill="url(#rubber)" stroke="#0a0f19" stroke-width="3"/>"##,
+                    r##"<circle r="53" fill="url(#edge)" stroke="#0a0f19" stroke-width="2"/><circle r="49" fill="#090c13" stroke="#38414e" stroke-width="1.5"/><circle r="42" fill="url(#rubber)"/>"##,
                 );
             }
         } else {
             if shape != Shape::Offset {
-                out.push_str(key(shape, button));
+                key(out, shape, button)?;
             } else if stick {
                 thumb(out);
             }
-            let ink = (shape == Shape::Offset && matches!(button, Select | Start))
-                .then(|| offset::ink(colours.light));
+            let ink = match button {
+                South | East | West | North if graphite => Some("#ecf3fc"),
+                Select | Start if shape == Shape::Offset => Some(offset::ink(colours.light)),
+                _ => None,
+            };
             engrave(out, shape, button, ink)?;
         }
         let chord = chord_guide && button == Guide;

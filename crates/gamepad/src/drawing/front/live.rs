@@ -36,9 +36,9 @@ impl Sprite {
     pub fn for_button(shape: Shape, button: PadButton) -> Self {
         let (x, y) = Self::centre(button);
         let (left, top, w, h) = match button {
-            // Clip only the painted height of the trigger, including its
-            // sloping lip. The rectangular pointer target is intentionally smaller.
-            LeftTrigger | RightTrigger if shape == Shape::Offset => (-46., -13., 92., 28.),
+            LeftTrigger | RightTrigger if shape == Shape::Offset => (-44., -14., 89., 31.),
+            LeftTrigger | RightTrigger if shape == Shape::PlayStation => (-42., -15., 84., 36.),
+            LeftTrigger | RightTrigger if shape == Shape::Nintendo => (-48., -15., 96., 38.),
             LeftTrigger | RightTrigger => (-45., -18., 90., 33.),
             LeftShoulder | RightShoulder => (-78., -24., 156., 56.),
             LeftStickClick | RightStickClick => (-44., -44., 88., 88.),
@@ -73,6 +73,18 @@ fn controls(out: &mut String, shape: Shape, fill: &str, ink: &str) -> fmt::Resul
         write!(out, r#"<g transform="translate({x} {y}) rotate({angle})">"#)?;
         if matches!(button, LeftStickClick | RightStickClick) {
             thumb(out);
+        } else if matches!(
+            button,
+            LeftTrigger | RightTrigger | LeftShoulder | RightShoulder
+        ) {
+            // A translucent face and a brighter rim preserve the engraving
+            // underneath, even with the trigger held at half travel.
+            write!(
+                out,
+                r#"<g fill="{fill}" fill-opacity=".38" stroke="{fill}" stroke-width="3.5" stroke-linejoin="round">"#
+            )?;
+            outline(out, shape, button)?;
+            out.push_str("</g>");
         } else {
             write!(
                 out,
