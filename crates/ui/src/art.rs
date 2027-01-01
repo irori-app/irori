@@ -285,7 +285,7 @@ pub(super) async fn acquire_download(
 impl ArtStore {
     /// Drop volatile in-memory path, ambient, and aspect lookups so hiding to
     /// the tray frees their hash maps while keeping disk thumbnails intact.
-    pub(crate) fn clear_volatile(&mut self) {
+    fn clear_volatile(&mut self) {
         clear_and_shrink!(
             self.ready,
             self.failed,

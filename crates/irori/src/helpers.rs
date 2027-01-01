@@ -47,18 +47,7 @@ pub(crate) fn maybe_run(args: &[String]) {
     }
 }
 
-pub(crate) fn prepare_assets(
-    cli: &crate::cli::Cli,
-    backend: &irori_services::Backend,
-) -> (
-    crate::icons::IroriAssets,
-    impl FnOnce(&mut gpui_kit::App) + use<>,
-) {
-    let (icons, assets) = crate::icons::IroriAssets::shared();
-    (assets, prepare_boot_safety(cli, icons, backend))
-}
-
-fn prepare_boot_safety(
+pub(crate) fn prepare_boot_safety(
     cli: &crate::cli::Cli,
     icon_overlay: crate::icons::IconOverlayHandle,
     b: &irori_services::Backend,

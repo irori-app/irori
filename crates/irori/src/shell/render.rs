@@ -475,13 +475,8 @@ impl Render for AppShell {
         let addon_pages = Self::addon_navigation(show_sidebar, cx);
         let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
         let content = page_entry(&route, transition_key, content, window, cx);
-        let (content, bottom) = Self::desktop_panel(
-            content,
-            &route,
-            show_sidebar && !layout.custom_search(),
-            window,
-            cx,
-        );
+        let (content, bottom) =
+            Self::desktop_panel(content, &route, show_sidebar, layout, window, cx);
         let modal_dim = irori_ui::theme::modal_dim(window, cx);
         // Big Picture has its own scrolling and no pointer to speak of.
         let middle_scroll =

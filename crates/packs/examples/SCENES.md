@@ -424,6 +424,7 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | when.from, when.below | Integer 1–512 rem | Unbounded | Parent width, inclusive lower and exclusive upper limits |
 | style.art | none, tide, summit, dawn, lines, dots | None | Decorative game layer |
 | style.deck | auto, grid, list | Auto | Native library collection view |
+| style.title_links | Up to six unique shortcuts with left, center or right zones | Sidebar and default search placement | On desktop navigation links only. Use `[{"link":"search","zone":"center"}]` to center search. |
 | style.dock | start, end, top, bottom | Start | Horizontal placement only on navigation |
 | style.legend | native, above, below, overlay, hidden | Native | Position captions in collections or shelves |
 | style.mirror, style.search_first | Boolean | False | Library card orientation and toolbar priority |

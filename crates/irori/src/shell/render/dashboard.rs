@@ -57,7 +57,8 @@ impl AppShell {
     pub(super) fn desktop_panel(
         content: AnyElement,
         route: &Route,
-        show_bottom: bool,
+        show_sidebar: bool,
+        layout: navigation::Layout,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
@@ -72,14 +73,15 @@ impl AppShell {
         } else {
             content
         };
-        let bottom = show_bottom
-            .then(|| {
+        let bottom = show_sidebar
+            .then_some(layout)
+            .filter(|layout| !layout.custom_search())
+            .and_then(|_| {
                 Self::search_at(
                     irori_settings_schema::settings::widgets::Trigger::Bottom,
                     cx,
                 )
-            })
-            .flatten();
+            });
         (content, bottom)
     }
     pub(super) fn counts(cx: &App) -> (usize, usize) {
