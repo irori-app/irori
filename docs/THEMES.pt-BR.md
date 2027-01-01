@@ -47,6 +47,12 @@ No Theme Studio você pode:
 
 Para tutoriais visuais passo a passo, consulte [crates/packs/examples/studio-guide/README.md](../crates/packs/examples/studio-guide/README.md).
 
+### Barra da biblioteca no desktop
+
+No Estúdio de Temas, abra **Barra da biblioteca**. Arraste uma coleção ou um botão sobre outro controle para mudar a ordem ou solte-o em uma das três linhas. Também dá para selecionar o item e usar as setas. Ajuste a largura e a altura separadamente em passos de 0,25 rem. **Automática** restaura o tamanho natural do item selecionado. A busca se expande ao digitar.
+
+Clique em **Aplicar** para salvar neste dispositivo ou em **Cancelar** para descartar as edições. Para voltar à barra original, clique em **Restaurar tudo** e depois em **Aplicar**. Os controles de conta, emulação e início aparecem na biblioteca quando disponíveis. A disposição é mantida ao trocar de tema e fica fora dos pacotes exportados.
+
 ## 3. Como criar temas com JSON, JSONC ou TypeScript
 
 O Irori aceita quatro arquivos de entrada em uma pasta local de projeto, nesta ordem de prioridade:

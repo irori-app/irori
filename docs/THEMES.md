@@ -47,6 +47,12 @@ Inside Theme Studio you can:
 
 For step-by-step visual walkthroughs, see [crates/packs/examples/studio-guide/README.md](../crates/packs/examples/studio-guide/README.md).
 
+### Desktop Library toolbar
+
+Open **Library toolbar** in Theme Studio. Drag a collection or button onto another control to reorder it, or drop it into one of the three rows. You can also select it and use the arrows. Adjust width and height separately in quarter-rem steps. **Auto** restores the selected control’s natural size. Search expands when you type.
+
+Choose **Apply** to save the layout on this device. **Cancel** discards the edits. To restore the original toolbar, choose **Reset all** and then **Apply**. Account, emulation and home controls appear in the Library only when available. The layout stays local across themes and is excluded from exported packs.
+
 ## 3. Authoring themes with JSON, JSONC, or TypeScript
 
 Irori supports four authoring formats in a local project folder, checked in this priority order:

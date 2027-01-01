@@ -419,3 +419,23 @@ fn library_preview_is_ephemeral_and_layout_edits_undo_together(cx: &mut TestAppC
     click(p.v, "studio-undo");
     assert_eq!(p.design(), original);
 }
+
+#[gpui_kit::test]
+fn library_toolbar_cancel_keeps_the_project_unchanged(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    let original = p.design();
+    for id in [
+        "studio-library",
+        "bar-slot-2",
+        "bar-down",
+        "bar-wide",
+        "bar-tall",
+        "bar-reset",
+        "bar-cancel",
+    ] {
+        click(p.v, id);
+    }
+    assert!(p.v.debug_bounds("bar-preview").is_none());
+    assert_eq!(p.design(), original);
+}

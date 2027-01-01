@@ -6802,6 +6802,7 @@ dependencies = [
  "irori-services",
  "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "irori-ui-widgets",
  "serde_json",
  "tempfile",
