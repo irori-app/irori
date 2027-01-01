@@ -310,7 +310,7 @@ pub fn build(
         }
         for n in available {
             if !excluded.contains(&n) {
-                g.put(Kind::Game(n, None), None, None, (1, 1))
+                g.put(Kind::Game(n, None), None, None, shelf.format.cells())
             }
         }
     }

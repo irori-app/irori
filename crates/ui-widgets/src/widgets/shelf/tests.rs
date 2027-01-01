@@ -323,3 +323,36 @@ fn games_first_preserves_hidden_games_and_manual_positions_even_without_art() {
             .any(|c| c.kind == Kind::Widget(1))
     );
 }
+
+#[test]
+fn card_designer_sizes_do_not_lose_games_at_page_boundaries() {
+    for format in [
+        CardFormat::Round,
+        CardFormat::Wide,
+        CardFormat::Portrait,
+        CardFormat::Large,
+        CardFormat::Hero,
+    ] {
+        let mut p = panel();
+        p.desk.shelf.format = format;
+        p.desk.shelf.highlights = false;
+        for cols in 1..=6 {
+            let m = plan::build(
+                &p,
+                &games(35),
+                &UserData::default(),
+                &Arrangement::default(),
+                "",
+                cols,
+                false,
+            );
+            let cards = m.pages.iter().flatten().collect::<Vec<_>>();
+            assert_eq!(cards.len(), 35);
+            assert!(
+                cards
+                    .iter()
+                    .all(|c| c.w == format.cells().0.min(cols) && c.h == format.cells().1)
+            );
+        }
+    }
+}

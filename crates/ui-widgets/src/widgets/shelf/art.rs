@@ -238,16 +238,40 @@ impl Deck {
                     Some((img(frame), !crop))
                 } else {
                     let icon = images::icon_path(game);
-                    let art = if c.w > c.h {
-                        game.wide_cover_art()
-                    } else if c.w > 1 {
-                        game.art_square.as_deref().or_else(|| game.cover_art())
-                    } else {
-                        icon.as_deref()
+                    let selection = self.panel.desk.shelf.artwork;
+                    let art = match selection {
+                        GameImage::Cover => game.cover_art(),
+                        GameImage::Icon => icon.as_deref(),
+                        GameImage::Square => game.art_square.as_deref(),
+                        GameImage::Banner => game.wide_cover_art(),
+                        GameImage::Logo => game.art_logo.as_deref(),
+                        GameImage::Text => None,
+                        GameImage::Auto => {
+                            if c.w > c.h {
+                                game.wide_cover_art()
+                            } else if c.w > 1 {
+                                game.art_square.as_deref().or_else(|| game.cover_art())
+                            } else {
+                                icon.as_deref()
+                            }
+                        }
                     };
-                    art.and_then(|v| art_img(v, if c.w > 1 { 448 } else { 168 }, true, cx))
-                        .or_else(|| game.cover_art().and_then(|v| art_img(v, 192, false, cx)))
-                        .map(|pic| (pic, c.w == 1 && icon.is_some() && !crop))
+                    if selection == GameImage::Text {
+                        None
+                    } else {
+                        art.and_then(|v| art_img(v, if c.w > 1 { 448 } else { 168 }, true, cx))
+                            .or_else(|| game.cover_art().and_then(|v| art_img(v, 192, false, cx)))
+                            .map(|pic| {
+                                (
+                                    pic,
+                                    !crop
+                                        && (matches!(selection, GameImage::Logo | GameImage::Icon)
+                                            || selection == GameImage::Auto
+                                                && c.w == 1
+                                                && icon.is_some()),
+                                )
+                            })
+                    }
                 };
                 let mut d = if let Some((pic, contain)) = photo {
                     let fit = if contain {
@@ -277,6 +301,20 @@ impl Deck {
                             ),
                     )
                 };
+                if self.panel.desk.shelf.installed && game.is_installed {
+                    d = d.child(
+                        div()
+                            .absolute()
+                            .top_1()
+                            .right_1()
+                            .rounded_full()
+                            .bg(cx.theme().background)
+                            .text_color(cx.theme().foreground)
+                            .px_1()
+                            .text_xs()
+                            .child(t("addons.label.installed")),
+                    );
+                }
                 let name = match source {
                     Some(Source::Pin) => Some(t("addons.shelf.favorite")),
                     Some(s) => Some(s.name()),

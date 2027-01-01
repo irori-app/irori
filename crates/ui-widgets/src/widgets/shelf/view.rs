@@ -236,7 +236,12 @@ impl Deck {
         }
         let stage = self.panel.desk.stage.as_deref();
         let mask = stage.map_or(Mask::Native, |s| s.mask);
-        let radius = if mask == Mask::Native {
+        let radius = if style.format == CardFormat::Round
+            && matches!(c.kind, Kind::Game(..))
+            && c.w == c.h
+        {
+            unit * (width * 0.5)
+        } else if mask == Mask::Native {
             radius
         } else {
             radius.max(unit * (width.min(height) * 0.18).min(2.25))
@@ -257,6 +262,9 @@ impl Deck {
                 accent.opacity(0.12)
             } else {
                 cx.theme().secondary
+            })
+            .when(matches!(c.kind, Kind::Game(..)), |d| {
+                d.p(rems(f32::from(style.matte) * 0.125))
             })
             .child(content);
         if self.editing {

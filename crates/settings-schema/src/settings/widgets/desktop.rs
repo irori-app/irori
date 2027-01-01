@@ -145,6 +145,7 @@ impl Desk {
         self.stage.as_deref().is_none_or(Stage::valid)
             && self.shelf.gap <= 4
             && self.shelf.radius <= 6
+            && self.shelf.matte <= 4
             && (8..=52).contains(&p.width)
             && (16..=24).contains(&p.height)
             && (p.results == 0 || (24..=68).contains(&p.results))

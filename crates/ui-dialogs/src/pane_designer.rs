@@ -138,12 +138,12 @@ impl Designer {
 }
 trait Dispatch: Fn(Change, &mut Window, &mut App) + Clone + 'static {}
 impl<F: Fn(Change, &mut Window, &mut App) + Clone + 'static> Dispatch for F {}
-fn chip(
+fn chip<T: Copy + 'static>(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
     selected: bool,
-    action: Change,
-    send: impl Dispatch,
+    action: T,
+    send: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
     let id = id.into();
@@ -386,3 +386,80 @@ impl Designer {
 mod finish;
 #[cfg(test)]
 mod tests;
+
+pub fn card_controls(
+    s: Shelf,
+    send: impl Fn(Shelf, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> Div {
+    use CardFormat as C;
+    use GameImage as G;
+    let mut formats = row();
+    for (format, label) in [
+        (C::Auto, t("ui.media.auto")),
+        (C::Square, "1 × 1".into()),
+        (C::Wide, "2 × 1".into()),
+        (C::Portrait, "1 × 2".into()),
+        (C::Large, "2 × 2".into()),
+        (C::Hero, "3 × 2".into()),
+        (C::Round, t("addons.stage.round")),
+    ] {
+        formats = formats.child(chip(
+            format!("card-{format:?}"),
+            label,
+            format == s.format,
+            Shelf { format, ..s },
+            send.clone(),
+            cx,
+        ));
+    }
+    let mut images = row();
+    for (artwork, label) in [
+        (G::Auto, "ui.media.auto"),
+        (G::Icon, "library.edit.slot.icon"),
+        (G::Logo, "library.edit.slot.logo"),
+        (G::Square, "library.edit.slot.square"),
+        (G::Banner, "addons.studio.banner"),
+        (G::Cover, "library.edit.slot.cover"),
+        (G::Text, "addons.studio.text"),
+    ] {
+        images = images.child(chip(
+            format!("card-art-{artwork:?}"),
+            t(label),
+            artwork == s.artwork,
+            Shelf { artwork, ..s },
+            send.clone(),
+            cx,
+        ));
+    }
+    v_flex()
+        .gap_2()
+        .child(t("library.look.tab.cards"))
+        .child(formats)
+        .child(images)
+        .child(
+            row()
+                .child(chip(
+                    "card-matte",
+                    format!("{} · {}", t("addons.scene.inset"), s.matte),
+                    s.matte != 0,
+                    Shelf {
+                        matte: (s.matte + 1) % 5,
+                        ..s
+                    },
+                    send.clone(),
+                    cx,
+                ))
+                .child(chip(
+                    "card-installed",
+                    t("addons.label.installed"),
+                    s.installed,
+                    Shelf {
+                        installed: !s.installed,
+                        ..s
+                    },
+                    send,
+                    cx,
+                )),
+        )
+}

@@ -2,6 +2,18 @@ use super::*;
 // Optional desktop composition. Only the recipe travels with a pack.
 // Placements, game identifiers and imported art belong to the local profile.
 
+choices!(CardFormat, Auto, Square, Portrait, Wide, Hero, Round, Large);
+impl CardFormat {
+    pub fn cells(self) -> (usize, usize) {
+        match self {
+            Self::Portrait => (1, 2),
+            Self::Wide => (2, 1),
+            Self::Hero => (3, 2),
+            Self::Large => (2, 2),
+            _ => (1, 1),
+        }
+    }
+}
 choices!(Recipe, Classic, Icons, Panel);
 choices!(Effect, Outline, Zoom, Glow, Lift, Swing);
 choices!(Playback, Inherit, Still, Hover, Focus, Visible);
@@ -9,6 +21,14 @@ choices!(Playback, Inherit, Still, Hover, Focus, Visible);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Shelf {
+    #[serde(skip_serializing_if = "is_default")]
+    pub format: CardFormat,
+    #[serde(skip_serializing_if = "is_default")]
+    pub artwork: GameImage,
+    #[serde(skip_serializing_if = "is_default")]
+    pub installed: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub matte: u8,
     pub recipe: Recipe,
     pub effect: Effect,
     pub playback: Playback,
@@ -23,6 +43,10 @@ pub struct Shelf {
 impl Default for Shelf {
     fn default() -> Self {
         Self {
+            format: CardFormat::Auto,
+            artwork: GameImage::Auto,
+            installed: false,
+            matte: 0,
             recipe: Recipe::Classic,
             effect: Effect::Outline,
             playback: Playback::Inherit,
