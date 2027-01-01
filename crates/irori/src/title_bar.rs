@@ -37,6 +37,11 @@ use crate::sidebar;
 use irori_ui::theme::UiColors;
 
 pub(crate) const MACOS_TRAFFIC_LIGHTS_PX: f32 = 80.;
+const SEARCH_SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "⌘K"
+} else {
+    "Ctrl+K"
+};
 const MIN_EXPANDED_RAIL_REM: f32 = 7.25;
 /// Compact collapsed rail width when left controls occupy the leading edge.
 /// Sized to clear the `2.25 rem` circular `collapsed-brand-toggle` plus its
@@ -146,9 +151,17 @@ fn nav_icon_button(
     cx: &App,
 ) -> AnyElement {
     let enabled = state != NavState::Disabled;
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-    let fg = cx.theme().muted_foreground;
-    let hover_fg = cx.theme().foreground;
+    let selected = state == NavState::Selected;
+    let (fill, hover, pressed) = sidebar::nav_fills(selected, cx);
+    let theme = cx.theme();
+    let fg = if selected {
+        let surfaces =
+            irori_ui::glass::chrome_surfaces(&[theme.title_bar], cx).map(|bg| bg.blend(pressed));
+        legible(theme.primary, &surfaces, irori_ui::style::ICON_CONTRAST, cx)
+    } else {
+        sidebar::idle_icon(theme.muted_foreground, theme.foreground)
+    };
+    let hover_fg = if selected { fg } else { theme.foreground };
     div()
         .id(id)
         .debug_selector(move || id.to_string())
@@ -165,14 +178,12 @@ fn nav_icon_button(
             window.prevent_default();
             cx.stop_propagation();
         })
-        .when(state == NavState::Selected, |el| {
-            el.bg(cx.theme().primary.opacity(0.14))
-                .text_color(cx.theme().primary)
-        })
+        .when(selected, |el| el.bg(fill))
         .when(enabled, |el| {
             el.keyboard_focusable(cx)
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                .hover(move |s| s.bg(hover).text_color(hover_fg))
+                .active(move |s| s.bg(pressed))
                 .on_click(move |ev, window, cx| {
                     cx.stop_propagation();
                     on_click(ev, window, cx);
@@ -193,7 +204,7 @@ pub(crate) fn destination(item: sidebar::NavItem, cx: &App) -> AnyElement {
     let button = nav_icon_button(
         item.id,
         item.icon,
-        1.12,
+        sidebar::EXPANDED_ICON_REM,
         tip,
         if item.active {
             NavState::Selected
@@ -214,9 +225,11 @@ pub(crate) fn destination(item: sidebar::NavItem, cx: &App) -> AnyElement {
             d.child(
                 div()
                     .absolute()
-                    .top_0()
-                    .right_0()
+                    .top_0p5()
+                    .right_0p5()
                     .size_2()
+                    .border_1()
+                    .border_color(cx.theme().title_bar)
                     .rounded_full()
                     .bg(if warning {
                         cx.theme().warning
@@ -238,7 +251,8 @@ fn brand_rail(
     cx: &App,
 ) -> AnyElement {
     let palette = SidebarPalette::new(cx);
-    let hover_bg = palette.highlight;
+    let hover_bg = irori_ui::surface::hover_wash(cx);
+    let pressed = irori_ui::surface::active_wash(cx);
     let fg = palette.selected_text;
     let toggle_tooltip = t("shell.nav.toggle_sidebar");
     let target_w = f32::from(width);
@@ -267,6 +281,7 @@ fn brand_rail(
                     .rounded_full()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover_bg))
+                    .active(move |s| s.bg(pressed))
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         cx.stop_propagation();
@@ -311,7 +326,6 @@ fn brand_rail(
             )
             .into_any_element()
     } else {
-        let brand_hover = irori_ui::surface::hover_wash(cx);
         let library_tip = t("shell.nav.library");
         rail.justify_between()
             .pl_3()
@@ -330,7 +344,8 @@ fn brand_rail(
                     .pr_2()
                     .rounded_full()
                     .cursor_pointer()
-                    .hover(move |s| s.bg(brand_hover))
+                    .hover(move |s| s.bg(hover_bg))
+                    .active(move |s| s.bg(pressed))
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         cx.stop_propagation();
@@ -346,7 +361,7 @@ fn brand_rail(
             .child(nav_icon_button(
                 "toggle-sidebar",
                 IconName::PanelLeftClose,
-                1.15,
+                sidebar::EXPANDED_ICON_REM,
                 toggle_tooltip,
                 NavState::Normal,
                 on_toggle_sidebar,
@@ -384,14 +399,11 @@ pub(crate) fn search_pill(
     } else {
         (c.bg.opacity(0.78), c.bg, c.muted_bg.opacity(0.85))
     };
+    let pressed = irori_ui::surface::active_wash(cx);
     let pill_hover_border = c.border.opacity(0.85);
     let kbd_border = c.border.opacity(0.35);
     let (muted, hover_fg) = (c.muted, c.fg);
-    let shortcut = if cfg!(target_os = "macos") {
-        "⌘K"
-    } else {
-        "Ctrl+K"
-    };
+    let shortcut = SEARCH_SHORTCUT;
 
     h_flex()
         .id("open-palette")
@@ -407,7 +419,7 @@ pub(crate) fn search_pill(
         .pr_1p5()
         .gap_2()
         .items_center()
-        .justify_between()
+        .when_else(icon, |d| d.px_0().justify_center(), |d| d.justify_between())
         .rounded_full()
         .bg(pill_bg.opacity(if p.clear { 0. } else { 1. }))
         .border_1()
@@ -415,7 +427,8 @@ pub(crate) fn search_pill(
             irori_ui::surface::hairline_strong(cx).opacity(if p.outline { 1. } else { 0. }),
         )
         .text_sm()
-        .text_color(muted)
+        .text_color(sidebar::idle_icon(muted, hover_fg))
+        .active(move |s| s.bg(pill_hover.blend(pressed)))
         .cursor_pointer()
         .hover(move |s| {
             s.bg(pill_hover)
@@ -433,7 +446,11 @@ pub(crate) fn search_pill(
         .tooltip(move |window, cx| {
             irori_ui::tooltip::with_kbd(t("shell.search.placeholder"), shortcut, window, cx)
         })
-        .child(Icon::new(IconName::Search).size(rems(1.05)).flex_shrink_0())
+        .child(
+            Icon::new(IconName::Search)
+                .size(rems(sidebar::EXPANDED_ICON_REM))
+                .flex_shrink_0(),
+        )
         .when(p.look == Look::Expanded, |d| {
             d.child(
                 div()
@@ -470,9 +487,8 @@ pub(crate) fn search_pill(
 fn viewer_mode_pill(compact: bool, cx: &App) -> AnyElement {
     let c = UiColors::of(cx);
     let dark = cx.theme().mode.is_dark();
-    let pill_bg = c.primary.opacity(if dark { 0.18 } else { 0.12 });
-    let pill_hover = c.primary.opacity(if dark { 0.28 } else { 0.20 });
-    let pill_border = c.primary.opacity(if dark { 0.42 } else { 0.34 });
+    let (fill, hover, pressed) = sidebar::nav_fills(true, cx);
+    let pill_border = c.primary.opacity(if dark { 0.24 } else { 0.18 });
     let fg = legible(c.primary, &[cx.theme().title_bar], TEXT_CONTRAST, cx);
     h_flex()
         .id("viewer-mode-pill")
@@ -483,14 +499,15 @@ fn viewer_mode_pill(compact: bool, cx: &App) -> AnyElement {
         .items_center()
         .flex_shrink_0()
         .rounded_full()
-        .bg(pill_bg)
+        .bg(fill)
         .border_1()
         .border_color(pill_border)
         .text_xs()
         .font_semibold()
         .text_color(fg)
         .cursor_pointer()
-        .hover(move |s| s.bg(pill_hover))
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
         .tooltip(|window, cx| Tooltip::new(t("shell.viewer_mode.tooltip")).build(window, cx))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
@@ -518,15 +535,11 @@ pub(crate) fn search_icon(
     open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let shortcut = if cfg!(target_os = "macos") {
-        "⌘K"
-    } else {
-        "Ctrl+K"
-    };
+    let shortcut = SEARCH_SHORTCUT;
     nav_icon_button(
         "open-palette",
         IconName::Search,
-        1.12,
+        sidebar::EXPANDED_ICON_REM,
         format!("{} ({shortcut})", t("shell.search.placeholder")).into(),
         NavState::Normal,
         open,

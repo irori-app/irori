@@ -266,6 +266,12 @@ fn title_links_move_native_destinations_and_restore_with_the_theme(cx: &mut Test
             assert!(stores.right() <= downloads.left() && downloads.right() <= settings.left());
             assert!(settings.right() < px(width));
             assert_eq!(stores.size.width, stores.size.height);
+            if width == 960. {
+                let footer = v.debug_bounds("big-picture").unwrap();
+                assert_eq!(library.size.width, library.size.height);
+                assert_eq!(footer.size, library.size);
+                assert_eq!(footer.center().x, library.center().x);
+            }
         }
         let stores = v.debug_bounds("nav-stores").unwrap();
         v.simulate_click(stores.center(), Modifiers::default());
@@ -331,6 +337,10 @@ fn search_and_shortcuts_share_three_zones_without_covering_window_actions(cx: &m
             let settings = v.debug_bounds("nav-settings").unwrap();
             assert!(v.debug_bounds("open-palette-kbd").is_none());
             assert_eq!(search.size.width, search.size.height);
+            for link in [library, stores, downloads, settings] {
+                assert_eq!(link.size, search.size);
+                assert_eq!(link.center().y, search.center().y);
+            }
             assert!(library.right() <= stores.left() && stores.right() <= downloads.left());
             assert!(downloads.right() <= settings.left() && settings.right() < px(width));
             let (prev, next) = match zone {
