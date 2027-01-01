@@ -60,3 +60,4 @@ fn clear_rich_text_caches(cx: &mut App) {
 #[cfg(test)]
 #[path = "init_tests.rs"]
 mod init_tests;
+pub mod pane_designer;

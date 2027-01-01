@@ -67,6 +67,7 @@ const LIB: &str = "desktop.library";
 type Exit = Box<dyn Fn(&mut App)>;
 type Apply = Box<dyn Fn(Option<Arc<Panel>>, &mut Window, &mut App)>;
 struct Editor {
+    designer: irori_ui_dialogs::pane_designer::Designer,
     image_cache: Entity<crate::host::art::LruImageCache>,
     real_games: bool,
     live_shelf: Option<gpui_kit::AnyView>,
@@ -260,6 +261,7 @@ fn create(
         .detach();
         let entry = catalog.entry.clone();
         let mut ed = Editor {
+            designer: Default::default(),
             image_cache,
             real_games: false,
             live_shelf: None,

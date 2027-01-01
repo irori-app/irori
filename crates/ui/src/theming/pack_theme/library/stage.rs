@@ -66,7 +66,8 @@ fn canvas(
         .overflow_hidden();
     let mut body = Some(body);
 
-    for (order, (&key, &[x, y, width, height])) in stage.panes.iter().enumerate() {
+    for (order, key) in stage.ordered().into_iter().enumerate() {
+        let [x, y, width, height] = stage.panes[&key];
         let r = |v| relative(f32::from(v) * 0.01);
         let slot = div()
             .absolute()
@@ -168,8 +169,8 @@ pub fn arrange(
     if let Some(stage) = layout {
         let body = parts.remove(index);
         let mut areas = stage
-            .panes
-            .keys()
+            .ordered()
+            .into_iter()
             .filter_map(|key| key.zone())
             .filter_map(&mut zone)
             .collect::<Vec<_>>()
