@@ -1,0 +1,165 @@
+{
+  "composition": {
+    "version": 1,
+    "root": {
+      "id": "root",
+      "kind": "column",
+      "style": {
+        "gap": 0.75
+      },
+      "children": [
+        {
+          "id": "stage",
+          "kind": "stack",
+          "style": {
+            "height": 17
+          },
+          "children": [
+            {
+              "id": "banner",
+              "kind": "banner",
+              "style": {
+                "height": 17
+              }
+            },
+            {
+              "id": "seal",
+              "kind": "layer",
+              "style": {
+                "width_percent": 36,
+                "height": 1.5,
+                "x_percent": 100,
+                "y_percent": 100,
+                "pivot_x": 100,
+                "pivot_y": 100,
+                "offset_x": -0.5,
+                "offset_y": -0.5,
+                "pin_banner": true,
+                "badge": "installation"
+              }
+            },
+            {
+              "id": "title",
+              "kind": "title",
+              "style": {
+                "width_percent": 75,
+                "x_percent": 9,
+                "y_percent": 55
+              }
+            }
+          ]
+        },
+        {
+          "id": "layout",
+          "kind": "grid",
+          "variants": [
+            {
+              "name": "portable",
+              "style": {
+                "columns": 3,
+                "gap": 0.5
+              },
+              "when": {
+                "below_rem": 75
+              }
+            }
+          ],
+          "style": {
+            "columns": 3,
+            "cell_min": 16,
+            "gap": 1
+          },
+          "children": [
+            {
+              "id": "cover",
+              "kind": "cover",
+              "variants": [
+                {
+                  "name": "portable",
+                  "style": {
+                    "max_width": 10
+                  },
+                  "when": {
+                    "below_rem": 75
+                  }
+                }
+              ],
+              "style": {
+                "aspect": 0.6666666666666666,
+                "max_width": 15,
+                "align": "center"
+              }
+            },
+            {
+              "id": "controls",
+              "kind": "column",
+              "style": {
+                "min_width": 13,
+                "gap": 0.5
+              },
+              "children": [
+                {
+                  "id": "actions",
+                  "kind": "actions"
+                },
+                {
+                  "id": "achievements",
+                  "kind": "achievements",
+                  "when": {
+                    "achievements": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "information",
+              "kind": "information"
+            }
+          ]
+        },
+        {
+          "id": "media",
+          "kind": "media"
+        },
+        {
+          "id": "extensions",
+          "kind": "extensions"
+        }
+      ]
+    }
+  },
+  "motion": {
+    "version": 1,
+    "rules": [
+      {
+        "event": "page",
+        "target": "cover",
+        "intensity": 100,
+        "duration_ms": 240,
+        "effect": "fade",
+        "shared_cover": true
+      },
+      {
+        "event": "page",
+        "target": "seal",
+        "duration_ms": 220,
+        "effect": "rise",
+        "intensity": 70,
+        "channels": [
+          {
+            "property": "tint",
+            "amount": 16,
+            "start": 0,
+            "end": 100,
+            "shape": {
+              "steps": 4
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "intensity": 100
+  }
+}

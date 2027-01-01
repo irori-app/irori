@@ -1,22 +1,18 @@
 //! `metadata.resolve` extension hook dispatch for additional game metadata.
 
 use std::collections::HashSet;
-use std::future::{Future, poll_fn};
-use std::pin::Pin;
-use std::task::Poll;
 use std::time::Duration;
 
 use irori_core::cmd_spec::CancellationToken;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::ext_host::{CallCancelledError, ExtHostManager, WorkerKey};
+use crate::ext_host::ExtHostManager;
 
 use super::{ExtensionMetadataResult, MetadataResolveRequest};
 
 /// Per-extension deadline for `metadata.resolve` hook invocations.
 pub const METADATA_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
-const METADATA_RESOLVE_TIMEOUT_MS: u64 = 5_000;
 
 /// Maximum characters preserved in a returned game summary.
 pub const MAX_SUMMARY_CHARS: usize = 4_096;
@@ -88,76 +84,20 @@ impl ExtHostManager {
         if self.is_suppressed() || cancel.is_cancelled() {
             return Vec::new();
         }
-        let eligible: Vec<String> = self
-            .enabled_manifests()
-            .into_iter()
-            .filter(|m| m.permissions.library_read)
-            .map(|m| m.id)
-            .collect();
-        if eligible.is_empty() {
-            return Vec::new();
-        }
-        let payload = match serde_json::to_value(req) {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::warn!("failed to serialize metadata.resolve request: {e}");
-                return Vec::new();
-            }
-        };
-        let timeout_ms = u64::try_from(timeout.as_millis())
-            .unwrap_or(METADATA_RESOLVE_TIMEOUT_MS)
-            .clamp(1, METADATA_RESOLVE_TIMEOUT_MS);
-
-        let futs: Vec<Pin<Box<dyn Future<Output = Option<ExtensionMetadataResult>> + Send + '_>>> =
-            eligible
-                .into_iter()
-                .map(|ext_id| {
-                    let payload = payload.clone();
-                    let cancel = cancel.clone();
-                    Box::pin(async move {
-                        let key = WorkerKey::default_slot(&ext_id);
-                        let call = self.invoke_hook_for_slot(
-                            &key,
-                            "metadata.resolve",
-                            payload,
-                            None,
-                            Some(timeout_ms),
-                            cancel,
-                        );
-                        match tokio::time::timeout(timeout, call).await {
-                            Ok(Ok(val)) => sanitize_metadata_result(&ext_id, val),
-                            Ok(Err(err)) if CallCancelledError::is_in(&err) => {
-                                tracing::debug!(ext_id, "metadata.resolve cancelled");
-                                None
-                            }
-                            Ok(Err(err)) => {
-                                tracing::warn!(
-                                    ext_id,
-                                    "metadata.resolve hook failed (fail-open): {err:#}"
-                                );
-                                None
-                            }
-                            Err(_) => {
-                                tracing::warn!(
-                                    ext_id,
-                                    timeout_ms,
-                                    "metadata.resolve hook timed out (fail-open)"
-                                );
-                                None
-                            }
-                        }
-                    })
-                        as Pin<
-                            Box<dyn Future<Output = Option<ExtensionMetadataResult>> + Send + '_>,
-                        >
-                })
-                .collect();
-
-        join_all_borrowed(futs)
+        self.queries
+            .metadata
+            .fetch(
+                self,
+                || serde_json::to_value(req),
+                timeout.min(METADATA_RESOLVE_TIMEOUT),
+                cancel,
+                |manifest, value| {
+                    sanitize_metadata_result(&manifest.id, value)
+                        .into_iter()
+                        .collect()
+                },
+            )
             .await
-            .into_iter()
-            .flatten()
-            .collect()
     }
 }
 
@@ -281,32 +221,9 @@ fn sanitize_string_list(items: &[String], max_items: usize, max_chars: usize) ->
     out
 }
 
-pub(super) async fn join_all_borrowed<T>(
-    mut futs: Vec<Pin<Box<dyn Future<Output = T> + Send + '_>>>,
-) -> Vec<T> {
-    let mut results: Vec<Option<T>> = (0..futs.len()).map(|_| None).collect();
-    let mut remaining = futs.len();
-    poll_fn(|cx| {
-        for (fut, slot) in futs.iter_mut().zip(results.iter_mut()) {
-            if slot.is_none()
-                && let Poll::Ready(val) = fut.as_mut().poll(cx)
-            {
-                *slot = Some(val);
-                remaining = remaining.saturating_sub(1);
-            }
-        }
-        if remaining == 0 {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
-        }
-    })
-    .await;
-    results.into_iter().flatten().collect()
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::ext_host::WorkerKey;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -325,7 +242,9 @@ mod tests {
         Delay(Duration, Value),
     }
 
+    #[derive(Default)]
     struct ScriptedFactory {
+        calls: Arc<AtomicUsize>,
         spawns: AtomicUsize,
         replies: Arc<HashMap<String, MockReply>>,
     }
@@ -333,6 +252,7 @@ mod tests {
     impl WorkerFactory for ScriptedFactory {
         fn spawn(&self, key: &WorkerKey) -> WorkerSpawnFuture {
             self.spawns.fetch_add(1, Ordering::AcqRel);
+            let calls = self.calls.clone();
             let replies = Arc::clone(&self.replies);
             let ext_id = key.ext_id.clone();
             Box::pin(async move {
@@ -349,21 +269,24 @@ mod tests {
                             "load_extension" => {
                                 let _ = inc.responder.ok(json!({ "loaded": true })).await;
                             }
-                            "hook.invoke" => match replies.get(&ext_id) {
-                                Some(MockReply::Ok(v)) => {
-                                    let _ = inc.responder.ok(v.clone()).await;
+                            "hook.invoke" => {
+                                calls.fetch_add(1, Ordering::Relaxed);
+                                match replies.get(&ext_id) {
+                                    Some(MockReply::Ok(v)) => {
+                                        let _ = inc.responder.ok(v.clone()).await;
+                                    }
+                                    Some(MockReply::Err(msg)) => {
+                                        let _ = inc.responder.err(-32000, (*msg).to_owned()).await;
+                                    }
+                                    Some(MockReply::Delay(d, v)) => {
+                                        tokio::time::sleep(*d).await;
+                                        let _ = inc.responder.ok(v.clone()).await;
+                                    }
+                                    None => {
+                                        let _ = inc.responder.ok(Value::Null).await;
+                                    }
                                 }
-                                Some(MockReply::Err(msg)) => {
-                                    let _ = inc.responder.err(-32000, (*msg).to_owned()).await;
-                                }
-                                Some(MockReply::Delay(d, v)) => {
-                                    tokio::time::sleep(*d).await;
-                                    let _ = inc.responder.ok(v.clone()).await;
-                                }
-                                None => {
-                                    let _ = inc.responder.ok(Value::Null).await;
-                                }
-                            },
+                            }
                             "shutdown" => {
                                 let _ = inc.responder.ok(json!({ "stopped": true })).await;
                                 worker_client.flush().await;
@@ -387,7 +310,9 @@ mod tests {
 
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),
@@ -479,8 +404,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn generated_badges_do_not_receive_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("sample");
+        crate::handle_ext_new(&dir, crate::ExtensionKind::UiSlot).unwrap();
+        let (badge, source) = crate::load_extension_dir(&dir).unwrap();
+        assert!(!badge.permissions.library_read);
+        assert!(badge.events.accepts("ui.slot"));
+        let mut unexpected = 0;
+        for count in [0, 1, 10, 100] {
+            let factory = Arc::new(ScriptedFactory::default());
+            let mgr = ExtHostManager::from_parts(None, ExtHostConfig::default(), factory.clone());
+            for i in 0..count {
+                let mut m = badge.clone();
+                m.id = format!("community.sample{i}");
+                mgr.register_extension("default", m, source.clone());
+            }
+            let t = std::time::Instant::now();
+            let records = mgr
+                .resolve_metadata(&sample_req(), CancellationToken::new())
+                .await;
+            let micros = t.elapsed().as_micros();
+            let calls = factory.calls.load(Ordering::Relaxed);
+            let spawns = factory.spawns.load(Ordering::Relaxed);
+            println!("badges={count} calls={calls} spawns={spawns} us={micros}");
+            assert!(records.is_empty());
+            unexpected += calls + spawns;
+            mgr.shutdown().await;
+        }
+        assert_eq!(unexpected, 0);
+    }
+
+    #[tokio::test]
+    async fn subscriptions_never_grant_access_or_cross_accounts() {
+        let factory = Arc::new(ScriptedFactory::default());
+        let mgr = ExtHostManager::from_parts(None, ExtHostConfig::default(), factory.clone());
+        let id = "community.reader";
+        let mut m = manifest(id, true);
+        m.permissions.ui_slots = vec!["game_card_badge".into()];
+        m.events = serde_json::from_str(r#"["ui.slot"]"#).unwrap();
+        mgr.register_extension("default", m.clone(), String::new());
+        // This other account supports metadata. It must not select the default account.
+        mgr.register_extension("account-2", manifest(id, true), String::new());
+        let mut denied = manifest("community.denied", false);
+        denied.events = serde_json::from_str(r#"["metadata.resolve"]"#).unwrap();
+        mgr.register_extension("default", denied, String::new());
+        assert!(mgr.subscribers("metadata.resolve").is_empty());
+        assert!(mgr.subscribers("collection.filter").is_empty());
+        assert_eq!(mgr.subscribers("ui.slot/game_card_badge"), vec![m.clone()]);
+        assert!(mgr.subscribers("ui.slot/sidebar_page").is_empty());
+        assert!(
+            mgr.resolve_metadata(&sample_req(), CancellationToken::new())
+                .await
+                .is_empty()
+        );
+        assert_eq!(factory.spawns.load(Ordering::Acquire), 0);
+        m.events = serde_json::from_str(r#"["metadata.resolve"]"#).unwrap();
+        mgr.register_extension("default", m.clone(), String::new());
+        assert_eq!(mgr.subscribers("metadata.resolve"), vec![m]);
+        assert!(mgr.subscribers("collection.filter").is_empty());
+        assert!(mgr.subscribers("ui.slot/game_card_badge").is_empty());
+        mgr.unload_extension_slot("default", id).await.unwrap();
+        assert!(mgr.subscribers("metadata.resolve").is_empty());
+        assert!(
+            mgr.registered_manifest(&WorkerKey::new(id, "account-2"))
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
     async fn suppressed_and_ineligible_extensions_spawn_zero_workers() {
         let factory = Arc::new(ScriptedFactory {
+            calls: Arc::default(),
             spawns: AtomicUsize::new(0),
             replies: Arc::new(HashMap::from([(
                 "community.meta".into(),
@@ -513,6 +508,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn equal_queries_share_work_and_leave_no_cache() {
+        let id = "community.provider";
+        let factory = Arc::new(ScriptedFactory {
+            replies: Arc::new(HashMap::from([(
+                id.to_owned(),
+                MockReply::Delay(Duration::from_millis(12), json!({"summary": "resolved"})),
+            )])),
+            ..Default::default()
+        });
+        let mgr = ExtHostManager::from_parts(None, ExtHostConfig::default(), factory.clone());
+        mgr.register_extension("default", manifest(id, true), String::new());
+        let req = sample_req();
+        let mut other = req.clone();
+        other.app_name.push('X');
+        let (a, b, c) = tokio::join!(
+            mgr.resolve_metadata(&req, CancellationToken::new()),
+            mgr.resolve_metadata(&req, CancellationToken::new()),
+            mgr.resolve_metadata(&other, CancellationToken::new()),
+        );
+        assert_eq!(a.len(), 1);
+        assert_eq!(c.len(), 1);
+        assert_eq!(a, b);
+        assert_eq!(factory.calls.load(Ordering::Relaxed), 2);
+        assert_eq!(
+            mgr.resolve_metadata(&req, CancellationToken::new())
+                .await
+                .len(),
+            1
+        );
+        assert_eq!(factory.calls.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn cancellation_detaches_only_the_waiter_and_rejects_obsolete_results() {
+        let id = "community.provider";
+        let factory = Arc::new(ScriptedFactory {
+            replies: Arc::new(HashMap::from([(
+                id.to_owned(),
+                MockReply::Delay(Duration::from_millis(12), json!({"summary": "resolved"})),
+            )])),
+            ..Default::default()
+        });
+        let mgr = ExtHostManager::from_parts(None, ExtHostConfig::default(), factory.clone());
+        mgr.register_extension("default", manifest(id, true), String::new());
+        let req = sample_req();
+        let token = CancellationToken::new();
+        let (owner, waiter, ()) = tokio::join!(biased;
+            mgr.resolve_metadata(&req, CancellationToken::new()),
+            mgr.resolve_metadata(&req, token.clone()),
+            async {token.cancel()},
+        );
+        assert_eq!(owner.len(), 1);
+        assert!(waiter.is_empty());
+        assert_eq!(factory.calls.load(Ordering::Relaxed), 1);
+        let (retired, ()) = tokio::join!(biased;
+            mgr.resolve_metadata(&req, CancellationToken::new()),
+            async {mgr.set_enabled_extensions([])},
+        );
+        assert!(retired.is_empty());
+    }
+
+    #[tokio::test]
     async fn resolve_metadata_fails_open_on_error_and_timeout() {
         let replies = HashMap::from([
             ("community.broken".into(), MockReply::Err("boom")),
@@ -534,6 +591,7 @@ mod tests {
             ),
         ]);
         let factory = Arc::new(ScriptedFactory {
+            calls: Arc::default(),
             spawns: AtomicUsize::new(0),
             replies: Arc::new(replies),
         });

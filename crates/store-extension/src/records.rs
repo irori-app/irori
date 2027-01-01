@@ -435,3 +435,24 @@ pub(crate) fn save_descriptor(layout: &StoreLayout, cache: &DescriptorCache) -> 
     json_store::write_compact(&descriptor_file(layout), cache)
         .context("Could not save extension store descriptor")
 }
+
+#[test]
+fn creator_examples_decode_into_store_contracts() {
+    use serde_json::Value;
+    let rows: Vec<Value> =
+        serde_json::from_str(include_str!("../../extensions/fixtures/hooks.json")).unwrap();
+    let output = |name: &str| rows.iter().find(|row| row["key"] == name).unwrap()["output"].clone();
+    let _: ExtensionStoreDescriptorPayload =
+        serde_json::from_value(output("store.descriptor")).unwrap();
+    let _: ExtensionLoginFlowPayload = serde_json::from_value(output("store.login_flow")).unwrap();
+    let _: UserInfo = serde_json::from_value(output("store.login")).unwrap();
+    let _: Vec<ExtensionGameRecord> = serde_json::from_value(output("store.games")).unwrap();
+    let _: irori_core::ExtraInfo = serde_json::from_value(output("store.extra_info")).unwrap();
+    let _: irori_core::InstallInfo = serde_json::from_value(output("store.install_info")).unwrap();
+    let _: Vec<String> = serde_json::from_value(output("store.updatable_games")).unwrap();
+    let plan: ExtensionDownloadPlan =
+        serde_json::from_value(output("store.download_plan")).unwrap();
+    assert_eq!(plan.files[0].path, "notice.txt");
+    let spec: ExtensionLaunchSpec = serde_json::from_value(output("store.launch_plan")).unwrap();
+    assert!(matches!(spec, ExtensionLaunchSpec::Executable{path,..} if path=="lantern"));
+}

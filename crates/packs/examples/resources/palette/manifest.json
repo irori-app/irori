@@ -1,0 +1,19 @@
+{
+  "manifest_version": 2,
+  "id": "community.argila",
+  "name": "Argila",
+  "version": "0.1.0",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "targets": [
+    "desktop",
+    "bigpicture"
+  ],
+  "seed": {
+    "mode": "dark",
+    "background": "#161314",
+    "surface": "#251E20",
+    "foreground": "#FFF3E9",
+    "accent": "#FFA980"
+  }
+}

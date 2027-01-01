@@ -428,3 +428,61 @@ fn l10n_and_vivaldi_derive_and_fix_and_legacy_conversion_work_together() {
         Some(DiagnosticFix::ReplaceColor { ref field_path, .. }) if field_path == "seed.foreground"
     )));
 }
+
+#[path = "integration/authoring.rs"]
+mod authoring;
+
+#[path = "integration/local_import.rs"]
+mod local_import;
+
+#[path = "integration/scene_releases.rs"]
+mod scene_releases;
+
+#[test]
+fn packs_and_widget_schema_public_contracts_stay_wired() {
+    use irori_packs::cli::check_with_policy;
+    use irori_packs::composition::PreviewStamp;
+    use irori_packs::drawer::Transitions;
+    use irori_packs::home::HomeSizing;
+    use irori_packs::layout::DesktopLayout;
+    use irori_packs::options::ProfileOptions;
+    use irori_packs::regions::Align;
+    use irori_packs::scenes::check_project;
+    use irori_packs::share::history::{recent_projects, remember_projects};
+    use irori_packs::share::studio::{LocalGallery, PackVersion};
+    use irori_packs::share::{Attachment, Sample, load_card, load_widget, save_widget};
+    use irori_packs::validate::{read_bounded_no_symlink, save_widget_art};
+    use irori_packs::wallpaper::Decoded;
+    use irori_settings_schema::settings::widgets::evaluation::{ImageSpec, Inheritance};
+    use irori_settings_schema::settings::widgets::{Arrangement, Presentation};
+
+    let _ = recent_projects();
+    remember_projects(&[]);
+    assert!(check_project(&Default::default()).is_ok());
+    fn assert_inheritance<T: Inheritance>() {}
+    assert_inheritance::<irori_settings_schema::settings::widgets::Panel>();
+    let _ = std::mem::size_of::<(
+        PreviewStamp,
+        Transitions,
+        HomeSizing,
+        DesktopLayout,
+        ProfileOptions,
+        Align,
+        Attachment,
+        Sample,
+        LocalGallery,
+        PackVersion,
+        Decoded,
+        Arrangement,
+        Presentation,
+        ImageSpec,
+    )>();
+    let _ = (
+        check_with_policy as fn(_, _) -> _,
+        load_card as fn(_) -> _,
+        load_widget as fn(_) -> _,
+        save_widget as fn(_, _) -> _,
+        read_bounded_no_symlink as fn(_, _) -> _,
+        save_widget_art as fn(_, _, _) -> _,
+    );
+}

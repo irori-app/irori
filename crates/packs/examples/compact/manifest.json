@@ -1,0 +1,78 @@
+{
+  "$schema": "https://addons.irori.app/schemas/pack-v2.schema.json",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "manifest_version": 2,
+  "version": "1.0.0",
+  "seed": {
+    "background": "#121016",
+    "surface": "#1c1824",
+    "foreground": "#f3effa",
+    "accent": "#ff6b2c"
+  },
+  "id": "community.compact",
+  "name": "Compact",
+  "targets": [
+    "desktop",
+    "bigpicture"
+  ],
+  "desktop": {
+    "game_page": {
+      "version": 1,
+      "header": "compact",
+      "banner": false,
+      "align": "start",
+      "inspector_percent": 36,
+      "stack_below_rem": 72,
+      "regions": [
+        {
+          "block": "information"
+        },
+        {
+          "block": "extensions"
+        },
+        {
+          "block": "achievements"
+        },
+        {
+          "block": "media"
+        }
+      ]
+    },
+    "overlay": {
+      "version": 1,
+      "accent": "#6dbbfa",
+      "radius_rem": 0.15,
+      "typography_scale": 1
+    },
+    "transitions": {
+      "version": 1,
+      "open": "fade",
+      "close": "fade",
+      "content": "tint",
+      "focus": "none"
+    }
+  },
+  "bigpicture": {
+    "layout_preset": "compact",
+    "home": {
+      "version": 1,
+      "hero": "small",
+      "density": "small",
+      "rows": [
+        {
+          "shelf": "installed"
+        },
+        {
+          "shelf": "collections"
+        },
+        {
+          "shelf": "extensions"
+        },
+        {
+          "shelf": "continue_playing"
+        }
+      ]
+    }
+  }
+}

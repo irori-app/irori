@@ -4581,6 +4581,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-addon-options"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "hex",
+ "irori-core-io",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-amazon"
 version = "1.7.1"
 dependencies = [
@@ -5167,7 +5180,9 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 6.0.0",
+ "futures",
  "hex",
+ "irori-addon-options",
  "irori-core",
  "irori-core-io",
  "irori-helper-ipc",
@@ -5516,6 +5531,7 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
 ]
@@ -5871,6 +5887,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-pack-scenes"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "image",
+ "irori-addon-options",
+ "irori-core-io",
+ "irori-helper-ipc",
+ "irori-settings-schema",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-packs"
 version = "1.7.1"
 dependencies = [
@@ -5878,15 +5910,19 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "image",
+ "irori-addon-options",
  "irori-core",
  "irori-core-io",
+ "irori-pack-scenes",
  "irori-settings-schema",
  "read-fonts 0.41.0",
  "ring",
  "roxmltree 0.21.3",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "swash",
  "tempfile",
  "tracing",
  "uuid 1.30.0",
@@ -6490,6 +6526,7 @@ dependencies = [
  "irori-core-io",
  "irori-extras",
  "irori-file-achievements",
+ "irori-packs",
  "irori-runtime",
  "irori-service-types",
  "irori-settings-schema",
@@ -6730,6 +6767,7 @@ dependencies = [
  "irori-core-io",
  "irori-depot",
  "irori-extensions",
+ "irori-helper-ipc",
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",
@@ -14252,9 +14290,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.2"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
+checksum = "02fe17943936ef422f1e867126531aff27e0380c0d7e4485deb083601536085b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -14322,9 +14360,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.2"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
+checksum = "3d49a8f2c32a21402df58d0ac294716baf057c957baddef07664074211a2c7cf"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",

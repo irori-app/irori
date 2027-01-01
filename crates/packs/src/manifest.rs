@@ -19,7 +19,7 @@ pub const PACK_MANIFEST_VERSION_V2: u32 = 2;
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// Default version assigned to local draft packs when `version` is omitted.
 pub const LOCAL_DEFAULT_VERSION: &str = "0.0.0-local";
-/// Canonical `$schema` URL embedded by `pack new`.
+/// Canonical v2 schema ID. Starters link to a sibling copy for offline editors.
 pub const PACK_SCHEMA_URL: &str = "https://addons.irori.app/schemas/pack-v2.schema.json";
 
 /// Strictness profile used when parsing and validating a pack.
@@ -164,6 +164,8 @@ pub struct GeometryOverrides {
     pub border_width: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub typography_scale: Option<f32>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional translucency / frosted glass tokens in `desktop.glass`.
@@ -176,6 +178,8 @@ pub struct GlassOverrides {
     pub blur_px: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tint: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional sidebar styling tokens in `desktop.sidebar`.
@@ -190,6 +194,8 @@ pub struct SidebarOverrides {
     pub foreground: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub border: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional hero banner styling tokens in `desktop.hero`.
@@ -204,6 +210,8 @@ pub struct HeroOverrides {
     pub blur_px: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fit: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional game-card styling tokens in `desktop.card`.
@@ -218,6 +226,8 @@ pub struct CardOverrides {
     pub border: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hover_lift: Option<f32>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Declarative wallpaper/background specification (solid, 2..=8 stop gradient,
@@ -277,6 +287,9 @@ pub struct DesktopLayoutConfig {
 /// Desktop customization block in `manifest.json` (v1 and v2 compatible).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DesktopPackConfig {
+    /// Built-in choice, validated family name or pack-relative font file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
     /// v1 external palette JSON path (e.g. `desktop/palette.json`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette: Option<String>,
@@ -350,6 +363,9 @@ pub struct BpFocusStyle {
 /// Big Picture customization block in `manifest.json` (v1 and v2 compatible).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BigPicturePackConfig {
+    /// Optional independent Big Screen palette. The shared seed remains the fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<ThemeSeed>,
     /// v1 external theme JSON path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
@@ -399,6 +415,8 @@ pub struct PackAssets {
 pub struct PackManifest {
     #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Box<irori_addon_options::Schema>>,
     pub manifest_version: u32,
     #[serde(default)]
     pub id: String,
@@ -576,6 +594,21 @@ impl PackManifest {
         }
     }
 
+    /// v1 predates selective application. Unresolved draft targets still use
+    /// the conventional shared palette until inference has run.
+    pub fn supports_surface(&self, surface: PackTarget) -> bool {
+        self.manifest_version == PACK_MANIFEST_VERSION_V1
+            || self.targets.is_empty()
+            || self.targets.contains(&surface)
+    }
+
+    pub fn bigpicture_seed(&self) -> Option<&ThemeSeed> {
+        self.bigpicture
+            .as_ref()
+            .and_then(|bp| bp.seed.as_ref())
+            .or(self.seed.as_ref())
+    }
+
     /// Validate manifest invariants for `profile`.
     pub fn validate_for_profile(&self, profile: ValidationProfile) -> Result<()> {
         if !matches!(
@@ -600,6 +633,7 @@ impl PackManifest {
                 }
             }
             ValidationProfile::HubStrict => {
+                crate::public_text::manifest(self)?;
                 if !is_valid_hub_pack_id(&self.id) {
                     bail!(
                         "Hub/archive pack id `{}` must be reverse-DNS (e.g. `community.my-pack`) and not `local.*`",
@@ -632,7 +666,18 @@ impl PackManifest {
                 );
             }
         }
-        if !self.extra.is_empty() {
+        crate::options::validate(self)?;
+        crate::layout::check_requirements(self)?;
+        if self.extra.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "requires_features"
+                    | "scenes"
+                    | "min_irori_version"
+                    | "allow_remix"
+                    | "asset_credits"
+            )
+        }) {
             tracing::warn!(
                 pack_id = %self.id,
                 keys = ?self.extra.keys().collect::<Vec<_>>(),

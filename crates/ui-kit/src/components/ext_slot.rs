@@ -13,7 +13,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    Styled as _, Window, div, px, rems,
 };
 
 use super::action_button::{CapsuleBtnExt as _, CapsuleBtnVariant, cap_btn_xs};
@@ -125,6 +125,31 @@ pub enum ExtSlotWidget {
     },
     Column {
         children: Vec<ExtSlotWidget>,
+    },
+    Sparkline {
+        values: Vec<u16>,
+        label: Option<SharedString>,
+    },
+    BarChart {
+        bars: Vec<(SharedString, f32, PillTone)>,
+        height_rem: f32,
+    },
+    StatGrid {
+        columns: u8,
+        items: Vec<(SharedString, SharedString, PillTone)>,
+    },
+    ChipList {
+        items: Vec<(SharedString, PillTone)>,
+    },
+    Image {
+        url: String,
+        aspect: Option<f32>,
+        alt: Option<SharedString>,
+    },
+    Tabs {
+        active: String,
+        tabs: Vec<(String, SharedString)>,
+        content: Box<ExtSlotWidget>,
     },
 }
 
@@ -385,6 +410,163 @@ fn render_node(
                     .map(|child| render_node(ext_id, child, counter, on_action, cx)),
             )
             .into_any_element(),
+        other => render_v2_node(ext_id, index, other, counter, on_action, cx),
+    }
+}
+
+fn render_v2_node(
+    ext_id: &str,
+    index: usize,
+    widget: &ExtSlotWidget,
+    counter: &mut usize,
+    on_action: &Option<ExtSlotActionFn>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    match widget {
+        ExtSlotWidget::Sparkline { values, label } => {
+            let max_v = values.iter().copied().max().unwrap_or(1).max(1) as f32;
+            let mut col = v_flex().w_full().gap(rems(0.25));
+            if let Some(l) = label {
+                col = col.child(muted_xs(l.clone(), cx));
+            }
+            let bars = h_flex()
+                .w_full()
+                .h(rems(2.0))
+                .items_end()
+                .gap(px(2.))
+                .children(values.iter().map(|&v| {
+                    let frac = (f32::from(v) / max_v).clamp(0.08, 1.0);
+                    div()
+                        .flex_1()
+                        .h(gpui_kit::relative(frac))
+                        .rounded_t(px(2.))
+                        .bg(theme.primary.opacity(0.85))
+                }));
+            col.child(bars).into_any_element()
+        }
+        ExtSlotWidget::BarChart { bars, height_rem } => {
+            let max_v = bars
+                .iter()
+                .map(|(_, v, _)| if v.is_finite() { v.max(0.0) } else { 0.0 })
+                .fold(0.0_f32, f32::max)
+                .max(1.0);
+            let h = height_rem.clamp(2.5, 16.0);
+            h_flex()
+                .w_full()
+                .h(rems(h))
+                .items_end()
+                .gap(rems(0.5))
+                .children(bars.iter().map(|(label, val, _tone)| {
+                    let frac = (if val.is_finite() { *val } else { 0.0 } / max_v).clamp(0.06, 1.0);
+                    v_flex()
+                        .flex_1()
+                        .h_full()
+                        .justify_end()
+                        .items_center()
+                        .gap(rems(0.2))
+                        .child(
+                            div()
+                                .w_full()
+                                .h(gpui_kit::relative(frac))
+                                .rounded_t(rems(0.25))
+                                .bg(theme.primary),
+                        )
+                        .child(muted_xs(label.clone(), cx))
+                }))
+                .into_any_element()
+        }
+        ExtSlotWidget::StatGrid { columns, items } => {
+            let cols = usize::from((*columns).clamp(1, 4));
+            let mut root = v_flex().w_full().gap(rems(0.5));
+            for row_items in items.chunks(cols) {
+                let row = h_flex()
+                    .w_full()
+                    .gap(rems(0.5))
+                    .children(row_items.iter().map(|(label, value, _tone)| {
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .p(rems(0.5))
+                            .rounded(rems(0.5))
+                            .bg(theme.muted.opacity(0.35))
+                            .child(muted_xs(label.clone(), cx))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(theme.foreground)
+                                    .child(value.clone()),
+                            )
+                    }));
+                root = root.child(row);
+            }
+            root.into_any_element()
+        }
+        ExtSlotWidget::ChipList { items } => h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap(rems(0.35))
+            .children(
+                items
+                    .iter()
+                    .map(|(label, tone)| Pill::tonal(label.clone(), *tone)),
+            )
+            .into_any_element(),
+        ExtSlotWidget::Image { url, aspect, alt } => {
+            let aspect = aspect.unwrap_or(16.0 / 9.0).clamp(0.25, 4.0);
+            let label = alt
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| SharedString::from(url.clone()));
+            div()
+                .w_full()
+                .h(rems((12.0 / aspect).clamp(3.0, 14.0)))
+                .rounded(rems(0.5))
+                .bg(theme.muted.opacity(0.3))
+                .px(rems(0.75))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(muted_xs(label, cx))
+                .into_any_element()
+        }
+        ExtSlotWidget::Tabs {
+            active,
+            tabs,
+            content,
+        } => {
+            let tab_bar =
+                h_flex()
+                    .flex_wrap()
+                    .gap(rems(0.35))
+                    .children(tabs.iter().enumerate().map(|(ti, (tab_id, label))| {
+                        let is_active = tab_id == active;
+                        let name = format!("ext-slot-{ext_id}-tab-{index}-{ti}");
+                        let id = ElementId::Name(name.clone().into());
+                        let cb = on_action.clone();
+                        let action_id = format!("tab:{tab_id}");
+                        let variant = if is_active {
+                            CapsuleBtnVariant::Primary
+                        } else {
+                            CapsuleBtnVariant::Ghost
+                        };
+                        cap_btn_xs(id, variant, None, label.clone(), move |_, window, cx| {
+                            if let Some(cb) = &cb {
+                                cb(ExtSlotInteraction::Button(action_id.clone()), window, cx);
+                            }
+                        })
+                        .debug(name)
+                    }));
+            v_flex()
+                .w_full()
+                .gap(rems(0.5))
+                .child(tab_bar)
+                .child(render_node(ext_id, content, counter, on_action, cx))
+                .into_any_element()
+        }
+        _ => div().into_any_element(),
     }
 }
 

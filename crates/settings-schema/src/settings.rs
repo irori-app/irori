@@ -25,6 +25,7 @@ mod ui;
 mod ui_types;
 mod vkbasalt;
 mod web_downloads;
+pub mod widgets;
 
 #[cfg(test)]
 mod tests;

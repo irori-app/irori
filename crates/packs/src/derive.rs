@@ -143,12 +143,7 @@ pub fn vivaldi_derive(
 
     let (radius, radius_lg, border_width, typography_scale) = resolve_geometry(desktop);
     let (glass_opacity, glass_blur_px) = resolve_glass(desktop, is_dark);
-    let sidebar_style = desktop.and_then(|d| {
-        d.sidebar
-            .as_ref()
-            .and_then(|s| s.style.clone())
-            .or_else(|| d.layout.as_ref().and_then(|l| l.sidebar_style.clone()))
-    });
+    let sidebar_style = desktop.and_then(crate::layout::style).map(str::to_owned);
     let (hero_backdrop, hero_dim, hero_blur_px) = resolve_hero(desktop);
     let (card_density, card_radius, card_hover_lift) = resolve_card(desktop, radius);
 
@@ -605,9 +600,7 @@ fn resolve_card(
     default_radius: f32,
 ) -> (Option<String>, f32, f32) {
     let card = desktop.and_then(|d| d.card.as_ref());
-    let density = card
-        .and_then(|c| c.density.clone())
-        .or_else(|| desktop.and_then(|d| d.layout.as_ref().and_then(|l| l.card_density.clone())));
+    let density = desktop.and_then(crate::layout::density).map(str::to_owned);
     let radius = card
         .and_then(|c| c.radius)
         .unwrap_or(default_radius)

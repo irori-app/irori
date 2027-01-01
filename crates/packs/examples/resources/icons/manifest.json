@@ -1,0 +1,12 @@
+{
+  "manifest_version": 2,
+  "id": "community.orbita",
+  "name": "Orbita",
+  "version": "0.1.0",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "targets": [
+    "desktop",
+    "bigpicture"
+  ]
+}

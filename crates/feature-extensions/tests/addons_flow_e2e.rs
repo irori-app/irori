@@ -86,6 +86,7 @@ fn build_signed_pack_entry(
         seed: Some(seed_with_accent(accent)),
         preview_url: None,
         tags: vec!["dark".into()],
+        details: None,
         l10n: BTreeMap::new(),
     };
     Ok((entry, bytes))

@@ -7,7 +7,7 @@ use irori_core::cmd_spec::CancellationToken;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::ext_host::{CallCancelledError, ExtHostManager, WorkerKey};
+use crate::ext_host::ExtHostManager;
 
 use super::{CollectionFilterInput, ExtensionCollectionResult};
 
@@ -50,66 +50,82 @@ impl ExtHostManager {
             return Vec::new();
         }
 
-        let eligible: Vec<_> = self
-            .enabled_manifests()
-            .into_iter()
-            .filter(|m| m.permissions.library_read)
-            .collect();
-        if eligible.is_empty() {
+        if !self.has_collection_filters() {
             return Vec::new();
         }
+        let Some((valid_keys, payload)) = build_filter_payload(games) else {
+            tracing::warn!("collection snapshot exceeds the extension IPC budget");
+            return Vec::new();
+        };
+        self.queries
+            .collections
+            .fetch(
+                self,
+                || Ok(payload),
+                Duration::from_millis(COLLECTION_FILTER_TIMEOUT_MS),
+                cancel,
+                |manifest, value| parse_extension_collections(&manifest.id, value, &valid_keys),
+            )
+            .await
+    }
 
-        let (valid_keys, payload) = build_filter_payload(games);
-        let timeout = Duration::from_millis(COLLECTION_FILTER_TIMEOUT_MS);
-        let mut results = Vec::new();
+    /// Avoid building a game snapshot for badges with broad legacy permissions.
+    pub fn has_collection_filters(&self) -> bool {
+        !self.subscribers("collection.filter").is_empty()
+    }
 
-        for manifest in eligible {
-            if cancel.is_cancelled() {
-                break;
-            }
-            let key = WorkerKey::default_slot(&manifest.id);
-            let call = self.invoke_hook_for_slot(
-                &key,
-                "collection.filter",
-                payload.clone(),
-                None,
-                Some(COLLECTION_FILTER_TIMEOUT_MS),
-                cancel.clone(),
-            );
-            match tokio::time::timeout(timeout, call).await {
-                Ok(Ok(Value::Null)) => {}
-                Ok(Ok(value)) => {
-                    results.extend(parse_extension_collections(
-                        &manifest.id,
-                        value,
-                        &valid_keys,
-                    ));
-                }
-                Ok(Err(err)) => {
-                    if CallCancelledError::is_in(&err) {
-                        break;
-                    }
-                    tracing::warn!(
-                        ext_id = %manifest.id,
-                        error = %err,
-                        "collection.filter hook failed; continuing fail-open"
-                    );
-                }
-                Err(_) => {
-                    tracing::warn!(
-                        ext_id = %manifest.id,
-                        timeout_ms = COLLECTION_FILTER_TIMEOUT_MS,
-                        "collection.filter hook timed out; continuing fail-open"
-                    );
-                }
-            }
+    pub fn extension_revision(&self) -> u64 {
+        self.queries.revision().wrapping_add(
+            self.options_revision
+                .load(std::sync::atomic::Ordering::Acquire),
+        )
+    }
+
+    /// O(1) subscription check for a provider and slot without spawning a worker.
+    pub fn is_slot_subscribed(&self, ext_id: &str, slot: &crate::ui_slot::UiSlotKind) -> bool {
+        if self.is_suppressed() || self.is_auto_disabled(ext_id) {
+            return false;
         }
-
-        results
+        let slot_name = slot.as_str();
+        let key = crate::ext_host::WorkerKey::default_slot(ext_id);
+        if let Some(subscribed) = self.registered_ui_slot(&key, slot_name.as_ref()) {
+            return subscribed;
+        }
+        let Some(store) = self.consent_store() else {
+            return false;
+        };
+        store
+            .read_grant(ext_id)
+            .ok()
+            .flatten()
+            .is_some_and(|grant| {
+                grant
+                    .granted_permissions
+                    .ui_slots
+                    .iter()
+                    .any(|s| s == slot_name.as_ref())
+            })
     }
 }
 
-fn build_filter_payload(games: &[CollectionFilterInput]) -> (HashSet<String>, Value) {
+// Leave room for the JSON-RPC envelope. Count escaped wire bytes without
+// allocating an unbounded JSON string or sending incomplete game lists.
+struct Budget(usize);
+impl std::io::Write for Budget {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(buf.len())
+            .ok_or(std::io::ErrorKind::FileTooLarge)?;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn build_filter_payload(games: &[CollectionFilterInput]) -> Option<(HashSet<String>, Value)> {
+    let mut budget = Budget(irori_helper_ipc::content_length_rpc::EXT_HOST_MAX_FRAME_BYTES - 4096);
     let mut valid_keys = HashSet::with_capacity(games.len());
     let mut wire_games = Vec::with_capacity(games.len());
 
@@ -121,7 +137,7 @@ fn build_filter_payload(games: &[CollectionFilterInput]) -> (HashSet<String>, Va
         }
         let key = format!("{runner}:{app_name}");
         valid_keys.insert(key.clone());
-        wire_games.push(CollectionFilterWireGame {
+        let row = CollectionFilterWireGame {
             key,
             runner,
             app_name,
@@ -130,10 +146,13 @@ fn build_filter_payload(games: &[CollectionFilterInput]) -> (HashSet<String>, Va
             tags: game.tags.as_slice(),
             playtime_mins: game.playtime_mins,
             is_installed: game.is_installed,
-        });
+        };
+        serde_json::to_writer(&mut budget, &row).ok()?;
+        budget.0 = budget.0.checked_sub(1)?;
+        wire_games.push(row);
     }
 
-    (valid_keys, json!({ "games": wire_games }))
+    Some((valid_keys, json!({ "games": wire_games })))
 }
 
 fn sanitize_field(raw: &str, max_chars: usize) -> Option<String> {
@@ -262,6 +281,16 @@ fn parse_extension_collections(
             id,
             name,
             game_keys,
+            series: obj
+                .get("series")
+                .and_then(Value::as_array)
+                .filter(|v| v.len() <= 28)
+                .and_then(|v| {
+                    v.iter()
+                        .map(|x| u16::try_from(x.as_u64()?).ok())
+                        .collect::<Option<Vec<_>>>()
+                })
+                .unwrap_or_default(),
         });
     }
 
@@ -280,7 +309,7 @@ mod tests {
 
     use crate::ext_host::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
     use crate::ext_host::{
-        DEFAULT_SLOT_ID, ExtHostConfig, ExtensionManifest, ExtensionPermissions,
+        DEFAULT_SLOT_ID, ExtHostConfig, ExtensionManifest, ExtensionPermissions, WorkerKey,
     };
 
     use super::*;
@@ -354,7 +383,9 @@ mod tests {
 
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),
@@ -506,6 +537,13 @@ mod tests {
     }
 
     #[test]
+    fn escaped_input_over_budget_never_sends_partial_collections() {
+        let mut games = sample_games();
+        games[0].title = "\u{1}".repeat(1_500_000);
+        assert!(build_filter_payload(&games).is_none());
+    }
+
+    #[test]
     fn parser_enforces_max_games_per_collection_cap() {
         let total = MAX_GAMES_PER_COLLECTION + 50;
         let valid_keys: HashSet<String> = (0..total).map(|i| format!("steam:{i}")).collect();
@@ -519,5 +557,23 @@ mod tests {
         let parsed = parse_extension_collections("ext.big", payload, &valid_keys);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].game_keys.len(), MAX_GAMES_PER_COLLECTION);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn series_are_optional_bounded_and_never_change_membership() {
+    for (input, expected) in [
+        (json!([2, 3, 5]), vec![2, 3, 5]),
+        (json!([-1]), vec![]),
+        (json!(vec![0; 29]), vec![]),
+        (json!([65536]), vec![]),
+    ] {
+        let data =
+            json!({"id":"charts","name":"Weekly","game_keys":["ok","untrusted"],"series":input});
+        let rows =
+            parse_extension_collections("provider", data, &HashSet::from(["ok".to_string()]));
+        assert_eq!(rows[0].series, expected);
+        assert_eq!(rows[0].game_keys, ["ok"]);
     }
 }

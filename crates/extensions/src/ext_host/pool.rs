@@ -23,6 +23,11 @@ use super::{
     ReverseRpcHandler, WorkerKey, build_load_params,
 };
 
+mod acquire;
+mod development;
+mod reverse;
+use reverse::run_reverse_rpc_loop;
+
 pub(super) type WorkerShutdownHook = Arc<dyn Fn(&WorkerKey) + Send + Sync>;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -38,6 +43,7 @@ pub(super) struct RegisteredExtension {
 pub(super) struct WorkerHandle {
     pub key: WorkerKey,
     pub client: RpcClient,
+    pub(super) observed: std::sync::OnceLock<std::sync::atomic::AtomicU8>,
     child: tokio::sync::Mutex<Option<SandboxedProcess>>,
     reverse_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     on_shutdown: Option<WorkerShutdownHook>,
@@ -66,6 +72,7 @@ impl WorkerHandle {
         Arc::new(Self {
             key,
             client,
+            observed: Default::default(),
             child: tokio::sync::Mutex::new(child),
             reverse_task: Mutex::new(Some(rev_handle)),
             on_shutdown,
@@ -107,10 +114,13 @@ struct WorkerEntry {
     last_used_seq: u64,
 }
 
+mod registry;
+
 struct PoolState {
-    registered: BTreeMap<WorkerKey, RegisteredExtension>,
+    registered: registry::Registry,
     workers: BTreeMap<WorkerKey, WorkerEntry>,
     spawning: BTreeMap<WorkerKey, Arc<Notify>>,
+    pending_settings: std::collections::BTreeSet<WorkerKey>,
 }
 
 pub(super) struct WorkerPool {
@@ -163,24 +173,6 @@ struct SpawningGuard {
     notify: Arc<Notify>,
 }
 
-impl SpawningGuard {
-    fn disarm(&mut self) {
-        self.key = None;
-    }
-}
-
-impl Drop for SpawningGuard {
-    fn drop(&mut self) {
-        if let Some(key) = self.key.take() {
-            let mut state = self.pool.state.lock();
-            state.spawning.remove(&key);
-            drop(state);
-            self.notify.notify_waiters();
-            self.pool.pool_notify.notify_waiters();
-        }
-    }
-}
-
 impl WorkerPool {
     pub(super) fn new(config: ExtHostConfig, factory: Arc<dyn WorkerFactory>) -> Arc<Self> {
         let spawn_cap = config.max_concurrent_spawns.max(1);
@@ -188,9 +180,10 @@ impl WorkerPool {
             config,
             factory,
             state: Mutex::new(PoolState {
-                registered: BTreeMap::new(),
+                registered: registry::Registry::default(),
                 workers: BTreeMap::new(),
                 spawning: BTreeMap::new(),
+                pending_settings: Default::default(),
             }),
             active_count: AtomicUsize::new(0),
             use_seq: AtomicU64::new(1),
@@ -250,41 +243,6 @@ impl WorkerPool {
         self.state.lock().workers.keys().cloned().collect()
     }
 
-    pub(super) fn register(&self, key: WorkerKey, manifest: ExtensionManifest, source: String) {
-        self.state
-            .lock()
-            .registered
-            .insert(key, RegisteredExtension { manifest, source });
-    }
-
-    pub(super) fn manifest_for(&self, ext_id: &str) -> Option<ExtensionManifest> {
-        self.state
-            .lock()
-            .registered
-            .iter()
-            .find(|(k, _)| k.ext_id == ext_id)
-            .map(|(_, entry)| entry.manifest.clone())
-    }
-
-    pub(super) fn registered_manifest(&self, key: &WorkerKey) -> Option<ExtensionManifest> {
-        self.state
-            .lock()
-            .registered
-            .get(key)
-            .map(|entry| entry.manifest.clone())
-    }
-
-    pub(super) fn registered_manifests(&self) -> Vec<ExtensionManifest> {
-        let state = self.state.lock();
-        let mut by_id: BTreeMap<String, ExtensionManifest> = BTreeMap::new();
-        for (key, entry) in &state.registered {
-            by_id
-                .entry(key.ext_id.clone())
-                .or_insert_with(|| entry.manifest.clone());
-        }
-        by_id.into_values().collect()
-    }
-
     pub(super) fn unregister_and_take(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
         let mut state = self.state.lock();
         state.registered.remove(key);
@@ -301,7 +259,7 @@ impl WorkerPool {
 
     pub(super) fn unregister_ext_all_slots(&self, ext_id: &str) -> Vec<Arc<WorkerHandle>> {
         let mut state = self.state.lock();
-        state.registered.retain(|k, _| k.ext_id != ext_id);
+        state.registered.remove_all(ext_id);
         let keys: Vec<WorkerKey> = state
             .workers
             .keys()
@@ -352,6 +310,10 @@ impl WorkerPool {
 
             let step = self.plan_acquire_step(key);
             match step {
+                AcquireStep::Retire(old) => {
+                    self.pool_notify.notify_waiters();
+                    old.shutdown().await;
+                }
                 AcquireStep::Ready(acquired) => return Ok(acquired),
                 AcquireStep::NotRegistered => {
                     bail!(
@@ -360,8 +322,7 @@ impl WorkerPool {
                         key.slot_id
                     );
                 }
-                AcquireStep::WaitNotify(notify) => {
-                    let notified = notify.notified();
+                AcquireStep::WaitNotify(notified) => {
                     tokio::pin!(notified);
                     notified.as_mut().enable();
                     tokio::select! {
@@ -437,6 +398,22 @@ impl WorkerPool {
     fn plan_acquire_step(self: &Arc<Self>, key: &WorkerKey) -> AcquireStep {
         let mut state = self.state.lock();
 
+        if state.pending_settings.contains(key) {
+            if state.spawning.contains_key(key)
+                || state
+                    .workers
+                    .get(key)
+                    .is_some_and(|e| e.in_flight.load(Ordering::Acquire) > 0)
+            {
+                return AcquireStep::WaitNotify(self.pool_notify.clone().notified_owned());
+            }
+            state.pending_settings.remove(key);
+            if let Some(old) = state.workers.remove(key) {
+                self.active_count
+                    .store(state.workers.len(), Ordering::Release);
+                return AcquireStep::Retire(old.handle);
+            }
+        }
         if let Some(entry) = state.workers.get_mut(key) {
             if !entry.handle.client.is_closed() {
                 entry.in_flight.fetch_add(1, Ordering::AcqRel);
@@ -458,16 +435,13 @@ impl WorkerPool {
         }
 
         if let Some(existing_wait) = state.spawning.get(key) {
-            return AcquireStep::WaitNotify(existing_wait.clone());
+            return AcquireStep::WaitNotify(existing_wait.clone().notified_owned());
         }
 
-        let Some(reg) = state.registered.get(key) else {
+        let Some(reg) = state.registered.entries.get(key) else {
             return AcquireStep::NotRegistered;
         };
-        let reg_clone = RegisteredExtension {
-            manifest: reg.manifest.clone(),
-            source: reg.source.clone(),
-        };
+        let reg_clone = Arc::clone(reg);
 
         let mut evicted = None;
         let max_workers = self.config.max_active_workers.max(1);
@@ -483,23 +457,17 @@ impl WorkerPool {
                 self.active_count
                     .store(state.workers.len(), Ordering::Release);
             } else {
-                return AcquireStep::WaitNotify(self.pool_notify.clone());
+                return AcquireStep::WaitNotify(self.pool_notify.clone().notified_owned());
             }
         }
 
-        let spawning_notify = Arc::new(Notify::new());
-        state.spawning.insert(key.clone(), spawning_notify.clone());
-        AcquireStep::Spawn {
-            reg: reg_clone,
-            evicted,
-            spawning_notify,
-        }
+        state.reserve_spawn(key, reg_clone, evicted)
     }
 
     async fn spawn_and_register(
         self: &Arc<Self>,
         key: &WorkerKey,
-        reg: RegisteredExtension,
+        reg: Arc<RegisteredExtension>,
         evicted: Option<Arc<WorkerHandle>>,
         spawning_notify: Arc<Notify>,
         cancel: &CancellationToken,
@@ -538,6 +506,7 @@ impl WorkerPool {
             victim.shutdown().await;
         }
 
+        let settings = self.resolve_settings(&effective_manifest).await?;
         let permit = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(CallCancelledError.into()),
@@ -565,7 +534,7 @@ impl WorkerPool {
             shutdown_hook,
         );
 
-        let load_params = build_load_params(&effective_manifest, &reg.source);
+        let load_params = acquire::configured(&effective_manifest, &reg.source, settings);
         let load_res = tokio::select! {
             biased;
             () = cancel.cancelled() => {
@@ -577,10 +546,13 @@ impl WorkerPool {
         };
         drop(permit);
 
-        if let Err(err) = load_res {
-            handle.shutdown().await;
-            return Err(err.into_anyhow());
-        }
+        let reply = match load_res {
+            Ok(reply) => reply,
+            Err(err) => {
+                handle.shutdown().await;
+                return Err(err.into_anyhow());
+            }
+        };
 
         let idle_ttl = if reg.manifest.is_ui_only() {
             self.config.ui_only_idle_ttl
@@ -589,21 +561,36 @@ impl WorkerPool {
         };
         let in_flight = Arc::new(AtomicUsize::new(1));
         let seq = self.next_seq();
-        {
+        let installed = {
             let mut state = self.state.lock();
-            state.spawning.remove(key);
-            state.workers.insert(
-                key.clone(),
-                WorkerEntry {
-                    handle: handle.clone(),
-                    idle_ttl,
-                    in_flight: in_flight.clone(),
-                    last_used_at: Instant::now(),
-                    last_used_seq: seq,
-                },
-            );
-            self.active_count
-                .store(state.workers.len(), Ordering::Release);
+            if !state
+                .registered
+                .entries
+                .get(key)
+                .is_some_and(|r| Arc::ptr_eq(r, &reg))
+            {
+                false
+            } else {
+                state.registered.negotiate(&handle, &reg, &reply);
+                state.spawning.remove(key);
+                state.workers.insert(
+                    key.clone(),
+                    WorkerEntry {
+                        handle: handle.clone(),
+                        idle_ttl,
+                        in_flight: in_flight.clone(),
+                        last_used_at: Instant::now(),
+                        last_used_seq: seq,
+                    },
+                );
+                self.active_count
+                    .store(state.workers.len(), Ordering::Release);
+                true
+            }
+        };
+        if !installed {
+            handle.shutdown().await;
+            return Err(CallCancelledError.into());
         }
         spawn_guard.disarm();
         spawning_notify.notify_waiters();
@@ -714,84 +701,15 @@ impl WorkerPool {
 }
 
 enum AcquireStep {
+    Retire(Arc<WorkerHandle>),
     Ready(AcquiredWorker),
     NotRegistered,
-    WaitNotify(Arc<Notify>),
+    WaitNotify(tokio::sync::futures::OwnedNotified),
     Spawn {
-        reg: RegisteredExtension,
+        reg: Arc<RegisteredExtension>,
         evicted: Option<Arc<WorkerHandle>>,
         spawning_notify: Arc<Notify>,
     },
-}
-
-async fn run_reverse_rpc_loop(
-    key: WorkerKey,
-    manifest: ExtensionManifest,
-    mut incoming: mpsc::Receiver<IncomingRequest>,
-    custom_handler: Option<ReverseRpcHandler>,
-) {
-    while let Some(inc) = incoming.recv().await {
-        let ctx = ReverseRpcContext {
-            key: key.clone(),
-            manifest: manifest.clone(),
-        };
-        let handler = custom_handler.clone();
-        tokio::spawn(async move {
-            let IncomingRequest { request, responder } = inc;
-            if responder.is_notification() {
-                return;
-            }
-            let result = if let Some(h) = handler {
-                h(ctx, request).await
-            } else {
-                default_reverse_rpc(ctx, request).await
-            };
-            let reply = match result {
-                Ok(val) => responder.ok(val).await,
-                Err(err) => responder.err(err.code, err.message).await,
-            };
-            if let Err(err) = reply {
-                tracing::debug!("failed to write reverse-RPC response: {err:#}");
-            }
-        });
-    }
-}
-
-async fn default_reverse_rpc(
-    ctx: ReverseRpcContext,
-    req: RpcRequest,
-) -> std::result::Result<Value, RpcError> {
-    match req.method.as_str() {
-        "host.ping" => Ok(json!({
-            "ok": true,
-            "ext_id": ctx.key.ext_id,
-            "slot_id": ctx.key.slot_id,
-        })),
-        "net.fetch" | "host.http.fetch" => {
-            let Some(url) = req.params.get("url").and_then(Value::as_str) else {
-                return Err(RpcError {
-                    code: -32602,
-                    message: "missing 'url' parameter".into(),
-                    data: None,
-                });
-            };
-            match super::ExtHostManager::mediated_get(&ctx.manifest.permissions.hosts, false, url)
-                .await
-            {
-                Ok(body) => Ok(json!({ "body": body })),
-                Err(e) => Err(RpcError {
-                    code: ERR_MEDIATED_FETCH,
-                    message: format!("{e:#}"),
-                    data: None,
-                }),
-            }
-        }
-        other => Err(RpcError {
-            code: ERR_METHOD_NOT_FOUND,
-            message: format!("unknown host reverse-RPC method '{other}'"),
-            data: None,
-        }),
-    }
 }
 
 pub(super) fn classify_rpc_error(err: RpcCallError) -> (bool, anyhow::Error) {
