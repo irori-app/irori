@@ -245,12 +245,17 @@ fn compact_test_window_keeps_both_measurements_together_below_the_diagram(cx: &m
     assert_eq!(left.origin.y, right.origin.y);
     assert!(pad.bottom() <= left.origin.y);
     assert!(left.right() <= right.origin.x);
+    let action_top = vcx.debug_bounds("controller-input-test").unwrap().origin.y;
     for _ in 0..3 {
         for expected in [true, false] {
             let hit = vcx.debug_bounds("controller-input-test").unwrap().center();
             vcx.simulate_click(hit, gpui_kit::Modifiers::default());
             vcx.run_until_parked();
             vcx.read(|cx| assert_eq!(gamepad::is_capturing(cx), expected));
+            assert_eq!(
+                vcx.debug_bounds("controller-input-test").unwrap().origin.y,
+                action_top
+            );
         }
     }
 }

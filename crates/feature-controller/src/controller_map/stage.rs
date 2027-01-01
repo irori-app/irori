@@ -384,9 +384,6 @@ impl ButtonMapPanel {
             .children(cradle_remap);
 
         let stage_top = is_test.then(|| {
-            let conn_badge = selected_pad.as_ref().and_then(|p| {
-                render_connection_badge("controller-stage-connection", p.connection, cx)
-            });
             let glyph_chip = render_glyph_dropdown(
                 "controller-glyphs",
                 Size::XSmall,
@@ -394,15 +391,17 @@ impl ButtonMapPanel {
                 prefs,
                 shown,
             );
+            // The device strip already shows family and connection. Only
+            // the readings may wrap when a new diagnostic badge appears.
             row_between()
-                .flex_wrap()
+                .items_start()
                 .gap_2()
                 .child(
                     wrap_row()
+                        .flex_1()
+                        .min_w_0()
                         .gap_2()
-                        .child(txt_xs_bold(layout_family_name(shown), c.fg))
                         .child(glyph_chip)
-                        .children(conn_badge)
                         .when(self.telemetry_active, |el| {
                             el.child(self.render_cal_header_badges(live, true, cx))
                         }),
