@@ -1,0 +1,61 @@
+{
+  "manifest_version": 1,
+  "id": "irori.bandwidth",
+  "name": "Irori Bandwidth",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "downloads_read": true,
+    "ui_slots": [
+      "sidebar_page"
+    ]
+  },
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "mbps",
+        "label": {
+          "en": "Download speed (Mbps)",
+          "pt_BR": "Velocidade de download (Mbps)"
+        },
+        "target": "setting",
+        "control": {
+          "type": "number",
+          "default": 100,
+          "min": 5,
+          "max": 1000,
+          "step": 5
+        }
+      },
+      {
+        "id": "language",
+        "label": {
+          "en": "Panel language",
+          "pt_BR": "Idioma do painel"
+        },
+        "target": "setting",
+        "control": {
+          "type": "select",
+          "default": "en",
+          "choices": [
+            {
+              "value": "en",
+              "label": "English"
+            },
+            {
+              "value": "pt_BR",
+              "label": "Português (Brasil)"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

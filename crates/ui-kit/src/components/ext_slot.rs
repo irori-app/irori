@@ -427,6 +427,38 @@ fn render_node(
     }
 }
 
+/// The desktop sidebar renders its own form controls inside the same tabs.
+pub fn render_tab_bar(
+    ext_id: &str,
+    index: usize,
+    active: &str,
+    tabs: &[(String, SharedString)],
+    on_action: &Option<ExtSlotActionFn>,
+) -> AnyElement {
+    h_flex()
+        .flex_wrap()
+        .gap(rems(0.35))
+        .children(tabs.iter().enumerate().map(|(ti, (tab_id, label))| {
+            let is_active = tab_id == active;
+            let name = format!("ext-slot-{ext_id}-tab-{index}-{ti}");
+            let id = ElementId::Name(name.clone().into());
+            let cb = on_action.clone();
+            let action_id = format!("tab:{tab_id}");
+            let variant = if is_active {
+                CapsuleBtnVariant::Primary
+            } else {
+                CapsuleBtnVariant::Ghost
+            };
+            cap_btn_xs(id, variant, None, label.clone(), move |_, window, cx| {
+                if let Some(cb) = &cb {
+                    cb(ExtSlotInteraction::Button(action_id.clone()), window, cx);
+                }
+            })
+            .debug(name)
+        }))
+        .into_any_element()
+}
+
 fn render_v2_node(
     ext_id: &str,
     index: usize,
@@ -550,28 +582,7 @@ fn render_v2_node(
             tabs,
             content,
         } => {
-            let tab_bar =
-                h_flex()
-                    .flex_wrap()
-                    .gap(rems(0.35))
-                    .children(tabs.iter().enumerate().map(|(ti, (tab_id, label))| {
-                        let is_active = tab_id == active;
-                        let name = format!("ext-slot-{ext_id}-tab-{index}-{ti}");
-                        let id = ElementId::Name(name.clone().into());
-                        let cb = on_action.clone();
-                        let action_id = format!("tab:{tab_id}");
-                        let variant = if is_active {
-                            CapsuleBtnVariant::Primary
-                        } else {
-                            CapsuleBtnVariant::Ghost
-                        };
-                        cap_btn_xs(id, variant, None, label.clone(), move |_, window, cx| {
-                            if let Some(cb) = &cb {
-                                cb(ExtSlotInteraction::Button(action_id.clone()), window, cx);
-                            }
-                        })
-                        .debug(name)
-                    }));
+            let tab_bar = render_tab_bar(ext_id, index, active, tabs, on_action);
             v_flex()
                 .w_full()
                 .gap(rems(0.5))

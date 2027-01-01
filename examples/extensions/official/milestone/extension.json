@@ -1,0 +1,61 @@
+{
+  "manifest_version": 1,
+  "id": "irori.milestone",
+  "name": "Irori Milestone",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "collection.filter",
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "ui_slots": [
+      "game_page_section"
+    ]
+  },
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "hours",
+        "label": {
+          "en": "Playtime goal (hours)",
+          "pt_BR": "Meta de jogo (horas)"
+        },
+        "target": "setting",
+        "control": {
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 200,
+          "step": 1
+        }
+      },
+      {
+        "id": "language",
+        "label": {
+          "en": "Panel language",
+          "pt_BR": "Idioma do painel"
+        },
+        "target": "setting",
+        "control": {
+          "type": "select",
+          "default": "en",
+          "choices": [
+            {
+              "value": "en",
+              "label": "English"
+            },
+            {
+              "value": "pt_BR",
+              "label": "Português (Brasil)"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

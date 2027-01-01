@@ -82,10 +82,47 @@ pub struct ExtCollection {
     pub name: String,
     /// Validated game keys (`"<runner>:<app_name>"`).
     pub game_keys: HashSet<String>,
+    pub thumbnails: Vec<String>,
+    pub sort_only: bool,
+    pub ranks: std::collections::HashMap<String, usize>,
+    pub public: bool,
+    pub value: Option<String>,
+    pub values: std::collections::BTreeMap<String, String>,
     pub series: Vec<u16>,
+    pub metric: Option<u32>,
+    pub caption: Option<String>,
 }
 
 impl ExtCollection {
+    /// Orders never filter the library. Multiple orders cancel one another.
+    /// A ranked filter on its own still requests its original ordering.
+    pub fn selection<'a>(
+        active: impl Iterator<Item = &'a Self>,
+        solo: bool,
+    ) -> (Vec<&'a Self>, Option<&'a Self>) {
+        let mut filters = Vec::new();
+        let mut order = None;
+        let mut conflict = false;
+        for col in active {
+            if col.sort_only {
+                conflict |= order.replace(col).is_some();
+            } else {
+                filters.push(col);
+            }
+        }
+        if conflict {
+            order = None;
+        } else if solo && let [only] = filters.as_slice() {
+            order = Some(*only);
+        }
+        (filters, order.filter(|col| !col.ranks.is_empty()))
+    }
+
+    /// Unranked titles preserve their relative order at the end of a ranked selection.
+    pub fn rank(&self, game: &str) -> usize {
+        self.ranks.get(game).copied().unwrap_or(usize::MAX)
+    }
+
     pub fn new(
         ext_id: impl Into<String>,
         id: impl Into<String>,
@@ -100,7 +137,15 @@ impl ExtCollection {
             id,
             name: name.into(),
             game_keys: game_keys.into_iter().collect(),
+            thumbnails: Vec::new(),
+            sort_only: false,
+            ranks: Default::default(),
+            public: false,
+            value: None,
+            values: Default::default(),
             series: Vec::new(),
+            metric: None,
+            caption: None,
         }
     }
 }

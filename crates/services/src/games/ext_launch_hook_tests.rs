@@ -11,6 +11,7 @@ use crate::extensions::LaunchHook;
 
 fn pre_launch_manifest(id: &str) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,

@@ -37,6 +37,9 @@ async fn loads_and_invokes_sync_and_async_hooks_and_heap_tiers() {
             reg.load_extension(
                 ui_manifest,
                 r#"
+                const available = irori.capabilities();
+                if (!Object.isFrozen(available) || !available.collectionValues || !available.paletteSearch ||
+                    !available.desktopReview || available.api !== 1) throw Error("wrong API");
                 irori.registerHook("metadata.resolve", (p) => ({ score: 95, id: p.id }));
                 irori.registerHook("ui.slot", async (p) => {
                     const label = await Promise.resolve("HLTB 12h");

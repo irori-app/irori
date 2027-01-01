@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "demo.reader",
+  "name": "Farol",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "ui_slots": [
+      "sidebar_page"
+    ],
+    "peers": [
+      "demo.sender@1"
+    ]
+  },
+  "commands": [
+    {
+      "target": "palette",
+      "action_id": "test",
+      "label": "Ler sinal de teste"
+    }
+  ]
+}

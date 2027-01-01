@@ -1,0 +1,541 @@
+/**
+ * Irori Declarative Pack SDK (`composition.version: 2`)
+ *
+ * Offline TypeScript definitions for authoring `pack.ts` themes with full IDE
+ * autocomplete and type checking, requiring zero Node.js or `node_modules`.
+ *
+ * `irori pack check`, `irori pack build`, and `irori --pack-dev` strip type
+ * annotations in Rust and evaluate `pack.ts` inside an isolated ephemeral
+ * QuickJS compiler (`irori-ext-host` `pack.compile`) into a pure declarative
+ * `manifest.json`. Zero JavaScript ever runs when the theme is installed.
+ */
+
+export type PackTarget = "desktop" | "bigpicture";
+export type ThemeModePref = "auto" | "dark" | "light";
+export type InputMode = "pointer" | "gamepad";
+export type PointerEvents = "auto" | "passthrough";
+
+export type GradientMask =
+  | "none"
+  | "bottom_heavy"
+  | "top_heavy"
+  | "left_heavy"
+  | "right_heavy"
+  | "radial_vignette";
+
+export type Anchor =
+  | "fill"
+  | "top_left"
+  | "top"
+  | "top_right"
+  | "left"
+  | "center"
+  | "right"
+  | "bottom_left"
+  | "bottom"
+  | "bottom_right";
+
+export type OrbitCurve = "arc" | "wheel" | "coverflow" | "ribbon";
+
+export type KindV2 =
+  | "row"
+  | "column"
+  | "grid"
+  | "stack"
+  | "drawer"
+  | "virtual_grid"
+  | "virtual_list"
+  | "virtual_rail"
+  | "virtual_orbit"
+  | "extension_slot"
+  | "artwork"
+  | "logo"
+  | "title"
+  | "metadata"
+  | "actions"
+  | "progress"
+  | "button"
+  | "spacer"
+  | "clock"
+  | "search_trigger"
+  | "all_games_trigger";
+
+export type SurfaceId =
+  | "desktop.library"
+  | "desktop.game"
+  | "screen.home"
+  | "screen.library"
+  | "screen.launch";
+
+export interface ThemeSeed {
+  mode?: ThemeModePref;
+  background: string;
+  surface: string;
+  foreground: string;
+  accent: string;
+  highlight?: string;
+}
+
+export interface Inset {
+  top_rem?: number;
+  right_rem?: number;
+  bottom_rem?: number;
+  left_rem?: number;
+}
+
+export type GridTrack =
+  | { unit: "fr"; value: number }
+  | { unit: "rem"; value: number }
+  | { unit: "percent"; value: number }
+  | { unit: "auto" }
+  | { unit: "min_max"; min_rem: number; max_fr: number };
+
+export type CollectionSource =
+  | "filtered_library"
+  | "all_games"
+  | "installed"
+  | "favourites"
+  | "recent"
+  | "continue_playing"
+  | "collection"
+  | "platform"
+  | "tag"
+  | "extension";
+
+export type CollectionSort =
+  | "title"
+  | "recent_then_title"
+  | "playtime_desc"
+  | "release_year_desc"
+  | "critic_score_desc"
+  | "added_desc";
+
+export interface CollectionQuery {
+  source?: CollectionSource;
+  sort?: CollectionSort;
+  filter_tag?: string;
+  filter_platform?: string;
+  filter_collection?: string;
+  extension_provider?: string;
+}
+
+export interface OrbitConfig {
+  visible?: number;
+  follow_selection?: boolean;
+  curve?: OrbitCurve;
+  card_width_rem?: number;
+  card_height_rem?: number;
+  focus_scale?: number;
+}
+
+export interface DrawerSpec {
+  id: string;
+  kind?: "virtual_grid" | "virtual_list";
+  trigger_label_key?: string;
+}
+
+export interface ExtensionSlotSpec {
+  provider: string;
+  slot: string;
+  fallback_text?: string;
+}
+
+export interface FocusNeighbors {
+  up?: string;
+  down?: string;
+  left?: string;
+  right?: string;
+}
+
+export type StateDecl =
+  | { type: "bool"; default: boolean }
+  | { type: "enum"; default: string; variants: string[] };
+
+export type StateAction =
+  | { action: "set_state"; key: string; value: boolean | string }
+  | { action: "toggle_state"; key: string }
+  | { action: "toggle_all_games" }
+  | { action: "open_search" }
+  | { action: "open_appearance" };
+
+export interface VariantRule {
+  focused?: boolean;
+  hovered?: boolean;
+  selected?: boolean;
+  running?: boolean;
+  installed?: boolean;
+  from_rem?: number;
+  below_rem?: number;
+  aspect_min?: number;
+  input_mode?: InputMode;
+  when?: string;
+  visible?: boolean;
+  opacity?: number;
+  scale?: number;
+  blur_rem?: number;
+}
+
+export interface NodeV2 {
+  id: string;
+  kind: KindV2;
+  children?: NodeV2[];
+  layers?: NodeV2[];
+  columns?: GridTrack[];
+  rows?: GridTrack[];
+  z_index?: number;
+  anchor?: Anchor;
+  inset?: Inset;
+  backdrop_blur_rem?: number;
+  blur_rem?: number;
+  vignette?: GradientMask;
+  pointer_events?: PointerEvents;
+  gap_rem?: number;
+  padding_rem?: number;
+  width_rem?: number;
+  height_rem?: number;
+  max_width_rem?: number;
+  max_height_rem?: number;
+  grow?: number;
+  source?: string;
+  fallback?: string;
+  primary_only?: boolean;
+  query?: CollectionQuery;
+  orbit?: OrbitConfig;
+  extension_slot?: ExtensionSlotSpec;
+  on_press?: StateAction;
+  label?: string;
+  when?: string;
+  variants?: VariantRule[];
+  focus_neighbors?: FocusNeighbors;
+}
+
+export interface CompositionV2 {
+  version: 2;
+  root: NodeV2;
+  state?: Record<string, StateDecl>;
+  drawer?: DrawerSpec;
+}
+
+export interface LibraryScene {
+  widgets: LibraryWidgets;
+  composition?: CompositionV2;
+}
+
+// Generated by scripts/library_types.py
+export interface LibraryWidgets {
+  version: 1;
+  rows: number;
+  desk?: LibraryWidgetDesk;
+  snapshots?: Array<{ desk: LibraryWidgetDesk; rows: LibraryWidgets["rows"]; tiles: LibraryWidgets["tiles"]; }>;
+  tiles: Array<LibraryTile>;
+}
+
+export interface LibraryShelf {
+  console?: LibraryConsoleStyle;
+  transition?: LibraryWidgetTransition;
+  on_hover?: boolean;
+  format?: "auto" | "square" | "portrait" | "wide" | "hero" | "round" | "large";
+  artwork?: LibraryGameImage;
+  installed?: boolean;
+  matte?: number;
+  recipe?: "classic" | "icons" | "panel";
+  effect?: "outline" | "zoom" | "glow" | "lift" | "swing";
+  playback?: "inherit" | "still" | "hover" | "focus" | "visible";
+  gap?: number;
+  radius?: number;
+  titles?: boolean;
+  tint?: boolean;
+  economy?: boolean;
+  highlights?: boolean;
+}
+
+export interface LibraryTile {
+  id?: string;
+  layout?: LibraryWidgetLayout;
+  span: number;
+  finish?: "plain" | "accent" | "outline";
+  parts: Array<LibraryPart>;
+}
+
+export interface LibraryPart {
+  binding?: LibraryWidgetBinding;
+  source: "resume" | "pin" | "random" | "shelf" | "count" | "playtime" | "activity" | "achievements" | "retro" | "downloads" | "news" | "text" | "picture" | "clock" | "extension" | "selection" | "rediscover" | "latest" | "media" | "decor" | "slideshow" | "music" | "friends";
+  title?: string;
+  filter?: "all" | "installed" | "favourites" | "unplayed" | "category" | "store" | "recent" | "most_played";
+  value?: string;
+  hide_empty?: boolean;
+}
+
+export interface LibraryWidgetDesk {
+  stage?: LibraryWidgetStage;
+  shelf?: LibraryShelf;
+  kit?: LibraryWidgetKit;
+  images?: { source?: LibraryGameImage; size?: "small" | "medium" | "large"; transparent?: boolean; cover_fallback?: boolean; title?: boolean; slots?: Record<string, LibraryGameImage>; };
+  pages?: Array<string>;
+  grid?: boolean;
+  vertical?: boolean;
+  frames?: Record<string, LibraryWidgetFrame>;
+  search?: { trigger?: "center" | "left" | "right" | "sidebar" | "bottom"; look?: "standard" | "icon" | "compact" | "expanded"; anchor?: "auto" | "top" | "center" | "bottom" | "left" | "right"; width?: number; height?: number; results?: 0 | number; lines?: 0 | number; preview?: boolean; outline?: boolean; clear?: boolean; };
+}
+
+export interface LibraryConsoleStyle {
+  columns?: number;
+  banner_span?: number;
+  dots?: boolean;
+  raised?: boolean;
+  halo?: boolean;
+  immersive?: boolean;
+  social_header?: boolean;
+  compact_player?: boolean;
+  resume_icon?: boolean;
+}
+
+export interface LibraryWidgetTransition {
+  duration?: number;
+  delay?: number;
+  intensity?: number;
+  repeat?: number;
+  curve?: "linear" | "ease_out" | "smooth" | "spring";
+  axis?: "auto" | "fade" | "left" | "right" | "up" | "down" | "zoom";
+}
+
+export type LibraryGameImage = "auto" | "cover" | "banner" | "square" | "logo" | "icon" | "text";
+
+export interface LibraryWidgetLayout {
+  image?: LibraryGameImage | null;
+  zone?: "top" | "bottom" | "left" | "right" | "sidebar" | "game" | "banner" | "home";
+  page?: number;
+  cell?: number | null;
+  height?: number;
+  folder?: string;
+  frame?: LibraryWidgetFrame;
+  fit?: "cover" | "contain" | "fill";
+  locked?: boolean;
+  motion?: boolean;
+}
+
+export interface LibraryWidgetBinding {
+  query?: LibraryWidgetQuery | null;
+  template?: string;
+  format?: string;
+  empty?: string;
+  loading?: string;
+  unavailable?: string;
+  style?: string;
+  mount?: string;
+  label?: string;
+  focus?: boolean;
+  follow?: boolean;
+  click?: "details" | "stats" | "select" | "next" | "inspect" | "toggle";
+  bar?: boolean;
+  series?: boolean;
+  png?: string;
+  min_rem?: number;
+  max_rem?: number;
+}
+
+export interface LibraryWidgetStage {
+  transitions?: Record<string, LibraryWidgetTransition>;
+  finishes?: Record<string, LibraryWidgetFinish>;
+  layers?: Array<LibraryStagePanes>;
+  overlap?: boolean;
+  panes?: Record<string, Array<number>>;
+  timing?: Record<string, number>;
+  links?: Record<string, string>;
+  rail?: "native" | "top" | "bottom" | "floating" | "compact";
+  presentation?: "native" | "console" | "cinema" | "minimal" | "arcade" | "dashboard";
+  entrance?: "native" | "cascade" | "panorama" | "curtain";
+  mask?: "native" | "round" | "arch" | "cut";
+  gradient?: boolean;
+  shadow?: boolean;
+  follow_orbit?: boolean;
+}
+
+export interface LibraryWidgetKit {
+  namespace: string;
+  params?: Record<string, number>;
+  labels?: Record<string, Record<string, string>>;
+  components?: Record<string, string>;
+  styles?: Record<string, { frame?: LibraryWidgetFrame; fit?: "cover" | "contain" | "fill"; finish?: "plain" | "accent" | "outline"; }>;
+}
+
+export type LibraryWidgetFrame = "off" | "platform" | "installed" | "logo" | "gradient";
+
+export interface LibraryWidgetQuery {
+  all?: LibraryWidgetPredicate;
+  any?: Array<LibraryWidgetPredicate>;
+  exclude?: Array<LibraryWidgetPredicate>;
+  order?: "library" | "minutes" | "recent" | "achievements" | "title";
+  limit?: number | null;
+}
+
+export interface LibraryWidgetFinish {
+  material?: "native" | "solid" | "glass" | "frost" | "acrylic" | "raised" | "gradient" | "metal" | "pixel" | "custom";
+  opacity?: number;
+  inset?: number;
+  depth?: number;
+  angle?: number;
+  corners?: Array<number>;
+  accent?: boolean;
+  inner?: boolean;
+  border?: boolean;
+}
+
+export type LibraryStagePanes = "top" | "bottom" | "left" | "right" | "banner" | "collection";
+
+export interface LibraryWidgetPredicate {
+  installed?: boolean | null;
+  favourite?: boolean | null;
+  played?: boolean | null;
+  genre?: string | null;
+  store?: string | null;
+  idle_days?: LibraryWidgetAmount | null;
+  minutes_min?: LibraryWidgetAmount | null;
+  achievements_min?: LibraryWidgetAmount | null;
+  achievements_max?: LibraryWidgetAmount | null;
+}
+
+export type LibraryWidgetAmount = number | string;
+
+export interface SceneEntry {
+  composition: CompositionV2;
+}
+
+export type NavLink = "library" | "downloads" | "stores" | "stats" | "settings" | "search";
+export type TitleZone = "left" | "center" | "right";
+export type TitleLink = Exclude<NavLink, "search"> | { link: NavLink; zone: TitleZone };
+
+export interface NavigationNode {
+  id: string;
+  kind: string;
+  style?: Record<string, unknown> & { title_links?: TitleLink[] };
+  children?: NavigationNode[];
+}
+
+export interface NavigationScene {
+  composition: { version: 1; root: NavigationNode };
+  options?: Record<string, unknown>;
+  motion?: Record<string, unknown>;
+}
+
+export interface DesktopPackConfig {
+  mode?: ThemeModePref;
+  colors?: Record<string, string>;
+  font?: string;
+  sidebar_style?: string;
+  card_density?: string;
+  wallpaper?: Record<string, unknown>;
+}
+
+export interface BigPicturePackConfig {
+  seed?: ThemeSeed;
+  accent?: string;
+  surface?: string;
+  osk_key?: string;
+  font?: string;
+  layout_preset?: string;
+  carousel_density?: string;
+  spotlight_height?: string;
+  background?: Record<string, unknown>;
+}
+
+export interface PackManifestV2 {
+  manifest_version: 2;
+  id?: string;
+  version?: string;
+  name: string;
+  description?: string;
+  author?: string;
+  license?: string;
+  targets?: PackTarget[];
+  seed?: ThemeSeed;
+  desktop?: DesktopPackConfig;
+  bigpicture?: BigPicturePackConfig;
+  scenes?: Partial<Record<Exclude<SurfaceId, "desktop.library">, SceneEntry>>
+    & { "desktop.library"?: SceneEntry | LibraryScene }
+    & { "desktop.navigation"?: NavigationScene }
+    & Record<string, SceneEntry | NavigationScene | LibraryScene>;
+  assets?: {
+    preview?: string;
+    fonts?: string[];
+  };
+}
+
+export type NodeProps = Omit<NodeV2, "id" | "kind"> & { id?: string };
+
+export declare function definePack(spec: PackManifestV2): PackManifestV2;
+
+export declare function scene(opts: {
+  root: NodeV2;
+  state?: Record<string, StateDecl>;
+  drawer?: DrawerSpec;
+}): SceneEntry;
+
+export declare function zStack(opts: {
+  id?: string;
+  layers: NodeV2[];
+  state?: Record<string, StateDecl>;
+  drawer?: DrawerSpec;
+}): SceneEntry;
+
+export declare function stack(opts: NodeProps): NodeV2;
+export declare function hudOverlay(opts: NodeProps): NodeV2;
+export declare function row(opts: NodeProps): NodeV2;
+export declare function column(opts: NodeProps): NodeV2;
+export declare function grid(opts: NodeProps): NodeV2;
+
+export declare function drawer(opts: {
+  id?: string;
+  kind?: "virtual_grid" | "virtual_list";
+  trigger_label_key?: string;
+}): DrawerSpec;
+
+export declare function virtualOrbit(
+  opts?: NodeProps & { follow_selection?: boolean },
+): NodeV2;
+export declare function virtualRail(opts?: NodeProps): NodeV2;
+export declare function virtualGrid(opts?: NodeProps): NodeV2;
+export declare function virtualList(opts?: NodeProps): NodeV2;
+
+export declare function extensionSlot(opts: {
+  id?: string;
+  provider: string;
+  slot: string;
+  fallback_text?: string;
+  anchor?: Anchor;
+  inset?: Inset;
+  z_index?: number;
+  width_rem?: number;
+  height_rem?: number;
+  when?: string;
+  variants?: VariantRule[];
+  focus_neighbors?: FocusNeighbors;
+}): NodeV2;
+
+export declare function artwork(opts?: NodeProps): NodeV2;
+export declare function logo(opts?: NodeProps): NodeV2;
+export declare function title(opts?: NodeProps): NodeV2;
+export declare function metadata(opts?: NodeProps): NodeV2;
+export declare function actions(opts?: NodeProps): NodeV2;
+export declare function progress(opts?: NodeProps): NodeV2;
+export declare function button(opts?: NodeProps): NodeV2;
+export declare function spacer(opts?: NodeProps): NodeV2;
+export declare function clock(opts?: NodeProps): NodeV2;
+export declare function searchTrigger(opts?: NodeProps): NodeV2;
+export declare function allGamesTrigger(opts?: NodeProps): NodeV2;
+
+export declare function boolState(initial: boolean): StateDecl;
+export declare function enumState(initial: string, variants: string[]): StateDecl;
+
+export declare function setState(key: string, value: boolean | string): StateAction;
+export declare function toggleState(key: string): StateAction;
+export declare function toggleAllGames(): StateAction;
+export declare function openSearch(): StateAction;
+export declare function openAppearance(): StateAction;
+
+export declare function fr(value: number): GridTrack;
+export declare function rem(value: number): GridTrack;
+export declare function pct(value: number): GridTrack;
+export declare function autoTrack(): GridTrack;
+export declare function minmax(min_rem: number, max_fr: number): GridTrack;
+export declare function variant(rule: VariantRule): VariantRule;

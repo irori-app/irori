@@ -20,15 +20,17 @@ pub(crate) fn retain_collections_and_query_terms(
     categories: &CategoryIndex,
     ext_collections: &[ExtCollection],
 ) {
-    let smart: Vec<&String> = filter
-        .smart_categories
-        .iter()
-        .filter(|id| user.smart_categories.contains_key(*id))
-        .collect();
-    let active_ext: Vec<&ExtCollection> = ext_collections
-        .iter()
-        .filter(|c| filter.ext_collections.contains(&c.key))
-        .collect();
+    let known = |id: &&String| user.smart_categories.contains_key(*id);
+    let smart: Vec<_> = filter.smart_categories.iter().filter(known).collect();
+    let solo = filter.ext_collections.len() == 1
+        && filter.categories.is_empty()
+        && filter.smart_categories.is_empty();
+    let (active_ext, order) = ExtCollection::selection(
+        ext_collections
+            .iter()
+            .filter(|c| filter.ext_collections.contains(&c.key)),
+        solo,
+    );
     if !filter.categories.is_empty() || !smart.is_empty() || !active_ext.is_empty() {
         games.retain(|g| {
             let (id, key) = (g.id(), g.key_str());
@@ -39,10 +41,13 @@ pub(crate) fn retain_collections_and_query_terms(
                     .any(|c| c.game_keys.contains(key.as_str()))
         });
     }
-    let left_out: Vec<&String> = filter
+    if let Some(col) = order {
+        games.sort_by_cached_key(|g| col.rank(g.key_str().as_str()));
+    }
+    let left_out: Vec<_> = filter
         .excluded_smart_categories
         .iter()
-        .filter(|id| user.smart_categories.contains_key(*id))
+        .filter(known)
         .collect();
     if !filter.excluded_categories.is_empty() || !left_out.is_empty() {
         games.retain(|g| {
@@ -68,20 +73,16 @@ pub(crate) fn retain_collections_and_query_terms(
     if !col_terms.is_empty() || !exc_col_terms.is_empty() {
         games.retain(|g| {
             let id = g.id();
-            let mut keys: Vec<String> = library
-                .copies_of(&id)
-                .iter()
-                .map(irori_core::GameId::key)
-                .collect();
-            if keys.is_empty() {
-                keys.push(id.key());
-            }
+            let keys = match library.copies_of(&id) {
+                [] => std::slice::from_ref(&id),
+                copies => copies,
+            };
             let hit = |(smart_ids, manual): &(Vec<String>, Vec<String>)| {
                 smart_ids.iter().any(|s| categories.contains(s, &id))
                     || manual.iter().any(|name| {
                         user.categories
                             .get(name)
-                            .is_some_and(|set| keys.iter().any(|k| set.contains(k)))
+                            .is_some_and(|set| keys.iter().any(|k| set.contains(&k.key())))
                     })
             };
             col_terms.iter().all(hit) && !exc_col_terms.iter().any(hit)
@@ -99,15 +100,12 @@ pub(crate) fn append_ext_collection_chip(
         return;
     }
     let names = category_names_with_ext(filter, user, ext);
-    if names.is_empty() {
-        return;
-    }
-    let heading = category_heading_with_ext(filter, user, ext);
-    let (key, arg) = if names.len() == 1 {
-        ("library.filter.describe.category", "name")
-    } else {
-        ("library.filter.describe.categories", "names")
+    let (key, arg) = match names.len() {
+        0 => return,
+        1 => ("library.filter.describe.category", "name"),
+        _ => ("library.filter.describe.categories", "names"),
     };
+    let heading = heading_from_names(&names);
     let label = irori_ui::i18n::t_args(key, &[(arg, &heading)]).to_string();
     if let Some(existing) = chips
         .iter_mut()
@@ -164,7 +162,9 @@ pub(crate) fn category_heading_with_ext(
     user: &UserData,
     ext: &[ExtCollection],
 ) -> String {
-    let names = category_names_with_ext(filter, user, ext);
+    heading_from_names(&category_names_with_ext(filter, user, ext))
+}
+fn heading_from_names(names: &[String]) -> String {
     match names.len() {
         0 => String::new(),
         1..=3 => names.join(&irori_ui::i18n::t("library.filter.list_separator")),

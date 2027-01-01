@@ -95,7 +95,7 @@ fn sample_seed() -> ThemeSeed {
     }
 }
 
-pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
+pub(crate) fn signed_catalog() -> Arc<VerifiedCatalog> {
     let (root, env) = signed_fixture(b"pack-zip", 64 * 1024);
     let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
     Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
@@ -121,6 +121,7 @@ fn signed_fixture(bytes: &[u8], size: u64) -> (RootPayload, CatalogEnvelope) {
             sha256: sha_pack,
             package_signature: sig_pack.to_base64(),
             package_key_id: None,
+            permissions: None,
             size_bytes: size,
             seed: Some(sample_seed()),
             preview_url: None,
@@ -140,6 +141,7 @@ fn signed_fixture(bytes: &[u8], size: u64) -> (RootPayload, CatalogEnvelope) {
             sha256: sha_ext,
             package_signature: sig_ext.to_base64(),
             package_key_id: None,
+            permissions: None,
             size_bytes: 24 * 1024,
             seed: None,
             preview_url: None,
@@ -165,6 +167,7 @@ fn signed_fixture(bytes: &[u8], size: u64) -> (RootPayload, CatalogEnvelope) {
             sha256: sha_rev,
             package_signature: sig_rev.to_base64(),
             package_key_id: None,
+            permissions: None,
             size_bytes: 16 * 1024,
             seed: Some(sample_seed()),
             preview_url: None,
@@ -506,6 +509,7 @@ fn large_localized_catalog(count: usize) -> Arc<VerifiedCatalog> {
             sha256: sha.clone(),
             package_signature: sig.to_base64(),
             package_key_id: None,
+            permissions: None,
             size_bytes: 128 * 1024,
             seed: Some(sample_seed()),
             preview_url: None,

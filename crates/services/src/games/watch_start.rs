@@ -87,6 +87,11 @@ impl DeferredPlayStart {
         {
             running.auto_play_revert = Some(revert);
         }
+        super::extension_events::emit(
+            &self.backend,
+            &self.id,
+            super::extension_events::Change::Started,
+        );
         if let Some(application) = self.discord {
             let presence = self.backend.hw.presence.clone();
             let started_ms = (util::unix_now() as i64).saturating_mul(1000);

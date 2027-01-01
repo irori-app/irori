@@ -5,6 +5,15 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
+/// New notifications require explicit subscriptions. They intentionally
+/// have no legacy bit and cannot wake a version-one wildcard reader.
+pub const GAME_EVENTS: [&str; 4] = [
+    "game.started",
+    "game.exited",
+    "game.installed",
+    "game.updated",
+];
+
 /// Wire revision 1. Bit positions are stable across helper upgrades.
 /// Store requests route to their explicit account and never use this index.
 const OBSERVED: [&str; 7] = [
@@ -35,6 +44,9 @@ impl ExtensionEvents {
     }
 
     pub fn accepts(&self, name: &str) -> bool {
+        if self.is_legacy() && GAME_EVENTS.contains(&name) {
+            return false;
+        }
         self.0.as_ref().is_none_or(|events| {
             events.contains(name) || (name.starts_with("store.") && events.contains("store.*"))
         })
@@ -55,21 +67,24 @@ impl<'de> Deserialize<'de> for ExtensionEvents {
         }
         let mut events = BTreeSet::new();
         for name in names {
-            if !matches!(
-                name.as_str(),
-                "metadata.resolve"
-                    | "artwork.search"
-                    | "feed.items"
-                    | "collection.filter"
-                    | "launch.before"
-                    | "ui.slot"
-                    | "ui.action"
-                    | "store.*"
-            ) && !name.strip_prefix("store.").is_some_and(|suffix| {
-                !suffix.is_empty()
-                    && suffix.len() <= 64
-                    && suffix.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-            }) {
+            if !GAME_EVENTS.contains(&name.as_str())
+                && !matches!(
+                    name.as_str(),
+                    "metadata.resolve"
+                        | "artwork.search"
+                        | "feed.items"
+                        | "collection.filter"
+                        | "launch.before"
+                        | "ui.slot"
+                        | "ui.action"
+                        | "store.*"
+                )
+                && !name.strip_prefix("store.").is_some_and(|suffix| {
+                    !suffix.is_empty()
+                        && suffix.len() <= 64
+                        && suffix.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                })
+            {
                 return Err(D::Error::custom("unsupported extension event name"));
             }
             if !events.insert(name) {
@@ -83,6 +98,18 @@ impl<'de> Deserialize<'de> for ExtensionEvents {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_events_require_an_implicit_legacy_manifest_to_opt_in() {
+        for name in GAME_EVENTS {
+            assert_eq!(observed_hook_bit(name), 0);
+            assert!(!ExtensionEvents::default().accepts(name));
+            let sub: ExtensionEvents = serde_json::from_value(serde_json::json!([name])).unwrap();
+            assert!(sub.accepts(name));
+            assert!(!sub.accepts("launch.before"));
+        }
+        assert!(serde_json::from_str::<ExtensionEvents>(r#"["game.*"]"#).is_err());
+    }
+
     #[test]
     fn absence_is_compatible_and_explicit_subscriptions_only_narrow() {
         assert!(ExtensionEvents::default().accepts("feed.items"));

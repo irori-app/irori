@@ -135,6 +135,16 @@ describe("Zero-git OAuth submission (init, streaming R2 upload, finalize)", () =
     fullZip.set(zipChunk3, zipChunk1.length + zipChunk2.length);
     const zipSha256 = await sha256Hex(fullZip);
 
+    const reserved = await app.fetch(
+      new Request("https://addons.irori.app/v1/submissions/init", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authorJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ addon_id: "irori.queue", version: "1.0.0", kind: "extension",
+          name: "Queue", description: "Reserved", sha256: zipSha256, size_bytes: fullZip.byteLength }),
+      }), env, ctx,
+    );
+    expect(reserved.status).toBe(400);
+
     // 1. Init submission v1.0.0
     const initRes = await app.fetch(
       new Request("https://addons.irori.app/v1/submissions/init", {
@@ -378,6 +388,28 @@ describe("Zero-git OAuth submission (init, streaming R2 upload, finalize)", () =
     const dummySha = "a".repeat(64);
     const twentyMiB = 20 * 1024 * 1024;
 
+    const wireLimit = 4 * 1024 * 1024 + 128 * 1024;
+    for (const [kind, size, status] of [
+      ["extension", wireLimit, 201],
+      ["extension", wireLimit + 1, 413],
+      ["pack", wireLimit + 1, 201],
+    ] as const) {
+      const res = await app.fetch(new Request("https://addons.irori.app/v1/submissions/init", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + authorJwt, "Content-Type": "application/json" },
+        body: JSON.stringify({addon_id:"community.limit", version:"1.0.0", kind, name:"Limits", sha256:dummySha, size_bytes:size}),
+      }), env, ctx);
+      expect(res.status).toBe(status);
+      if (kind === "extension" && status === 201) {
+        const body = await res.json() as {upload_url:string};
+        const upload = await app.fetch(new Request("https://addons.irori.app" + body.upload_url, {
+          method: "PUT",
+          headers: { Authorization: "Bearer " + authorJwt, "Content-Length": String(wireLimit + 1) },
+          body: new Uint8Array([0]),
+        }), env, ctx);
+        expect(upload.status).toBe(413);
+      }
+    }
     // 1. Declared size > 20 MiB at /init -> 413
     const overInit = await app.fetch(
       new Request("https://addons.irori.app/v1/submissions/init", {

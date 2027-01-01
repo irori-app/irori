@@ -1,0 +1,21 @@
+{
+  "manifest_version": 1,
+  "id": "irori.insights",
+  "name": "Irori Insights",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "hosts": [
+      "https://store.steampowered.com"
+    ],
+    "library_read": true,
+    "ui_slots": [
+      "game_page_section"
+    ]
+  }
+}

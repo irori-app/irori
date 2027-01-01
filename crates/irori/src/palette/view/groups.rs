@@ -14,7 +14,7 @@ use super::super::{PaletteTarget, kw};
 use super::{Host, Level, Row};
 use crate::strings::english;
 
-fn push_group(groups: &mut Vec<ShownGroup>, kind: GroupKind, rows: Vec<Row>) {
+pub(super) fn push_group(groups: &mut Vec<ShownGroup>, kind: GroupKind, rows: Vec<Row>) {
     if !rows.is_empty() {
         groups.push(ShownGroup {
             #[cfg(test)]

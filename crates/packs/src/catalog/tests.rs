@@ -1,3 +1,6 @@
+mod pilot;
+mod releases;
+
 use std::collections::BTreeMap;
 
 use irori_core::NoticeLevel;
@@ -41,6 +44,7 @@ fn make_entry(
         sha256,
         package_signature: sig.to_base64(),
         package_key_id: None,
+        permissions: None,
         size_bytes: archive_bytes.len() as u64,
         seed,
         preview_url: None,
@@ -642,4 +646,21 @@ fn release_details_are_optional_signed_and_bounded() {
         ..Default::default()
     });
     assert!(entry.validate().is_err());
+}
+
+#[test]
+fn root_and_catalog_require_independent_keys_even_with_different_ids() {
+    let root = Ed25519SigningKey::generate_ephemeral().unwrap();
+    let reused = bootstrap_root(&root, &root);
+    assert!(matches!(
+        AddonsTrustState::from_bootstrap_root(reused),
+        Err(CatalogError::InvalidRootMetadata(_))
+    ));
+    let key = Ed25519SigningKey::generate_ephemeral().unwrap();
+    let mut pilot = bootstrap_root(&root, &key);
+    pilot.catalog_keys[0].key_id = "pilot-1".into();
+    assert_eq!(
+        AddonsTrustState::from_bootstrap_root(pilot).is_ok(),
+        rehearsal_enabled()
+    );
 }

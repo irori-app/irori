@@ -123,7 +123,21 @@ impl AddonsView {
 
     fn inspect_extension(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::run(cx, ops::inspect_extension_source(path, b));
+        self.review_extension(
+            irori_ui::run(cx, ops::inspect_extension_source(path, b)),
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn review_extension(
+        &self,
+        task: irori_ui::BackendTask<
+            anyhow::Result<irori_extensions::inventory::StagedExtensionCandidate>,
+        >,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let update_res = this.update_in(cx, |this, window, cx| match res {

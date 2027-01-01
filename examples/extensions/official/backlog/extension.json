@@ -1,0 +1,18 @@
+{
+  "manifest_version": 1,
+  "id": "irori.backlog",
+  "name": "Irori Backlog",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "collection.filter",
+    "ui.slot"
+  ],
+  "permissions": {
+    "library_read": true,
+    "ui_slots": [
+      "sidebar_page"
+    ]
+  }
+}

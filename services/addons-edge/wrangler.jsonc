@@ -31,6 +31,10 @@
   ],
   "r2_buckets": [
     {
+      "binding": "PUBLIC_CATALOG",
+      "bucket_name": "irori-addons-published"
+    },
+    {
       "binding": "STAGING_BUCKET",
       "bucket_name": "irori-addons-staging"
     }

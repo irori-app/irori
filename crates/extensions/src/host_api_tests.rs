@@ -15,6 +15,7 @@ use crate::ext_host::{
 
 fn manifest_with_perms(id: &str, permissions: ExtensionPermissions) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -735,6 +736,9 @@ async fn reference_examples_cover_the_sdk_and_dispatch_against_disposable_storag
     let root = root.canonicalize().unwrap().to_string_lossy().into_owned();
     let caps = HostCapabilities::new(layout, ConfinedFsPolicy::with_roots(None, vec![]));
     caps.set_offline(true);
+    caps.bind_library(Arc::new(|_, method, params| {
+        Box::pin(async move { library::fixture(&method, &params, "normal") })
+    }));
     for row in &rows {
         let key = row["key"].as_str().unwrap();
         let permissions = match row["grant"].as_str().unwrap() {
@@ -755,7 +759,19 @@ async fn reference_examples_cover_the_sdk_and_dispatch_against_disposable_storag
                 ..Default::default()
             },
             "-" => ExtensionPermissions::default(),
-            other => panic!("unrecognized permission {other}"),
+            // Peer methods dispatch in the supervisor ahead of HostCapabilities.
+            // The peer integration tests exercise the two-worker protocol.
+            "peers" => {
+                assert!(key.starts_with("host.peers."));
+                assert_eq!(row["input"]["peer"], "demo.status");
+                continue;
+            }
+            grant => {
+                let permissions =
+                    serde_json::from_value(json!({(grant):true,"library_read":true})).unwrap();
+                assert!(library::authorized(&permissions, key));
+                permissions
+            }
         };
         let mut params = row["input"].clone();
         if let Some(path) = params.get_mut("root") {

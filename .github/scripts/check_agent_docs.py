@@ -110,6 +110,8 @@ OPTIONAL_NORMATIVE_DOCS = (
 OPTIONAL_LINK_DOCS = (
     "README.md",
     "website/README.md",
+    "docs/THEMES.md",
+    "docs/THEMES.pt-BR.md",
     *OPTIONAL_NORMATIVE_DOCS,
 )
 
@@ -120,6 +122,8 @@ APPROVED_DOCS_MD = frozenset({
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
+    "docs/THEMES.md",
+    "docs/THEMES.pt-BR.md",
     "docs/UI_REVAMP.md",
 })
 

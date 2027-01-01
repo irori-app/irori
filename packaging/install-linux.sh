@@ -463,6 +463,13 @@ install_user_tarball() {
     mkdir -p "$TMP_DIR/unpacked"
     tar -xzf "$TMP_DIR/$asset" -C "$TMP_DIR/unpacked"
     [ -f "$TMP_DIR/unpacked/Irori/irori" ] || die "The downloaded archive did not contain Irori/irori."
+    # Validate the payload before replacing any working installation. Older
+    # pinned releases can predate the out-of-process extension runtime.
+    case "$version" in
+        0.*|1.[0-6].*|1.7.0) ;;
+        *) [ -f "$TMP_DIR/unpacked/Irori/irori-ext-host" ] ||
+            die "The archive is missing Irori/irori-ext-host. Download the complete Irori package." ;;
+    esac
 
     install_dir="$USER_PREFIX/lib/irori"
     bin_dir="$USER_PREFIX/bin"

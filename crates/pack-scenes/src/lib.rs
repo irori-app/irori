@@ -14,3 +14,6 @@ pub mod scenes;
 pub mod surfaces;
 pub mod ts_strip;
 pub mod v2;
+
+/// Offline TypeScript SDK definitions shipped alongside `irori pack new --code`.
+pub const IRORI_PACK_DTS: &str = include_str!("../assets/irori-pack.d.ts");

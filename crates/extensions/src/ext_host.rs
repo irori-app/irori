@@ -16,8 +16,12 @@
 //!   excluding aborts caused by `CancellationToken` (user pause/cancel or
 //!   offline mode).
 
+mod commands;
+pub use commands::{CommandSpec, CommandTarget, RegisteredCommand};
 pub(crate) mod factory;
+mod health;
 mod options;
+pub use health::HostFailure;
 mod pool;
 mod subscriptions;
 mod wire;
@@ -147,35 +151,13 @@ pub type ReverseRpcFuture =
 pub type ReverseRpcHandler =
     Arc<dyn Fn(ReverseRpcContext, RpcRequest) -> ReverseRpcFuture + Send + Sync>;
 
-/// Default-deny capability manifest matching `crates/ext-host/src/manifest.rs`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExtensionPermissions {
-    #[serde(default)]
-    pub hosts: Vec<String>,
-    #[serde(default)]
-    pub library_read: bool,
-    #[serde(default)]
-    pub metadata_write: bool,
-    #[serde(default)]
-    pub pre_launch_hook: bool,
-    #[serde(default)]
-    pub store_adapter: bool,
-    #[serde(default)]
-    pub ui_slots: Vec<String>,
-    #[serde(default)]
-    pub kv: bool,
-    #[serde(default)]
-    pub secrets: bool,
-    #[serde(default)]
-    pub fs_read_roots: Vec<String>,
-    #[serde(default)]
-    pub launch_uri_schemes: Vec<String>,
-    #[serde(default)]
-    pub multi_account: bool,
-}
+mod permissions;
+pub use permissions::ExtensionPermissions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionManifest {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<CommandSpec>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -233,14 +215,15 @@ pub mod development;
 /// Lazy worker-pool supervisor for `irori-ext-host`.
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
-    suppressed: AtomicBool,
+    health: Arc<health::Health>,
+    suppressed: Arc<AtomicBool>,
     pool: Arc<WorkerPool>,
     pub(crate) queries: crate::hooks::query::Queries,
     pub(crate) options_revision: AtomicU64,
     next_invocation_seq: AtomicU64,
-    enabled: Mutex<BTreeSet<String>>,
+    enabled: Arc<Mutex<BTreeSet<String>>>,
     kill_switches: Mutex<BTreeMap<String, KillSwitch>>,
-    auto_disabled: Mutex<BTreeSet<String>>,
+    auto_disabled: Arc<Mutex<BTreeSet<String>>>,
     host_capabilities: Mutex<Option<Arc<HostCapabilities>>>,
     dev_sessions: development::Sessions,
 }
@@ -321,14 +304,15 @@ impl ExtHostManager {
     ) -> Self {
         Self {
             binary_override,
-            suppressed: AtomicBool::new(false),
+            suppressed: Arc::new(AtomicBool::new(false)),
             queries: crate::hooks::query::Queries::new(config.max_active_workers),
             options_revision: AtomicU64::new(0),
+            health: factory.health().unwrap_or_default(),
             pool: WorkerPool::new(config, factory),
             next_invocation_seq: AtomicU64::new(1),
-            enabled: Mutex::new(BTreeSet::new()),
+            enabled: Arc::default(),
             kill_switches: Mutex::new(BTreeMap::new()),
-            auto_disabled: Mutex::new(BTreeSet::new()),
+            auto_disabled: Arc::default(),
             host_capabilities: Mutex::new(None),
             dev_sessions: development::Sessions::default(),
         }
@@ -348,7 +332,7 @@ impl ExtHostManager {
         let on_hibernate = Arc::clone(&caps);
         self.pool
             .set_shutdown_hook(Arc::new(move |key| on_hibernate.on_worker_hibernate(key)));
-        self.pool.set_reverse_handler(caps.as_reverse_rpc_handler());
+        self.set_peer_handler(caps.as_reverse_rpc_handler());
     }
 
     /// Return the wired [`HostCapabilities`], if configured.
@@ -497,6 +481,9 @@ impl ExtHostManager {
             .manifest_for(ext_id)
             .with_context(|| format!("extension `{ext_id}` is not registered"))?;
         let allowed_hosts = if let Some(dev_grant) = self.pool.dev_session_grant(ext_id) {
+            if let Some(consent) = self.pool.consent_store() {
+                consent.ensure_allowed(ext_id, &manifest.version)?;
+            }
             dev_grant.effective_hosts()
         } else if let Some(consent) = self.pool.consent_store() {
             let grant = consent
@@ -505,6 +492,8 @@ impl ExtHostManager {
                 .with_context(|| {
                     format!("extension `{ext_id}` has no approved consent grant for sign-in")
                 })?;
+            consent.ensure_allowed(ext_id, &manifest.version)?;
+            grant.check_manifest(&manifest)?;
             grant.effective_hosts()
         } else {
             manifest.permissions.hosts.clone()
@@ -561,7 +550,7 @@ impl ExtHostManager {
         match self.pool.acquire_worker(&key, &cancel).await {
             Ok(_acquired) => Ok(()),
             Err(err) => {
-                if !CallCancelledError::is_in(&err) {
+                if !CallCancelledError::is_in(&err) && !HostFailure::is_in(&err) {
                     self.record_failure(&manifest.id);
                 }
                 Err(err)
@@ -649,7 +638,7 @@ impl ExtHostManager {
         let acquired = match self.pool.acquire_worker(key, &cancel).await {
             Ok(worker) => worker,
             Err(err) => {
-                if !CallCancelledError::is_in(&err) {
+                if !CallCancelledError::is_in(&err) && !HostFailure::is_in(&err) {
                     self.record_failure(id);
                 }
                 return Err(err);

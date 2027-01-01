@@ -37,7 +37,8 @@ const ERR_MEDIATED_FETCH: i64 = -32010;
 
 pub(super) struct RegisteredExtension {
     pub manifest: ExtensionManifest,
-    pub source: String,
+    /// None for installed subscriptions. Keep only the manifest until first use.
+    pub source: Option<String>,
 }
 
 pub(super) struct WorkerHandle {
@@ -114,7 +115,9 @@ struct WorkerEntry {
     last_used_seq: u64,
 }
 
+mod peers;
 mod registry;
+mod sample;
 
 struct PoolState {
     registered: registry::Registry,
@@ -478,28 +481,7 @@ impl WorkerPool {
             notify: spawning_notify.clone(),
         };
 
-        let mut effective_manifest = reg.manifest.clone();
-        if let Some(dev_grant) = self.dev_grants.lock().get(&reg.manifest.id).cloned() {
-            let actual = sha256_hex(reg.source.as_bytes());
-            if !actual.eq_ignore_ascii_case(&dev_grant.bundle_sha256) {
-                bail!(
-                    "dev extension `{}` bundle SHA-256 mismatch since session approval",
-                    reg.manifest.id
-                );
-            }
-            let diff =
-                PermissionDiff::compute(&dev_grant.granted_permissions, &reg.manifest.permissions);
-            if diff.is_escalation() {
-                bail!(
-                    "dev extension `{}` requests permissions not approved in this session",
-                    reg.manifest.id
-                );
-            }
-            effective_manifest.permissions.hosts = dev_grant.effective_hosts();
-        } else if let Some(consent) = self.consent_store.lock().clone() {
-            let grant = consent.verify_bundle_before_spawn(&reg.manifest, reg.source.as_bytes())?;
-            effective_manifest.permissions.hosts = grant.effective_hosts();
-        }
+        let (effective_manifest, source) = self.verified_source(&reg).await?;
 
         if let Some(victim) = evicted {
             self.hibernate_notify.notify_one();
@@ -534,7 +516,7 @@ impl WorkerPool {
             shutdown_hook,
         );
 
-        let load_params = acquire::configured(&effective_manifest, &reg.source, settings);
+        let load_params = acquire::configured(&effective_manifest, &source, settings);
         let load_res = tokio::select! {
             biased;
             () = cancel.cancelled() => {

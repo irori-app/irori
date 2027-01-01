@@ -7,11 +7,21 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 fn children() -> Result<usize> {
-    Ok(std::fs::read_dir("/proc/self/task")?
+    // Some Linux kernels omit task/<tid>/children. Count live child PIDs
+    // using the PPID in /proc/<pid>/stat instead of mistaking missing
+    // procfs support for zero workers. Ignore processes that already exited.
+    let pid = std::process::id();
+    Ok(std::fs::read_dir("/proc")?
         .flatten()
-        .filter_map(|e| std::fs::read_to_string(e.path().join("children")).ok())
-        .map(|line| line.split_whitespace().count())
-        .sum())
+        .filter(|e| e.file_name().to_string_lossy().parse::<u32>().is_ok())
+        .filter_map(|e| std::fs::read_to_string(e.path().join("stat")).ok())
+        .filter(|stat| {
+            stat.rsplit_once(')')
+                .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+                .and_then(|p| p.parse::<u32>().ok())
+                == Some(pid)
+        })
+        .count())
 }
 
 fn ticks() -> Result<u64> {

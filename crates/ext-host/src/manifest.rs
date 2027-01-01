@@ -83,6 +83,26 @@ pub struct ExtensionPermissions {
     pub library_read: bool,
     #[serde(default)]
     pub metadata_write: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub library_write: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collections_read: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collections_write: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub achievements_read: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub achievements_write: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sessions_read: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sessions_write: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub downloads_read: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub downloads_control: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub game_events: bool,
     #[serde(default)]
     pub pre_launch_hook: bool,
     #[serde(default)]
@@ -138,6 +158,21 @@ impl ExtensionManifest {
         if self.name.trim().is_empty() {
             bail!("extension manifest is missing a name");
         }
+        let p = &self.permissions;
+        if !p.library_read
+            && (p.library_write
+                || p.collections_read
+                || p.collections_write
+                || p.achievements_read
+                || p.achievements_write
+                || p.sessions_read
+                || p.sessions_write
+                || p.downloads_read
+                || p.downloads_control
+                || p.game_events)
+        {
+            bail!("data and game event permissions require library_read");
+        }
         let settings = &self.settings;
         if settings.len() > 24
             || settings.iter().any(|(key, v)| {
@@ -190,6 +225,14 @@ impl ExtensionManifest {
                 if self.permissions.hosts.is_empty() {
                     bail!(
                         "extension '{}' lacks 'hosts' permission for '{hook}'",
+                        self.id
+                    );
+                }
+            }
+            name if irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name) => {
+                if !self.permissions.game_events || !self.permissions.library_read {
+                    bail!(
+                        "extension '{}' lacks game_events or library_read for '{hook}'",
                         self.id
                     );
                 }
@@ -249,4 +292,27 @@ fn event_selection_does_not_replace_permission_checks() {
     );
     m.events = Default::default();
     assert!(m.authorize_hook("metadata.resolve", None).is_ok());
+}
+
+#[cfg(test)]
+#[test]
+fn game_events_require_explicit_subscriptions_and_both_permissions() {
+    let mut m: ExtensionManifest = serde_json::from_value(serde_json::json!({
+        "manifest_version":1,"name":"Example","api_version":"1","version":"1.0.0",
+        "id":"community.sessions","entry":"index.js",
+        "permissions":{"library_read":true,"game_events":true}
+    }))
+    .unwrap();
+    for hook in irori_helper_ipc::extension_events::GAME_EVENTS {
+        assert!(m.authorize_hook(hook, None).is_err());
+        m.events = serde_json::from_value(serde_json::json!([hook])).unwrap();
+        assert!(m.authorize_hook(hook, None).is_ok());
+        m.permissions.library_read = false;
+        assert!(m.authorize_hook(hook, None).is_err());
+        m.permissions.library_read = true;
+        m.permissions.game_events = false;
+        assert!(m.authorize_hook(hook, None).is_err());
+        m.permissions.game_events = true;
+        m.events = Default::default();
+    }
 }

@@ -63,10 +63,12 @@ pub fn is_authoring_source_file(rel: &Path) -> bool {
     matches!(
         ext.as_deref(),
         Some("ts" | "mts" | "cts" | "js" | "mjs" | "cjs" | "jsonc")
-    ) || rel
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| matches!(n, "tsconfig.json" | "irori-pack.d.ts"))
+    ) || rel.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        matches!(
+            n.to_ascii_lowercase().as_str(),
+            "tsconfig.json" | "irori-pack.d.ts" | "readme.md"
+        )
+    })
 }
 
 /// Compile a pack project directory (`pack.ts`, `pack.mjs`, `manifest.jsonc`,
@@ -186,12 +188,27 @@ fn is_builtin_sdk_specifier(spec: &str) -> bool {
 /// Extract static `from "..."` / `from '...'` module specifiers from stripped JS.
 fn extract_import_specifiers(js: &str) -> Vec<String> {
     let mut specs = Vec::new();
-    for line in js.lines() {
+    let lines: Vec<&str> = js.lines().collect();
+    let mut i = 0usize;
+    while let Some(&line) = lines.get(i) {
         let trimmed = line.trim();
         if !(trimmed.starts_with("import ") || trimmed.starts_with("export ")) {
+            i += 1;
             continue;
         }
-        if let Some((_, rest)) = trimmed.split_once(" from ") {
+        let mut joined = trimmed.to_string();
+        let mut consumed = 1usize;
+        if trimmed.starts_with("import ") {
+            while !joined.contains(" from ") && !joined.ends_with(';') && i + consumed < lines.len()
+            {
+                if let Some(&next) = lines.get(i + consumed) {
+                    joined.push(' ');
+                    joined.push_str(next.trim());
+                }
+                consumed += 1;
+            }
+        }
+        if let Some((_, rest)) = joined.split_once(" from ") {
             let rest = rest.trim();
             if let Some(first) = rest.chars().next()
                 && (first == '"' || first == '\'')
@@ -202,6 +219,7 @@ fn extract_import_specifiers(js: &str) -> Vec<String> {
                 specs.push(spec.to_string());
             }
         }
+        i += consumed;
     }
     specs
 }

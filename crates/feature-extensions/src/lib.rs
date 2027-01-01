@@ -37,7 +37,7 @@ mod help;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::{AnyView, App, AppContext as _, Window};
+use gpui_kit::{AnyView, App, Window};
 use irori_ui::hooks::{AddonsHooks, PackApplyCallbacks};
 
 pub use addon_modal::{open_addon_modal, open_ext_dev_modal};
@@ -100,7 +100,12 @@ pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
 /// Build the embedded unified Addons view for [`irori_ui::hooks::Hooks`].
 pub fn addons_view(window: &mut Window, cx: &mut App) -> AnyView {
     init(cx);
-    cx.new(|cx| AddonsView::new(window, cx)).into()
+    catalog::extensions_manage_tab_handle(
+        irori_ui::hooks::addons::pack_apply_callbacks(cx),
+        window,
+        cx,
+    )
+    .view
 }
 
 /// Open the `irori://addon/<id>` preview/manage modal with i18n initialized.

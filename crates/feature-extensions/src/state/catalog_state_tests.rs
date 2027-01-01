@@ -48,6 +48,7 @@ fn make_entry(
         sha256,
         package_signature: sig.to_base64(),
         package_key_id: None,
+        permissions: None,
         size_bytes: 128 * 1024,
         seed: (kind == AddonKind::Pack).then(|| sample_seed("#ff6b2c")),
         preview_url: None,

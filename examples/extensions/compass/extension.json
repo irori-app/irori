@@ -1,0 +1,13 @@
+{
+  "manifest_version": 1,
+  "id": "example.compass",
+  "name": "Compass",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": ["ui.slot", "ui.action"],
+  "commands": [
+    { "target": "palette", "action_id": "reset", "label": "Reset sample games", "labels": { "pt_BR": "Restaurar jogos de exemplo" } }
+  ],
+  "permissions": { "ui_slots": ["sidebar_page"] }
+}

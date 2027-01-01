@@ -11,8 +11,8 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::groups::{
-    game_facts, is_category_or_view, is_saved_view_row, is_settings_entry, lead_rows, random_rows,
-    scoped_empty_groups,
+    game_facts, is_category_or_view, is_saved_view_row, is_settings_entry, lead_rows, push_group,
+    random_rows, scoped_empty_groups,
 };
 use super::{Host, Level, PaletteView, Row, play_or_resume_target};
 use crate::palette::PaletteTarget;
@@ -69,41 +69,34 @@ impl PaletteView {
     /// `Host::Window` (Quick Launcher).
     fn empty_groups(&mut self, cx: &App) -> Vec<ShownGroup> {
         let mut groups = Vec::new();
-        let mut push_group = |kind: GroupKind, rows: Vec<Row>| {
-            if !rows.is_empty() {
-                groups.push(ShownGroup {
-                    #[cfg(test)]
-                    kind,
-                    heading: t(kind.heading_key()),
-                    rows,
-                });
-            }
-        };
-
         let mut live = lead_rows(&self.live, cx);
         live.extend(filter_empty(&self.commands, EntryKind::Live, false));
-        push_group(GroupKind::Live, live);
+        push_group(&mut groups, GroupKind::Live, live);
 
         let recent = self.recent_game_rows(cx);
         match self.host {
             Host::Dialog => {
                 push_group(
+                    &mut groups,
                     GroupKind::CurrentGame,
                     filter_empty(&self.commands, EntryKind::CurrentGame, false),
                 );
-                push_group(GroupKind::Recent, recent);
+                push_group(&mut groups, GroupKind::Recent, recent);
                 push_group(
+                    &mut groups,
                     GroupKind::Pages,
                     filter_empty(&self.commands, EntryKind::Page, false),
                 );
                 push_group(
+                    &mut groups,
                     GroupKind::QuickActions,
                     filter_empty(&self.commands, EntryKind::Command, false),
                 );
             }
             Host::Window => {
-                push_group(GroupKind::Recent, recent);
+                push_group(&mut groups, GroupKind::Recent, recent);
                 push_group(
+                    &mut groups,
                     GroupKind::Pages,
                     filter_empty(&self.commands, EntryKind::Page, true),
                 );
@@ -233,43 +226,16 @@ impl PaletteView {
             }
         }
 
-        // For `PlayIntent`, score commands against the full string so queries
-        // like `"play status"` still match `"Group the library by play status"`.
-        let cmd_query = if parsed.scope == ScopeFilter::PlayIntent {
-            full_query.as_ref().unwrap_or(&query)
-        } else {
-            &query
-        };
-
-        for row in &self.commands {
-            if self.host == Host::Window && !row.entry.quick_launch {
-                continue;
-            }
-            let in_scope = match parsed.scope {
-                ScopeFilter::All | ScopeFilter::PlayIntent => true,
-                ScopeFilter::Settings => is_settings_entry(row),
-                ScopeFilter::Commands => {
-                    matches!(row.entry.kind, EntryKind::Command | EntryKind::CurrentGame)
-                }
-                ScopeFilter::Categories => is_category_or_view(row),
-            };
-            if !in_scope {
-                continue;
-            }
-            let Some(score) = row.entry.score(cmd_query) else {
-                continue;
-            };
-            let target_kind = if parsed.scope == ScopeFilter::Categories {
-                if is_saved_view_row(row) {
-                    GroupKind::SavedViews
-                } else {
-                    GroupKind::Collections
-                }
-            } else {
-                GroupKind::from_entry_kind(row.entry.kind)
-            };
-            buckets[bucket_index(target_kind)].push((score, row.clone()));
-        }
+        self.score_commands(
+            parsed.scope,
+            #[cfg(feature = "feature-extensions")]
+            parsed.text,
+            &query,
+            full_query.as_ref(),
+            #[cfg(feature = "feature-extensions")]
+            viewer_mode,
+            &mut buckets,
+        );
 
         let scored: Vec<ScoredGroup> = SCORED_KINDS
             .into_iter()
@@ -281,5 +247,74 @@ impl PaletteView {
             })
             .collect();
         self.show_groups(rank_groups(self.host, scored), cx);
+    }
+
+    fn score_commands(
+        &self,
+        scope: ScopeFilter,
+        #[cfg(feature = "feature-extensions")] text: &str,
+        query: &Query,
+        full_query: Option<&Query>,
+        #[cfg(feature = "feature-extensions")] viewer_mode: bool,
+        buckets: &mut [Vec<(i64, Row)>; 8],
+    ) {
+        // For `PlayIntent`, score commands against the full string so queries
+        // like `"play status"` still match `"Group the library by play status"`.
+        let cmd_query = if scope == ScopeFilter::PlayIntent {
+            full_query.unwrap_or(query)
+        } else {
+            query
+        };
+
+        #[cfg(feature = "feature-extensions")]
+        let mut search_rows = 0;
+        for row in &self.commands {
+            if self.host == Host::Window && !row.entry.quick_launch {
+                continue;
+            }
+            let in_scope = match scope {
+                ScopeFilter::All | ScopeFilter::PlayIntent => true,
+                ScopeFilter::Settings => is_settings_entry(row),
+                ScopeFilter::Commands => {
+                    matches!(row.entry.kind, EntryKind::Command | EntryKind::CurrentGame)
+                }
+                ScopeFilter::Categories => is_category_or_view(row),
+            };
+            if !in_scope {
+                continue;
+            }
+            #[cfg(feature = "feature-extensions")]
+            if !viewer_mode
+                && search_rows < 6
+                && matches!(scope, ScopeFilter::All | ScopeFilter::Commands)
+                && let PaletteTarget::ExtensionCommand(cmd) = &row.target
+                && let Some(search) = cmd.for_query(text)
+            {
+                let entry = Entry::new()
+                    .label(search.label.clone())
+                    .icon(IconName::Search)
+                    .window_only()
+                    .finish();
+                buckets[bucket_index(GroupKind::Commands)].push((
+                    900,
+                    Row::command(entry, PaletteTarget::ExtensionCommand(search)),
+                ));
+                search_rows += 1;
+                continue;
+            }
+            let Some(score) = row.entry.score(cmd_query) else {
+                continue;
+            };
+            let target_kind = if scope == ScopeFilter::Categories {
+                if is_saved_view_row(row) {
+                    GroupKind::SavedViews
+                } else {
+                    GroupKind::Collections
+                }
+            } else {
+                GroupKind::from_entry_kind(row.entry.kind)
+            };
+            buckets[bucket_index(target_kind)].push((score, row.clone()));
+        }
     }
 }

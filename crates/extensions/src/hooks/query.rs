@@ -229,7 +229,7 @@ impl ExtHostManager {
         match tokio::time::timeout(key.timeout, call).await {
             Ok(Ok(value)) => Some(value),
             Ok(Err(err)) => {
-                if !CallCancelledError::is_in(&err) {
+                if !CallCancelledError::is_in(&err) && !crate::ext_host::HostFailure::is_in(&err) {
                     tracing::warn!(ext_id=id, hook, error=%err, "extension query failed");
                 }
                 None

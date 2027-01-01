@@ -66,6 +66,7 @@ impl Feed {
             sha256,
             package_signature: sig.to_base64(),
             package_key_id: None,
+            permissions: None,
             size_bytes: bytes.len() as u64,
             seed: m.seed.clone(),
             preview_url: None,

@@ -22,9 +22,9 @@ use crate::ExtensionStoreAdapter;
 use crate::install::{remove_installed_dir, validate_extension_dir};
 use crate::launch::{build_launch_plan, validate_external_install_dir};
 use crate::records::{
-    AuthRecord, DescriptorCache, ExtensionGameRecord, ExtensionLaunchSpec,
-    ExtensionLoginFlowPayload, InstalledRecord, LibraryCache, load_auth, load_descriptor,
-    load_installed, load_library, save_auth, save_installed, save_library,
+    AuthRecord, DescriptorCache, ExtensionLaunchSpec, ExtensionLoginFlowPayload, InstalledRecord,
+    LibraryCache, load_auth, load_descriptor, load_installed, load_library, save_auth,
+    save_installed, save_library,
 };
 
 #[async_trait]
@@ -178,31 +178,14 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
     async fn refresh(&self, full: bool) -> Result<()> {
         let cancel = CancellationToken::new();
         self.refresh_descriptor_and_login_flow(cancel.clone()).await;
-        let val = self
-            .invoke_hook(
-                "store.games",
-                json!({
-                    "full": full,
-                    "slot_id": self.slot_id,
-                }),
-                cancel,
-            )
-            .await?;
-        let games: Vec<ExtensionGameRecord> = if val.is_null() {
-            Vec::new()
-        } else {
-            serde_json::from_value(val).with_context(|| {
-                format!(
-                    "extension `{}` returned invalid catalog from store.games",
-                    self.ctx.manifest.id
-                )
-            })?
-        };
-        let cache = LibraryCache {
-            games: games.clone(),
-        };
+        let games = self.import_games(full, cancel).await?;
         let layout = self.layout.clone();
-        blocking_try(move || save_library(&layout, &cache)).await?;
+        let games = blocking_try(move || {
+            let cache = LibraryCache { games };
+            save_library(&layout, &cache)?;
+            Ok(cache.games)
+        })
+        .await?;
         {
             let mut st = self.state.write();
             st.catalog = games;

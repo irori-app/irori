@@ -18,6 +18,7 @@ pub(super) fn write_ext_dir(
 ) -> ExtensionManifest {
     std::fs::create_dir_all(dir).unwrap();
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,

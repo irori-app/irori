@@ -5,9 +5,17 @@
 //!
 //! `game_page_section` is owned directly by `crates/feature-game/src/page/ext_slots.rs`.
 
+mod bridge;
 mod cache;
+mod commands;
+pub mod desk_keys;
+mod desktop;
+pub(crate) use desktop::bars;
 mod named_action;
+pub mod placement;
 mod sidebar_view;
+mod suggestions;
+pub use commands::{SidebarCommand, palette_commands, run_palette_command};
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -17,9 +25,10 @@ pub use cache::{MAX_SLOT_CACHE_ENTRIES, SlotCache, SlotCacheKey};
 use irori_core::cmd_spec::CancellationToken;
 use sidebar_view::SidebarSlotPageView;
 
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Global, IntoElement, SharedString,
-    Subscription, Window, div,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo};
 use irori_extensions::ui_slot::{MAX_SHELF_ENTRIES, MAX_TEXT_CHARS};
@@ -31,10 +40,12 @@ use irori_extensions::{
     has_potential_ui_slot_extensions,
 };
 use irori_ui::components::ext_slot::render_ext_slot_widget;
-use irori_ui::components::layout::muted_xs;
+use irori_ui::components::layout::{heading_xs, muted_xs};
 use irori_ui::components::ui_slot_node_to_widget;
 use irori_ui::hooks::{AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry};
+use irori_ui::i18n::t;
 use irori_ui::state::AppState;
+use irori_ui::toast;
 use irori_ui::{Models, backend, models, run};
 use serde_json::{Map, Value};
 
@@ -298,6 +309,7 @@ pub fn has_potential_slot_extension(slot: UiSlotKind, cx: &App) -> bool {
 /// extension registration, auto-disable changes, dev-session grants, or
 /// `TrialRuntime` state transitions).
 pub fn refresh_potential_slots(cx: &mut App) {
+    desk_keys::restore_keys(cx);
     let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) else {
         return;
     };
@@ -368,6 +380,7 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
             });
         }));
     }
+    desk_keys::restore_keys(cx);
     cx.set_global(SlotHostGlobal {
         model: model.clone(),
         _subscriptions: subs,
@@ -629,6 +642,18 @@ pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
     if is_ext_suppressed(cx) {
         return Vec::new();
     }
+    if let Some((source, key)) = name.split_once(':') {
+        let (_, data) = crate::ext_collections::current_with_rev(cx);
+        return data
+            .iter()
+            .find(|c| c.public && c.ext_id == source && c.id == key)
+            .and_then(|c| c.values.get(&id.key()))
+            .map(|value| {
+                irori_ui::components::Pill::neutral(value.clone().into()).into_any_element()
+            })
+            .into_iter()
+            .collect();
+    }
     // O(1) zero-allocation fast path: skip `id.key()` String allocation when no
     // badge entries are cached and no extension can supply `game_card_badge`.
     if let Some(global) = cx.try_global::<SlotHostGlobal>() {
@@ -675,7 +700,13 @@ pub fn sidebar_pages(cx: &App) -> Vec<AddonSidebarEntry> {
                     cx.new(|cx| {
                         let model = install_slot_host(cx);
                         let _sub = cx.observe(&model, |_, _, cx| cx.notify());
+                        let data = crate::ext_collections::ensure(cx);
+                        cx.defer(crate::ext_collections::sync_registered_extensions);
                         SidebarSlotPageView {
+                            bridge: None,
+                            fields: Default::default(),
+                            fields_rev: 0,
+                            _data: cx.observe(&data, |_, _, cx| cx.notify()),
                             ext_id,
                             title,
                             action_cancel: None,

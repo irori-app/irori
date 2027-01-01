@@ -182,6 +182,54 @@ pub enum UiSlotNode {
         /// Normalized progress value in `[0.0, 1.0]`.
         value: f32,
     },
+    Transfer,
+    Chart {
+        label: String,
+        values: Vec<u16>,
+    },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Summary {
+        source: String,
+        collection: String,
+    },
+    Shortcut {
+        source: String,
+        command: String,
+    },
+    Cover {
+        collection: String,
+        index: u8,
+        #[serde(default)]
+        hero: bool,
+    },
+    Guide {
+        label: String,
+        steps: Vec<String>,
+        action_id: String,
+    },
+    List {
+        children: Vec<UiSlotNode>,
+    },
+    Grid {
+        columns: u8,
+        children: Vec<UiSlotNode>,
+    },
+    Command {
+        label: String,
+        action_id: String,
+    },
+    Toggle {
+        label: String,
+        checked: bool,
+        action_id: String,
+    },
+    Input {
+        label: String,
+        action_id: String,
+    },
     Button {
         label: String,
         action_id: String,
@@ -254,6 +302,8 @@ pub struct GamePageSlotPayload {
     pub os: String,
 }
 
+mod desktop;
+
 /// Context payload passed to `ui.action` hooks when a user clicks a declarative button.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiActionPayload {
@@ -298,7 +348,11 @@ pub fn validate_slot_tree_with_hosts(
         &mut node_count,
         &mut badge_count,
         allowed_hosts,
-    )
+    )?;
+    if matches!(slot, UiSlotKind::SidebarPage) {
+        desktop::validate_controls(root)?;
+    }
+    Ok(())
 }
 
 /// Validate a `ui.action` outcome against slot tree rules and bounded text caps.
@@ -445,6 +499,30 @@ fn validate_node(
     }
 }
 
+fn validate_tabs(active: &str, tabs: &[UiSlotTab]) -> Result<()> {
+    ensure!(
+        (1..=MAX_SLOT_TABS).contains(&tabs.len()),
+        "tabs must contain 1..={MAX_SLOT_TABS} items"
+    );
+    validate_action_id(active)?;
+    let mut has_active = false;
+    let mut ids = std::collections::BTreeSet::new();
+    for tab in tabs {
+        validate_action_id(&tab.id)?;
+        ensure!(ids.insert(&tab.id), "duplicate tab ID");
+        ensure!(
+            tab.id.chars().count() + 4 <= MAX_TEXT_CHARS,
+            "tab action ID is too long"
+        );
+        validate_text("tabs.label", &tab.label)?;
+        if tab.id == active {
+            has_active = true;
+        }
+    }
+    ensure!(has_active, "tabs.active `{active}` must match one of tabs");
+    Ok(())
+}
+
 fn validate_section_node(
     slot: &UiSlotKind,
     node: &UiSlotNode,
@@ -474,6 +552,16 @@ fn validate_section_node(
                 bail!("progress.value must be finite within 0.0..=1.0");
             }
         }
+        UiSlotNode::Transfer
+        | UiSlotNode::Chart { .. }
+        | UiSlotNode::Table { .. }
+        | UiSlotNode::Summary { .. }
+        | UiSlotNode::Cover { .. }
+        | UiSlotNode::Shortcut { .. }
+        | UiSlotNode::Guide { .. }
+        | UiSlotNode::Command { .. }
+        | UiSlotNode::Toggle { .. }
+        | UiSlotNode::Input { .. } => desktop::validate_control(slot, node, node_count)?,
         UiSlotNode::Button { label, action_id } => {
             validate_text("button.label", label)?;
             validate_action_id(action_id)?;
@@ -482,22 +570,27 @@ fn validate_section_node(
             validate_text("link.label", label)?;
             validate_https_href(href)?;
         }
-        UiSlotNode::Card { title, children } => {
-            if let Some(t) = title {
-                validate_text("card.title", t)?;
+        UiSlotNode::Card { children, .. }
+        | UiSlotNode::Row { children }
+        | UiSlotNode::Column { children }
+        | UiSlotNode::List { children }
+        | UiSlotNode::Grid { children, .. } => {
+            if let UiSlotNode::Card {
+                title: Some(title), ..
+            } = node
+            {
+                validate_text("card.title", title)?;
             }
-            for child in children {
-                validate_node(
-                    slot,
-                    child,
-                    depth + 1,
-                    node_count,
-                    badge_count,
-                    allowed_hosts,
-                )?;
+            if matches!(node, UiSlotNode::Grid { .. } | UiSlotNode::List { .. })
+                && !matches!(slot, UiSlotKind::SidebarPage)
+            {
+                bail!("list and grid require sidebar_page")
             }
-        }
-        UiSlotNode::Row { children } | UiSlotNode::Column { children } => {
+            if let UiSlotNode::Grid { columns, .. } = node
+                && !(1..=4).contains(columns)
+            {
+                bail!("grid requires 1 to 4 columns")
+            }
             for child in children {
                 validate_node(
                     slot,
@@ -600,20 +693,7 @@ fn validate_section_node(
             tabs,
             content,
         } => {
-            ensure!(
-                (1..=MAX_SLOT_TABS).contains(&tabs.len()),
-                "tabs must contain 1..={MAX_SLOT_TABS} items"
-            );
-            validate_action_id(active)?;
-            let mut has_active = false;
-            for tab in tabs {
-                validate_action_id(&tab.id)?;
-                validate_text("tabs.label", &tab.label)?;
-                if tab.id == *active {
-                    has_active = true;
-                }
-            }
-            ensure!(has_active, "tabs.active `{active}` must match one of tabs");
+            validate_tabs(active, tabs)?;
             validate_node(
                 slot,
                 content,
@@ -633,3 +713,7 @@ fn validate_section_node(
 #[cfg(test)]
 #[path = "ui_slot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ui_slot_desktop_tests.rs"]
+mod desktop_tests;

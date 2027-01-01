@@ -1,0 +1,61 @@
+{
+  "manifest_version": 1,
+  "id": "irori.rhythm",
+  "name": "Irori Rhythm",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "sessions_read": true,
+    "ui_slots": [
+      "game_page_section"
+    ]
+  },
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "minutes",
+        "label": {
+          "en": "Time available (minutes)",
+          "pt_BR": "Tempo disponível (minutos)"
+        },
+        "target": "setting",
+        "control": {
+          "type": "number",
+          "default": 30,
+          "min": 5,
+          "max": 240,
+          "step": 5
+        }
+      },
+      {
+        "id": "language",
+        "label": {
+          "en": "Panel language",
+          "pt_BR": "Idioma do painel"
+        },
+        "target": "setting",
+        "control": {
+          "type": "select",
+          "default": "en",
+          "choices": [
+            {
+              "value": "en",
+              "label": "English"
+            },
+            {
+              "value": "pt_BR",
+              "label": "Português (Brasil)"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

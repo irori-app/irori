@@ -3,6 +3,8 @@
 
 #[path = "catalog_details.rs"]
 pub(crate) mod details;
+#[path = "catalog_refresh.rs"]
+mod refresh;
 #[path = "catalog_render.rs"]
 mod render_helpers;
 
@@ -62,6 +64,7 @@ const CARD_GAP_REM: f32 = 0.75;
 /// headroom for wrapped DE/FR/RU badges and footer actions across narrow,
 /// 16:10, and ultrawide viewports.
 const CARD_ROW_HEIGHT_REM: f32 = 17.0;
+const COMPACT_ROW_HEIGHT_REM: f32 = 7.75;
 
 /// GPUI view browsing signed community themes, packs, and extensions.
 pub struct CatalogBrowserView {
@@ -73,6 +76,8 @@ pub struct CatalogBrowserView {
     search_input: Option<Entity<InputState>>,
     search_open: bool,
     grid_width: Rc<Cell<Pixels>>,
+    grid_height: Rc<Cell<Pixels>>,
+    compact: bool,
     scroll: VirtualListScrollHandle,
     card_focus_handles: Vec<FocusHandle>,
     derived: CatalogDerivedCache,
@@ -96,6 +101,8 @@ impl Default for CatalogBrowserView {
             search_input: None,
             search_open: false,
             grid_width: Rc::new(Cell::new(px(0.))),
+            grid_height: Rc::new(Cell::new(px(0.))),
+            compact: false,
             scroll: VirtualListScrollHandle::new(),
             card_focus_handles: Vec::new(),
             derived: CatalogDerivedCache::default(),
@@ -156,66 +163,12 @@ impl CatalogBrowserView {
                 if this.state.query.is_empty() {
                     this.search_open = false;
                 }
-                this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                this.scroll.as_ref().set_offset(Default::default());
                 cx.notify();
             }
         });
         self._subscriptions.push(sub);
         self.search_input = Some(input);
-    }
-
-    /// Refresh signed `catalog.json` + unsigned `metrics.json` off the UI thread.
-    pub fn refresh_catalog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.status.is_loading() {
-            return;
-        }
-        if irori_extensions::catalog_download::working_offline()
-            || !cx.has_global::<irori_ui::state::AppState>()
-        {
-            self.state.set_offline();
-            cx.notify();
-            return;
-        }
-        self.state.status = CatalogStatus::Loading;
-        cx.notify();
-        let base = self.source.base_url.trim_end_matches('/').to_owned();
-        let root = self.source.bootstrap_root.clone();
-        let trust_root = root.clone();
-        let state_dir = irori_core::Paths::get().state_dir();
-        let packs = ensure_runtime(cx).packs.clone();
-        let consent = Some(crate::ops::consent_store(&irori_ui::backend(cx)));
-        let task = irori_ui::run(cx, async move {
-            Ok(fetch_and_verify_catalog(&base, &state_dir, root, &packs, consent).await)
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let upd = this.update(cx, |s, cx| {
-                match res {
-                    Ok(CatalogRefreshOutcome::Verified(v, m, inst)) => {
-                        let local = s
-                            .installed
-                            .as_ref()
-                            .and_then(|local| local.upgrade())
-                            .and_then(|view| hub::inventory(view.read(cx)));
-                        s.state.apply_verified_catalog(
-                            &v,
-                            m.as_ref(),
-                            local.as_deref().unwrap_or(&inst),
-                        );
-                        s.verified_catalog = Some(Arc::clone(&v));
-                        set_cached_verified_catalog(v, trust_root, cx);
-                    }
-                    Ok(CatalogRefreshOutcome::CatalogError(e)) => s.state.record_catalog_error(&e),
-                    Ok(CatalogRefreshOutcome::FetchError(d)) => s.state.record_fetch_error(d),
-                    Err(e) => s.state.record_fetch_error(format!("{e:#}")),
-                }
-                cx.notify();
-            });
-            if let Err(err) = upd {
-                tracing::debug!("catalog view dropped before refresh: {err:#}");
-            }
-        })
-        .detach();
     }
 
     fn render_toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -238,7 +191,7 @@ impl CatalogBrowserView {
                 ent.update(cx, |s, cx| {
                     if s.state.target != next {
                         s.state.target = next;
-                        s.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        s.scroll.as_ref().set_offset(Default::default());
                         cx.notify();
                     }
                 });
@@ -285,7 +238,7 @@ impl CatalogBrowserView {
         let field = icon_capsule(inp, I::Search, true, true, window, cx);
         div()
             .debug_selector(|| "addons-catalog-search-box".into())
-            .w(rems(13.5))
+            .w(rems(18.5))
             .min_w(rems(9.))
             .child(field)
             .into_any_element()
@@ -301,7 +254,7 @@ impl CatalogBrowserView {
                     ent.update(cx, |s, cx| {
                         if s.state.sort != sort {
                             s.state.sort = sort;
-                            s.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                            s.scroll.as_ref().set_offset(Default::default());
                             cx.notify();
                         }
                     });
@@ -462,6 +415,31 @@ impl CatalogBrowserView {
             e,
             rev.is_some_and(|r| r.severity == RevocationSeverity::Advisory),
         );
+        let (cid, id) = (
+            e.id.clone(),
+            ElementId::Name(format!("catalog-card-{}", e.id).into()),
+        );
+        let el = card(cx)
+            .id(id)
+            .debug_selector(move || format!("catalog-card-{cid}"));
+        let act = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .children(actions);
+        let metrics = render_metrics_cluster(item, cx);
+        let frow = row_between().flex_wrap().gap_2().child(metrics).child(act);
+        if self.compact {
+            // Keep identity, advisory notices and actions together when a
+            // wrapped toolbar leaves less than one normal card on screen.
+            let mut body = el.h_full().p_2().gap_1().justify_between().child(head);
+            if rev.is_some() {
+                body = body.child(badges);
+            } else {
+                body = body.children(d_el);
+            }
+            return grid_card_focus(body.child(frow), focus).into_any_element();
+        }
         let strip = render_entry_header_strip(e, cx);
         let top = v_flex()
             .w_full()
@@ -471,21 +449,7 @@ impl CatalogBrowserView {
             .child(head)
             .children(d_el)
             .child(badges);
-        let act = h_flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1p5()
-            .children(actions);
-        let metrics = render_metrics_cluster(item, cx);
-        let frow = row_between().flex_wrap().gap_2().child(metrics).child(act);
         let foot = v_flex().w_full().gap_2().child(hairline(cx)).child(frow);
-        let (cid, id) = (
-            e.id.clone(),
-            ElementId::Name(format!("catalog-card-{}", e.id).into()),
-        );
-        let el = card(cx)
-            .id(id)
-            .debug_selector(move || format!("catalog-card-{cid}"));
         let body = el
             .h_full()
             .p_3p5()
@@ -494,6 +458,14 @@ impl CatalogBrowserView {
             .child(top)
             .child(foot);
         grid_card_focus(body, focus).into_any_element()
+    }
+
+    fn row_height(&self) -> f32 {
+        if self.compact {
+            COMPACT_ROW_HEIGHT_REM
+        } else {
+            CARD_ROW_HEIGHT_REM
+        }
     }
 
     fn render_virtual_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -521,7 +493,7 @@ impl CatalogBrowserView {
                 Some(
                     div()
                         .w_full()
-                        .h(rems(CARD_ROW_HEIGHT_REM))
+                        .h(rems(self.row_height()))
                         .pb(rems(CARD_GAP_REM))
                         .child(
                             div()
@@ -629,21 +601,34 @@ impl Render for CatalogBrowserView {
             };
             inline_empty_state(I::Package, msg, None, cx).into_any_element()
         } else {
+            let rem = window.rem_size();
+            let height = self.grid_height.get();
+            let compact = height > px(0.) && height < rem * CARD_ROW_HEIGHT_REM;
+            let changed = self.compact != compact;
+            if changed {
+                self.compact = compact;
+                self.scroll.as_ref().set_offset(Default::default());
+            }
             let cols = card_grid_columns(&self.grid_width, CARD_MIN_REM, CARD_MAX_COLS, window);
             let row_count = self.derived.visible.len().div_ceil(cols);
-            let rem = window.rem_size();
-            if self.cached_row_sizes.len() != row_count || (self.cached_rem - rem).abs() > px(0.01)
+            if changed
+                || self.cached_row_sizes.len() != row_count
+                || (self.cached_rem - rem).abs() > px(0.01)
             {
-                let row_size = size(px(0.), rem * CARD_ROW_HEIGHT_REM);
+                let row_size = size(px(0.), rem * self.row_height());
                 self.cached_row_sizes = Rc::new(vec![row_size; row_count]);
                 self.cached_rem = rem;
             }
             self.cached_cols = cols;
             let width_cell = self.grid_width.clone();
+            let height_cell = self.grid_height.clone();
             let measure = canvas(
                 move |bounds, window, _| {
-                    if (width_cell.get() - bounds.size.width).abs() > px(0.5) {
+                    if (width_cell.get() - bounds.size.width).abs() > px(0.5)
+                        || (height_cell.get() - bounds.size.height).abs() > px(0.5)
+                    {
                         width_cell.set(bounds.size.width);
+                        height_cell.set(bounds.size.height);
                         window.request_animation_frame();
                     }
                 },

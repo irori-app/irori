@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub(super) struct Registry {
+    pub(super) messages: super::peers::Messages,
     pub(super) entries: BTreeMap<WorkerKey, Arc<RegisteredExtension>>,
     by_event: BTreeMap<String, BTreeSet<WorkerKey>>,
 }
@@ -22,6 +23,7 @@ impl Registry {
 
     pub(super) fn remove(&mut self, key: &WorkerKey) {
         if self.entries.remove(key).is_some() {
+            self.messages.remove(&key.ext_id);
             self.by_event.retain(|_, candidates| {
                 candidates.remove(key);
                 !candidates.is_empty()
@@ -30,6 +32,7 @@ impl Registry {
     }
 
     pub(super) fn remove_all(&mut self, id: &str) {
+        self.messages.remove(id);
         self.entries.retain(|k, _| k.ext_id != id);
         self.by_event.retain(|_, keys| {
             keys.retain(|k| k.ext_id != id);
@@ -43,12 +46,15 @@ impl WorkerPool {
         &self,
         key: WorkerKey,
         manifest: ExtensionManifest,
-        source: String,
+        source: impl Into<Option<String>>,
     ) {
-        self.state
-            .lock()
-            .registered
-            .insert(key, RegisteredExtension { manifest, source });
+        self.state.lock().registered.insert(
+            key,
+            RegisteredExtension {
+                manifest,
+                source: source.into(),
+            },
+        );
     }
 
     pub(in crate::ext_host) fn manifest_for(&self, ext_id: &str) -> Option<ExtensionManifest> {
