@@ -35,11 +35,11 @@ sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 which.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 irori-test-server.workspace = true
 tempfile = "3"
-zip.workspace = true
 
 [lints]
 workspace = true

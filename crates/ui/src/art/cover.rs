@@ -66,8 +66,8 @@ impl ArtStore {
         let pruned = self.scheduler.prune_stale(self.render_gen);
         for key in pruned {
             match key {
-                JobKey::Thumb { url, width, alpha } => {
-                    let art_key = ArtKey::new(url, (width, alpha));
+                JobKey::Thumb { url, width, kind } => {
+                    let art_key = ArtKey::new(url, (width, kind));
                     self.pending.remove(&art_key);
                     self.stood_in.remove(&art_key);
                 }
@@ -240,7 +240,10 @@ impl ArtStore {
                 match result {
                     Ok(done) => {
                         store.record_aspect(&cover_key.url, done.aspect, cx);
-                        let art_key = ArtKey::new(cover_key.url.clone(), (done.width, keep_alpha));
+                        let art_key = ArtKey::new(
+                            cover_key.url.clone(),
+                            (done.width, super::ThumbKind::Standard(keep_alpha)),
+                        );
                         if !done.from_disk && !stood_in {
                             store.arrived.insert(art_key.clone(), Instant::now());
                         }
@@ -288,7 +291,7 @@ impl ArtStore {
     ) -> Art {
         let target = bucket(box_w);
         let at = |width: u32| {
-            let lookup = UrlKeyRef(url, (width, alpha));
+            let lookup = UrlKeyRef(url, (width, super::ThumbKind::Standard(alpha)));
             self.ready.get(&lookup as &dyn UrlKeyLookup<_>)
         };
         let stand_in = BUCKETS

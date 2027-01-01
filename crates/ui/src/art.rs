@@ -22,7 +22,7 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Image, SharedString, Task,
     Window,
 };
-use irori_services::art_cache::paths::{BUCKETS, bucket, digest};
+use irori_services::art_cache::paths::{BUCKETS, ICON_BUCKETS, bucket, digest};
 use irori_services::art_cache::pipeline;
 pub use irori_services::art_cache::{Ambient, AmbientBlur, dominant_color};
 pub use irori_services::logo_art::LogoTone;
@@ -134,7 +134,13 @@ impl<T> UrlKeyLookup<T> for UrlKeyRef<'_, T> {
     }
 }
 
-type ArtKey = UrlKey<(u32, bool)>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ThumbKind {
+    Standard(bool),
+    Icon,
+}
+
+type ArtKey = UrlKey<(u32, ThumbKind)>;
 type AmbientKey = UrlKey<AmbientBlur>;
 type CoverKey = UrlKey<bool>;
 type UrlWidthKey = UrlKey<u32>;
@@ -280,7 +286,7 @@ pub(super) async fn acquire_download(
 impl ArtStore {
     /// Drop volatile in-memory path, ambient, and aspect lookups so hiding to
     /// the tray frees their hash maps while keeping disk thumbnails intact.
-    pub fn clear_volatile(&mut self) {
+    fn clear_volatile(&mut self) {
         clear_and_shrink!(
             self.ready,
             self.failed,
@@ -325,11 +331,37 @@ impl ArtStore {
         priority: ArtPriority,
         cx: &mut Context<Self>,
     ) -> Art {
+        self.request(
+            url,
+            bucket(width),
+            ThumbKind::Standard(keep_alpha),
+            priority,
+            cx,
+        )
+    }
+
+    /// Use physical icon sizes without replacing cover thumbnails at the same URL.
+    pub fn get_icon(&mut self, url: &str, width: u32, cx: &mut Context<Self>) -> Art {
+        let side = ICON_BUCKETS
+            .iter()
+            .copied()
+            .find(|v| *v >= width)
+            .unwrap_or(224);
+        self.request(url, side, ThumbKind::Icon, ArtPriority::Visible, cx)
+    }
+
+    fn request(
+        &mut self,
+        url: &str,
+        width: u32,
+        kind: ThumbKind,
+        priority: ArtPriority,
+        cx: &mut Context<Self>,
+    ) -> Art {
         if url.is_empty() {
             return Art::Missing;
         }
-        let width = bucket(width);
-        let lookup = UrlKeyRef(url, (width, keep_alpha));
+        let lookup = UrlKeyRef(url, (width, kind));
         let lookup_ref: &dyn UrlKeyLookup<_> = &lookup;
         if let Some(p) = self.ready.get(lookup_ref) {
             return Art::Ready(p.clone());
@@ -347,30 +379,38 @@ impl ArtStore {
             let job_key = JobKey::Thumb {
                 url: existing.url.clone(),
                 width,
-                alpha: keep_alpha,
+                kind,
             };
             self.scheduler.touch(&job_key, priority, render_gen);
-            return self.stand_in_or_loading(url, width, keep_alpha, Some(existing.url.clone()));
+            return self.stand_in_or_loading(url, width, kind, Some(existing.url.clone()));
         }
-        let key = ArtKey::new(SharedString::from(url.to_string()), (width, keep_alpha));
+        let key = ArtKey::new(SharedString::from(url.to_string()), (width, kind));
         let job_key = JobKey::Thumb {
             url: key.url.clone(),
             width,
-            alpha: keep_alpha,
+            kind,
         };
         irori_services::art_cache::note_used(&digest(url));
         self.pending.insert(key.clone());
-        let shown = self.stand_in_or_loading(url, width, keep_alpha, Some(key.url.clone()));
+        let shown = self.stand_in_or_loading(url, width, kind, Some(key.url.clone()));
         let b = backend(cx);
         let scheduler = self.scheduler.clone();
         let job_id = scheduler.register(job_key, priority, render_gen);
         let url_owned = key.url.clone();
+        let service = b.metadata.clone();
         let job = b.spawn(async move {
             let sched_dl = scheduler.clone();
-            let res = pipeline::resolve_thumb(&url_owned, width, keep_alpha, move || async move {
-                acquire_download(&sched_dl, job_id).await
-            })
-            .await;
+            let acquire = move || async move { acquire_download(&sched_dl, job_id).await };
+            let res = match kind {
+                ThumbKind::Icon => {
+                    service
+                        .resolve_library_icon(&url_owned, width, acquire)
+                        .await
+                }
+                ThumbKind::Standard(alpha) => {
+                    pipeline::resolve_thumb(&url_owned, width, alpha, acquire).await
+                }
+            };
             scheduler.complete_without_download(job_id);
             res
         });
@@ -389,11 +429,13 @@ impl ArtStore {
                 let stood_in = store.stood_in.remove(&key);
                 match result {
                     Ok(done) => {
-                        if !done.from_disk && !stood_in {
+                        if kind != ThumbKind::Icon && !done.from_disk && !stood_in {
                             store.arrived.insert(key.clone(), Instant::now());
                         }
                         let path: Arc<Path> = done.path.into();
-                        store.note_shown(&key.url, &path, cx);
+                        if kind != ThumbKind::Icon {
+                            store.note_shown(&key.url, &path, cx);
+                        }
                         store.ready.insert(key, path);
                     }
                     Err(e) => {
@@ -417,7 +459,8 @@ impl ArtStore {
                 .iter()
                 .find_map(|&w| {
                     self.ready
-                        .get(&UrlKeyRef(url, (w, alpha)) as &dyn UrlKeyLookup<_>)
+                        .get(&UrlKeyRef(url, (w, ThumbKind::Standard(alpha)))
+                            as &dyn UrlKeyLookup<_>)
                 })
                 .cloned()
         })
@@ -483,20 +526,25 @@ impl ArtStore {
         &mut self,
         url: &str,
         target_width: u32,
-        alpha: bool,
+        kind: ThumbKind,
         owned_url: Option<SharedString>,
     ) -> Art {
         let at = |width: u32| {
-            let lookup = UrlKeyRef(url, (width, alpha));
+            let lookup = UrlKeyRef(url, (width, kind));
             self.ready.get(&lookup as &dyn UrlKeyLookup<_>)
         };
-        let larger = BUCKETS
+        let buckets: &[u32] = if kind == ThumbKind::Icon {
+            &ICON_BUCKETS
+        } else {
+            &BUCKETS
+        };
+        let larger = buckets
             .iter()
             .filter(|w| **w > target_width)
             .find_map(|w| at(*w));
         let stand_in = larger
             .or_else(|| {
-                BUCKETS
+                buckets
                     .iter()
                     .rev()
                     .filter(|w| **w < target_width)
@@ -505,11 +553,11 @@ impl ArtStore {
             .cloned();
         match stand_in {
             Some(path) => {
-                let lookup = UrlKeyRef(url, (target_width, alpha));
+                let lookup = UrlKeyRef(url, (target_width, kind));
                 if !self.stood_in.contains(&lookup as &dyn UrlKeyLookup<_>) {
                     let key_url = owned_url.unwrap_or_else(|| SharedString::from(url.to_string()));
                     self.stood_in
-                        .insert(ArtKey::new(key_url, (target_width, alpha)));
+                        .insert(ArtKey::new(key_url, (target_width, kind)));
                 }
                 Art::Ready(path)
             }
@@ -530,7 +578,7 @@ impl ArtStore {
             shrink_if_empty!(self.arrived);
             return false;
         }
-        let lookup = UrlKeyRef(url, (bucket(width), keep_alpha));
+        let lookup = UrlKeyRef(url, (bucket(width), ThumbKind::Standard(keep_alpha)));
         self.arrived.contains_key(&lookup as &dyn UrlKeyLookup<_>)
     }
 

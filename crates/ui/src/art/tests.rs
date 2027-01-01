@@ -1322,13 +1322,22 @@ fn url_key_borrowed_lookup_matches_owned_keys_across_maps_and_sets() {
     let mut ready: HashMap<ArtKey, u32> = HashMap::new();
     let owned = ArtKey::new(
         SharedString::from("https://cdn.example/a.jpg"),
-        (480, false),
+        (480, ThumbKind::Standard(false)),
     );
     ready.insert(owned.clone(), 42);
 
-    let hit = UrlKeyRef("https://cdn.example/a.jpg", (480u32, false));
-    let miss_width = UrlKeyRef("https://cdn.example/a.jpg", (720u32, false));
-    let miss_alpha = UrlKeyRef("https://cdn.example/a.jpg", (480u32, true));
+    let hit = UrlKeyRef(
+        "https://cdn.example/a.jpg",
+        (480u32, ThumbKind::Standard(false)),
+    );
+    let miss_width = UrlKeyRef(
+        "https://cdn.example/a.jpg",
+        (720u32, ThumbKind::Standard(false)),
+    );
+    let miss_alpha = UrlKeyRef(
+        "https://cdn.example/a.jpg",
+        (480u32, ThumbKind::Standard(true)),
+    );
     assert_eq!(ready.get(&hit as &dyn UrlKeyLookup<_>), Some(&42));
     assert_eq!(ready.get(&miss_width as &dyn UrlKeyLookup<_>), None);
     assert_eq!(ready.get(&miss_alpha as &dyn UrlKeyLookup<_>), None);
@@ -1550,7 +1559,7 @@ fn art_store_aspect_uses_ready_thumb_and_hydrated_digest_and_shrinks_transient_b
             for i in 0..64u32 {
                 s.pending.insert(ArtKey::new(
                     SharedString::from(format!("https://example.invalid/{i}.jpg")),
-                    (240, false),
+                    (240, ThumbKind::Standard(false)),
                 ));
             }
             assert!(s.pending.capacity() > TRANSIENT_SHRINK_CAP);
@@ -1559,4 +1568,20 @@ fn art_store_aspect_uses_ready_thumb_and_hydrated_digest_and_shrinks_transient_b
             assert_eq!(s.pending.capacity(), 0);
         });
     });
+}
+
+#[test]
+fn icon_thumbnails_evict_prior_sizes_without_evicting_cover_art() {
+    let group = |name: &str| {
+        cache::thumb_asset_group(&gpui_kit::Resource::Path(Arc::from(std::path::Path::new(
+            name,
+        ))))
+    };
+    let icon = group("0123456789abcdef-icon2-72.png");
+    assert!(icon.is_some());
+    assert_eq!(icon, group("0123456789abcdef-icon2a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon3a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon4-72.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon4a-87.png"));
+    assert_ne!(icon, group("0123456789abcdef-160.png"));
 }

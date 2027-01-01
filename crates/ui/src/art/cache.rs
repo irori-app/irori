@@ -166,13 +166,19 @@ pub(super) fn thumb_asset_group(resource: &Resource) -> Option<u64> {
     let stem = path.file_stem()?.to_str()?;
     let (prefix, width_str) = stem.rsplit_once('-')?;
     let width: u32 = width_str.parse().ok()?;
-    if !super::BUCKETS.contains(&width)
+    let icon = irori_services::art_cache::paths::icon_variant(prefix);
+    let (prefix, buckets): (&str, &[u32]) = if let Some((digest, _)) = icon {
+        (digest, &super::ICON_BUCKETS)
+    } else {
+        (prefix, &super::BUCKETS)
+    };
+    if !buckets.contains(&width)
         || prefix.len() < 12
         || !prefix.bytes().all(|b| b.is_ascii_hexdigit())
     {
         return None;
     }
-    Some(hash(&(path.parent(), prefix, ext)))
+    Some(hash(&(path.parent(), prefix, ext, icon.is_some())))
 }
 
 /// Image cache that keeps at most `capacity` decoded images and enforces a

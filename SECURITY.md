@@ -237,6 +237,15 @@ Before deleting a game, Wine prefix, mod mirror, or download folder, [`crates/co
 | 🪟 Windows system roots | `SystemRoot`, `WINDIR`, and `ProgramData`. |
 | User and launcher folders | Your home directory, its ancestors, its direct children (such as `~/Games` or `~/Downloads`), Irori's own config/data/cache roots, and folders managed by other game launchers. |
 
+### Desktop library icons
+
+The desktop icon thumbnail worker can read Steam's local `appcache/appinfo/appinfo_*.vdf`
+index and `steam/games` icon files. Only locally present, 40-hex-character
+icon stems are matched by app ID. Linux icon bundles are read in memory with
+limits on file size, entry count, expanded bytes and image dimensions.
+No archive entry is extracted to disk. Only derived PNGs go into Irori's
+existing thumbnail cache.
+
 ### Archive Extraction Guard
 
 Downloaded archives are treated as untrusted input. [`crates/core-io/src/archive_guard.rs`](crates/core-io/src/archive_guard.rs) validates every entry before extraction so nothing can write outside the target folder via absolute paths, `..` traversal, symlink-through-parent tricks, or symlinks pointing outside the destination.

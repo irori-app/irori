@@ -42,7 +42,7 @@ pub(crate) enum JobKey {
     Thumb {
         url: SharedString,
         width: u32,
-        alpha: bool,
+        kind: super::ThumbKind,
     },
     Cover {
         url: SharedString,

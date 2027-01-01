@@ -89,7 +89,26 @@ fn resolve(game: &GameInfo, width: u32, radius: Pixels, cx: &mut App) -> ArtImag
         .and_then(|lib| lib.original_icons.get(&game.id()))
         .map(String::as_str);
     for (url, slot) in candidates(game, original, overrides, program) {
-        let art = if slot == ArtSlotKind::Logo {
+        let mut round = opaque_jpeg(url);
+        let art = if slot == ArtSlotKind::Icon
+            && !(game.custom_art_icon && game.art_icon.as_deref() == Some(url))
+        {
+            use irori_ui::art::{Art, art_store};
+            match art_store(cx).update(cx, |store, cx| store.get_icon(url, width, cx)) {
+                Art::Ready(path) => {
+                    round &= !path
+                        .file_stem()
+                        .and_then(|f| f.to_str()?.rsplit_once('-'))
+                        .and_then(|(prefix, _)| {
+                            irori_services::art_cache::paths::icon_variant(prefix)
+                        })
+                        .is_some_and(|(_, alpha)| alpha);
+                    ArtImage::Ready(gpui_kit::img(path))
+                }
+                Art::Loading => ArtImage::Loading,
+                Art::Missing => ArtImage::Missing,
+            }
+        } else if slot == ArtSlotKind::Logo {
             if art_logo_aspect(url, cx).is_some_and(|a| !usable_logo(a)) {
                 continue;
             }
@@ -114,9 +133,7 @@ fn resolve(game: &GameInfo, width: u32, radius: Pixels, cx: &mut App) -> ArtImag
         };
         match art {
             ArtImage::Missing => continue,
-            ArtImage::Ready(img)
-                if radius > Pixels::ZERO && slot != ArtSlotKind::Logo && opaque_jpeg(url) =>
-            {
+            ArtImage::Ready(img) if radius > Pixels::ZERO && slot != ArtSlotKind::Logo && round => {
                 return ArtImage::Ready(img.rounded(radius));
             }
             other => return other,
