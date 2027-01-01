@@ -2,6 +2,7 @@
 //! [`ArtPicker`].
 
 use gpui_kit::{Context, SharedString};
+use irori_core_io::process::CancellationToken;
 use irori_extras::steamgrid::{self, ApiKey, SgdbGame, SgdbImage};
 use irori_extras::web_images::{self, WebShape};
 use irori_extras::wiki::{self, SteamArtMatch};
@@ -229,10 +230,12 @@ impl ArtPicker {
             ArtKind::Icon => (true, Some(WebShape::Square)),
         };
         let label: SharedString = raw_query.clone().into();
+        let ext_cancel = CancellationToken::new();
+        let cancel_on_replace = ext_cancel.clone().drop_guard();
         let task = irori_ui::run(cx, async move {
             let (web, ext) = futures::join!(
                 web_images::search(&query, transparent, shape),
-                fetch_extension_art(&b, "", "", &raw_query, kind),
+                fetch_extension_art(&b, "", "", &raw_query, kind, ext_cancel),
             );
             let imgs = match web {
                 Ok(v) => v,
@@ -242,6 +245,7 @@ impl ArtPicker {
             Ok((imgs, ext))
         });
         self._task = Some(cx.spawn(async move |this, cx| {
+            let _cancel_on_replace = cancel_on_replace;
             let result = task.await;
             let _ = this.update(cx, |this, cx| match result {
                 Ok((imgs, (ext_found, ext_caps))) => {
@@ -380,7 +384,10 @@ impl ArtPicker {
         };
         let query_label: SharedString = query.clone().into();
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let ext_cancel = CancellationToken::new();
+        let cancel_on_replace = ext_cancel.clone().drop_guard();
         let params = SearchAllParams {
+            ext_cancel,
             b,
             query,
             kind,
@@ -400,6 +407,7 @@ impl ArtPicker {
         };
         let task = irori_ui::run(cx, stream_all_sources(params, tx));
         self._task = Some(cx.spawn(async move |this, cx| {
+            let _cancel_on_replace = cancel_on_replace;
             use futures::StreamExt as _;
             let mut images = vec![];
             let mut urls = std::collections::HashSet::new();

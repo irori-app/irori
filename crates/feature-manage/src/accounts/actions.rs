@@ -1,6 +1,5 @@
 //! Account refresh, sign-out, disconnect, and Xbox market actions for `AccountsView`.
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::{Context, Focusable as _, PathPromptOptions, Window};
 use irori_core::{Runner, StoreAccount};
@@ -462,7 +461,7 @@ impl AccountsView {
     ) {
         let view = cx.entity().downgrade();
         let on_confirm = std::rc::Rc::new(on_confirm);
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let view = view.clone();
             let on_confirm = on_confirm.clone();
             alert

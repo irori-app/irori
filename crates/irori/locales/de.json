@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Vergleich konnte nicht umgeschaltet werden",
+  "shell.addons.trial.icon_source": "Symbole von {name}",
+  "shell.addons.trial.restore_icons": "Vorherige Symbole wiederherstellen",
+  "shell.addons.trial.use_icons": "Symbole dieses Designs verwenden",
   "shell.app_update.available": "Irori {version} ist verfügbar",
   "shell.app_update.available_command": "Installiert ist {current}. Zum Aktualisieren {command} ausführen",
   "shell.app_update.available_message": "Installiert ist {current}.",

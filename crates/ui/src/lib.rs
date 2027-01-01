@@ -21,6 +21,7 @@ pub mod nav;
 pub mod state;
 pub mod store_ports;
 pub mod theme;
+pub mod theme_registry;
 mod theming;
 #[cfg(test)]
 mod touch_tests;
@@ -33,7 +34,9 @@ pub use actions::{
 pub use formatters::{age_rating, dates, format, play_status};
 pub use irori_engines as engines;
 pub use irori_extensions as extensions;
+pub use irori_packs::theme_destinations;
 pub use irori_rich_text::web_url::{web_url, web_url_display};
+pub use irori_ui_kit::native;
 pub use irori_ui_kit::{
     ext_collections, focus_zones, middle_scroll, motion, panel_deck, pointer_activity, popovers,
     tooltip, treemap,
@@ -51,6 +54,10 @@ use irori_services::Backend;
 /// Install backend access, models, navigation, art and themes. Call after
 /// `gpui_kit::init` and before opening windows.
 pub fn init(backend: Backend, cx: &mut App) {
+    crate::theme_registry::register::<Route>(cx);
+    crate::theme_registry::register::<hooks::GamePanel>(cx);
+    crate::theme_registry::register::<theme_registry::Host>(cx);
+
     i18n::register(i18n::CATALOGS);
     i18n::set_language(&backend.settings.app().ui_language);
     state::AppState::install(backend, cx);

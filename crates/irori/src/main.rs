@@ -81,6 +81,7 @@ use crate::external_launch::{
     blocked_by_viewer_mode, confirm_link_launch, launch_from_outside, open_launcher,
 };
 use crate::shell::AppShell;
+use crate::tray_hide::schedule_art_burst_reclaim;
 
 /// Requests from outside the GPUI thread (tray, second instances).
 #[derive(Debug, Clone)]
@@ -259,6 +260,7 @@ fn main() -> Result<()> {
     application.on_reopen(move |_| {
         let _ = reopen_tx.unbounded_send(ShellCommand::Show);
     });
+    let apply_boot = helpers::prepare_boot_safety(&cli, icon_overlay, &backend);
     application.run(move |cx| {
         gpui_kit::init(cx);
         crash::install_pending(last_crash, cx);
@@ -268,9 +270,7 @@ fn main() -> Result<()> {
         irori_ui::hooks::install(stores::hooks(&backend), cx);
         irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
         irori_ui::art_picker::install(irori_import_dialogs::open_art_picker_dialog, cx);
-        irori_ui::art::set_burst_drain_hook(|cx| {
-            cx.defer(crate::tray_hide::schedule_art_burst_reclaim);
-        });
+        irori_ui::art::set_burst_drain_hook(|cx| cx.defer(schedule_art_burst_reclaim));
         registry::init_features(cx);
         irori_game::install_hooks(stores::game_hooks(), cx);
         registry::install_feature_store_handles(cx);
@@ -294,7 +294,7 @@ fn main() -> Result<()> {
             })
             .detach();
         }
-        helpers::apply_boot_safety(&cli, icon_overlay, &backend, cx);
+        apply_boot(cx);
 
         start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));
@@ -531,13 +531,18 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     };
     nav::navigator(cx).update(cx, |n, cx| n.replace(route, cx));
     let armed = helpers::arm_boot_sentinel(&irori_ui::backend(cx));
-    match gpui_kit::open_window(options, cx, |window, cx| {
-        helpers::clear_after_first_paint(armed, window);
-        let shell = cx.new(|cx| AppShell::new(window, cx));
-        let focus = shell.read(cx).focus_handle(cx);
-        focus.focus(window, cx);
-        shell
-    }) {
+    match irori_ui::theme_registry::open(
+        irori_ui::theme_registry::Host::Desktop,
+        options,
+        cx,
+        |window, cx| {
+            helpers::clear_after_first_paint(armed, window);
+            let shell = cx.new(|cx| AppShell::new(window, cx));
+            let focus = shell.read(cx).focus_handle(cx);
+            focus.focus(window, cx);
+            shell
+        },
+    ) {
         Ok((handle, _)) => {
             app.lock().window = handle.downcast::<Root>();
             let _ = handle.update(cx, |_, window, _| window.activate_window());

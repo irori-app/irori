@@ -157,6 +157,102 @@ fn window_options_1440() -> WindowOptions {
     }
 }
 
+fn region_pack(compact: bool) -> irori_ui::pack_theme::LoadedDesktopPack {
+    let bytes: &[u8] = if compact {
+        include_bytes!("../../packs/examples/compact/manifest.json")
+    } else {
+        include_bytes!("../../packs/examples/cinema/manifest.json")
+    };
+    irori_ui::pack_theme::LoadedDesktopPack {
+        dir: Default::default(),
+        manifest: serde_json::from_slice(bytes).unwrap(),
+        discovered: Default::default(),
+        parts: None,
+        is_dev: true,
+    }
+}
+
+#[gpui_kit::test]
+fn optional_regions_preserve_actions_focus_and_native_recovery(cx: &mut TestAppContext) {
+    use gpui_kit::Focusable as _;
+    use irori_ui::extensions::{RenderedSlotSection, UiSlotNode};
+    use irori_ui::pack_theme::stage_active_pack;
+    let _guard = crate::lock_test_settings();
+    cx.executor().allow_parking();
+    let game = make_game("region-test", "Solstice");
+    let id = game.id();
+    let b = start_backend(vec![game], "Clouds above a quiet valley.".into());
+    b.settings.update_app(|s| s.ui.pack_layout.game_page = true);
+    let (handle, page) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        irori_ui::init(b.clone(), cx);
+        crate::init(cx);
+        stage_active_pack(Some(region_pack(true)), cx);
+        gpui_kit::open_window(window_options_1440(), cx, |w, cx| {
+            cx.new(|cx| GamePage::new(id, w, cx))
+        })
+        .unwrap()
+    });
+    let mut v = VisualTestContext::from_window(handle, cx);
+    let bounds = |v: &mut VisualTestContext| {
+        settle();
+        v.run_until_parked();
+        for _ in 0..3 {
+            v.update(|w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+        }
+        let hero = v.debug_bounds("game-hero-banner").unwrap();
+        let body = v.debug_bounds("game-focus-body").unwrap();
+        assert!(v.debug_bounds("game-primary-action").is_some());
+        (hero, body)
+    };
+    let (hero, body) = bounds(&mut v);
+    assert!(hero.right() <= body.left(), "{hero:?} {body:?}");
+    assert!(v.debug_bounds("game-extra-sections").is_none());
+    v.update(|_, cx| {
+        page.update(cx, |p, cx| {
+            p.set_ext_slot_sections_for_test(vec![RenderedSlotSection {
+                ext_id: "community.example".into(),
+                ext_name: "Example".into(),
+                node: UiSlotNode::Badge {
+                    label: "Ready".into(),
+                    tone: None,
+                },
+            }]);
+            cx.notify();
+        })
+    });
+    // Draw the supplied section before yielding to unrelated backend updates.
+    // The empty provider set can legitimately remove it on a library refresh.
+    v.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(v.debug_bounds("game-extra-sections").is_some());
+    v.update(|w, cx| {
+        page.update(cx, |p, cx| {
+            p.focus_section_for_test(w, cx);
+            p.set_ext_slot_sections_for_test(Vec::new());
+            cx.notify();
+        })
+    });
+    bounds(&mut v);
+    assert!(v.debug_bounds("game-extra-sections").is_none());
+    assert!(v.update(|w, cx| page.focus_handle(cx).is_focused(w)));
+    v.update(|_, cx| stage_active_pack(Some(region_pack(false)), cx));
+    let (hero, body) = bounds(&mut v);
+    assert!(hero.bottom() <= body.top());
+    b.settings
+        .update_app(|s| s.ui.pack_layout.game_page = false);
+    v.update(|_, cx| stage_active_pack(Some(region_pack(true)), cx));
+    let (hero, body) = bounds(&mut v);
+    assert!(hero.bottom() <= body.top());
+}
+mod scenes_tests;
+
 #[gpui_kit::test]
 fn compat_badges_toggle_gates_protondb_and_steam_deck_across_page_and_drawer(
     cx: &mut TestAppContext,

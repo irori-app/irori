@@ -299,7 +299,7 @@ pub struct MediaCardSpec<'a> {
     pub on_main_track: Option<TrackSelectFn>,
 }
 
-pub type MediaClickFn = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub(crate) type MediaClickFn = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 pub struct MusicCapsuleSpec<'a> {
     pub id_prefix: &'static str,

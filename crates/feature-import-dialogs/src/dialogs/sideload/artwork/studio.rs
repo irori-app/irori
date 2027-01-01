@@ -191,7 +191,19 @@ impl SideloadDialog {
                         })),
                 );
             body = body
-                .child(div().font_semibold().text_sm().child(kind.title()))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().font_semibold().text_sm().child(kind.title()))
+                        .when(kind == ArtKind::Cover, |row| {
+                            row.child(irori_ui::tooltip::info_tip(
+                                "sideload-cover-formats",
+                                t("library.edit.cover_hint"),
+                                cx,
+                            ))
+                        }),
+                )
                 .child(picker)
                 .child(bar)
                 .when(open, |v| v.child(Input::new(input).small()));

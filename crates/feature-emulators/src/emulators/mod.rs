@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -38,7 +38,7 @@ use irori_engines::bios::{SystemBios, SystemState};
 use irori_engines::releases::Release;
 use irori_engines::{EngineRef, systems};
 use irori_services::EngineStatus;
-use irori_ui::components::{CapsuleTab, CapsuleTabs};
+
 use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::{backend, models};
 
@@ -379,30 +379,20 @@ impl Render for EmulatorsView {
         let page_header = self.render_page_header(&metrics, window, cx);
         let tab_badge = (metrics.catalog_updates_count > 0)
             .then(|| metrics.catalog_updates_count.to_string().into());
-        let mode_tabs = CapsuleTabs::new("emulators-view-tabs")
-            .selected_index(match self.active_tab {
-                EmulatorsTab::Platforms => 0,
-                EmulatorsTab::Catalog => 1,
-            })
-            .child(
-                CapsuleTab::new(t("manage.emulators.tab.platforms"))
-                    .icon(gpui_kit::assets::IconName::LayoutGrid)
-                    .debug_selector("emulators-tab-platforms"),
-            )
-            .child(
-                CapsuleTab::new(t("manage.emulators.tab.catalog"))
-                    .icon(gpui_kit::assets::IconName::Package)
-                    .opt_badge(tab_badge)
-                    .debug_selector("emulators-tab-catalog"),
-            )
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                this.active_tab = if *ix == 0 {
-                    EmulatorsTab::Platforms
-                } else {
-                    EmulatorsTab::Catalog
-                };
-                cx.notify();
-            }));
+        let mode_tabs = irori_ui::components::panels::emulator_tabs(
+            t("manage.emulators.tab.platforms"),
+            t("manage.emulators.tab.catalog"),
+            usize::from(self.active_tab == EmulatorsTab::Catalog),
+            tab_badge,
+        )
+        .on_click(cx.listener(|this, ix: &usize, _, cx| {
+            this.active_tab = if *ix == 0 {
+                EmulatorsTab::Platforms
+            } else {
+                EmulatorsTab::Catalog
+            };
+            cx.notify();
+        }));
 
         let (toolbar, body) = match self.active_tab {
             EmulatorsTab::Platforms => {
@@ -415,6 +405,52 @@ impl Render for EmulatorsView {
             ),
         };
 
+        use irori_ui::pack_theme::{scene, scenes::Dashboard};
+        let plan = Dashboard::resolve(
+            scene::desktop("desktop.emulators", cx),
+            scene::facts(window),
+            scene::safety(window, cx),
+            false,
+            1.,
+        );
+        let tabs = gpui_kit::component::h_flex()
+            .w_full()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .child(mode_tabs)
+            .children(self.tool_shortcuts(cx))
+            .into_any_element();
+        let header = scene::animate(
+            page_header,
+            "emu-header",
+            plan.summary,
+            cx.theme().primary,
+            true,
+        );
+        let tabs = scene::animate(tabs, "emu-tabs", plan.rows, cx.theme().primary, true);
+        let banner =
+            (self.active_tab == EmulatorsTab::Platforms).then(|| self.library_banner(window, cx));
+        let top = if plan.split.is_some() {
+            v_flex()
+                .w_full()
+                .gap_4()
+                .child(irori_ui::components::panels::panel_pair(
+                    plan.rows_first,
+                    plan.gap,
+                    plan.split.unwrap_or(false),
+                    header,
+                    tabs,
+                ))
+                .children(banner)
+        } else {
+            v_flex()
+                .w_full()
+                .gap_4()
+                .child(header)
+                .children(banner)
+                .child(tabs)
+        };
         v_flex()
             .id("emulators-page")
             .size_full()
@@ -429,19 +465,7 @@ impl Render for EmulatorsView {
                     .px_6()
                     .py_6()
                     .gap_4()
-                    .child(page_header)
-                    .when(self.active_tab == EmulatorsTab::Platforms, |d| {
-                        d.child(self.library_banner(window, cx))
-                    })
-                    .child(
-                        gpui_kit::component::h_flex()
-                            .w_full()
-                            .gap_2()
-                            .flex_wrap()
-                            .items_center()
-                            .child(mode_tabs)
-                            .children(self.tool_shortcuts(cx)),
-                    )
+                    .child(top)
                     .when_some(
                         crate::common::github_rate_limit_banner_for_reset(
                             "emulators-rate-limit",

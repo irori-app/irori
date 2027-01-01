@@ -229,7 +229,7 @@ pub struct ArtBackdrop {
     blur: AmbientBlur,
     radius: Option<AbsoluteLength>,
     radius_right: Option<AbsoluteLength>,
-    no_fade: bool,
+    opacity: Option<f32>,
 }
 
 impl ArtBackdrop {
@@ -245,7 +245,7 @@ impl ArtBackdrop {
             blur: AmbientBlur::Standard,
             radius: None,
             radius_right: None,
-            no_fade: false,
+            opacity: None,
         }
     }
 
@@ -256,10 +256,17 @@ impl ArtBackdrop {
         self
     }
 
+    /// The host owns the deadline, even if the current image is late.
+    pub fn crossfade(mut self, frame: crate::motion::BackdropFrame) -> Self {
+        self.previous_url = frame.previous;
+        self.opacity = Some(frame.opacity);
+        self
+    }
+
     /// Skip the internal `fade_in` animation when a parent container already
     /// crossfades this surface (such as the library drawer).
     pub fn no_fade(mut self) -> Self {
-        self.no_fade = true;
+        self.opacity = Some(1.);
         self
     }
 
@@ -319,31 +326,37 @@ impl ArtBackdrop {
 }
 
 impl RenderOnce for ArtBackdrop {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let art = self
             .url
             .as_deref()
             .and_then(|u| ambient_with_blur(u, self.blur, cx));
+        let opacity = if crate::pack_theme::scene::safety(window, cx).immediate() {
+            Some(1.)
+        } else {
+            self.opacity
+        };
         let prev_art = self
             .previous_url
             .as_deref()
-            .and_then(|u| ambient_with_blur(u, self.blur, cx));
+            .filter(|_| opacity != Some(1.))
+            .and_then(|u| crate::art::ambient_cached_with_blur(u, self.blur, cx));
         let bg = cx.theme().background;
         let radius = self.radius;
         let radius_right = self.radius_right;
         let radius_tl = (radius.is_none() && radius_right.is_none())
             .then(|| crate::surface::content_top_left_radius(cx))
             .flatten();
-        let base = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .overflow_hidden()
-            .when_some(radius, |el, r| el.rounded(r))
-            .when_some(radius_right, |el, r| el.rounded_r(r))
-            .when_some(radius_tl, |el, r| el.rounded_tl(r))
-            .bg(bg);
+        let clipped = || {
+            div()
+                .absolute()
+                .inset_0()
+                .size_full()
+                .when_some(radius, |el, r| el.rounded(r))
+                .when_some(radius_right, |el, r| el.rounded_r(r))
+                .when_some(radius_tl, |el, r| el.rounded_tl(r))
+        };
+        let base = clipped().overflow_hidden().bg(bg);
         let cache = crate::surface::backdrop_cache(cx).or(self.cache);
         let build_layer = |ambient: &Ambient, weight: f32, opaque_bg: bool| {
             let image = img(ambient.backdrop.clone())
@@ -358,29 +371,13 @@ impl RenderOnce for ArtBackdrop {
                 .when_some(cache.clone(), |i, cache| i.image_cache(&cache));
             // Fade the art out down the page, so long content ends on the theme's
             // own background rather than on the bottom of the picture.
-            let scrim = div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .when_some(radius, |el, r| el.rounded(r))
-                .when_some(radius_right, |el, r| el.rounded_r(r))
-                .when_some(radius_tl, |el, r| el.rounded_tl(r))
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(bg.opacity(0.), 0.2),
-                    linear_color_stop(bg.opacity(1. - BOTTOM_SHARE), 1.),
-                ));
-            div()
-                .absolute()
-                .inset_0()
-                .size_full()
-                .when(opaque_bg, |d| {
-                    d.when_some(radius, |el, r| el.rounded(r))
-                        .when_some(radius_right, |el, r| el.rounded_r(r))
-                        .when_some(radius_tl, |el, r| el.rounded_tl(r))
-                        .bg(bg)
-                })
+            let scrim = clipped().bg(linear_gradient(
+                180.,
+                linear_color_stop(bg.opacity(0.), 0.2),
+                linear_color_stop(bg.opacity(1. - BOTTOM_SHARE), 1.),
+            ));
+            clipped()
+                .when(opaque_bg, |d| d.bg(bg))
                 .child(image)
                 .child(scrim)
         };
@@ -407,23 +404,27 @@ impl RenderOnce for ArtBackdrop {
             crate::surface::set_backdrop_path(None, cx);
             return base;
         }
-        crate::surface::set_backdrop_path(Some(art.backdrop.clone()), cx);
-        let skip_fade = self.no_fade || crate::style::reduce_motion(cx);
-        let prev_underlay = (!skip_fade)
-            .then(|| {
-                prev_layer
-                    .filter(|(prev, _)| prev.backdrop != art.backdrop)
-                    .map(|(prev, w)| build_layer(prev, w, false))
-            })
-            .flatten();
-        let has_underlay = prev_underlay.is_some();
-        let layers = build_layer(&art, weight, has_underlay);
+        let panel = crate::surface::panel_blur(cx)
+            .map(crate::pack_theme::media::blur_level)
+            .filter(|preset| *preset != self.blur)
+            .and_then(|blur| ambient_with_blur(self.url.as_deref()?, blur, cx));
+        crate::surface::set_backdrop_path(
+            Some(panel.as_ref().unwrap_or(&art).backdrop.clone()),
+            cx,
+        );
+        let prior = prev_layer
+            .filter(|(prev, _)| prev.backdrop != art.backdrop)
+            .map(|(prev, w)| build_layer(prev, w, false));
+        let layers = build_layer(&art, weight, prior.is_some());
+        let base = base.children(prior);
+        if let Some(opacity) = opacity {
+            if opacity < 1. {
+                window.request_animation_frame();
+            }
+            return base.child(layers.opacity(opacity));
+        }
         let key = SharedString::from(format!("art-backdrop-{}", art.backdrop.display()));
-        base.children(prev_underlay).child(if skip_fade {
-            layers.into_any_element()
-        } else {
-            fade_in(key, layers)
-        })
+        base.child(fade_in(key, layers))
     }
 }
 

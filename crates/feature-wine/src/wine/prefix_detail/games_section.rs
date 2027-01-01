@@ -239,12 +239,9 @@ impl PrefixDetailView {
                             .justify_between()
                             .gap_2()
                             .flex_wrap()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .child(t("manage.wine.prefixes.detail.games_title")),
-                            )
+                            .child(irori_ui::components::panels::section_title(t(
+                                "manage.wine.prefixes.detail.games_title",
+                            )))
                             .child(actions),
                     )
                     .child(list),

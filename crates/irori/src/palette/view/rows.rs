@@ -92,7 +92,12 @@ pub(super) fn game_row(game: Arc<GameInfo>, label: SharedString, cx: &App) -> An
                 .overflow_hidden()
                 .border_1()
                 .border_color(border)
-                .child(GameCover::new(game).width(rems(1.35)).radius(px(3.))),
+                .child(
+                    GameCover::new(game)
+                        .desktop("search", cx)
+                        .width(rems(1.35))
+                        .radius(px(3.)),
+                ),
         )
         .child(
             div()

@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Nu s-a putut comuta comparația",
+  "shell.addons.trial.icon_source": "Pictograme din {name}",
+  "shell.addons.trial.restore_icons": "Restabilește pictogramele anterioare",
+  "shell.addons.trial.use_icons": "Folosește pictogramele acestei teme",
   "shell.app_update.available": "Irori {version} este disponibil",
   "shell.app_update.available_command": "Ai versiunea {current}. Pentru actualizare, rulează {command}",
   "shell.app_update.available_message": "Ai versiunea {current}.",

@@ -41,7 +41,7 @@ pub fn open_play_with_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let rem = window.rem_size();
     let width = (rem * 34.).min(style::visible_size(window).width - rem * 4.);
     let title = t_args("game.play_with.title", &[("title", &game.title)]);
-    irori_ui::components::open_dialog(window, cx, move |d, _, cx| {
+    irori_ui::native::dialog(window, cx, move |d, _, cx| {
         let header = h_flex()
             .items_center()
             .gap_2()
@@ -519,30 +519,4 @@ impl Render for PlayWith {
 }
 
 #[cfg(test)]
-mod tests {
-    use irori_engines::RecommendationReason;
-
-    use super::recommendation_reason_text;
-
-    #[test]
-    fn recommendation_reason_text_covers_all_variants() {
-        crate::i18n::register();
-        for reason in [
-            RecommendationReason::Default,
-            RecommendationReason::Accuracy,
-            RecommendationReason::Compatibility,
-            RecommendationReason::Performance,
-            RecommendationReason::Features,
-        ] {
-            let text = recommendation_reason_text(reason, "Sega Saturn");
-            assert!(
-                text.contains("Sega Saturn"),
-                "missing system name in {text:?} for {reason:?}"
-            );
-            assert!(
-                !text.contains("{system}"),
-                "unexpanded placeholder in {text:?} for {reason:?}"
-            );
-        }
-    }
-}
+mod tests;

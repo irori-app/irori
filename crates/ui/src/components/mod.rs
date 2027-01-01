@@ -21,8 +21,8 @@ mod system_logo;
 pub use irori_ui_kit::components::{
     action_button, animated_art::Placeholder, bp_layout_preview, capsule_controls,
     detail_row_chips, dialog_controls, dialog_helpers, ext_slot, form_controls, gdrive_sync,
-    layout, media_card, modal_shell, pill, popover_controls, restore_list_dialog, review_text,
-    section_card, setting_row, status_card, sync_widgets,
+    layout, media_card, modal_shell, overview, panels, pill, popover_controls, restore_list_dialog,
+    review_text, section_card, setting_row, status_card, sync_widgets,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
@@ -53,10 +53,10 @@ pub use color_wheel::{
 };
 pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,
-    art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_logo_aspect, art_logo_image,
-    art_logo_tone, art_missing, cover_art_for, cover_radius, emulated_box_size_for_aspect,
-    game_banner_card, is_contained_emulated_cover, missing_art_fill, physical_width,
-    prefetch_hero_art, program_icon_cover, program_icon_img, standalone_cover_size,
+    art_img_path, art_is_fresh, art_loading, art_logo_aspect, art_logo_image, art_logo_tone,
+    art_missing, cover_art_for, cover_radius, game_banner_card, is_contained_emulated_cover,
+    missing_art_fill, physical_width, prefetch_hero_art, program_icon_cover, program_icon_img,
+    standalone_cover_size,
 };
 pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
@@ -117,7 +117,7 @@ pub use setting_row::{
     DisclosureRow, PairedSettingRow, RowClickFn, SettingRow, capsule_input_shell,
     label_with_tooltip,
 };
-pub use status::{ProgressSummary, progress_text};
+pub use status::ProgressSummary;
 pub use status_card::{HeroStatusCard, inline_empty_state, key_value_row};
 pub use store_badge::{BadgeMark, BadgeRow, MAX_BADGES, StoreBadge, badge_row};
 pub use store_logo::{StoreLogo, runner_icon};

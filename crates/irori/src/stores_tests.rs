@@ -8,14 +8,14 @@ fn extension_builder_wraps_multi_account_and_keeps_single_account_unwrapped() {
     let ext_host = Arc::new(irori_extensions::ExtHostManager::new());
     let make_ctx = |id: &str, multi: bool| {
         let manifest = irori_extensions::ExtensionManifest {
+            events: Default::default(),
+            options: None,
             manifest_version: 1,
             id: id.into(),
             name: id.into(),
             version: "1.0.0".into(),
             api_version: "1".into(),
             entry: "index.js".into(),
-            events: Default::default(),
-            options: None,
             permissions: irori_extensions::ExtensionPermissions {
                 store_adapter: true,
                 multi_account: multi,

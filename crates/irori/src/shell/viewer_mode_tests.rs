@@ -31,7 +31,7 @@ impl Render for ViewerTitleBarHarness {
                 },
                 |_, _, _| {},
                 |_, _, _| {},
-                None,
+                Default::default(),
                 self.downloads.clone().into_any_element(),
             ))
     }

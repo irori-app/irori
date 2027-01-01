@@ -74,7 +74,7 @@ pub fn open_fomod_dialog(
     let on_dialog_close = fire_closed.clone();
     callbacks.on_closed = fire_closed;
     let wizard = cx.new(|cx| FomodWizard::new(id_prefix, prompt, labels, callbacks, cx));
-    irori_ui::components::open_dialog(window, cx, move |dialog, _, _| {
+    irori_ui::native::dialog(window, cx, move |dialog, _, _| {
         let on_dialog_close = on_dialog_close.clone();
         dialog
             .title(title.clone())

@@ -270,7 +270,7 @@ impl LibraryView {
             delete_files: false,
         });
         let view = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let (options, view) = (options.clone(), view.clone());
             alert
                 .title(heading.clone())

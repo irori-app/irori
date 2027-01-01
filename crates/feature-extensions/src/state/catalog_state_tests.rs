@@ -51,8 +51,8 @@ fn make_entry(
         size_bytes: 128 * 1024,
         seed: (kind == AddonKind::Pack).then(|| sample_seed("#ff6b2c")),
         preview_url: None,
-        tags: tags.into_iter().map(str::to_owned).collect(),
         details: None,
+        tags: tags.into_iter().map(str::to_owned).collect(),
         l10n: BTreeMap::new(),
     }
 }
@@ -254,6 +254,9 @@ fn maps_clock_skew_distinct_from_expired_snapshot_and_keeps_installed_usable() {
         issued_at: BASE_NOW,
         skew_secs: 400,
     };
+    state.record_catalog_error(&CatalogError::MissingTrustRoot);
+    assert_eq!(state.status, CatalogStatus::MissingTrustRoot);
+    assert!(state.status.installed_packs_usable());
     state.record_catalog_error(&skew_err);
     assert_eq!(state.status, CatalogStatus::ClockSkew { skew_secs: 400 });
     assert!(state.status.installed_packs_usable());

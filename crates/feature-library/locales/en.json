@@ -263,7 +263,7 @@
   "library.edit.background_hint": "Fills the game page and the “Continue playing” cards.",
   "library.edit.badge_custom": "Custom",
   "library.edit.badge_store": "Store",
-  "library.edit.cover_hint": "Vertical art for library tiles.",
+  "library.edit.cover_hint": "Vertical art for library tiles. Animated GIFs and WebP files are supported.",
   "library.edit.field.title": "Title",
   "library.edit.hide_from_home": "Hide from Big Screen Home",
   "library.edit.hide_from_home_help": "Keep this game out of Big Screen Home shelves while keeping it visible in Library.",

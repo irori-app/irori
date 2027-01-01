@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Nepodařilo se přepnout porovnání",
+  "shell.addons.trial.icon_source": "Ikony z {name}",
+  "shell.addons.trial.restore_icons": "Obnovit předchozí ikony",
+  "shell.addons.trial.use_icons": "Použít ikony tohoto motivu",
   "shell.app_update.available": "Je k dispozici Irori {version}",
   "shell.app_update.available_command": "Máte verzi {current}. Aktualizujete příkazem {command}",
   "shell.app_update.available_message": "Máte verzi {current}.",

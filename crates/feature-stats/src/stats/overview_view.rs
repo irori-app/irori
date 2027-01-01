@@ -88,10 +88,39 @@ impl StatsView {
             .gap_4()
             .child(self.render_rhythm_card(&o, &library, cx))
             .child(self.render_pulse_card(&o, &library, cx));
+        use irori_ui::pack_theme::{scene, scenes::Dashboard};
+        let plan = Dashboard::resolve(
+            scene::desktop("desktop.stats", cx),
+            scene::facts(window),
+            scene::safety(window, cx),
+            false,
+            1.25,
+        );
+        let accent = cx.theme().primary;
+        let hero = scene::animate(
+            hero.into_any_element(),
+            "stats-overview",
+            plan.summary,
+            accent,
+            true,
+        );
+        let bento_row_1 = scene::animate(
+            bento_row_1.into_any_element(),
+            "stats-rhythm",
+            plan.rows,
+            accent,
+            true,
+        );
+        let pair = irori_ui::components::panels::panel_pair(
+            plan.rows_first,
+            plan.gap,
+            plan.split.unwrap_or(false),
+            hero,
+            bento_row_1,
+        );
         v_flex()
-            .gap_5()
-            .child(hero)
-            .child(bento_row_1)
+            .gap(rems(plan.gap))
+            .child(pair)
             .when(!o.games.is_empty(), |d| {
                 d.child(self.render_top_games(&o, &library, window, cx))
             })

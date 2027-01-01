@@ -67,6 +67,20 @@ pub(crate) struct Appearance {
 }
 
 impl Appearance {
+    pub(crate) fn chooses_primary(&self, dark: bool) -> bool {
+        let mode = if dark { &self.dark } else { &self.light };
+        [&self.both, mode].into_iter().any(|layer| {
+            layer
+                .get("colors")
+                .and_then(Value::as_object)
+                .is_some_and(|colors| {
+                    colors
+                        .iter()
+                        .any(|(key, value)| key.starts_with("primary.") && !value.is_null())
+                })
+        })
+    }
+
     /// `base` with the overrides for its mode laid over it. Its name and
     /// mode stay, so the rest of the theme logic sees the same theme.
     pub(crate) fn over(&self, base: &ThemeConfig) -> ThemeConfig {

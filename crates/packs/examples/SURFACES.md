@@ -17,7 +17,7 @@ Child controls inherit their screen. Dialogs, alerts and sheets always use nativ
 | `desktop.game` | `Route::Game` | `Editable(Game)` | [source](../../../crates/ui/src/nav.rs) |
 | `desktop.game-settings` | `Route::GameSettings` | `Inherit` | [source](../../../crates/ui/src/nav.rs) |
 | `desktop.library` | `Route::Library` | `Editable(Library)` | [source](../../../crates/ui/src/nav.rs) |
-| `desktop.navigation` | `Host::Navigation` | `Editable(Navigation)` | [source](../../../crates/packs/src/surfaces.rs) |
+| `desktop.navigation` | `Host::Navigation` | `Editable(Navigation)` | [source](../../../crates/pack-scenes/src/surfaces/mod.rs) |
 | `desktop.onboarding` | `Route::Onboarding` | `Protected(Permission)` | [source](../../../crates/ui/src/nav.rs) |
 | `desktop.settings` | `Route::Settings` | `Editable(Settings)` | [source](../../../crates/ui/src/nav.rs) |
 | `desktop.stats` | `Route::Stats` | `Editable(Dashboard)` | [source](../../../crates/ui/src/nav.rs) |
@@ -42,9 +42,9 @@ Child controls inherit their screen. Dialogs, alerts and sheets always use nativ
 | `game-settings.textures` | `GameSection::Textures` | `Inherit` | [source](../../../crates/settings-registry/src/game_sections.rs) |
 | `game-settings.upscaling` | `GameSection::Upscaling` | `Inherit` | [source](../../../crates/settings-registry/src/game_sections.rs) |
 | `game-settings.wine` | `GameSection::Wine` | `Inherit` | [source](../../../crates/settings-registry/src/game_sections.rs) |
-| `native.alert` | `Host::Alert` | `Protected(Confirmation)` | [source](../../../crates/packs/src/surfaces.rs) |
-| `native.dialog` | `Host::Dialog` | `Protected(Confirmation)` | [source](../../../crates/packs/src/surfaces.rs) |
-| `native.sheet` | `Host::Sheet` | `Protected(Confirmation)` | [source](../../../crates/packs/src/surfaces.rs) |
+| `native.alert` | `Host::Alert` | `Protected(Confirmation)` | [source](../../../crates/pack-scenes/src/surfaces/mod.rs) |
+| `native.dialog` | `Host::Dialog` | `Protected(Confirmation)` | [source](../../../crates/pack-scenes/src/surfaces/mod.rs) |
+| `native.sheet` | `Host::Sheet` | `Protected(Confirmation)` | [source](../../../crates/pack-scenes/src/surfaces/mod.rs) |
 | `panel.drawer` | `GamePanel::Drawer` | `Inherit` | [source](../../../crates/ui/src/hooks/types.rs) |
 | `panel.focus` | `GamePanel::Focus` | `Inherit` | [source](../../../crates/ui/src/hooks/types.rs) |
 | `settings.about` | `SettingsSection::About` | `Inherit` | [source](../../../crates/settings-registry/src/sections.rs) |
@@ -61,5 +61,5 @@ Child controls inherit their screen. Dialogs, alerts and sheets always use nativ
 | `settings.performance-hud` | `SettingsSection::PerformanceHud` | `Inherit` | [source](../../../crates/settings-registry/src/sections.rs) |
 | `settings.storage` | `SettingsSection::Storage` | `Protected(Destructive)` | [source](../../../crates/settings-registry/src/sections.rs) |
 | `settings.wine-manager` | `SettingsSection::WineManager` | `Inherit` | [source](../../../crates/settings-registry/src/sections.rs) |
-| `window.desktop` | `Host::Desktop` | `Inherit` | [source](../../../crates/packs/src/surfaces.rs) |
-| `window.quick-launch` | `Host::QuickLaunch` | `Inherit` | [source](../../../crates/packs/src/surfaces.rs) |
+| `window.desktop` | `Host::Desktop` | `Inherit` | [source](../../../crates/pack-scenes/src/surfaces/mod.rs) |
+| `window.quick-launch` | `Host::QuickLaunch` | `Inherit` | [source](../../../crates/pack-scenes/src/surfaces/mod.rs) |

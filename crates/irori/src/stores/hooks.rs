@@ -103,6 +103,12 @@ pub fn hooks(backend: &irori_services::Backend) -> Hooks {
         open_scrape_dialog: Some(Arc::new(|ids, window, cx| {
             irori_library::open_scrape_dialog(ids, None, window, cx);
         })),
+        marquee_preview: Some(irori_ui_dialogs::trailer::marquee::preview),
+        v2_scene: Some(irori_ui_widgets::v2_runtime::render_scene),
+        open_command_palette: Some(Arc::new(|window, cx| {
+            window.dispatch_action(Box::new(crate::actions::OpenPalette), cx);
+        })),
+        studio_reclaim: Some(crate::tray_hide::schedule_art_burst_reclaim),
         open_steam_store: Some(Arc::new(|_, cx| {
             irori_manage::request_store_runner(irori_core::Runner::Steam, cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);
@@ -313,19 +319,13 @@ fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHoo
     );
     #[cfg(not(feature = "services-media-tuning"))]
     let invalidate_sound_pack_cache = None;
-    irori_extensions_ui::hooks(irori_ui::hooks::PackApplyCallbacks {
-        swap_icon_overlay: Some(Arc::new(|pack_dir, cx| {
+    let hooks = irori_extensions_ui::hooks(irori_ui::hooks::PackApplyCallbacks {
+        swap_icon_overlay: Some(Arc::new(|icons, cx| {
             let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() else {
                 return;
             };
-            let evicted = match pack_dir {
-                Some(dir) => {
-                    let discovered =
-                        irori_packs::DiscoveredAssets::discover_dir(&dir).unwrap_or_default();
-                    let store =
-                        crate::icons::IconOverlayStore::load_from_pack_dir(&dir, &discovered);
-                    overlay.swap(store, cx)
-                }
+            let evicted = match icons {
+                Some(store) => overlay.swap(store, cx),
                 None => overlay.clear(cx),
             };
             tracing::debug!(evicted, "swapped pack icon overlay");
@@ -335,7 +335,25 @@ fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHoo
             arm_b.boot_guard.arm_trial(trial_id)
         })),
         clear_trial_sentinel: Some(Arc::new(move || clear_b.boot_guard.clear_trial())),
-    })
+    });
+    #[cfg(feature = "services-discover")]
+    let hooks = {
+        let mut enabled = hooks;
+        enabled.headlines = Some(|cx| {
+            use irori_services_discover::DiscoverServiceExt as _;
+            let b = irori_ui::backend(cx);
+            irori_ui::state::run_infallible(cx, async move {
+                b.cached_gaming_news()
+                    .await
+                    .into_iter()
+                    .take(20)
+                    .map(|a| (a.source_name, a.title))
+                    .collect()
+            })
+        });
+        enabled
+    };
+    hooks
 }
 
 pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHooks {

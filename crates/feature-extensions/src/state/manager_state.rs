@@ -6,136 +6,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use irori_packs::{
-    DiagnosticFix, DiagnosticSeverity, DiscoveredAssets, InstalledPack, PackDiagnostic,
-    PackManifest, PackTarget, PreviewMode, ValidationReport, clear_orphaned_pack_refs,
+    DiagnosticFix, DiagnosticSeverity, InstalledPack, PackDiagnostic, PackManifest, PreviewMode,
+    ValidationReport, clear_orphaned_pack_refs,
 };
 use irori_settings_schema::settings::PackSlotsPrefs;
 
-/// One of the 6 configurable declarative pack slots in [`PackSlotsPrefs`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PackSlotKind {
-    Primary,
-    Desktop,
-    BigPicture,
-    Icon,
-    Glyph,
-    Sound,
-}
-
-impl PackSlotKind {
-    pub const ALL: [Self; 6] = [
-        Self::Primary,
-        Self::Desktop,
-        Self::BigPicture,
-        Self::Icon,
-        Self::Glyph,
-        Self::Sound,
-    ];
-
-    pub fn id_str(self) -> &'static str {
-        match self {
-            Self::Primary => "primary",
-            Self::Desktop => "desktop",
-            Self::BigPicture => "bigpicture",
-            Self::Icon => "icon",
-            Self::Glyph => "glyph",
-            Self::Sound => "sound",
-        }
-    }
-
-    /// Explicit pack ID configured directly on this slot (without fallback).
-    pub fn explicit(self, prefs: &PackSlotsPrefs) -> Option<&str> {
-        let raw = match self {
-            Self::Primary => prefs.primary_pack.as_deref(),
-            Self::Desktop => prefs.desktop_pack.as_deref(),
-            Self::BigPicture => prefs.bigpicture_pack.as_deref(),
-            Self::Icon => prefs.icon_pack.as_deref(),
-            Self::Glyph => prefs.glyph_pack.as_deref(),
-            Self::Sound => prefs.sound_pack.as_deref(),
-        };
-        raw.map(str::trim).filter(|s| !s.is_empty())
-    }
-
-    /// Effective pack ID resolved for this slot (falling back to `primary_pack`
-    /// for specific slots).
-    pub fn effective(self, prefs: &PackSlotsPrefs) -> Option<&str> {
-        match self {
-            Self::Primary => self.explicit(prefs),
-            Self::Desktop => prefs.effective_desktop_pack(),
-            Self::BigPicture => prefs.effective_bigpicture_pack(),
-            Self::Icon => prefs.effective_icon_pack(),
-            Self::Glyph => prefs.effective_glyph_pack(),
-            Self::Sound => prefs.effective_sound_pack(),
-        }
-    }
-
-    /// True when this slot has no explicit override and inherits `primary_pack`.
-    pub fn is_inherited(self, prefs: &PackSlotsPrefs) -> bool {
-        self != Self::Primary && self.explicit(prefs).is_none() && self.effective(prefs).is_some()
-    }
-
-    /// Assign or clear this slot in `prefs`.
-    pub fn set(self, prefs: &mut PackSlotsPrefs, pack_id: Option<String>) {
-        let cleaned = pack_id
-            .map(|id| id.trim().to_string())
-            .filter(|id| !id.is_empty());
-        match self {
-            Self::Primary => prefs.primary_pack = cleaned,
-            Self::Desktop => prefs.desktop_pack = cleaned,
-            Self::BigPicture => prefs.bigpicture_pack = cleaned,
-            Self::Icon => prefs.icon_pack = cleaned,
-            Self::Glyph => prefs.glyph_pack = cleaned,
-            Self::Sound => prefs.sound_pack = cleaned,
-        }
-    }
-}
-
-/// Asset capabilities discovered for an installed pack off the UI thread.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PackAssetFlags {
-    pub has_desktop_theme: bool,
-    pub has_bigpicture_theme: bool,
-    pub has_icons: bool,
-    pub has_glyphs: bool,
-    pub has_sounds: bool,
-    pub has_wallpaper: bool,
-    pub has_fonts: bool,
-}
-
-impl PackAssetFlags {
-    pub fn from_manifest_and_assets(
-        manifest: &PackManifest,
-        discovered: &DiscoveredAssets,
-    ) -> Self {
-        Self {
-            has_desktop_theme: manifest.seed.is_some()
-                || manifest.desktop.is_some()
-                || manifest.targets.contains(&PackTarget::Desktop),
-            has_bigpicture_theme: manifest.seed.is_some()
-                || manifest.bigpicture.is_some()
-                || manifest.targets.contains(&PackTarget::Bigpicture),
-            has_icons: !discovered.icons.is_empty(),
-            has_glyphs: discovered.has_glyphs(),
-            has_sounds: discovered.sounds.has_any(),
-            has_wallpaper: discovered.wallpaper.is_some(),
-            has_fonts: !discovered.fonts.is_empty() || !manifest.assets.fonts.is_empty(),
-        }
-    }
-
-    /// Whether a pack with these asset flags is compatible with `slot`.
-    pub fn supports_slot(&self, slot: PackSlotKind) -> bool {
-        match slot {
-            PackSlotKind::Primary => true,
-            PackSlotKind::Desktop => self.has_desktop_theme || self.has_wallpaper || self.has_fonts,
-            PackSlotKind::BigPicture => {
-                self.has_bigpicture_theme || self.has_wallpaper || self.has_fonts
-            }
-            PackSlotKind::Icon => self.has_icons,
-            PackSlotKind::Glyph => self.has_glyphs,
-            PackSlotKind::Sound => self.has_sounds,
-        }
-    }
-}
+pub use irori_packs::composition::{PackAssetFlags, PackSlotKind};
 
 /// Pure snapshot of resolved effective pack IDs per slot.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -253,16 +129,21 @@ impl ManagerState {
                 None => match slot {
                     PackSlotKind::Primary => true,
                     PackSlotKind::Desktop => {
-                        pack.manifest.seed.is_some()
-                            || pack.manifest.desktop.is_some()
-                            || pack.manifest.targets.contains(&PackTarget::Desktop)
+                        pack.manifest
+                            .supports_surface(irori_packs::PackTarget::Desktop)
+                            && (pack.manifest.seed.is_some() || pack.manifest.desktop.is_some())
                     }
                     PackSlotKind::BigPicture => {
-                        pack.manifest.seed.is_some()
-                            || pack.manifest.bigpicture.is_some()
-                            || pack.manifest.targets.contains(&PackTarget::Bigpicture)
+                        pack.manifest
+                            .supports_surface(irori_packs::PackTarget::Bigpicture)
+                            && (pack.manifest.seed.is_some() || pack.manifest.bigpicture.is_some())
                     }
                     PackSlotKind::Icon | PackSlotKind::Glyph | PackSlotKind::Sound => true,
+                    part => PackAssetFlags::from_manifest_and_assets(
+                        &pack.manifest,
+                        &Default::default(),
+                    )
+                    .supports_slot(part),
                 },
             })
             .collect()
@@ -282,6 +163,12 @@ impl ManagerState {
 
     /// Assign or clear a single slot in `self.slots`.
     pub fn set_slot(&mut self, slot: PackSlotKind, pack_id: Option<String>) {
+        if slot == PackSlotKind::Primary
+            && let Some(m) = pack_id.as_deref().and_then(|id| self.pack_manifest(id))
+        {
+            irori_packs::composition::PrimarySelection::new(m).apply(&mut self.slots);
+            return;
+        }
         slot.set(&mut self.slots, pack_id);
     }
 
@@ -290,7 +177,7 @@ impl ManagerState {
         slot.set(&mut self.slots, None);
     }
 
-    /// Reset all 6 pack slots back to Irori defaults.
+    /// Reset all pack slots back to Irori defaults.
     pub fn reset_all_slots(&mut self) {
         self.slots.clear();
     }

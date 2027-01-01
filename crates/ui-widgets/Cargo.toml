@@ -1,0 +1,29 @@
+[package]
+name = "irori-ui-widgets"
+description = "Pure Layer 5a runtime renderer for declarative v1/v2 theme scenes, cards, Orbit carousels, shelves, and dashboards"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+gpui-kit.workspace = true
+image.workspace = true
+irori-core.workspace = true
+irori-pack-scenes.workspace = true
+irori-packs.workspace = true
+irori-settings-schema.workspace = true
+irori-ui.workspace = true
+irori-ui-kit.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

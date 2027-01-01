@@ -164,8 +164,8 @@ fn icon_overlay_store_overrides_all_categories_and_falls_back_cleanly_while_tray
         fs::create_dir_all(full.parent().unwrap()).unwrap();
         fs::write(full, bytes).unwrap();
     }
-    let discovered = DiscoveredAssets::discover_dir(tmp.path()).unwrap();
-    let store = IconOverlayStore::load_from_pack_dir(tmp.path(), &discovered);
+    let discovered = irori_packs::DiscoveredAssets::discover_dir(tmp.path()).unwrap();
+    let store = irori_ui::pack_theme::load_pack_icons(tmp.path(), &discovered);
     assert!(
         store.get("icons/search.svg").is_none(),
         "svg_guard must reject <script> SVG"

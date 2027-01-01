@@ -659,27 +659,7 @@ pub(super) fn pct_delta(pct: i64, c: UiColors) -> (Hsla, IconName, String) {
     (color, icon, format!("{sign}{}%", pct.unsigned_abs()))
 }
 
-pub(super) fn progress_bar(
-    fraction: f32,
-    height_rem: f32,
-    min_frac: f32,
-    fill: Hsla,
-    track: Hsla,
-) -> Div {
-    div()
-        .w_full()
-        .h(rems(height_rem))
-        .rounded_full()
-        .bg(track)
-        .overflow_hidden()
-        .child(
-            div()
-                .h_full()
-                .w(relative(fraction.clamp(0., 1.).max(min_frac)))
-                .rounded_full()
-                .bg(fill),
-        )
-}
+pub(super) use irori_ui::components::panels::progress_bar;
 
 pub(super) fn hairline_btn(
     id: impl Into<ElementId>,

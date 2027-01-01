@@ -8,7 +8,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, rems,
+    Styled as _, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -61,21 +61,16 @@ impl SettingsView {
         self.changed_index.as_ref()
     }
 
-    fn navigation_items(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn navigation_items(
+        &mut self,
+        window: &gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let searching = !self.query.trim().is_empty();
         let warning = cx.theme().warning;
         let mut rows = Vec::new();
         let mut target = None;
-        for (gx, group) in crate::layout::SIDEBAR_GROUPS.iter().enumerate() {
-            let items: Vec<SettingsSection> = group
-                .sections
-                .iter()
-                .copied()
-                .filter(|s| s.supported_on_host())
-                .collect();
-            if items.is_empty() {
-                continue;
-            }
+        for (gx, group, items) in crate::layout::tabs::navigation(window, cx) {
             rows.push(sidebar_section_label(t(group.label_key), gx == 0, cx).into_any_element());
             for s in items {
                 let dot = self
@@ -122,6 +117,7 @@ impl SettingsView {
                     } else {
                         (crate::layout::GENERAL_TABS.to_vec(), self.general_tab)
                     };
+                    let hud = defaults && SettingsSection::PerformanceHud.supported_on_host();
                     let mut hud_inserted = false;
                     for tab in tabs {
                         if !defaults && tab.id == "big-picture" {
@@ -157,14 +153,12 @@ impl SettingsView {
                         if defaults && tab.id == "gamescope" {
                             continue;
                         }
-                        if defaults && !hud_inserted && tab.id == "replay" {
+                        if hud && !hud_inserted && tab.id == "replay" {
                             hud_inserted = true;
-                            if SettingsSection::PerformanceHud.supported_on_host() {
-                                if self.section == SettingsSection::PerformanceHud {
-                                    target = Some(rows.len());
-                                }
-                                rows.push(self.hud_nav_item(searching, cx).into_any_element());
+                            if self.section == SettingsSection::PerformanceHud {
+                                target = Some(rows.len());
                             }
+                            rows.push(self.hud_nav_item(searching, cx).into_any_element());
                         }
                         let active = current == tab.id
                             || (defaults && tab.id == "performance" && current == "gamescope");
@@ -213,10 +207,7 @@ impl SettingsView {
                                 .into_any_element(),
                         );
                     }
-                    if defaults
-                        && !hud_inserted
-                        && SettingsSection::PerformanceHud.supported_on_host()
-                    {
+                    if hud && !hud_inserted {
                         if self.section == SettingsSection::PerformanceHud {
                             target = Some(rows.len());
                         }
@@ -242,7 +233,7 @@ impl SettingsView {
                 );
             }
         }
-        self.nav_viewport(rows, target, searching, cx)
+        self.nav_viewport(rows, target, searching, window, cx)
     }
 
     fn nav_viewport(
@@ -250,15 +241,16 @@ impl SettingsView {
         rows: Vec<gpui_kit::AnyElement>,
         target: Option<usize>,
         searching: bool,
+        window: &gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let list = v_flex()
-            .id("settings-nav-list")
-            .flex_1()
-            .min_h_0()
-            .gap_0p5()
-            .overflow_y_scroll()
-            .track_scroll(&self.nav_scroll);
+        let list = crate::layout::tabs::navigation_list(
+            rows,
+            target.filter(|_| !searching),
+            &self.nav_scroll,
+            window,
+            cx,
+        );
         // Follow navigation and resizes, without fighting manual scrolling.
         if target != self.last_revealed && !searching {
             if let Some(index) = target {
@@ -282,13 +274,17 @@ impl SettingsView {
             .relative()
             .flex_1()
             .min_h_0()
-            .child(list.children(rows))
+            .child(list)
             .flex()
             .flex_col()
             .vertical_scrollbar(&self.nav_scroll)
     }
 
-    pub(super) fn render_nav(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_nav(
+        &mut self,
+        window: &gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let highlight_on = self.changed_index.is_some();
         let changed_count = self
             .changed_index
@@ -361,7 +357,7 @@ impl SettingsView {
             .relative()
             .debug_selector(|| "settings-sidebar".into())
             .track_focus(&self.nav_focus)
-            .w(rems(17.5))
+            .w(rems(crate::layout::tabs::navigation_width(window, cx)))
             .max_w(gpui_kit::relative(0.36))
             .h_full()
             .min_h_0()
@@ -388,7 +384,7 @@ impl SettingsView {
                             .cleanable(true),
                     ),
             )
-            .child(self.navigation_items(cx))
+            .child(self.navigation_items(window, cx))
             .child(config_footer)
             .child(irori_ui::focus_zones::track_zone_bounds(
                 irori_ui::focus_zones::ZoneSlot::SubNav,

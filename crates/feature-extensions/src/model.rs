@@ -2,8 +2,6 @@
 //! the unified Addons screen. Kept GPUI-free so unit tests run directly without
 //! opening a window.
 
-use std::path::Path;
-
 use irori_extensions::{
     ExtensionPermissions, ExtensionStatus, InstalledExtensionInfo, PermissionDiff,
 };
@@ -16,6 +14,14 @@ pub enum AddonsTab {
     All,
     Extensions,
     Packs,
+}
+
+irori_ui::theme_destinations! {
+    AddonsTab {
+        Self::All => "addons.all": Protected(Permission);
+        Self::Extensions => "addons.extensions": Protected(Permission);
+        Self::Packs => "addons.packs": Protected(Recovery);
+    }
 }
 
 impl AddonsTab {
@@ -105,30 +111,8 @@ impl AddonsSnapshot {
     }
 }
 
-/// Detected local addon archive/folder kind from file path or contents.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LocalAddonKind {
-    PackArchive,
-    ExtensionSource,
-}
-
 /// Maximum allowed length for a deep-link addon ID.
 pub const MAX_ADDON_ID_LEN: usize = 128;
-
-/// Classify a user-picked local path into a declarative pack zip or extension
-/// archive/folder.
-pub fn classify_local_addon_path(path: &Path) -> LocalAddonKind {
-    let lower = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if lower.ends_with(".irori-pack.zip") {
-        LocalAddonKind::PackArchive
-    } else {
-        LocalAddonKind::ExtensionSource
-    }
-}
 
 /// Validate a deep-link addon ID from `irori://addon/<id>`.
 pub fn is_safe_addon_id(id: &str) -> bool {
@@ -237,5 +221,16 @@ pub fn status_label_key(status: &ExtensionStatus) -> &'static str {
         ExtensionStatus::AutoDisabled => "settings.addons.status.auto_disabled",
         ExtensionStatus::Suppressed => "settings.addons.status.suppressed",
         ExtensionStatus::GrantError(_) => "settings.addons.status.grant_error",
+    }
+}
+
+/// Compare release precedence, ignoring build labels.
+pub(crate) fn is_update(installed: &str, offered: &str) -> bool {
+    match (
+        semver::Version::parse(installed),
+        semver::Version::parse(offered),
+    ) {
+        (Ok(old), Ok(new)) => new.cmp_precedence(&old).is_gt(),
+        _ => false,
     }
 }

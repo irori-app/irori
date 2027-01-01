@@ -80,15 +80,10 @@ impl Render for PaletteView {
 
         let launcher = self.host == Host::Window;
         let rem = window.rem_size();
-        let visible_h = irori_ui::style::visible_size(window).height;
-        let body_h = if launcher {
-            (visible_h - rem * 5.0).max(rem * 16.)
-        } else {
-            (visible_h - rem * 10.).clamp(rem * 20., rem * 28.)
-        };
+        let body_h = height(launcher, window, cx);
         // Search input row inside `Command` is ~2.35rem tall; let the virtual
         // list span the full remaining body height right down to the footer.
-        let list_max_h = (body_h - rem * 2.35).max(rem * 12.);
+        let list_max_h = (body_h - rem * 2.35).max(rem * 5.);
 
         let mut list = Command::new(&self.state)
             .bordered(false)
@@ -228,7 +223,9 @@ impl Render for PaletteView {
                             .bg(surface)
                             .child(list),
                     )
-                    .when(is_wide(window), |row| row.child(self.preview.clone())),
+                    .when(show_preview(launcher, window, cx), |row| {
+                        row.child(self.preview.clone())
+                    }),
             )
             .child(rows::footer_bar(
                 self.host,
@@ -237,5 +234,23 @@ impl Render for PaletteView {
                 total_rows,
                 cx,
             ))
+    }
+}
+
+fn show_preview(launcher: bool, window: &Window, cx: &gpui_kit::App) -> bool {
+    if launcher {
+        is_wide(window)
+    } else {
+        crate::palette::desktop::search(cx).preview
+            && crate::palette::desktop::geometry(window, cx).0 >= window.rem_size() * 46.
+    }
+}
+
+fn height(launcher: bool, window: &Window, cx: &gpui_kit::App) -> gpui_kit::Pixels {
+    let rem = window.rem_size();
+    if launcher {
+        (irori_ui::style::visible_size(window).height - rem * 5.).max(rem * 16.)
+    } else {
+        crate::palette::desktop::body(window, cx)
     }
 }

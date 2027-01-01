@@ -35,9 +35,9 @@ pub struct SteamCollectionsRemoveSummary {
     pub collections_trimmed: usize,
 }
 
-pub type OpenDealsWishlistFn = Arc<dyn Fn(&mut App) + Send + Sync>;
-pub type OpenSteamUrlFn = Arc<dyn Fn(&str, &mut App) + Send + Sync>;
-pub type ImportSteamSelectedFn = Arc<
+pub(crate) type OpenDealsWishlistFn = Arc<dyn Fn(&mut App) + Send + Sync>;
+pub(crate) type OpenSteamUrlFn = Arc<dyn Fn(&str, &mut App) + Send + Sync>;
+pub(crate) type ImportSteamSelectedFn = Arc<
     dyn Fn(
             SteamCollectionsSelection,
             &mut App,
@@ -45,7 +45,7 @@ pub type ImportSteamSelectedFn = Arc<
         + Send
         + Sync,
 >;
-pub type RemoveSteamImportedFn = Arc<
+pub(crate) type RemoveSteamImportedFn = Arc<
     dyn Fn(
             SteamCollectionsSelection,
             &mut App,
@@ -53,7 +53,7 @@ pub type RemoveSteamImportedFn = Arc<
         + Send
         + Sync,
 >;
-pub type SteamSyncSnapshotFn =
+pub(crate) type SteamSyncSnapshotFn =
     Arc<dyn Fn(&mut App) -> Task<SteamCollectionsSyncSnapshot> + Send + Sync>;
 
 #[derive(Clone, Default)]

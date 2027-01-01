@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Karşılaştırma değiştirilemedi",
+  "shell.addons.trial.icon_source": "{name} simgeleri",
+  "shell.addons.trial.restore_icons": "Önceki simgeleri geri yükle",
+  "shell.addons.trial.use_icons": "Bu temanın simgelerini kullan",
   "shell.app_update.available": "Irori {version} kullanılabilir",
   "shell.app_update.available_command": "Kullandığınız sürüm: {current}. Güncellemek için {command} komutunu çalıştırın",
   "shell.app_update.available_message": "Kullandığınız sürüm: {current}.",

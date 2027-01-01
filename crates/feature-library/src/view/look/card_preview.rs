@@ -10,8 +10,8 @@ use gpui_kit::{
     Styled as _, Window, div, px, rems,
 };
 use irori_settings_schema::settings::{
-    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, FocusCoverSize,
-    LibraryLayout, ListRowSize, Translucency, UiPrefs,
+    CoverCaption, CoverFit, CoverHover, CoverShape, Density, FocusCoverSize, LibraryLayout,
+    ListRowSize, Translucency, UiPrefs,
 };
 use irori_ui::UiColors;
 use irori_ui::style::{ICON_CONTRAST, legible};
@@ -40,11 +40,7 @@ pub(super) fn live_cover_preview(
         CoverShape::Square => (px(66.), px(66.)),
         CoverShape::Banner => (px(104.), px(58.)),
     };
-    let radius = match ui.cover_corners {
-        CoverCorners::Square => px(2.),
-        CoverCorners::Rounded => px(8.),
-        CoverCorners::Round => px(14.),
-    };
+    let (radius, lift) = irori_ui::pack_theme::cover_geometry(ui, cx);
     let show_whole = is_grid && shape == CoverShape::Portrait && ui.cover_fit == CoverFit::Whole;
     let caption = if is_grid {
         ui.cover_caption
@@ -122,9 +118,9 @@ pub(super) fn live_cover_preview(
         .border_color(if ui.cover_hover == CoverHover::Outline {
             c.primary.opacity(0.85)
         } else {
-            c.hairline
+            irori_ui::surface::cover_edge(cx).unwrap_or(c.hairline)
         })
-        .when(ui.cover_hover == CoverHover::Lift, |d| d.shadow_md())
+        .when(lift > 0., |d| d.shadow_md())
         .when(ui.cover_hover == CoverHover::Outline, |d| {
             d.border_2().border_color(c.primary.opacity(0.8))
         })

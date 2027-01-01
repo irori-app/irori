@@ -6,20 +6,20 @@ AI agents should query `.github/scripts/catalog.py` instead of loading this full
 
 Regenerate with `python3 .github/scripts/catalog.py --write-index`.
 
-Active workspace crates: 109. Excluded vendored crates: 10.
+Active workspace crates: 110. Excluded vendored crates: 10.
 
 ## 1. Foundation and Transfer
 
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
-| `crates/core` | `irori-core` | 78 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
-| `crates/core-io` | `irori-core-io` | 69 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
+| `crates/core` | `irori-core` | 79 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
+| `crates/core-io` | `irori-core-io` | 68 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
 | `crates/depot` | `irori-depot` | 24 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
 | `crates/helper-ipc` | `irori-helper-ipc` | 4 | 0 | Bounded stdio IPC codecs and helper-process supervision primitives shared across Irori's isolated worker processes (`irori --galaxy-service` and `irori-ext-host`). |
 | `crates/rich-text` | `irori-rich-text` | 2 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
 | `crates/secrets` | `irori-secrets` | 24 | 0 | Files that hold secrets: store logins and private branch passwords. |
 | `crates/service-types` | `irori-service-types` | 2 | 1 | Pure service DTOs, play-status state models, search folding helpers, library sort/score/enrichment types, download queue records, and headless port traits (... |
-| `crates/settings-schema` | `irori-settings-schema` | 62 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
+| `crates/settings-schema` | `irori-settings-schema` | 63 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
 | `crates/test-server` | `irori-test-server` | 0 | 0 | Minimal in-process offline HTTP/1.1 server for tests (no network access). |
 
 ## 2. Protocol, Archive, and Companion Crates
@@ -48,7 +48,7 @@ Active workspace crates: 109. Excluded vendored crates: 10.
 
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
-| `crates/addon-options` | `irori-addon-options` | 3 | 1 | Typed data only. Targets are closed, localizable and never paths, calls, permissions or secret inputs. All readers validate before using a schema. |
+| `crates/addon-options` | `irori-addon-options` | 4 | 1 | Typed data only. Targets are closed, localizable and never paths, calls, permissions or secret inputs. All readers validate before using a schema. |
 | `crates/app-update` | `irori-app-update` | 1 | 4 | Irori's application update checker, package-manager handoff, and staged self-updater. |
 | `crates/engines` | `irori-engines` | 16 | 5 | Engines: the emulators and game engines that play games Irori has no store for (RetroArch and its cores, DuckStation, PPSSPP, Dolphin, ScummVM, DOSBox Staging, …). Wine and Prot... |
 | `crates/extensions` | `irori-extensions` | 7 | 8 | Boot-sentinel safe-mode recovery, declarative UI slot schema/validation, lazy out-of-process supervision of `irori-ext-host`, mediated host capabilities, OS sandbox drivers, con... |
@@ -59,8 +59,8 @@ Active workspace crates: 109. Excluded vendored crates: 10.
 | `crates/ludusavi` | `irori-ludusavi` | 1 | 4 | Ludusavi CLI client, managed installer, backup mapping and title matching, prefix-aware restore planning, and pre-restore undo snapshots. |
 | `crates/media-hls` | `irori-media-hls` | 1 | 2 | Low-latency HLS resolver, playlist slicer, and authenticated loopback segment proxy for remote store trailers and paired HLS streams. |
 | `crates/mods` | `irori-mods` | 8 | 4 | Irori's per-game mod manager, below the UI and the backend. |
-| `crates/pack-scenes` | `irori-pack-scenes` | 1 | 4 | Declarative v1 and v2 scene IR, card templates, Orbit curve math, typed data-binding expressions, reactive scene state, multi-file JSONC resolution, and offline TypeScript/JavaS... |
-| `crates/packs` | `irori-packs` | 8 | 5 | Declarative Theme and Layout Pack v2 core (`irori-packs`). |
+| `crates/pack-scenes` | `irori-pack-scenes` | 2 | 4 | Declarative v1 and v2 scene IR, card templates, Orbit curve math, typed data-binding expressions, reactive scene state, multi-file JSONC resolution, and offline TypeScript/JavaS... |
+| `crates/packs` | `irori-packs` | 9 | 5 | Declarative Theme and Layout Pack v2 core (`irori-packs`). |
 | `crates/platform` | `irori-platform` | 8 | 2 | OS and hardware platform bridges for Irori. |
 | `crates/reshade` | `irori-reshade` | 3 | 5 | ReShade per game, below the UI and the backend, on a layer every graphics mod shares ([`layer`]). |
 | `crates/rtss` | `irori-rtss` | 1 | 4 | Windows Performance HUD integration backed by an external, user-managed RivaTuner Statistics Server (`RTSS`). |
@@ -115,11 +115,12 @@ Active workspace crates: 109. Excluded vendored crates: 10.
 | --- | --- | --- | --- | --- |
 | `crates/prefix-ui` | `irori-prefix-ui` | 1 | 6 | Shared Wine and Proton component catalog and profile editor. |
 | `crates/settings-registry` | `irori-settings-registry` | 1 | 6 | The field registry: one static description per editable setting. |
-| `crates/ui` | `irori-ui` | 26 | 14 | Irori's shared UI layer. Feature crates depend on this crate for backend access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]), game art ([`art`]), themin... |
+| `crates/ui` | `irori-ui` | 27 | 14 | Irori's shared UI layer. Feature crates depend on this crate for backend access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]), game art ([`art`]), themin... |
 | `crates/ui-bigpicture` | `irori-ui-bigpicture` | 4 | 11 | Shared 10-foot Big Picture UI foundation (`irori-ui-bigpicture`, Layer 5b). |
 | `crates/ui-desktop` | `irori-ui-desktop` | 1 | 4 | OS desktop theming, system accent colour, wallpaper palette sampling, text-scaling and translucent window chrome ("glass") integration. |
 | `crates/ui-dialogs` | `irori-ui-dialogs` | 19 | 11 | Shared domain dialogs, rich-text and trailer viewers, log diagnostics, and configuration panels built on top of [`irori_ui`]. |
-| `crates/ui-kit` | `irori-ui-kit` | 3 | 0 | Pure, backend-free GPUI design-system primitives shared across Irori. |
+| `crates/ui-kit` | `irori-ui-kit` | 4 | 0 | Pure, backend-free GPUI design-system primitives shared across Irori. |
+| `crates/ui-widgets` | `irori-ui-widgets` | 2 | 6 | Pure Layer 5a runtime renderer for declarative v1/v2 theme scenes, custom cards, Orbit carousels, shelves, dashboards, and named extension slots. |
 
 ## 5b. Feature Crates
 
@@ -134,7 +135,7 @@ Active workspace crates: 109. Excluded vendored crates: 10.
 | `crates/feature-discover` | `irori-discover` | 1 | 7 | Irori Discover feature: free claims and regional Deals, News & release calendar, and Steam/Xbox Friends dialogs. |
 | `crates/feature-downloads` | `irori-downloads` | 1 | 5 | Irori downloads management feature: the unified download queue, header indicator pill/panel/badge, add-download dialog, and post-download power actions. |
 | `crates/feature-emulators` | `irori-emulators` | 1 | 9 | Irori Emulators feature: emulator installation and configuration, native PC Recompilations tab, and ScummVM game importer. |
-| `crates/feature-extensions` | `irori-extensions-ui` | 1 | 7 | Unified Addons settings feature (`irori-extensions-ui`) combining declarative Theme/Layout Packs and sandboxed Functional Extensions / Custom Store Adapters. |
+| `crates/feature-extensions` | `irori-extensions-ui` | 1 | 8 | Unified Addons settings feature (`irori-extensions-ui`) combining declarative Theme/Layout Packs and sandboxed Functional Extensions / Custom Store Adapters. |
 | `crates/feature-game` | `irori-game` | 1 | 12 | The game page and every per-game workflow: install, import, modify, uninstall, move, cloud saves, logs and help after a failed start. |
 | `crates/feature-graphics-tuning` | `irori-graphics-tuning` | 1 | 9 | Per-game graphics tuning feature: OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels. |
 | `crates/feature-hud` | `irori-hud` | 1 | 7 | Performance HUD settings feature (MangoHud on Linux, Metal HUD on macOS, RTSS on Windows). |
@@ -153,7 +154,7 @@ Active workspace crates: 109. Excluded vendored crates: 10.
 | --- | --- | --- | --- | --- |
 | `crates/bnet-gamelogin` | `irori-bnet-gamelogin` | 0 | 0 | `irori-bnet-gamelogin`: Windows helper that hands a Battle.net auto-login token to a Blizzard game and launches it. |
 | `crates/ext-host` | `irori-ext-host` | 0 | 1 | Standalone isolated QuickJS extension worker binary (`irori-ext-host`). |
-| `crates/irori` | `irori` | 0 | 54 | Irori desktop binary and shell entrypoint for Linux, macOS, and Windows. |
+| `crates/irori` | `irori` | 0 | 55 | Irori desktop binary and shell entrypoint for Linux, macOS, and Windows. |
 | `crates/session` | `irori-session` | 0 | 0 | Standalone Linux Wayland gaming session entrypoint (`irori-session`). |
 | `crates/sign-in` | `irori-sign-in` | 1 | 0 | `irori-sign-in`: a store's sign-in page in a window of its own. |
 

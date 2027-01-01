@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "No se pudo alternar la comparación",
+  "shell.addons.trial.icon_source": "Iconos de {name}",
+  "shell.addons.trial.restore_icons": "Restaurar los iconos anteriores",
+  "shell.addons.trial.use_icons": "Usar los iconos de este tema",
   "shell.app_update.available": "Irori {version} está disponible",
   "shell.app_update.available_command": "Tienes la versión {current}. Para actualizar, ejecuta {command}",
   "shell.app_update.available_message": "Tienes la versión {current}.",
