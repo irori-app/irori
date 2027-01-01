@@ -409,6 +409,32 @@ pub(crate) fn verify_and_extract_trial(
     Ok((verified_sha256, installed, discovered, contents))
 }
 
+/// Read `manifest.json` directly or compile `pack.ts` / `pack.mjs` / `manifest.jsonc`
+/// offline into canonical manifest JSON bytes bounded by [`MAX_MANIFEST_BYTES`].
+pub(crate) fn load_project_manifest_bytes(dir: &Path) -> Result<Vec<u8>> {
+    use irori_pack_scenes::compiler::{ProjectEntry, compile_project_dir, detect_project_entry};
+    match detect_project_entry(dir) {
+        Some(
+            ProjectEntry::TypeScript(rel)
+            | ProjectEntry::JavaScript(rel)
+            | ProjectEntry::Jsonc(rel),
+        ) => {
+            let field = rel.to_string_lossy().replace('\\', "/");
+            let val = compile_project_dir(dir, None)
+                .with_context(|| format!("compile `{field}` in {}", dir.display()))?;
+            let bytes = serde_json::to_vec(&val).context("serialize compiled pack manifest")?;
+            if bytes.len() > MAX_MANIFEST_BYTES {
+                bail!("compiled manifest from `{field}` exceeds {MAX_MANIFEST_BYTES} byte limit");
+            }
+            Ok(bytes)
+        }
+        _ => {
+            let manifest_path = dir.join("manifest.json");
+            crate::validate::read_bounded_no_symlink(&manifest_path, MAX_MANIFEST_BYTES)
+        }
+    }
+}
+
 /// Load a local `--pack-dev` directory under [`ValidationProfile::LocalDraft`].
 pub(crate) fn load_dev_watch_dir(dir: &Path) -> Result<DevWatchState> {
     let meta = std::fs::symlink_metadata(dir)
@@ -419,16 +445,7 @@ pub(crate) fn load_dev_watch_dir(dir: &Path) -> Result<DevWatchState> {
             dir.display()
         );
     }
-    let manifest_path = dir.join("manifest.json");
-    let manifest_meta = std::fs::symlink_metadata(&manifest_path)
-        .with_context(|| format!("stat dev manifest {}", manifest_path.display()))?;
-    if manifest_meta.file_type().is_symlink() || !manifest_meta.file_type().is_file() {
-        bail!(
-            "dev pack manifest must be a regular file: {}",
-            manifest_path.display()
-        );
-    }
-    let bytes = read_bounded_manifest(&manifest_path)?;
+    let bytes = load_project_manifest_bytes(dir)?;
     let dir_name = dir.file_name().and_then(|n| n.to_str());
     let discovered = DiscoveredAssets::discover_dir(dir)
         .with_context(|| format!("discover dev pack assets in {}", dir.display()))?;
@@ -552,26 +569,6 @@ pub(crate) fn promote_trial_dir_atomic(
         manifest: session.manifest.clone(),
         dir: final_dir,
     })
-}
-
-fn read_bounded_manifest(path: &Path) -> Result<Vec<u8>> {
-    use std::io::Read as _;
-
-    let file =
-        std::fs::File::open(path).with_context(|| format!("open manifest {}", path.display()))?;
-    let mut bytes = Vec::new();
-    let limit = (MAX_MANIFEST_BYTES as u64).saturating_add(1);
-    file.take(limit)
-        .read_to_end(&mut bytes)
-        .with_context(|| format!("read manifest {}", path.display()))?;
-    if bytes.len() > MAX_MANIFEST_BYTES {
-        bail!(
-            "manifest {} exceeds {} byte limit",
-            path.display(),
-            MAX_MANIFEST_BYTES
-        );
-    }
-    Ok(bytes)
 }
 
 fn is_cross_device_error(err: &std::io::Error) -> bool {

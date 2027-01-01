@@ -486,3 +486,110 @@ fn packs_and_widget_schema_public_contracts_stay_wired() {
         save_widget_art as fn(_, _, _) -> _,
     );
 }
+
+#[test]
+fn all_five_desktop_stage_editions_validate_and_roundtrip() {
+    use irori_packs::share::studio::{self, editions};
+
+    let tmp = tempfile::tempdir().unwrap();
+    for idx in 3..8 {
+        let design = editions::edition(idx).unwrap_or_else(|e| panic!("edition {idx}: {e:#}"));
+        let review = design
+            .review()
+            .unwrap_or_else(|e| panic!("edition {idx} review failed: {e:#}"));
+        let mut diags = Vec::new();
+        let _compiled = irori_packs::scenes::Compiled::read(review.manifest(), &mut diags);
+        assert!(
+            diags.is_empty(),
+            "edition {idx} ({}) scene issues: {:?}",
+            review.manifest().name,
+            diags
+        );
+        let draft_path = tmp.path().join(format!("edition-{idx}.irori-draft"));
+        design.save_new(&draft_path).unwrap();
+        let reloaded = studio::Design::load(&draft_path, true).unwrap();
+        assert_eq!(reloaded.draft.name, design.draft.name);
+    }
+
+    let downloads_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/stage/downloads");
+    for name in ["console", "cinema", "minimal", "arcade", "dashboard"] {
+        let zip_path = downloads_dir.join(format!("{name}.irori-pack.zip"));
+        let report =
+            irori_packs::archive::validate_pack_zip(&zip_path, ValidationProfile::HubStrict)
+                .unwrap_or_else(|e| panic!("validate {name}.irori-pack.zip: {e:#}"));
+        assert!(
+            report.is_ok(),
+            "{name}.irori-pack.zip diagnostics: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn aurora_unified_example_dts_matches_sdk_and_compiles_when_ext_host_present() {
+    let example_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/aurora-unified");
+    let dts = std::fs::read_to_string(example_dir.join("irori-pack.d.ts")).unwrap();
+    assert_eq!(
+        dts,
+        irori_pack_scenes::IRORI_PACK_DTS,
+        "examples/aurora-unified/irori-pack.d.ts drifted from crates/pack-scenes/assets/irori-pack.d.ts"
+    );
+
+    let compiled_val = match irori_pack_scenes::compiler::compile_project_dir(&example_dir, None) {
+        Ok(val) => val,
+        Err(err) if format!("{err:#}").contains("irori-ext-host") => {
+            assert_eq!(
+                irori_pack_scenes::compiler::detect_project_entry(&example_dir),
+                Some(irori_pack_scenes::compiler::ProjectEntry::TypeScript(
+                    PathBuf::from("pack.ts")
+                ))
+            );
+            return;
+        }
+        Err(err) => panic!("compile aurora-unified failed: {err:#}"),
+    };
+
+    let bytes = serde_json::to_vec(&compiled_val).unwrap();
+    let manifest =
+        PackManifest::parse_bytes_with_profile(&bytes, ValidationProfile::HubStrict, None, None)
+            .unwrap();
+    assert_eq!(manifest.id, "community.aurora-unified");
+    let mut diags = Vec::new();
+    let compiled = irori_packs::scenes::Compiled::read(&manifest, &mut diags);
+    assert!(
+        diags.is_empty(),
+        "aurora-unified v2 scenes reported issues: {:?}",
+        diags
+    );
+    for surface in [
+        "desktop.library",
+        "desktop.game",
+        "screen.home",
+        "screen.library",
+        "screen.launch",
+    ] {
+        assert!(
+            compiled.0.get(surface).is_some_and(|p| p.v2.is_some()),
+            "aurora-unified missing compiled v2 scene for {surface}"
+        );
+    }
+
+    let report = validate_pack_dir(&example_dir, ValidationProfile::HubStrict);
+    assert!(report.is_ok(), "{:?}", report.diagnostics);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let zip_out = tmp.path().join("aurora-unified.irori-pack.zip");
+    let built = handle_pack_build(&PackBuildOptions {
+        source_dir: example_dir,
+        output: Some(zip_out.clone()),
+    })
+    .unwrap();
+    assert_eq!(built.exit_code, 0, "stderr: {}", built.stderr);
+
+    let file = std::fs::File::open(&zip_out).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    let names: Vec<String> = (0..zip.len())
+        .map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    assert_eq!(names, vec!["manifest.json".to_string()]);
+}

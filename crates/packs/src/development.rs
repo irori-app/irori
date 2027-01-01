@@ -115,4 +115,74 @@ mod tests {
         svc.start_dev_watch(&dir).unwrap();
         assert!(svc.reload_dev_watch(&dir, second).unwrap().is_none());
     }
+
+    #[test]
+    fn development_watch_reloads_jsonc_and_rolls_back_on_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("jsonc-dev");
+        fs::create_dir_all(dir.join("scenes")).unwrap();
+        let scene_file = dir.join("scenes/home.jsonc");
+        fs::write(
+            &scene_file,
+            r#"{
+                // v2 scene
+                "composition": {
+                    "version": 2,
+                    "root": { "id": "stage", "kind": "virtual_orbit" },
+                },
+            }"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("manifest.jsonc"),
+            r#"{
+                "manifest_version": 2,
+                "name": "JSONC Dev One",
+                "targets": ["desktop"],
+                "scenes": { "desktop.library": { "$include": "./scenes/home.jsonc" } },
+            }"#,
+        )
+        .unwrap();
+
+        let svc = PacksService::new(tmp.path().join("packs"));
+        svc.start_dev_watch(&dir).unwrap();
+        let first = svc.preview_stamp();
+        assert_eq!(
+            svc.preview_mode().dev_watch().unwrap().manifest.name,
+            "JSONC Dev One"
+        );
+
+        // Broken included scene rolls back cleanly.
+        fs::write(&scene_file, "{ broken").unwrap();
+        assert!(svc.reload_dev_watch(&dir, first).is_err());
+        assert_eq!(first, svc.preview_stamp());
+
+        // Fixing included scene and updating manifest reloads cleanly.
+        fs::write(
+            &scene_file,
+            r#"{
+                "composition": {
+                    "version": 2,
+                    "root": { "id": "stage", "kind": "virtual_rail" },
+                },
+            }"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("manifest.jsonc"),
+            r#"{
+                "manifest_version": 2,
+                "name": "JSONC Dev Two",
+                "targets": ["desktop"],
+                "scenes": { "desktop.library": { "$include": "./scenes/home.jsonc" } },
+            }"#,
+        )
+        .unwrap();
+        let second = svc.reload_dev_watch(&dir, first).unwrap().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(
+            svc.preview_mode().dev_watch().unwrap().manifest.name,
+            "JSONC Dev Two"
+        );
+    }
 }

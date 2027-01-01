@@ -31,6 +31,15 @@ const BUILTIN_SDK_JS: &str = r#"
 function definePack(spec) {
   return spec;
 }
+function scene(opts) {
+  const composition = { version: 2, root: opts && opts.root ? opts.root : { id: "root", kind: "column" } };
+  if (opts && opts.state) composition.state = opts.state;
+  if (opts && opts.drawer) composition.drawer = opts.drawer;
+  return { composition };
+}
+function stack(opts) {
+  return Object.assign({ id: (opts && opts.id) || "stack", kind: "stack" }, opts || {});
+}
 function zStack(opts) {
   const layers = Array.isArray(opts && opts.layers) ? opts.layers : [];
   const node = { id: (opts && opts.id) || "stage", kind: "stack", layers };
@@ -41,6 +50,20 @@ function zStack(opts) {
 }
 function hudOverlay(opts) {
   return Object.assign({ id: (opts && opts.id) || "hud", kind: "column" }, opts || {});
+}
+function row(opts) {
+  return Object.assign({ id: (opts && opts.id) || "row", kind: "row" }, opts || {});
+}
+function column(opts) {
+  return Object.assign({ id: (opts && opts.id) || "col", kind: "column" }, opts || {});
+}
+function grid(opts) {
+  return Object.assign({ id: (opts && opts.id) || "grid", kind: "grid" }, opts || {});
+}
+function drawer(opts) {
+  const out = { id: (opts && opts.id) || "all-games-drawer", kind: (opts && opts.kind) || "virtual_grid" };
+  if (opts && opts.trigger_label_key !== undefined) out.trigger_label_key = opts.trigger_label_key;
+  return out;
 }
 function virtualOrbit(opts) {
   const out = Object.assign({ id: (opts && opts.id) || "orbit", kind: "virtual_orbit" }, opts || {});
@@ -67,34 +90,98 @@ function extensionSlot(opts) {
   };
   if (opts && opts.fallback_text !== undefined) spec.fallback_text = opts.fallback_text;
   const out = { id, kind: "extension_slot", extension_slot: spec };
+  if (opts && opts.anchor !== undefined) out.anchor = opts.anchor;
+  if (opts && opts.inset !== undefined) out.inset = opts.inset;
+  if (opts && opts.z_index !== undefined) out.z_index = opts.z_index;
+  if (opts && opts.width_rem !== undefined) out.width_rem = opts.width_rem;
+  if (opts && opts.height_rem !== undefined) out.height_rem = opts.height_rem;
   if (opts && opts.when !== undefined) out.when = opts.when;
+  if (opts && opts.variants !== undefined) out.variants = opts.variants;
   if (opts && opts.focus_neighbors !== undefined) out.focus_neighbors = opts.focus_neighbors;
   return out;
 }
-function row(opts) {
-  return Object.assign({ id: (opts && opts.id) || "row", kind: "row" }, opts || {});
+function artwork(opts) {
+  return Object.assign({ id: (opts && opts.id) || "artwork", kind: "artwork" }, opts || {});
 }
-function column(opts) {
-  return Object.assign({ id: (opts && opts.id) || "col", kind: "column" }, opts || {});
+function logo(opts) {
+  return Object.assign({ id: (opts && opts.id) || "logo", kind: "logo" }, opts || {});
 }
-function grid(opts) {
-  return Object.assign({ id: (opts && opts.id) || "grid", kind: "grid" }, opts || {});
+function title(opts) {
+  return Object.assign({ id: (opts && opts.id) || "title", kind: "title" }, opts || {});
 }
-exports.definePack = definePack;
-exports.zStack = zStack;
-exports.hudOverlay = hudOverlay;
-exports.virtualOrbit = virtualOrbit;
-exports.virtualRail = virtualRail;
-exports.virtualGrid = virtualGrid;
-exports.virtualList = virtualList;
-exports.extensionSlot = extensionSlot;
-exports.row = row;
-exports.column = column;
-exports.grid = grid;
-exports.default = {
-  definePack, zStack, hudOverlay, virtualOrbit, virtualRail,
-  virtualGrid, virtualList, extensionSlot, row, column, grid
+function metadata(opts) {
+  return Object.assign({ id: (opts && opts.id) || "metadata", kind: "metadata" }, opts || {});
+}
+function actions(opts) {
+  return Object.assign({ id: (opts && opts.id) || "actions", kind: "actions" }, opts || {});
+}
+function progress(opts) {
+  return Object.assign({ id: (opts && opts.id) || "progress", kind: "progress" }, opts || {});
+}
+function button(opts) {
+  return Object.assign({ id: (opts && opts.id) || "button", kind: "button" }, opts || {});
+}
+function spacer(opts) {
+  return Object.assign({ id: (opts && opts.id) || "spacer", kind: "spacer" }, opts || {});
+}
+function clock(opts) {
+  return Object.assign({ id: (opts && opts.id) || "clock", kind: "clock" }, opts || {});
+}
+function searchTrigger(opts) {
+  return Object.assign({ id: (opts && opts.id) || "search-trigger", kind: "search_trigger" }, opts || {});
+}
+function allGamesTrigger(opts) {
+  return Object.assign({ id: (opts && opts.id) || "all-games-trigger", kind: "all_games_trigger" }, opts || {});
+}
+function boolState(initial) {
+  return { type: "bool", default: Boolean(initial) };
+}
+function enumState(initial, variants) {
+  return { type: "enum", default: String(initial), variants: Array.isArray(variants) ? variants : [] };
+}
+function setState(key, value) {
+  return { action: "set_state", key: String(key), value };
+}
+function toggleState(key) {
+  return { action: "toggle_state", key: String(key) };
+}
+function toggleAllGames() {
+  return { action: "toggle_all_games" };
+}
+function openSearch() {
+  return { action: "open_search" };
+}
+function openAppearance() {
+  return { action: "open_appearance" };
+}
+function fr(value) {
+  return { unit: "fr", value };
+}
+function rem(value) {
+  return { unit: "rem", value };
+}
+function pct(value) {
+  return { unit: "percent", value };
+}
+function autoTrack() {
+  return { unit: "auto" };
+}
+function minmax(min_rem, max_fr) {
+  return { unit: "min_max", min_rem, max_fr };
+}
+function variant(rule) {
+  return rule;
+}
+const __sdk = {
+  definePack, scene, stack, zStack, hudOverlay, row, column, grid, drawer,
+  virtualOrbit, virtualRail, virtualGrid, virtualList, extensionSlot,
+  artwork, logo, title, metadata, actions, progress, button, spacer, clock,
+  searchTrigger, allGamesTrigger,
+  boolState, enumState, setState, toggleState, toggleAllGames, openSearch, openAppearance,
+  fr, rem, pct, autoTrack, minmax, variant,
 };
+Object.assign(exports, __sdk);
+exports.default = __sdk;
 "#;
 
 /// Compile a stripped JS module map in an isolated ephemeral QuickJS runtime
@@ -246,19 +333,34 @@ fn build_bundle_script(entry: &str, modules: &BTreeMap<String, String>) -> Resul
 fn rewrite_esm_to_cjs(source: &str) -> String {
     let mut out = String::with_capacity(source.len() + 64);
     let mut exported = Vec::new();
-    for line in source.lines() {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut i = 0usize;
+    while let Some(&line) = lines.get(i) {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("import ")
-            && let Some(rewritten) = rewrite_import_line(rest)
-        {
-            out.push_str(&rewritten);
-            out.push('\n');
-            continue;
+        if trimmed.starts_with("import ") {
+            let mut joined = trimmed.to_string();
+            let mut consumed = 1usize;
+            while !joined.contains(" from ") && i + consumed < lines.len() {
+                if let Some(&next) = lines.get(i + consumed) {
+                    joined.push(' ');
+                    joined.push_str(next.trim());
+                }
+                consumed += 1;
+            }
+            if let Some(rest) = joined.strip_prefix("import ")
+                && let Some(rewritten) = rewrite_import_line(rest)
+            {
+                out.push_str(&rewritten);
+                out.push('\n');
+                i += consumed;
+                continue;
+            }
         }
         if let Some(rest) = trimmed.strip_prefix("export default ") {
             out.push_str("exports.default = ");
             out.push_str(rest);
             out.push('\n');
+            i += 1;
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("export const ")
@@ -268,6 +370,7 @@ fn rewrite_esm_to_cjs(source: &str) -> String {
             out.push_str(rest);
             out.push('\n');
             exported.push(name.to_string());
+            i += 1;
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("export let ")
@@ -277,6 +380,7 @@ fn rewrite_esm_to_cjs(source: &str) -> String {
             out.push_str(rest);
             out.push('\n');
             exported.push(name.to_string());
+            i += 1;
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("export function ")
@@ -286,10 +390,12 @@ fn rewrite_esm_to_cjs(source: &str) -> String {
             out.push_str(rest);
             out.push('\n');
             exported.push(name.to_string());
+            i += 1;
             continue;
         }
         out.push_str(line);
         out.push('\n');
+        i += 1;
     }
     for name in exported {
         out.push_str(&format!("exports.{name} = {name};\n"));
@@ -395,5 +501,115 @@ export default definePack({
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn compiles_full_sdk_helpers_and_multiline_imports() {
+        let mut mods = BTreeMap::new();
+        mods.insert(
+            "./pack.mjs".into(),
+            r##"
+import {
+  definePack,
+  scene,
+  stack,
+  hudOverlay,
+  grid,
+  row,
+  column,
+  drawer,
+  virtualOrbit,
+  virtualRail,
+  artwork,
+  logo,
+  title,
+  metadata,
+  actions,
+  progress,
+  button,
+  spacer,
+  clock,
+  searchTrigger,
+  allGamesTrigger,
+  boolState,
+  enumState,
+  toggleState,
+  setState,
+  toggleAllGames,
+  openSearch,
+  openAppearance,
+  fr,
+  rem,
+  pct,
+  autoTrack,
+  minmax,
+  variant,
+} from "./irori-pack.d.ts";
+
+export default definePack({
+  manifest_version: 2,
+  id: "studio.full-sdk",
+  version: "1.0.0",
+  name: "Full SDK",
+  scenes: {
+    "desktop.library": scene({
+      state: {
+        show_info: boolState(true),
+        view_mode: enumState("orbit", ["orbit", "rail"]),
+      },
+      drawer: drawer({ id: "all-drawer", kind: "virtual_grid" }),
+      root: stack({
+        id: "stage",
+        layers: [
+          artwork({ id: "bg", source: "game.hero" }),
+          hudOverlay({
+            id: "hud",
+            children: [
+              row({
+                id: "top",
+                children: [
+                  clock({ id: "clk" }),
+                  spacer({ id: "sp" }),
+                  searchTrigger({ id: "srch", on_press: openSearch() }),
+                  allGamesTrigger({ id: "all", on_press: toggleAllGames() }),
+                  button({ id: "info-btn", label: "Info", on_press: toggleState("show_info") }),
+                  button({ id: "mode-btn", label: "Rail", on_press: setState("view_mode", "rail") }),
+                  button({ id: "look-btn", label: "Look", on_press: openAppearance() }),
+                ],
+              }),
+              grid({
+                id: "details",
+                columns: [fr(2), rem(18), pct(25), autoTrack(), minmax(12, 1)],
+                when: "state.show_info",
+                variants: [variant({ input_mode: "gamepad", opacity: 0.95 })],
+                children: [
+                  column({
+                    id: "meta-col",
+                    children: [logo({ id: "lg" }), title({ id: "tt" }), metadata({ id: "md" }), progress({ id: "pr" }), actions({ id: "ac" })],
+                  }),
+                ],
+              }),
+              virtualOrbit({ id: "orb", when: "state.view_mode == 'orbit'" }),
+              virtualRail({ id: "rl", when: "state.view_mode == 'rail'" }),
+            ],
+          }),
+        ],
+      }),
+    }),
+  },
+});
+"##
+            .into(),
+        );
+
+        let val = compile_pack_modules("./pack.mjs", &mods, Some(500))
+            .await
+            .unwrap();
+        let comp = &val["scenes"]["desktop.library"]["composition"];
+        assert_eq!(comp["version"], 2);
+        assert_eq!(comp["state"]["show_info"]["type"], "bool");
+        assert_eq!(comp["state"]["view_mode"]["type"], "enum");
+        assert_eq!(comp["drawer"]["id"], "all-drawer");
+        assert_eq!(comp["root"]["kind"], "stack");
     }
 }

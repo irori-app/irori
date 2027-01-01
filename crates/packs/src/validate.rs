@@ -18,7 +18,7 @@ use crate::contrast::{
 };
 use crate::discovery::{DiscoveredAssets, DiscoveredSummary};
 
-use crate::manifest::{MAX_MANIFEST_BYTES, PackManifest, ValidationProfile, WallpaperSpec};
+use crate::manifest::{PackManifest, ValidationProfile, WallpaperSpec};
 use crate::svg_guard::{
     MAX_RASTER_ICON_BYTES, MAX_SVG_BYTES, validate_raster_icon_bytes, validate_svg_bytes,
 };
@@ -144,15 +144,18 @@ pub fn validate_pack_dir_with_options(
         .and_then(|s| s.to_str())
         .map(str::to_owned);
 
-    let manifest_path = pack_dir.join("manifest.json");
-    let raw_manifest = match read_bounded_no_symlink(&manifest_path, MAX_MANIFEST_BYTES) {
+    let raw_manifest = match crate::trial::load_project_manifest_bytes(pack_dir) {
         Ok(bytes) => bytes,
         Err(e) => {
-            diagnostics.push(error_diag(
-                "manifest.read",
-                "manifest.json",
-                format!("{e:#}"),
-            ));
+            let code = if pack_dir.join("pack.ts").is_file()
+                || pack_dir.join("pack.mjs").is_file()
+                || pack_dir.join("manifest.jsonc").is_file()
+            {
+                "pack.compile"
+            } else {
+                "manifest.read"
+            };
+            diagnostics.push(error_diag(code, "manifest.json", format!("{e:#}")));
             return ValidationReport {
                 profile,
                 pack_id: None,

@@ -31,6 +31,8 @@ To keep Irori's core workspace fast, auditable, and lean over 5+ years, new opti
 
 ## 2. Unified Declarative Theme and Layout Packs
 
+For user installation steps, Theme Studio workflows, `pack.ts` authoring, and `composition.version: 2` layout examples, see [docs/THEMES.md](THEMES.md) and [docs/THEMES.pt-BR.md](THEMES.pt-BR.md).
+
 Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/theming/appearance.rs`) and Big Picture themes (`crates/ui-bigpicture/src/theme/mod.rs` and `crates/ui-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
 
 ### 2.1 Create your first theme (v2)
@@ -159,6 +161,47 @@ flowchart TD
 - `--safe-mode` in `crates/irori/src/cli.rs` forces builtin default theme/layout and suppresses `irori-ext-host` spawning for the entire session without deleting user data.
 - If Irori crashes during a pack trial (`active_trial` in `boot_sentinel.json`), `BootDecision::RecoveredFromTrialCrash` discards only the staged trial pack, keeps installed packs and extensions intact, and displays a non-destructive startup notice (`crates/irori/src/shell/notices.rs`) with a direct link to Appearance settings.
 - If Irori crashes before the first frame clears a non-trial sentinel, the next launch enters safe recovery automatically, reverts to the default theme, and suppresses packs and extensions for that session.
+
+### 2.4 Preparing a release or withdrawal
+
+Use a public project ID and build a ZIP with `irori pack build` or `irori ext build`. Keep the release notes and the screenshot outside the project directory. Start with a fictional library and check the screenshot for personal information. The review step removes image metadata but cannot erase text visible in the picture.
+
+Create a `release.json` file next to your ZIP. The compatibility field uses a semantic version requirement for Irori. Each dependency uses a public ID and a version requirement, for example `community.covers@^1.0.0`. An empty list is valid. A signed visual listing checks the host version and installed pack versions before download, preview and Keep. An absent or incompatible pack blocks the action. Install the required pack separately or choose another theme. Older free-text notes such as `Irori 1.6.8 · API 1` and `Cover service account` remain descriptive. This check never fetches dependencies or grants permissions. Functional extensions keep their separate permission review. Explain the purpose of every requested permission for an extension.
+
+```json
+{
+  "author": "Kai",
+  "license": "MIT",
+  "compatibility": ">=1.6.8",
+  "changes": "Adds a compact card style.",
+  "dependencies": []
+}
+```
+
+Use the author and license from the archive if present. For an extension add `"permission_purpose": "Reads the selected game to display a completion badge."` and adapt the explanation to the actual access. Supply a PNG, JPEG or WebP screenshot between 320 by 180 and 2560 by 1600 pixels. The original file and the normalized PNG must each fit 4 MiB.
+
+```bash
+irori pack submit aurora.irori-pack.zip release.json preview.png
+irori pack submit aurora.irori-pack.zip release.json preview.png --confirm DIGEST --output aurora.review.zip
+```
+
+Read the package file list, permissions, version, license, notes and dependencies printed by the first command. Check that you have permission to redistribute every file. Replace `DIGEST` with the confirmation value printed for that exact review. If anything changes, repeat the first command. The second command writes a new packet with `review.json`, the original package and a re-encoded preview. It refuses to overwrite an existing file. For extensions, use the same two steps with an extension archive.
+
+```bash
+irori ext submit lantern.irori-ext.zip release.json preview.png
+irori ext submit lantern.irori-ext.zip release.json preview.png --confirm DIGEST --output lantern.review.zip
+```
+
+To request withdrawal, run `irori pack withdraw community.aurora 0.1.0 "Superseded by 0.1.1"`. Check the advisory, then repeat the command with `--confirm DIGEST --output withdrawal.review.zip`. For an extension, review the advisory before confirming it.
+
+```bash
+irori ext withdraw community.lantern 1.0.0 "Superseded by 1.0.1"
+irori ext withdraw community.lantern 1.0.0 "Superseded by 1.0.1" --confirm DIGEST --output lantern.withdrawal.zip
+```
+
+This packet carries only an advisory for the specified version.
+
+These commands work offline. Deliver the review packet through the catalog maintainer's verified submission channel. The confirmation digest protects your review against changes and does not prove authorship. Maintainers must verify identity, license, dependencies, compatibility and contents, including checking the package digest against the review. Only maintainers can sign a catalog update. For a withdrawal, remove the listing and include the approved advisory in the signed catalog. Affected users receive the warning when Irori checks the new catalog. Critical revocations require a separate maintainer decision. Do not send signing keys with a packet.
 
 ## 3. Out-of-Process Functional Extensions (`irori-ext-host`)
 

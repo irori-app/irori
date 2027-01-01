@@ -68,8 +68,8 @@ pub const HELP: &str = "Commands (run without opening a window):
                                       closed; --remove: take them out of Steam)
   irori displays [--json]             Show the displays: modes, HDR and VRR (--json:
                                       for other tools)
-  irori pack new <dir> [--name NAME] [--id ID | --draft] [--author AUTHOR]
-                                      Create a shareable v2 pack or a local-only draft
+  irori pack new <dir> [--code] [--name NAME] [--id ID | --draft] [--author AUTHOR]
+                                      Create a shareable v2 pack (JSON or TypeScript --code) or draft
   irori pack check <dir|zip> [--fix] [--hub] [--json]
                                       Validate a pack folder or .irori-pack.zip archive
   irori pack build <dir> [--output FILE]

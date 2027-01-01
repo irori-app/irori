@@ -74,6 +74,7 @@ const articleSchema = {
     <div class="mt-14 grid gap-12 lg:grid-cols-[minmax(0,1fr)_15rem]">
       <div class="prose rise min-w-0" style="--rise-delay:120ms">
         <Content />
+        <slot name="reference" />
         <p class="!mt-12 font-mono text-sm"><a href={source}>{t.article.edit}</a></p>
       </div>
       {
