@@ -1,0 +1,105 @@
+{
+  "manifest_version": 2,
+  "id": "community.soft-console",
+  "name": "Soft Console",
+  "version": "1.0.0",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "targets": [
+    "desktop"
+  ],
+  "seed": {
+    "mode": "light",
+    "background": "#f6f6fa",
+    "surface": "#e9eaf2",
+    "foreground": "#343146",
+    "accent": "#6048b0"
+  },
+  "scenes": {
+    "desktop.library": {
+      "widgets": {
+        "version": 1,
+        "rows": 1,
+        "desk": {
+          "stage": {
+            "presentation": "dashboard",
+            "mask": "round",
+            "shadow": true
+          },
+          "shelf": {
+            "on_hover": true,
+            "format": "square",
+            "artwork": "square",
+            "matte": 2,
+            "recipe": "panel",
+            "effect": "lift",
+            "gap": 3,
+            "radius": 5,
+            "highlights": false,
+            "console": {
+              "columns": 4,
+              "dots": true,
+              "raised": true,
+              "halo": true,
+              "immersive": true,
+              "social_header": true,
+              "compact_player": true,
+              "resume_icon": true,
+              "banner_span": 3
+            }
+          }
+        },
+        "tiles": [
+          {
+            "layout": {
+              "cell": 0
+            },
+            "parts": [
+              {
+                "source": "resume"
+              }
+            ],
+            "finish": "outline",
+            "span": 3
+          },
+          {
+            "layout": {
+              "cell": 3
+            },
+            "parts": [
+              {
+                "source": "music"
+              }
+            ],
+            "finish": "outline",
+            "span": 3
+          },
+          {
+            "layout": {
+              "cell": 12
+            },
+            "parts": [
+              {
+                "source": "selection"
+              }
+            ],
+            "finish": "outline",
+            "span": 3
+          },
+          {
+            "layout": {
+              "cell": 15
+            },
+            "parts": [
+              {
+                "source": "friends"
+              }
+            ],
+            "finish": "outline",
+            "span": 3
+          }
+        ]
+      }
+    }
+  }
+}

@@ -789,6 +789,13 @@ Expand the destination list to add missing screens in one undoable edit. The com
 
 ### Desktop library widgets
 
+Use the [Soft Console manifest](soft-console/manifest.json) for a complete example.
+In `desk.shelf.console`, set `columns` (2–6, default 4) and `banner_span` (0–columns, zero keeps the tile width).
+The switches default to false. Use `dots`, `raised` and `halo` for the background, card depth and focus ring.
+Use `immersive` to collapse the toolbar and sidebar, `social_header` to move a friends tile into the header,
+`compact_player` for a single playback action and `resume_icon` for a badge when space permits.
+
+
 Place a version 1 panel under `scenes["desktop.library"].widgets`. The desktop
 library renders it above the virtual collection when layout is enabled. Search,
 focus mode and the open drawer keep the collection unobstructed. A local

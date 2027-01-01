@@ -239,7 +239,7 @@ For supported Windows games, **OptiScaler** lets you switch between DLSS, FSR an
 
 ## Make it yours
 
-Pick a palette and see how it looks on your own shelf. [Theme and layout packs](docs/EXTENSIONS.md) can change fonts, icons, controller prompts and sounds, too.
+Pick a palette and see how it looks on your own shelf. [Theme and layout packs](docs/THEMES.md) ([Portugues](docs/THEMES.pt-BR.md)) customize both Desktop and Big Screen layouts, fonts, icons, controller prompts and sounds. See [docs/EXTENSIONS.md](docs/EXTENSIONS.md) for the extension and pack architecture.
 
 <p align="center">
   <img src="docs/tour/themes.webp" width="648" alt="The library preview changes as Catppuccin, Solarized and Gruvbox palettes are selected.">

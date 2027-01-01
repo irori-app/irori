@@ -9,6 +9,7 @@ use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
 use irori_core::{GameId, GameInfo};
 use irori_packs::scenes::templates::Slot;
 use irori_settings_schema::settings::widgets::View;
+gpui_kit::actions!(library_shelf, [ToggleShelfToolbar]);
 pub(crate) type ShelfFn = fn(
     &mut Option<AnyView>,
     bool,

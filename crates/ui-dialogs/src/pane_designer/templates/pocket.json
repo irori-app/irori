@@ -1,82 +1,22 @@
 {
+  "version": 1,
+  "rows": 1,
   "desk": {
-    "stage": {
-      "panes": {},
-      "presentation": "minimal",
-      "rail": "native",
-      "entrance": "native",
-      "mask": "round",
-      "shadow": false,
-      "gradient": false,
-      "follow_orbit": false,
-      "links": {},
-      "timing": {}
-    },
+    "stage": {"presentation": "minimal", "mask": "round"},
     "shelf": {
       "format": "wide",
       "artwork": "banner",
       "installed": true,
       "recipe": "panel",
-      "effect": "outline",
-      "playback": "inherit",
       "gap": 1,
       "radius": 4,
       "titles": true,
-      "tint": false,
       "highlights": false,
       "economy": true
     }
   },
-  "version": 1,
   "tiles": [
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 0,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "resume",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "plain",
-      "span": 3
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 3,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "clock",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "plain",
-      "span": 3
-    }
-  ],
-  "rows": 1
+    {"layout": {"cell": 0}, "parts": [{"source": "resume"}], "span": 3},
+    {"layout": {"cell": 3}, "parts": [{"source": "clock"}], "span": 3}
+  ]
 }

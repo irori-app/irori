@@ -55,13 +55,13 @@ pub(super) fn finish(
     frame.child(tile)
 }
 pub(super) fn dots(cx: &App) -> impl IntoElement {
-    let tint = cx.theme().foreground.opacity(0.08);
+    let tint = cx.theme().foreground.opacity(0.12);
     gpui_kit::canvas(
         |_, _, _| {},
         move |bounds, _, w, _| {
             use gpui_kit::{Bounds, fill, point, size};
             let step = w.rem_size() * 1.12;
-            let r = step * 0.065;
+            let r = step * 0.085;
             for y in 0..(bounds.size.height / step).min(96.) as usize {
                 for x in 0..(bounds.size.width / step).min(192.) as usize {
                     let origin =

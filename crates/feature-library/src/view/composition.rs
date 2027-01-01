@@ -25,10 +25,10 @@ impl LibraryView {
         use irori_settings_schema::settings::widgets::Recipe::Classic;
         let dashboard = scene::dashboard(cx);
         self.board.orbit_game = None;
-        if dashboard
+        let classic = dashboard
             .as_ref()
-            .is_none_or(|p| p.desk.shelf.recipe == Classic)
-        {
+            .is_none_or(|p| p.desk.shelf.recipe == Classic);
+        if classic {
             self.shelf = None;
         }
         let Some(panel) = dashboard.filter(|_| {
@@ -38,12 +38,16 @@ impl LibraryView {
         }) else {
             return self.widget_sections(window, cx);
         };
-        if panel.desk.shelf.recipe != Classic
+        if !classic
             && self.layout == LibraryLayout::Grid
             && !self.widget_home
             && let Some(draw) = irori_ui::hooks::addons::hook(cx, |h| h.library_shelf)
         {
-            let header = self.render_header(true, window, cx);
+            let hidden =
+                panel.desk.shelf.console.is_some_and(|s| s.immersive) && !self.shelf_toolbar;
+            let header = (!hidden)
+                .then(|| self.render_header(true, window, cx))
+                .flatten();
             let focus_grid = self.grid_focus.is_focused(window)
                 || self.focus_handle.is_focused(window)
                 || self.shelf.is_none() && window.focused(cx).is_none();
@@ -77,21 +81,16 @@ impl LibraryView {
         let mut parts = Vec::with_capacity(2);
         parts.extend(self.render_header(false, window, cx));
         let body = self.render_body(window, cx);
-        if self.board_active() {
+        let dock = if self.board_active() {
             parts.push(self.render_board(body, window, cx));
-            if self.board.style.dock == Some(Dock::End) {
-                parts.reverse();
-            }
-            return parts;
-        }
-        parts.push(irori_ui::pack_theme::library::spotlight(
-            body,
-            style,
-            self.spotlight_game(),
-            window,
-            cx,
-        ));
-        if style.dock == Some(Dock::End) {
+            self.board.style.dock
+        } else {
+            let game = self.spotlight_game();
+            let spotlight = irori_ui::pack_theme::library::spotlight;
+            parts.push(spotlight(body, style, game, window, cx));
+            style.dock
+        };
+        if dock == Some(Dock::End) {
             parts.reverse()
         }
         parts

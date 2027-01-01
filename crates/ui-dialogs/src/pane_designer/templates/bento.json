@@ -1,17 +1,8 @@
 {
+  "version": 1,
+  "rows": 1,
   "desk": {
-    "stage": {
-      "panes": {},
-      "presentation": "dashboard",
-      "rail": "native",
-      "entrance": "native",
-      "mask": "round",
-      "shadow": true,
-      "gradient": false,
-      "follow_orbit": false,
-      "links": {},
-      "timing": {}
-    },
+    "stage": {"presentation": "dashboard", "mask": "round", "shadow": true},
     "shelf": {
       "on_hover": true,
       "format": "square",
@@ -19,113 +10,14 @@
       "installed": true,
       "recipe": "panel",
       "effect": "zoom",
-      "playback": "inherit",
       "gap": 3,
-      "radius": 3,
-      "titles": false,
-      "tint": false,
-      "highlights": false,
-      "economy": false
+      "highlights": false
     }
   },
-  "version": 1,
   "tiles": [
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 0,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "resume",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "outline",
-      "span": 2
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 4,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "random",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "outline",
-      "span": 2
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 6,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "clock",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "outline",
-      "span": 2
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 16,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "latest",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "outline",
-      "span": 2
-    }
-  ],
-  "rows": 1
+    {"layout": {"cell": 0}, "parts": [{"source": "resume"}], "finish": "outline", "span": 2},
+    {"layout": {"cell": 4}, "parts": [{"source": "random"}], "finish": "outline", "span": 2},
+    {"layout": {"cell": 6}, "parts": [{"source": "clock"}], "finish": "outline", "span": 2},
+    {"layout": {"cell": 16}, "parts": [{"source": "latest"}], "finish": "outline", "span": 2}
+  ]
 }

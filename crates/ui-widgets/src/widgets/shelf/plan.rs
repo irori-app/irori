@@ -332,6 +332,14 @@ pub fn build(
                 widgets(&mut g);
             }
         }
+        // Keep one breathing space at the end of a full banner row.
+        // Local placements and explicit tiles have already claimed their cells.
+        if !editing && shelf.console.is_some_and(|s| usize::from(s.banner_span)+1==cols)
+            && g.occupied.get(3*cols-1)==Some(&false)
+            && g.result.pages.first().is_some_and(|page|page.iter().any(|c|
+                c.cell==2*cols && c.w==cols-1 && matches!(c.kind,Kind::Widget(i) if panel.tiles[i].parts.first().is_some_and(|p|p.source==Source::Selection)))) {
+            g.put(Kind::Empty,None,Some(12+cols-1),(1,1));
+        }
         for n in available {
             if !excluded.contains(&n) {
                 g.put(Kind::Game(n, None), None, None, shelf.format.cells())

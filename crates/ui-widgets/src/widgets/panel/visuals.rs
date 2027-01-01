@@ -193,17 +193,19 @@ pub(super) fn dashboard_banner(
             .as_deref()
             .or(item.art_icon.as_deref())
             .or_else(|| item.cover_art())
+            .or_else(|| item.wide_cover_art())
         && let Some(icon) = crate::host::components::art_img(url, 128, true, cx)
+            .or_else(|| crate::host::components::art_img(url, 640, true, cx))
     {
         banner = banner.child(
             div()
                 .absolute()
                 .left_2()
-                .top_2()
+                .bottom_2()
                 .rounded_lg()
                 .shadow_md()
                 .child(
-                    icon.size(rems(2.65))
+                    icon.size(rems(3.6))
                         .rounded_lg()
                         .object_fit(ObjectFit::Cover),
                 ),

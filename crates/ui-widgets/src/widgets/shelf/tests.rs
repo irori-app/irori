@@ -450,6 +450,20 @@ fn console_header_and_banner_keep_all_games_reachable() {
                 .flatten()
                 .any(|c| c.kind == plan::Kind::Widget(3))
         );
+        if cols == 4 {
+            assert!(
+                m.pages[0]
+                    .iter()
+                    .any(|c| c.cell == 11 && c.kind == plan::Kind::Empty)
+            );
+            assert_eq!(
+                m.pages[0]
+                    .iter()
+                    .filter(|c| matches!(c.kind, plan::Kind::Game(..)))
+                    .count(),
+                4
+            );
+        }
         assert_eq!(
             m.pages[0]
                 .iter()

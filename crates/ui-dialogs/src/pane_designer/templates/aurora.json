@@ -1,17 +1,8 @@
 {
+  "version": 1,
+  "rows": 1,
   "desk": {
-    "stage": {
-      "panes": {},
-      "presentation": "dashboard",
-      "rail": "native",
-      "entrance": "native",
-      "mask": "round",
-      "shadow": true,
-      "gradient": true,
-      "follow_orbit": false,
-      "links": {},
-      "timing": {}
-    },
+    "stage": {"presentation": "dashboard", "mask": "round", "shadow": true, "gradient": true},
     "shelf": {
       "on_hover": true,
       "format": "round",
@@ -19,89 +10,14 @@
       "matte": 2,
       "recipe": "panel",
       "effect": "glow",
-      "playback": "inherit",
       "gap": 4,
       "radius": 6,
-      "titles": false,
-      "tint": false,
-      "highlights": false,
-      "economy": false
+      "highlights": false
     }
   },
-  "version": 1,
   "tiles": [
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 0,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "clock",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "plain",
-      "span": 2
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 2,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "activity",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "plain",
-      "span": 2
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 4,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "music",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "plain",
-      "span": 2
-    }
-  ],
-  "rows": 1
+    {"layout": {"cell": 0}, "parts": [{"source": "clock"}], "span": 2},
+    {"layout": {"cell": 2}, "parts": [{"source": "activity"}], "span": 2},
+    {"layout": {"cell": 4}, "parts": [{"source": "music"}], "span": 2}
+  ]
 }

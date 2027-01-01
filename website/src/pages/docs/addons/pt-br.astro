@@ -1,0 +1,11 @@
+---
+// Older clients link here with topic fragments. Serve the same guide so the
+// browser can scroll straight to the requested heading even without scripts.
+import Doc from '../../../views/Doc.astro'
+import { entries, slugOf } from '../../../lib/pages'
+
+const entry = (await entries('docs', 'en')).find((item) => slugOf(item.id) === 'addons')
+if (!entry) throw new Error('Missing Addons guide')
+---
+
+<Doc locale="en" entry={entry} />
