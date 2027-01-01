@@ -572,7 +572,14 @@ impl SettingsForm {
             && (fields[0].section == crate::registry::FieldSection::Appearance
                 || matches!(
                     self.subtab,
-                    Some("app" | "library" | "big-picture" | "downloads" | "integrations")
+                    Some(
+                        "app"
+                            | "recovery"
+                            | "library"
+                            | "big-picture"
+                            | "downloads"
+                            | "integrations"
+                    )
                 ))
         {
             return Some(self.preferences(fields, window, cx));

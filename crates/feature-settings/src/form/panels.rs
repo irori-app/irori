@@ -175,10 +175,7 @@ impl SettingsForm {
                 cx.new(|cx| crate::screenscraper::ScreenScraperPanel::new(window, cx))
                     .into(),
             ),
-            PanelKind::LibraryFolders => Some(
-                cx.new(|cx| crate::library_folders::LibraryFoldersPanel::new(window, cx))
-                    .into(),
-            ),
+            PanelKind::LibraryFolders => None, // The storage workspace owns the editor.
             PanelKind::RemovedGames => {
                 let lib = irori_ui::models(cx).library.clone();
                 self.removed_games_visible =

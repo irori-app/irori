@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "Налаштувати {title}",
   "bigpicture.quick.customize": "Налаштувати",
   "bigpicture.quick.device": "Пристрій",
+  "bigpicture.quick.disconnect_confirm": "Підтвердити відключення {name}?",
   "bigpicture.quick.disconnect_controller": "Від’єднати {name}",
   "bigpicture.quick.dsu_configure_emulators": "Налаштувати емулятори для руху",
   "bigpicture.quick.dsu_server": "Сервер руху (DSU / Cemuhook)",

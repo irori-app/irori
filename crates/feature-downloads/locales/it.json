@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Media",
   "manage.downloads.telemetry.peak": "Picco",
   "manage.downloads.undo": "Annulla",
+  "manage.downloads.unlimited": "Illimitata",
   "manage.downloads.update_all": "Aggiorna tutto ({count})",
   "manage.downloads.update_all_failed": "Impossibile mettere in coda gli aggiornamenti",
   "manage.downloads.web.add_to_library": "Aggiungi alla libreria…",

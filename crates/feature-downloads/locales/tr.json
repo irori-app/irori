@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Ort.",
   "manage.downloads.telemetry.peak": "Tepe",
   "manage.downloads.undo": "Geri al",
+  "manage.downloads.unlimited": "Sınırsız",
   "manage.downloads.update_all": "Tümünü güncelle ({count})",
   "manage.downloads.update_all_failed": "Güncellemeler sıraya eklenemedi",
   "manage.downloads.web.add_to_library": "Kütüphaneye ekle…",

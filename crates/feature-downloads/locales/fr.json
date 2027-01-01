@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Moy.",
   "manage.downloads.telemetry.peak": "Pic",
   "manage.downloads.undo": "Annuler",
+  "manage.downloads.unlimited": "Illimité",
   "manage.downloads.update_all": "Tout mettre à jour ({count})",
   "manage.downloads.update_all_failed": "Impossible de mettre les mises à jour en file d’attente",
   "manage.downloads.web.add_to_library": "Ajouter à la bibliothèque…",

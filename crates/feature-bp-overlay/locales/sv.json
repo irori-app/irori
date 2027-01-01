@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "Konfigurera {title}",
   "bigpicture.quick.customize": "Anpassa",
   "bigpicture.quick.device": "Enhet",
+  "bigpicture.quick.disconnect_confirm": "Bekräfta frånkoppling av {name}?",
   "bigpicture.quick.disconnect_controller": "Koppla från {name}",
   "bigpicture.quick.dsu_configure_emulators": "Konfigurera emulatorer for rorelse",
   "bigpicture.quick.dsu_server": "Rorelseserver (DSU / Cemuhook)",

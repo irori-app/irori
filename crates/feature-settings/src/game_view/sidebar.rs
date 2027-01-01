@@ -455,6 +455,13 @@ impl GameSettingsView {
                     cx,
                 ))
             })
+            .child(
+                div()
+                    .px_2()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t("settings.nav.game_scope")),
+            )
             .child(list)
             .child(highlight_footer)
             .child(irori_ui::focus_zones::track_zone_bounds(

@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Prom.",
   "manage.downloads.telemetry.peak": "Pico",
   "manage.downloads.undo": "Deshacer",
+  "manage.downloads.unlimited": "Sin límite",
   "manage.downloads.update_all": "Actualizar todo ({count})",
   "manage.downloads.update_all_failed": "No se pudieron poner en cola las actualizaciones",
   "manage.downloads.web.add_to_library": "Añadir a la biblioteca…",

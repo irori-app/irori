@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "平均",
   "manage.downloads.telemetry.peak": "峰值",
   "manage.downloads.undo": "撤销",
+  "manage.downloads.unlimited": "无限制",
   "manage.downloads.update_all": "全部更新（{count}）",
   "manage.downloads.update_all_failed": "无法将更新加入队列",
   "manage.downloads.web.add_to_library": "添加到库…",

@@ -73,11 +73,9 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "panel.screenscraper"
         | "iroriUi.programIconArt"
         | "iroriUi.animatedArtwork" => Some("artwork"),
-        "githubApiToken" => Some("integrations"),
-        "defaultSteamPath"
-        | "action.open-windows-files"
-        | "allowInstallationBrokenAnticheat"
-        | "action.reset-settings" => Some("app"),
+        "githubApiToken" | "defaultSteamPath" => Some("integrations"),
+        "action.open-windows-files" | "allowInstallationBrokenAnticheat" => Some("app"),
+        "action.reset-settings" => Some("recovery"),
         // Relocated to their dedicated pages (`Logs`, `Storage`, `Wine & Proton`).
         "disableLogs"
         | "iroriShowLogOnLaunch"
@@ -222,8 +220,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriAchievementNotices"
         | "iroriAchievementToast.overGame"
         | "iroriFileAchievements"
-        | "panel.achievement-details"
-        | "discordRPC"
+        | "panel.achievement-details" => Some("app"),
+        "discordRPC"
         | "discordClientId"
         | "iroriSunshine.enabled"
         | "iroriSunshine.games"

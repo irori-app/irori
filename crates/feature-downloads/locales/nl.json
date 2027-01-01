@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Gem.",
   "manage.downloads.telemetry.peak": "Piek",
   "manage.downloads.undo": "Ongedaan maken",
+  "manage.downloads.unlimited": "Onbeperkt",
   "manage.downloads.update_all": "Alles bijwerken ({count})",
   "manage.downloads.update_all_failed": "Kan updates niet in de wachtrij zetten",
   "manage.downloads.web.add_to_library": "Toevoegen aan bibliotheek…",

@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "{title} ayarları",
   "bigpicture.quick.customize": "Özelleştir",
   "bigpicture.quick.device": "Cihaz",
+  "bigpicture.quick.disconnect_confirm": "{name} bağlantısı kesilsin mi?",
   "bigpicture.quick.disconnect_controller": "{name} bağlantısını kes",
   "bigpicture.quick.dsu_configure_emulators": "Emulatorleri hareket icin yapilandir",
   "bigpicture.quick.dsu_server": "Hareket sunucusu (DSU / Cemuhook)",

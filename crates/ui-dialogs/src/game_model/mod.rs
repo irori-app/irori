@@ -6,6 +6,7 @@ pub mod achievements;
 pub mod compat_badges;
 pub mod compat_source;
 pub mod hooks;
+pub mod install;
 pub mod load;
 pub mod offline_detect;
 pub mod sizes;

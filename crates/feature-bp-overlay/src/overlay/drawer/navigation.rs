@@ -91,6 +91,10 @@ impl OverlayDrawerView {
     }
 
     pub(crate) fn on_gamepad_input(&mut self, input: GamepadInput, cx: &mut Context<Self>) {
+        if !matches!(input, GamepadInput::Confirm) && self.disconnect.is_armed() {
+            self.disconnect.clear();
+            cx.notify();
+        }
         if self.stack.current().is_keyboard() {
             self.handle_osk_input(input, cx);
             return;
@@ -171,6 +175,9 @@ impl OverlayDrawerView {
     }
 
     pub(crate) fn activate_row(&mut self, row: DrawerRow, cx: &mut Context<Self>) {
+        if !matches!(row, DrawerRow::DisconnectController { .. }) {
+            self.disconnect.clear();
+        }
         if self.handle_menu_or_game_action(&row, cx) {
             return;
         }

@@ -17,7 +17,8 @@ use irori_ui::i18n::t;
 use irori_ui::{backend, models, nav};
 
 use gpui_kit::AppContext as _;
-mod addons;
+use irori_ui_dialogs::local_addons as addons;
+mod families;
 mod lazy;
 mod routing;
 mod search;
@@ -287,7 +288,18 @@ impl SettingsView {
             self.content_focus.focus(window, cx);
         }
         if sync_nav {
-            self.sync_settings_route(nav::Route::Settings(section.id().into()), cx);
+            let route = match section {
+                SettingsSection::General => self.general_tab.into(),
+                SettingsSection::Media if self.app_form.read(cx).playback_selected() => {
+                    "media/display".into()
+                }
+                SettingsSection::GameDefaults => {
+                    format!("game-defaults/{}", self.defaults_tab).into()
+                }
+                SettingsSection::Controller => format!("controller/{}", self.controller_tab).into(),
+                _ => section.id().into(),
+            };
+            self.sync_settings_route(nav::Route::Settings(route), cx);
         }
         cx.notify();
     }
@@ -394,14 +406,6 @@ impl SettingsView {
                     .child(PageHeader::new(section.label()))
                     .into_any_element(),
             }
-        } else if section == SettingsSection::Logs {
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .p_5()
-                .children(self.log.clone())
-                .into_any_element()
         } else {
             v_flex()
                 .flex_1()
@@ -435,6 +439,15 @@ impl SettingsView {
         searching: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
+        if !searching && self.section == SettingsSection::Logs {
+            return div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .p_4()
+                .child(body)
+                .into_any_element();
+        }
         let content = v_flex()
             .w_full()
             .max_w(width)
@@ -492,11 +505,9 @@ impl Render for SettingsView {
             _ => section.id(),
         };
         let content: AnyElement = if !searching
-            && (section.is_embedded()
-                || matches!(
-                    section,
-                    SettingsSection::Logs | SettingsSection::PerformanceHud
-                )) {
+            && (section.is_embedded() || matches!(section, SettingsSection::PerformanceHud))
+            && !(section == SettingsSection::Addons && self.addons_view.is_none())
+        {
             self.embedded_content(section, cx)
         } else {
             let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
@@ -505,9 +516,14 @@ impl Render for SettingsView {
                     || (section == SettingsSection::GameDefaults
                         && matches!(self.defaults_tab, "performance" | "gamescope"))))
             .then(|| self.render_subtabs(cx))
-            .flatten();
+            .flatten()
+            .or_else(|| (!searching).then(|| self.family_tabs(cx)).flatten());
             let title = if searching {
                 t("settings.common.search_results")
+            } else if self.in_system() {
+                t("settings.group.system")
+            } else if section == SettingsSection::Media {
+                t("settings.group.library")
             } else {
                 let id = match (section, subtab) {
                     (SettingsSection::GameDefaults, "gamescope") => "performance",
@@ -528,6 +544,9 @@ impl Render for SettingsView {
                 .unwrap_or_else(|| section.label())
             };
             let mut page_header = PageHeader::new(title);
+            if !searching && section == SettingsSection::GameDefaults {
+                page_header = page_header.description(t("settings.nav.default_scope"));
+            }
             if let Some(actions) = header_actions {
                 page_header = page_header.action(actions);
             }
@@ -566,6 +585,9 @@ impl Render for SettingsView {
                     }
                     SettingsSection::Backup => {
                         opt_el(self.backup.clone().map(IntoElement::into_any_element))
+                    }
+                    SettingsSection::Logs => {
+                        opt_el(self.log.clone().map(IntoElement::into_any_element))
                     }
                     SettingsSection::About => {
                         opt_el(self.about_system.clone().map(IntoElement::into_any_element))

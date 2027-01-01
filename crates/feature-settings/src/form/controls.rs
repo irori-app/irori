@@ -30,6 +30,9 @@ impl SettingsForm {
             }
         };
         let is_changed_filter = matches!(self.filter, FormFilter::Changed);
+        let changed_only = self.highlight_changed
+            && !matches!(self.target, FormTarget::Game(_))
+            && matches!(&self.filter,FormFilter::Query(q) if q==t("settings.nav.changed_only").as_ref());
         self.fields.iter().copied().filter(move |f| {
             let base_ctx = irori_settings_registry::form_rules::BaseVisibilityCtx {
                 target: &target_kind,
@@ -106,6 +109,7 @@ impl SettingsForm {
                     f.path.starts_with("iroriAmbientMedia.")
                         || !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
                 }
+                FormFilter::Query(_) if changed_only => self.changed_app_fields.contains(f.path),
                 FormFilter::Query(q) => self.matches_search_query(f, q),
                 FormFilter::Changed => self.is_overridden(f),
             }

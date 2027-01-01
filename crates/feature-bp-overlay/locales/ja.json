@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "{title} の設定",
   "bigpicture.quick.customize": "カスタマイズ",
   "bigpicture.quick.device": "デバイス",
+  "bigpicture.quick.disconnect_confirm": "{name} の切断を確定しますか？",
   "bigpicture.quick.disconnect_controller": "{name} の接続を解除",
   "bigpicture.quick.dsu_configure_emulators": "エミュレーターのモーションを設定",
   "bigpicture.quick.dsu_server": "モーションサーバー (DSU / Cemuhook)",

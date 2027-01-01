@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "配置 {title}",
   "bigpicture.quick.customize": "自定义",
   "bigpicture.quick.device": "设备",
+  "bigpicture.quick.disconnect_confirm": "确认断开 {name}？",
   "bigpicture.quick.disconnect_controller": "断开 {name}",
   "bigpicture.quick.dsu_configure_emulators": "为模拟器配置体感",
   "bigpicture.quick.dsu_server": "体感服务器 (DSU / Cemuhook)",

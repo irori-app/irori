@@ -12,8 +12,8 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
-    alert::Alert, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, alert::Alert, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -27,7 +27,6 @@ use irori_ui::components::{Pill, capsule_input_shell, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
-use irori_ui::{Route, navigate};
 
 use super::{InstallSheet, nothing_to_install_text};
 use crate::hooks::AnticheatStatus;
@@ -247,10 +246,14 @@ impl InstallSheet {
                         .child(
                             cap_btn("open-advanced", t("game.install.open_settings"))
                                 .outline()
-                                .on_click(|_, w, cx| {
-                                    w.close_dialog(cx);
-                                    navigate(Route::Settings("advanced/compat".into()), cx);
-                                }),
+                                .on_click(cx.listener(|_, _, w, cx| {
+                                    super::preferences::visit(
+                                        cx.entity(),
+                                        "field:allowInstallationBrokenAnticheat",
+                                        w,
+                                        cx,
+                                    );
+                                })),
                         );
                 }
                 out.push(col.into_any_element());
@@ -392,6 +395,17 @@ impl InstallSheet {
                             .min_w_0()
                             .child(Input::new(&self.path).appearance(false)),
                     ),
+            )
+            .child(
+                Button::new("install-destinations")
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::Settings)
+                    .tooltip(t("game.install.folders"))
+                    .accessibility_label(t("game.install.folders"))
+                    .on_click(cx.listener(|_, _, w, cx| {
+                        super::preferences::visit(cx.entity(), "storage/folders", w, cx)
+                    })),
             )
             .child(
                 Button::new("browse-install-dir")

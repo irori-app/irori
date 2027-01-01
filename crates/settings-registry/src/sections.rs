@@ -8,6 +8,13 @@ use irori_ui::nav;
 use crate::FieldSection;
 use crate::english;
 
+/// Artwork controls shown alongside playback and audio.
+pub const PLAYBACK_IMAGES: [&str; 3] = [
+    "iroriPhysicalMediaLogos",
+    "iroriUi.programIconArt",
+    "iroriUi.animatedArtwork",
+];
+
 /// Sections of the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingsSection {
@@ -188,6 +195,7 @@ impl SettingsSection {
     pub fn home_for_spec(spec: &crate::FieldSpec) -> (Self, Option<&'static str>) {
         match spec.path {
             "disableLogs" | "iroriShowLogOnLaunch" => (SettingsSection::Logs, None),
+            "panel.libraryFolders" => (SettingsSection::Storage, Some("folders")),
             "iroriArtCacheLimit" => (SettingsSection::Storage, Some("cleanup")),
             "iroriCompatToolsPath"
             | "defaultWinePrefixDir"
@@ -197,7 +205,12 @@ impl SettingsSection {
             _ => {
                 let tab = crate::layout::subtab_of(spec);
                 if tab == Some("artwork") {
-                    (Self::Media, None)
+                    let display = spec.path.starts_with("iroriAmbientMedia.")
+                        || PLAYBACK_IMAGES.contains(&spec.path);
+                    (
+                        Self::Media,
+                        Some(if display { "display" } else { "library" }),
+                    )
                 } else if spec.section == FieldSection::Advanced {
                     (Self::General, tab)
                 } else {

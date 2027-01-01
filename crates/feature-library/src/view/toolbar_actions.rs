@@ -98,10 +98,6 @@ impl LibraryView {
         });
 
         let c = UiColors::of(cx);
-        let magenta = cx.theme().magenta;
-        let view = cx.entity().downgrade();
-        let menu_view = view.clone();
-
         h_flex()
             .debug_selector(|| "library-header-actions".into())
             .gap_1p5()
@@ -117,6 +113,18 @@ impl LibraryView {
                         .child(label),
                 )
                 .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
+            })
+            .when(active_tab == Some(crate::views::TabKey::Emulated), |v| {
+                v.child(
+                    Button::new("library-emulators")
+                        .small()
+                        .ghost()
+                        .rounded_full()
+                        .icon(IconName::Gamepad2)
+                        .tooltip(t("library.header.emulators"))
+                        .accessibility_label(t("library.header.emulators"))
+                        .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Emulators, cx)),
+                )
             })
             .child(
                 Button::new("library-refresh")
@@ -134,114 +142,136 @@ impl LibraryView {
                     .loading(refreshing)
                     .on_click(|_, _, cx| irori_ui::models::refresh_library(false, cx)),
             )
-            .child(
-                Button::new("library-add-game")
-                    .debug_selector(|| "library-add-game".into())
-                    .small()
-                    .when(self.add_open, |b| b.primary())
-                    .when(!self.add_open, |b| b.outline())
-                    .rounded_full()
-                    .icon(IconName::Plus)
-                    .dropdown_caret(true)
-                    .when(!compact, |b| b.label(t("library.header.add")))
-                    .when(compact, |b| {
-                        // Override gpui-component's square icon-only `size_6()` width so
-                        // both the Plus icon and dropdown caret fit unclipped inside the pill.
-                        b.w_auto()
-                            .px_2()
-                            .accessibility_label(t("library.header.add_game"))
-                            .tooltip(t("library.header.add_game"))
-                    })
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
-                        use gpui_kit::AppContext as _;
-                        let count = cx.new(|cx| {
-                            let b = irori_ui::backend(cx);
-                            let task = irori_ui::run(cx, async move {
-                                let other = b.clone();
-                                Ok(b.spawn_blocking(move || other.duplicate_games().len())
-                                    .await?)
-                            });
-                            cx.spawn(async move |weak, cx| {
-                                if let Ok(n) = task.await
-                                    && n > 0
-                                {
-                                    weak.update(cx, |this: &mut DuplicateCount, cx| {
-                                        this.0 = n;
-                                        cx.notify();
-                                    })
-                                    .ok();
-                                }
-                            })
-                            .detach();
-                            DuplicateCount(0)
-                        });
-                        let view = view.clone();
-                        let item = |icon: IconName, tint: Hsla, key: &'static str| {
-                            let label: SharedString = t(key);
-                            PopupMenuItem::element(move |_: &mut Window, cx: &mut App| {
-                                helpers::add_game_menu_row(icon, tint, label.clone(), cx)
-                            })
-                        };
-                        type OpenAction = (IconName, Hsla, &'static str, fn(&mut Window, &mut App));
-                        let open_actions: [OpenAction; 3] = [
-                            (
-                                IconName::Plus,
-                                c.primary,
-                                "library.header.add_game",
-                                irori_ui::import_dialogs::open_add_game_dialog,
-                            ),
-                            (
-                                IconName::Sparkles,
-                                magenta,
-                                "library.collection.new_button",
-                                |w, cx| dialogs::collection::open_collection_dialog(None, w, cx),
-                            ),
-                            (
-                                IconName::FolderPlus,
-                                c.info,
-                                "library.sideload.scan_folder_chip",
-                                irori_ui::import_dialogs::open_add_folder_dialog,
-                            ),
-                        ];
-                        for (ix, (icon, tint, key, open)) in open_actions.into_iter().enumerate() {
-                            if ix == 2 {
-                                menu = menu.separator();
-                            }
-                            menu = menu
-                                .item(item(icon, tint, key).on_click(move |_, w, cx| open(w, cx)));
-                        }
-                        if gog_signed_in {
-                            menu = menu.item(
-                                item(
-                                    IconName::FolderInput,
-                                    c.success,
-                                    "library.header.import_installers",
-                                )
-                                .on_click(move |_, _, cx| {
-                                    view.update(cx, |_, cx| {
-                                        cx.emit(LibraryEvent::RequestImportInstallers)
-                                    })
-                                    .ok();
-                                }),
-                            );
-                        }
-                        menu.separator().item(
-                            PopupMenuItem::element(move |_, _| count.clone()).on_click(
-                                |_, window, cx| {
-                                    dialogs::duplicates::open_duplicates_dialog(window, cx)
-                                },
-                            ),
-                        )
-                    })
-                    .on_open_change(move |open, _, cx| {
-                        menu_view
-                            .update(cx, |v, cx| {
-                                v.add_open = *open;
+            .child(self.add_menu(compact, gog_signed_in, cx))
+            .into_any_element()
+    }
+
+    fn add_menu(
+        &self,
+        compact: bool,
+        gog_signed_in: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let c = UiColors::of(cx);
+        let magenta = cx.theme().magenta;
+        let view = cx.entity().downgrade();
+        let menu_view = view.clone();
+
+        Button::new("library-add-game")
+            .debug_selector(|| "library-add-game".into())
+            .small()
+            .when(self.add_open, |b| b.primary())
+            .when(!self.add_open, |b| b.outline())
+            .rounded_full()
+            .icon(IconName::Plus)
+            .dropdown_caret(true)
+            .when(!compact, |b| b.label(t("library.header.add")))
+            .when(compact, |b| {
+                // Override gpui-component's square icon-only `size_6()` width so
+                // both the Plus icon and dropdown caret fit unclipped inside the pill.
+                b.w_auto()
+                    .px_2()
+                    .accessibility_label(t("library.header.add_game"))
+                    .tooltip(t("library.header.add_game"))
+            })
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
+                use gpui_kit::AppContext as _;
+                let count = cx.new(|cx| {
+                    let b = irori_ui::backend(cx);
+                    let task = irori_ui::run(cx, async move {
+                        let other = b.clone();
+                        Ok(b.spawn_blocking(move || other.duplicate_games().len())
+                            .await?)
+                    });
+                    cx.spawn(async move |weak, cx| {
+                        if let Ok(n) = task.await
+                            && n > 0
+                        {
+                            weak.update(cx, |this: &mut DuplicateCount, cx| {
+                                this.0 = n;
                                 cx.notify();
                             })
                             .ok();
-                    }),
-            )
-            .into_any_element()
+                        }
+                    })
+                    .detach();
+                    DuplicateCount(0)
+                });
+                let view = view.clone();
+                let item = |icon: IconName, tint: Hsla, key: &'static str| {
+                    let label: SharedString = t(key);
+                    PopupMenuItem::element(move |_: &mut Window, cx: &mut App| {
+                        helpers::add_game_menu_row(icon, tint, label.clone(), cx)
+                    })
+                };
+                type OpenAction = (IconName, Hsla, &'static str, fn(&mut Window, &mut App));
+                let open_actions: [OpenAction; 3] = [
+                    (
+                        IconName::Plus,
+                        c.primary,
+                        "library.header.add_game",
+                        irori_ui::import_dialogs::open_add_game_dialog,
+                    ),
+                    (
+                        IconName::Sparkles,
+                        magenta,
+                        "library.collection.new_button",
+                        |w, cx| dialogs::collection::open_collection_dialog(None, w, cx),
+                    ),
+                    (
+                        IconName::FolderPlus,
+                        c.info,
+                        "library.sideload.scan_folder_chip",
+                        irori_ui::import_dialogs::open_add_folder_dialog,
+                    ),
+                ];
+                for (ix, (icon, tint, key, open)) in open_actions.into_iter().enumerate() {
+                    if ix == 2 {
+                        menu = menu.separator();
+                    }
+                    menu = menu.item(item(icon, tint, key).on_click(move |_, w, cx| open(w, cx)));
+                }
+                if gog_signed_in {
+                    menu = menu.item(
+                        item(
+                            IconName::FolderInput,
+                            c.success,
+                            "library.header.import_installers",
+                        )
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |_, cx| cx.emit(LibraryEvent::RequestImportInstallers))
+                                .ok();
+                        }),
+                    );
+                }
+                menu = menu.separator().item(
+                    item(IconName::Gamepad2, c.primary, "library.header.emulators")
+                        .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Emulators, cx)),
+                );
+                if !models(cx).library.read(cx).user.removed.is_empty() {
+                    menu = menu.item(
+                        item(IconName::RotateCcw, c.success, "library.header.removed").on_click(
+                            |_, _, cx| {
+                                irori_ui::navigate(
+                                    irori_ui::Route::Settings("field:panel.removedGames".into()),
+                                    cx,
+                                )
+                            },
+                        ),
+                    );
+                }
+                menu.separator()
+                    .item(PopupMenuItem::element(move |_, _| count.clone()).on_click(
+                        |_, window, cx| dialogs::duplicates::open_duplicates_dialog(window, cx),
+                    ))
+            })
+            .on_open_change(move |open, _, cx| {
+                menu_view
+                    .update(cx, |v, cx| {
+                        v.add_open = *open;
+                        cx.notify();
+                    })
+                    .ok();
+            })
     }
 }

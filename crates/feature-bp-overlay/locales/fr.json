@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "Configurer {title}",
   "bigpicture.quick.customize": "Personnaliser",
   "bigpicture.quick.device": "Appareil",
+  "bigpicture.quick.disconnect_confirm": "Confirmer la déconnexion de {name} ?",
   "bigpicture.quick.disconnect_controller": "Déconnecter {name}",
   "bigpicture.quick.dsu_configure_emulators": "Configurer les emulateurs pour le mouvement",
   "bigpicture.quick.dsu_server": "Serveur de mouvement (DSU / Cemuhook)",

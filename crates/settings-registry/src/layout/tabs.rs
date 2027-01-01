@@ -8,44 +8,52 @@ use crate::sections::SettingsSection;
 
 use super::subtab_of;
 
-/// One labeled group of sections in the settings sidebar.
+/// A stable section or a promoted page of the general preferences.
+/// Logs and media are reached through System and Library respectively.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarItem {
+    Page(SettingsSection),
+    Preference(&'static str),
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct SidebarGroup {
     pub label_key: &'static str,
-    pub sections: &'static [SettingsSection],
+    pub items: &'static [SidebarItem],
 }
 
-/// Sidebar sections grouped for quick scanning without changing route IDs.
+use SidebarItem::{Page, Preference};
+
+/// Top-level controls only. Platform support is checked by the renderer.
 pub const SIDEBAR_GROUPS: &[SidebarGroup] = &[
     SidebarGroup {
         label_key: "settings.sidebar.preferences",
-        sections: &[
-            SettingsSection::General,
-            SettingsSection::Appearance,
-            SettingsSection::Controller,
-            SettingsSection::GameDefaults,
-            SettingsSection::PerformanceHud,
-        ],
-    },
-    SidebarGroup {
-        label_key: "settings.sidebar.setup",
-        sections: &[
-            SettingsSection::WineManager,
-            SettingsSection::Emulators,
-            SettingsSection::Addons,
+        items: &[
+            Preference("app"),
+            Page(SettingsSection::Appearance),
+            Preference("library"),
+            Page(SettingsSection::Controller),
+            Preference("big-picture"),
+            Preference("integrations"),
+            Page(SettingsSection::GameDefaults),
         ],
     },
     SidebarGroup {
         label_key: "settings.sidebar.data",
-        sections: &[
-            SettingsSection::Media,
-            SettingsSection::Storage,
-            SettingsSection::Backup,
+        items: &[
+            Preference("downloads"),
+            Page(SettingsSection::Storage),
+            Page(SettingsSection::Backup),
         ],
     },
     SidebarGroup {
-        label_key: "settings.sidebar.system",
-        sections: &[SettingsSection::Logs, SettingsSection::About],
+        label_key: "settings.sidebar.setup",
+        items: &[
+            Page(SettingsSection::WineManager),
+            Page(SettingsSection::Emulators),
+            Page(SettingsSection::Addons),
+            Page(SettingsSection::About),
+        ],
     },
 ];
 

@@ -247,7 +247,21 @@ impl ReplayPanel {
                     .child(
                         muted(t("settings.controller_map.overview.col_controller"), cx).text_xs(),
                     )
-                    .child(chord_el),
+                    .flex_wrap()
+                    .child(h_flex().gap_2().items_center().child(chord_el).child({
+                        let mut btn = CapsuleBtn::ghost(
+                            "clip-overlay-shortcuts",
+                            t("settings.subtab.controller.overlay"),
+                        );
+                        btn.size = Size::XSmall;
+                        btn.on_click = Some(Box::new(|_, _, cx| {
+                            irori_ui::navigate(
+                                irori_ui::Route::Settings("field:panel.overlay".into()),
+                                cx,
+                            )
+                        }));
+                        btn
+                    })),
             )
             .child(keyboard_row)
             .child(

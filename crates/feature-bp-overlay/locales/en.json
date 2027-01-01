@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "Configure {title}",
   "bigpicture.quick.customize": "Customize",
   "bigpicture.quick.device": "Device",
+  "bigpicture.quick.disconnect_confirm": "Confirm disconnecting {name}?",
   "bigpicture.quick.disconnect_controller": "Disconnect {name}",
   "bigpicture.quick.dsu_configure_emulators": "Configure emulators for motion",
   "bigpicture.quick.dsu_server": "Motion server (DSU / Cemuhook)",

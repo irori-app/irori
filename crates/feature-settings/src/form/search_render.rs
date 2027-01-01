@@ -228,31 +228,26 @@ impl SettingsForm {
     ) -> Div {
         use crate::view::SettingsSection;
 
-        let mut buckets: Vec<(SettingsSection, Vec<&'static FieldSpec>)> = Vec::new();
+        let mut groups: Vec<BucketGroup> = Vec::new();
         for &spec in fields {
-            let (section, _) = SettingsSection::home_for_spec(spec);
-            if let Some((_, list)) = buckets.iter_mut().find(|(s, _)| *s == section) {
-                list.push(spec);
+            let (section, tab) = SettingsSection::home_for_spec(spec);
+            let id = format!(
+                "search-open-global-{}-{}",
+                section.id(),
+                tab.unwrap_or_default()
+            );
+            if let Some(group) = groups.iter_mut().find(|g| g.open_btn_id == id) {
+                group.items.push(spec);
             } else {
-                buckets.push((section, vec![spec]));
+                groups.push(BucketGroup {
+                    open_btn_id: id,
+                    icon: section.icon(),
+                    label: crate::search_catalog::breadcrumb_for(section, tab),
+                    items: vec![spec],
+                });
             }
         }
-        let groups = buckets
-            .into_iter()
-            .filter(|(_, items)| !items.is_empty())
-            .map(|(section, items)| BucketGroup {
-                open_btn_id: format!("search-open-global-{}", section.id()),
-                icon: section.icon(),
-                label: if items
-                    .iter()
-                    .all(|f| crate::layout::subtab_of(f) == Some("downloads"))
-                {
-                    t("settings.group.downloads")
-                } else {
-                    section.label()
-                },
-                items,
-            });
+        let groups = groups.into_iter();
         self.render_search_buckets(groups, false, window, cx)
     }
 

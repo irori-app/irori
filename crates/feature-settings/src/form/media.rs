@@ -17,7 +17,7 @@ use gpui_kit::{
 use irori_services::screenscraper::RomMedia as _;
 use irori_ui::{
     backend,
-    components::{CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, layout::grid_columns},
+    components::{CapsuleBtn, CapsuleBtnExt as _, layout::grid_columns},
     i18n::{t, t_args},
     models,
     style::{KeyboardFocusable as _, TEXT_CONTRAST, legible},
@@ -127,11 +127,7 @@ const PLAYBACK: [&str; 4] = [
     "iroriAmbientMedia.previewDelayMs",
     "iroriAmbientMedia.storeTrailerFallback",
 ];
-const IMAGES: [&str; 3] = [
-    "iroriPhysicalMediaLogos",
-    "iroriUi.programIconArt",
-    "iroriUi.animatedArtwork",
-];
+use irori_settings_registry::sections::PLAYBACK_IMAGES as IMAGES;
 const AUDIO: [&str; 5] = [
     "iroriAmbientMedia.previewSound",
     "iroriAmbientMedia.previewVolume",
@@ -172,8 +168,15 @@ impl SettingsForm {
         &self.media.position.scroll
     }
 
-    pub(crate) fn step_media_tab(&mut self, cx: &mut Context<Self>) {
-        self.media.display = !self.media.display;
+    pub(crate) fn playback_selected(&self) -> bool {
+        self.media.display
+    }
+
+    pub(crate) fn select_media_tab(&mut self, display: bool, cx: &mut Context<Self>) {
+        if display == self.media.display {
+            return;
+        }
+        self.media.display = display;
         self.media.position.scroll.set_offset(Default::default());
         self.media.position.reveal.set(None);
         cx.notify();
@@ -471,16 +474,7 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let tabs = CapsuleTabs::new("media-tabs")
-            .child(CapsuleTab::new(t("settings.group.library")).debug_selector("media-library"))
-            .child(CapsuleTab::new(t("settings.media.display")).debug_selector("media-display"))
-            .selected_index(usize::from(self.media.display))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                if (*ix == 1) != this.media.display {
-                    this.step_media_tab(cx);
-                }
-            }));
-        let mut body = v_flex().w_full().min_w_0().gap_3().child(tabs);
+        let mut body = v_flex().w_full().min_w_0().gap_3();
         if self.media.display {
             return body.child(self.display_page(fields, window, cx));
         }

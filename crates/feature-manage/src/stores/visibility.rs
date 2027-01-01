@@ -1,0 +1,53 @@
+//! The Stores tab always remains available, including when all optional tabs are hidden.
+use super::*;
+use gpui_kit::component::{
+    button::Button,
+    menu::{DropdownMenu as _, PopupMenuItem},
+};
+use irori_ui::backend;
+
+pub(super) fn show_tabs(cx: &gpui_kit::App) -> Option<AnyElement> {
+    let discover = irori_ui::hooks::has_discover(cx);
+    let recomp = irori_ui::hooks::has_recomps(cx);
+    let mods = irori_ui::hooks::has_mod_store(cx);
+    if !(discover || recomp || mods) {
+        return None;
+    }
+    let label = t("manage.stores.show_tabs");
+    Some(
+        Button::new("stores-show-tabs")
+            .debug_selector(|| "stores-show-tabs".into())
+            .small()
+            .outline()
+            .rounded_full()
+            .icon(IconName::SlidersHorizontal)
+            .tooltip(label.clone())
+            .accessibility_label(label)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let app = &models(cx).settings.read(cx).app;
+                for (tab, available, enabled) in [
+                    (StoresTab::Deals, discover, app.deals),
+                    (StoresTab::News, discover, app.news),
+                    (StoresTab::Recomp, recomp, app.recomps),
+                    (StoresTab::Mods, mods, app.mod_store),
+                ] {
+                    if available {
+                        menu =
+                            menu.item(PopupMenuItem::new(tab.label()).checked(enabled).on_click(
+                                move |_, _, cx| {
+                                    backend(cx).settings.update_app(|s| match tab {
+                                        StoresTab::Deals => s.deals = !enabled,
+                                        StoresTab::News => s.news = !enabled,
+                                        StoresTab::Recomp => s.recomps = !enabled,
+                                        StoresTab::Mods => s.mod_store = !enabled,
+                                        _ => {}
+                                    });
+                                },
+                            ));
+                    }
+                }
+                menu
+            })
+            .into_any_element(),
+    )
+}

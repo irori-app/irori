@@ -62,48 +62,54 @@ impl SettingsView {
     }
 
     fn navigation_items(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        use crate::layout::{
+            GENERAL_TABS, SIDEBAR_GROUPS, supported_defaults_tabs, tabs::SidebarItem,
+        };
         let searching = !self.query.trim().is_empty();
-        let warning = cx.theme().warning;
         let mut rows = Vec::new();
         let mut target = None;
-        for (gx, group) in crate::layout::SIDEBAR_GROUPS.iter().enumerate() {
-            let items: Vec<SettingsSection> = group
-                .sections
-                .iter()
-                .copied()
-                .filter(|s| s.supported_on_host())
-                .collect();
-            if items.is_empty() {
-                continue;
-            }
+        for (gx, group) in SIDEBAR_GROUPS.iter().enumerate() {
             rows.push(sidebar_section_label(t(group.label_key), gx == 0, cx).into_any_element());
-            for s in items {
-                let dot = self
-                    .changed_index
-                    .as_ref()
-                    .filter(|idx| idx.has_section(s))
-                    .map(|_| warning);
-                if matches!(
-                    s,
-                    SettingsSection::PerformanceHud
-                        | SettingsSection::Appearance
-                        | SettingsSection::Controller
-                ) {
-                    continue;
-                }
-                if matches!(s, SettingsSection::General | SettingsSection::GameDefaults) {
-                    let defaults = s == SettingsSection::GameDefaults;
-                    if defaults {
+            for &item in group.items {
+                match item {
+                    SidebarItem::Preference(id) => {
+                        if let Some(&tab) = GENERAL_TABS.iter().find(|tab| tab.id == id) {
+                            let active = self.section == SettingsSection::General
+                                && self.general_tab == id
+                                || self.section == SettingsSection::Media && id == "library";
+                            if active {
+                                target = Some(rows.len());
+                            }
+                            rows.push(self.preference_button(tab, false, active && !searching, cx));
+                        }
+                    }
+                    SidebarItem::Page(SettingsSection::GameDefaults) => {
+                        let section = SettingsSection::GameDefaults;
+                        let dot = self
+                            .changed_index
+                            .as_ref()
+                            .filter(|idx| {
+                                idx.has_section(section)
+                                    || idx.has_section(SettingsSection::PerformanceHud)
+                            })
+                            .map(|_| cx.theme().warning);
+                        let inside = matches!(
+                            self.section,
+                            SettingsSection::GameDefaults | SettingsSection::PerformanceHud
+                        );
+                        if inside {
+                            target = Some(rows.len());
+                        }
                         rows.push(
                             nav_button_with_dot(
-                                ElementId::Name("settings-nav-defaults-toggle".into()),
+                                "settings-nav-defaults-toggle",
                                 if self.defaults_expanded {
                                     IconName::ChevronDown
                                 } else {
                                     IconName::ChevronRight
                                 },
-                                s.label(),
-                                false,
+                                section.label(),
+                                inside && !self.defaults_expanded && !searching,
                                 dot,
                                 cx,
                                 cx.listener(|this, _, _, cx| {
@@ -111,138 +117,158 @@ impl SettingsView {
                                     cx.notify();
                                 }),
                             )
+                            .h_8()
                             .into_any_element(),
                         );
                         if !self.defaults_expanded {
                             continue;
                         }
-                    }
-                    let (tabs, current) = if defaults {
-                        (crate::layout::supported_defaults_tabs(), self.defaults_tab)
-                    } else {
-                        (crate::layout::GENERAL_TABS.to_vec(), self.general_tab)
-                    };
-                    let mut hud_inserted = false;
-                    for tab in tabs {
-                        if !defaults && tab.id == "big-picture" {
-                            for dest in [SettingsSection::Appearance, SettingsSection::Controller] {
-                                if dest.supported_on_host() {
-                                    let dot = self
-                                        .changed_index
-                                        .as_ref()
-                                        .filter(|i| i.has_section(dest))
-                                        .map(|_| warning);
-                                    if self.section == dest {
-                                        target = Some(rows.len());
-                                    }
-                                    rows.push(
-                                        nav_button_with_dot(
-                                            ElementId::Name(
-                                                format!("settings-nav-{}", dest.id()).into(),
-                                            ),
-                                            dest.icon(),
-                                            dest.label(),
-                                            !searching && self.section == dest,
-                                            dot,
-                                            cx,
-                                            cx.listener(move |this, _, window, cx| {
-                                                this.open(dest, true, window, cx)
-                                            }),
-                                        )
-                                        .into_any_element(),
-                                    );
-                                }
+                        let mut hud = SettingsSection::PerformanceHud.supported_on_host();
+                        for tab in supported_defaults_tabs() {
+                            if tab.id == "gamescope" {
+                                continue;
                             }
-                        }
-                        if defaults && tab.id == "gamescope" {
-                            continue;
-                        }
-                        if defaults && !hud_inserted && tab.id == "replay" {
-                            hud_inserted = true;
-                            if SettingsSection::PerformanceHud.supported_on_host() {
+                            if tab.id == "replay" && hud {
                                 if self.section == SettingsSection::PerformanceHud {
                                     target = Some(rows.len());
                                 }
                                 rows.push(self.hud_nav_item(searching, cx).into_any_element());
+                                hud = false;
                             }
+                            let active = self.section == section
+                                && (self.defaults_tab == tab.id
+                                    || self.defaults_tab == "gamescope" && tab.id == "performance");
+                            if active {
+                                target = Some(rows.len());
+                            }
+                            rows.push(self.preference_button(tab, true, active && !searching, cx));
                         }
-                        let active = current == tab.id
-                            || (defaults && tab.id == "performance" && current == "gamescope");
-                        let mark = self
-                            .changed_index
-                            .as_ref()
-                            .filter(|idx| idx.has_subtab(s, tab.id))
-                            .map(|_| warning);
-                        let button = nav_button_with_dot(
-                            ElementId::Name(format!("settings-nav-{}-{}", s.id(), tab.id).into()),
-                            tab.icon,
-                            t(tab.label_key),
-                            !searching && s == self.section && active,
-                            None,
-                            cx,
-                            cx.listener(move |this, _, window, cx| {
-                                if defaults {
-                                    this.defaults_tab = tab.id
-                                } else {
-                                    this.general_tab = tab.id
-                                }
-                                this.open(s, true, window, cx)
-                            }),
-                        );
-                        if active && self.section == s {
+                        if hud {
+                            if self.section == SettingsSection::PerformanceHud {
+                                target = Some(rows.len());
+                            }
+                            rows.push(self.hud_nav_item(searching, cx).into_any_element());
+                        }
+                    }
+                    SidebarItem::Page(s) if s.supported_on_host() => {
+                        if self.section == s || s == SettingsSection::About && self.in_system() {
                             target = Some(rows.len());
                         }
-                        rows.push(
-                            div()
-                                .relative()
-                                .debug_selector(move || format!("page-{}", tab.id))
-                                .pl(rems(if defaults { 0.7 } else { 0.0 }))
-                                .child(button)
-                                .children(mark.map(|_| {
-                                    div()
-                                        .absolute()
-                                        .right_2()
-                                        .top_4()
-                                        .size_2()
-                                        .rounded_full()
-                                        .bg(warning)
-                                        .debug_selector(move || {
-                                            format!("subtab-changed-dot-{}", tab.id)
-                                        })
-                                }))
-                                .into_any_element(),
-                        );
+                        rows.push(self.section_button(s, searching, cx));
                     }
-                    if defaults
-                        && !hud_inserted
-                        && SettingsSection::PerformanceHud.supported_on_host()
-                    {
-                        if self.section == SettingsSection::PerformanceHud {
-                            target = Some(rows.len());
-                        }
-                        rows.push(self.hud_nav_item(searching, cx).into_any_element());
-                    }
-                    continue;
+                    _ => {}
                 }
-                if self.section == s {
-                    target = Some(rows.len());
-                }
-                rows.push(
-                    nav_button_with_dot(
-                        ElementId::Name(format!("settings-nav-{}", s.id()).into()),
-                        s.icon(),
-                        s.label(),
-                        !searching && s == self.section,
-                        dot,
-                        cx,
-                        cx.listener(move |this, _, window, cx| this.open(s, true, window, cx)),
-                    )
-                    .debug_selector(move || format!("settings-row-{}", s.id()))
-                    .into_any_element(),
-                );
             }
         }
         self.nav_viewport(rows, target, searching, cx)
+    }
+
+    fn preference_button(
+        &self,
+        tab: crate::layout::SubTab,
+        defaults: bool,
+        active: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let s = if defaults {
+            SettingsSection::GameDefaults
+        } else {
+            SettingsSection::General
+        };
+        let mark = self
+            .changed_index
+            .as_ref()
+            .filter(|idx| {
+                idx.has_subtab(s, tab.id)
+                    || tab.id == "library" && idx.has_section(SettingsSection::Media)
+                    || tab.id == "performance" && idx.has_subtab(s, "gamescope")
+            })
+            .map(|_| cx.theme().warning);
+        let button = nav_button_with_dot(
+            ElementId::Name(format!("settings-nav-{}-{}", s.id(), tab.id).into()),
+            tab.icon,
+            t(tab.label_key),
+            active,
+            None,
+            cx,
+            cx.listener(move |this, _, window, cx| {
+                if defaults {
+                    this.defaults_tab = tab.id
+                } else {
+                    this.general_tab = tab.id
+                }
+                this.open(s, true, window, cx)
+            }),
+        )
+        .h_8();
+        div()
+            .relative()
+            .debug_selector(move || format!("page-{}", tab.id))
+            .pl(rems(if defaults { 0.7 } else { 0.0 }))
+            .child(button)
+            .children(mark.map(|_| {
+                div()
+                    .absolute()
+                    .right_2()
+                    .top_3()
+                    .size_2()
+                    .rounded_full()
+                    .bg(cx.theme().warning)
+                    .debug_selector(move || format!("subtab-changed-dot-{}", tab.id))
+            }))
+            .into_any_element()
+    }
+
+    fn section_button(
+        &self,
+        s: SettingsSection,
+        searching: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let system = s == SettingsSection::About;
+        let dot = self
+            .changed_index
+            .as_ref()
+            .filter(|i| {
+                i.has_section(s)
+                    || (system
+                        && (i.has_section(SettingsSection::Logs)
+                            || i.has_subtab(SettingsSection::General, "recovery")))
+            })
+            .map(|_| cx.theme().warning);
+        nav_button_with_dot(
+            ElementId::Name(format!("settings-nav-{}", s.id()).into()),
+            s.icon(),
+            if system {
+                t("settings.sidebar.system")
+            } else {
+                s.label()
+            },
+            !searching && (s == self.section || (system && self.in_system())),
+            dot,
+            cx,
+            cx.listener(move |this, _, window, cx| {
+                if s == SettingsSection::Addons
+                    && cx.try_global::<irori_ui::hooks::Hooks>().is_some_and(|h| {
+                        h.request_stores_tab.is_some() && h.addons.extensions_manage_tab.is_some()
+                    })
+                {
+                    irori_ui::hooks::request_stores_tab("addons", cx);
+                    irori_ui::navigate(irori_ui::Route::Stores, cx);
+                } else {
+                    this.open(s, true, window, cx)
+                }
+            }),
+        )
+        .h_8()
+        .debug_selector(move || {
+            if matches!(s, SettingsSection::Appearance | SettingsSection::Controller) {
+                format!("settings-nav-{}", s.id())
+            } else {
+                format!("settings-row-{}", s.id())
+            }
+        })
+        .into_any_element()
     }
 
     fn nav_viewport(
@@ -256,7 +282,7 @@ impl SettingsView {
             .id("settings-nav-list")
             .flex_1()
             .min_h_0()
-            .gap_0p5()
+            .gap_0()
             .overflow_y_scroll()
             .track_scroll(&self.nav_scroll);
         // Follow navigation and resizes, without fighting manual scrolling.
@@ -356,6 +382,26 @@ impl SettingsView {
             .border_t_1()
             .border_color(hairline)
             .child(highlight_btn)
+            .children((highlight_on && changed_count > 0).then(|| {
+                let label = t("settings.nav.changed_only");
+                Button::new("settings-only-changed")
+                    .small()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::ListFilter)
+                    .tooltip(label.clone())
+                    .accessibility_label(label.clone())
+                    .debug_selector(|| "settings-only-changed".into())
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        if this.query == label.as_ref() {
+                            this.clear_search(w, cx);
+                        } else {
+                            this.search
+                                .update(cx, |s, cx| s.set_value(label.clone(), w, cx));
+                            this.set_query(label.to_string(), w, cx);
+                        }
+                    }))
+            }))
             .child(folder_btn);
         v_flex()
             .relative()

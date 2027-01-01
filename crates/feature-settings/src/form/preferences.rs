@@ -57,7 +57,7 @@ impl SettingsForm {
         } else if crate::layout::subtab_of(f) == Some("big-picture") {
             self.screen_tab = tab(key);
         }
-        if folded(key) {
+        if folded(key) && self.subtab != Some("recovery") {
             self.pref_open.insert(key);
         }
     }
@@ -192,6 +192,28 @@ impl SettingsForm {
             }))
     }
 
+    fn folders_shortcut(cx: &Context<Self>) -> gpui_kit::AnyElement {
+        let dir = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .default_install_path
+            .clone();
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .p_3()
+            .gap_2()
+            .debug_selector(|| "row-panel.libraryFolders".into())
+            .child(div().flex_1().min_w_0().truncate().child(dir))
+            .child(
+                CapsuleBtn::outline("library-storage", t("settings.page.storage"))
+                    .btn_icon(IconName::FolderOpen)
+                    .on_press(|_, _, cx| navigate(Route::Settings("storage/folders".into()), cx)),
+            )
+            .into_any_element()
+    }
+
     fn preference_group(
         &self,
         key: &'static str,
@@ -261,12 +283,13 @@ impl SettingsForm {
                     )
                 },
             );
-        let collapsed = folded(key) && !self.pref_open.contains(key);
+        let collapsed =
+            self.subtab != Some("recovery") && folded(key) && !self.pref_open.contains(key);
         let mut card = group_panel(cx)
             .rounded(rems(0.9))
             .min_w_0()
             .debug_selector(move || format!("pref-{key}"));
-        if folded(key) {
+        if folded(key) && self.subtab != Some("recovery") {
             card = card.child(
                 head.id(key)
                     .debug_selector(move || format!("pref-open-{key}"))
@@ -316,7 +339,10 @@ impl SettingsForm {
                 index += 1;
                 continue;
             }
-            let content = if matches!(
+            let content = if path == "panel.libraryFolders" {
+                index += 1;
+                Self::folders_shortcut(cx)
+            } else if matches!(
                 f.kind.panel_layout(),
                 Some(PanelLayoutMode::FullBleed | PanelLayoutMode::Standalone)
             ) || matches!(path, "panel.big-screen-navigation" | "panel.overlay")
@@ -466,13 +492,14 @@ impl SettingsForm {
         let mut out = v_flex().w_full().min_w_0().gap_3();
         let banner = match self.subtab {
             Some("downloads") => Some("iroriNetworkMode"),
-            Some("integrations") => Some("iroriNotificationEmoji"),
+            Some("app") => Some("iroriNotificationEmoji"),
             _ => None,
         };
+        if matches!(self.subtab, Some("app" | "library" | "big-picture")) && !appearance {
+            out = out.child(self.pref_banner(window, cx));
+        }
         if let Some(spec) = fields.iter().find(|f| Some(f.path) == banner) {
             out = out.child(self.online_banner(spec, window, cx));
-        } else if !appearance {
-            out = out.child(self.pref_banner(window, cx));
         }
         if appearance || screen {
             out = out.child(self.preference_tabs(appearance, cx));

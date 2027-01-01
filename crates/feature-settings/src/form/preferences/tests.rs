@@ -606,3 +606,56 @@ fn appearance_game_page_tab_renders_1068_controls_and_theme_tab_does_not(cx: &mu
         );
     }
 }
+
+#[gpui_kit::test]
+fn grouped_navigation_keeps_old_links_and_switches_both_ways(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |w, cx| {
+        SettingsView::new("general/library".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1280.), px(800.)));
+    redraw(&mut vcx);
+    click(&mut vcx, "media-display");
+    assert!(vcx.debug_bounds("library-behavior").is_some());
+    click(&mut vcx, "library-behavior");
+    assert!(vcx.debug_bounds("row-panel.libraryFolders").is_some());
+    for (route, selector) in [
+        ("advanced/artwork", "media-sources"),
+        ("about", "system-recovery"),
+        ("logs", "system-about"),
+        ("system/recovery", "row-action.reset-settings"),
+        ("general", "startup-banner"),
+        ("field:panel.libraryFolders", "library-folder-open-0"),
+        ("controller/overlay", "big-screen-game"),
+    ] {
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section(route, w, cx)));
+        redraw(&mut vcx);
+        assert!(
+            vcx.debug_bounds(selector).is_some(),
+            "{route} should show {selector}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn only_changes_excludes_unmodified_controls_and_can_be_cleared(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, view) = open(cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|app| {
+            app.ui.highlight_changed_settings = true;
+            app.exit_to_tray = true;
+        });
+        SettingsView::new("general/app".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1280.), px(800.)));
+    redraw(&mut vcx);
+    click(&mut vcx, "settings-only-changed");
+    vcx.read(|cx| {
+        let paths = view.read(cx).app_form().read(cx).visible_paths();
+        assert!(paths.contains(&"exitToTray"));
+        assert!(!paths.contains(&"uiLanguage"));
+    });
+    click(&mut vcx, "settings-only-changed");
+    assert!(vcx.debug_bounds("startup-banner").is_some());
+}

@@ -467,6 +467,14 @@ impl GettingStarted {
                     .flex_wrap()
                     .child(accounts_btn)
                     .child(self.action_btn(
+                        "hub-install-folders",
+                        Some(IconName::FolderOpen),
+                        t("manage.onboarding.steps.folder"),
+                        |_| {},
+                        |_, cx| navigate(Route::Settings("storage/folders".into()), cx),
+                        cx,
+                    ))
+                    .child(self.action_btn(
                         "hub-emulation",
                         Some(IconName::Gamepad2),
                         t("manage.hub.games.emulation"),

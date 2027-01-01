@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui_dialogs::perf::perf_domain::active_opti_fsr4;
 
@@ -587,10 +587,7 @@ impl OverlayDrawerView {
                 ..DrawerRowSpec::plain(
                     format!("ov-bt-{address}"),
                     I::Bluetooth,
-                    t_args(
-                        "bigpicture.quick.disconnect_controller",
-                        &[("name", label.as_str())],
-                    ),
+                    self.disconnect.label(address, label),
                 )
             },
             DrawerRow::AddNote => DrawerRowSpec {

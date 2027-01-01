@@ -17,7 +17,7 @@ use crate::widgets::{CAPSULE_RADIUS, group_heading};
 
 use super::{SettingsSection, SettingsView};
 
-const STORES_KEYWORDS: &str = "stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals comet galaxy presence online status eos overlay egl sync import heroic lutris bottles faugus playnite auto-sync";
+const STORES_KEYWORDS: &str = "lojas contas entrar vincular conectar desconectar desvincular stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals comet galaxy presence online status eos overlay egl sync import heroic lutris bottles faugus playnite auto-sync";
 const CONFIG_FOLDER_KEYWORDS: &str =
     "settings folder config directory open json state irori appdata";
 const HIGHLIGHT_CHANGED_KEYWORDS: &str =
@@ -32,7 +32,14 @@ fn section_matches_query(s: SettingsSection, q: &str) -> bool {
     if s == SettingsSection::Advanced {
         return false;
     }
-    let extra = if s == SettingsSection::Logs {
+    let extra = if s == SettingsSection::Media {
+        format!(
+            " {} {} {} capas imagens musica previews",
+            t("settings.media.display"),
+            t("settings.nav.metadata"),
+            t("settings.media.playback")
+        )
+    } else if s == SettingsSection::Logs {
         format!(
             " {} {}",
             t("settings.logs.write_diagnostic"),
@@ -126,6 +133,7 @@ impl SettingsView {
             return;
         }
         if stores {
+            irori_ui::hooks::request_stores_tab("stores", cx);
             nav::navigate(nav::Route::Stores, cx);
             return;
         }
@@ -217,7 +225,10 @@ impl SettingsView {
                                         IconName::Store,
                                         t("settings.page.stores"),
                                     )
-                                    .on_click(|_, _, cx| nav::navigate(nav::Route::Stores, cx)),
+                                    .on_click(|_, _, cx| {
+                                        irori_ui::hooks::request_stores_tab("stores", cx);
+                                        nav::navigate(nav::Route::Stores, cx)
+                                    }),
                                 )
                             })
                             .when(config_folder_match, |row| {

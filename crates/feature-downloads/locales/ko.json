@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "평균",
   "manage.downloads.telemetry.peak": "최고",
   "manage.downloads.undo": "실행 취소",
+  "manage.downloads.unlimited": "제한 없음",
   "manage.downloads.update_all": "모두 업데이트 ({count})",
   "manage.downloads.update_all_failed": "업데이트를 대기열에 추가할 수 없습니다",
   "manage.downloads.web.add_to_library": "라이브러리에 추가…",

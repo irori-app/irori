@@ -43,6 +43,7 @@ fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static s
         (SettingsSection::WineManager, "settings") => {
             return Some("settings.subtab.wine_manager.settings");
         }
+        (SettingsSection::Storage, "folders") => return Some("settings.group.folders"),
         (SettingsSection::Storage, "cleanup") => return Some("settings.storage.tab.cleanup"),
         (SettingsSection::PerformanceHud, "metrics") => return Some("settings.hud.tab.metrics"),
         (SettingsSection::PerformanceHud, "layout") => return Some("settings.hud.tab.layout"),
@@ -67,7 +68,37 @@ fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static s
     })
 }
 
-fn breadcrumb_for(section: SettingsSection, tab_id: Option<&str>) -> SharedString {
+pub fn breadcrumb_for(section: SettingsSection, tab_id: Option<&str>) -> SharedString {
+    use SettingsSection::*;
+    let system = || t("settings.sidebar.system");
+    match (section, tab_id) {
+        (General, Some("recovery")) => {
+            return format!("{} › {}", system(), t("settings.nav.recovery")).into();
+        }
+        (General, Some(id)) => {
+            return subtab_label_key(section, id)
+                .map(t)
+                .unwrap_or_else(|| section.label());
+        }
+        (Media, _) => {
+            return format!(
+                "{} › {}",
+                t("settings.group.library"),
+                if tab_id == Some("display") {
+                    t("settings.media.playback")
+                } else {
+                    t("settings.nav.metadata")
+                }
+            )
+            .into();
+        }
+        (Logs, _) => return format!("{} › {}", system(), t("settings.game.section.log")).into(),
+        (About, _) => return format!("{} › {}", system(), section.label()).into(),
+        (PerformanceHud, _) => {
+            return format!("{} › {}", GameDefaults.label(), section.label()).into();
+        }
+        _ => {}
+    }
     let base = section.label();
     match tab_id.and_then(|id| subtab_label_key(section, id)) {
         Some(key) => format!("{base} › {}", t(key)).into(),
@@ -202,7 +233,7 @@ pub fn searchable_settings(_cx: &App) -> Vec<SettingSearchEntry> {
             label: t("settings.page.performance_hud"),
             english_label: english("settings.page.performance_hud"),
             section: SettingsSection::PerformanceHud,
-            breadcrumb: SettingsSection::PerformanceHud.label(),
+            breadcrumb: breadcrumb_for(SettingsSection::PerformanceHud, None),
             group: SharedString::default(),
             english_group: "",
             help: t("settings.hud.mode.global_help"),
@@ -219,6 +250,9 @@ pub fn searchable_settings(_cx: &App) -> Vec<SettingSearchEntry> {
                 "performance",
                 "stats",
                 "counter",
+                "contador de fps",
+                "limite de fps",
+                "fps limit",
             ],
             icon: SettingsSection::PerformanceHud.icon(),
         });
@@ -250,7 +284,16 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
             return;
         }
         let label = t(label_key);
-        let breadcrumb = format!("{} › {}", section.label(), label).into();
+        let breadcrumb = match (section, route_id) {
+            (SettingsSection::General, _) => label.clone(),
+            (SettingsSection::Media, _) => {
+                format!("{} › {}", t("settings.group.library"), label).into()
+            }
+            (SettingsSection::About, "system/recovery") => {
+                format!("{} › {}", t("settings.sidebar.system"), label).into()
+            }
+            _ => format!("{} › {}", section.label(), label).into(),
+        };
         out.push(SubtabSearchEntry {
             route_id,
             label,
@@ -278,7 +321,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "general/app",
         SettingsSection::General,
         "settings.subtab.general.app",
-        "app basics language window tray minimize autostart startup quick launch reset factory redefinir",
+        "app basics language window tray minimize autostart startup quick launch notifications achievements notificações conquistas",
     );
     push(
         "general/big-picture",
@@ -321,6 +364,30 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         SettingsSection::PerformanceHud,
         "settings.hud.tab.appearance",
         "fps overlay mangohud rtss appearance colors palette opacity alpha font size corners hardware",
+    );
+    push(
+        "storage/folders",
+        SettingsSection::Storage,
+        "settings.group.folders",
+        "install directory destination pasta instalação jogos disco",
+    );
+    push(
+        "system/recovery",
+        SettingsSection::About,
+        "settings.nav.recovery",
+        "reset factory restore redefinir restaurar configurações",
+    );
+    push(
+        "media/library",
+        SettingsSection::Media,
+        "settings.nav.metadata",
+        "covers artwork library capas metadados",
+    );
+    push(
+        "media/display",
+        SettingsSection::Media,
+        "settings.media.playback",
+        "music previews trailers som música prévias",
     );
     push(
         "storage/cleanup",

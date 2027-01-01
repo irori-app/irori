@@ -51,25 +51,25 @@ fn downloads_connection_precedes_speed_files_and_cache(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn integrations_achievement_and_sunshine_reflow(cx: &mut TestAppContext) {
-    let (h, _) = open(cx, |w, cx| {
-        SettingsView::new("general/integrations".into(), w, cx)
-    });
+fn general_notifications_and_integrations_reflow(cx: &mut TestAppContext) {
+    let (h, view) = open(cx, |w, cx| SettingsView::new("general/app".into(), w, cx));
     let mut vcx = VisualTestContext::from_window(h, cx);
     for width in [1440., 960., 1920.] {
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("general/app", w, cx)));
         resize(&mut vcx, width);
         let notifications = vcx.debug_bounds("row-iroriNotificationEmoji").unwrap();
         let notices = vcx.debug_bounds("row-iroriAchievementNotices").unwrap();
+        assert!(notifications.bottom() <= notices.top() && notices.right() <= px(width));
+        assert!(vcx.debug_bounds("row-discordRPC").is_none());
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("general/integrations", w, cx)));
+        resize(&mut vcx, width);
+        assert!(vcx.debug_bounds("row-iroriNotificationEmoji").is_none());
         let sun = vcx.debug_bounds("row-iroriSunshine.enabled").unwrap();
         let discord = vcx.debug_bounds("row-discordRPC").unwrap();
         let github = vcx.debug_bounds("field-githubApiToken").unwrap();
-        assert!(notifications.bottom() <= notices.top() && notices.bottom() < discord.top());
         assert!(github.right() <= px(width) && github.top() > sun.bottom());
         if width > 1000. {
-            assert!(
-                notices.right() < sun.left(),
-                "Place achievements beside Sunshine"
-            );
+            assert!(discord.right() < sun.left());
         } else {
             assert!(discord.bottom() < sun.top());
         }
@@ -246,9 +246,7 @@ fn downloads_update_hours_survive_midnight_and_resize(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn integrations_preview_tracks_notices_but_retro_link_is_always_available(cx: &mut TestAppContext) {
-    let (h, view) = open(cx, |w, cx| {
-        SettingsView::new("general/integrations".into(), w, cx)
-    });
+    let (h, view) = open(cx, |w, cx| SettingsView::new("general/app".into(), w, cx));
     let mut vcx = VisualTestContext::from_window(h, cx);
     for notices in [true, false, true] {
         vcx.update(|w, cx| {
@@ -259,13 +257,17 @@ fn integrations_preview_tracks_notices_but_retro_link_is_always_available(cx: &m
         });
         resize(&mut vcx, 960.);
         assert_eq!(vcx.debug_bounds("achievement-sample").is_some(), notices);
-        assert_eq!(vcx.debug_bounds("row-discordClientId").is_some(), notices);
+
         assert!(
             vcx.debug_bounds("achievement-retroachievements-link")
                 .unwrap()
                 .right()
                 <= px(960.)
         );
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("general/integrations", w, cx)));
+        resize(&mut vcx, 960.);
+        assert_eq!(vcx.debug_bounds("row-discordClientId").is_some(), notices);
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("general/app", w, cx)));
     }
 }
 
@@ -359,7 +361,7 @@ fn integration_resets_restore_five_details_and_keep_other_changes(cx: &mut TestA
             t.show_rarity = !t.show_rarity;
             t.show_progress = !t.show_progress;
         });
-        SettingsView::new("general/integrations".into(), w, cx)
+        SettingsView::new("general/app".into(), w, cx)
     });
     let mut vcx = VisualTestContext::from_window(h, cx);
     resize(&mut vcx, 1440.);
@@ -389,6 +391,12 @@ fn integration_resets_restore_five_details_and_keep_other_changes(cx: &mut TestA
         "reset-iroriSunshine.address",
         "reset-iroriSunshine.enabled",
     ] {
+        if id == "reset-discordClientId" {
+            vcx.update(|w, cx| {
+                view.update(cx, |v, cx| v.set_section("general/integrations", w, cx))
+            });
+            resize(&mut vcx, 1440.);
+        }
         click(&mut vcx, id);
         resize(&mut vcx, 1440.);
         assert!(vcx.debug_bounds(id).is_none(), "{id} remained changed");
@@ -430,6 +438,7 @@ fn integration_resets_restore_five_details_and_keep_other_changes(cx: &mut TestA
     assert_eq!(app(&vcx).discord_client_id, default.discord_client_id);
     assert_eq!(app(&vcx).sunshine, default.sunshine);
     vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.set_section("general/app", w, cx));
         view.read(cx).app_form().clone().update(cx, |f, cx| {
             f.write_for_test("iroriAchievementNotices", false.into(), w, cx)
         })

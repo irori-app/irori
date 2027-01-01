@@ -40,13 +40,62 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(
+            id,
+            "media"
+                | "media/library"
+                | "media/display"
+                | "library/media"
+                | "library/playback"
+                | "advanced/media"
+                | "advanced/artwork"
+        ) {
+            self.select_family(
+                false,
+                if matches!(id, "media/display" | "library/playback") {
+                    2
+                } else {
+                    1
+                },
+                false,
+                window,
+                cx,
+            );
+            return;
+        }
+        if matches!(id, "recovery" | "system/recovery" | "general/recovery") {
+            self.select_family(true, 2, false, window, cx);
+            return;
+        }
+        if id == "system/logs" {
+            self.open(SettingsSection::Logs, false, window, cx);
+            return;
+        }
+        if id == "storage/folders" {
+            self.open(SettingsSection::Storage, false, window, cx);
+            self.ensure_storage(window, cx)
+                .update(cx, |s, cx| s.open_folders(cx));
+            return;
+        }
         if let Some(path) = id.strip_prefix("field:") {
             if !self.open_field(path, window, cx) {
                 self.open(SettingsSection::General, false, window, cx);
             }
             return;
         }
+        if id == "advanced/compat"
+            && cfg!(target_os = "linux")
+            && self.open_field("allowInstallationBrokenAnticheat", window, cx)
+        {
+            return;
+        }
+        if id == "general" && self.general_tab == "recovery" {
+            self.general_tab = "app";
+            self.open(SettingsSection::General, false, window, cx);
+            return;
+        }
         if matches!(id, "accounts" | "account" | "login") {
+            irori_ui::hooks::request_stores_tab("stores", cx);
             nav::navigate(nav::Route::Stores, cx);
             return;
         }
@@ -129,6 +178,10 @@ impl SettingsView {
     ) {
         match section {
             SettingsSection::General => {
+                if tab == "recovery" {
+                    self.general_tab = "recovery";
+                    return;
+                }
                 let normalized = match tab {
                     "basics" | "window" => "app",
                     "big_picture" | "bigpicture" => "big-picture",
@@ -259,6 +312,10 @@ impl SettingsView {
             self.open(SettingsSection::Logs, false, window, cx);
             return true;
         }
+        if path == "panel.libraryFolders" {
+            self.open_route_id("storage/folders", false, window, cx);
+            return true;
+        }
         if path == "iroriArtCacheLimit" {
             self.open_storage_cleanup(true, window, cx);
             return true;
@@ -319,8 +376,11 @@ impl SettingsView {
             });
             return;
         }
-        if self.section == SettingsSection::Media && self.query.is_empty() {
-            self.app_form.update(cx, |form, cx| form.step_media_tab(cx));
+        if let Some((system, index)) = self.family(cx)
+            && self.query.is_empty()
+        {
+            let next = (index as isize + delta).rem_euclid(3) as usize;
+            self.select_family(system, next, true, window, cx);
             return;
         }
         if self.section == SettingsSection::Backup {

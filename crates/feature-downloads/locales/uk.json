@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Середн.",
   "manage.downloads.telemetry.peak": "Пік",
   "manage.downloads.undo": "Скасувати",
+  "manage.downloads.unlimited": "Без обмежень",
   "manage.downloads.update_all": "Оновити все ({count})",
   "manage.downloads.update_all_failed": "Не вдалося додати оновлення до черги",
   "manage.downloads.web.add_to_library": "Додати до бібліотеки…",

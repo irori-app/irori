@@ -1,4 +1,4 @@
-//! Storage tabs bar, compact drive cards, and synced treemap rendering for `StoragePanel`.
+//! Compact drive cards, and synced treemap rendering for `StoragePanel`.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -26,8 +26,8 @@ use crate::treemap;
 use super::model::*;
 use super::rows::{tile_frame, tile_label, wrap_tile};
 use super::{
-    COMPACT_VIEWPORT_REM, DRIVE_WARN_PERCENT, LABEL_MIN, StoragePanel, StorageTab, TILE_ART_PX,
-    TREEMAP_ASPECT, TREEMAP_COMPACT_REM, TREEMAP_REM,
+    COMPACT_VIEWPORT_REM, DRIVE_WARN_PERCENT, LABEL_MIN, StoragePanel, TILE_ART_PX, TREEMAP_ASPECT,
+    TREEMAP_COMPACT_REM, TREEMAP_REM,
 };
 
 impl StoragePanel {
@@ -36,7 +36,7 @@ impl StoragePanel {
         let mut folders =
             CapsuleBtn::outline("storage-folders", t("settings.library_folders.change"));
         folders.on_click = Some(Box::new(|_, _, cx| {
-            navigate(Route::Settings("field:panel.libraryFolders".into()), cx)
+            navigate(Route::Settings("storage/folders".into()), cx)
         }));
         let path = models(cx)
             .settings
@@ -115,38 +115,6 @@ impl StoragePanel {
                                 .child(map),
                         )
                     }),
-            )
-            .into_any_element()
-    }
-
-    pub(super) fn render_tabs(&self, report: &StorageReport, cx: &mut Context<Self>) -> AnyElement {
-        let game_count: usize = report.disks.iter().map(|d| d.games.len()).sum();
-        let chosen_bytes = self.selected_cleanup_bytes();
-        div()
-            .w_full()
-            .child(
-                CapsuleTabs::new("storage-tabs")
-                    .selected_index(usize::from(self.active_tab == StorageTab::Cleanup))
-                    .child(
-                        CapsuleTab::new(t("settings.storage.tab.games"))
-                            .icon(IconName::Gamepad2)
-                            .opt_badge((game_count > 0).then(|| game_count.to_string().into())),
-                    )
-                    .child(
-                        CapsuleTab::new(t("settings.storage.tab.cleanup"))
-                            .icon(IconName::BrushCleaning)
-                            .opt_badge(
-                                (chosen_bytes > 0).then(|| format_bytes(chosen_bytes).into()),
-                            ),
-                    )
-                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                        this.active_tab = if *ix == 1 {
-                            StorageTab::Cleanup
-                        } else {
-                            StorageTab::Games
-                        };
-                        cx.notify();
-                    })),
             )
             .into_any_element()
     }

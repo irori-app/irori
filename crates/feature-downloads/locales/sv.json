@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Snitt",
   "manage.downloads.telemetry.peak": "Topp",
   "manage.downloads.undo": "Ångra",
+  "manage.downloads.unlimited": "Obegränsad",
   "manage.downloads.update_all": "Uppdatera alla ({count})",
   "manage.downloads.update_all_failed": "Det gick inte att köa uppdateringar",
   "manage.downloads.web.add_to_library": "Lägg till i bibliotek…",

@@ -1121,9 +1121,9 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
     // App: quick launch panel hides while quickLaunchShortcut is off.
     assert!(vcx.debug_bounds("row-panel.quick_launch").is_none());
 
-    // Library: unified install folders show Change... on Default and hide Move when < 2 folders.
+    // Storage: unified install folders show Change... on Default and hide Move when < 2 folders.
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.set_subtab_for_test("library", window, cx));
+        view.update(cx, |v, cx| v.set_section("storage/folders", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
@@ -1133,7 +1133,7 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
 
     // Downloads: speed presets and segmented network mode control render cleanly.
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.set_subtab_for_test("downloads", window, cx));
+        view.update(cx, |v, cx| v.set_section("general/downloads", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
@@ -1141,12 +1141,10 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("speed-preset-15360").is_some());
     assert!(vcx.debug_bounds("network-mode-offline").is_some());
 
-    // Integrations: achievement notices are ON by default so detail chips render immediately,
+    // General: achievement notices are ON by default so detail chips render immediately,
     // and disappear when turned off.
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.set_subtab_for_test("integrations", window, cx)
-        });
+        view.update(cx, |v, cx| v.set_section("general/app", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
@@ -2054,12 +2052,28 @@ fn search_catalog_exposes_entries_and_hides_secrets_in_preview(cx: &mut TestAppC
             "expected General breadcrumb to include Big Picture: {}",
             bp.breadcrumb
         );
+        assert!(entries.iter().any(|e| {
+            e.path == "iroriUi.animatedArtwork"
+                && e.breadcrumb
+                    .contains(irori_ui::i18n::t("settings.media.playback").as_ref())
+        }));
         let grid = entries
             .iter()
             .find(|e| e.path == "steamGridDbApiKey")
             .expect("SteamGridDB should be searchable");
         assert_eq!(grid.section, SettingsSection::Media);
-        assert_eq!(grid.breadcrumb, SettingsSection::Media.label());
+        assert!(
+            grid.breadcrumb
+                .contains(irori_ui::i18n::t("settings.nav.metadata").as_ref())
+        );
+        for id in [
+            "storage/folders",
+            "system/recovery",
+            "media/library",
+            "media/display",
+        ] {
+            assert!(subtabs.iter().any(|s| s.route_id == id));
+        }
         // Synthetic non-form settings are indexed and inverted toggles report effective state.
         assert!(
             entries
@@ -2679,12 +2693,22 @@ fn media_page_sources_and_legacy_routes(cx: &mut TestAppContext) {
         SettingsSection::General
     );
     let compat_paths = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
-    assert!(compat_paths.contains(&"defaultSteamPath"));
+    assert!(!compat_paths.contains(&"defaultSteamPath"));
     assert_eq!(
         compat_paths.contains(&"allowInstallationBrokenAnticheat"),
         cfg!(target_os = "linux")
     );
     assert!(!compat_paths.contains(&"steamGridDbApiKey"));
+    redraw(&mut vcx, &mut |window, cx| {
+        view.update(cx, |v, cx| v.set_section("integrations", window, cx));
+    });
+    assert!(vcx.read(|cx| {
+        view.read(cx)
+            .app_form()
+            .read(cx)
+            .visible_paths()
+            .contains(&"defaultSteamPath")
+    }));
 }
 
 #[gpui_kit::test]
@@ -2703,7 +2727,9 @@ fn settings_folder_shortcuts_and_directory_open_buttons_render(cx: &mut TestAppC
         "Settings sidebar should pin the Settings folder button at the bottom"
     );
     vcx.update(|w, cx| {
-        view.update(cx, |v, cx| v.set_subtab_for_test("library", w, cx));
+        view.update(cx, |v, cx| {
+            v.set_section("field:panel.libraryFolders", w, cx)
+        });
         w.refresh();
         let _ = w.draw(cx);
     });
@@ -2714,7 +2740,7 @@ fn settings_folder_shortcuts_and_directory_open_buttons_render(cx: &mut TestAppC
 
     // Directory input in General -> Downloads should render the open-folder button.
     vcx.update(|w, cx| {
-        view.update(cx, |v, cx| v.set_subtab_for_test("downloads", w, cx));
+        view.update(cx, |v, cx| v.set_section("general/downloads", w, cx));
         w.refresh();
         let _ = w.draw(cx);
     });
