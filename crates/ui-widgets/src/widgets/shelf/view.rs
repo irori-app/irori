@@ -60,6 +60,7 @@ impl Deck {
             .find(|c| Some(c.cell) == self.hover)
             .copied()
             .or_else(|| self.active());
+        let dashboard = self.panel.desk.presentation() == Presentation::Dashboard;
         let title = selected.map_or_else(|| t("addons.widgets.empty"), |c| self.title(c));
         d = d.child(
             div()
@@ -68,6 +69,14 @@ impl Deck {
                 .truncate()
                 .font_semibold()
                 .text_lg()
+                .when(dashboard, |d| {
+                    d.bg(cx.theme().background.opacity(0.84))
+                        .text_center()
+                        .rounded_full()
+                        .px_3()
+                        .py_1()
+                        .shadow_sm()
+                })
                 .child(title),
         );
         if !self.editing

@@ -761,7 +761,7 @@ pub(super) fn embedded(
     skin_desk: &Desk,
     game: Option<&Arc<GameInfo>>,
     start: usize,
-    width: f32,
+    (width, radius): (f32, gpui_kit::Pixels),
     cx: &mut App,
 ) -> Div {
     let skin = Skin {
@@ -770,7 +770,15 @@ pub(super) fn embedded(
         game,
         banner: false,
     };
-    let mut content = finish(tile, cx).size_full();
+    if skin_desk.presentation() == Presentation::Dashboard
+        && tile.parts.len() == 1
+        && tile.layout.fit == Fit::Cover
+        && let Some(banner) =
+            visuals::dashboard_banner(&tile.parts[0], start, state, game, radius, cx)
+    {
+        return banner;
+    }
+    let mut content = finish(tile, cx).size_full().justify_center();
     for (i, p) in tile.parts.iter().enumerate() {
         if let Some(el) = block(p, start + i, width, tile.parts.len(), state, &skin, cx) {
             content = content.child(el)

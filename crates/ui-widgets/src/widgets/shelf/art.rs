@@ -191,6 +191,18 @@ impl Deck {
             Kind::Empty => "＋".into(),
         }
     }
+    fn current_game(&self) -> Option<&Arc<GameInfo>> {
+        let game = |c: &Card| match c.kind {
+            Kind::Game(j, _) => self.games.get(j),
+            _ => None,
+        };
+        self.cards()
+            .iter()
+            .find(|c| Some(c.cell) == self.hover)
+            .and_then(game)
+            .or_else(|| self.active().as_ref().and_then(game))
+            .or_else(|| self.cards().iter().find_map(game))
+    }
     pub(super) fn visual(
         &self,
         c: Card,
@@ -332,13 +344,7 @@ impl Deck {
             }
             Kind::Widget(i) => {
                 let Some(live) = &self.live else { return base };
-                let game = self.active().and_then(|c| {
-                    if let Kind::Game(j, _) = c.kind {
-                        self.games.get(j)
-                    } else {
-                        None
-                    }
-                });
+                let game = self.current_game();
                 let Some(mut tile) = self.panel.tiles.get(i).cloned() else {
                     return base;
                 };
@@ -351,7 +357,7 @@ impl Deck {
                     &self.panel.desk,
                     game,
                     self.part_index(i),
-                    width,
+                    (width, inner_radius(radius)),
                     cx,
                 );
                 if shape == Mask::Native {

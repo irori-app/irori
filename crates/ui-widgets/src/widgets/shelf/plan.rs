@@ -74,11 +74,25 @@ impl Grid {
                 continue;
             }
             if visible_widget(t) && !custom.contains(&i) {
+                let cols = self.result.cols;
+                let mut width = usize::from(t.span);
+                let mut cell = anchor(t);
+                // Preserve paired half-width panels and thirds on compact screens.
+                if let Some(n) = cell
+                    && width > 1
+                    && n % 6 % width == 0
+                    && cols >= 6 / width
+                    && cols < 6
+                {
+                    let left = n % 6 * cols / 6;
+                    width = (n % 6 + width) * cols / 6 - left;
+                    cell = Some(n / 6 * 6 + left);
+                }
                 self.put(
                     Kind::Widget(i),
                     None,
-                    anchor(t),
-                    (usize::from(t.span), usize::from(t.layout.height)),
+                    cell,
+                    (width, usize::from(t.layout.height)),
                 );
             }
         }

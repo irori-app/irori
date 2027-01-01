@@ -394,6 +394,7 @@ impl Designer {
 
 mod finish;
 mod motion;
+pub mod templates;
 #[cfg(test)]
 mod tests;
 
