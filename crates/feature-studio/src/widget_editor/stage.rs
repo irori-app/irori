@@ -110,52 +110,46 @@ impl Editor {
     pub(super) fn stage_options(&self, cx: &Context<Self>) -> Div {
         let base = Stage::default();
         let s = self.panel.desk.stage.as_deref().unwrap_or(&base);
-        let mut nav = row();
-        for (v, name) in [
-            (Rail::Native, t("addons.scene.origin.auto")),
-            (Rail::Top, t("addons.widgets.top")),
-            (Rail::Bottom, t("addons.widgets.bottom")),
-            (Rail::Floating, t("addons.stage.floating")),
-            (Rail::Compact, t("library.look.density_compact")),
-        ] {
-            nav = nav.child(button(
-                format!("stage-rail-{v:?}"),
-                name,
-                s.rail == v,
-                op(Change::Rail(v)),
-                cx,
-            ))
-        }
-        let mut motion = row();
-        for (v, name) in [
-            (Entrance::Native, t("addons.scene.origin.auto")),
-            (Entrance::Cascade, t("addons.scene.stagger")),
-            (Entrance::Panorama, t("addons.scene.slide")),
-            (Entrance::Curtain, t("addons.stage.curtain")),
-        ] {
-            motion = motion.child(button(
-                format!("stage-motion-{v:?}"),
-                name,
-                s.entrance == v,
-                op(Change::Entrance(v)),
-                cx,
-            ))
-        }
-        let mut masks = row();
-        for (v, name) in [
-            (Mask::Native, t("addons.scene.origin.auto")),
-            (Mask::Round, t("addons.stage.round")),
-            (Mask::Arch, t("addons.stage.arch")),
-            (Mask::Cut, t("addons.stage.cut")),
-        ] {
-            masks = masks.child(button(
-                format!("stage-mask-{v:?}"),
-                name,
-                s.mask == v,
-                op(Change::Mask(v)),
-                cx,
-            ))
-        }
+        let nav = choice_row(
+            row(),
+            "stage-rail",
+            s.rail,
+            [
+                (Rail::Native, t("addons.scene.origin.auto")),
+                (Rail::Top, t("addons.widgets.top")),
+                (Rail::Bottom, t("addons.widgets.bottom")),
+                (Rail::Floating, t("addons.stage.floating")),
+                (Rail::Compact, t("library.look.density_compact")),
+            ],
+            |v| op(Change::Rail(v)),
+            cx,
+        );
+        let motion = choice_row(
+            row(),
+            "stage-motion",
+            s.entrance,
+            [
+                (Entrance::Native, t("addons.scene.origin.auto")),
+                (Entrance::Cascade, t("addons.scene.stagger")),
+                (Entrance::Panorama, t("addons.scene.slide")),
+                (Entrance::Curtain, t("addons.stage.curtain")),
+            ],
+            |v| op(Change::Entrance(v)),
+            cx,
+        );
+        let masks = choice_row(
+            row(),
+            "stage-mask",
+            s.mask,
+            [
+                (Mask::Native, t("addons.scene.origin.auto")),
+                (Mask::Round, t("addons.stage.round")),
+                (Mask::Arch, t("addons.stage.arch")),
+                (Mask::Cut, t("addons.stage.cut")),
+            ],
+            |v| op(Change::Mask(v)),
+            cx,
+        );
         let mut looks = row();
         for v in Presentation::ALL {
             let text = t(match v {
@@ -253,28 +247,19 @@ impl Editor {
                 | Source::Extension
         ) {
             let value = b.map_or(Action::Details, |b| b.click);
-            r = r
-                .child(button(
-                    "part-open",
-                    t("addons.scene.origin.auto"),
-                    value == Action::Details,
-                    op(Change::Click(Action::Details)),
-                    cx,
-                ))
-                .child(button(
-                    "part-inspect",
-                    t("addons.stage.inspect"),
-                    value == Action::Inspect,
-                    op(Change::Click(Action::Inspect)),
-                    cx,
-                ))
-                .child(button(
-                    "part-toggle",
-                    t("addons.stage.toggle"),
-                    value == Action::Toggle,
-                    op(Change::Click(Action::Toggle)),
+            for (id, name, action) in [
+                ("part-open", t("addons.scene.origin.auto"), Action::Details),
+                ("part-inspect", t("addons.stage.inspect"), Action::Inspect),
+                ("part-toggle", t("addons.stage.toggle"), Action::Toggle),
+            ] {
+                r = r.child(button(
+                    id,
+                    name,
+                    value == action,
+                    op(Change::Click(action)),
                     cx,
                 ));
+            }
         }
         r
     }

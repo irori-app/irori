@@ -265,22 +265,20 @@ impl Editor {
             toggles = toggles.child(button(id, t(key), on, set(next), cx));
         }
         d = d.child(toggles);
-        let mut effects = row();
-        for (effect, key) in [
-            (Effect::Outline, "library.look.hover_outline"),
-            (Effect::Zoom, "addons.scene.zoom"),
-            (Effect::Glow, "addons.shelf.glow"),
-            (Effect::Lift, "library.look.hover_lift"),
-            (Effect::Swing, "addons.shelf.swing"),
-        ] {
-            effects = effects.child(button(
-                format!("focus-{effect:?}"),
-                t(key),
-                s.effect == effect,
-                set(Shelf { effect, ..s }),
-                cx,
-            ))
-        }
+        let effects = choice_row(
+            row(),
+            "focus",
+            s.effect,
+            [
+                (Effect::Outline, t("library.look.hover_outline")),
+                (Effect::Zoom, t("addons.scene.zoom")),
+                (Effect::Glow, t("addons.shelf.glow")),
+                (Effect::Lift, t("library.look.hover_lift")),
+                (Effect::Swing, t("addons.shelf.swing")),
+            ],
+            |effect| set(Shelf { effect, ..s }),
+            cx,
+        );
         d.child(label(t("addons.scene.select")))
             .child(effects)
             .child(label(t("settings.field.ui_animated_artwork.label")))

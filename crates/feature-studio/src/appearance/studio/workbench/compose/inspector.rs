@@ -5,6 +5,16 @@ use drag::{Handle, handle};
 pub(super) fn section() -> Div {
     v_flex().w_full().min_w_0().gap_2()
 }
+fn actions(
+    items: impl IntoIterator<Item = (&'static str, SharedString, Change)>,
+    cx: &Context<Sheet>,
+) -> Div {
+    row().children(
+        items
+            .into_iter()
+            .map(|(id, name, change)| setting(id, name, false, change, cx)),
+    )
+}
 pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<Sheet>) -> Div {
     let mut pane = section();
     match d.tool {
@@ -100,23 +110,13 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
         pane = position_controls(pane, d, [x, y, w, h], cx);
     }
     if l.areas.len() > 1 {
-        pane = pane.child(
-            row()
-                .child(setting(
-                    "mirror-x",
-                    "◧ ⇄ ◨".into(),
-                    false,
-                    Change::Mirror(false),
-                    cx,
-                ))
-                .child(setting(
-                    "mirror-y",
-                    "⬒ ⇅ ⬓".into(),
-                    false,
-                    Change::Mirror(true),
-                    cx,
-                )),
-        );
+        pane = pane.child(actions(
+            [
+                ("mirror-x", "◧ ⇄ ◨".into(), Change::Mirror(false)),
+                ("mirror-y", "⬒ ⇅ ⬓".into(), Change::Mirror(true)),
+            ],
+            cx,
+        ));
     }
     if l.areas.is_empty() {
         return pane.child(setting(
@@ -128,30 +128,14 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
         ));
     }
     if !advanced && l.orbit.is_some() {
-        pane = pane.child(title(t("addons.compose.orbit"))).child(
-            row()
-                .child(setting(
-                    "prism-focus",
-                    "◁ ▣ ▷".into(),
-                    false,
-                    Change::Shape(0),
-                    cx,
-                ))
-                .child(setting(
-                    "prism-fan",
-                    "◥ ▬ ◤".into(),
-                    false,
-                    Change::Shape(1),
-                    cx,
-                ))
-                .child(setting(
-                    "prism-line",
-                    "▥ ▥ ▥".into(),
-                    false,
-                    Change::Shape(2),
-                    cx,
-                )),
-        );
+        pane = pane.child(title(t("addons.compose.orbit"))).child(actions(
+            [
+                ("prism-focus", "◁ ▣ ▷".into(), Change::Shape(0)),
+                ("prism-fan", "◥ ▬ ◤".into(), Change::Shape(1)),
+                ("prism-line", "▥ ▥ ▥".into(), Change::Shape(2)),
+            ],
+            cx,
+        ));
     }
     let mut gallery = row();
     for (i, r) in [
@@ -448,23 +432,21 @@ fn timing(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
     .bg(cx.theme().foreground.opacity(0.06));
     out = out
         .child(graph)
-        .child(
-            row()
-                .child(setting(
+        .child(actions(
+            [
+                (
                     "linear",
                     t("addons.scene.linear"),
-                    false,
                     Change::Curve([0., 0., 1., 1.]),
-                    cx,
-                ))
-                .child(setting(
+                ),
+                (
                     "ease-out",
                     t("addons.scene.ease_out"),
-                    false,
                     Change::Curve([0., 0., 0.58, 1.]),
-                    cx,
-                )),
-        )
+                ),
+            ],
+            cx,
+        ))
         .child(slider(
             d,
             "duration",
@@ -493,36 +475,28 @@ fn timing(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
 }
 
 fn position_controls(mut pane: Div, d: &Desk, [x, y, w, h]: [f32; 4], cx: &Context<Sheet>) -> Div {
-    let mut position = row();
-    for (label, delta) in [
-        ("←", [-0.02, 0.]),
-        ("↑", [0., -0.02]),
-        ("↓", [0., 0.02]),
-        ("→", [0.02, 0.]),
-    ] {
-        position = position.child(setting(
-            label,
-            label.into(),
-            false,
-            Change::Point(PointKind::Move, delta),
-            cx,
-        ));
-    }
-    let mut resize = row();
-    for (label, delta) in [
-        ("↔ −", [-0.02, 0.]),
-        ("↔ +", [0.02, 0.]),
-        ("↕ −", [0., -0.02]),
-        ("↕ +", [0., 0.02]),
-    ] {
-        resize = resize.child(setting(
-            label,
-            label.into(),
-            false,
-            Change::Point(PointKind::Size, delta),
-            cx,
-        ));
-    }
+    let position = actions(
+        [
+            ("←", [-0.02, 0.]),
+            ("↑", [0., -0.02]),
+            ("↓", [0., 0.02]),
+            ("→", [0.02, 0.]),
+        ]
+        .into_iter()
+        .map(|(name, delta)| (name, name.into(), Change::Point(PointKind::Move, delta))),
+        cx,
+    );
+    let resize = actions(
+        [
+            ("↔ −", [-0.02, 0.]),
+            ("↔ +", [0.02, 0.]),
+            ("↕ −", [0., -0.02]),
+            ("↕ +", [0., 0.02]),
+        ]
+        .into_iter()
+        .map(|(name, delta)| (name, name.into(), Change::Point(PointKind::Size, delta))),
+        cx,
+    );
     pane = pane
         .child(btn(
             "snap",

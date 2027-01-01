@@ -66,50 +66,35 @@ impl Editor {
             p.source,
             Source::Media | Source::Picture | Source::Selection | Source::Slideshow
         ) {
-            let mut fits = row();
-            for (fit, k) in [
-                (Fit::Cover, "addons.label.fill"),
-                (Fit::Contain, "ui.media.fit"),
-                (Fit::Fill, "addons.scene.stretch"),
-            ] {
-                fits = fits.child(button(
-                    format!("fit-{fit:?}"),
-                    t(k),
-                    fit == l.fit,
-                    Edit::Set(Set::Layout(Layout { fit, ..l.clone() })),
-                    cx,
-                ));
-            }
+            let fits = choice_row(
+                row(),
+                "fit",
+                l.fit,
+                [
+                    (Fit::Cover, t("addons.label.fill")),
+                    (Fit::Contain, t("ui.media.fit")),
+                    (Fit::Fill, t("addons.scene.stretch")),
+                ],
+                |fit| Edit::Set(Set::Layout(Layout { fit, ..l.clone() })),
+                cx,
+            );
             d = d.child(fits);
         }
-        if matches!(
-            p.source,
-            Source::Pin
-                | Source::Resume
-                | Source::Shelf
-                | Source::Extension
-                | Source::Selection
-                | Source::Random
-                | Source::Rediscover
-                | Source::Picture
-                | Source::Slideshow
-        ) {
-            let mut frames = row().child(label(t("addons.widgets.frame")));
-            for (frame, k) in [
-                (Frame::Off, "library.look.reset"),
-                (Frame::Platform, "settings.detail_rows.platform"),
-                (Frame::Installed, "library.chips.installed"),
-                (Frame::Logo, "library.edit.slot.logo"),
-                (Frame::Gradient, "addons.widgets.gradient"),
-            ] {
-                frames = frames.child(button(
-                    format!("frame-{frame:?}"),
-                    t(k),
-                    l.frame == frame,
-                    Edit::Set(Set::Layout(Layout { frame, ..l.clone() })),
-                    cx,
-                ));
-            }
+        if supports_game_image(p.source) {
+            let frames = choice_row(
+                row().child(label(t("addons.widgets.frame"))),
+                "frame",
+                l.frame,
+                [
+                    (Frame::Off, t("library.look.reset")),
+                    (Frame::Platform, t("settings.detail_rows.platform")),
+                    (Frame::Installed, t("library.chips.installed")),
+                    (Frame::Logo, t("library.edit.slot.logo")),
+                    (Frame::Gradient, t("addons.widgets.gradient")),
+                ],
+                |frame| Edit::Set(Set::Layout(Layout { frame, ..l.clone() })),
+                cx,
+            );
             d = d.child(frames);
             if matches!(p.source, Source::Pin | Source::Picture) && !p.value.is_empty() {
                 let lib = crate::host::models(cx).library.read(cx);

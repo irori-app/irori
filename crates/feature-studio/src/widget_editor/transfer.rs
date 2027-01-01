@@ -48,7 +48,7 @@ impl Editor {
         })
         .detach();
     }
-    pub(super) fn import(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_file(&mut self, art: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
         let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
             files: true,
@@ -63,31 +63,11 @@ impl Editor {
                 if let Ok(Ok(Some(paths))) = result
                     && let Some(path) = paths.into_iter().next()
                 {
-                    ed.file(path, None, w, cx);
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("Widget view dropped: {err:#}");
-            }
-        })
-        .detach();
-    }
-    pub(super) fn choose_art(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.busy = true;
-        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("addons.studio.open")),
-        });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, |ed, w, cx| {
-                ed.busy = false;
-                if let Ok(Ok(Some(paths))) = result
-                    && let Some(path) = paths.into_iter().next()
-                {
-                    ed.load_art(path, w, cx);
+                    if art {
+                        ed.load_art(path, w, cx);
+                    } else {
+                        ed.file(path, None, w, cx);
+                    }
                 }
                 cx.notify();
             }) {

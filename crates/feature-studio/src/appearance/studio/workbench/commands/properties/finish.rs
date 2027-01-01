@@ -199,28 +199,8 @@ impl Inspector<'_> {
                     ]
                 );
                 let mut controls = Vec::new();
-                prop!(
-                    self,
-                    controls,
-                    "settings.addons.layout.radius",
-                    rounding,
-                    0,
-                    2.,
-                    0.,
-                    24.,
-                    " px"
-                );
-                prop!(
-                    self,
-                    controls,
-                    "settings.addons.layout.border",
-                    stroke,
-                    0,
-                    1.,
-                    0.,
-                    3.,
-                    " px"
-                );
+                prop!(self, controls, rounding => t("settings.addons.layout.radius"), 0, 2., 0., 24., " px");
+                prop!(self, controls, stroke => t("settings.addons.layout.border"), 0, 1., 0., 3., " px");
                 Section::Finish.mark(&mut controls);
                 rows.extend(controls);
             }

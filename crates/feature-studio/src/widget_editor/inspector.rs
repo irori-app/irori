@@ -43,20 +43,18 @@ impl Editor {
                 cx,
             ));
         }
-        let mut colors = row();
-        for (f, k) in [
-            (Finish::Plain, "library.look.reset"),
-            (Finish::Accent, "addons.widgets.accent"),
-            (Finish::Outline, "settings.addons.layout.border"),
-        ] {
-            colors = colors.child(button(
-                format!("widget-style-{f:?}"),
-                t(k),
-                tile.finish == f,
-                Edit::Finish(f),
-                cx,
-            ));
-        }
+        let colors = choice_row(
+            row(),
+            "widget-style",
+            tile.finish,
+            [
+                (Finish::Plain, t("library.look.reset")),
+                (Finish::Accent, t("addons.widgets.accent")),
+                (Finish::Outline, t("settings.addons.layout.border")),
+            ],
+            Edit::Finish,
+            cx,
+        );
         let mut parts = row();
         for (j, p) in tile.parts.iter().enumerate() {
             parts = parts.child(button(
@@ -90,21 +88,9 @@ impl Editor {
         };
         let side = side
             .child(label(caption(active_part)))
-            .when(
-                matches!(
-                    active_part.source,
-                    Source::Resume
-                        | Source::Pin
-                        | Source::Random
-                        | Source::Shelf
-                        | Source::Picture
-                        | Source::Selection
-                        | Source::Rediscover
-                        | Source::Slideshow
-                        | Source::Extension
-                ),
-                |d| d.child(self.image_sources(Some(tile), cx)),
-            )
+            .when(supports_game_image(active_part.source), |d| {
+                d.child(self.image_sources(Some(tile), cx))
+            })
             .child(move_row)
             .child(self.interactions(tile, cx))
             .child(self.special(tile, cx))
@@ -113,7 +99,7 @@ impl Editor {
             .child(parts)
             .child(label(t("library.edit.field.title")))
             .child(Input::new(&self.name));
-        self.part_controls(side, &tile.parts[self.layer], cx)
+        self.part_controls(side, active_part, cx)
     }
     fn part_controls(&self, mut side: Div, p: &Part, cx: &Context<Self>) -> Div {
         if matches!(

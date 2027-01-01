@@ -6,85 +6,96 @@ mod presets;
 mod ratio;
 use ratio::aspect_label;
 
+/// Only binding a typed Style field needs a macro. The stepper, origin,
+/// reset and exact-number controls all share one implementation.
+struct Property {
+    field: &'static str,
+    label: SharedString,
+    current: f32,
+    bounds: (f32, f32),
+    step: f32,
+    unit: &'static str,
+    present: fn(Style) -> bool,
+    clear: fn(Style) -> Style,
+    write: fn(&mut Style, f32) -> bool,
+}
 macro_rules! prop {
-    ($inspector:expr,$rows:expr,$key:expr,$name:ident,$default:expr,$delta:expr,$lo:expr,$hi:expr,$unit:expr) => {{
-        let current = $inspector.displayed.$name.unwrap_or($default);
-        let change = |d: f32| {
-            let n = (current as f32 + d).clamp($lo, $hi);
-            $inspector.set(
-                if d < 0. { "−" } else { "+" },
-                Style {
-                    $name: Some(n as _),
-                    ..$inspector.style
-                },
-            )
-        };
-        let automatic = $inspector.displayed.$name.is_none()
-            && matches!(
-                stringify!($name),
-                "width_percent"
-                    | "min_width"
-                    | "max_width"
-                    | "height"
-                    | "aspect"
-                    | "stack_below_rem"
-                    | "grid_row"
-                    | "grid_column"
-                    | "cell_min"
-            );
-        let value = if automatic {
-            t("addons.scene.origin.auto").to_string()
-        } else if stringify!($name) == "aspect" {
-            aspect_label(current as f32)
-        } else {
-            format!("{}{}", current, $unit)
-        };
-        let mut reset = $inspector.value(
-            format!("{} · {value}", t($key)),
-            Style {
-                $name: None,
-                ..$inspector.style
-            },
-            |style| style.$name.is_some(),
-        );
-        if matches!(stringify!($name), "x_percent" | "y_percent")
-            && $inspector.displayed.$name.is_none()
-        {
-            reset.origin = Some($inspector.origin(|style| style.align.is_some()));
-        }
-        // Keep indices stable when an increment reaches a boundary.
-        // Repeating Confirm must never move focus onto Reset.
-        let mut line = Section::property(stringify!($name)).row(vec![
-            if current as f32 > $lo {
-                change(-$delta)
-            } else {
-                limit_button(false, $lo, $unit)
-            },
-            reset,
-            if (current as f32) < $hi {
-                change($delta)
-            } else {
-                limit_button(true, $hi, $unit)
-            },
-        ]);
-        line[0].number = Some(Rc::new(details::Number {
+    ($i:expr, $rows:expr, $name:ident => $label:expr, $default:expr, $step:expr, $lo:expr, $hi:expr, $unit:expr) => {
+        $rows.push($i.number(Property {
             field: stringify!($name),
-            label: format!("{} · {}–{}{}", t($key), $lo, $hi, $unit).into(),
-            current: current as f32,
+            label: $label,
+            current: f32::from($i.displayed.$name.unwrap_or($default)),
             bounds: ($lo, $hi),
-            template: variants::change($inspector.variant, $inspector.style, $inspector.shared),
+            step: $step,
+            unit: $unit,
+            present: |style| style.$name.is_some(),
+            clear: |style| Style {
+                $name: None,
+                ..style
+            },
             write: |style, n| {
                 style.$name = Some(n as _);
-                style.$name.is_some_and(|value| value as f32 == n)
+                style.$name.is_some_and(|value| f32::from(value) == n)
             },
-        }));
-        line[0].visual = visual::Field::number(stringify!($name), current as f32);
-        $rows.push(line);
-    }};
+        }))
+    };
 }
 
 mod finish;
 impl Inspector<'_> {
+    fn number(&self, prop: Property) -> Row {
+        let Property {
+            field,
+            label,
+            current,
+            bounds: (lo, hi),
+            step,
+            unit,
+            present,
+            clear,
+            write,
+        } = prop;
+        let auto = !present(self.displayed);
+        let value = match field {
+            "width_percent" | "min_width" | "max_width" | "height" | "aspect"
+            | "stack_below_rem" | "grid_row" | "grid_column" | "cell_min"
+                if auto =>
+            {
+                t("addons.scene.origin.auto").to_string()
+            }
+            "aspect" => aspect_label(current),
+            _ => format!("{current}{unit}"),
+        };
+        let mut reset = self.value(format!("{label} · {value}"), clear(self.style), present);
+        if matches!(field, "x_percent" | "y_percent") && auto {
+            reset.origin = Some(self.origin(|style| style.align.is_some()));
+        }
+        // Preserve each slot at the limits so repeating Confirm cannot hit Reset.
+        let adjust = |upper: bool| {
+            if (upper && current >= hi) || (!upper && current <= lo) {
+                return limit_button(upper, if upper { hi } else { lo }, unit);
+            }
+            let mut next = self.style;
+            let n = if upper {
+                current + step
+            } else {
+                current - step
+            };
+            write(&mut next, n.clamp(lo, hi));
+            self.set(if upper { "+" } else { "−" }, next)
+        };
+        let mut lower = adjust(false);
+        lower.number = Some(Rc::new(details::Number {
+            field,
+            label: format!("{label} · {lo}–{hi}{unit}").into(),
+            current,
+            bounds: (lo, hi),
+            template: variants::change(self.variant, self.style, self.shared),
+            write,
+        }));
+        lower.visual = visual::Field::number(field, current);
+        Section::property(field).row(vec![lower, reset, adjust(true)])
+    }
     fn origin(&self, present: impl Fn(Style) -> bool) -> SharedString {
         if !present(self.displayed) {
             return t("settings.addons.slots.default_option");
@@ -277,17 +288,8 @@ impl Inspector<'_> {
                     .collect(),
             );
             if template == Template::Dashboard && kind == Kind::Row {
-                prop!(
-                    self,
-                    rows,
-                    "addons.studio.stack",
-                    stack_below_rem,
-                    scenes::Dashboard::MIN_SPLIT,
-                    2.,
-                    f32::from(scenes::Dashboard::MIN_SPLIT),
-                    240.,
-                    " rem"
-                );
+                let split = scenes::Dashboard::MIN_SPLIT;
+                prop!(self, rows, stack_below_rem => t("addons.studio.stack"), split, 2., f32::from(split), 240., " rem");
             }
         }
     }
@@ -357,17 +359,7 @@ impl Inspector<'_> {
                 rows.push(Section::Size.row(self.rail_width(rail, facts.usable_rem)))
             }
             WidthControl::Relative => {
-                prop!(
-                    self,
-                    rows,
-                    "settings.pair.width",
-                    width_percent,
-                    100u8,
-                    5.,
-                    5.,
-                    100.,
-                    "%"
-                );
+                prop!(self, rows, width_percent => t("settings.pair.width"), 100u8, 5., 5., 100., "%");
             }
         }
         let fixed = template.fixed_spacing();
@@ -391,17 +383,8 @@ impl Inspector<'_> {
             } else if !game && !grid {
                 rows.push(Section::Size.row(self.size_tiers(false)));
             } else {
-                prop!(
-                    self,
-                    rows,
-                    "addons.label.spacing",
-                    gap,
-                    if grid { 1.25f32 } else { 0.75f32 },
-                    0.25,
-                    if grid { 0.25 } else { 0. },
-                    4.,
-                    " rem"
-                );
+                let (gap, minimum) = if grid { (1.25, 0.25) } else { (0.75, 0.) };
+                prop!(self, rows, gap => t("addons.label.spacing"), gap, 0.25, minimum, 4., " rem");
             }
         }
         let detail = rows.len();
@@ -426,17 +409,7 @@ impl Inspector<'_> {
                 value.origin = Some(label(Kind::Cover));
                 rows.push(vec![value]);
             } else if sortable {
-                prop!(
-                    self,
-                    rows,
-                    "addons.scene.order",
-                    order,
-                    0i8,
-                    1.,
-                    -128.,
-                    127.,
-                    ""
-                );
+                prop!(self, rows, order => t("addons.scene.order"), 0i8, 1., -128., 127., "");
             }
         }
         if !advanced {
@@ -454,30 +427,10 @@ impl Inspector<'_> {
                 rows.push(self.fixed_spacing(spec, facts, true));
             }
             if grid && kind == Kind::Cards {
-                prop!(
-                    self,
-                    rows,
-                    "addons.scene.inset",
-                    inset,
-                    0f32,
-                    0.25,
-                    0.,
-                    4.,
-                    " rem"
-                );
+                prop!(self, rows, inset => t("addons.scene.inset"), 0f32, 0.25, 0., 4., " rem");
             }
             if template == Template::Home && matches!(kind, Kind::Row | Kind::Grid) {
-                prop!(
-                    self,
-                    rows,
-                    "addons.studio.stack",
-                    stack_below_rem,
-                    75u16,
-                    1.,
-                    20.,
-                    240.,
-                    " rem"
-                );
+                prop!(self, rows, stack_below_rem => t("addons.studio.stack"), 75u16, 1., 20., 240., " rem");
             }
             self.advanced_properties(rows, kind, parent, width, !game);
         }
@@ -501,172 +454,42 @@ impl Inspector<'_> {
             rows.push(self.conditions());
             return;
         }
-        prop!(
-            self,
-            rows,
-            "addons.scene.inset",
-            inset,
-            0f32,
-            0.25,
-            0.,
-            4.,
-            " rem"
-        );
+        prop!(self, rows, inset => t("addons.scene.inset"), 0f32, 0.25, 0., 4., " rem");
         if width == WidthControl::Relative {
-            prop!(
-                self,
-                rows,
-                "addons.scene.minimum",
-                min_width,
-                1f32,
-                1.,
-                1.,
-                160.,
-                " rem"
-            );
-            prop!(
-                self,
-                rows,
-                "addons.scene.maximum",
-                max_width,
-                24f32,
-                1.,
-                1.,
-                160.,
-                " rem"
-            );
+            prop!(self, rows, min_width => t("addons.scene.minimum"), 1f32, 1., 1., 160., " rem");
+            prop!(self, rows, max_width => t("addons.scene.maximum"), 24f32, 1., 1., 160., " rem");
         }
         if self.displayed.aspect.is_none() || s.height.is_some() {
-            prop!(
-                self,
-                rows,
-                "addons.studio.height",
-                height,
-                8f32,
-                1.,
-                1.,
-                120.,
-                " rem"
-            );
+            prop!(self, rows, height => t("addons.studio.height"), 8f32, 1., 1., 120., " rem");
         }
         if self.displayed.height.is_none() || s.aspect.is_some() {
             self.formats(rows, kind);
-            prop!(
-                self,
-                rows,
+            let aspect_title =
                 if kind == Kind::Cover && scenes::target(self.surface.id) == PackTarget::Desktop {
-                    "library.look.shape"
+                    t("library.look.shape")
                 } else {
-                    "addons.label.aspect_ratio"
-                },
-                aspect,
-                1f32,
-                0.25,
-                0.25,
-                5.,
-                ""
-            );
+                    t("addons.label.aspect_ratio")
+                };
+            prop!(self, rows, aspect => aspect_title, 1f32, 0.25, 0.25, 5., "");
         }
         if !self.board() && parent.is_some_and(|n| n.kind == Kind::Grid) {
-            prop!(self, rows, "addons.scene.span", span, 1u8, 1., 1., 6., "");
-            prop!(
-                self,
-                rows,
-                "addons.scene.grid_row",
-                grid_row,
-                1u8,
-                1.,
-                1.,
-                64.,
-                ""
-            );
-            prop!(
-                self,
-                rows,
-                "addons.scene.grid_column",
-                grid_column,
-                1u8,
-                1.,
-                1.,
-                6.,
-                ""
-            );
-            prop!(
-                self,
-                rows,
-                "addons.scene.row_span",
-                row_span,
-                1u8,
-                1.,
-                1.,
-                6.,
-                ""
-            );
+            prop!(self, rows, span => t("addons.scene.span"), 1u8, 1., 1., 6., "");
+            prop!(self, rows, grid_row => t("addons.scene.grid_row"), 1u8, 1., 1., 64., "");
+            prop!(self, rows, grid_column => t("addons.scene.grid_column"), 1u8, 1., 1., 6., "");
+            prop!(self, rows, row_span => t("addons.scene.row_span"), 1u8, 1., 1., 6., "");
         }
         if kind == Kind::Grid {
             if !self.board() {
-                prop!(
-                    self,
-                    rows,
-                    "addons.scene.cell_min",
-                    cell_min,
-                    12f32,
-                    1.,
-                    4.,
-                    80.,
-                    " rem"
-                );
+                prop!(self, rows, cell_min => t("addons.scene.cell_min"), 12f32, 1., 4., 80., " rem");
             }
-            prop!(
-                self,
-                rows,
-                "addons.studio.side",
-                columns,
-                2u8,
-                1.,
-                1.,
-                6.,
-                ""
-            );
+            prop!(self, rows, columns => t("addons.studio.side"), 2u8, 1., 1., 6., "");
         }
         if matches!(kind, Kind::Row | Kind::Grid) {
-            prop!(
-                self,
-                rows,
-                "addons.studio.stack",
-                stack_below_rem,
-                75u16,
-                1.,
-                20.,
-                240.,
-                " rem"
-            );
+            prop!(self, rows, stack_below_rem => t("addons.studio.stack"), 75u16, 1., 20., 240., " rem");
         }
         if parent.is_some_and(|n| n.kind == Kind::Stack) {
             self.anchors(rows);
             self.pins(rows, kind);
-            prop!(
-                self,
-                rows,
-                "addons.scene.x",
-                x_percent,
-                self.displayed.position_percent(false),
-                5.,
-                0.,
-                100.,
-                "%"
-            );
-            prop!(
-                self,
-                rows,
-                "addons.scene.y",
-                y_percent,
-                self.displayed.position_percent(true),
-                5.,
-                0.,
-                100.,
-                "%"
-            );
         }
         rows.push(self.alignment(false));
         rows.push(self.conditions());
@@ -675,72 +498,12 @@ impl Inspector<'_> {
     fn pins(&self, rows: &mut Vec<Row>, kind: Kind) {
         let x = self.displayed.position_percent(false);
         let y = self.displayed.position_percent(true);
-        prop!(
-            self,
-            rows,
-            "addons.scene.pivot_x",
-            pivot_x,
-            x,
-            5.,
-            0.,
-            100.,
-            "%"
-        );
-        prop!(
-            self,
-            rows,
-            "addons.scene.pivot_y",
-            pivot_y,
-            y,
-            5.,
-            0.,
-            100.,
-            "%"
-        );
-        prop!(
-            self,
-            rows,
-            "addons.scene.dx",
-            offset_x,
-            0f32,
-            0.0625,
-            -32.,
-            32.,
-            " rem"
-        );
-        prop!(
-            self,
-            rows,
-            "addons.scene.dy",
-            offset_y,
-            0f32,
-            0.0625,
-            -32.,
-            32.,
-            " rem"
-        );
-        prop!(
-            self,
-            rows,
-            "addons.scene.dx",
-            shift_x,
-            0i8,
-            1.,
-            -100.,
-            100.,
-            "%"
-        );
-        prop!(
-            self,
-            rows,
-            "addons.scene.dy",
-            shift_y,
-            0i8,
-            1.,
-            -100.,
-            100.,
-            "%"
-        );
+        prop!(self, rows, pivot_x => t("addons.scene.pivot_x"), x, 5., 0., 100., "%");
+        prop!(self, rows, pivot_y => t("addons.scene.pivot_y"), y, 5., 0., 100., "%");
+        prop!(self, rows, offset_x => t("addons.scene.dx"), 0f32, 0.0625, -32., 32., " rem");
+        prop!(self, rows, offset_y => t("addons.scene.dy"), 0f32, 0.0625, -32., 32., " rem");
+        prop!(self, rows, shift_x => t("addons.scene.dx"), 0i8, 1., -100., 100., "%");
+        prop!(self, rows, shift_y => t("addons.scene.dy"), 0i8, 1., -100., 100., "%");
         if kind == Kind::Layer {
             let on = self.displayed.pin_banner.unwrap_or(false);
             rows.push(vec![
@@ -764,6 +527,8 @@ impl Inspector<'_> {
                 ),
             ]);
         }
+        prop!(self, rows, x_percent => t("addons.scene.x"), x, 5., 0., 100., "%");
+        prop!(self, rows, y_percent => t("addons.scene.y"), y, 5., 0., 100., "%");
     }
 
     fn badge_choices(&self) -> Row {

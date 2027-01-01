@@ -466,29 +466,15 @@ impl Sheet {
             .studio
             .as_mut()
             .is_some_and(|s| std::mem::take(&mut s.restore_media));
-        self.busy = true;
-        cx.notify();
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("addons.studio.open")),
-        });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, move |ed, w, cx| {
-                ed.busy = false;
-                cx.notify();
-                if let Ok(Ok(Some(paths))) = result
-                    && let Some(path) = paths.into_iter().next()
-                {
-                    ed.read_project(path, files, w, cx);
-                }
-            }) {
-                tracing::debug!("studio closed: {err:#}");
-            }
-        })
-        .detach();
+        self.pick_path(
+            t("addons.studio.open"),
+            false,
+            w,
+            cx,
+            move |ed, path, w, cx| {
+                ed.read_project(path, files, w, cx);
+            },
+        );
     }
     pub(in crate::appearance) fn read_project(
         &mut self,

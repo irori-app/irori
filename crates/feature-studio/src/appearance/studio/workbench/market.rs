@@ -213,53 +213,39 @@ impl Sheet {
         if self.busy || !self.in_gallery() {
             return;
         }
-        self.busy = true;
-        cx.notify();
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("addons.lab.folder")),
-        });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(e) = this.update_in(cx, move |ed, w, cx| {
-                ed.busy = false;
-                cx.notify();
-                if let Ok(Ok(Some(paths))) = result
-                    && let Some(folder) = paths.into_iter().next()
-                {
-                    ed.work(
-                        w,
-                        cx,
-                        move || {
-                            let mut gallery = LocalGallery::read(&folder)?;
-                            let before = gallery.items.len();
-                            gallery.items.retain(|(_, d)| d.draft.scope.desktop());
-                            gallery.excluded += before - gallery.items.len();
-                            Ok(gallery)
-                        },
-                        |ed, g, w, cx| {
-                            if let Some(s) = &mut ed.studio
-                                && s.look.market
-                            {
-                                let start = if g.items.is_empty() {
-                                    0
-                                } else {
-                                    EDITIONS.len()
-                                };
-                                s.look.local_gallery = Some(Box::new(g));
-                                s.look.cursor = Some((0, start));
-                                s.focus.focus(w, cx);
-                            }
-                        },
-                    );
-                }
-            }) {
-                tracing::debug!("gallery closed: {e:#}");
-            }
-        })
-        .detach();
+        self.pick_path(
+            t("addons.lab.folder"),
+            true,
+            w,
+            cx,
+            move |ed, folder, w, cx| {
+                ed.work(
+                    w,
+                    cx,
+                    move || {
+                        let mut gallery = LocalGallery::read(&folder)?;
+                        let before = gallery.items.len();
+                        gallery.items.retain(|(_, d)| d.draft.scope.desktop());
+                        gallery.excluded += before - gallery.items.len();
+                        Ok(gallery)
+                    },
+                    |ed, g, w, cx| {
+                        if let Some(s) = &mut ed.studio
+                            && s.look.market
+                        {
+                            let start = if g.items.is_empty() {
+                                0
+                            } else {
+                                EDITIONS.len()
+                            };
+                            s.look.local_gallery = Some(Box::new(g));
+                            s.look.cursor = Some((0, start));
+                            s.focus.focus(w, cx);
+                        }
+                    },
+                );
+            },
+        );
     }
     pub(super) fn market_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(s) = &mut self.studio else {

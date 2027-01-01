@@ -28,6 +28,7 @@ use irori_packs::desktop::Inheritance as _;
 use irori_packs::share::studio::widgets_edit::move_tile;
 use irori_packs::share::studio::widgets_edit::{PanelMutation, apply_panel_mutation};
 use irori_ui_widgets::widgets::{Labels as _, art, caption, grid, images, media, panel, shelf};
+use pictures::supports_game_image;
 
 const SOURCES: [Source; 23] = [
     Source::Resume,
@@ -440,7 +441,7 @@ impl Editor {
                 return;
             }
             Edit::Set(set) => self.change(set),
-            Edit::Choose => return self.choose_art(w, cx),
+            Edit::Choose => return self.choose_file(true, w, cx),
             Edit::Preview => {
                 self.preview = if self.preview.is_some() {
                     None
@@ -477,7 +478,7 @@ impl Editor {
                 }
                 return;
             }
-            Edit::Import if len < LIMIT => return self.import(w, cx),
+            Edit::Import if len < LIMIT => return self.choose_file(false, w, cx),
             Edit::Export if len > 0 => return self.export(w, cx),
             Edit::Append => {
                 self.append = !self.append;
@@ -529,6 +530,20 @@ fn row() -> Div {
         .flex_wrap()
         .w_full()
         .min_w_0()
+}
+fn choice_row<T: Copy + PartialEq + std::fmt::Debug>(
+    mut group: Div,
+    prefix: &str,
+    current: T,
+    options: impl IntoIterator<Item = (T, SharedString)>,
+    select: impl Fn(T) -> Edit,
+    cx: &Context<Editor>,
+) -> Div {
+    for (value, name) in options {
+        let id = format!("{prefix}-{value:?}");
+        group = group.child(button(id, name, current == value, select(value), cx));
+    }
+    group
 }
 fn label(s: impl Into<SharedString>) -> Div {
     div()
