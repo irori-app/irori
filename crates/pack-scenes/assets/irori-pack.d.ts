@@ -220,6 +220,23 @@ export interface SceneEntry {
   composition: CompositionV2;
 }
 
+export type NavLink = "library" | "downloads" | "stores" | "stats" | "settings" | "search";
+export type TitleZone = "left" | "center" | "right";
+export type TitleLink = NavLink | { link: NavLink; zone: TitleZone };
+
+export interface NavigationNode {
+  id: string;
+  kind: string;
+  style?: Record<string, unknown> & { title_links?: TitleLink[] };
+  children?: NavigationNode[];
+}
+
+export interface NavigationScene {
+  composition: { version: 1; root: NavigationNode };
+  options?: Record<string, unknown>;
+  motion?: Record<string, unknown>;
+}
+
 export interface DesktopPackConfig {
   mode?: ThemeModePref;
   colors?: Record<string, string>;
@@ -253,7 +270,9 @@ export interface PackManifestV2 {
   seed?: ThemeSeed;
   desktop?: DesktopPackConfig;
   bigpicture?: BigPicturePackConfig;
-  scenes?: Partial<Record<SurfaceId, SceneEntry>> & Record<string, SceneEntry>;
+  scenes?: Partial<Record<SurfaceId, SceneEntry>>
+    & { "desktop.navigation"?: NavigationScene }
+    & Record<string, SceneEntry | NavigationScene>;
   assets?: {
     preview?: string;
     fonts?: string[];

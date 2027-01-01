@@ -1,0 +1,19 @@
+---
+import handbook from '../../../assets/docs/handbook.json'
+
+const priority = ['badge', 'recovery', 'events', 'permissions', 'trust']
+const rank = (id: string) => priority.includes(id) ? priority.indexOf(id) : priority.length
+const topics = [...handbook.en].sort((a, b) => rank(a.id) - rank(b.id))
+---
+<ul>
+  {topics.map((topic) => <li><a href={`#${topic.id}`}>{topic.title}</a></li>)}
+</ul>
+{topics.map((topic) => (
+  <section>
+    <h3 id={topic.id}>{topic.title}</h3>
+    <ol>{topic.steps.map((step) => <li>{step}</li>)}</ol>
+    {'commands' in topic && topic.commands && <pre><code>{topic.commands}</code></pre>}
+    <p><strong>What to expect</strong> {topic.check}</p>
+    <p><strong>If you're stuck</strong> {topic.fix}</p>
+  </section>
+))}
