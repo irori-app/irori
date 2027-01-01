@@ -373,7 +373,9 @@ fn nav_row(
         .aria_label(label.clone())
         .text_color(fg)
         .when_else(active, |d| d.font_semibold(), |d| d.font_medium())
-        .hover(move |s| s.bg(hover).text_color(hover_fg))
+        .when(!active, |d| {
+            d.hover(move |s| s.bg(hover).text_color(hover_fg))
+        })
         .active(move |s| s.bg(pressed))
         .child(rail_icon(icon, collapsed, icon_color))
         .when(!collapsed, |d| {
