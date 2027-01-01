@@ -408,6 +408,8 @@ Options:
                                 (bind both to keys in your compositor; see Settings)
       --quick-launch            Open the quick launcher (the command palette in a window
                                 of its own), or close it; bind it to a key
+      --toggle-hud              Toggle MangoHud Next visibility for the active Linux game
+                                (bind to a key in your compositor if global grabs are blocked)
       --open-launcher <id>      Open a third-party launcher set up in Irori
                                 (battlenet, ea, ubisoft, rockstar)
       --safe-mode               Use builtin theme/layout and disable extensions for this session

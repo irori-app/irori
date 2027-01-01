@@ -832,10 +832,12 @@ def resolve_bnet_gamelogin_binary(
 def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
             appimage: bool = False, portable: bool = False, aria2: Path | None = None,
             bnet_gamelogin: Path | None = None, appimage_only: bool = False,
-            version_override: str | None = None) -> Path:
+            version_override: str | None = None, compresslevel: int = 9) -> Path:
     """Package the binaries and return the archive (or the AppImage when
     `appimage_only` is set). Next to it, `dmg` also writes a macOS disk image,
     `appimage` a Linux AppImage and `portable` a portable Windows zip."""
+    if not 1 <= compresslevel <= 9:
+        raise ValueError(f"compresslevel must be between 1 and 9, got {compresslevel}")
     if appimage_only:
         appimage = True
     if dmg and platform != "macos" or appimage and platform != "linux" or portable and platform != "windows":
@@ -968,7 +970,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", staging)
         shutil.copy2(root / "LICENSE", staging)
         archive = output / f"Irori-{version}-linux{name_suffix(linux_arch)}.tar.gz"
-        with tarfile.open(archive, "x:gz") as tar:
+        with tarfile.open(archive, "x:gz", compresslevel=compresslevel) as tar:
             tar.add(staging, arcname="Irori")
         if appimage:
             make_appimage(root, binaries, output, version, linux_arch, aria2=aria2_bin,
@@ -993,10 +995,13 @@ if __name__ == "__main__":
                         help="Optional aria2c binary to bundle inside AppImage or macOS app")
     parser.add_argument("--bnet-gamelogin", type=Path, default=None,
                         help="Optional irori-bnet-gamelogin.exe helper (required on Windows unless in --binary-dir)")
+    parser.add_argument("--compresslevel", type=int, choices=range(1, 10), default=9,
+                        help="Gzip compression level (1-9) for Linux .tar.gz archives (default: 9)")
     args = parser.parse_args()
     print(package(args.platform, args.binary_dir.resolve(), args.output.resolve(),
                   args.dmg, args.appimage, args.portable,
                   args.aria2.resolve() if args.aria2 else None,
                   args.bnet_gamelogin.resolve() if args.bnet_gamelogin else None,
                   appimage_only=args.appimage_only,
-                  version_override=args.version))
+                  version_override=args.version,
+                  compresslevel=args.compresslevel))

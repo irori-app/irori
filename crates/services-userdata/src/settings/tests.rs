@@ -28,6 +28,149 @@ fn migrates_legacy_hidden_steam_only_when_steam_local_is_absent() {
     assert!(!legacy_steam_was_hidden(&empty));
 }
 
+fn empty_service() -> super::SettingsService {
+    super::SettingsService {
+        app_writer: parking_lot::Mutex::new(()),
+        fresh_install: false,
+        network_policy: std::sync::atomic::AtomicBool::new(false),
+        app: parking_lot::RwLock::new(std::sync::Arc::new(
+            irori_settings_schema::settings::AppSettings::default(),
+        )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
+        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
+        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
+        firewall_reconcile: parking_lot::Mutex::new(None),
+        wine_version_changed: parking_lot::Mutex::new(None),
+        prefix_resolve: std::sync::Arc::new(|_, _, _| None),
+        bus: irori_core::EventBus::new(),
+    }
+}
+
+#[test]
+fn failed_required_save_cannot_publish_a_new_slot_or_revision() {
+    let svc = empty_service();
+    let before = svc.app();
+    let tmp = tempfile::tempdir().unwrap();
+    let update = |s: &mut irori_settings_schema::AppSettings| {
+        s.ui.pack_slots.primary_pack = Some("demo.keep".into());
+        Ok(())
+    };
+    assert!(svc.commit_app(update, true, tmp.path()).is_err());
+    assert!(std::sync::Arc::ptr_eq(&before, &svc.app()));
+    assert_eq!(
+        svc.app_settings_rev
+            .load(std::sync::atomic::Ordering::Acquire),
+        1
+    );
+    let path = tmp.path().join("settings.json");
+    svc.commit_app(update, true, &path).unwrap();
+    let disk: irori_settings_schema::AppSettings =
+        irori_core_io::json_store::read(&path).unwrap().unwrap();
+    assert_eq!(*svc.app(), disk);
+    assert_eq!(
+        disk.ui.pack_slots.primary_pack.as_deref(),
+        Some("demo.keep")
+    );
+}
+
+#[test]
+fn appearance_conflict_or_write_error_leaves_profiles_and_current_look_unchanged() {
+    use irori_settings_schema::settings::ThemeProfile;
+    let svc = empty_service();
+    let before = svc.app();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let edit = |s: &mut irori_settings_schema::AppSettings| {
+        s.ui.scenes
+            .update("desktop.game", |choice| choice.layout = true);
+        s.ui.theme_profiles
+            .push(ThemeProfile::capture("Mesa".into(), &s.ui));
+        Ok(())
+    };
+    assert!(
+        svc.commit_app(
+            |s| {
+                edit(s)?;
+                anyhow::bail!("conflict")
+            },
+            true,
+            &path
+        )
+        .is_err()
+    );
+    assert!(!path.exists());
+    assert!(svc.commit_app(edit, true, dir.path()).is_err());
+    assert!(std::sync::Arc::ptr_eq(&before, &svc.app()));
+    svc.commit_app(edit, true, &path).unwrap();
+    let disk: irori_settings_schema::AppSettings =
+        irori_core_io::json_store::read(&path).unwrap().unwrap();
+    assert_eq!(*svc.app(), disk);
+    assert_eq!(
+        disk.ui.previous_look.as_deref(),
+        Some(&ThemeProfile::capture(String::new(), &before.ui))
+    );
+    assert_eq!(disk.ui.theme_profiles[0].scenes, disk.ui.scenes);
+    assert!(disk.ui.scenes.get("desktop.game").unwrap().layout);
+}
+
+#[test]
+fn autosave_commits_the_active_look_only_after_a_successful_change() {
+    use irori_settings_schema::settings::{ProfilePolicy, ThemeProfile};
+    let svc = empty_service();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("appearance.json");
+    svc.commit_app(
+        |a| {
+            let ui = &mut a.ui;
+            ui.theme_profiles = ["Desk", "Couch"]
+                .map(|s| ThemeProfile::capture(s.into(), ui))
+                .into();
+            ui.profile_policy = ProfilePolicy {
+                active: Some("Desk".into()),
+                autosave: true,
+                ..Default::default()
+            };
+            Ok(())
+        },
+        true,
+        &path,
+    )
+    .unwrap();
+    let before = svc.app();
+    let edit = |a: &mut irori_settings_schema::AppSettings| {
+        a.ui.scenes.update("desktop.game", |s| {
+            s.layout = true;
+            s.cover_right = Some(true)
+        });
+        Ok(())
+    };
+    assert!(svc.commit_app(edit, true, dir.path()).is_err());
+    assert_eq!(*svc.app(), *before);
+    svc.commit_app(edit, true, &path).unwrap();
+    let disk: irori_settings_schema::AppSettings =
+        irori_core_io::json_store::read(&path).unwrap().unwrap();
+    assert_eq!(
+        disk.ui.previous_look.as_deref(),
+        Some(&ThemeProfile::capture(String::new(), &before.ui))
+    );
+    assert_eq!(disk.ui.theme_profiles[0].scenes, disk.ui.scenes);
+    assert_ne!(disk.ui.scenes, before.ui.scenes);
+    assert_eq!(disk.ui.theme_profiles[1], before.ui.theme_profiles[1]);
+    svc.commit_app(
+        |a| {
+            a.ui.profile_policy.autosave = false;
+            a.ui.scenes
+                .update("desktop.game", |s| s.cover_right = Some(false));
+            Ok(())
+        },
+        true,
+        &path,
+    )
+    .unwrap();
+    assert_eq!(svc.app().ui.theme_profiles, disk.ui.theme_profiles);
+}
+
 #[test]
 fn read_paths_do_not_insert_empty_overrides_into_cache() {
     let svc = empty_service();
@@ -260,147 +403,4 @@ fn steam_link_choices_skips_missing_files_without_polluting_cache() {
         svc.missing_overrides.read().is_empty(),
         "batch steam_link_choices must not probe or cache missing per-game files"
     );
-}
-
-fn empty_service() -> super::SettingsService {
-    super::SettingsService {
-        app_writer: parking_lot::Mutex::new(()),
-        fresh_install: false,
-        network_policy: std::sync::atomic::AtomicBool::new(false),
-        app: parking_lot::RwLock::new(std::sync::Arc::new(
-            irori_settings_schema::settings::AppSettings::default(),
-        )),
-        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
-        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
-        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
-        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
-        firewall_reconcile: parking_lot::Mutex::new(None),
-        wine_version_changed: parking_lot::Mutex::new(None),
-        prefix_resolve: std::sync::Arc::new(|_, _, _| None),
-        bus: irori_core::EventBus::new(),
-    }
-}
-
-#[test]
-fn failed_required_save_cannot_publish_a_new_slot_or_revision() {
-    let svc = empty_service();
-    let before = svc.app();
-    let tmp = tempfile::tempdir().unwrap();
-    let update = |s: &mut irori_settings_schema::AppSettings| {
-        s.ui.pack_slots.primary_pack = Some("demo.keep".into());
-        Ok(())
-    };
-    assert!(svc.commit_app(update, true, tmp.path()).is_err());
-    assert!(std::sync::Arc::ptr_eq(&before, &svc.app()));
-    assert_eq!(
-        svc.app_settings_rev
-            .load(std::sync::atomic::Ordering::Acquire),
-        1
-    );
-    let path = tmp.path().join("settings.json");
-    svc.commit_app(update, true, &path).unwrap();
-    let disk: irori_settings_schema::AppSettings =
-        irori_core_io::json_store::read(&path).unwrap().unwrap();
-    assert_eq!(*svc.app(), disk);
-    assert_eq!(
-        disk.ui.pack_slots.primary_pack.as_deref(),
-        Some("demo.keep")
-    );
-}
-
-#[test]
-fn appearance_conflict_or_write_error_leaves_profiles_and_current_look_unchanged() {
-    use irori_settings_schema::settings::ThemeProfile;
-    let svc = empty_service();
-    let before = svc.app();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    let edit = |s: &mut irori_settings_schema::AppSettings| {
-        s.ui.scenes
-            .update("desktop.game", |choice| choice.layout = true);
-        s.ui.theme_profiles
-            .push(ThemeProfile::capture("Mesa".into(), &s.ui));
-        Ok(())
-    };
-    assert!(
-        svc.commit_app(
-            |s| {
-                edit(s)?;
-                anyhow::bail!("conflict")
-            },
-            true,
-            &path
-        )
-        .is_err()
-    );
-    assert!(!path.exists());
-    assert!(svc.commit_app(edit, true, dir.path()).is_err());
-    assert!(std::sync::Arc::ptr_eq(&before, &svc.app()));
-    svc.commit_app(edit, true, &path).unwrap();
-    let disk: irori_settings_schema::AppSettings =
-        irori_core_io::json_store::read(&path).unwrap().unwrap();
-    assert_eq!(*svc.app(), disk);
-    assert_eq!(
-        disk.ui.previous_look.as_deref(),
-        Some(&ThemeProfile::capture(String::new(), &before.ui))
-    );
-    assert_eq!(disk.ui.theme_profiles[0].scenes, disk.ui.scenes);
-    assert!(disk.ui.scenes.get("desktop.game").unwrap().layout);
-}
-
-#[test]
-fn autosave_commits_the_active_look_only_after_a_successful_change() {
-    use irori_settings_schema::settings::{ProfilePolicy, ThemeProfile};
-    let svc = empty_service();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("appearance.json");
-    svc.commit_app(
-        |a| {
-            let ui = &mut a.ui;
-            ui.theme_profiles = ["Desk", "Couch"]
-                .map(|s| ThemeProfile::capture(s.into(), ui))
-                .into();
-            ui.profile_policy = ProfilePolicy {
-                active: Some("Desk".into()),
-                autosave: true,
-                ..Default::default()
-            };
-            Ok(())
-        },
-        true,
-        &path,
-    )
-    .unwrap();
-    let before = svc.app();
-    let edit = |a: &mut irori_settings_schema::AppSettings| {
-        a.ui.scenes.update("desktop.game", |s| {
-            s.layout = true;
-            s.cover_right = Some(true)
-        });
-        Ok(())
-    };
-    assert!(svc.commit_app(edit, true, dir.path()).is_err());
-    assert_eq!(*svc.app(), *before);
-    svc.commit_app(edit, true, &path).unwrap();
-    let disk: irori_settings_schema::AppSettings =
-        irori_core_io::json_store::read(&path).unwrap().unwrap();
-    assert_eq!(
-        disk.ui.previous_look.as_deref(),
-        Some(&ThemeProfile::capture(String::new(), &before.ui))
-    );
-    assert_eq!(disk.ui.theme_profiles[0].scenes, disk.ui.scenes);
-    assert_ne!(disk.ui.scenes, before.ui.scenes);
-    assert_eq!(disk.ui.theme_profiles[1], before.ui.theme_profiles[1]);
-    svc.commit_app(
-        |a| {
-            a.ui.profile_policy.autosave = false;
-            a.ui.scenes
-                .update("desktop.game", |s| s.cover_right = Some(false));
-            Ok(())
-        },
-        true,
-        &path,
-    )
-    .unwrap();
-    assert_eq!(svc.app().ui.theme_profiles, disk.ui.theme_profiles);
 }

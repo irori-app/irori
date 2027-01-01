@@ -12,8 +12,10 @@ pub use edit::Edit;
 pub mod examples;
 mod options;
 mod rail;
+mod title_links;
 pub use options::{Dashboard, LibraryDetails, Options};
 pub use rail::{MetricRange, Rail, Spacing, SpacingSpec, WidthControl};
+pub use title_links::{NavLink, TitleLinks, TitleZone};
 pub mod geometry;
 pub mod group;
 pub use examples::Preset;
@@ -298,6 +300,8 @@ pub struct Style {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stroke: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_links: Option<TitleLinks>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dock: Option<Dock>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spotlight: Option<Spotlight>,
@@ -355,6 +359,7 @@ impl Style {
             tone: next.tone.or(self.tone),
             rounding: next.rounding.or(self.rounding),
             stroke: next.stroke.or(self.stroke),
+            title_links: next.title_links.or(self.title_links),
             dock: next.dock.or(self.dock),
             spotlight: next.spotlight.or(self.spotlight),
             art: next.art.or(self.art),

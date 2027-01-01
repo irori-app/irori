@@ -236,6 +236,119 @@ pub(crate) fn start(cx: &mut TestAppContext) -> TestBackend {
 }
 
 #[gpui_kit::test]
+fn pack_layout_grid_reflows_on_preview_and_restores_without_a_settings_write(
+    cx: &mut TestAppContext,
+) {
+    use irori_ui::pack_theme::{LoadedDesktopPack, stage_active_pack};
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .unwrap();
+    let measure = |cx: &mut TestAppContext, density: Option<&str>| {
+        cx.update(|cx| {
+            let pack = density.map(|value| LoadedDesktopPack {
+                manifest: serde_json::from_value(serde_json::json!({
+                    "id":"example.layout","name":"Layout","manifest_version":2,"version":"1.0.0",
+                    "targets":["desktop"], "desktop":{"card":{"density":value}}
+                }))
+                .unwrap(),
+                dir: Default::default(),
+                discovered: Default::default(),
+                parts: None,
+                is_dev: true,
+            });
+            stage_active_pack(pack, cx);
+        });
+        for _ in 0..2 {
+            cx.update_window(window, |_, w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(window, |_, w, cx| {
+            use irori_settings_schema::settings::Density;
+            let prefs = &models(cx).settings.read(cx).app.ui;
+            let d = match density {
+                Some("compact") => Density::Compact,
+                Some("spacious") => Density::Spacious,
+                _ => prefs.density,
+            };
+            let native = view.read(cx);
+            let (body, tile) = native.grid_body_for_test(w.rem_size());
+            let row = crate::grid::preview_row(d, body, prefs).unwrap();
+            assert_eq!(row.slots, native.grid_columns_for_test());
+            assert!((row.width - tile).abs() < 0.001, "{row:?} {tile}");
+            assert_eq!(row.positions(body, 0.).count(), row.slots);
+        })
+        .unwrap();
+        cx.read(|cx| view.read(cx).grid_columns_for_test())
+    };
+    let base = measure(cx, None);
+    let compact = measure(cx, Some("compact"));
+    let spacious = measure(cx, Some("spacious"));
+    assert!(compact > spacious, "{compact} {base} {spacious}");
+    assert_eq!(measure(cx, None), base);
+}
+
+#[gpui_kit::test]
+fn pack_wallpaper_paints_seedless_and_clears_on_discard(cx: &mut TestAppContext) {
+    use irori_ui::pack_theme::stage_prepared_pack;
+    let _backend = start(cx);
+    let (window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .unwrap();
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    for show in [true, false] {
+        vcx.update(|w,cx|{
+            let pack=show.then(|| irori_ui::pack_theme::media::prepare(irori_ui::pack_theme::LoadedDesktopPack {
+                manifest: serde_json::from_value(serde_json::json!({
+                    "id":"example.paper","name":"Wallpaper","manifest_version":2,"version":"1.0.0",
+                    "targets":["desktop"], "desktop":{"wallpaper":{"kind":"solid","color":"#141f38"}}
+                })).unwrap(),
+                dir:Default::default(),discovered:Default::default(),parts: None, is_dev:true,
+            },false));
+            stage_prepared_pack(pack,cx);
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.run_until_parked();
+        // The host OS can require an opaque surface even with the pack switch on.
+        let opaque = vcx.read(irori_ui::theme::reduce_transparency);
+        assert_eq!(
+            vcx.debug_bounds("pack-wallpaper-solid").is_some(),
+            show && !opaque
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn keyboard_navigation_filters_and_search(cx: &mut TestAppContext) {
     let _backend = start(cx);
     let (window, view) = cx
@@ -6027,117 +6140,4 @@ fn cards_tab_hides_physical_media_toggle_without_emulated_games(cx: &mut TestApp
         vcx.debug_bounds("look-physical-media-row").is_none(),
         "non-emulation libraries should not show the physical media toggle"
     );
-}
-
-#[gpui_kit::test]
-fn pack_layout_grid_reflows_on_preview_and_restores_without_a_settings_write(
-    cx: &mut TestAppContext,
-) {
-    use irori_ui::pack_theme::{LoadedDesktopPack, stage_active_pack};
-    let _backend = start(cx);
-    let (window, view) = cx
-        .update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1280.), px(800.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
-            )
-        })
-        .unwrap();
-    let measure = |cx: &mut TestAppContext, density: Option<&str>| {
-        cx.update(|cx| {
-            let pack = density.map(|value| LoadedDesktopPack {
-                manifest: serde_json::from_value(serde_json::json!({
-                    "id":"example.layout","name":"Layout","manifest_version":2,"version":"1.0.0",
-                    "targets":["desktop"], "desktop":{"card":{"density":value}}
-                }))
-                .unwrap(),
-                dir: Default::default(),
-                discovered: Default::default(),
-                parts: None,
-                is_dev: true,
-            });
-            stage_active_pack(pack, cx);
-        });
-        for _ in 0..2 {
-            cx.update_window(window, |_, w, cx| {
-                w.refresh();
-                w.draw(cx).clear(cx)
-            })
-            .unwrap();
-            cx.run_until_parked();
-        }
-        cx.update_window(window, |_, w, cx| {
-            use irori_settings_schema::settings::Density;
-            let prefs = &models(cx).settings.read(cx).app.ui;
-            let d = match density {
-                Some("compact") => Density::Compact,
-                Some("spacious") => Density::Spacious,
-                _ => prefs.density,
-            };
-            let native = view.read(cx);
-            let (body, tile) = native.grid_body_for_test(w.rem_size());
-            let row = crate::grid::preview_row(d, body, prefs).unwrap();
-            assert_eq!(row.slots, native.grid_columns_for_test());
-            assert!((row.width - tile).abs() < 0.001, "{row:?} {tile}");
-            assert_eq!(row.positions(body, 0.).count(), row.slots);
-        })
-        .unwrap();
-        cx.read(|cx| view.read(cx).grid_columns_for_test())
-    };
-    let base = measure(cx, None);
-    let compact = measure(cx, Some("compact"));
-    let spacious = measure(cx, Some("spacious"));
-    assert!(compact > spacious, "{compact} {base} {spacious}");
-    assert_eq!(measure(cx, None), base);
-}
-
-#[gpui_kit::test]
-fn pack_wallpaper_paints_seedless_and_clears_on_discard(cx: &mut TestAppContext) {
-    use irori_ui::pack_theme::stage_prepared_pack;
-    let _backend = start(cx);
-    let (window, _view) = cx
-        .update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1280.), px(800.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
-            )
-        })
-        .unwrap();
-
-    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-    for show in [true, false] {
-        vcx.update(|w,cx|{
-            let pack=show.then(|| irori_ui::pack_theme::media::prepare(irori_ui::pack_theme::LoadedDesktopPack {
-                manifest: serde_json::from_value(serde_json::json!({
-                    "id":"example.paper","name":"Wallpaper","manifest_version":2,"version":"1.0.0",
-                    "targets":["desktop"], "desktop":{"wallpaper":{"kind":"solid","color":"#141f38"}}
-                })).unwrap(),
-                dir:Default::default(),discovered:Default::default(),parts: None, is_dev:true,
-            },false));
-            stage_prepared_pack(pack,cx);
-            w.refresh();
-            w.draw(cx).clear(cx);
-        });
-        vcx.run_until_parked();
-        // The host OS can require an opaque surface even with the pack switch on.
-        let opaque = vcx.read(irori_ui::theme::reduce_transparency);
-        assert_eq!(
-            vcx.debug_bounds("pack-wallpaper-solid").is_some(),
-            show && !opaque
-        );
-    }
 }

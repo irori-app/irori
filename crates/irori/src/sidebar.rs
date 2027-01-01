@@ -8,6 +8,7 @@ mod recent;
 pub(crate) use pinned::SavedViewsNav;
 pub(crate) use recent::{RecentGames, recent_games};
 
+use gpui_kit::Hsla;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,7 +20,6 @@ use gpui_kit::{
 use irori_ui::i18n::t;
 use irori_ui::nav::{self, Route};
 use irori_ui::style::{KeyboardFocusable as _, SidebarPalette};
-use irori_ui::theme::UiColors;
 
 /// Windows narrower than this (in rem; 1088 px at the default text size)
 /// collapse the sidebar so the page keeps room for its content.
@@ -260,7 +260,7 @@ pub(crate) struct NavItem {
     pub suffix: Option<AnyElement>,
 }
 
-fn route_shortcut(route: &Route) -> Option<&'static str> {
+pub(crate) fn route_shortcut(route: &Route) -> Option<&'static str> {
     let (mac, other) = match route {
         Route::Library => ("⌘1", "Ctrl+1"),
         Route::Downloads => ("⌘2", "Ctrl+2"),
@@ -287,6 +287,57 @@ struct NavRowSpec {
     suffix: Option<AnyElement>,
 }
 
+/// Native interaction states shared by the rail and title bar. A selected
+/// destination keeps its accent through hover and press, even with motion off.
+pub(super) fn nav_fills(selected: bool, cx: &App) -> (Hsla, Hsla, Hsla) {
+    use irori_ui::surface::{active_wash, hover_wash};
+    let accent = cx.theme().primary;
+    let alpha = if cx.theme().mode.is_dark() {
+        0.14
+    } else {
+        0.10
+    };
+    // Keep the base fill for the existing deselection spring.
+    let fill = accent.opacity(alpha);
+    if selected {
+        (
+            fill,
+            accent.opacity(alpha + 0.045),
+            accent.opacity(alpha + 0.09),
+        )
+    } else {
+        (fill, hover_wash(cx), active_wash(cx))
+    }
+}
+
+pub(super) fn idle_icon(muted: Hsla, foreground: Hsla) -> Hsla {
+    muted.blend(foreground.opacity(0.24))
+}
+
+fn rail_button(collapsed: bool) -> gpui_kit::Div {
+    h_flex().rounded_full().cursor_pointer().when_else(
+        collapsed,
+        |d| {
+            d.size(rems(COLLAPSED_ITEM_H_REM))
+                .mx_auto()
+                .justify_center()
+        },
+        |d| d.h(rems(EXPANDED_ITEM_H_REM)).px_3(),
+    )
+}
+
+fn rail_icon(icon: IconName, collapsed: bool, color: Hsla) -> Icon {
+    let size = if collapsed {
+        COLLAPSED_ICON_REM
+    } else {
+        EXPANDED_ICON_REM
+    };
+    Icon::new(icon)
+        .size(rems(size))
+        .flex_shrink_0()
+        .text_color(color)
+}
+
 fn nav_row(
     spec: NavRowSpec,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
@@ -301,53 +352,32 @@ fn nav_row(
         shortcut,
         suffix,
     } = spec;
-    let c = UiColors::of(cx);
+    let (fill, hover, pressed) = nav_fills(active, cx);
     let palette = SidebarPalette::new(cx);
-    let dark = cx.theme().mode.is_dark();
+
     let (fg, icon_color) = if active {
         (palette.selected_text, palette.selected_icon)
     } else {
-        (palette.text, palette.icon)
+        (palette.text, idle_icon(palette.icon, palette.text))
     };
-    let active_bg = c.primary.opacity(if dark { 0.15 } else { 0.13 });
-    let active_border = c.primary.opacity(if dark { 0.42 } else { 0.36 });
-    let hover_bg = irori_ui::surface::hover_wash(cx);
     let hover_fg = palette.selected_text;
     let tooltip = label.clone();
     let selector = id.clone();
-    let row = h_flex()
+    let row = rail_button(collapsed)
         .id(ElementId::Name(id.clone()))
         .debug_selector(move || selector.to_string())
         .keyboard_focusable(cx)
         .relative()
-        .h(rems(if collapsed {
-            COLLAPSED_ITEM_H_REM
-        } else {
-            EXPANDED_ITEM_H_REM
-        }))
-        .px_3()
         .gap_2p5()
-        .rounded_full()
-        .border_1()
+        .role(gpui_kit::Role::Button)
+        .aria_label(label.clone())
         .text_color(fg)
-        .when(collapsed, |d| d.justify_center().px_0())
-        .when(active, |d| d.border_color(active_border).font_semibold())
+        .when_else(active, |d| d.font_semibold(), |d| d.font_medium())
         .when(!active, |d| {
-            d.border_color(gpui_kit::transparent_black())
-                .font_medium()
-                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+            d.hover(move |s| s.bg(hover).text_color(hover_fg))
         })
-        .cursor_pointer()
-        .child(
-            Icon::new(icon)
-                .size(rems(if collapsed {
-                    COLLAPSED_ICON_REM
-                } else {
-                    EXPANDED_ICON_REM
-                }))
-                .flex_shrink_0()
-                .text_color(icon_color),
-        )
+        .active(move |s| s.bg(pressed))
+        .child(rail_icon(icon, collapsed, icon_color))
         .when(!collapsed, |d| {
             d.child(
                 div()
@@ -366,7 +396,7 @@ fn nav_row(
             })
         })
         .on_click(move |_, window, cx| on_click(window, cx));
-    irori_ui::motion::selection_fill(id, row, active, active_bg)
+    irori_ui::motion::selection_fill(id, row, active, fill)
 }
 
 /// A destination row. The active one carries a translucent capsule fill;
@@ -436,55 +466,31 @@ pub(crate) fn footer(collapsed: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The way into Big Picture: a full-width warm-ember frosted button with the controller glyph.
+/// The way into Big Picture: a quieter secondary action below the active destination.
 pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let dark = theme.mode.is_dark();
     let palette = SidebarPalette::new(cx);
-    let primary = theme.primary;
-    let fill = gpui_kit::linear_gradient(
-        135.,
-        gpui_kit::linear_color_stop(primary.opacity(if dark { 0.22 } else { 0.16 }), 0.),
-        gpui_kit::linear_color_stop(primary.opacity(if dark { 0.08 } else { 0.06 }), 1.),
-    );
-    let hover_bg = primary.opacity(if dark { 0.26 } else { 0.20 });
-    let border = primary.opacity(if dark { 0.36 } else { 0.32 });
-    let hover_border = primary.opacity(0.65);
+    let fill = theme.foreground.opacity(0.045);
+    let hover_bg = irori_ui::surface::hover_wash(cx);
+    let pressed = irori_ui::surface::active_wash(cx);
     let tooltip = t("shell.nav.big_picture_tooltip");
-    h_flex()
+    rail_button(collapsed)
         .id("big-picture")
         .debug_selector(|| "big-picture".into())
         .keyboard_focusable(cx)
-        .w_full()
-        .flex_1()
+        .when(!collapsed, |d| d.w_full().flex_1().justify_center())
         .min_w_0()
-        .h(rems(if collapsed {
-            COLLAPSED_ITEM_H_REM
-        } else {
-            2.55
-        }))
-        .px_3()
         .gap_2()
-        .justify_center()
-        .rounded_full()
         .border_1()
-        .border_color(border)
+        .border_color(irori_ui::surface::hairline_color(cx))
         .bg(fill)
         .text_color(palette.selected_text)
         .font_semibold()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).border_color(hover_border))
-        .when(collapsed, |d| d.px_0())
-        .child(
-            Icon::new(IconName::Gamepad2)
-                .size(rems(if collapsed {
-                    COLLAPSED_ICON_REM
-                } else {
-                    EXPANDED_ICON_REM
-                }))
-                .flex_shrink_0()
-                .text_color(palette.selected_icon),
-        )
+        .hover(move |s| s.bg(hover_bg))
+        .active(move |s| s.bg(pressed))
+        .role(gpui_kit::Role::Button)
+        .aria_label(tooltip.clone())
+        .child(rail_icon(IconName::Gamepad2, collapsed, palette.text))
         .when(!collapsed, |d| {
             d.child(
                 div()

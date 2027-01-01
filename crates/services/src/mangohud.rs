@@ -173,16 +173,52 @@ impl Backend {
         }
         let id_owned = id.clone();
         let steam_fallback = self.steam_managed_mangohud_path(id);
+        let next_fallback = self.next_hud_fallback_state(id);
+        let isolated = self.isolated;
         self.spawn_blocking(move || {
-            irori_runtime::mangohud::read_session(&id_owned).or_else(|| {
-                steam_fallback
-                    .as_deref()
-                    .and_then(irori_runtime::mangohud::read_managed_file)
-            })
+            irori_runtime::mangohud::read_session(&id_owned)
+                .or_else(|| {
+                    steam_fallback
+                        .as_deref()
+                        .and_then(irori_runtime::mangohud::read_managed_file)
+                })
+                .or_else(|| next_hud_active_fallback(isolated, next_fallback))
         })
         .await
         .ok()
         .flatten()
+    }
+
+    fn next_hud_fallback_state(&self, id: &GameId) -> Option<MangoState> {
+        let app = self.settings.app();
+        let game = self.settings.game(id);
+        if !game.game_hud.use_next.unwrap_or(app.hud.use_next) {
+            return None;
+        }
+        let profile = match game.game_hud.mode {
+            GameHudMode::Custom => game
+                .game_hud
+                .custom_mangohud
+                .as_ref()
+                .unwrap_or(&app.hud.mangohud),
+            GameHudMode::Disabled => {
+                return Some(MangoState {
+                    visible: false,
+                    fps_limit: game
+                        .game_hud
+                        .custom_mangohud
+                        .as_ref()
+                        .and_then(|p| p.fps_limit),
+                    limits: true,
+                });
+            }
+            _ => &app.hud.mangohud,
+        };
+        Some(MangoState {
+            visible: !(profile.no_display || game.mangohud_hidden),
+            fps_limit: profile.fps_limit,
+            limits: true,
+        })
     }
 
     /// Change MangoHud's state in the running session of `id`; returns it
@@ -195,8 +231,15 @@ impl Backend {
         }
         let id_owned = id.clone();
         let steam_fallback = self.steam_managed_mangohud_path(id);
+        let uses_next = {
+            let app = self.settings.app();
+            let game = self.settings.game(id);
+            game.game_hud.use_next.unwrap_or(app.hud.use_next)
+        };
+        let isolated = self.isolated;
         let updated = self
             .spawn_blocking(move || {
+                let next_applied = apply_next_hud_state_blocking(isolated, uses_next, state);
                 if irori_runtime::mangohud::read_session(&id_owned).is_some() {
                     irori_runtime::mangohud::write_session(&id_owned, state)?;
                     irori_runtime::mangohud::read_session(&id_owned)
@@ -205,6 +248,8 @@ impl Backend {
                     irori_runtime::mangohud::write_managed_file_state(&path, state)?;
                     irori_runtime::mangohud::read_managed_file(&path)
                         .context("MangoHud config could not be read back")
+                } else if next_applied {
+                    Ok(state)
                 } else {
                     anyhow::bail!("MangoHud isn't running with this game");
                 }
@@ -384,6 +429,7 @@ impl Backend {
                 (id, effective_fps)
             })
             .collect();
+        let isolated = self.isolated;
         self.spawn_blocking(move || {
             for (id, effective_fps) in targets {
                 if let Err(err) = irori_runtime::mangohud::sync_session_base(
@@ -397,6 +443,7 @@ impl Backend {
                     tracing::warn!("updating live MangoHud session for {id}: {err:#}");
                 }
             }
+            sync_next_hud_live_blocking(isolated, fps_limit_update, no_display_update);
         })
         .await
         .context("synchronizing running MangoHud sessions")?;
@@ -522,6 +569,7 @@ impl Backend {
             Some(new_limit) if self.defer_fps_limit_while_minimized(id, new_limit) => None,
             other => other,
         };
+        let isolated = self.isolated;
         self.spawn_blocking(move || {
             if let Err(err) = irori_runtime::mangohud::sync_session_for_game(
                 &target_id,
@@ -533,6 +581,7 @@ impl Backend {
             ) {
                 tracing::warn!("updating live MangoHud session for {target_id}: {err:#}");
             }
+            sync_next_hud_live_blocking(isolated, effective_fps, no_display_update);
         })
         .await
         .context("synchronizing running game MangoHud session")?;
@@ -672,6 +721,74 @@ async fn conf_is_currently_visible(conf_path: &std::path::Path) -> bool {
     tokio::fs::read_to_string(conf_path)
         .await
         .is_ok_and(|body| !body.is_empty() && !body.lines().any(|line| line.trim() == "no_display"))
+}
+
+#[cfg(target_os = "linux")]
+fn next_hud_active_fallback(isolated: bool, fallback: Option<MangoState>) -> Option<MangoState> {
+    (!isolated && irori_runtime::next_hud::session::is_active())
+        .then_some(fallback)
+        .flatten()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn next_hud_active_fallback(_isolated: bool, _fallback: Option<MangoState>) -> Option<MangoState> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn apply_next_hud_state_blocking(isolated: bool, uses_next: bool, state: MangoState) -> bool {
+    if isolated || !uses_next || !irori_runtime::next_hud::session::is_active() {
+        return false;
+    }
+    if let Err(err) = irori_runtime::next_hud::session::set_hidden(!state.visible) {
+        tracing::warn!("updating MangoHud Next visibility: {err:#}");
+    }
+    if state.limits
+        && let Err(err) =
+            irori_runtime::next_hud::session::set_fps_limit(state.fps_limit.unwrap_or(0))
+    {
+        tracing::warn!("updating MangoHud Next FPS limit: {err:#}");
+    }
+    true
+}
+
+#[cfg(not(target_os = "linux"))]
+fn apply_next_hud_state_blocking(_isolated: bool, _uses_next: bool, _state: MangoState) -> bool {
+    false
+}
+
+/// Mirror live Settings edits (`no_display` / `fps_limit`) into an active
+/// MangoHud Next server on Linux via D-Bus. Skipped in isolated unit tests.
+#[cfg(target_os = "linux")]
+fn sync_next_hud_live_blocking(
+    isolated: bool,
+    fps_limit_update: Option<Option<u32>>,
+    no_display_update: Option<bool>,
+) {
+    if isolated || (fps_limit_update.is_none() && no_display_update.is_none()) {
+        return;
+    }
+    if !irori_runtime::next_hud::session::is_active() {
+        return;
+    }
+    if let Some(hidden) = no_display_update
+        && let Err(err) = irori_runtime::next_hud::session::set_hidden(hidden)
+    {
+        tracing::warn!("syncing MangoHud Next visibility: {err:#}");
+    }
+    if let Some(fps) = fps_limit_update
+        && let Err(err) = irori_runtime::next_hud::session::set_fps_limit(fps.unwrap_or(0))
+    {
+        tracing::warn!("syncing MangoHud Next FPS limit: {err:#}");
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sync_next_hud_live_blocking(
+    _isolated: bool,
+    _fps_limit_update: Option<Option<u32>>,
+    _no_display_update: Option<bool>,
+) {
 }
 
 #[cfg(test)]
