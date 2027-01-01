@@ -166,8 +166,8 @@ def _content_mtime_ns(data: bytes) -> int:
 
     Using content-derived timestamps in the past ensures identical vendored
     sources checked out on fresh runners keep the exact mtime recorded in
-    restored Cargo fingerprints while any 1-byte edit produces a different mtime
-    so Cargo always recompiles even after a ``restore-keys`` fallback.
+    restored Cargo fingerprints. Cargo can treat changed files with older
+    timestamps as fresh, so fallback keys must match the vendored sources.
     """
     digest = hashlib.sha256(data).digest()
     sec_offset = int.from_bytes(digest[:4], "big") % VENDORED_MTIME_SPAN_SEC
@@ -257,16 +257,18 @@ def compute_cache_keys(
         )
         deps_hasher.update(b"\0")
 
+    vendored_hasher = hashlib.sha256()
     for vendored_dir in _vendored_exclude_dirs(resolved_root, root_manifest):
         _hash_tree(
-            deps_hasher,
+            vendored_hasher,
             resolved_root,
             vendored_dir,
             normalize_mtimes=normalize_vendored_mtimes,
         )
 
     deps_hash = deps_hasher.hexdigest()[:DEPS_HASH_LEN]
-    restore_key = f"{CACHE_VERSION}-{runner_os}-{runner_arch}-{env_hash}-"
+    vendored_hash = vendored_hasher.hexdigest()[:DEPS_HASH_LEN]
+    restore_key = f"{CACHE_VERSION}-{runner_os}-{runner_arch}-{env_hash}-{vendored_hash}-"
     key = f"{restore_key}{deps_hash}"
     return key, restore_key
 
