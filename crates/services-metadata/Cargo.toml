@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+irori-art-resize.workspace = true
 irori-core.workspace = true
 irori-core-io.workspace = true
 irori-settings-schema.workspace = true

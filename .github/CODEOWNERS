@@ -8,6 +8,7 @@
 /nix/ @countradooku @EdwardTheBanker
 
 # Layer 1: Foundation
+/crates/art-resize/ @countradooku @EdwardTheBanker
 /crates/core/ @countradooku @EdwardTheBanker
 /crates/core-io/ @countradooku @EdwardTheBanker
 /crates/depot/ @countradooku @EdwardTheBanker

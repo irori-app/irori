@@ -154,16 +154,14 @@ pub fn write_ambient(
         .with_guessed_format()?
         .decode()
         .with_context(|| format!("decoding {}", source.display()))?;
-    // `thumbnail` downscales in a single pass directly into the target buffer
-    // without allocating an intermediate `src_width * dst_height` image; clamp
-    // to the source width so smaller artwork is never upscaled.
+    // Keep the existing box averages and never enlarge a smaller original.
     let target_w = blur.width().min(img.width().max(1));
     let max_h = max_thumb_height(target_w);
     let (rgb, output) = {
         let small = if img.width() <= target_w && img.height() <= max_h {
             img.into_rgb8()
         } else {
-            img.thumbnail(target_w, max_h).into_rgb8()
+            irori_art_resize::backdrop(&img, target_w, max_h)
         };
         let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
         let output = if blur.sigma() > 0.0 {

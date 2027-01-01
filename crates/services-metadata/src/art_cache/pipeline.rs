@@ -112,7 +112,12 @@ pub fn probe_local_thumb_source(
 
 /// Read only the image header of `path` to compute its `height / width` aspect ratio.
 pub fn read_aspect(path: &Path) -> Option<f32> {
-    image::image_dimensions(path)
+    // Downloaded originals are named by digest, without a file extension.
+    image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
         .ok()
         .and_then(|(w, h)| aspect_of(w, h))
 }

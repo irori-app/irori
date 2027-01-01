@@ -416,3 +416,25 @@ async fn resolve_thumb_passthroughs_smaller_bigger_thumb_without_reencode() {
     );
     forget_files(&[url.to_string()]);
 }
+
+#[test]
+fn cover_reads_the_actual_format_of_extensionless_originals() {
+    use super::paths::cover_required_width;
+    use super::pipeline::read_aspect;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("0123456789abcdef01234567");
+    for format in [
+        image::ImageFormat::Png,
+        image::ImageFormat::Jpeg,
+        image::ImageFormat::WebP,
+    ] {
+        image::RgbImage::new(640, 320)
+            .save_with_format(&file, format)
+            .expect("source");
+        let ratio = read_aspect(&file).expect("aspect from bytes");
+        assert_eq!(ratio, 0.5);
+        assert_eq!(bucket(cover_required_width(160, 240, ratio)), 480);
+    }
+    std::fs::write(&file, b"not an image").expect("write broken source");
+    assert!(read_aspect(&file).is_none());
+}
