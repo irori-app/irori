@@ -1,0 +1,130 @@
+{
+  "desk": {
+    "stage": {
+      "panes": {},
+      "presentation": "dashboard",
+      "rail": "native",
+      "entrance": "native",
+      "mask": "round",
+      "shadow": false,
+      "gradient": false,
+      "follow_orbit": false,
+      "links": {},
+      "timing": {}
+    },
+    "shelf": {
+      "on_hover": true,
+      "format": "wide",
+      "artwork": "banner",
+      "recipe": "panel",
+      "effect": "glow",
+      "playback": "inherit",
+      "gap": 2,
+      "radius": 4,
+      "titles": false,
+      "tint": false,
+      "highlights": false,
+      "economy": false
+    }
+  },
+  "version": 1,
+  "tiles": [
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 0,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "music",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "accent",
+      "span": 3
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 3,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "playtime",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "accent",
+      "span": 3
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 12,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "downloads",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "accent",
+      "span": 3
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 15,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "activity",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "accent",
+      "span": 3
+    }
+  ],
+  "rows": 1
+}

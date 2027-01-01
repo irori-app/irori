@@ -430,3 +430,79 @@ fn published_desktop_scales_apply_only_to_the_selected_manifest() {
     assert_eq!(reset, review.manifest);
     review.build().unwrap().test_locally().unwrap();
 }
+
+#[test]
+fn session_dirty_tracking_is_exact_across_edit_undo_redo_and_save() {
+    let mut session = Session::new(Design::template().unwrap());
+    assert!(!session.is_dirty());
+    assert_eq!(session.revision(), 0);
+    assert!(session.change(|d| d.draft.desktop.radius = 14.));
+    assert!(session.is_dirty());
+    assert_eq!(session.revision(), 1);
+    assert!(session.step(false));
+    assert!(!session.is_dirty());
+    assert_eq!(session.revision(), 0);
+    assert!(session.step(true));
+    assert!(session.is_dirty());
+    session.mark_saved();
+    assert!(!session.is_dirty());
+    assert!(session.change(|d| d.draft.desktop.lift = 5.));
+    assert!(session.is_dirty());
+    assert!(session.step(false));
+    assert!(!session.is_dirty());
+}
+
+#[test]
+fn v2_code_theme_scenes_survive_copy_draft_save_and_export() {
+    use crate::scenes::Compiled;
+    let base = Design::template().unwrap().review().unwrap();
+    let mut manifest = base.manifest().clone();
+    manifest.extra.insert("allow_remix".into(), json!(true));
+    manifest.extra.insert(
+        "scenes".into(),
+        json!({
+            "desktop.library": {
+                "composition": {
+                    "version": 2,
+                    "state": {
+                        "compact": { "type": "bool", "default": false }
+                    },
+                    "root": {
+                        "id": "lib-root",
+                        "kind": "stack",
+                        "children": [
+                            { "id": "lib-grid", "kind": "virtual_grid" },
+                            { "id": "all-trigger", "kind": "all_games_trigger" }
+                        ]
+                    }
+                }
+            }
+        }),
+    );
+
+    let mut copied = Design::copy(&manifest).unwrap();
+    assert!(copied.has_v2_scenes());
+    assert_eq!(copied.v2_scene_ids(), vec!["desktop.library"]);
+    copied.draft.name = "Aurora Code".into();
+    copied.draft.desktop.typography = 1.15;
+
+    let dir = tempfile::tempdir().unwrap();
+    let draft_path = dir.path().join("code-theme.irori-draft");
+    copied.save_new(&draft_path).unwrap();
+    let reloaded = Design::load(&draft_path, false).unwrap();
+    assert!(reloaded.has_v2_scenes());
+    assert_eq!(reloaded.v2_scene_ids(), vec!["desktop.library"]);
+
+    let exported = reloaded.review().unwrap();
+    let mut diagnostics = Vec::new();
+    let compiled = Compiled::read(exported.manifest(), &mut diagnostics);
+    assert!(
+        diagnostics.is_empty(),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+    let prepared = compiled
+        .0
+        .get("desktop.library")
+        .expect("v2 desktop.library scene preserved");
+    assert!(prepared.v2.is_some());
+}

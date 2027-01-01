@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
-pub(super) struct Rect {
+pub struct Rect {
     pub x: usize,
     pub y: usize,
     pub w: usize,
@@ -13,12 +13,11 @@ impl Rect {
     fn intersects(self, r: Self) -> bool {
         self.x < r.x + r.w && self.x + self.w > r.x && self.y < r.y + r.h && self.y + self.h > r.y
     }
-    #[cfg(test)]
     pub fn contains(self, x: usize, y: usize) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
 }
-pub(super) fn place(tiles: &[Tile], columns: usize) -> Vec<Rect> {
+pub fn place(tiles: &[Tile], columns: usize) -> Vec<Rect> {
     let cols = columns.clamp(1, 6);
     let mut order: Vec<_> = (0..tiles.len()).collect();
     order.sort_by_key(|&i| (!tiles[i].layout.locked, tiles[i].layout.cell.is_none()));

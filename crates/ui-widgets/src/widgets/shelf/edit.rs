@@ -23,7 +23,7 @@ pub(super) enum Command {
     Back,
     Next,
 }
-pub(in crate::widgets) fn next_mode(mode: Playback) -> Playback {
+pub fn next_mode(mode: Playback) -> Playback {
     match mode {
         Playback::Inherit => Playback::Still,
         Playback::Still => Playback::Hover,
@@ -32,7 +32,7 @@ pub(in crate::widgets) fn next_mode(mode: Playback) -> Playback {
         Playback::Visible => Playback::Inherit,
     }
 }
-pub(in crate::widgets) fn mode_name(mode: Playback) -> SharedString {
+pub fn mode_name(mode: Playback) -> SharedString {
     t(match mode {
         Playback::Inherit => "addons.shelf.inherit",
         Playback::Still => "settings.option.animated_artwork.off",

@@ -1,0 +1,107 @@
+{
+  "desk": {
+    "stage": {
+      "panes": {},
+      "presentation": "dashboard",
+      "rail": "native",
+      "entrance": "native",
+      "mask": "round",
+      "shadow": true,
+      "gradient": true,
+      "follow_orbit": false,
+      "links": {},
+      "timing": {}
+    },
+    "shelf": {
+      "on_hover": true,
+      "format": "round",
+      "artwork": "square",
+      "matte": 2,
+      "recipe": "panel",
+      "effect": "glow",
+      "playback": "inherit",
+      "gap": 4,
+      "radius": 6,
+      "titles": false,
+      "tint": false,
+      "highlights": false,
+      "economy": false
+    }
+  },
+  "version": 1,
+  "tiles": [
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 0,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "clock",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "plain",
+      "span": 2
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 2,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "activity",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "plain",
+      "span": 2
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 4,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "music",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "plain",
+      "span": 2
+    }
+  ],
+  "rows": 1
+}

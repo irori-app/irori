@@ -211,6 +211,10 @@ pub(super) fn selected<'a>(prefs: &UiPrefs, cx: &'a App) -> Option<&'a PreparedP
     (p.is_dev || p.matches_desktop(&prefs.pack_slots)).then_some(p)
 }
 
+pub fn visual_manifest<'a>(prefs: &UiPrefs, cx: &'a App) -> Option<&'a irori_packs::PackManifest> {
+    Some(&selected(prefs, cx)?.manifest)
+}
+
 pub fn wallpaper(prefs: &UiPrefs, cx: &App) -> Option<Wallpaper> {
     if !prefs.pack_layout.wallpaper
         || prefs.library_background != LibraryBackground::GameArt

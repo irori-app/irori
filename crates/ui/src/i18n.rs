@@ -21,7 +21,7 @@ use gpui_kit::SharedString;
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 
-pub use catalog::{Catalogs, CompactCatalog, decode_catalog, decode_split_catalog};
+pub use catalog::{Catalogs, CompactCatalog};
 
 /// A selectable interface language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
