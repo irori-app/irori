@@ -58,6 +58,12 @@ impl<T> Snapshot<T> {
 
     fn add_scenes(&mut self, design: &mut Design) {
         for (id, raw, choice) in self.enabled.drain(..) {
+            if scenes::is_valid_v2_scene(&id, &raw) {
+                if choice.layout {
+                    design.preserve_v2_scene(id, raw);
+                }
+                continue;
+            }
             let Ok(mut scene) = serde_json::from_value::<Scene>(raw) else {
                 continue;
             };

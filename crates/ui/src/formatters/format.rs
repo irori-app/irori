@@ -95,7 +95,7 @@ pub fn clock(hour: u32, minute: u32, language: &str) -> String {
 
 /// When something `secs` from `now` (local time) is done, phrased to fit a
 /// sentence: "around 9:39 PM", "tomorrow around 8:10 AM", "in about 3 days".
-pub fn finish_when(now: NaiveDateTime, secs: u64, language: &str) -> SharedString {
+pub(crate) fn finish_when(now: NaiveDateTime, secs: u64, language: &str) -> SharedString {
     let at = now + chrono::Duration::seconds(i64::try_from(secs).unwrap_or(i64::MAX / 2));
     let time = clock(at.hour(), at.minute(), language);
     match (at.date() - now.date()).num_days() {

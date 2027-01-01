@@ -1,0 +1,33 @@
+{
+  "desk": {
+    "stage": {
+      "panes": {},
+      "presentation": "console",
+      "rail": "native",
+      "entrance": "native",
+      "mask": "round",
+      "shadow": false,
+      "gradient": false,
+      "follow_orbit": false,
+      "links": {},
+      "timing": {}
+    },
+    "shelf": {
+      "on_hover": true,
+      "format": "round",
+      "artwork": "square",
+      "recipe": "icons",
+      "effect": "swing",
+      "playback": "inherit",
+      "gap": 3,
+      "radius": 6,
+      "titles": false,
+      "tint": false,
+      "highlights": false,
+      "economy": false
+    }
+  },
+  "version": 1,
+  "tiles": [],
+  "rows": 1
+}

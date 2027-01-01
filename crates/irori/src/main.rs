@@ -644,7 +644,7 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     if cli.addon.is_some() {
         open_route(app, Route::Settings("addons".into()), cx);
     }
-    #[cfg(feature = "feature-extensions")]
+    #[cfg(any(feature = "feature-extensions", feature = "feature-studio"))]
     helpers::open_cli_addons(cli, |f| open_deferred_dialog(app, cx, f));
     if let Some(id) = &cli.launch {
         if cli.launch_from_link {

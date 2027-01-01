@@ -1,0 +1,142 @@
+{
+  "desk": {
+    "stage": {
+      "panes": {},
+      "presentation": "dashboard",
+      "rail": "native",
+      "entrance": "native",
+      "mask": "round",
+      "shadow": true,
+      "gradient": true,
+      "follow_orbit": false,
+      "links": {},
+      "timing": {}
+    },
+    "shelf": {
+      "on_hover": true,
+      "format": "square",
+      "artwork": "square",
+      "matte": 2,
+      "recipe": "panel",
+      "effect": "lift",
+      "playback": "inherit",
+      "gap": 3,
+      "radius": 5,
+      "titles": false,
+      "tint": false,
+      "highlights": false,
+      "economy": false,
+      "console": {
+        "columns": 4,
+        "dots": true,
+        "raised": true,
+        "halo": true,
+        "immersive": true,
+        "social_header": true,
+        "compact_player": true,
+        "resume_icon": true,
+        "banner_span": 3
+      }
+    }
+  },
+  "version": 1,
+  "tiles": [
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 0,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "resume",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "outline",
+      "span": 3
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 3,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "music",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "outline",
+      "span": 3
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 12,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "selection",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "outline",
+      "span": 3
+    },
+    {
+      "layout": {
+        "zone": "top",
+        "page": 0,
+        "folder": "",
+        "cell": 15,
+        "height": 1,
+        "locked": false,
+        "frame": "off",
+        "fit": "cover",
+        "motion": false
+      },
+      "parts": [
+        {
+          "source": "friends",
+          "filter": "all",
+          "value": "",
+          "title": "",
+          "hide_empty": false
+        }
+      ],
+      "finish": "outline",
+      "span": 3
+    }
+  ],
+  "rows": 1
+}

@@ -2,18 +2,18 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
-pub(in crate::widgets) const CELLS: usize = 18;
-pub(in crate::widgets) const SIZES: [(usize, usize); 5] = [(1, 1), (2, 1), (1, 2), (2, 2), (3, 2)];
+pub const CELLS: usize = 18;
+pub const SIZES: [(usize, usize); 5] = [(1, 1), (2, 1), (1, 2), (2, 2), (3, 2)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::widgets) enum Kind {
+pub enum Kind {
     Game(usize, Option<Source>),
     Widget(usize),
     Personal,
     Empty,
 }
 #[derive(Clone, Copy, Debug)]
-pub(in crate::widgets) struct Card {
+pub struct Card {
     pub kind: Kind,
     pub saved: Option<usize>,
     pub cell: usize,
@@ -48,7 +48,7 @@ impl Card {
 }
 
 #[derive(Default)]
-pub(in crate::widgets) struct Map {
+pub struct Map {
     pub pages: Vec<Vec<Card>>,
     pub cols: usize,
     pub targets: HashMap<String, usize>,
@@ -175,7 +175,7 @@ fn anchor(tile: &Tile) -> Option<usize> {
         .map(|c| usize::from(tile.layout.page) * CELLS + usize::from(c))
         .or_else(|| (tile.layout.page != 0).then_some(usize::from(tile.layout.page) * CELLS))
 }
-pub(in crate::widgets) fn build(
+pub fn build(
     panel: &Panel,
     games: &[Arc<GameInfo>],
     user: &crate::host::models::UserData,

@@ -779,3 +779,6 @@ fn pack_layout_sidebar_live_width_respects_narrow_view_and_discard(cx: &mut Test
 }
 
 mod theme_rails;
+
+#[cfg(all(feature = "feature-studio", feature = "feature-extensions"))]
+mod studio_install;

@@ -1,12 +1,19 @@
 //! Editor data stays separate from installed packages and user overrides.
 //! A draft may have unfinished contrast, but is never accepted as an add-on.
+pub mod card_exchange;
+pub mod compose;
+pub mod editing;
+pub mod editions;
+pub mod fields;
 mod file;
 mod gallery;
 pub use gallery::LocalGallery;
 mod options;
+pub mod preview_math;
 mod scenes;
 mod start;
 mod version;
+pub mod widgets_edit;
 pub use start::Snapshot;
 pub use version::{PackVersion, ReleaseStep};
 
@@ -26,6 +33,7 @@ pub struct Design {
     pub controls: BTreeMap<Target, String>,
     pub allow_remix: bool,
     pub scenes: std::sync::Arc<crate::scenes::Project>,
+    preserved_v2: std::sync::Arc<BTreeMap<String, serde_json::Value>>,
     version: PackVersion,
     private: std::sync::Arc<scenes::Private>,
 }
@@ -38,6 +46,7 @@ impl Design {
             controls: BTreeMap::new(),
             allow_remix: false,
             scenes: Default::default(),
+            preserved_v2: Default::default(),
             version: PackVersion::default(),
             private: Default::default(),
         }
@@ -178,8 +187,11 @@ impl Design {
 pub struct Session {
     original: Design,
     current: Design,
-    past: Vec<Design>,
-    future: Vec<Design>,
+    past: Vec<(Design, u64)>,
+    future: Vec<(Design, u64)>,
+    revision: u64,
+    saved_revision: u64,
+    next_revision: u64,
 }
 
 impl Session {
@@ -189,6 +201,9 @@ impl Session {
             current: design,
             past: Vec::new(),
             future: Vec::new(),
+            revision: 0,
+            saved_revision: 0,
+            next_revision: 1,
         }
     }
     pub fn current(&self) -> &Design {
@@ -196,6 +211,18 @@ impl Session {
     }
     pub fn original(&self) -> &Design {
         &self.original
+    }
+    /// Monotonic revision of the active document (O(1) dirty/cache key).
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    /// O(1) dirty check without deep-comparing the full `Design` tree per frame.
+    pub fn is_dirty(&self) -> bool {
+        self.revision != self.saved_revision
+    }
+    /// Mark the current revision as saved cleanly.
+    pub fn mark_saved(&mut self) {
+        self.saved_revision = self.revision;
     }
     pub fn can_step(&self, forward: bool) -> bool {
         if forward {
@@ -208,15 +235,16 @@ impl Session {
         if !self.can_step(forward) {
             return false;
         }
-        let Some(next) = history::step(
+        let Some((next, rev)) = history::step(
             &mut self.past,
             &mut self.future,
             forward,
-            self.current.clone(),
+            (self.current.clone(), self.revision),
         ) else {
             return false;
         };
         self.current = next;
+        self.revision = rev;
         true
     }
     pub fn change(&mut self, edit: impl FnOnce(&mut Design)) -> bool {
@@ -225,7 +253,10 @@ impl Session {
         if before == self.current {
             return false;
         }
-        history::record(&mut self.past, &mut self.future, before);
+        let prev_rev = self.revision;
+        history::record(&mut self.past, &mut self.future, (before, prev_rev));
+        self.revision = self.next_revision;
+        self.next_revision = self.next_revision.wrapping_add(1);
         self.trim_media();
         true
     }
@@ -254,7 +285,7 @@ impl Session {
             .past
             .iter()
             .rev()
-            .take_while(|d| count(d) <= 24 * 1024 * 1024)
+            .take_while(|(d, _)| count(d) <= 24 * 1024 * 1024)
             .count();
         self.past.drain(..self.past.len() - keep);
     }

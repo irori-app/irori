@@ -285,7 +285,9 @@ def compute_cargo_scope(
     # the generated scene matrix and round trips for direct UI consumers.
     # Use touched packages here: store-only changes also rebuild the shell.
     if "irori-ui" in affected or touched_pkgs.intersection(reverse_deps.get("irori-ui", ())):
-        extra_helpers.update(workspace_pkgs & {"irori-extensions-ui", "irori-packs", "irori-ui-widgets"})
+        extra_helpers.update(
+            workspace_pkgs & {"irori-extensions-ui", "irori-packs", "irori-studio", "irori-ui-widgets"}
+        )
     if extra_helpers:
         affected = sorted(set(affected) | extra_helpers)
 

@@ -3,7 +3,7 @@ use super::scenes::{Art, Style, Tone, Widget};
 use gpui_kit::{AnyElement, Hsla};
 use irori_ui_kit::components::studio_art as kit;
 pub use kit::{ART, sample};
-pub(crate) fn finish(child: AnyElement, style: Style, accent: Hsla, scale: f32) -> AnyElement {
+pub fn finish(child: AnyElement, style: Style, accent: Hsla, scale: f32) -> AnyElement {
     if !style.framed() {
         return child;
     }
@@ -36,7 +36,7 @@ pub fn region_title(r: super::scenes::Region) -> gpui_kit::SharedString {
         Space => "ui.studio.spacer",
     })
 }
-pub(crate) fn widget_title(kind: Widget) -> gpui_kit::SharedString {
+pub fn widget_title(kind: Widget) -> gpui_kit::SharedString {
     use crate::i18n::t;
     if let Some(slot) = kind.slot() {
         return format!("{} · {}", t("settings.addons.extensions"), slot + 1).into();
