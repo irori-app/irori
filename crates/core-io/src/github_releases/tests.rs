@@ -336,3 +336,110 @@ async fn etag_304_and_rate_limit_refusal_are_handled_cleanly() {
     assert!(rate_limited(&err2).is_some());
     server.abort();
 }
+
+#[tokio::test]
+async fn concurrent_burst_respects_in_flight_budget_and_releases_slots() {
+    let api_hits = Arc::new(AtomicUsize::new(0));
+    let api_hits_c = api_hits.clone();
+    let reset = util::unix_now() + 1800;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let api_hits_c = api_hits_c.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                api_hits_c.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                let body = r#"{"ok":true}"#;
+                let out = format!(
+                    "HTTP/1.1 200 OK\r\n\
+                     x-ratelimit-limit: 60\r\n\
+                     x-ratelimit-remaining: {}\r\n\
+                     x-ratelimit-reset: {reset}\r\n\
+                     Content-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
+                    RESERVE - 1,
+                    body.len()
+                );
+                let _ = stream.write_all(out.as_bytes()).await;
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("burst-state.json");
+    // RESERVE + 1 remaining allows at most 2 concurrent Automatic calls
+    // (active=0 -> 11>=10, active=1 -> 10>=10, active=2 -> 9<10 refused).
+    write_state_at(
+        &state,
+        &CheckState {
+            github: Some(Budget {
+                limit: 60,
+                remaining: RESERVE + 1,
+                reset,
+            }),
+            ..Default::default()
+        },
+    );
+
+    let url = format!("http://{addr}/repos/a/b/releases/latest");
+    let (r1, r2, r3, r4) = tokio::join!(
+        fetch_guarded_json_with(
+            &url,
+            None,
+            "burst-1",
+            false,
+            CheckKind::Automatic,
+            &state,
+            None,
+            true
+        ),
+        fetch_guarded_json_with(
+            &url,
+            None,
+            "burst-2",
+            false,
+            CheckKind::Automatic,
+            &state,
+            None,
+            true
+        ),
+        fetch_guarded_json_with(
+            &url,
+            None,
+            "burst-3",
+            false,
+            CheckKind::Automatic,
+            &state,
+            None,
+            true
+        ),
+        fetch_guarded_json_with(
+            &url,
+            None,
+            "burst-4",
+            false,
+            CheckKind::Automatic,
+            &state,
+            None,
+            true
+        ),
+    );
+    let results = [r1, r2, r3, r4];
+    let ok_count = results.iter().filter(|r| r.is_ok()).count();
+    let limited_count = results
+        .iter()
+        .filter(|r| r.as_ref().err().and_then(rate_limited).is_some())
+        .count();
+    assert_eq!(ok_count, 2, "only 2 slots fit above RESERVE");
+    assert_eq!(limited_count, 2, "excess concurrent calls must fail fast");
+    assert_eq!(api_hits.load(Ordering::SeqCst), 2);
+    assert!(
+        !IN_FLIGHT.lock().contains_key(&state),
+        "in-flight counter must be empty after calls finish"
+    );
+    server.abort();
+}

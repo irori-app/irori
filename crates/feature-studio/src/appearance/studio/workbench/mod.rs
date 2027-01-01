@@ -37,6 +37,7 @@ mod details;
 mod gesture;
 mod group;
 mod inspector;
+mod navigation;
 mod visual;
 use inspector::Section;
 pub(super) mod looks;
@@ -166,6 +167,7 @@ struct OptionButton {
     label: SharedString,
     action: Action,
     active: bool,
+    navigation: Option<navigation::Control>,
     draggable: bool,
     layer: Option<(SharedString, usize, Kind)>,
     art: Option<gallery::Art>,
@@ -203,6 +205,7 @@ impl OptionButton {
             label: label.into(),
             action,
             active,
+            navigation: None,
             draggable: false,
             layer: None,
             art: None,

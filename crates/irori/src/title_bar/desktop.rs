@@ -1,4 +1,4 @@
-//! Custom client-side desktop title bar with floating rounded squircle window
+//! Custom client-side desktop title bar with floating circular window
 //! controls for Linux CSD and Windows (preserving Windows Snap Layouts via
 //! `WindowControlArea` while macOS keeps its native traffic lights).
 
@@ -131,7 +131,7 @@ pub fn shown(side: &[Option<WindowButton>], controls: WindowControls) -> Vec<Win
 }
 
 /// Button layout for [`DesktopTitleBar`]: active on Windows and Linux CSD so
-/// window controls render as floating rounded squircles while macOS keeps its
+/// window controls render as floating circles while macOS keeps its
 /// native traffic lights.
 pub(crate) fn desktop_layout(cx: &App, is_client_decorated: bool) -> Option<WindowButtonLayout> {
     if cfg!(target_os = "macos") {
@@ -263,7 +263,7 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
         )
     };
     let spec = button_spec(kind, window.is_maximized());
-    // Keep the floating squircle face inside the fixed `TITLE_BAR_HEIGHT` (34 px)
+    // Keep the floating circular face inside the fixed `TITLE_BAR_HEIGHT` (34 px)
     // slot at enlarged root font sizes (20-22 px rem) so adjacent faces never
     // overlap and the trailing close face never clips past the title bar edge.
     let rem_px = f32::from(window.rem_size()).max(1.0);
@@ -271,7 +271,6 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
     let face_rem = 1.80_f32.min(max_face_rem);
     let face_scale = face_rem / 1.80;
     let icon_rem = 1.05 * face_scale;
-    let radius_rem = 0.55 * face_scale;
     let group_name = spec.group_name;
     let face_id = spec.face_id;
     let tip_key = spec.tip_key;
@@ -313,11 +312,14 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
                 .debug_selector(move || face_id.into())
                 .flex()
                 .size(rems(face_rem))
-                .rounded(rems(radius_rem))
+                .rounded_full()
                 .flex_shrink_0()
                 .justify_center()
                 .items_center()
-                .text_color(theme.muted_foreground)
+                .text_color(crate::sidebar::idle_icon(
+                    theme.muted_foreground,
+                    theme.foreground,
+                ))
                 .group_hover(group_name, move |s| s.bg(hover_bg).text_color(hover_fg))
                 .group_active(group_name, move |s| s.bg(active_bg).text_color(hover_fg))
                 .child(Icon::new(spec.icon).size(rems(icon_rem))),

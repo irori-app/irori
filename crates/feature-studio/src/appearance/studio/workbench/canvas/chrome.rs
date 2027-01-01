@@ -13,12 +13,6 @@ pub(super) fn rail_sample(
             "settings.sidebar.data",
             "settings.sidebar.system",
         ],
-        Kind::Links if rail == scenes::Rail::NAVIGATION => [
-            "shell.nav.library",
-            "shell.nav.downloads",
-            "shell.nav.stores",
-            "",
-        ],
         Kind::Links => [
             "bigpicture.tab.home",
             "bigpicture.tab.library",

@@ -249,6 +249,9 @@ pub(super) fn line(
     cx: &App,
 ) -> Option<Div> {
     let first = options.first()?;
+    if first.navigation.is_some() {
+        return None;
+    }
     if let Some(tile) = visual::tiles(row, options, cursor, busy, view, ws.demo_index(), cx) {
         return Some(tile);
     }

@@ -18,6 +18,15 @@ For Panel and Icons, choose **My games** to check a sample of your own library. 
 
 ![The Library tab with sample tiles, spacing and corner controls](../../../../docs/screenshots/theme-studio/editor.webp)
 
+## Arrange the title bar
+
+In **Layout**, choose **Desktop · Navigation**. Pick a starting layout if the screen is empty, then select **Links**.
+
+1. Drag **Stores** from **Sidebar** to **Left**, **Center** or **Right**. Try the same with Library, Downloads, Activity or Settings.
+2. Drag the magnifying glass into any of the three areas to use a compact search button. It opens the same command palette as **Ctrl+K** (**⌘K** on macOS). Until you position Search, the desktop keeps its existing search settings.
+3. Drop a shortcut on another icon to insert it before that icon. Drop it on empty space to append it. Drag a navigation shortcut back to **Sidebar** to restore its label. You can also activate a shortcut repeatedly to cycle through positions.
+4. Save the draft. When installing the theme, turn on **Layout** for **Desktop · Navigation**. Turn it off to restore the original navigation and search settings.
+
 ## Choose the picture
 
 For a grid of game icons, open **Widgets → Images**, select **Grid** and choose **Game icon**. Set **Shelves** to **Cover** if you want to keep artwork in the rows above your library. For a single tile, use **Library → Edit** after applying the theme.

@@ -299,6 +299,9 @@ impl Inspector<'_> {
         facts: Facts,
     ) {
         let kind = self.kind();
+        if self.surface.id == "desktop.navigation" && kind == Kind::Links {
+            self.navigation_rows(rows);
+        }
         if advanced {
             self.finishes(rows, kind);
             self.templates(starters, rows, kind);

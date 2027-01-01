@@ -1,16 +1,23 @@
 //! Early helper-mode dispatch when `irori` is re-invoked for sign-in dialogs,
 //! elevated Windows helpers, or self-update installation.
 
-#[cfg(feature = "feature-extensions")]
+#[cfg(any(feature = "feature-extensions", feature = "feature-studio"))]
 pub(crate) fn open_cli_addons(
     cli: &crate::cli::Cli,
     open: impl FnOnce(Box<dyn FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App)>),
 ) {
-    let watch = cli.pack_dev.is_some();
     let studio = cli.theme_studio && !cli.safe_mode && cli.addon.is_none() && cli.ext_dev.is_none();
-    if studio || watch || cli.addon.is_some() || cli.ext_dev.is_some() {
+    #[cfg(feature = "feature-extensions")]
+    let watch = cli.pack_dev.is_some();
+    #[cfg(feature = "feature-extensions")]
+    let addons = watch || cli.addon.is_some() || cli.ext_dev.is_some();
+    #[cfg(not(feature = "feature-extensions"))]
+    let addons = false;
+    if studio || addons {
+        #[cfg(feature = "feature-extensions")]
         let (a, d) = (cli.addon.clone(), cli.ext_dev.clone());
         open(Box::new(move |w, cx| {
+            #[cfg(feature = "feature-extensions")]
             if watch {
                 irori_extensions_ui::watch_pack_edits(w, cx);
             }
@@ -19,6 +26,7 @@ pub(crate) fn open_cli_addons(
                     open(w, cx);
                 }
             } else {
+                #[cfg(feature = "feature-extensions")]
                 irori_extensions_ui::handle_cli_addons(a, d, w, cx);
             }
         }));
@@ -49,18 +57,7 @@ pub(crate) fn maybe_run(args: &[String]) {
     }
 }
 
-pub(crate) fn prepare_assets(
-    cli: &crate::cli::Cli,
-    backend: &irori_services::Backend,
-) -> (
-    crate::icons::IroriAssets,
-    impl FnOnce(&mut gpui_kit::App) + use<>,
-) {
-    let (icons, assets) = crate::icons::IroriAssets::shared();
-    (assets, prepare_boot_safety(cli, icons, backend))
-}
-
-fn prepare_boot_safety(
+pub(crate) fn prepare_boot_safety(
     cli: &crate::cli::Cli,
     icon_overlay: crate::icons::IconOverlayHandle,
     b: &irori_services::Backend,
@@ -202,9 +199,19 @@ fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvF
 mod tests;
 #[cfg(target_os = "linux")]
 pub(crate) fn prepare_linux_launch() -> anyhow::Result<()> {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
+    let first = std::env::args_os().nth(1);
+    if first.as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
         let args = std::env::args_os().skip(2).collect::<Vec<_>>();
         std::process::exit(irori_runtime::next_hud::session::steam_command(&args)?);
+    }
+    if first.as_deref() == Some(std::ffi::OsStr::new("--toggle-hud")) {
+        match irori_runtime::next_hud::session::toggle_hud() {
+            Ok(_) => std::process::exit(0),
+            Err(err) => {
+                eprintln!("{err:#}");
+                std::process::exit(1);
+            }
+        }
     }
     super::isolate_mangohud_env();
     super::isolate_appimage_portable_xdg();

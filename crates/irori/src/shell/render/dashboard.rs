@@ -44,16 +44,19 @@ impl AppShell {
     pub(super) fn extra_widgets(
         horizontal: bool,
         collapsed: bool,
+        layout: navigation::Layout,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
         (!horizontal && !collapsed).then(|| {
             v_flex()
                 .w_full()
-                .children(Self::search_at(
-                    irori_settings_schema::settings::widgets::Trigger::Sidebar,
-                    cx,
-                ))
+                .when(!layout.custom_search(), |d| {
+                    d.children(Self::search_at(
+                        irori_settings_schema::settings::widgets::Trigger::Sidebar,
+                        cx,
+                    ))
+                })
                 .children(Self::widgets(None, window, cx))
         })
     }
@@ -61,6 +64,7 @@ impl AppShell {
         content: AnyElement,
         route: &Route,
         show_sidebar: bool,
+        layout: navigation::Layout,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
@@ -90,13 +94,14 @@ impl AppShell {
             content
         };
         let bottom = show_sidebar
-            .then(|| {
+            .then_some(layout)
+            .filter(|layout| !layout.custom_search())
+            .and_then(|_| {
                 Self::search_at(
                     irori_settings_schema::settings::widgets::Trigger::Bottom,
                     cx,
                 )
-            })
-            .flatten();
+            });
         (content, bottom)
     }
     pub(super) fn counts(cx: &App) -> (usize, usize) {

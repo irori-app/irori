@@ -226,6 +226,21 @@ class LinuxPackagingTests(unittest.TestCase):
         for name in wanted:
             self.assertIn(f"Irori/{name}", names)
 
+    def test_tarball_supports_fast_ci_compresslevel_and_rejects_invalid_levels(self):
+        helper = self.root / "irori-bnet-gamelogin.exe"
+        write_pe(helper)
+        tarball = package.package(
+            "linux", self.binaries, self.root / "output-fast", bnet_gamelogin=helper, compresslevel=1
+        )
+        with tarfile.open(tarball, "r:gz") as tar:
+            names = set(tar.getnames())
+        self.assertIn("Irori/irori", names)
+        self.assertIn("Irori/irori-ext-host", names)
+        with self.assertRaises(ValueError):
+            package.package("linux", self.binaries, self.root / "output-bad", compresslevel=0)
+        with self.assertRaises(ValueError):
+            package.package("linux", self.binaries, self.root / "output-bad2", compresslevel=10)
+
     def test_elf_needed_reads_the_linked_libraries(self):
         self.assertEqual(package.elf_needed(self.binaries / "irori"), ["libxkbcommon.so.0", "libc.so.6"])
 
