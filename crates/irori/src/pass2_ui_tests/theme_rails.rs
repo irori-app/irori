@@ -283,3 +283,75 @@ fn title_links_move_native_destinations_and_restore_with_the_theme(cx: &mut Test
             >= v.debug_bounds("nav-downloads").unwrap().bottom()
     );
 }
+
+#[gpui_kit::test]
+fn search_and_shortcuts_share_three_zones_without_covering_window_actions(cx: &mut TestAppContext) {
+    use irori_ui::pack_theme::scenes::{NavLink::*, TitleLinks, TitleZone::*};
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.reduce_motion = true;
+        s.ui.viewer_mode = false;
+        s.ui.scenes
+            .update("desktop.navigation", |choice| choice.layout = true);
+    });
+    cx.update(init_shell_features);
+    let shell = open_shell(1440., 900., cx);
+    for zone in [Left, Center, Right] {
+        let mut pack = fixture(None, None, false);
+        let scene = &mut pack.manifest.extra.get_mut("scenes").unwrap()["desktop.navigation"];
+        let mut doc: irori_ui::pack_theme::scenes::Scene =
+            serde_json::from_value(scene.clone()).unwrap();
+        let node = doc
+            .composition
+            .as_mut()
+            .unwrap()
+            .root
+            .find_mut("links")
+            .unwrap();
+        node.style.title_links = Some(
+            TitleLinks::default()
+                .place(Library, Some(Left), None)
+                .place(Stores, Some(Center), None)
+                .place(Downloads, Some(Right), None)
+                .place(Settings, Some(Right), None)
+                .place(Search, Some(zone), Some(Settings)),
+        );
+        *scene = serde_json::to_value(doc).unwrap();
+        cx.update(|cx| stage_active_pack(Some(pack), cx));
+        redraw(cx, shell);
+        let mut v = VisualTestContext::from_window(shell, cx);
+        for width in [1440., 960.] {
+            v.simulate_resize(size(px(width), px(780.)));
+            v.run_until_parked();
+            let search = v.debug_bounds("open-palette").unwrap();
+            let library = v.debug_bounds("nav-library").unwrap();
+            let stores = v.debug_bounds("nav-stores").unwrap();
+            let downloads = v.debug_bounds("nav-downloads").unwrap();
+            let settings = v.debug_bounds("nav-settings").unwrap();
+            assert!(v.debug_bounds("open-palette-kbd").is_none());
+            assert_eq!(search.size.width, search.size.height);
+            assert!(library.right() <= stores.left() && stores.right() <= downloads.left());
+            assert!(downloads.right() <= settings.left() && settings.right() < px(width));
+            let (prev, next) = match zone {
+                Left => (library, stores),
+                Center => (stores, downloads),
+                Right => (downloads, settings),
+            };
+            assert!(
+                prev.right() <= search.left() && search.right() <= next.left(),
+                "{zone:?} at {width}: {prev:?} {search:?} {next:?}"
+            );
+        }
+        let search = v.debug_bounds("open-palette").unwrap();
+        v.simulate_click(search.center(), Modifiers::default());
+        v.run_until_parked();
+        assert!(v.update(|w, cx| w.has_active_dialog(cx)));
+        v.simulate_keystrokes("escape");
+        v.run_until_parked();
+    }
+    cx.update(|cx| stage_active_pack(None, cx));
+    redraw(cx, shell);
+    let mut v = VisualTestContext::from_window(shell, cx);
+    assert!(v.debug_bounds("open-palette-kbd").is_some());
+}

@@ -14,7 +14,6 @@ macro_rules! choices {
 }
 
 choices!(Tone, Plain, Subtle, Accent, Ink);
-choices!(NavLink, Library, Downloads, Stores, Stats, Settings);
 choices!(Dock, Start, End, Top, Bottom);
 choices!(Deck, Auto, Grid, List);
 choices!(Picture, Native, Portrait, Square, Banner);

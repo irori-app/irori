@@ -45,7 +45,7 @@ impl Render for TitleBarHarness {
             self.rail,
             |_, _, _| {},
             |_, _, _| {},
-            None,
+            Default::default(),
             self.downloads.clone().into_any_element(),
         ))
     }
@@ -323,7 +323,7 @@ impl Render for IntegratedChromeHarness {
             rail,
             on_toggle,
             |_, _, _| {},
-            None,
+            Default::default(),
             self.downloads.clone().into_any_element(),
         );
         let theme = cx.theme();
@@ -572,7 +572,7 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
                     self.rail,
                     |_, _, _| {},
                     |_, _, _| {},
-                    None,
+                    Default::default(),
                     self.downloads.clone().into_any_element(),
                 ))
                 .child(crate::title_bar::destination(
@@ -960,7 +960,7 @@ fn title_bar_pills_keep_vertical_clearance_inside_bar(cx: &mut TestAppContext) {
                 rail,
                 |_, _, _| {},
                 |_, _, _| {},
-                None,
+                Default::default(),
                 self.downloads.clone().into_any_element(),
             );
             v_flex()
@@ -1328,7 +1328,7 @@ fn working_offline_button_prevents_default_and_blocks_title_bar_drag(cx: &mut Te
                     rail,
                     |_, _, _| {},
                     |_, _, _| {},
-                    None,
+                    Default::default(),
                     self.downloads.clone().into_any_element(),
                 ))
         }

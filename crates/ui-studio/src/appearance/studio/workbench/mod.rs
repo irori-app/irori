@@ -167,7 +167,7 @@ struct OptionButton {
     label: SharedString,
     action: Action,
     active: bool,
-    navigation: Option<(bool, Option<scenes::NavLink>)>,
+    navigation: Option<navigation::Control>,
     draggable: bool,
     layer: Option<(SharedString, usize, Kind)>,
     art: Option<gallery::Art>,

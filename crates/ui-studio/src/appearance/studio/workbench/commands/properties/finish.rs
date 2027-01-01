@@ -33,7 +33,7 @@ impl Inspector<'_> {
         for top in [true, false] {
             let mut row = Vec::new();
             for link in navigation::items(links, top) {
-                let next = links.toggle(link);
+                let next = navigation::cycle(links, link);
                 let title_links =
                     (self.variant.is_some() || next != Default::default()).then_some(next);
                 let mut button = self.set(
@@ -43,13 +43,21 @@ impl Inspector<'_> {
                         ..self.style
                     },
                 );
-                button.navigation = Some((top, Some(link)));
+                button.navigation = Some(navigation::Control {
+                    top,
+                    link: Some(link),
+                    links,
+                });
                 row.push(button);
             }
             if row.is_empty() {
                 let mut empty =
                     OptionButton::new(t("shell.nav.drop_to_pin"), Action::ReadOnly, false);
-                empty.navigation = Some((top, None));
+                empty.navigation = Some(navigation::Control {
+                    top,
+                    link: None,
+                    links,
+                });
                 row.push(empty);
             }
             rows.push(Section::Options.row(row));

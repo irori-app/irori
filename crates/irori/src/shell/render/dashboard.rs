@@ -38,23 +38,26 @@ impl AppShell {
     pub(super) fn extra_widgets(
         horizontal: bool,
         collapsed: bool,
+        layout: navigation::Layout,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
         (!horizontal && !collapsed).then(|| {
             v_flex()
                 .w_full()
-                .children(Self::search_at(
-                    irori_settings_schema::settings::widgets::Trigger::Sidebar,
-                    cx,
-                ))
+                .when(!layout.custom_search(), |d| {
+                    d.children(Self::search_at(
+                        irori_settings_schema::settings::widgets::Trigger::Sidebar,
+                        cx,
+                    ))
+                })
                 .children(Self::widgets(None, window, cx))
         })
     }
     pub(super) fn desktop_panel(
         content: AnyElement,
         route: &Route,
-        show_sidebar: bool,
+        show_bottom: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
@@ -69,7 +72,7 @@ impl AppShell {
         } else {
             content
         };
-        let bottom = show_sidebar
+        let bottom = show_bottom
             .then(|| {
                 Self::search_at(
                     irori_settings_schema::settings::widgets::Trigger::Bottom,

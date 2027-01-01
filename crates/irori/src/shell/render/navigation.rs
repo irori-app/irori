@@ -8,6 +8,11 @@ pub(super) struct Layout {
     pub title: TitleLinks,
     active: Option<&'static str>,
 }
+impl Layout {
+    pub(super) fn custom_search(self) -> bool {
+        self.title.contains(NavLink::Search)
+    }
+}
 pub(super) fn navigation_layout(window: &Window, cx: &mut App) -> Layout {
     use irori_ui::pack_theme::{scene, scenes::Kind};
     let requested = scene::desktop("desktop.navigation", cx);
@@ -66,38 +71,50 @@ pub(super) fn nav_effect(
 use irori_ui::pack_theme::scenes::{NavLink, TitleLinks};
 
 impl AppShell {
-    pub(super) fn destination(&self, link: NavLink, layout: Layout, cx: &App) -> sidebar::NavItem {
-        let (id, label, icon, route) = match link {
-            NavLink::Library => (
-                "nav-library",
-                "shell.nav.library",
-                IconName::LibraryBig,
-                Route::Library,
-            ),
-            NavLink::Downloads => (
-                "nav-downloads",
-                "shell.nav.downloads",
-                IconName::Download,
-                Route::Downloads,
-            ),
-            NavLink::Stores => (
-                "nav-stores",
-                "shell.nav.stores",
-                IconName::Store,
-                Route::Stores,
-            ),
-            NavLink::Stats => (
-                "nav-stats",
-                "shell.nav.stats",
-                IconName::ChartColumn,
-                Route::Stats,
-            ),
-            NavLink::Settings => (
-                "nav-settings",
-                "shell.nav.settings",
-                IconName::Settings,
-                Route::Settings("general".into()),
-            ),
+    pub(super) fn title_extras(
+        &self,
+        layout: Layout,
+        cx: &Context<Self>,
+    ) -> crate::title_bar::Extras {
+        use irori_ui::pack_theme::scenes::TitleZone;
+        let mut extras = crate::title_bar::Extras {
+            media: Some(self.media_pill.clone().into_any_element()),
+            ..Default::default()
+        };
+        for zone in TitleZone::ALL {
+            let buttons = match zone {
+                TitleZone::Left => &mut extras.left,
+                TitleZone::Center => &mut extras.center,
+                TitleZone::Right => &mut extras.right,
+            };
+            for link in layout.title.in_zone(zone).filter(|&l| available(l)) {
+                if link == NavLink::Search {
+                    extras.has_search = true;
+                    buttons.push(crate::title_bar::search_icon(
+                        cx.listener(|this, _, w, cx| this.palette.open(w, cx)),
+                        cx,
+                    ));
+                } else if let Some(dest) = self.destination(link, layout, cx) {
+                    buttons.push(crate::title_bar::destination(dest, cx));
+                }
+            }
+        }
+        extras
+    }
+    pub(super) fn destination(
+        &self,
+        link: NavLink,
+        layout: Layout,
+        cx: &App,
+    ) -> Option<sidebar::NavItem> {
+        let (label, icon) = irori_ui_dialogs::authoring::navigation_link(link);
+        let (id, route) = match link {
+            NavLink::Library => ("nav-library", Route::Library),
+            NavLink::Downloads => ("nav-downloads", Route::Downloads),
+            NavLink::Stores => ("nav-stores", Route::Stores),
+            NavLink::Stats => ("nav-stats", Route::Stats),
+            NavLink::Settings => ("nav-settings", Route::Settings("general".into())),
+            NavLink::Search => return None,
         };
         let active = layout.active == Some(route.section());
         let suffix = match link {
@@ -114,14 +131,14 @@ impl AppShell {
             ),
             _ => None,
         };
-        sidebar::NavItem {
+        Some(sidebar::NavItem {
             id,
             label: t(label),
             icon,
             route,
             active,
             suffix,
-        }
+        })
     }
 }
 pub(super) fn available(link: NavLink) -> bool {

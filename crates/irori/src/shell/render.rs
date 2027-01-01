@@ -106,6 +106,22 @@ mod dashboard;
 #[cfg(feature = "feature-extensions")]
 mod shortcuts;
 impl AppShell {
+    fn register_shell_zones(
+        &self,
+        show_sidebar: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Clear stale sub-nav/sidebar zones before the active page renders.
+        focus_zones::clear_sub_nav(window, cx);
+        if show_sidebar {
+            focus_zones::register_zone(ZoneSlot::Sidebar, &self.sidebar_focus, window, cx);
+        } else {
+            focus_zones::clear_zone(ZoneSlot::Sidebar, window, cx);
+        }
+        focus_zones::register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
+    }
+
     fn render_title_bar(
         &self,
         show_sidebar: bool,
@@ -141,34 +157,16 @@ impl AppShell {
             this.palette.open(window, cx);
         });
         let onboarding = *navigator(cx).read(cx).current() == Route::Onboarding;
+        let extras = self.title_extras(layout, cx);
         let content = crate::title_bar::content(
             window,
             cx,
             rail,
             on_toggle_sidebar,
             open_palette,
-            Some(self.media_pill.clone().into_any_element()),
+            extras,
             self.downloads_pill.clone().into_any_element(),
         );
-        let links = layout.title;
-        // Reserve the icon strip outside the three flexible status/search tracks.
-        let content =
-            if show_sidebar && links.iter().any(navigation::available) {
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .items_center()
-                    .gap_1()
-                    .pr_2()
-                    .child(content)
-                    .children(links.iter().filter(|&l| navigation::available(l)).map(|l| {
-                        crate::title_bar::destination(self.destination(l, layout, cx), cx)
-                    }))
-                    .into_any_element()
-            } else {
-                content
-            };
         if let Some(layout) = desktop {
             return crate::title_bar::DesktopTitleBar::new(layout, content)
                 .flat(chrome_bg)
@@ -221,13 +219,13 @@ impl AppShell {
             } else {
                 sidebar::expanded_width(window, cx)
             };
-        let extras = Self::extra_widgets(horizontal, collapsed, window, cx);
+        let extras = Self::extra_widgets(horizontal, collapsed, layout, window, cx);
         let theme = cx.theme();
         let item = |link| {
-            let dest = self.destination(link, layout, cx);
+            let dest = self.destination(link, layout, cx)?;
             let (active, id) = (dest.active, dest.id);
             let row = sidebar::nav_item(dest, collapsed, cx);
-            if motion {
+            Some(if motion {
                 irori_ui::motion::RowFeedback {
                     id: format!("nav-highlight-{id}").into(),
                     selected: active,
@@ -237,15 +235,17 @@ impl AppShell {
                 .into_any_element()
             } else {
                 row
-            }
+            })
         };
         let top_items = NavLink::ALL
             .into_iter()
             .filter(|&link| {
                 link != NavLink::Settings && navigation::available(link) && !links.contains(link)
             })
-            .map(item);
-        let settings = (!links.contains(NavLink::Settings)).then(|| item(NavLink::Settings));
+            .filter_map(item);
+        let settings = (!links.contains(NavLink::Settings))
+            .then(|| item(NavLink::Settings))
+            .flatten();
         let addon_rows: Vec<AnyElement> = addon_pages
             .iter()
             .map(|entry| {
@@ -256,7 +256,7 @@ impl AppShell {
 
         if horizontal {
             let rows = top_items.chain(addon_rows);
-            return self.horizontal_nav(collapsed, rows, settings, cx);
+            return self.horizontal_nav(collapsed, rows, settings, layout, cx);
         }
         v_flex()
             .id("main-sidebar")
@@ -333,9 +333,10 @@ impl AppShell {
         collapsed: bool,
         items: impl Iterator<Item = AnyElement>,
         settings: Option<AnyElement>,
+        layout: navigation::Layout,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let search = (!collapsed)
+        let search = (!collapsed && !layout.custom_search())
             .then(|| {
                 Self::search_at(
                     irori_settings_schema::settings::widgets::Trigger::Sidebar,
@@ -456,14 +457,7 @@ impl Render for AppShell {
             route,
             Route::BigPicture | Route::Onboarding | Route::YearInReview(_)
         );
-        // Clear stale sub-nav/sidebar zones before the active page renders.
-        focus_zones::clear_sub_nav(window, cx);
-        if show_sidebar {
-            focus_zones::register_zone(ZoneSlot::Sidebar, &self.sidebar_focus, window, cx);
-        } else {
-            focus_zones::clear_zone(ZoneSlot::Sidebar, window, cx);
-        }
-        focus_zones::register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
+        self.register_shell_zones(show_sidebar, window, cx);
         use irori_ui::pack_theme::scenes::Dock;
         let (dock, layout) = if show_sidebar {
             (sidebar::dock(window, cx), navigation_layout(window, cx))
@@ -481,7 +475,13 @@ impl Render for AppShell {
         let addon_pages = Self::addon_navigation(show_sidebar, cx);
         let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
         let content = page_entry(&route, transition_key, content, window, cx);
-        let (content, bottom) = Self::desktop_panel(content, &route, show_sidebar, window, cx);
+        let (content, bottom) = Self::desktop_panel(
+            content,
+            &route,
+            show_sidebar && !layout.custom_search(),
+            window,
+            cx,
+        );
         let modal_dim = irori_ui::theme::modal_dim(window, cx);
         // Big Picture has its own scrolling and no pointer to speak of.
         let middle_scroll =

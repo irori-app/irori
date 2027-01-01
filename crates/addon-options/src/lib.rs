@@ -4,6 +4,7 @@
 
 pub mod cards;
 mod store;
+pub mod title_links;
 pub use store::{Selection, Store};
 
 use anyhow::{Context as _, Result, bail, ensure};

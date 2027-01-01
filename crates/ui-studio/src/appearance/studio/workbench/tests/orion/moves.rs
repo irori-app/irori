@@ -557,7 +557,7 @@ fn stores_moves_between_sidebar_and_title_bar_and_undo_restores_it(cx: &mut Test
             p.v.debug_bounds(if top {
                 "studio-sidebar-links"
             } else {
-                "studio-title-links"
+                "studio-title-right"
             })
             .unwrap()
             .center();
@@ -572,6 +572,10 @@ fn stores_moves_between_sidebar_and_title_bar_and_undo_restores_it(cx: &mut Test
         .unwrap();
     let links = doc.root.find("links").unwrap().style.title_links.unwrap();
     assert_eq!(links.iter().collect::<Vec<_>>(), [scenes::NavLink::Stores]);
+    assert_eq!(
+        links.zone(scenes::NavLink::Stores),
+        Some(scenes::TitleZone::Right)
+    );
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("navigation.irori-draft");
     moved.save_new(&path).unwrap();
@@ -587,7 +591,68 @@ fn stores_moves_between_sidebar_and_title_bar_and_undo_restores_it(cx: &mut Test
     p.press(gamepad::Alt);
     assert!(p.design() == initial);
     begin_drag(&mut p, "studio-rail-shell.nav.stores");
-    let target = p.v.debug_bounds("preview-title-links").unwrap().center();
+    let target = p.v.debug_bounds("preview-title-right").unwrap().center();
     release(&mut p, target);
     assert!(p.design() == moved);
+}
+
+#[gpui_kit::test]
+fn title_zones_accept_search_and_reorder_icons_in_one_history(cx: &mut TestAppContext) {
+    use scenes::{NavLink::*, TitleZone::*};
+    let (mut v, view, _backend) = layout_player(cx);
+    v.simulate_resize(size(px(1600.), px(1000.)));
+    v.update(|w, cx| {
+        view.update(cx, |ed, cx| {
+            let surface = available(ed.session.current().draft.scope, cx)
+                .into_iter()
+                .find(|s| s.id == "desktop.navigation")
+                .unwrap();
+            ed.invoke(Action::Screen(surface), w, cx);
+            ed.invoke(Action::Start(Preset::Compact), w, cx);
+            ed.invoke(Action::Pick("links".into()), w, cx);
+            ed.invoke(Action::Pane(Pane::Design), w, cx);
+        })
+    });
+    let mut p = Player { v: &mut v, view };
+    let links = |p: &mut Player<'_>| {
+        p.design().scenes["desktop.navigation"]
+            .composition
+            .as_ref()
+            .unwrap()
+            .root
+            .find("links")
+            .unwrap()
+            .style
+            .title_links
+            .unwrap_or_default()
+    };
+    let drag = |p: &mut Player<'_>, from: &'static str, to: &'static str| {
+        begin_drag(p, from);
+        let dest = p.v.debug_bounds(to).expect(to).center();
+        release(p, dest);
+    };
+    let search = "studio-link-shell.search.placeholder";
+    drag(&mut p, search, "studio-title-left");
+    assert_eq!(links(&mut p).zone(Search), Some(Left));
+    drag(&mut p, "studio-link-shell.nav.stores", search);
+    assert_eq!(
+        links(&mut p).in_zone(Left).collect::<Vec<_>>(),
+        [Stores, Search]
+    );
+    drag(&mut p, search, "studio-link-shell.nav.stores");
+    assert_eq!(
+        links(&mut p).in_zone(Left).collect::<Vec<_>>(),
+        [Search, Stores]
+    );
+    drag(
+        &mut p,
+        "studio-rail-shell.search.placeholder",
+        "preview-title-right",
+    );
+    assert_eq!(links(&mut p).zone(Search), Some(Right));
+    drag(&mut p, search, "studio-title-links");
+    assert_eq!(links(&mut p).zone(Search), Some(Center));
+    p.press(gamepad::Alt);
+    assert_eq!(links(&mut p).zone(Search), Some(Right));
+    assert_eq!(links(&mut p).zone(Stores), Some(Left));
 }

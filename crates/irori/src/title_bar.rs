@@ -505,6 +505,69 @@ fn viewer_mode_pill(compact: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+#[derive(Default)]
+pub(crate) struct Extras {
+    pub media: Option<AnyElement>,
+    pub left: Vec<AnyElement>,
+    pub center: Vec<AnyElement>,
+    pub right: Vec<AnyElement>,
+    pub has_search: bool,
+}
+
+pub(crate) fn search_icon(
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let shortcut = if cfg!(target_os = "macos") {
+        "⌘K"
+    } else {
+        "Ctrl+K"
+    };
+    nav_icon_button(
+        "open-palette",
+        IconName::Search,
+        1.12,
+        format!("{} ({shortcut})", t("shell.search.placeholder")).into(),
+        NavState::Normal,
+        open,
+        cx,
+    )
+}
+
+fn history_buttons(back: bool, forward: bool, cx: &App) -> [AnyElement; 2] {
+    [
+        (
+            "nav-back",
+            IconName::ArrowLeft,
+            "shell.nav.back",
+            back,
+            nav::go_back as fn(&mut App),
+        ),
+        (
+            "nav-forward",
+            IconName::ArrowRight,
+            "shell.nav.forward",
+            forward,
+            nav::go_forward as fn(&mut App),
+        ),
+    ]
+    .map(|(id, icon, tip, enabled, cb)| {
+        nav_icon_button(
+            id,
+            icon,
+            1.2,
+            t(tip),
+            if enabled {
+                NavState::Normal
+            } else {
+                NavState::Disabled
+            },
+            move |_, _, cx| cb(cx),
+            cx,
+        )
+    })
+}
+
 /// The title bar's interior: optional sidebar-aligned brand rail followed by
 /// the three-track content-area row (navigation arrows, centred search pill,
 /// and live status + downloads group).
@@ -519,7 +582,7 @@ pub(crate) fn content(
     rail: RailConfig,
     on_toggle_sidebar: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    media: Option<AnyElement>,
+    extras: Extras,
     downloads: AnyElement,
 ) -> AnyElement {
     let nav = navigator(cx).read(cx);
@@ -533,7 +596,20 @@ pub(crate) fn content(
     let compact = f32::from(irori_ui::style::visible_size(window).width) < 75. * rem_px;
     use irori_settings_schema::settings::widgets::Trigger;
     let prefs = crate::palette::desktop::search(cx);
-    let show = prefs.trigger != Trigger::Bottom
+    let Extras {
+        media,
+        left,
+        center,
+        right,
+        has_search,
+    } = extras;
+    let trigger = if has_search {
+        Trigger::Center
+    } else {
+        prefs.trigger
+    };
+    let show = !has_search
+        && prefs.trigger != Trigger::Bottom
         && (prefs.trigger != Trigger::Sidebar || !rail.show || rail.collapsed);
     let rail_el = rail.show.then(|| {
         let width = rail_width_for(
@@ -563,47 +639,16 @@ pub(crate) fn content(
                 .child(
                     h_flex()
                         .debug_selector(|| "title-bar-nav".into())
-                        .when(prefs.trigger != Trigger::Left, |d| d.flex_1())
+                        .when(trigger != Trigger::Left, |d| d.flex_1())
                         .min_w_0()
                         .items_center()
                         .gap_0p5()
+                        .when(!left.is_empty(), |el| {
+                            el.min_w(rems(4.5 + 2.25 * left.len() as f32))
+                        })
                         .when(!onboarding, |d| {
-                            d.children(
-                                [
-                                    (
-                                        "nav-back",
-                                        IconName::ArrowLeft,
-                                        "shell.nav.back",
-                                        can_back,
-                                        nav::go_back as fn(&mut App),
-                                    ),
-                                    (
-                                        "nav-forward",
-                                        IconName::ArrowRight,
-                                        "shell.nav.forward",
-                                        can_forward,
-                                        nav::go_forward as fn(&mut App),
-                                    ),
-                                ]
-                                .into_iter()
-                                .map(
-                                    |(id, icon, tip, enabled, cb)| {
-                                        nav_icon_button(
-                                            id,
-                                            icon,
-                                            1.2,
-                                            t(tip),
-                                            if enabled {
-                                                NavState::Normal
-                                            } else {
-                                                NavState::Disabled
-                                            },
-                                            move |_, _, cx| cb(cx),
-                                            cx,
-                                        )
-                                    },
-                                ),
-                            )
+                            d.children(history_buttons(can_back, can_forward, cx))
+                                .children(left)
                         }),
                 )
                 .child(
@@ -612,20 +657,28 @@ pub(crate) fn content(
                         .min_w_0()
                         .items_center()
                         .justify_center()
-                        .when(prefs.trigger == Trigger::Left, |d| d.justify_start())
-                        .when(prefs.trigger == Trigger::Right, |d| d.justify_end())
+                        .gap_1()
+                        .when(!center.is_empty(), |el| {
+                            el.min_w(rems(2.25 * center.len() as f32))
+                        })
+                        .when(trigger == Trigger::Left, |d| d.justify_start())
+                        .when(trigger == Trigger::Right, |d| d.justify_end())
                         .when(!onboarding && show, |d| {
                             d.child(search_pill(open_palette, cx))
-                        }),
+                        })
+                        .children(center),
                 )
                 .child(
                     h_flex()
                         .id("title-bar-status")
                         .debug_selector(|| "title-bar-status".into())
-                        .when(prefs.trigger != Trigger::Right, |d| d.flex_1())
+                        .when(trigger != Trigger::Right, |d| d.flex_1())
                         .min_w_0()
                         .items_center()
                         .gap_1p5()
+                        .when(!right.is_empty(), |el| {
+                            el.min_w(rems(2.4 * right.len() as f32 + 2.5))
+                        })
                         .justify_end()
                         .when(!onboarding, |status| {
                             status
@@ -702,6 +755,7 @@ pub(crate) fn content(
                                         .flex_shrink(1.)
                                         .child(downloads),
                                 )
+                                .children(right)
                         }),
                 ),
         )

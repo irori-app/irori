@@ -12,11 +12,10 @@ pub use edit::Edit;
 mod examples;
 mod options;
 mod rail;
-mod title_links;
-pub use desktop::NavLink;
+
+pub use irori_addon_options::title_links::{NavLink, TitleLinks, TitleZone};
 pub use options::{Dashboard, LibraryDetails, Options};
 pub use rail::{MetricRange, Rail, Spacing, SpacingSpec, WidthControl};
-pub use title_links::TitleLinks;
 pub mod geometry;
 pub mod group;
 pub use examples::Preset;
