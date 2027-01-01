@@ -490,17 +490,3 @@ pub(crate) fn pair_for(
 #[cfg(test)]
 #[path = "pack_theme_tests.rs"]
 mod tests;
-
-use gpui_kit::assets::IconName as I;
-use scenes::NavLink;
-/// One visual identity for the live desktop and the theme editor.
-pub fn navigation_link(link: NavLink) -> (&'static str, I) {
-    match link {
-        NavLink::Search => ("shell.search.placeholder", I::Search),
-        NavLink::Library => ("shell.nav.library", I::LibraryBig),
-        NavLink::Downloads => ("shell.nav.downloads", I::Download),
-        NavLink::Stores => ("shell.nav.stores", I::Store),
-        NavLink::Stats => ("shell.nav.stats", I::ChartColumn),
-        NavLink::Settings => ("shell.nav.settings", I::Settings),
-    }
-}
