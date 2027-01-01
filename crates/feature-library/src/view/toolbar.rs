@@ -20,10 +20,12 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 use irori_services::StoreFilter;
+use irori_settings_schema::settings::LibraryControl as Key;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::library_toolbar as bar;
 use irori_ui_dialogs::tour;
 
 use super::{Item, LibraryView, item_rem};
@@ -83,13 +85,49 @@ impl LibraryView {
     pub(super) fn render_toolbar_block(
         &mut self,
         filter: &ViewFilter,
-        trailing: Option<AnyElement>,
+        trailing: bar::Actions,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.sync_ambient(filter, cx);
         let parts = self.build_narrowing_parts(filter, window, cx);
-        let display = self.render_display_controls(cx);
+        let shuffle = self.shuffle_button(cx);
+        let look = self.render_look_popover(cx);
+        if !self.ui_prefs.library_toolbar.is_empty() {
+            let mut items = self.view_pills(filter, cx);
+            items.push((Key::Filters, parts.filters_trigger));
+            if let Some(account) = parts.account_switcher {
+                items.push((Key::Account, account));
+            }
+            items.extend([
+                (Key::Search, parts.search_box),
+                (Key::Shuffle, shuffle),
+                (Key::View, look),
+            ]);
+            items.extend(trailing.buttons);
+            let rows = bar::rows(&self.ui_prefs.library_toolbar, items);
+            let strip = self
+                .tab_strip(vec![rows], cx)
+                .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Tabs))
+                .on_key_down(cx.listener(|this, e, w, cx| {
+                    this.on_band_key_down(super::gamepad_nav::Band::Tabs, e, w, cx)
+                }));
+            return v_flex()
+                .w_full()
+                .min_w_0()
+                .gap_2()
+                .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
+                .on_key_down(cx.listener(|this, e, w, cx| {
+                    this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, w, cx)
+                }))
+                .child(strip)
+                .children(trailing.counter)
+                .children(super::score_fetch::progress(cx))
+                .children(self.render_emulated_systems_bar(filter, cx))
+                .children(parts.chips_row)
+                .children(self.render_art_fetch_banner(cx))
+                .into_any_element();
+        }
         let divider = irori_ui::surface::hairline_color(cx);
 
         let mut search = Some(parts.search_box);
@@ -108,8 +146,10 @@ impl LibraryView {
             }))
             .children(super::score_fetch::progress(cx))
             .children(search)
-            .child(display)
-            .children(trailing)
+            .child(shuffle)
+            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
+            .child(look)
+            .child(trailing.native())
             .into_any_element();
 
         let top_bar = if self.ui_prefs.library_quick_controls {
@@ -121,8 +161,7 @@ impl LibraryView {
                 .child(parts.filters_trigger)
                 .children(parts.account_switcher)
                 .into_any_element();
-            self.render_view_tabs(filter, Some(left_extras), Some(right_controls), cx)
-                .unwrap_or_else(|| div().into_any_element())
+            self.render_view_tabs(filter, left_extras, right_controls, cx)
         } else {
             h_flex()
                 .w_full()
@@ -258,6 +297,7 @@ impl LibraryView {
                 .selected(active_account.is_some())
                 .tooltip(t("library.filters.section.account"))
                 .label(button_label)
+                .map(|b| bar::sized(b, &self.ui_prefs.library_toolbar, Key::Account))
                 .dropdown_menu(move |menu, _, _| {
                     let clear_entity = filters_entity.clone();
                     let active_for_clear = active_account.clone();
@@ -381,21 +421,14 @@ impl LibraryView {
             .any(|g| g.exo_collection.is_some());
         let search_expanded = self.search_open || self.search_help_open || !filter.query.is_empty();
         let search_focused = self.search.focus_handle(cx).is_focused(window);
-        let rem_px = f32::from(window.rem_size()).max(1.);
-        let width_rem = f32::from(irori_ui::style::visible_size(window).width) / rem_px;
-        let search_expand_delta = if width_rem >= 68. {
-            14.0
-        } else if width_rem >= 52. {
-            10.3
-        } else {
-            7.3
-        };
+        let slot = self.ui_prefs.library_toolbar.get(&Key::Search);
+        let search_expand_delta = bar::search_delta(window, slot.and_then(|p| p.width_rem()));
         let search_box = if search_expanded {
             let help_popover = self.render_search_help_popover(has_exo, cx);
             h_flex()
                 .id("library-search")
                 .debug_selector(|| "library-search".into())
-                .h(rems(1.75))
+                .h(rems(slot.and_then(|p| p.height_rem()).unwrap_or(1.75)))
                 .pl_2p5()
                 .pr_1()
                 .gap_1()
@@ -473,6 +506,7 @@ impl LibraryView {
                         .icon(IconName::Search)
                         .accessibility_label(search_tooltip.clone())
                         .tooltip(search_tooltip)
+                        .map(|b| bar::sized(b, &self.ui_prefs.library_toolbar, Key::Search))
                         .on_click(cx.listener(|this, _, window, cx| this.focus_search(window, cx))),
                 )
                 .into_any_element()
@@ -509,9 +543,12 @@ impl LibraryView {
                                 t("library.toolbar.filters")
                             })
                             .tooltip(filters_tooltip(filter))
-                            .when(active == 0 && self.frame.filter_label, |b| {
-                                b.label(t("library.toolbar.filters"))
-                            })
+                            .when(
+                                active == 0
+                                    && self.frame.filter_label
+                                    && self.ui_prefs.library_toolbar.is_empty(),
+                                |b| b.label(t("library.toolbar.filters")),
+                            )
                             .when(active > 0, |b| {
                                 b.bg(c.primary.opacity(0.16))
                                     .border_1()
@@ -520,7 +557,8 @@ impl LibraryView {
                                     .font_semibold()
                                     .label(active.to_string())
                             })
-                            .when(active == 0, |b| b.text_color(c.muted)),
+                            .when(active == 0, |b| b.text_color(c.muted))
+                            .map(|b| bar::sized(b, &self.ui_prefs.library_toolbar, Key::Filters)),
                     )
                     .content(move |_, _, _| panel.clone()),
             )
@@ -576,7 +614,7 @@ impl LibraryView {
         let (y, stuck) = toolbar_placement(row, offset);
         self.toolbar.offset = offset;
         let compact = self.is_compact_toolbar(window);
-        let trailing = Some(self.render_header_actions(compact, cx));
+        let trailing = self.render_header_actions(compact, cx);
         let toolbar = self.render_toolbar_block(filter, trailing, window, cx);
         let view = cx.entity().downgrade();
         // Its height sizes the list's empty item, and a scroll the list

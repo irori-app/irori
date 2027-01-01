@@ -6,8 +6,6 @@
 //! and grouping in [`crate::views::TabViewPrefs`]. Turning
 //! `iroriUi.libraryQuickControls` off hides the tab strip.
 
-use std::sync::Arc;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -21,10 +19,13 @@ use gpui_kit::{
     Window, canvas, div, point, px, rems, transparent_black,
 };
 use irori_services::CategoryRef;
+use irori_settings_schema::settings::LibraryControl as Key;
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::library_toolbar as bar;
+use std::sync::Arc;
 
 use super::LibraryView;
 use super::tabs_manager::{DraggedTab, collection_tab_menu, preset_for_tab, simple_tab_menu};
@@ -32,6 +33,21 @@ use crate::chips::{self, PresetChip};
 use crate::dialogs::collection::{is_simple_tag_collection, open_collection_dialog};
 use crate::filter::ViewFilter;
 use crate::views::{self, TabKey};
+
+pub(crate) fn studio_tabs(cx: &mut App) -> bar::TabList {
+    let saved = views::saved_views(cx);
+    let user = &models(cx).library.read(cx).user;
+    saved
+        .read(cx)
+        .views()
+        .visible_tabs_with_emulated(&views::all_collection_tabs(user), true)
+        .into_iter()
+        .filter_map(|k| {
+            let (i, l) = super::tabs_manager::tab_icon_and_label(&k, user)?;
+            Some((k, i, l))
+        })
+        .collect()
+}
 
 #[derive(Default)]
 pub(super) struct RomSetup {
@@ -107,6 +123,7 @@ pub fn pinned_category_menu(mut menu: PopupMenu, category: &CategoryRef, cx: &Ap
 
 fn render_view_tab_pill(
     spec: ViewTabSpec,
+    layout: &irori_settings_schema::settings::LibraryToolbar,
     col_tabs: Arc<Vec<TabKey>>,
     include_emulated: bool,
     cx: &mut Context<LibraryView>,
@@ -147,6 +164,9 @@ fn render_view_tab_pill(
     let drop_target = spec.tab_key.clone();
     let game_drop_pin = crate::SidebarPin::from_tab_key(&spec.tab_key);
     let can_drop_pin = game_drop_pin.clone();
+
+    let slot = layout.get(&Key::Tab(spec.tab_key.clone()));
+    let height = slot.and_then(|p| p.height_rem()).unwrap_or(1.75);
     let click_key = spec.tab_key;
     let menu_fn = spec.menu;
     let has_trailing = spec.trailing.is_some();
@@ -159,7 +179,10 @@ fn render_view_tab_pill(
         .relative()
         .keyboard_focusable(cx)
         .flex_shrink_0()
-        .h(rems(1.75))
+        .h(rems(height))
+        .when_some(slot.and_then(|p| p.width_rem()), |el, w| {
+            el.w(rems(w)).justify_center().overflow_hidden()
+        })
         .when_else(has_trailing, |el| el.pl_2p5().pr_1p5(), |el| el.px_2p5())
         .gap_1p5()
         .items_center()
@@ -167,6 +190,7 @@ fn render_view_tab_pill(
         .border_1()
         .cursor_pointer()
         .text_xs()
+        .when(height >= 2.5, |el| el.text_base())
         .map(|el| {
             if spec.selected {
                 el.border_color(tone.opacity(spec.selected_border_alpha))
@@ -206,6 +230,11 @@ fn render_view_tab_pill(
         .on_drop(move |d: &DraggedTab, _, cx| {
             let from = d.key.clone();
             let to = drop_target.clone();
+            let layout = &models(cx).settings.read(cx).app.ui.library_toolbar;
+            if let Some(next) = layout.move_tab(&from, &to) {
+                super::persist_ui(cx, move |ui| ui.library_toolbar = next);
+                return;
+            }
             let cols = Arc::clone(&col_tabs);
             views::saved_views(cx).update(cx, |m, cx| {
                 m.update(
@@ -222,9 +251,10 @@ fn render_view_tab_pill(
         .child(
             Icon::new(spec.icon)
                 .xsmall()
+                .when(height >= 2.5, |el| el.large())
                 .when_some(icon_color, |el, colour| el.text_color(colour)),
         )
-        .child(spec.label)
+        .child(div().min_w_0().truncate().child(spec.label))
         .children(count_el)
         .children(spec.trailing)
         .on_click(cx.listener(move |this, _, window, cx| {
@@ -358,19 +388,9 @@ impl LibraryView {
         self.apply_tab(TabKey::Collection(id), None, cx);
     }
 
-    /// The borderless horizontal strip of draggable tabs (presets and dynamic
-    /// or manual collections), optional inline filter controls next to tabs,
-    /// and right-aligned search/display/header utilities. Returns `None` while
-    /// `libraryQuickControls` is off.
-    pub(super) fn render_view_tabs(
-        &mut self,
-        filter: &ViewFilter,
-        left_extras: Option<AnyElement>,
-        trailing: Option<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    pub(super) fn view_pills(&self, filter: &ViewFilter, cx: &mut Context<Self>) -> bar::Controls {
         if !self.ui_prefs.library_quick_controls {
-            return None;
+            return Vec::new();
         }
         let col_tabs = Arc::new(views::all_collection_tabs(
             &models(cx).library.read(cx).user,
@@ -512,39 +532,64 @@ impl LibraryView {
                 .collect()
         };
 
-        let tabs: Vec<AnyElement> = specs
+        specs
             .into_iter()
-            .map(|spec| render_view_tab_pill(spec, Arc::clone(&col_tabs), include_emulated, cx))
-            .collect();
+            .map(|spec| {
+                (
+                    Key::Tab(spec.tab_key.clone()),
+                    render_view_tab_pill(
+                        spec,
+                        &self.ui_prefs.library_toolbar,
+                        Arc::clone(&col_tabs),
+                        include_emulated,
+                        cx,
+                    ),
+                )
+            })
+            .collect()
+    }
 
+    pub(super) fn render_view_tabs(
+        &mut self,
+        filter: &ViewFilter,
+        left_extras: AnyElement,
+        trailing: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tabs = self
+            .view_pills(filter, cx)
+            .into_iter()
+            .map(|(_, v)| v)
+            .collect();
         let tabs_strip = self.tab_strip(tabs, cx);
 
-        Some(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Tabs))
-                .on_key_down(cx.listener(|this, e, window, cx| {
-                    this.on_band_key_down(super::gamepad_nav::Band::Tabs, e, window, cx);
-                }))
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_1p5()
-                        .child(tabs_strip)
-                        .children(left_extras),
-                )
-                .children(trailing)
-                .into_any_element(),
-        )
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Tabs))
+            .on_key_down(cx.listener(|this, e, window, cx| {
+                this.on_band_key_down(super::gamepad_nav::Band::Tabs, e, window, cx);
+            }))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(tabs_strip)
+                    .child(left_extras),
+            )
+            .child(trailing)
+            .into_any_element()
     }
-}
-impl LibraryView {
-    fn tab_strip(&mut self, tabs: Vec<AnyElement>, cx: &mut Context<Self>) -> gpui_kit::Div {
+
+    pub(super) fn tab_strip(
+        &mut self,
+        tabs: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
         let c = irori_ui::theme::UiColors::of(cx);
         let (can_scroll_left, can_scroll_right) = tabs_overflow_state(&self.tabs_scroll);
         self.tabs_overflow = (can_scroll_left, can_scroll_right);

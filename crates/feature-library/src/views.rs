@@ -159,49 +159,7 @@ impl NameError {
     }
 }
 
-/// One tab in the library's top strip: a built-in preset or a dynamic
-/// collection (smart category). `View(u64)` is kept deserializable so legacy
-/// `library-views.json` files continue to load cleanly for the command palette.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
-pub enum TabKey {
-    All,
-    Installed,
-    Favorites,
-    Emulated,
-    RecentlyAdded,
-    View(u64),
-    Collection(String),
-    ManualCollection(String),
-}
-
-impl TabKey {
-    /// Whether this tab is one of the built-in library presets.
-    pub fn is_preset(&self) -> bool {
-        matches!(
-            self,
-            TabKey::All
-                | TabKey::Installed
-                | TabKey::Favorites
-                | TabKey::Emulated
-                | TabKey::RecentlyAdded
-        )
-    }
-
-    /// Canonical JSON map key for per-tab visualization preferences.
-    pub fn storage_key(&self) -> String {
-        match self {
-            TabKey::All => "all".into(),
-            TabKey::Installed => "installed".into(),
-            TabKey::Favorites => "favorites".into(),
-            TabKey::Emulated => "emulated".into(),
-            TabKey::RecentlyAdded => "recentlyAdded".into(),
-            TabKey::View(id) => format!("view:{id}"),
-            TabKey::Collection(id) => format!("collection:{id}"),
-            TabKey::ManualCollection(name) => format!("manual:{name}"),
-        }
-    }
-}
+pub use irori_settings_schema::settings::TabKey;
 
 /// A sort order; one a newer Irori saved reads as none, so the rest of the
 /// file still loads.

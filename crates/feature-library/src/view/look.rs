@@ -15,6 +15,7 @@ use gpui_kit::{
     Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
 };
+use irori_settings_schema::settings::LibraryControl as Key;
 use irori_settings_schema::{
     LibraryTopSection,
     settings::{
@@ -27,6 +28,7 @@ use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui_dialogs::library_toolbar as bar;
 
 use super::{LibraryView, display_mode_button, persist_ui};
 
@@ -319,7 +321,7 @@ impl LibraryView {
                     cx.notify();
                 }
             }))
-            .trigger(
+            .trigger(bar::sized(
                 Button::new("library-look")
                     .debug_selector(|| "library-look-trigger".into())
                     .small()
@@ -329,7 +331,9 @@ impl LibraryView {
                     .label(layout_name)
                     .dropdown_caret(true)
                     .tooltip(t("library.look.tooltip")),
-            )
+                &self.ui_prefs.library_toolbar,
+                Key::View,
+            ))
             .content(move |_, window, cx| {
                 let app = models(cx).settings.read(cx).app.clone();
                 let ui = &app.ui;

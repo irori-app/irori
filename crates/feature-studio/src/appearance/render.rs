@@ -181,6 +181,18 @@ impl Sheet {
                     }),
             );
         }
+        let label = t("ui.studio.library.title");
+        let toolbar = if crate::host::style::visible_size(window).width / window.rem_size() < 72. {
+            CapsuleBtn::icon_only("studio-library", I::ListFilter, label)
+        } else {
+            CapsuleBtn::outline("studio-library", label).btn_icon(I::ListFilter)
+        };
+        row = row.child(
+            toolbar
+                .debug("studio-library")
+                .off(ed.busy)
+                .on_press(|_, w, cx| irori_ui_dialogs::library_toolbar::open(w, cx)),
+        );
         let widgets = view.clone();
         let btn = if compact
             || crate::host::style::visible_size(window).width / window.rem_size() < 57.

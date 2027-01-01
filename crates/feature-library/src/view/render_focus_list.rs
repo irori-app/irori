@@ -13,6 +13,7 @@ use gpui_kit::{
     StyledImage as _, Window, div, px, rems,
 };
 use irori_core::StatusKind;
+use irori_settings_schema::settings::LibraryControl as Key;
 use irori_settings_schema::settings::{
     CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout,
 };
@@ -21,6 +22,7 @@ use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;
 use irori_ui::theme::UiColors;
 use irori_ui::{models, play_status};
+use irori_ui_dialogs::library_toolbar as bar;
 
 use super::menus::game_menu;
 use super::render_list::pick_mark;
@@ -99,29 +101,23 @@ impl LibraryView {
     }
 
     /// Discovery and display controls (icon-only "Surprise me" + Display studio popover).
-    pub(super) fn render_display_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn shuffle_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        h_flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1p5()
-            .child(
-                Button::new("library-random")
-                    .debug_selector(|| "library-random-trigger".into())
-                    .small()
-                    .ghost()
-                    .rounded_full()
-                    .text_color(c.muted)
-                    .icon(IconName::Dices)
-                    .accessibility_label(t("library.random.button"))
-                    .tooltip(t("library.random.tooltip"))
-                    .on_click(|_, window, cx| {
-                        crate::dialogs::shuffle::open_shuffle_dialog(window, cx)
-                    }),
-            )
-            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
-            .child(self.render_look_popover(cx))
-            .into_any_element()
+        bar::sized(
+            Button::new("library-random")
+                .debug_selector(|| "library-random-trigger".into())
+                .small()
+                .ghost()
+                .rounded_full()
+                .text_color(c.muted)
+                .icon(IconName::Dices)
+                .accessibility_label(t("library.random.button"))
+                .tooltip(t("library.random.tooltip"))
+                .on_click(|_, window, cx| crate::dialogs::shuffle::open_shuffle_dialog(window, cx)),
+            &self.ui_prefs.library_toolbar,
+            Key::Shuffle,
+        )
+        .into_any_element()
     }
 
     /// One compact single-column row inside Focus `List` mode.

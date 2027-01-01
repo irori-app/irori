@@ -118,7 +118,7 @@ Active workspace crates: 111. Excluded vendored crates: 10.
 | `crates/ui` | `irori-ui` | 28 | 14 | Irori's shared UI layer. Feature crates depend on this crate for backend access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]), game art ([`art`]), themin... |
 | `crates/ui-bigpicture` | `irori-ui-bigpicture` | 4 | 11 | Shared 10-foot Big Picture UI foundation (`irori-ui-bigpicture`, Layer 5b). |
 | `crates/ui-desktop` | `irori-ui-desktop` | 1 | 4 | OS desktop theming, system accent colour, wallpaper palette sampling, text-scaling and translucent window chrome ("glass") integration. |
-| `crates/ui-dialogs` | `irori-ui-dialogs` | 19 | 11 | Shared domain dialogs, rich-text and trailer viewers, log diagnostics, and configuration panels built on top of [`irori_ui`]. |
+| `crates/ui-dialogs` | `irori-ui-dialogs` | 20 | 11 | Shared domain dialogs, rich-text and trailer viewers, log diagnostics, and configuration panels built on top of [`irori_ui`]. |
 | `crates/ui-kit` | `irori-ui-kit` | 4 | 0 | Pure, backend-free GPUI design-system primitives shared across Irori. |
 | `crates/ui-widgets` | `irori-ui-widgets` | 3 | 6 | Pure Layer 5a runtime renderer for declarative v1/v2 theme scenes, custom cards, Orbit carousels, shelves, dashboards, and named extension slots. |
 
@@ -146,7 +146,7 @@ Active workspace crates: 111. Excluded vendored crates: 10.
 | `crates/feature-onboarding` | `irori-onboarding` | 1 | 8 | Irori onboarding feature: first-run welcome flow, Getting started checklist modal and badge, and empty-library detected game sources. |
 | `crates/feature-settings` | `irori-settings` | 1 | 15 | Irori's settings feature: the application settings page, the game defaults form, per-game settings with visible inheritance, the launcher log viewer and system information. |
 | `crates/feature-stats` | `irori-stats` | 1 | 7 | Activity hub (`StatsView`), playtime analytics, backlog tracking, screenshot/journal memories, and Year in Review (`YearReviewView`). |
-| `crates/feature-studio` | `irori-studio` | 1 | 6 | Optional Layer 5b Theme Studio leaf crate: visual desktop theme authoring, desktop widget editor, theme gallery, and side-by-side profile comparison. |
+| `crates/feature-studio` | `irori-studio` | 1 | 7 | Optional Layer 5b Theme Studio leaf crate: visual desktop theme authoring, desktop widget editor, theme gallery, and side-by-side profile comparison. |
 | `crates/feature-wine` | `irori-wine` | 1 | 8 | Irori Wine & Proton manager feature: installing GE-Proton/Wine builds, managing shared and per-game prefixes, and switching default runtimes. |
 
 ## 5c. Shell and Standalone Helpers

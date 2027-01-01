@@ -252,6 +252,21 @@ impl LibraryView {
                 _ => true,
             })
             .collect();
+        let layout = &self.ui_prefs.library_toolbar;
+        let tabs = if layout.is_empty() {
+            tabs
+        } else {
+            use irori_settings_schema::settings::LibraryControl;
+            let controls = tabs
+                .into_iter()
+                .map(|k| (LibraryControl::Tab(k.clone()), k))
+                .collect();
+            layout
+                .arrange(controls)
+                .into_iter()
+                .map(|(_, key)| key)
+                .collect()
+        };
         if tabs.len() <= 1 {
             return;
         }
