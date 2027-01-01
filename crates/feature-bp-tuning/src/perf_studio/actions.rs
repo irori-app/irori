@@ -91,16 +91,10 @@ impl BpTuningView {
                 .any(|g| g.vendor == irori_settings_schema::HardwareVendor::Nvidia);
         }
         let load_game_id = candidate.map(|(id, _)| id);
-        let gs_path = models(cx).settings.read(cx).app.gamescope_path.clone();
         let b = backend.clone();
         let task = backend.spawn(async move {
             let vk_status = b.vkbasalt_status().await;
             let fg_status = b.frame_gen_status().await;
-            let gs_probe = if cfg!(target_os = "linux") {
-                irori_runtime::wrappers::GamescopeProbe::detect_for(&gs_path).await
-            } else {
-                irori_runtime::wrappers::GamescopeProbe::default()
-            };
             let game_settings = match load_game_id {
                 Some(id) => {
                     let b2 = b.clone();
@@ -110,10 +104,10 @@ impl BpTuningView {
                 }
                 None => None,
             };
-            (vk_status, fg_status, gs_probe, game_settings)
+            (vk_status, fg_status, game_settings)
         });
         state._load_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((vk_status, fg_status, gs_probe, game_settings)) = task.await else {
+            let Ok((vk_status, fg_status, game_settings)) = task.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -128,7 +122,6 @@ impl BpTuningView {
                 }
                 st.vkbasalt_status = vk_status;
                 st.frame_gen_status = fg_status;
-                st.gamescope_probe = Some(gs_probe);
                 if let Some(gs) = game_settings
                     && st.game_settings.is_none()
                 {
@@ -226,7 +219,7 @@ impl BpTuningView {
                 rows
             }
             PerfTab::Upscaling => {
-                push_gamescope_rows(&mut rows, &snap, Some(st), false);
+                push_gamescope_rows(&mut rows, &snap, false);
                 rows.extend([
                     PerfRow::OptiDx12Upscaler,
                     PerfRow::OptiDx11Upscaler,
@@ -331,7 +324,7 @@ impl BpTuningView {
                 rows
             }
             OptionsTab::DisplayScaling => {
-                push_gamescope_rows(&mut rows, &snap, Some(st), true);
+                push_gamescope_rows(&mut rows, &snap, true);
 
                 // 2. OptiScaler (Windows / Proton games)
                 if can_optiscaler {
@@ -679,27 +672,16 @@ impl BpTuningView {
     }
 }
 
-fn push_gamescope_rows(
-    rows: &mut Vec<PerfRow>,
-    snap: &PerfSnapshot,
-    st: Option<&PerfStudioState>,
-    require_bin: bool,
-) {
+fn push_gamescope_rows(rows: &mut Vec<PerfRow>, snap: &PerfSnapshot, require_bin: bool) {
     if !cfg!(target_os = "linux") {
         return;
     }
-    let gs_installed = st
-        .and_then(|s| s.gamescope_probe.as_ref())
-        .map_or_else(has_gamescope_bin, |p| p.installed);
     rows.push(PerfRow::GamescopeEnabled);
-    if snap.gamescope.is_enabled() && (!require_bin || gs_installed) {
+    if snap.gamescope.is_enabled() && (!require_bin || has_gamescope_bin()) {
         rows.push(PerfRow::GamescopeUpscale);
         if snap.gamescope.enable_upscaling {
             rows.push(PerfRow::GamescopeResolution);
-            if matches!(
-                snap.gamescope.upscale_method.as_str(),
-                "fsr" | "nis" | "sgsr"
-            ) {
+            if matches!(snap.gamescope.upscale_method.as_str(), "fsr" | "nis") {
                 rows.push(PerfRow::GamescopeSharpness);
             }
         }
@@ -707,11 +689,7 @@ fn push_gamescope_rows(
             PerfRow::GamescopeRefreshRate,
             PerfRow::GamescopeHdr,
             PerfRow::GamescopeWindow,
-            PerfRow::GamescopeFrameGen,
         ]);
-        if snap.gamescope.enable_frame_gen {
-            rows.push(PerfRow::GamescopeFrameGenQuality);
-        }
     }
 }
 

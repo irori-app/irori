@@ -89,8 +89,6 @@ pub struct SteamGameLaunchExtras {
     /// on Linux (guards against injecting a broken wrapper on distros such as
     /// Bazzite that omit Feral GameMode).
     pub has_gamemode_bin: bool,
-    /// Probed Gamescope `--help` capabilities (`new_cli`, `supports_sgsr`, `is_anatase`).
-    pub gamescope_caps: irori_runtime::wrappers::GamescopeHelpCaps,
 }
 
 /// Complete composed Steam Launch Options result shared by every UI surface.
@@ -304,6 +302,28 @@ fn resolve_steam_frame_limit(
         cx,
         matches!(resolved_hud, ResolvedHud::Disabled),
     )
+}
+
+fn steam_trailing_args(
+    is_per_game: bool,
+    game: &GameSettings,
+    extras: &SteamGameLaunchExtras,
+) -> Vec<String> {
+    let mut trailing_args: Vec<String> = Vec::new();
+    if is_per_game {
+        for tok in irori_core::cmd_spec::split_args(&game.launcher_args) {
+            if !tok.is_empty() && !trailing_args.contains(&tok) {
+                trailing_args.push(tok);
+            }
+        }
+    }
+    for arg in &extras.extra_mod_args {
+        let t = arg.trim();
+        if !t.is_empty() && !trailing_args.iter().any(|x| x == t) {
+            trailing_args.push(t.to_string());
+        }
+    }
+    trailing_args
 }
 
 /// Full pure canonical Steam Launch Options composer integrating every Linux
@@ -721,8 +741,6 @@ pub fn compose_steam_launch_for_settings_with_extras(
             is_linux,
             is_per_game,
             gamescope_on,
-            gamescope_bin: app.gamescope_path.trim(),
-            gamescope_caps: extras.gamescope_caps,
             mangohud_active_in_gamescope,
             has_gamemode_bin: extras.has_gamemode_bin,
             mako_wrapper,
@@ -733,7 +751,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
     );
 
     // 9. Extra args after `%command%`
-    let trailing_args = merge::steam_trailing_args(is_per_game, game, extras);
+    let trailing_args = steam_trailing_args(is_per_game, game, extras);
     if !trailing_args.is_empty() {
         features.push(SteamLaunchFeature::ModArgs);
     }

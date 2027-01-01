@@ -514,7 +514,7 @@ impl Backend {
         // The game's own program names its sound for "game" audio.
         let sound_app = crate::gpu_preference::sound_app_name(&game, &plan.command);
         let session_handles = self.run_session_started_hooks(id, &game, &settings, pid, sound_app);
-        let gs_guard = start_gs_guard(self, pid, &settings.gamescope).await;
+        let gs_guard = start_gs_guard(self, &settings.gamescope).await;
         // New achievements are announced as they unlock, not only after.
         let live_achievements = self
             .spawn_live_achievements(id, &game.title, app.achievement_notices)
@@ -740,10 +740,9 @@ impl Backend {
 
 async fn start_gs_guard(
     backend: &Backend,
-    pid: u32,
     gs: &irori_settings_schema::GamescopeSettings,
 ) -> Option<super::gamescope_session::GamescopeLiveSessionGuard> {
-    super::gamescope_session::GamescopeLiveSessionGuard::start_for_session(backend, pid, gs).await
+    super::gamescope_session::GamescopeLiveSessionGuard::start_for_session(backend, gs).await
 }
 
 async fn stop_session_guards(

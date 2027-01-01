@@ -5,8 +5,9 @@ use gpui_kit::{App, SharedString};
 use irori_settings_schema::{GlobalHudMode, HudPreset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui_bigpicture::hooks::BpHostSnapshot;
+use irori_ui_bigpicture::types::{FrameGenMethod, active_frame_gen_method};
 
-use super::super::gamescope::{quick_frame_gen_summary, quick_upscaling_summary};
+use super::super::gamescope::quick_upscaling_summary;
 use super::super::{QuickAccessDrawer, QuickRow};
 use super::{DotTone, QuickAccessory, RowSpec, door, spec};
 
@@ -47,18 +48,24 @@ impl QuickAccessDrawer {
                 )
             }
             QuickRow::OpenPerfFrameGen => {
-                let (value, active) = quick_frame_gen_summary(
-                    &settings.game.gamescope,
-                    &settings.game.lsfg,
-                    &settings.game.afmf,
-                    off,
-                );
+                let lsfg = &settings.game.lsfg;
+                let method = active_frame_gen_method(lsfg, &settings.game.afmf);
+                let value: SharedString = match method {
+                    FrameGenMethod::Off => off,
+                    FrameGenMethod::LsfgVk => format!("LSFG-VK {}x", lsfg.multiplier.max(2)).into(),
+                    FrameGenMethod::Mako if lsfg.adaptive_mode => {
+                        format!("MAKO {} FPS", lsfg.target_fps.max(60)).into()
+                    }
+                    FrameGenMethod::Mako => format!("MAKO {}x", lsfg.multiplier.max(2)).into(),
+                    FrameGenMethod::Afmf => "AFMF".into(),
+                    FrameGenMethod::SmoothMotion => "Smooth Motion".into(),
+                };
                 door(
                     "bp-qa-perf-fg",
                     I::Scaling,
                     "bigpicture.perf.card.framegen",
                     value,
-                    active,
+                    method != FrameGenMethod::Off,
                 )
             }
             QuickRow::OpenPerfPostFx => {

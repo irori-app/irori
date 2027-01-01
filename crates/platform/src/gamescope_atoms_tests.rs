@@ -23,19 +23,6 @@ fn scaling_filter_atom_values_round_trip_and_step() {
         GamescopeScalingFilter::Pixel.step(1),
         GamescopeScalingFilter::Linear
     );
-    assert_eq!(
-        GamescopeScalingFilter::Pixel.step_for(1, true),
-        GamescopeScalingFilter::Sgsr
-    );
-    assert_eq!(
-        GamescopeScalingFilter::Sgsr.step_for(1, true),
-        GamescopeScalingFilter::Linear
-    );
-    assert!(GamescopeScalingFilter::Sgsr.supports_sharpness());
-    assert_eq!(
-        GamescopeScalingFilter::from_atom_value(5),
-        GamescopeScalingFilter::Sgsr
-    );
 }
 
 #[test]
@@ -43,65 +30,34 @@ fn live_update_clamps_values_and_encodes_expected_atoms() {
     let writes = GamescopeLiveUpdate {
         fps_limit: Some(120),
         dynamic_refresh: Some(90),
-        scaling_filter: Some(GamescopeScalingFilter::Sgsr),
+        scaling_filter: Some(GamescopeScalingFilter::Fsr),
         scaling_sharpness: Some(99),
         allow_tearing: Some(true),
         hdr_enabled: Some(false),
         vrr_enabled: Some(true),
-        frame_gen_enabled: Some(true),
-        frame_gen_flow_scale: Some(250),
     }
-    .into_atom_writes_for(true);
+    .into_atom_writes();
     assert_eq!(
         writes,
         vec![
             (ATOM_GAMESCOPE_FPS_LIMIT, 120),
             (ATOM_GAMESCOPE_DYNAMIC_REFRESH, 90),
-            (ATOM_GAMESCOPE_SCALING_FILTER, 5),
+            (ATOM_GAMESCOPE_SCALING_FILTER, 2),
             (ATOM_GAMESCOPE_SCALING_SHARPNESS, MAX_SHARPNESS),
             (ATOM_GAMESCOPE_ALLOW_TEARING, 1),
             (ATOM_GAMESCOPE_HDR_ENABLED, 0),
             (ATOM_GAMESCOPE_VRR_ENABLED, 1),
-            (ATOM_GAMESCOPE_FRAME_GENERATION_ENABLED, 1),
-            (ATOM_GAMESCOPE_FRAME_GENERATION_FLOW_SCALE, MAX_FLOW_SCALE),
         ]
     );
 
-    // Mainline Gamescope omits Anatase frame-gen atoms and falls back SGSR -> FSR.
-    let mainline = GamescopeLiveUpdate {
-        scaling_filter: Some(GamescopeScalingFilter::Sgsr),
-        frame_gen_enabled: Some(true),
-        frame_gen_flow_scale: Some(80),
+    let clamped = GamescopeLiveUpdate {
+        dynamic_refresh: Some(10),
         ..Default::default()
     }
-    .into_atom_writes_for(false);
-    assert_eq!(mainline, vec![(ATOM_GAMESCOPE_SCALING_FILTER, 2)]);
-}
-
-#[test]
-fn anatase_quality_flow_scale_and_feedback_mapping() {
-    assert_eq!(quality_to_flow_scale(0), 10);
-    assert_eq!(quality_to_flow_scale(1), 10);
-    assert_eq!(quality_to_flow_scale(8), 80);
-    assert_eq!(quality_to_flow_scale(10), 100);
-    assert_eq!(quality_to_flow_scale(99), 100);
-
-    assert_eq!(flow_scale_to_quality(10), 1);
-    assert_eq!(flow_scale_to_quality(75), 8);
-    assert_eq!(flow_scale_to_quality(80), 8);
-    assert_eq!(flow_scale_to_quality(100), 10);
-
+    .into_atom_writes();
     assert_eq!(
-        GamescopeFrameGenFeedback::from_atom_value(0),
-        GamescopeFrameGenFeedback::Disabled
-    );
-    assert_eq!(
-        GamescopeFrameGenFeedback::from_atom_value(2),
-        GamescopeFrameGenFeedback::Active
-    );
-    assert_eq!(
-        GamescopeFrameGenFeedback::from_atom_value(5),
-        GamescopeFrameGenFeedback::DeadlineMiss
+        clamped,
+        vec![(ATOM_GAMESCOPE_DYNAMIC_REFRESH, MIN_DYNAMIC_REFRESH)]
     );
 }
 

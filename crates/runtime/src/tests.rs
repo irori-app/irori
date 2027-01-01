@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::*;
 use irori_core::Runner;
 
@@ -519,7 +517,6 @@ async fn missing_gamemode_is_skipped() {
         ..Default::default()
     };
     let parts = wrapper_parts(
-        &AppSettings::default(),
         &gs,
         &hud::launch_env::HudLaunchPlan::default(),
         false,
@@ -545,7 +542,6 @@ async fn missing_gamescope_fails() {
         ..Default::default()
     };
     let err = wrapper_parts(
-        &AppSettings::default(),
         &gs,
         &hud::launch_env::HudLaunchPlan::default(),
         false,

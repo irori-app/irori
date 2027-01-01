@@ -345,8 +345,7 @@ fn gamescope_status_distinguishes_flatpak_missing_and_unknown_version() {
 }
 
 #[test]
-fn refresh_editor_and_sgsr_label_validate_handheld_and_anatase_bounds() {
-    assert_eq!(super::upscale_short_label("sgsr"), "SGSR");
+fn refresh_editor_validates_handheld_bounds() {
     for ok in ["", "0", "24", "60", "90", "120", "500"] {
         assert!(Editor::Refresh.valid(ok), "expected valid refresh: {ok}");
     }

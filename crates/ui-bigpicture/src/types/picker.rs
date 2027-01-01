@@ -249,7 +249,6 @@ pub enum PerfChoiceRow {
     GamescopeSharpness,
     GamescopeRefreshRate,
     GamescopeWindow,
-    GamescopeFrameGenQuality,
     OptiProxyDll,
     OptiDx12Upscaler,
     OptiDx11Upscaler,

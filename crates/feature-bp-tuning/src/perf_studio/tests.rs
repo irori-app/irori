@@ -69,26 +69,6 @@ fn stepping_helpers_clamp_and_wrap() {
 }
 
 #[test]
-fn gamescope_scaler_options_ignores_stale_sgsr_when_upscaling_is_disabled() {
-    // Mainline Gamescope with upscaling disabled must NOT expose SGSR even if stale upscale_method == "sgsr".
-    let disabled_stale = gamescope_scaler_options(false, false, "sgsr");
-    assert_eq!(disabled_stale, &GAMESCOPE_SCALERS);
-    assert_eq!(disabled_stale.get(3).copied(), Some("integer"));
-    assert_eq!(disabled_stale.get(4).copied(), Some("stretch"));
-
-    // Active SGSR on mainline stays selectable so user sees current value.
-    assert_eq!(
-        gamescope_scaler_options(false, true, "sgsr"),
-        &GAMESCOPE_SCALERS_WITH_SGSR
-    );
-    // Anatase host always offers SGSR.
-    assert_eq!(
-        gamescope_scaler_options(true, false, "fsr"),
-        &GAMESCOPE_SCALERS_WITH_SGSR
-    );
-}
-
-#[test]
 fn frame_gen_method_switching_and_row_filtering() {
     let mut lsfg = LsfgSettings::default();
     let mut afmf = AfmfSettings::default();

@@ -243,8 +243,6 @@ pub enum DrawerRow {
     GsSharpness,
     GsAllowTearing,
     GsHdr,
-    GsFrameGen,
-    GsFrameGenQuality,
     OpenOptiScaler,
     OptiDx12Upscaler,
     OptiDx11Upscaler,

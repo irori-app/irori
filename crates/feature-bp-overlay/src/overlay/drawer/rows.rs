@@ -263,8 +263,6 @@ impl OverlayDrawerView {
             | DrawerRow::GsSharpness
             | DrawerRow::GsAllowTearing
             | DrawerRow::GsHdr
-            | DrawerRow::GsFrameGen
-            | DrawerRow::GsFrameGenQuality
             | DrawerRow::OpenOptiScaler
             | DrawerRow::OptiDx12Upscaler
             | DrawerRow::OptiDx11Upscaler
@@ -328,9 +326,7 @@ impl OverlayDrawerView {
             | DrawerRow::GsScalingFilter
             | DrawerRow::GsSharpness
             | DrawerRow::GsAllowTearing
-            | DrawerRow::GsHdr
-            | DrawerRow::GsFrameGen
-            | DrawerRow::GsFrameGenQuality => self.gamescope_row_spec(row).unwrap_or_else(|| {
+            | DrawerRow::GsHdr => self.gamescope_row_spec(row).unwrap_or_else(|| {
                 DrawerRowSpec::plain("ov-gs", I::Monitor, SharedString::default())
             }),
             DrawerRow::OpenOptiScaler => DrawerRowSpec::chevron(

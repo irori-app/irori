@@ -12,12 +12,12 @@ use super::descriptors::{
     find_bool_row, find_hud_metric_row, find_percent_row, find_str_choice_by_row,
 };
 use super::{
-    AFMF_MIN_FPS, GAMESCOPE_REFRESH_RATES, MAKO_TARGET_FPS, OPTI_SPOOF_STATES, PerfRow,
-    active_frame_gen_method, active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4,
-    gamescope_scaler_options, has_gamescope_bin, has_mangohud_bin, step_bg_alpha, step_flow_scale,
-    step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
-    step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
-    step_slice, step_str_slice, step_studio_fps_limit, step_vsync, visible_frame_gen_methods,
+    AFMF_MIN_FPS, GAMESCOPE_REFRESH_RATES, GAMESCOPE_SCALERS, MAKO_TARGET_FPS, OPTI_SPOOF_STATES,
+    PerfRow, active_frame_gen_method, active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4,
+    has_gamescope_bin, has_mangohud_bin, step_bg_alpha, step_flow_scale, step_font_scale,
+    step_gamescope_resolution, step_hud_orientation, step_hud_position_six, step_hud_preset_all,
+    step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped, step_slice, step_str_slice,
+    step_studio_fps_limit, step_vsync, visible_frame_gen_methods,
 };
 use crate::BpTuningView;
 use irori_ui_bigpicture::quick_types::step_bg_fps_cap;
@@ -109,13 +109,8 @@ impl BpTuningView {
         match row {
             PerfRow::GamescopeEnabled => {
                 let on = self.perf_snapshot(cx).gamescope.is_enabled();
-                let installed = self
-                    .perf_studio
-                    .as_ref()
-                    .and_then(|s| s.gamescope_probe.as_ref())
-                    .map_or_else(has_gamescope_bin, |p| p.installed);
                 if self.require_available(
-                    !cfg!(target_os = "linux") || installed || on,
+                    !cfg!(target_os = "linux") || has_gamescope_bin() || on,
                     "bigpicture.perf.gamescope_missing",
                     cx,
                 ) {
@@ -127,11 +122,6 @@ impl BpTuningView {
                 true
             }
             PerfRow::GamescopeUpscale => {
-                let supports_sgsr = self
-                    .perf_studio
-                    .as_ref()
-                    .and_then(|s| s.gamescope_probe.as_ref())
-                    .is_some_and(|p| p.supports_sgsr);
                 self.mutate_perf(
                     move |g| {
                         let cur = if g.gamescope.enable_upscaling {
@@ -139,12 +129,7 @@ impl BpTuningView {
                         } else {
                             ""
                         };
-                        let opts = gamescope_scaler_options(
-                            supports_sgsr,
-                            g.gamescope.enable_upscaling,
-                            &g.gamescope.upscale_method,
-                        );
-                        let next = step_str_slice(opts, cur, step);
+                        let next = step_str_slice(&GAMESCOPE_SCALERS, cur, step);
                         g.gamescope.enable_upscaling = !next.is_empty();
                         if !next.is_empty() {
                             g.gamescope.upscale_method = next.into();
@@ -200,36 +185,6 @@ impl BpTuningView {
                         let next = step_slice(&opts, cur, step);
                         g.gamescope.refresh_rate =
                             next.map(|hz| hz.to_string()).unwrap_or_default();
-                    },
-                    cx,
-                );
-                true
-            }
-            PerfRow::GamescopeFrameGen => {
-                let on = self.perf_snapshot(cx).gamescope.enable_frame_gen;
-                let is_anatase = self
-                    .perf_studio
-                    .as_ref()
-                    .and_then(|s| s.gamescope_probe.as_ref())
-                    .is_some_and(|p| p.is_anatase);
-                if self.require_available(
-                    is_anatase || on,
-                    "bigpicture.perf.gs_frame_gen_requires_anatase",
-                    cx,
-                ) {
-                    self.mutate_perf(
-                        |g| g.gamescope.enable_frame_gen = !g.gamescope.enable_frame_gen,
-                        cx,
-                    );
-                }
-                true
-            }
-            PerfRow::GamescopeFrameGenQuality => {
-                self.mutate_perf(
-                    move |g| {
-                        let cur = i32::from(g.gamescope.effective_frame_gen_quality());
-                        let next = (cur + if step > 0 { 1 } else { -1 }).clamp(1, 10) as u8;
-                        g.gamescope.frame_gen_quality = next;
                     },
                     cx,
                 );

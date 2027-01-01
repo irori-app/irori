@@ -217,22 +217,11 @@ impl SettingsForm {
             );
         }
         if gs.enable_upscaling {
-            let show_sgsr = self
-                .gamescope_probe
-                .as_ref()
-                .is_some_and(|p| p.supports_sgsr)
-                || gs.upscale_method == "sgsr";
-            let methods: Vec<&str> = if show_sgsr {
-                vec!["fsr", "nis", "sgsr", "integer", "stretch"]
-            } else {
-                vec!["fsr", "nis", "integer", "stretch"]
-            };
             let rail = self.write_str_rail(
                 "gs-method",
                 "gamescope.upscaleMethod",
                 &gs.upscale_method,
-                methods
-                    .into_iter()
+                ["fsr", "nis", "integer", "stretch"]
                     .map(|s| (s.into(), super::upscale_short_label(s).into(), None, false)),
                 false,
                 cx,
@@ -244,7 +233,7 @@ impl SettingsForm {
                 rail,
                 cx,
             ));
-            if matches!(gs.upscale_method.as_str(), "fsr" | "nis" | "sgsr") {
+            if matches!(gs.upscale_method.as_str(), "fsr" | "nis") {
                 let owner = cx.entity().downgrade();
                 rows.push(irori_ui_dialogs::gamescope_cards::render_sharpness_row(
                     gs,

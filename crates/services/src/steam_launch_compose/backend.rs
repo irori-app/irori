@@ -35,17 +35,11 @@ impl Backend {
             && irori_core_io::host::find_program("gamemoderun")
                 .await
                 .is_some();
-        let gamescope_caps = if cfg!(target_os = "linux") {
-            irori_runtime::wrappers::detect_gamescope_caps(&app.gamescope_path).await
-        } else {
-            irori_runtime::wrappers::GamescopeHelpCaps::default()
-        };
 
         let mut extras = SteamGameLaunchExtras {
             is_proton_build,
             graphics,
             has_gamemode_bin,
-            gamescope_caps,
             ..Default::default()
         };
 

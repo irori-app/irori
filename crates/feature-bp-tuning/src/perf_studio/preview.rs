@@ -370,14 +370,6 @@ fn render_upscaling_preview(
         if let Some(hz) = snap.gamescope.parsed_refresh_rate() {
             gs_parts.push(format!("{hz} Hz"));
         }
-        if snap.gamescope.enable_frame_gen {
-            gs_parts.push(format!(
-                "Anatase 2x ({})",
-                irori_ui_dialogs::gamescope_cards::format_frame_gen_quality(
-                    snap.gamescope.effective_frame_gen_quality()
-                )
-            ));
-        }
     }
     let gs_state: SharedString = if !snap.gamescope.is_enabled() {
         t("bigpicture.toggle.off")

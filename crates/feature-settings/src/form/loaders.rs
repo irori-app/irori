@@ -333,12 +333,11 @@ impl SettingsForm {
     /// `gamescope`, `session.conf`, and `gamemoderun` availability off the UI thread.
     pub(super) fn load_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let gs_path = b.settings.app().gamescope_path.clone();
         let sess_job = b.spawn_blocking(irori_core_io::session_config::read_session_config);
         let task = irori_ui::run(cx, async move {
             let (displays, gs_ver, gamemode_bin, sess_res) = tokio::join!(
                 b.hw.displays(false),
-                irori_runtime::wrappers::GamescopeProbe::detect_for(&gs_path),
+                irori_runtime::wrappers::GamescopeProbe::detect(),
                 irori_core_io::host::find_preferred_program("gamemoderun"),
                 sess_job,
             );

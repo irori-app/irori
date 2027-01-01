@@ -290,18 +290,7 @@ pub const AFMF_MODES: [&str; 3] = ["", "quality", "performance"];
 pub const AFMF_SEARCH: [&str; 3] = ["", "standard", "high"];
 pub const AFMF_MIN_FPS: [u16; 4] = [0, 30, 40, 60];
 pub const GAMESCOPE_SCALERS: [&str; 5] = ["", "fsr", "nis", "integer", "stretch"];
-pub const GAMESCOPE_SCALERS_WITH_SGSR: [&str; 6] = ["", "fsr", "nis", "sgsr", "integer", "stretch"];
-pub const GAMESCOPE_REFRESH_RATES: [Option<u32>; 9] = [
-    None,
-    Some(40),
-    Some(45),
-    Some(60),
-    Some(72),
-    Some(90),
-    Some(120),
-    Some(144),
-    Some(165),
-];
+pub use irori_core_io::session_config::GAMESCOPE_REFRESH_RATES;
 pub const GAMESCOPE_WINDOWS: [&str; 3] = ["fullscreen", "borderless", "windowed"];
 pub const GAMESCOPE_RESOLUTIONS: [(&str, &str); 6] = [
     ("", ""),

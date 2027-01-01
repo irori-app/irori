@@ -241,7 +241,6 @@ pub(super) const UPDATE_HOURS: &[ChoiceOption] = &[
 pub(super) const UPSCALE_METHOD: &[ChoiceOption] = &[
     raw_opt("fsr", "AMD FidelityFX Super Resolution 1.0 (FSR)"),
     raw_opt("nis", "NVIDIA Image Scaling (NIS)"),
-    raw_opt("sgsr", "Snapdragon Game Super Resolution (SGSR)"),
     str_opt("integer", "settings.option.upscale_method.integer"),
     str_opt("stretch", "settings.option.upscale_method.stretch"),
 ];
@@ -485,18 +484,6 @@ pub(super) const NEEDS_LIMITER: &[Condition] = &[
         "gamescope.enableLimiter",
         true,
         "settings.requires.gamescope_limiter",
-    ),
-];
-pub(super) const NEEDS_GAMESCOPE_FRAME_GEN: &[Condition] = &[
-    when(
-        "gamescope.iroriEnabled",
-        true,
-        "settings.requires.gamescope",
-    ),
-    when(
-        "gamescope.iroriFrameGen",
-        true,
-        "settings.requires.gamescope_frame_gen",
     ),
 ];
 pub(super) const NEEDS_WALLPAPER_COLORS: &[Condition] = &[when(

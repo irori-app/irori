@@ -1,8 +1,8 @@
 use super::options::{
-    FPS_LIMIT_METHOD, FPS_LIMITER, NEEDS_FPS_LIMIT, NEEDS_GAMESCOPE, NEEDS_GAMESCOPE_FRAME_GEN,
-    NEEDS_LIMITER, NEEDS_MANGOHUD, NEEDS_REPLAY, NEEDS_UPSCALING, REPLAY_AUDIO, REPLAY_CAPTURE,
-    REPLAY_CODEC, REPLAY_FPS, REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS, REPLAY_STORAGE,
-    UPSCALE_METHOD, VSYNC_MODES, WINDOW_TYPE,
+    FPS_LIMIT_METHOD, FPS_LIMITER, NEEDS_FPS_LIMIT, NEEDS_GAMESCOPE, NEEDS_LIMITER, NEEDS_MANGOHUD,
+    NEEDS_REPLAY, NEEDS_UPSCALING, REPLAY_AUDIO, REPLAY_CAPTURE, REPLAY_CODEC, REPLAY_FPS,
+    REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS, REPLAY_STORAGE, UPSCALE_METHOD, VSYNC_MODES,
+    WINDOW_TYPE,
 };
 use super::types::{
     ChoiceOption,
@@ -319,7 +319,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Choice(UPSCALE_METHOD),
     )
     .tooltip("settings.field.gamescope_upscale_method.tip")
-    .keywords(&["gamescope", "fsr", "nis", "sgsr", "integer"])
+    .keywords(&["gamescope", "fsr", "nis", "integer"])
     .requires(NEEDS_UPSCALING),
     gs(
         "gamescope.windowType",
@@ -414,38 +414,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.gamescope_refresh_rate.tip")
     .keywords(&["gamescope", "refresh", "rate", "hz", "display"]),
-    gs(
-        "gamescope.iroriFrameGen",
-        "settings.field.gamescope_frame_gen.label",
-        Toggle,
-    )
-    .tooltip("settings.field.gamescope_frame_gen.tip")
-    .keywords(&[
-        "gamescope",
-        "anatase",
-        "frame",
-        "generation",
-        "2x",
-        "interpolation",
-    ]),
-    perf(
-        "gamescope.iroriFrameGenQuality",
-        "settings.field.gamescope_frame_gen_quality.label",
-        G_GS,
-        Text(TextKind::Digits { max_len: 2 }),
-    )
-    .tooltip("settings.field.gamescope_frame_gen_quality.tip")
-    .placeholder(Verbatim("8"))
-    .keywords(&[
-        "gamescope",
-        "anatase",
-        "frame",
-        "generation",
-        "quality",
-        "flow",
-        "scale",
-    ])
-    .requires(NEEDS_GAMESCOPE_FRAME_GEN),
     perf(
         "gamescope.sharpness",
         "settings.field.gamescope_sharpness.label",

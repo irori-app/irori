@@ -47,13 +47,6 @@ pub fn aspect_tag(w: u32, h: u32) -> SharedString {
     format!("{r:.1}:1").into()
 }
 
-/// Format an Anatase frame-generation quality level as `"8/10 (80%)"`.
-pub fn format_frame_gen_quality(quality: u8) -> SharedString {
-    let q = quality.clamp(1, 10);
-    let pct = u16::from(q) * 10;
-    format!("{q}/10 ({pct}%)").into()
-}
-
 /// Resolution presets offered by Gamescope Studio's game and output pickers.
 pub fn resolution_presets(
     output: bool,
@@ -142,18 +135,5 @@ pub fn format_scale_factor(input_w: u32, output_w: u32) -> String {
         .to_string()
     } else {
         t("settings.gamescope.auto_short").to_string()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn format_frame_gen_quality_clamps_and_formats_percent() {
-        assert_eq!(format_frame_gen_quality(0).as_ref(), "1/10 (10%)");
-        assert_eq!(format_frame_gen_quality(8).as_ref(), "8/10 (80%)");
-        assert_eq!(format_frame_gen_quality(10).as_ref(), "10/10 (100%)");
-        assert_eq!(format_frame_gen_quality(99).as_ref(), "10/10 (100%)");
     }
 }

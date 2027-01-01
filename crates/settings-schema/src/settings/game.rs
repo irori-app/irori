@@ -20,9 +20,7 @@ use super::{
 
 #[path = "gamescope.rs"]
 mod gamescope;
-pub use gamescope::{
-    DEFAULT_FRAME_GEN_QUALITY, GamescopeSettings, MAX_FRAME_GEN_QUALITY, MIN_FRAME_GEN_QUALITY,
-};
+pub use gamescope::GamescopeSettings;
 #[path = "wine.rs"]
 mod wine;
 pub use wine::{WineInstallation, WineKind};

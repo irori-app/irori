@@ -194,25 +194,16 @@ pub(crate) fn rtss_status_card_copy(
     }
 }
 
-fn gamescope_row_meta(
-    row: &PerfRow,
-    snap: &PerfSnapshot,
-    st: Option<&super::PerfStudioState>,
-) -> Option<(SharedString, RowControl)> {
+fn gamescope_row_meta(row: &PerfRow, snap: &PerfSnapshot) -> Option<(SharedString, RowControl)> {
     Some(match row {
-        PerfRow::GamescopeEnabled => {
-            let installed = st
-                .and_then(|s| s.gamescope_probe.as_ref())
-                .map_or_else(has_gamescope_bin, |p| p.installed);
-            (
-                "Gamescope".into(),
-                gated_toggle(
-                    !cfg!(target_os = "linux") || installed,
-                    snap.gamescope.is_enabled(),
-                    "bigpicture.perf.gamescope_missing",
-                ),
-            )
-        }
+        PerfRow::GamescopeEnabled => (
+            "Gamescope".into(),
+            gated_toggle(
+                !cfg!(target_os = "linux") || has_gamescope_bin(),
+                snap.gamescope.is_enabled(),
+                "bigpicture.perf.gamescope_missing",
+            ),
+        ),
         PerfRow::GamescopeUpscale => {
             let label = if !snap.gamescope.enable_upscaling
                 || snap.gamescope.upscale_method.trim().is_empty()
@@ -251,25 +242,6 @@ fn gamescope_row_meta(
             );
             (t("bigpicture.perf.gs_refresh_rate"), stepper(label))
         }
-        PerfRow::GamescopeFrameGen => {
-            let is_anatase = st
-                .and_then(|s| s.gamescope_probe.as_ref())
-                .is_some_and(|p| p.is_anatase);
-            (
-                t("bigpicture.perf.gs_frame_gen"),
-                gated_toggle(
-                    is_anatase,
-                    snap.gamescope.enable_frame_gen,
-                    "bigpicture.perf.gs_frame_gen_requires_anatase",
-                ),
-            )
-        }
-        PerfRow::GamescopeFrameGenQuality => (
-            t("bigpicture.perf.gs_frame_gen_quality"),
-            stepper(irori_ui_dialogs::gamescope_cards::format_frame_gen_quality(
-                snap.gamescope.effective_frame_gen_quality(),
-            )),
-        ),
         _ => return None,
     })
 }
@@ -377,7 +349,7 @@ impl BpTuningView {
 
     #[doc(hidden)]
     pub fn perf_row_meta(&self, row: &PerfRow, snap: &PerfSnapshot) -> (SharedString, RowControl) {
-        if let Some(meta) = gamescope_row_meta(row, snap, self.perf_studio.as_ref()) {
+        if let Some(meta) = gamescope_row_meta(row, snap) {
             return meta;
         }
         let p = &snap.hud_profile;

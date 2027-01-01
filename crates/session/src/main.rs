@@ -32,7 +32,6 @@ Environment (~/.config/irori/session.conf and ~/.config/environment.d/*.conf are
   IRORI_SESSION_COMPOSITOR   auto (default), kwin, sway, or gamescope
   IRORI_SESSION_OUTPUT       Preferred DRM output connector (e.g. DP-1, HDMI-A-1)
   IRORI_BIN                  Path to the irori executable (default: irori)
-  IRORI_GAMESCOPE_BIN          Custom gamescope executable path (e.g. anatase-org/gamescope)
   IRORI_GAMESCOPE_ARGS         Custom gamescope arguments (default: -f --hide-cursor-delay 3000)
   IRORI_GAMESCOPE_INTEGRATION  Set to '1' for opt-in gamescope -e and --mangoapp integration
   IRORI_GAMESCOPE_HDR          Set to '1' to pass --hdr-enabled to gamescope
@@ -72,8 +71,7 @@ mod linux {
     use super::*;
     use compositor::{
         Compositor, compositor_env, find_in_path, gamescope_args, gamescope_integration_enabled,
-        gamescope_launch_options, probe_gamescope_hide_cursor_delay,
-        resolve_compositor_with_gamescope_bin,
+        gamescope_launch_options, probe_gamescope_hide_cursor_delay, resolve_compositor,
     };
     use std::collections::BTreeMap;
     use std::fs;
@@ -253,9 +251,8 @@ mod linux {
             return run_inside_compositor(&env, &path_env);
         }
 
-        let (comp, comp_bin) = match resolve_compositor_with_gamescope_bin(
+        let (comp, comp_bin) = match resolve_compositor(
             env.get("IRORI_SESSION_COMPOSITOR").map(String::as_str),
-            env.get("IRORI_GAMESCOPE_BIN").map(String::as_str),
             |bin| find_in_path(bin, &path_env),
         ) {
             Ok(found) => found,
@@ -272,12 +269,6 @@ mod linux {
 
         for (k, v) in compositor_env(comp) {
             env.insert(k, v);
-        }
-        if comp == Compositor::Gamescope {
-            env.insert(
-                "IRORI_GAMESCOPE_BIN".into(),
-                comp_bin.to_string_lossy().into_owned(),
-            );
         }
 
         let self_exe = match std::env::current_exe() {

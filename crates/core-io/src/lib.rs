@@ -12,7 +12,6 @@ pub mod frame_gen_meta;
 pub mod fs_guard;
 pub mod fs_part;
 pub mod fs_watch;
-pub mod gamescope_caps;
 pub mod github_releases;
 pub mod home_rename;
 pub mod host;

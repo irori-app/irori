@@ -253,9 +253,7 @@ impl OverlayDrawerView {
                 | DrawerRow::GsFpsLimit
                 | DrawerRow::GsRefreshRate
                 | DrawerRow::GsSharpness
-                | DrawerRow::GsScalingFilter
-                | DrawerRow::GsFrameGen
-                | DrawerRow::GsFrameGenQuality => {
+                | DrawerRow::GsScalingFilter => {
                     hints.push((GamepadInput::Left, t("bigpicture.hint.change")))
                 }
                 DrawerRow::Resume => {

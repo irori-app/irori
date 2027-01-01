@@ -5,10 +5,10 @@ use irori_settings_schema::{HudOrientation, HudPreset};
 
 use super::super::descriptors::{find_percent_slider, find_str_choice};
 use super::super::{
-    AFMF_MIN_FPS, GAMESCOPE_REFRESH_RATES, GAMESCOPE_RESOLUTIONS, LSFG_MULTIPLIERS,
-    MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode,
+    AFMF_MIN_FPS, GAMESCOPE_REFRESH_RATES, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
+    LSFG_MULTIPLIERS, MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode,
     STUDIO_HUD_POSITIONS, STUDIO_HUD_PRESETS, active_frame_gen_method, apply_frame_gen_method,
-    apply_opti_fsr4, fps_cap_options, gamescope_scaler_options, visible_frame_gen_methods,
+    apply_opti_fsr4, fps_cap_options, visible_frame_gen_methods,
 };
 use super::mark_custom_preset;
 use crate::BpTuningView;
@@ -223,19 +223,8 @@ impl BpTuningView {
     ) -> bool {
         match row {
             PerfChoiceRow::GamescopeUpscale => {
-                let supports_sgsr = self
-                    .perf_studio
-                    .as_ref()
-                    .and_then(|s| s.gamescope_probe.as_ref())
-                    .is_some_and(|p| p.supports_sgsr);
-                let gs = self.perf_snapshot(cx).gamescope;
-                let opts = gamescope_scaler_options(
-                    supports_sgsr,
-                    gs.enable_upscaling,
-                    &gs.upscale_method,
-                );
                 self.apply_perf_opt(
-                    opts.get(ix).copied(),
+                    GAMESCOPE_SCALERS.get(ix).copied(),
                     false,
                     |g, scaler| {
                         g.gamescope.enable_upscaling = !scaler.is_empty();
@@ -272,11 +261,6 @@ impl BpTuningView {
                     .map(|hz| hz.to_string())
                     .unwrap_or_default();
                 self.mutate_perf(move |g| g.gamescope.refresh_rate = next, cx);
-                true
-            }
-            PerfChoiceRow::GamescopeFrameGenQuality => {
-                let next = (ix as u8).saturating_add(1).clamp(1, 10);
-                self.mutate_perf(move |g| g.gamescope.frame_gen_quality = next, cx);
                 true
             }
             _ => false,

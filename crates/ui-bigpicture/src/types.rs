@@ -594,8 +594,6 @@ pub enum PerfRow {
     GamescopeRefreshRate,
     GamescopeHdr,
     GamescopeWindow,
-    GamescopeFrameGen,
-    GamescopeFrameGenQuality,
     OptiInstall,
     OptiChannel,
     OptiProxyDll,

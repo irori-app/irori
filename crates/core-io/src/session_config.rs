@@ -21,10 +21,6 @@ pub const SESSION_OUTPUT_KEY: &str = "IRORI_SESSION_OUTPUT";
 /// (`auto`, `gamescope`, `kwin`, `sway`).
 pub const SESSION_COMPOSITOR_KEY: &str = "IRORI_SESSION_COMPOSITOR";
 
-/// Environment variable name stored in `session.conf` for a custom Gamescope
-/// executable path (for example an `anatase-org/gamescope` build).
-pub const GAMESCOPE_BIN_KEY: &str = "IRORI_GAMESCOPE_BIN";
-
 /// Environment variable name stored in `session.conf` for opt-in `gamescope -e`
 /// overlay integration mode (`1` when enabled, absent when disabled).
 pub const GAMESCOPE_INTEGRATION_KEY: &str = "IRORI_GAMESCOPE_INTEGRATION";
@@ -41,13 +37,38 @@ pub const GAMESCOPE_VRR_KEY: &str = "IRORI_GAMESCOPE_VRR";
 /// refresh rate in Hz (`24..=500`).
 pub const GAMESCOPE_REFRESH_KEY: &str = "IRORI_GAMESCOPE_REFRESH";
 
+/// Minimum accepted Gamescope display refresh rate in Hz.
+pub const MIN_GAMESCOPE_REFRESH_HZ: u32 = 24;
+
+/// Maximum accepted Gamescope display refresh rate in Hz.
+pub const MAX_GAMESCOPE_REFRESH_HZ: u32 = 500;
+
+/// Common display refresh rate presets (`None` = Auto / display default).
+pub const GAMESCOPE_REFRESH_RATES: [Option<u32>; 9] = [
+    None,
+    Some(40),
+    Some(45),
+    Some(60),
+    Some(72),
+    Some(90),
+    Some(120),
+    Some(144),
+    Some(165),
+];
+
+fn parse_refresh_rate(raw: &str) -> Option<u32> {
+    let hz = raw.trim().parse::<u32>().ok()?;
+    (MIN_GAMESCOPE_REFRESH_HZ..=MAX_GAMESCOPE_REFRESH_HZ)
+        .contains(&hz)
+        .then_some(hz)
+}
+
 /// Snapshot of Irori-managed keys read from `session.conf`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionConfig {
     /// `""` / `"auto"`, `"gamescope"`, `"kwin"`, or `"sway"`.
     pub compositor: String,
     pub output: Option<String>,
-    pub gamescope_bin: String,
     pub gamescope_integration: bool,
     pub gamescope_hdr: bool,
     pub gamescope_vrr: bool,
@@ -232,11 +253,6 @@ pub(crate) fn read_session_config_from(path: &Path) -> SessionConfig {
             .get(SESSION_OUTPUT_KEY)
             .filter(|v| is_valid_output_name(v))
             .cloned(),
-        gamescope_bin: entries
-            .get(GAMESCOPE_BIN_KEY)
-            .filter(|v| crate::gamescope_caps::is_safe_gamescope_bin_str(v))
-            .cloned()
-            .unwrap_or_default(),
         gamescope_integration: entries
             .get(GAMESCOPE_INTEGRATION_KEY)
             .is_some_and(|v| parse_bool_flag(v)),
@@ -248,7 +264,7 @@ pub(crate) fn read_session_config_from(path: &Path) -> SessionConfig {
             .is_some_and(|v| parse_bool_flag(v)),
         gamescope_refresh: entries
             .get(GAMESCOPE_REFRESH_KEY)
-            .and_then(|v| crate::gamescope_caps::parse_refresh_rate(v)),
+            .and_then(|v| parse_refresh_rate(v)),
     }
 }
 
@@ -275,35 +291,6 @@ pub(crate) fn write_session_compositor_to(path: &Path, compositor: &str) -> Resu
 /// Atomically update `IRORI_SESSION_COMPOSITOR` in the active `session.conf`.
 pub fn write_session_compositor(compositor: &str) -> Result<()> {
     write_session_compositor_to(&session_config_path(), compositor)
-}
-
-/// Atomically set or clear `IRORI_GAMESCOPE_BIN` in `path`, validating against
-/// newlines, NUL bytes, control chars, and leading `-`.
-pub(crate) fn write_gamescope_bin_to(path: &Path, bin: Option<&str>) -> Result<()> {
-    mutate_session_conf(path, |entries| {
-        match bin {
-            Some(raw) if !raw.is_empty() && raw.bytes().any(|b| b < 0x20 || b == 0x7f) => {
-                anyhow::bail!("invalid IRORI_GAMESCOPE_BIN path");
-            }
-            Some(raw) if !raw.trim().is_empty() => {
-                let value = raw.trim();
-                ensure!(
-                    crate::gamescope_caps::is_safe_gamescope_bin_str(value),
-                    "invalid IRORI_GAMESCOPE_BIN path"
-                );
-                entries.insert(GAMESCOPE_BIN_KEY.to_string(), value.to_string());
-            }
-            _ => {
-                entries.remove(GAMESCOPE_BIN_KEY);
-            }
-        }
-        Ok(())
-    })
-}
-
-/// Atomically update `IRORI_GAMESCOPE_BIN` in the active `session.conf`.
-pub fn write_gamescope_bin(bin: Option<&str>) -> Result<()> {
-    write_gamescope_bin_to(&session_config_path(), bin)
 }
 
 /// Atomically set or clear `IRORI_GAMESCOPE_HDR=1` in `path`.
@@ -346,9 +333,7 @@ pub(crate) fn write_gamescope_refresh_to(path: &Path, hz: Option<u32>) -> Result
         match hz {
             Some(v) => {
                 ensure!(
-                    (crate::gamescope_caps::MIN_GAMESCOPE_REFRESH_HZ
-                        ..=crate::gamescope_caps::MAX_GAMESCOPE_REFRESH_HZ)
-                        .contains(&v),
+                    (MIN_GAMESCOPE_REFRESH_HZ..=MAX_GAMESCOPE_REFRESH_HZ).contains(&v),
                     "invalid IRORI_GAMESCOPE_REFRESH value: {v} (expected 24..=500)"
                 );
                 entries.insert(GAMESCOPE_REFRESH_KEY.to_string(), v.to_string());
@@ -428,30 +413,23 @@ mod tests {
         std::fs::write(&path, "IRORI_POWER_BUTTON=suspend\n").unwrap();
 
         write_session_compositor_to(&path, "gamescope").unwrap();
-        write_gamescope_bin_to(&path, Some("/opt/anatase/bin/gamescope")).unwrap();
         write_gamescope_hdr_to(&path, true).unwrap();
         write_gamescope_vrr_to(&path, true).unwrap();
         write_gamescope_refresh_to(&path, Some(90)).unwrap();
 
         let cfg = read_session_config_from(&path);
         assert_eq!(cfg.compositor, "gamescope");
-        assert_eq!(cfg.gamescope_bin, "/opt/anatase/bin/gamescope");
         assert!(cfg.gamescope_hdr);
         assert!(cfg.gamescope_vrr);
         assert_eq!(cfg.gamescope_refresh, Some(90));
 
-        // Reject unsafe binary paths, bad compositors, and out-of-range refresh.
-        assert!(write_gamescope_bin_to(&path, Some("/bin/gs\nEVIL=1")).is_err());
-        assert!(write_gamescope_bin_to(&path, Some("/bin/gs\r")).is_err());
-        assert!(write_gamescope_bin_to(&path, Some("/bin/gs\0")).is_err());
-        assert!(write_gamescope_bin_to(&path, Some("-flag")).is_err());
+        // Reject bad compositors and out-of-range refresh.
         assert!(write_session_compositor_to(&path, "labwc").is_err());
         assert!(write_gamescope_refresh_to(&path, Some(10)).is_err());
         assert!(write_gamescope_refresh_to(&path, Some(600)).is_err());
 
         // Clear fields while preserving unrelated keys.
         write_session_compositor_to(&path, "auto").unwrap();
-        write_gamescope_bin_to(&path, None).unwrap();
         write_gamescope_hdr_to(&path, false).unwrap();
         write_gamescope_vrr_to(&path, false).unwrap();
         write_gamescope_refresh_to(&path, None).unwrap();

@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use irori_core_io::session_config as sess;
 use irori_services::displays::Display;
-use irori_settings_schema::{AppSettings, GamescopeSettings};
+use irori_settings_schema::GamescopeSettings;
 use irori_ui::backend;
 use irori_ui::components::{PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
@@ -45,7 +45,6 @@ pub(super) fn parse_dim(s: &str) -> Option<u32> {
 pub(super) fn upscale_short_label(method: &str) -> &'static str {
     match method {
         "nis" => "NIS",
-        "sgsr" => "SGSR",
         "integer" => "Integer",
         "stretch" => "Stretch",
         _ => "FSR",
@@ -154,11 +153,8 @@ impl SettingsForm {
             .map(|p| p.installed.then(|| p.version.clone().unwrap_or_default()));
         let status = gamescope_status(probed.as_ref(), irori_core_io::host::is_flatpak());
         use GamescopeStatus as S;
-        let is_anatase = self.gamescope_probe.as_ref().is_some_and(|p| p.is_anatase);
         let (unavailable, state) = match &status {
-            S::Version(v) if is_anatase => (false, format!("Gamescope {v} (Anatase)").into()),
             S::Version(v) => (false, format!("Gamescope {v}").into()),
-            S::InstalledUnknownVersion if is_anatase => (false, "Gamescope (Anatase)".into()),
             S::InstalledUnknownVersion => (false, t("settings.gamescope.unknown_version")),
             S::MissingInFlatpak => (true, t("settings.gamescope.flatpak_unavailable")),
             S::NotInstalled => (true, t("settings.gamescope.not_installed")),
@@ -303,17 +299,6 @@ impl SettingsForm {
                 t("settings.gamescope.running_session"),
                 None,
             ));
-        } else if self
-            .gamescope_probe
-            .as_ref()
-            .is_some_and(|p| p.custom_path_missing)
-        {
-            root = root.child(warning(
-                "gs-custom-missing",
-                IconName::MonitorOff,
-                t("settings.gamescope.session.bin_missing"),
-                None,
-            ));
         } else if self.gamescope_probe.as_ref().is_some_and(|p| !p.installed) {
             let message = if irori_runtime::locations::is_flatpak() {
                 t("settings.gamescope.missing_flatpak")
@@ -424,7 +409,7 @@ impl SettingsForm {
             root.child(left).child(right)
         };
         if cfg!(target_os = "linux") && matches!(self.target, FormTarget::Defaults) {
-            body.child(self.handheld_session_card(&app, cx))
+            body.child(self.handheld_session_card(cx))
         } else {
             body
         }
@@ -437,31 +422,12 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) {
         match action {
-            HandheldSessionAction::SetBin(path) => {
-                backend(cx)
-                    .settings
-                    .update_app(|s| s.gamescope_path = path.clone());
-                let write_path = path.clone();
-                self.write_session_cfg(
-                    w,
-                    cx,
-                    move || {
-                        sess::write_gamescope_bin(
-                            (!write_path.is_empty()).then_some(write_path.as_str()),
-                        )
-                    },
-                    |c, p| c.gamescope_bin = p,
-                    path,
-                    true,
-                );
-            }
             HandheldSessionAction::SetCompositor(comp) => self.write_session_cfg(
                 w,
                 cx,
                 move || sess::write_session_compositor(comp),
                 |c, v| c.compositor = v.into(),
                 comp,
-                false,
             ),
             HandheldSessionAction::SetOverlayE(on) => self.write_session_cfg(
                 w,
@@ -469,7 +435,6 @@ impl SettingsForm {
                 move || sess::write_gamescope_integration(on),
                 |c, v| c.gamescope_integration = v,
                 on,
-                false,
             ),
             HandheldSessionAction::SetSessionHdr(on) => self.write_session_cfg(
                 w,
@@ -477,7 +442,6 @@ impl SettingsForm {
                 move || sess::write_gamescope_hdr(on),
                 |c, v| c.gamescope_hdr = v,
                 on,
-                false,
             ),
             HandheldSessionAction::SetSessionVrr(on) => self.write_session_cfg(
                 w,
@@ -485,7 +449,6 @@ impl SettingsForm {
                 move || sess::write_gamescope_vrr(on),
                 |c, v| c.gamescope_vrr = v,
                 on,
-                false,
             ),
             HandheldSessionAction::SetSessionRefresh(hz) => self.write_session_cfg(
                 w,
@@ -493,7 +456,6 @@ impl SettingsForm {
                 move || sess::write_gamescope_refresh(hz),
                 |c, v| c.gamescope_refresh = v,
                 hz,
-                false,
             ),
         }
     }
@@ -505,7 +467,6 @@ impl SettingsForm {
         io: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
         apply: impl FnOnce(&mut sess::SessionConfig, T) + 'static,
         val: T,
-        reprobe: bool,
     ) {
         apply(
             self.session_config.get_or_insert_with(Default::default),
@@ -517,13 +478,7 @@ impl SettingsForm {
             if let Err(e) = task.await {
                 tracing::warn!("session.conf update failed: {e:#}");
             }
-            if let Err(e) = this.update_in(cx, |this, w, cx| {
-                if reprobe {
-                    this.gamescope_probe = None;
-                    this.load_displays(w, cx);
-                }
-                cx.notify();
-            }) {
+            if let Err(e) = this.update_in(cx, |_, _, cx| cx.notify()) {
                 tracing::debug!(?e, "settings form dropped before session.conf refresh");
             }
         })
@@ -531,15 +486,10 @@ impl SettingsForm {
         cx.notify();
     }
 
-    fn handheld_session_card(&self, app: &AppSettings, cx: &Context<Self>) -> Div {
+    fn handheld_session_card(&self, cx: &Context<Self>) -> Div {
         let view = cx.entity().downgrade();
         render_handheld_session_card(
             HandheldSessionProps {
-                gamescope_path: app.gamescope_path.clone(),
-                custom_path_missing: self
-                    .gamescope_probe
-                    .as_ref()
-                    .is_some_and(|p| p.custom_path_missing),
                 session_config: self.session_config.clone().unwrap_or_default(),
                 on_action: Rc::new(move |action, w, cx| {
                     if let Some(form) = view.upgrade() {

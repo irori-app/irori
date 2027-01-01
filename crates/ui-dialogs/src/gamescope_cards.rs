@@ -1,42 +1,32 @@
 //! Shared Gamescope Studio UI cards and controls: Handheld gaming session
-//! configuration (`session.conf` + custom binary path), Anatase 2x frame
-//! generation quality slider, and display refresh rate picker.
+//! configuration (`session.conf`), display refresh rate picker, and sharpness
+//! slider.
 
 mod helpers;
 pub use helpers::{
-    GamescopeStatus, aspect_tag, format_frame_gen_quality, format_scale_factor, gamescope_status,
-    resolution_presets,
+    GamescopeStatus, aspect_tag, format_scale_factor, gamescope_status, resolution_presets,
 };
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogButtonProps;
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Div, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, rems,
+    AnyElement, App, AppContext as _, Div, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, div, rems,
 };
-use irori_core_io::gamescope_caps::{
-    MAX_GAMESCOPE_REFRESH_HZ, MIN_GAMESCOPE_REFRESH_HZ, is_safe_gamescope_bin_str,
+use irori_core_io::session_config::{
+    MAX_GAMESCOPE_REFRESH_HZ, MIN_GAMESCOPE_REFRESH_HZ, SessionConfig,
 };
-use irori_core_io::session_config::SessionConfig;
 use irori_runtime::perf_domain::GAMESCOPE_REFRESH_RATES;
-use irori_settings_schema::{DEFAULT_FRAME_GEN_QUALITY, GamescopeSettings};
-use irori_ui::components::{
-    SegmentSpec, capsule_input_shell, clamped_modal_width, divided_stack, segmented_rail,
-};
+use irori_settings_schema::GamescopeSettings;
+use irori_ui::components::{SegmentSpec, divided_stack, segmented_rail};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{hairline_color, icon_halo, surface_box};
 use irori_ui::theme::UiColors;
@@ -129,7 +119,6 @@ fn gs_card(
 /// Actions emitted by the Handheld Gaming Session card.
 #[derive(Debug, Clone)]
 pub enum HandheldSessionAction {
-    SetBin(String),
     SetCompositor(&'static str),
     SetOverlayE(bool),
     SetSessionHdr(bool),
@@ -145,8 +134,6 @@ pub type GsActionCb = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Props and callbacks for the Global Defaults Handheld Gaming Session card.
 pub struct HandheldSessionProps {
-    pub gamescope_path: String,
-    pub custom_path_missing: bool,
     pub session_config: SessionConfig,
     pub on_action: GsValueCb<HandheldSessionAction>,
 }
@@ -160,74 +147,7 @@ const COMPOSITORS: [(&str, &str); 4] = [
 
 /// Render the Handheld Gaming Session card shown in Global Defaults > Gamescope.
 pub fn render_handheld_session_card(props: HandheldSessionProps, cx: &App) -> Div {
-    let c = UiColors::of(cx);
-    let trimmed_bin = props.gamescope_path.trim().to_owned();
-    let has_custom_bin = !trimmed_bin.is_empty();
-    let bin_display: SharedString = if has_custom_bin {
-        trimmed_bin.clone().into()
-    } else {
-        t("settings.gamescope.session.bin_default")
-    };
-    let on_edit = Rc::clone(&props.on_action);
-    let cur_bin = trimmed_bin.clone();
-    let on_reset = Rc::clone(&props.on_action);
-    let mut bin_controls = h_flex().items_center().gap_1p5().child(
-        Button::new("gs-bin-edit")
-            .small()
-            .outline()
-            .label(t("settings.common.edit"))
-            .on_click(move |_, w, cx| {
-                let on_save = Rc::clone(&on_edit);
-                open_gamescope_bin_dialog(
-                    cur_bin.clone(),
-                    Rc::new(move |path, w, cx| {
-                        on_save(HandheldSessionAction::SetBin(path), w, cx);
-                    }),
-                    w,
-                    cx,
-                );
-            }),
-    );
-    if has_custom_bin {
-        bin_controls = bin_controls.child(
-            Button::new("gs-bin-reset")
-                .small()
-                .ghost()
-                .icon(IconName::RotateCcw)
-                .tooltip(t("settings.gamescope.session.bin_reset"))
-                .accessibility_label(t("settings.gamescope.session.bin_reset"))
-                .on_click(move |_, w, cx| {
-                    on_reset(HandheldSessionAction::SetBin(String::new()), w, cx)
-                }),
-        );
-    }
-
-    let mut rows = vec![gs_row(
-        t("settings.gamescope.session.bin_label"),
-        t("settings.gamescope.session.bin_tip"),
-        Some(bin_display),
-        bin_controls.into_any_element(),
-        cx,
-    )];
-
-    if props.custom_path_missing {
-        rows.push(
-            h_flex()
-                .w_full()
-                .px_4()
-                .py_2()
-                .gap_2()
-                .items_center()
-                .bg(c.danger.opacity(0.08))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(c.danger_fg)
-                        .child(t("settings.gamescope.session.bin_missing")),
-                )
-                .into_any_element(),
-        );
-    }
+    let mut rows = Vec::new();
 
     let comp_specs: Vec<SegmentSpec> = COMPOSITORS
         .iter()
@@ -353,74 +273,6 @@ pub fn render_handheld_session_card(props: HandheldSessionProps, cx: &App) -> Di
     )
 }
 
-/// Modal dialog to edit `iroriGamescopePath` (custom Gamescope/Anatase binary).
-fn open_gamescope_bin_dialog(
-    current: String,
-    on_save: GsValueCb<String>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let input = cx.new(|cx| {
-        InputState::new(window, cx)
-            .default_value(current)
-            .placeholder(t("settings.gamescope.session.bin_placeholder"))
-    });
-    let focus = Cell::new(true);
-    let invalid = Rc::new(Cell::new(false));
-    window.open_alert_dialog(cx, move |dialog, w, cx| {
-        if focus.replace(false) {
-            input.focus_handle(cx).focus(w, cx);
-        }
-        let mut body = v_flex()
-            .gap_2()
-            .child(
-                capsule_input_shell(cx).w_full().child(
-                    Input::new(&input)
-                        .appearance(false)
-                        .aria_label(t("settings.gamescope.session.bin_label")),
-                ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(UiColors::of(cx).muted)
-                    .child(t("settings.gamescope.session.bin_hint")),
-            );
-        if invalid.get() {
-            body = body.child(
-                div()
-                    .text_sm()
-                    .text_color(UiColors::of(cx).danger_fg)
-                    .child(t("settings.gamescope.session.bin_invalid")),
-            );
-        }
-        let input = input.clone();
-        let invalid = Rc::clone(&invalid);
-        let on_save = Rc::clone(&on_save);
-        dialog
-            .title(t("settings.gamescope.session.bin_label"))
-            .width(clamped_modal_width(28., w))
-            .child(body)
-            .button_props(
-                DialogButtonProps::default()
-                    .show_cancel(true)
-                    .cancel_text(t("settings.common.cancel"))
-                    .ok_text(t("settings.common.save")),
-            )
-            .on_ok(move |_, w, cx| {
-                let raw = input.read(cx).value().to_string();
-                let trimmed = raw.trim();
-                if !trimmed.is_empty() && !is_safe_gamescope_bin_str(&raw) {
-                    invalid.set(true);
-                    w.refresh();
-                    return false;
-                }
-                on_save(trimmed.to_owned(), w, cx);
-                true
-            })
-    });
-}
-
 /// Render the decoupled Refresh Rate row (`24..=500 Hz`) for the Pacing card.
 pub fn render_refresh_rate_row(
     current_hz: Option<u32>,
@@ -473,150 +325,12 @@ pub fn render_refresh_rate_row(
     )
 }
 
-struct FrameGenQualitySlider {
-    slider: Entity<SliderState>,
-    _events: Subscription,
-}
-
-/// Render the Anatase Universal 2x Frame Generation card (Global & Per-Game).
-pub fn render_frame_gen_card(
-    gs: &GamescopeSettings,
-    is_anatase: bool,
-    on_toggle: GsValueCb<bool>,
-    on_quality: GsValueCb<u8>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Div {
-    let toggle_disabled = !is_anatase && !gs.enable_frame_gen;
-    let hint = if !is_anatase {
-        Some(t("settings.gamescope.frame_gen_requires_anatase"))
-    } else if gs.enable_frame_gen {
-        Some(t("settings.gamescope.frame_gen_active_hint"))
-    } else {
-        None
-    };
-    let toggle = Switch::new("gs-frame-gen-switch")
-        .checked(gs.enable_frame_gen)
-        .disabled(toggle_disabled)
-        .accessibility_label(t("settings.field.gamescope_frame_gen.label"))
-        .on_click(move |on, w, cx| on_toggle(*on, w, cx));
-
-    let mut rows = vec![gs_row(
-        t("settings.field.gamescope_frame_gen.label"),
-        t("settings.field.gamescope_frame_gen.tip"),
-        hint,
-        toggle.into_any_element(),
-        cx,
-    )];
-
-    if gs.enable_frame_gen {
-        let quality = gs.effective_frame_gen_quality();
-        let on_release = Rc::clone(&on_quality);
-        let state = window.use_keyed_state(("gs-fg-quality", usize::from(quality)), cx, |w, cx| {
-            let slider = cx.new(|_| {
-                SliderState::new()
-                    .min(1.)
-                    .max(10.)
-                    .step(1.)
-                    .default_value(f32::from(quality))
-            });
-            let events = cx.subscribe_in(&slider, w, move |_, _, event: &SliderEvent, w, cx| {
-                if let SliderEvent::Release(v) = event {
-                    let next = (v.start().round() as u8).clamp(1, 10);
-                    on_release(next, w, cx);
-                }
-            });
-            FrameGenQualitySlider {
-                slider,
-                _events: events,
-            }
-        });
-        let slider = &state.read(cx).slider;
-        let current = (slider.read(cx).value().start().round() as u8).clamp(1, 10);
-        let lower = current.saturating_sub(1).max(1);
-        let upper = (current + 1).min(10);
-        let on_step_down = Rc::clone(&on_quality);
-        let on_step_up = Rc::clone(&on_quality);
-        let on_menu = Rc::clone(&on_quality);
-        let on_reset = Rc::clone(&on_quality);
-        let value_menu = Button::new("gs-fg-quality-menu")
-            .small()
-            .ghost()
-            .label(format_frame_gen_quality(current))
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                for q in 1u8..=10 {
-                    let cb = Rc::clone(&on_menu);
-                    menu = menu.item(
-                        PopupMenuItem::new(format_frame_gen_quality(q))
-                            .checked(q == current)
-                            .on_click(move |_, w, cx| cb(q, w, cx)),
-                    );
-                }
-                menu
-            });
-        let mut controls = h_flex()
-            .items_center()
-            .gap_1()
-            .child(
-                Button::new("gs-fg-q-dec")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Minus)
-                    .disabled(current <= 1)
-                    .accessibility_label(format_frame_gen_quality(lower))
-                    .on_click(move |_, w, cx| on_step_down(lower, w, cx)),
-            )
-            .child(
-                Slider::new(slider)
-                    .w(rems(7.))
-                    .accessibility_label(t("settings.field.gamescope_frame_gen_quality.label")),
-            )
-            .child(
-                Button::new("gs-fg-q-inc")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Plus)
-                    .disabled(current >= 10)
-                    .accessibility_label(format_frame_gen_quality(upper))
-                    .on_click(move |_, w, cx| on_step_up(upper, w, cx)),
-            )
-            .child(value_menu);
-        if quality != DEFAULT_FRAME_GEN_QUALITY {
-            controls = controls.child(
-                Button::new("gs-fg-q-reset")
-                    .small()
-                    .ghost()
-                    .icon(IconName::RotateCcw)
-                    .tooltip(t("settings.detail_rows.reset"))
-                    .accessibility_label(t("settings.detail_rows.reset"))
-                    .on_click(move |_, w, cx| on_reset(DEFAULT_FRAME_GEN_QUALITY, w, cx)),
-            );
-        }
-        rows.push(gs_row(
-            t("settings.field.gamescope_frame_gen_quality.label"),
-            t("settings.field.gamescope_frame_gen_quality.tip"),
-            Some(t("settings.gamescope.frame_gen_quality_hint")),
-            controls.into_any_element(),
-            cx,
-        ));
-    }
-
-    gs_card(
-        t("settings.gamescope.frame_gen_title"),
-        IconName::Sparkles,
-        rows,
-        None,
-        cx,
-    )
-}
-
 struct SharpnessSlider {
     slider: Entity<SliderState>,
     _events: Subscription,
 }
 
-/// Render the FSR/NIS/SGSR sharpness slider and preset menu row.
+/// Render the FSR/NIS sharpness slider and preset menu row.
 pub fn render_sharpness_row(
     gs: &GamescopeSettings,
     on_change: GsValueCb<Option<u8>>,

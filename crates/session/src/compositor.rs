@@ -62,52 +62,13 @@ impl Compositor {
 
 /// Resolve the compositor to launch given an optional override and a lookup
 /// function returning the binary path when installed.
-#[cfg(test)]
 pub fn resolve_compositor(
     override_raw: Option<&str>,
     find_bin: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<(Compositor, PathBuf), String> {
-    resolve_compositor_with_gamescope_bin(override_raw, None, find_bin)
-}
-
-/// Validate `IRORI_GAMESCOPE_BIN` against control characters and leading `-`.
-pub fn is_valid_gamescope_bin(raw: &str) -> bool {
-    if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
-        return false;
-    }
-    let trimmed = raw.trim();
-    !trimmed.is_empty() && trimmed.len() <= 4096 && !trimmed.starts_with('-')
-}
-
-/// Resolve the compositor to launch, honoring an optional `IRORI_GAMESCOPE_BIN`
-/// override when `Compositor::Gamescope` is selected.
-pub fn resolve_compositor_with_gamescope_bin(
-    override_raw: Option<&str>,
-    custom_gamescope_bin: Option<&str>,
-    find_bin: impl Fn(&str) -> Option<PathBuf>,
-) -> Result<(Compositor, PathBuf), String> {
-    let custom_gs = custom_gamescope_bin
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let resolve_gs = || -> Result<PathBuf, String> {
-        if let Some(custom) = custom_gs {
-            if !is_valid_gamescope_bin(custom) {
-                return Err(format!("invalid IRORI_GAMESCOPE_BIN '{custom}'"));
-            }
-            return find_bin(custom).ok_or_else(|| {
-                format!("IRORI_GAMESCOPE_BIN '{custom}' is not an executable file")
-            });
-        }
-        find_bin(Compositor::Gamescope.binary()).ok_or_else(|| {
-            "requested compositor 'gamescope' (gamescope) was not found on PATH".to_string()
-        })
-    };
     if let Some(raw) = override_raw
         && let Some(explicit) = Compositor::parse_override(raw)?
     {
-        if explicit == Compositor::Gamescope {
-            return resolve_gs().map(|p| (Compositor::Gamescope, p));
-        }
         return find_bin(explicit.binary())
             .map(|path| (explicit, path))
             .ok_or_else(|| {
@@ -119,14 +80,7 @@ pub fn resolve_compositor_with_gamescope_bin(
             });
     }
     for candidate in Compositor::AUTO_ORDER {
-        if candidate == Compositor::Gamescope {
-            if let Ok(path) = resolve_gs() {
-                return Ok((Compositor::Gamescope, path));
-            }
-            if custom_gs.is_some() {
-                return resolve_gs().map(|p| (Compositor::Gamescope, p));
-            }
-        } else if let Some(path) = find_bin(candidate.binary()) {
+        if let Some(path) = find_bin(candidate.binary()) {
             return Ok((candidate, path));
         }
     }
@@ -581,35 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_gamescope_bin_and_hdr_vrr_refresh_flags() {
-        let lookup = |bin: &str| {
-            (bin == "/opt/anatase/bin/gamescope")
-                .then(|| PathBuf::from("/opt/anatase/bin/gamescope"))
-        };
-        assert_eq!(
-            resolve_compositor_with_gamescope_bin(
-                Some("gamescope"),
-                Some("/opt/anatase/bin/gamescope"),
-                lookup
-            )
-            .unwrap(),
-            (
-                Compositor::Gamescope,
-                PathBuf::from("/opt/anatase/bin/gamescope")
-            )
-        );
-        assert!(
-            resolve_compositor_with_gamescope_bin(
-                Some("gamescope"),
-                Some("/missing/gamescope"),
-                lookup
-            )
-            .is_err()
-        );
-        assert!(
-            resolve_compositor_with_gamescope_bin(Some("gamescope"), Some("-bad"), lookup).is_err()
-        );
-
+    fn hdr_vrr_refresh_flags() {
         let mut env = BTreeMap::new();
         env.insert("IRORI_GAMESCOPE_HDR".into(), "1".into());
         env.insert("IRORI_GAMESCOPE_VRR".into(), "true".into());

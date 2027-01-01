@@ -462,36 +462,6 @@ impl BpTuningView {
         opts
     }
 
-    fn gamescope_upscale_picker_options(&self, cx: &App) -> Vec<PickerOption> {
-        let snap = self.perf_snapshot(cx);
-        let supports_sgsr = self
-            .perf_studio
-            .as_ref()
-            .and_then(|s| s.gamescope_probe.as_ref())
-            .is_some_and(|p| p.supports_sgsr);
-        let cur = if snap.gamescope.enable_upscaling {
-            snap.gamescope.upscale_method.as_str()
-        } else {
-            ""
-        };
-        let opts = crate::perf_studio::gamescope_scaler_options(
-            supports_sgsr,
-            snap.gamescope.enable_upscaling,
-            &snap.gamescope.upscale_method,
-        );
-        let off = t("bigpicture.toggle.off");
-        opts.iter()
-            .map(|&s| {
-                let label = if s.is_empty() {
-                    off.clone()
-                } else {
-                    SharedString::from(s.to_uppercase())
-                };
-                opt_sub(label, None, s == cur)
-            })
-            .collect()
-    }
-
     pub(super) fn picker_options(
         &self,
         kind: &PickerKind,
@@ -611,9 +581,6 @@ impl BpTuningView {
                     frame_gen_method_label,
                 )
             }
-            PickerKind::PerfChoice {
-                row: PerfChoiceRow::GamescopeUpscale,
-            } => self.gamescope_upscale_picker_options(cx),
             PickerKind::PerfChoice { row } => {
                 let cur = row.current_index(&self.perf_snapshot(cx));
                 row.option_labels()

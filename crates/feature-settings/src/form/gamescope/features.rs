@@ -15,9 +15,7 @@ use gpui_kit::{
 use irori_services::displays::Display;
 use irori_settings_schema::GamescopeSettings;
 use irori_ui::i18n::{t, t_args};
-use irori_ui_dialogs::gamescope_cards::{
-    GsActionCb, GsValueCb, render_frame_gen_card, render_refresh_rate_row,
-};
+use irori_ui_dialogs::gamescope_cards::{GsActionCb, GsValueCb, render_refresh_rate_row};
 use std::rc::Rc;
 
 pub(super) fn recommendation(gs: &GamescopeSettings, display: Option<&Display>) -> Option<u32> {
@@ -160,7 +158,7 @@ impl SettingsForm {
         display: Option<&Display>,
         cap: Option<u32>,
         has_reset: bool,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let hint = |badge: Option<(SharedString, crate::displays::CapabilityTone)>| {
@@ -179,7 +177,7 @@ impl SettingsForm {
             |v| format!("{v} FPS").into(),
         );
         let view = cx.entity().downgrade();
-        let (v_ref, v_ref_custom, v_fg, v_fg_q) = (view.clone(), view.clone(), view.clone(), view);
+        let (v_ref, v_ref_custom) = (view.clone(), view);
         let on_refresh: GsValueCb<Option<u32>> = Rc::new(move |hz, w, cx| {
             let s = hz.map(|n| n.to_string()).unwrap_or_default();
             if let Some(form) = v_ref.upgrade() {
@@ -289,32 +287,11 @@ impl SettingsForm {
             ],
             cx,
         );
-        let frame_gen = render_frame_gen_card(
-            gs,
-            self.gamescope_probe.as_ref().is_some_and(|p| p.is_anatase),
-            Rc::new(move |on, w, cx| {
-                if let Some(form) = v_fg.upgrade() {
-                    form.update(cx, |this, cx| {
-                        this.write_gamescope("gamescope.iroriFrameGen", on.into(), w, cx)
-                    });
-                }
-            }),
-            Rc::new(move |q, w, cx| {
-                if let Some(form) = v_fg_q.upgrade() {
-                    form.update(cx, |this, cx| {
-                        this.write_gamescope("gamescope.iroriFrameGenQuality", q.into(), w, cx)
-                    });
-                }
-            }),
-            window,
-            cx,
-        );
         v_flex()
             .w_full()
             .min_w_0()
             .gap_4()
             .child(pacing)
-            .child(frame_gen)
             .child(image)
             .child(self.advanced(gs, cx))
             .when(has_reset, |d| {
