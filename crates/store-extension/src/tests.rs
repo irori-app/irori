@@ -45,16 +45,12 @@ fn find_ext_host_binary() -> PathBuf {
         "irori-ext-host"
     };
     let current = std::env::current_exe().expect("locate test executable");
-    if let Some(deps_dir) = current.parent() {
-        let beside = deps_dir.join(bin_name);
-        if beside.is_file() {
-            return beside;
-        }
-        if let Some(profile_dir) = deps_dir.parent() {
-            let in_profile = profile_dir.join(bin_name);
-            if in_profile.is_file() {
-                return in_profile;
-            }
+    // Cargo puts test binaries in `<profile>/deps` or, in newer versions,
+    // `<profile>/build/<crate>/<hash>/out`.
+    for dir in current.ancestors().skip(1).take(5) {
+        let cand = dir.join(bin_name);
+        if cand.is_file() {
+            return cand;
         }
     }
     if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {

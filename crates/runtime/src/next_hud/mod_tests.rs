@@ -166,3 +166,295 @@ fn state_survives_abandoned_stage() {
         .is_err()
     );
 }
+
+#[test]
+#[ignore = "requires release archive, private D-Bus, Vulkan and X11"]
+fn next_vulkan_session() -> Result<()> {
+    let source = PathBuf::from(std::env::var_os("IRORI_NEXT_FIXTURES").context("fixtures")?);
+    let temp = tempfile::tempdir()?;
+    let version = Version {
+        tag: "v0.8.5-rc2".into(),
+        digest: "84824b820fcc7d286abb1423e56a13724dd2edf07b874c1845d13ba30c1bd3b5".into(),
+    };
+    fs::copy(source.join("rc2.tar.gz"), path(temp.path(), &version)?)?;
+    fs::copy(source.join("yaml.deb"), temp.path().join("yaml.deb"))?;
+    save(
+        temp.path(),
+        &State {
+            current: Some(version),
+            ..Default::default()
+        },
+    )?;
+    let layer = session::activate(
+        temp.path(),
+        Some(preview_config(&Default::default(), Some(60))),
+        &[],
+        None,
+        None,
+    )?;
+    let mut env = crate::env::EnvMap::new();
+    session::enable(&mut env, &layer);
+    let mut cube = std::process::Command::new("/usr/bin/vkcube")
+        .envs(env)
+        .env_remove("DISABLE_MANGOHUD_NEXT")
+        .args(["--width", "400", "--height", "300", "--c", "120"])
+        .spawn()?;
+    std::thread::sleep(Duration::from_millis(600));
+    let maps = fs::read_to_string(format!("/proc/{}/maps", cube.id()));
+    ensure!(cube.wait()?.success(), "vkcube");
+    ensure!(maps?.contains("layer-x86_64.so"), "Next layer not loaded");
+    Ok(())
+}
+
+#[test]
+fn next_preserves_layers_and_desktop_bus() {
+    let mut vars = crate::env::EnvMap::from([
+        ("VK_ADD_IMPLICIT_LAYER_PATH".into(), "/other".into()),
+        ("DBUS_SESSION_BUS_ADDRESS".into(), "original".into()),
+        ("MANGOHUD".into(), "1".into()),
+    ]);
+    session::enable(&mut vars, Path::new("/managed"));
+    assert_eq!(vars["VK_ADD_IMPLICIT_LAYER_PATH"], "/managed:/other");
+    assert_eq!(vars["DBUS_SESSION_BUS_ADDRESS"], "original");
+    assert_eq!(vars["MANGOHUD"], "0");
+    assert_eq!(vars["MANGOHUD_NEXT"], "1");
+}
+
+#[test]
+fn steam_hud_fps_limit_respects_game_hud_mode() {
+    use irori_settings_schema::{AppSettings, GameHudMode, GameSettings, MangoHudProfile};
+    let mut app = AppSettings::default();
+    app.hud.mangohud.fps_limit = Some(120);
+    let mut game = GameSettings::default();
+    game.game_hud.custom_mangohud = Some(MangoHudProfile {
+        fps_limit: Some(30),
+        ..Default::default()
+    });
+
+    game.game_hud.mode = GameHudMode::InheritGlobal;
+    assert_eq!(session::steam_hud_fps_limit(&app, &game), Some(120));
+
+    game.game_hud.mode = GameHudMode::Custom;
+    assert_eq!(session::steam_hud_fps_limit(&app, &game), Some(30));
+
+    game.game_hud.mode = GameHudMode::Disabled;
+    assert_eq!(session::steam_hud_fps_limit(&app, &game), None);
+}
+
+#[test]
+fn profile_propagates_no_display_and_cap_deterministically() {
+    use crate::frame_limit::{FrameLimit, Limiter};
+    use irori_settings_schema::{AppSettings, GameSettings, GlobalHudMode};
+    let mut app = AppSettings::default();
+    app.hud.mode = GlobalHudMode::IroriProfile;
+    app.hud.use_next = true;
+    let mut game = GameSettings::default();
+    let cap = Some(FrameLimit {
+        limiter: Limiter::MangoHud,
+        fps: 72,
+    });
+
+    let raw = session::profile(&app, &game, cap).flatten().unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(doc["options"]["fps_limit"], 72);
+    assert_eq!(doc["options"]["no_display"], false);
+
+    game.mangohud_hidden = true;
+    let hidden_raw = session::profile(&app, &game, cap).flatten().unwrap();
+    let hidden_doc: serde_json::Value = serde_json::from_str(&hidden_raw).unwrap();
+    assert_eq!(hidden_doc["options"]["fps_limit"], 72);
+    assert_eq!(hidden_doc["options"]["no_display"], true);
+
+    game.mangohud_hidden = false;
+    let dxvk_raw = session::profile(
+        &app,
+        &game,
+        Some(FrameLimit {
+            limiter: Limiter::Dxvk,
+            fps: 72,
+        }),
+    )
+    .flatten()
+    .unwrap();
+    let dxvk_doc: serde_json::Value = serde_json::from_str(&dxvk_raw).unwrap();
+    assert_eq!(dxvk_doc["options"]["fps_limit"], 0);
+}
+
+#[test]
+fn skip_reason_blocks_gamescope_deck_and_sandbox() {
+    assert_eq!(session::skip_reason(false, false, false), None);
+    assert_eq!(session::skip_reason(true, false, false), Some("Gamescope"));
+    assert_eq!(session::skip_reason(false, true, false), Some("Gamescope"));
+    assert_eq!(session::skip_reason(false, false, true), Some("Sandbox"));
+}
+
+#[test]
+fn gpu_env_from_vars_forwards_only_non_empty_gpu_keys() {
+    let vars = crate::env::EnvMap::from([
+        ("DRI_PRIME".into(), "pci-0000_03_00_0".into()),
+        ("MESA_VK_DEVICE_SELECT".into(), "".into()),
+        ("VK_ICD_FILENAMES".into(), "/etc/vulkan/radeon.json".into()),
+        (
+            "VK_DRIVER_FILES".into(),
+            "/usr/share/vulkan/icd.d/radeon.json".into(),
+        ),
+        ("__NV_PRIME_RENDER_OFFLOAD".into(), "1".into()),
+        ("__GLX_VENDOR_LIBRARY_NAME".into(), "nvidia".into()),
+        ("MANGOHUD_LOG_LEVEL".into(), "debug".into()),
+        ("UNRELATED".into(), "ignored".into()),
+    ]);
+    assert_eq!(
+        session::gpu_env_from_vars(&vars),
+        vec![
+            ("DRI_PRIME".to_owned(), "pci-0000_03_00_0".to_owned()),
+            (
+                "VK_ICD_FILENAMES".to_owned(),
+                "/etc/vulkan/radeon.json".to_owned(),
+            ),
+            (
+                "VK_DRIVER_FILES".to_owned(),
+                "/usr/share/vulkan/icd.d/radeon.json".to_owned(),
+            ),
+            ("__NV_PRIME_RENDER_OFFLOAD".to_owned(), "1".to_owned()),
+            ("__GLX_VENDOR_LIBRARY_NAME".to_owned(), "nvidia".to_owned()),
+            ("MANGOHUD_LOG_LEVEL".to_owned(), "debug".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn server_isolation_disables_classic_and_next_layers() {
+    assert_eq!(
+        session::SERVER_ISOLATION_ENV,
+        [
+            ("DISABLE_MANGOHUD", "1"),
+            ("DISABLE_MANGOHUD_NEXT", "1"),
+            ("MANGOHUD", "0"),
+            ("MANGOHUD_NEXT", "0"),
+        ]
+    );
+}
+
+#[test]
+fn stderr_diagnostic_detection_flags_export_and_vulkan_errors() {
+    assert!(session::stderr_has_diagnostic_error(
+        "[MANGOHUD SERVER] [error] [renderer.cpp:74] renderer: no usable export method"
+    ));
+    assert!(session::stderr_has_diagnostic_error(
+        "No Vulkan device matching renderD129"
+    ));
+    assert!(session::stderr_has_diagnostic_error(
+        "terminate called after throwing an instance of 'std::bad_variant_access'"
+    ));
+    assert!(!session::stderr_has_diagnostic_error(
+        "[MANGOHUD SERVER] [debug] [client.cpp:482] sent fps_limit: 72"
+    ));
+}
+
+#[test]
+fn config_summary_reports_managed_and_user_modes() {
+    assert_eq!(session::config_summary(None), "mode=user_config");
+    let raw = preview_config(&Default::default(), Some(72));
+    let summary = session::config_summary(Some(&raw));
+    assert!(summary.contains("mode=managed"));
+    assert!(summary.contains("output=inject"));
+    assert!(summary.contains("no_display=false"));
+    assert!(summary.contains("fps_limit=72"));
+}
+
+#[test]
+fn drain_bounded_reads_all_bytes_and_caps_retained_output() {
+    let payload = "E".repeat(session::MAX_SERVER_STDERR_BYTES + 4096);
+    let mut cursor = std::io::Cursor::new(payload.as_bytes());
+    let captured = session::drain_bounded(&mut cursor, session::MAX_SERVER_STDERR_BYTES);
+    assert_eq!(captured.len(), session::MAX_SERVER_STDERR_BYTES);
+    assert_eq!(cursor.position() as usize, payload.len());
+}
+
+#[tokio::test]
+async fn prepare_launch_with_report_skips_live_next_hud_server() {
+    use irori_core::{GameId, GameInfo, InstallPlatform, InstalledInfo, Runner};
+    use irori_settings_schema::{AppSettings, GameSettings, GlobalHudMode, OpContext};
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("start.sh");
+    fs::write(&script, b"#!/bin/sh\nexec true\n").unwrap();
+    let id = GameId::new(Runner::Sideload, "prepare-no-next");
+    let game = GameInfo {
+        app_name: "prepare-no-next".into(),
+        title: "Prepare No Next".into(),
+        install: Some(InstalledInfo {
+            install_path: dir.path().to_string_lossy().into_owned(),
+            executable: "start.sh".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut app = AppSettings::default();
+    app.hud.mode = GlobalHudMode::IroriProfile;
+    app.hud.use_next = true;
+    let gs = GameSettings::default();
+    let target = crate::Target {
+        id: &id,
+        game: &game,
+        platform: InstallPlatform::Linux,
+    };
+
+    let (le, _) = crate::prepare_launch_with_report(&app, &gs, target, &OpContext::detached())
+        .await
+        .unwrap();
+    assert_ne!(
+        le.env.get("MANGOHUD_NEXT").map(String::as_str),
+        Some("1"),
+        "standalone Prepare must not start a live MangoHud Next server"
+    );
+    assert!(
+        !le.env
+            .get("VK_ADD_IMPLICIT_LAYER_PATH")
+            .is_some_and(|v| v.contains("mangohud-next-preview")),
+        "standalone Prepare must not stage a MangoHud Next layer dir"
+    );
+}
+
+#[test]
+fn parse_dbus_bool_handles_valid_and_invalid_replies() {
+    assert!(session::parse_dbus_bool("b true").unwrap());
+    assert!(!session::parse_dbus_bool("  b false\n").unwrap());
+    assert!(session::parse_dbus_bool("u 1").is_err());
+}
+
+#[test]
+fn parse_clients_count_reads_dbus_json_payload() {
+    assert_eq!(
+        session::parse_clients_count(r#"s "{\"clients\":[]}""#),
+        Some(0)
+    );
+    assert_eq!(
+        session::parse_clients_count(r#"s "{\"clients\":[{\"pid\":42},{\"pid\":99}]}""#),
+        Some(2)
+    );
+    assert_eq!(session::parse_clients_count("s \"not-json\""), None);
+    assert_eq!(session::parse_clients_count("b false"), None);
+}
+
+#[test]
+fn toggle_shortcut_respects_custom_mode_and_default_fallback() {
+    use irori_settings_schema::{AppSettings, GameHudMode, GameSettings, MangoHudProfile};
+    let mut app = AppSettings::default();
+    app.hud.mangohud.toggle_hud = "  ".into();
+    let mut game = GameSettings::default();
+    assert_eq!(
+        session::toggle_shortcut(&app, &game),
+        irori_settings_schema::hud::DEFAULT_TOGGLE_HUD
+    );
+
+    app.hud.mangohud.toggle_hud = "F11".into();
+    assert_eq!(session::toggle_shortcut(&app, &game), "F11");
+
+    game.game_hud.mode = GameHudMode::Custom;
+    game.game_hud.custom_mangohud = Some(MangoHudProfile {
+        toggle_hud: "Shift_R+F12".into(),
+        ..Default::default()
+    });
+    assert_eq!(session::toggle_shortcut(&app, &game), "Shift_R+F12");
+}
