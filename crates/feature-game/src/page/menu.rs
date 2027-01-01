@@ -156,11 +156,10 @@ pub(crate) fn build_menu(
         options.anchor_bottom,
         window.rem_size(),
     );
-    let flags = helpers::MenuFlags::of(id, &game, cx);
     let ctx = MenuCtx {
         id: Arc::new(id.clone()),
+        flags: helpers::MenuFlags::of(id, &game, cx),
         game,
-        flags,
         is_romm: crate::is_romm_game(id),
         shortcuts_exist: options.shortcuts_exist,
         store_url: options.store_url,
@@ -189,6 +188,7 @@ pub(crate) fn build_menu(
     }
 
     menu = append_open_and_edit_submenus(menu, &ctx, open, has_leading, window, cx);
+    menu = irori_ui::components::append_extension_commands(menu, id, cx);
     append_danger_items(menu, &ctx)
 }
 

@@ -172,3 +172,27 @@ fn extension_download_slot_releases_on_cancel() {
     drop(active);
     assert!(Pending::acquire().is_some());
 }
+
+#[test]
+fn valid_signature_cannot_hide_an_archive_permission_from_the_listing() {
+    let temp = tempfile::tempdir().unwrap();
+    let bytes = archive(ID, "1.1.0");
+    let (mut proof, store, key) = signed(&bytes, temp.path());
+    let mut trust = open_trust_store(temp.path(), proof.root.clone()).unwrap();
+    let mut payload = proof.catalog.payload.clone();
+    for declared in [false, true] {
+        payload.seq += 1;
+        proof.entry.permissions = Some(Arc::new(irori_extensions::ExtensionPermissions {
+            library_read: declared,
+            ..Default::default()
+        }));
+        payload.packs = vec![proof.entry.clone()];
+        let signed = CatalogEnvelope::sign(&payload, &key).unwrap();
+        proof.catalog = Arc::new(trust.verify_and_record_catalog(&signed, NOW).unwrap());
+        assert_eq!(
+            Review::prepare(proof.clone(), bytes.clone(), &store, temp.path(), NOW).is_ok(),
+            declared
+        );
+        assert!(store.read_grant(ID).unwrap().is_none());
+    }
+}

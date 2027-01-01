@@ -421,7 +421,11 @@ fn validate_manifest_semantics(
     }
 
     for slot in &manifest.permissions.ui_slots {
-        if !KNOWN_UI_SLOTS.contains(&slot.as_str()) {
+        if !KNOWN_UI_SLOTS.contains(&slot.as_str())
+            && !slot
+                .strip_prefix("slot:")
+                .is_some_and(crate::ui_slot::UiSlotKind::is_valid_named_id)
+        {
             diagnostics.push(err_diag(
                 "permissions.ui_slots",
                 "unknown_ui_slot",
@@ -596,6 +600,9 @@ pub(super) fn format_human_ext_report(report: &ExtValidationReport) -> String {
             "  [{tag}] {} / {} ({}): {}\n    {}\n",
             diag.file, diag.field_path, diag.code, diag.message, diag.suggestion
         ));
+    }
+    if !report.is_ok() {
+        out.push_str("Guide: https://irori.app/docs/addons/#build\n");
     }
     out
 }

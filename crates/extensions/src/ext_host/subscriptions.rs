@@ -20,6 +20,9 @@ impl ExtensionManifest {
             "metadata.resolve" | "collection.filter" => p.library_read,
             "artwork.search" | "feed.items" => !p.hosts.is_empty(),
             "launch.before" => p.pre_launch_hook,
+            name if irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name) => {
+                p.game_events && p.library_read
+            }
             "ui.slot" | "ui.action" => !p.ui_slots.is_empty(),
             other => other.starts_with("store.") && p.store_adapter,
         }
@@ -37,6 +40,14 @@ impl ExtensionManifest {
             if self.events.accepts(event) && self.permits_event(event) {
                 keys.push(event.to_owned());
             }
+        }
+        if self.permissions.game_events && self.permissions.library_read {
+            keys.extend(
+                irori_helper_ipc::extension_events::GAME_EVENTS
+                    .into_iter()
+                    .filter(|name| self.events.accepts(name))
+                    .map(str::to_owned),
+            );
         }
         for event in ["ui.slot", "ui.action"] {
             if self.events.accepts(event) {
@@ -58,11 +69,23 @@ impl ExtHostManager {
         self.pool.ui_event(key, "ui.slot", slot)
     }
 
-    pub(crate) fn can_handle_action(&self, key: &super::WorkerKey, slot: &str) -> bool {
+    pub fn can_handle_action(&self, key: &super::WorkerKey, slot: &str) -> bool {
         !self.is_suppressed()
             && self.enabled.lock().contains(&key.ext_id)
             && !self.auto_disabled.lock().contains(&key.ext_id)
             && self.pool.ui_event(key, "ui.action", slot) == Some(true)
+    }
+
+    /// IDs with both an explicit game notification subscription and a live
+    /// permission grant. Nothing is loaded to answer this query.
+    pub fn game_event_subscribers(&self, name: &str) -> Vec<(String, String)> {
+        if !irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name) {
+            return Vec::new();
+        }
+        self.subscribers(name)
+            .into_iter()
+            .map(|m| (m.id, m.version))
+            .collect()
     }
 
     pub(crate) fn subscribers(&self, event: &str) -> Vec<ExtensionManifest> {
@@ -76,5 +99,29 @@ impl ExtHostManager {
             candidates.retain(|m| enabled.contains(&m.id) && !disabled.contains(&m.id));
         }
         candidates
+    }
+}
+
+impl ExtHostManager {
+    /// Index a verified, enabled extension without retaining its JavaScript or
+    /// starting a process. Only explicit non-UI subscriptions need this early
+    /// registration. Legacy and UI-only bundles keep their normal lazy paths.
+    pub fn index_installed_subscriptions(&self, manifest: ExtensionManifest) {
+        if manifest.events.is_legacy()
+            || self.is_auto_disabled(&manifest.id)
+            || self.dev_session_grant(&manifest.id).is_some()
+            || !manifest.events.declared().any(|event| {
+                !event.starts_with("ui.")
+                    && !event.starts_with("store.")
+                    && manifest.permits_event(event)
+            })
+        {
+            return;
+        }
+        let id = manifest.id.clone();
+        self.pool
+            .register(super::WorkerKey::default_slot(&id), manifest, None);
+        self.enabled.lock().insert(id);
+        self.queries.invalidate();
     }
 }

@@ -81,3 +81,57 @@ impl PoolState {
         }
     }
 }
+
+impl WorkerPool {
+    // Installed subscriptions keep just their manifest in the registry.
+    // Verify again on lazy start, including consent, bundle and any revoked hosts.
+    pub(super) async fn verified_source<'a>(
+        &self,
+        reg: &'a RegisteredExtension,
+    ) -> Result<(ExtensionManifest, std::borrow::Cow<'a, str>)> {
+        let Some(source) = reg.source.as_deref() else {
+            let consent = self
+                .consent_store()
+                .ok_or_else(|| anyhow!("extension consent unavailable"))?;
+            let id = reg.manifest.id.clone();
+            if self.dev_session_grant(&id).is_some() {
+                bail!("installed extension conflicts with active development session");
+            }
+            let (mut current, bundle, grant) =
+                tokio::task::spawn_blocking(move || consent.verify_installed_before_spawn(&id))
+                    .await??;
+            if current != reg.manifest {
+                bail!("installed extension changed since registration");
+            }
+            current.permissions.hosts = grant.effective_hosts();
+            return Ok((current, std::borrow::Cow::Owned(bundle)));
+        };
+        let mut effective_manifest = reg.manifest.clone();
+        if let Some(dev_grant) = self.dev_session_grant(&reg.manifest.id) {
+            if let Some(consent) = self.consent_store() {
+                consent.ensure_allowed(&reg.manifest.id, &reg.manifest.version)?;
+            }
+            let actual = sha256_hex(source.as_bytes());
+            if !actual.eq_ignore_ascii_case(&dev_grant.bundle_sha256) {
+                bail!(
+                    "dev extension `{}` bundle SHA-256 mismatch since session approval",
+                    reg.manifest.id
+                );
+            }
+            let diff =
+                PermissionDiff::compute(&dev_grant.granted_permissions, &reg.manifest.permissions);
+            if diff.is_escalation() {
+                bail!(
+                    "dev extension `{}` requests permissions not approved in this session",
+                    reg.manifest.id
+                );
+            }
+            effective_manifest.permissions.hosts = dev_grant.effective_hosts();
+        } else if let Some(consent) = self.consent_store() {
+            let grant = consent.verify_bundle_before_spawn(&reg.manifest, source.as_bytes())?;
+            effective_manifest.permissions.hosts = grant.effective_hosts();
+        }
+
+        Ok((effective_manifest, std::borrow::Cow::Borrowed(source)))
+    }
+}

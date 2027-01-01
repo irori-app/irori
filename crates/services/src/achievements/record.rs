@@ -87,3 +87,26 @@ impl AchievementStore {
         *index = Arc::unwrap_or_clone(arc);
     }
 }
+
+impl AchievementStore {
+    /// Merge extension-provided history without modifying a store's completion,
+    /// points, notifications, live session or account identity.
+    pub(crate) async fn import_history(
+        &self,
+        key: String,
+        rows: Vec<super::Unlock>,
+    ) -> anyhow::Result<usize> {
+        let _one = self.write.lock().await;
+        let cached = self.index.read().clone();
+        let path = self.path.clone();
+        let (index, added) = irori_core::task::spawn_blocking(move || -> anyhow::Result<_> {
+            irori_services_userdata::extension_library::merge_history(&path, cached, key, rows)
+        })
+        .await??;
+        if added > 0 {
+            *self.index.write() = Some(index);
+            self.dirty.store(false, Ordering::Relaxed);
+        }
+        Ok(added)
+    }
+}

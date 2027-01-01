@@ -5798,3 +5798,50 @@ fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestA
         );
     }
 }
+
+#[gpui_kit::test]
+fn every_visible_layout_keeps_back_safe_and_exits_to_the_desktop(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    use irori_ui::{Route, nav};
+    use irori_ui_bigpicture::power_menu::PowerMenuItem;
+
+    let (handle, view) = open(cx);
+    cx.update(|cx| nav::navigate(Route::Library, cx));
+    for layout in HomeLayout::VISIBLE {
+        cx.update(|cx| nav::navigate(Route::BigPicture, cx));
+        view.update(cx, |v, cx| {
+            v.look.layout = layout;
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| {
+            assert_eq!(
+                nav::navigator(cx).read(cx).current(),
+                &Route::BigPicture,
+                "{layout:?}"
+            );
+            assert_eq!(view.read(cx).tab, Tab::Home);
+        });
+
+        // Simulate selecting the built-in item by identity, independent of
+        // the permissions offered by each platform's fake power service.
+        view.update(cx, |v, cx| {
+            let ix = v
+                .power_menu_items()
+                .iter()
+                .position(|item| *item == PowerMenuItem::ExitBigPicture)
+                .expect("every home layout must offer an exit to desktop");
+            v.overlay = Some(Overlay::PowerMenu { ix });
+            cx.notify();
+        });
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| {
+            assert_eq!(
+                nav::navigator(cx).read(cx).current(),
+                &Route::Library,
+                "{layout:?}"
+            );
+            assert!(view.read(cx).overlay.is_none());
+        });
+    }
+}

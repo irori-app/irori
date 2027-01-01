@@ -141,6 +141,7 @@ async fn mock_1_managed_store_multi_account_download_and_executable_launch() {
     });
 
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -390,6 +391,7 @@ async fn mock_2_local_launcher_single_account_uri_launch() {
     std::fs::create_dir_all(&games_root).expect("create games root");
 
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -567,6 +569,7 @@ async fn local_init_loads_disk_caches_with_zero_worker_spawn() {
     )));
     let host_caps = Arc::new(HostCapabilities::from_paths(&paths));
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -1128,6 +1131,7 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         store_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,
@@ -1159,6 +1163,7 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         meta_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,
@@ -1287,6 +1292,7 @@ fn dev_extension_store_context_rejects_bundle_or_permission_tampering_after_cons
         ..Default::default()
     };
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -1312,6 +1318,8 @@ fn dev_extension_store_context_rejects_bundle_or_permission_tampering_after_cons
         ext_id: manifest.id.clone(),
         version: manifest.version.clone(),
         bundle_sha256: irori_extensions::sha256_hex(bundle.as_bytes()),
+        catalog_zip_sha256: None,
+        catalog_manifest_sha256: None,
         granted_permissions: perms.clone(),
         revoked_hosts: Vec::new(),
         granted_at_unix: 0,
@@ -1358,4 +1366,133 @@ fn dev_extension_store_context_rejects_bundle_or_permission_tampering_after_cons
     .err()
     .expect("expected permission mismatch");
     assert!(err.to_string().contains("permissions changed"), "{err:#}");
+}
+
+#[tokio::test]
+async fn paged_import_uses_real_worker_and_preserves_previous_catalog_on_bad_last_page() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Arc::new(Paths::under(&tmp.path().join("irori-home")));
+    let manifest: ExtensionManifest = serde_json::from_value(serde_json::json!({
+        "manifest_version":1,"id":"mock.paged","name":"Mock pages","version":"1.0.0",
+        "api_version":"1","entry":"index.js","permissions":{"store_adapter":true}
+    }))
+    .unwrap();
+    let bundle_js = r#"
+irori.registerHook("store.descriptor", async () => ({
+    display_name: "Mock pages", manages_installs: false, has_account: false, refreshes_offline: true
+}));
+irori.registerHook("store.games", async p => {
+    if (!("cursor" in p)) {
+        return {games:[{app_name:"1", title:p.full?"Broken":"First"}], next_cursor:"abc/"+p.slot_id};
+    }
+    if (p.cursor !== "abc/"+p.slot_id) throw new Error("bad continuation");
+    return {games:[{app_name:p.full?"1":"2", title:"Second"}]};
+});
+"#;
+    let (dir, _consent, caps, host) = install_mock_extension(&paths, &manifest, bundle_js);
+    let ctx = ExtensionStoreContext::new(
+        manifest,
+        bundle_js.into(),
+        dir,
+        Arc::clone(&host),
+        caps,
+        paths,
+        None,
+    )
+    .unwrap();
+    let store = ExtensionStoreAdapter::new(ctx, EventBus::new(), test_settings(tmp.path()));
+    store.init().await.unwrap();
+    assert_eq!(host.active_worker_count(), 0);
+    store.refresh(false).await.unwrap();
+    assert_eq!(store.games().len(), 2);
+    assert_eq!(store.game("2").unwrap().title.as_str(), "Second");
+    let saved = std::fs::read(store.layout.library_file()).unwrap();
+    assert!(store.refresh(true).await.is_err());
+    assert_eq!(store.games().len(), 2);
+    assert_eq!(store.game("1").unwrap().title.as_str(), "First");
+    assert_eq!(std::fs::read(store.layout.library_file()).unwrap(), saved);
+    host.shutdown().await;
+}
+
+#[tokio::test]
+async fn extension_events_start_from_manifest_only_then_verify_and_deliver_to_worker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Arc::new(Paths::under(&tmp.path().join("irori-home")));
+    let manifest: ExtensionManifest = serde_json::from_value(serde_json::json!({
+        "manifest_version":1,"id":"mock.events","name":"Listener","version":"1.0.0",
+        "api_version":"1","entry":"index.js","permissions":{"library_read":true,"game_events":true},
+        "events":["game.started","game.exited"]
+    }))
+    .unwrap();
+    let js = r#"
+let active = null;
+irori.registerHook("game.started", p => { active = p.key; return null; });
+irori.registerHook("game.exited", p => ({ matches:p.key===active, elapsed:p.seconds }));
+"#;
+    let (dir, _, _, host) = install_mock_extension(&paths, &manifest, js);
+    let found = discover_enabled_extension_stores(
+        std::slice::from_ref(&manifest.id),
+        paths,
+        host.clone(),
+        None,
+    );
+    assert!(found.is_empty());
+    assert_eq!(
+        host.game_event_subscribers("game.started"),
+        vec![(manifest.id.clone(), manifest.version.clone())]
+    );
+    assert!(host.game_event_subscribers("game.updated").is_empty());
+    assert_eq!(host.active_worker_count(), 0);
+    let key = irori_extensions::WorkerKey::default_slot(&manifest.id);
+    let begin = || {
+        host.invoke_hook_for_slot(
+            &key,
+            "game.started",
+            serde_json::json!({"key":"steam:42"}),
+            None,
+            None,
+            irori_core::CancellationToken::new(),
+        )
+    };
+    std::fs::write(dir.join("index.js"), "// edited after discovery").unwrap();
+    assert!(begin().await.is_err());
+    assert_eq!(host.active_worker_count(), 0);
+    std::fs::write(dir.join("index.js"), js).unwrap();
+    use irori_extensions::hooks::game_events::{Change, Inbox, enqueue};
+    let game = irori_core::GameId::new(Runner::Steam, "42");
+    let inbox = Arc::new(parking_lot::Mutex::new(Inbox::default()));
+    // A removal during dispatch must not cause a stale payload to wake a worker.
+    let visible = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let live = visible.clone();
+    let hidden = enqueue(
+        &host,
+        &game,
+        Change::Started,
+        || inbox.clone(),
+        move |_| live.load(std::sync::atomic::Ordering::Relaxed),
+    )
+    .unwrap();
+    visible.store(false, std::sync::atomic::Ordering::Relaxed);
+    hidden.await;
+    assert_eq!(host.active_worker_count(), 0);
+    enqueue(&host, &game, Change::Started, || inbox.clone(), |_| true)
+        .unwrap()
+        .await;
+    let response = host
+        .invoke_hook_for_slot(
+            &key,
+            "game.exited",
+            serde_json::json!({"key":"steam:42","seconds":93}),
+            None,
+            None,
+            irori_core::CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response, serde_json::json!({"matches":true,"elapsed":93}));
+    assert_eq!(host.active_worker_count(), 1);
+    host.unload_extension(&manifest.id).await.unwrap();
+    assert!(host.game_event_subscribers("game.started").is_empty());
+    assert_eq!(host.active_worker_count(), 0);
+    host.shutdown().await;
 }

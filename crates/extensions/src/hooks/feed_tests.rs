@@ -81,6 +81,7 @@ impl WorkerFactory for MockFeedFactory {
 
 fn feed_manifest(id: &str, name: &str, hosts: Vec<&str>) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,

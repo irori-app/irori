@@ -1029,13 +1029,13 @@ fn launch_presets_save_apply_and_go() {
 }
 
 /// A store of fixed games, for library tests.
-struct ListStore {
+pub(crate) struct ListStore {
     runner: Runner,
     games: Vec<Arc<GameInfo>>,
 }
 
 impl ListStore {
-    fn store(runner: Runner, games: &[(&str, &str)]) -> irori_settings_schema::DynStore {
+    pub(crate) fn store(runner: Runner, games: &[(&str, &str)]) -> crate::DynStore {
         let games = games
             .iter()
             .map(|(app, title)| {

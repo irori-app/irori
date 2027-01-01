@@ -20,6 +20,13 @@ fn public_destination(url: &Url) -> bool {
         }
 }
 
+/// The review sheet must not display userinfo, paths or query parameters as
+/// the publisher's origin. Apply the same destination policy as a download.
+pub fn display_origin(url: &str) -> Option<String> {
+    let url = Url::parse(url).ok()?;
+    public_destination(&url).then(|| url.origin().ascii_serialization())
+}
+
 pub async fn fetch_bounded_bytes(url: &str, max_bytes: usize, artifact: bool) -> Result<Vec<u8>> {
     ensure!(!net::working_offline(), "catalog unavailable offline");
     let dest = Url::parse(url).context("invalid catalog URL")?;
@@ -98,4 +105,17 @@ fn chunked_response_stops_before_exceeding_the_budget() {
     append_chunk(&mut body, b"c", 3).unwrap();
     assert!(append_chunk(&mut body, b"more", 3).is_err());
     assert_eq!(body, b"abc");
+}
+
+#[test]
+fn review_origin_is_canonical_and_never_includes_url_secrets() {
+    assert_eq!(
+        display_origin("https://Example.org:443/test.zip?ignored").as_deref(),
+        Some("https://example.org")
+    );
+    assert_eq!(
+        display_origin("https://example.org@another.example/hidden"),
+        None
+    );
+    assert_eq!(display_origin("https://127.0.0.1/test.zip"), None);
 }

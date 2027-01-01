@@ -42,13 +42,59 @@ fn open_local(addon_id: String, access: bool, window: &mut Window, cx: &mut App)
         return;
     }
     let b = backend(cx);
-    let task = irori_ui::run(cx, async move { Ok(ops::load_snapshot(b).await) });
+    let task = irori_ui::run(cx, async move {
+        let mut snapshot = ops::load_snapshot(b.clone()).await;
+        let (cached, changed) = if access || snapshot.suppressed {
+            (None, false)
+        } else {
+            catalog_for_link(&b).await?
+        };
+        if changed {
+            snapshot = ops::load_snapshot(b).await;
+        }
+        Ok((snapshot, cached, changed))
+    });
     window
         .spawn(cx, async move |cx| {
-            let Ok(snap) = task.await else {
+            let Ok((snap, cached, changed)) = task.await else {
                 return;
             };
             let update_res = cx.update(|window, cx| {
+                if changed {
+                    crate::view::notify_addons_changed(cx);
+                }
+                if let Some(index) = cached.as_ref() {
+                    crate::trial_bar::set_cached_verified_catalog(index.clone(), None, cx);
+                }
+                if !access
+                    && !snap.suppressed
+                    && let Some(catalog) =
+                        cached.or_else(|| crate::trial_bar::cached_verified_catalog(cx))
+                    && let Some(item) = catalog.payload.find_pack(&addon_id)
+                    && item.kind == irori_packs::AddonKind::Extension
+                    && snap.find_pack(&addon_id).is_none()
+                {
+                    use crate::state::catalog_state::Release;
+                    let installed = snap.find_extension(&addon_id);
+                    if installed.is_none_or(|old| {
+                        crate::model::is_update(&old.manifest.version, &item.version)
+                    }) {
+                        let release = if installed.is_some() {
+                            Release::Newer(0)
+                        } else {
+                            Release::Absent
+                        };
+                        crate::catalog::details::open_listing(
+                            addon_id,
+                            Some(catalog),
+                            None,
+                            release,
+                            window,
+                            cx,
+                        );
+                        return;
+                    }
+                }
                 if let Some(ext) = snap.find_extension(&addon_id).cloned() {
                     if access {
                         open_permissions_modal(
@@ -77,6 +123,45 @@ fn open_local(addon_id: String, access: bool, window: &mut Window, cx: &mut App)
             }
         })
         .detach();
+}
+
+/// A cold deep link can resolve a listing without fetching a ZIP. Reuse
+/// the signed disk snapshot and the same rotation path as the browser.
+pub(crate) async fn catalog_for_link(
+    backend: &irori_services::Backend,
+) -> anyhow::Result<(Option<std::sync::Arc<irori_packs::VerifiedCatalog>>, bool)> {
+    use crate::trial_bar::{
+        CatalogRefreshOutcome, catalog_offline, fetch_and_verify_catalog, now_unix_secs,
+        open_trust_store,
+    };
+    let cached = backend
+        .spawn_blocking(|| {
+            let state = irori_core::Paths::get().state_dir();
+            open_trust_store(&state, None)
+                .and_then(|trust| trust.cached_catalog(now_unix_secs()))
+                .ok()
+                .flatten()
+                .filter(|(_, stale)| !stale)
+                .map(|(index, _)| std::sync::Arc::new(index))
+        })
+        .await?;
+    if cached.is_some() || catalog_offline() || !backend.running_games().is_empty() {
+        return Ok((cached, false));
+    }
+    let state = irori_core::Paths::get().state_dir();
+    let outcome = fetch_and_verify_catalog(
+        irori_packs::CATALOG_BASE_URL,
+        &state,
+        None,
+        &backend.packs,
+        Some(ops::consent_store(backend)),
+    )
+    .await;
+    if let CatalogRefreshOutcome::Verified(index, _, items) = outcome {
+        let changed = ops::enforce_revocations(backend, &items, &index.payload.revoked).await?;
+        return Ok((Some(index), changed));
+    }
+    Ok((None, false))
 }
 
 fn open_addon_preview_dialog(addon_id: String, window: &mut Window, cx: &mut App) {

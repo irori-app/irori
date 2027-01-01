@@ -230,6 +230,7 @@ mod tests {
             DEFAULT_SLOT_ID,
             ExtensionManifest {
                 events: Default::default(),
+                commands: Vec::new(),
                 manifest_version: 1,
                 options: None,
                 id: provider.into(),

@@ -1,3 +1,4 @@
+import { publishedObject } from "./catalog.ts";
 import { handleOAuthCallback, handleTokenRefresh } from "./auth.ts";
 import { DownloadCounter, handleDownloadCount } from "./downloads.ts";
 import { handleGetMetrics } from "./metrics.ts";
@@ -38,6 +39,9 @@ export function createApp(options: AppOptions = {}): EdgeApp {
     const method = request.method.toUpperCase();
     const currentMs = nowMs();
     const currentSec = Math.floor(currentMs / 1000);
+
+    const published = await publishedObject(path, request, env);
+    if (published) return published;
 
     if (path === "/v1/health") {
       if (method !== "GET") {

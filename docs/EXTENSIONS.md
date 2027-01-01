@@ -272,7 +272,7 @@ Permission enforcement rules:
 
 Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
 
-#### Data Hooks (All 5 Non-Store Hooks Wired)
+#### Data hooks and notifications
 
 | Hook | Required permission | Host wiring and behavior |
 | --- | --- | --- |
@@ -282,6 +282,30 @@ Because Irori's backend facade (`crates/services`) communicates with stores thro
 | `collection.filter` | `library_read` | Wired in `crates/extensions/src/hooks/collection.rs` and `crates/feature-library/src/ext_collections.rs`; computes dynamic smart-collection membership strictly filtered against input game keys |
 | `store.adapter` | `hosts` + `metadata_write` | Wired in `crates/store-extension`; implements a read/sync/launch bridge registered alongside native stores as a `DynStore` (`Runner::Extension`) |
 | `launch.before` | `pre_launch_hook` | Wired in `crates/extensions/src/hooks/launch.rs` and `crates/services/src/games/ext_launch_hook.rs`; fail-open 1.5 s hard timeout, safe ASCII env additions (dangerous env blocklist), and optional user `Notice` |
+
+#### Local data and game events
+
+Run `irori ext capabilities --json` and compare [the SDK](../crates/extensions/src/irori.d.ts) with the installed host. New permissions are off by default. Calls operate on the visible library. Request only the permissions needed for an operation. See [data and history](../examples/extensions/DATA.md) and [notifications, queue controls and paginated imports](../examples/extensions/LIFECYCLE.md). The offline fixture runner uses simulated replies only.
+
+The four `game.*` notifications require explicit subscriptions, `game_events` and `library_read`. They are best effort, bounded and asynchronous. A notification cannot hold up game startup or cancel a completed installation. The supervisor resolves the bundle when needed. It does not run an event worker while the queue is empty.
+
+To contribute an order, return a `collection.filter` result with `sort_only: true` and ordered `game_keys`. The library keeps unranked games in their existing order after the ranked titles. Independent filters still apply. Selecting multiple order-only results preserves the native sort. A regular collection with `ranked: true` still filters and orders its own members.
+
+#### Optional peer messages
+
+Both manifests must grant the other's ID and major version in `permissions.peers`. See the offline [sender](../examples/extensions/paired/sender/index.js) and [reader](../examples/extensions/paired/reader/index.js). Neither extension starts the other. A missing peer leaves the extension usable. Changes to the granted targets require review. Only the default account slot participates.
+
+| Method | Behaviour |
+| --- | --- |
+| `host.peers.status({peer})` | Reports `ready`, `unavailable`, `incompatible` or `not_linked` for a declared peer. |
+| `host.peers.publish({peer, topic, value})` | Stores one non-null JSON value up to 4096 bytes per directional topic in memory. |
+| `host.peers.read({peer, topic})` | Reads the last value sent by the named peer, or null. |
+
+Call methods through `irori.callHost`. Up to eight peers, eight topics per direction and 128 retained values per launcher are allowed. Unloading or replacing a package clears its messages. Never send credentials, publish private game data or treat a response as permission to use another capability.
+
+#### Desktop placement
+
+Use a loaded sidebar page to replace Library, Activity, Downloads or the game widget area for the current session. Only these surfaces are available for replacement. A second selection confirms a conflicting owner. Click the selected control again to undo. A native navigation shortcut restores its page. Safe mode, a missing page, a changed revision or an unavailable host returns control to Irori. Pinning a button to the game or activity page is separate from replacing it. Add a game in the palette keeps an explicit route to the original dialog. A page receives no extra game context through placement.
 
 #### Declarative UI Slots (`irori-ui-kit` Component Tree)
 
@@ -305,6 +329,26 @@ Extensions declaring `"game_page_section"` in `permissions.ui_slots` mount insid
 - `ui.action` outcome (`UiActionOutcome`): `{ node?, copy_text?, notice? }`. `node` replaces the extension's card in place after `validate_slot_tree`, `copy_text` (<= 512 chars, no NUL bytes) writes to the clipboard on explicit user click, and `notice` shows a short toast. External `link` nodes are strictly validated (`https://` only, no embedded credentials or whitespace) across `crates/extensions`, `crates/ui-kit`, and `crates/feature-game`.
 - Reference bundle: `examples/extensions/launchfix/` (`community.launchfix`) demonstrates an opt-in Proton launch options extension using allowlisted `https://raw.githubusercontent.com` and `https://api.github.com` fetches plus `host.kv` caching (24 h hit/index TTL, 6 h miss TTL) and safe copy-to-clipboard actions without touching Steam config files. Validate locally with `irori ext check --hub examples/extensions/launchfix`.
 
+## Independent extension releases
+
+The optional [desktop examples](../examples/extensions/official/README.md) ship as separate ZIPs. The local Studio remains usable without a catalog. In Stores or Settings, open Addons and choose the catalog. Search by name or task, select a release and check its version, origin, author, size, changes and requested access. **Download and test** runs the verified package against fixtures in the helper. Nothing is installed until the user accepts the permission sheet. Closing a test discards its archive.
+
+### Signed selection and lifecycle
+
+- The client needs a trusted public bootstrap at build time or an existing trust store. A missing bootstrap never permits a network response to authorize its own key. The optional public HTTPS base is selected with `IRORI_ADDONS_BASE_URL`. The default static paths are `/v1/catalog.json` and `/v1/root.json`. Neither depends on an account, metrics, uploads or votes. Metrics require an explicit build-time endpoint.
+- Legacy `packs` entries remain safe for old readers. The optional signed `releases` list adds application, platform and API requirements. Keep a single owner and type for each ID. Select the highest stable, compatible, unblocked version by semantic precedence. The verified envelope remains intact. Display, previews and approvals refer to the same kind, ID, version and archive digest.
+- The last verified index is rechecked before it is displayed from disk. Expired snapshots are informational. A review holds one bounded ZIP in memory. The client verifies it again and checks the current trust state and the previous grant when the user confirms. A local copy requires an explicit review. Local imports have no catalog provenance.
+- A successful catalog upgrade preserves a disabled extension, its data and denied hosts. A failed or declined upgrade leaves the existing installation untouched. An advisory reports a problem. A critical withdrawal blocks the affected installed version across restarts while retaining data. Offline clients only know decisions they have received. Publish a reviewed fix at a higher version. Keep the revocation in subsequent snapshots.
+- No polling task is required. When the Addons page loads with catalog-managed extensions and no game is running, it can check for updates at most once per day in the current process. Manual refresh remains available. ZIPs require a user action.
+
+### Public distribution
+
+The [origin runbook](../scripts/addons/RELEASE.md) describes separate root and release signing, staged publication, updates, readback and critical withdrawals. [Community intake](../scripts/addons/COMMUNITY.md) binds a creator claim and reviewer endorsement to the submitted bytes. A signed listing may declare permissions before download. The launcher checks them against the manifest before preview or approval. Legacy listings still require inspection of the archive. The twenty [official extensions](../examples/extensions/official/README.md) remain optional.
+
+### Create and rehearse
+
+Use [the Studio guide](../examples/extensions/STUDIO.md) to create a project, test it, review a ZIP and export a review packet. The [local rehearsal](../scripts/addons/README.md) covers author review, the nine signed snapshots, incompatible offers, consent, a withdrawal and key rotation. Its special build reads only local catalog files. The public bootstrap belongs to that run alone. Never release a rehearsal build or ship private keys.
+
 ## 4. Phased Delivery Roadmap
 
 ### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode` (Implemented)
@@ -320,7 +364,7 @@ Extensions declaring `"game_page_section"` in `permissions.ui_slots` mount insid
 
 ### Step C: Curated Catalog, Wired Hooks and Slots, Pack Slots, TrialBar, and Unified Addons UI (Implemented)
 
-- Signed, curated community pack/extension catalog, revocation checks, `TrialSession` lifecycle, and trust store live in `crates/packs/src/catalog/` paired with `services/addons-edge` (`addons.irori.app`).
+- Signed, curated community pack/extension catalog, revocation checks, `TrialSession` lifecycle, and trust store live in `crates/packs/src/catalog/` with optional metrics and submission routes in `services/addons-edge`. Serve signed files from a static origin.
 - Sandboxed custom store adapters (`crates/store-extension`, `Runner::Extension`) expose `store.*` hooks (`store.descriptor`, `store.login_flow`, `store.login`, `store.logout`, `store.games`, `store.extra_info`, `store.install_info`, `store.updatable_games`, `store.download_plan`, `store.launch_plan`, `store.after_exit`), Mode 1 `irori-depot` downloads with redirect/SSRF/fs_guard enforcement, Mode 2 confined launches, and `--extension-auth` ephemeral WebView sign-in via `crates/sign-in`.
 - All 5 non-store hooks (`launch.before`, `metadata.resolve`, `artwork.search`, `feed.items`, `collection.filter`) and all 4 declarative UI slots (`game_card_badge`, `game_page_section`, `sidebar_page`, `bigpicture_shelf`) are wired end to end with offline unit, GPUI, and real-binary `irori-ext-host` E2E tests.
 - Mediated host APIs (`host.http.fetch`, `host.kv.*`, `host.secrets.*`, `host.fs.*`), `ConsentStore` SHA-256 verification and per-host revocation, DX CLI (`irori ext new/check/build` + `irori.d.ts`), and `--ext-dev <dir>` ephemeral session consent live in `crates/extensions`.

@@ -8,7 +8,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 
 | Route | Deep link (`irori://`) | Shortcut (`actions.rs`) | View struct and entrypoint | Package | Lifecycle and primary collaborators |
 | --- | --- | --- | --- | --- | --- |
-| `Route::Library` | `irori://library` | `Ctrl+1` | `LibraryView` (`crates/feature-library/src/view.rs`) | `irori-library` | Stays mounted while open; clears inactive caches on leave. Routing in `crates/irori/src/routing.rs`. |
+| `Route::Library` | `irori://library` | `Ctrl+1` | `LibraryView` (`crates/feature-library/src/view.rs`) | `irori-library` | An optional sidebar page can replace the library for this session. The library shortcut restores the built-in view. Routing in `crates/irori/src/routing.rs`. |
 | `Route::Game` | `irori://game/<id>`, `irori://open/<id>` | None | `GamePage` (`crates/feature-game/src/page/mod.rs`) | `irori-game` | Rebuilt per visit; clears media caches on leave. Uses `irori-services`, `irori-extras`, `irori-mods`. |
 | `Route::Downloads` | `irori://downloads`, `irori://updates` | `Ctrl+2` | `DownloadsView` (`crates/feature-downloads/src/downloads/mod.rs`) | `irori-downloads` | Evicted on leave when idle (keeps `DownloadsMemory`); deferred eviction while busy. |
 | `Route::Stores` | `irori://stores`, `irori://accounts` | `Ctrl+3`, `Ctrl+5` | `StoresView` (`crates/feature-manage/src/stores.rs`) | `irori-manage` | Evicted on leave (keeps `StoresMemory`); collapses outer sidebar. Also handles `settings/accounts`. Hosts optional `irori-discover`, `irori-emulators` (Recomp), `irori-feature-mods`, and `irori-extensions-ui` (Installed Addons & Community Catalog) sub-tabs via `irori_ui::hooks`. |
@@ -56,6 +56,7 @@ Defined in `crates/irori/src/actions.rs` (on macOS `Ctrl` maps to `Cmd` via `pri
 | --- | --- | --- |
 | Go back / forward | `alt-left`, `alt-right` | `cmd-[`, `cmd-]` |
 | Open command palette | `ctrl-k`, `ctrl-p` | `cmd-k`, `cmd-p` |
+| Desktop extension commands assigned for this session | `ctrl-shift-j`..`ctrl-shift-l` | `cmd-shift-j`..`cmd-shift-l` |
 | Switch top-level routes | `ctrl-1`..`ctrl-7`, `ctrl-,` | `cmd-1`..`cmd-7`, `cmd-,` |
 | Refresh library | `ctrl-r`, `f5` | `cmd-r`, `f5` |
 | Toggle sidebar | `ctrl-b` | `cmd-b` |

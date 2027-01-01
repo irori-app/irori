@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "id": "irori.community",
+  "name": "Irori Community",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "feed.items"
+  ],
+  "permissions": {
+    "hosts": [
+      "https://api.github.com",
+      "https://github.com"
+    ]
+  }
+}

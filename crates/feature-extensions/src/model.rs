@@ -67,13 +67,20 @@ impl AddonsSnapshot {
         if tab == AddonsTab::Packs {
             return Vec::new();
         }
-        let q = query.trim().to_ascii_lowercase();
+        let q = query.trim().to_lowercase();
         self.extensions
             .iter()
             .filter(|ext| {
                 q.is_empty()
-                    || ext.manifest.name.to_ascii_lowercase().contains(&q)
-                    || ext.manifest.id.to_ascii_lowercase().contains(&q)
+                    || ext.manifest.name.to_lowercase().contains(&q)
+                    || ext.manifest.id.to_lowercase().contains(&q)
+                    || ext.manifest.commands.iter().any(|cmd| {
+                        cmd.label.to_lowercase().contains(&q)
+                            || cmd.labels.values().any(|v| v.to_lowercase().contains(&q))
+                    })
+                    || crate::view::runtime::destinations(&ext.manifest)
+                        .to_lowercase()
+                        .contains(&q)
             })
             .collect()
     }
@@ -83,13 +90,14 @@ impl AddonsSnapshot {
         if tab == AddonsTab::Extensions {
             return Vec::new();
         }
-        let q = query.trim().to_ascii_lowercase();
+        let q = query.trim().to_lowercase();
         self.packs
             .iter()
             .filter(|pack| {
                 q.is_empty()
-                    || pack.manifest.name.to_ascii_lowercase().contains(&q)
-                    || pack.manifest.id.to_ascii_lowercase().contains(&q)
+                    || pack.manifest.name.to_lowercase().contains(&q)
+                    || pack.manifest.id.to_lowercase().contains(&q)
+                    || pack.manifest.author.to_lowercase().contains(&q)
             })
             .collect()
     }
@@ -151,7 +159,7 @@ pub fn capability_items(
 ) -> Vec<CapabilityItem> {
     let is_added = |flag: &str| diff.is_some_and(|d| d.added_flags.iter().any(|f| f == flag));
     let mut items = Vec::new();
-    let specs: [(&str, &str, bool, bool); 7] = [
+    let specs = [
         (
             "store_adapter",
             "settings.addons.perm.store_adapter",
@@ -181,6 +189,66 @@ pub fn capability_items(
             "metadata_write",
             "settings.addons.perm.metadata_write",
             perms.metadata_write,
+            true,
+        ),
+        (
+            "library_write",
+            "settings.addons.perm.library_write",
+            perms.library_write,
+            true,
+        ),
+        (
+            "collections_read",
+            "settings.addons.perm.collections_read",
+            perms.collections_read,
+            true,
+        ),
+        (
+            "collections_write",
+            "settings.addons.perm.collections_write",
+            perms.collections_write,
+            true,
+        ),
+        (
+            "achievements_read",
+            "settings.addons.perm.achievements_read",
+            perms.achievements_read,
+            true,
+        ),
+        (
+            "achievements_write",
+            "settings.addons.perm.achievements_write",
+            perms.achievements_write,
+            true,
+        ),
+        (
+            "sessions_read",
+            "settings.addons.perm.sessions_read",
+            perms.sessions_read,
+            true,
+        ),
+        (
+            "sessions_write",
+            "settings.addons.perm.sessions_write",
+            perms.sessions_write,
+            true,
+        ),
+        (
+            "downloads_read",
+            "settings.addons.perm.downloads_read",
+            perms.downloads_read,
+            true,
+        ),
+        (
+            "downloads_control",
+            "settings.addons.perm.downloads_control",
+            perms.downloads_control,
+            true,
+        ),
+        (
+            "game_events",
+            "settings.addons.perm.game_events",
+            perms.game_events,
             true,
         ),
         (
@@ -230,7 +298,7 @@ pub(crate) fn is_update(installed: &str, offered: &str) -> bool {
         semver::Version::parse(installed),
         semver::Version::parse(offered),
     ) {
-        (Ok(old), Ok(new)) => new.cmp_precedence(&old).is_gt(),
+        (Ok(old), Ok(new)) => new.pre.is_empty() && new.cmp_precedence(&old).is_gt(),
         _ => false,
     }
 }

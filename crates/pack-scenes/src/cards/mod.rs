@@ -324,7 +324,12 @@ impl<R> Book<R> {
                 "invalid component identity {key}"
             );
             ensure!(
-                r.provider.as_deref().is_none_or(provider),
+                r.provider
+                    .as_deref()
+                    .is_none_or(|name| name.split_once(':').map_or_else(
+                        || provider(name),
+                        |(ext, id)| provider(ext) && identifier(id)
+                    )),
                 "invalid provider in {key}"
             );
             ensure!(

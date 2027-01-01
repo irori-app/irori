@@ -169,7 +169,7 @@ impl Sheet {
     }
 }
 
-pub(super) fn open_listing(
+pub(crate) fn open_listing(
     id: String,
     catalog: Option<Arc<VerifiedCatalog>>,
     root: Option<RootPayload>,
@@ -196,21 +196,28 @@ pub(super) fn open_listing(
     let access = match e.kind {
         AddonKind::Pack => t("settings.addons.perm.none").to_string(),
         AddonKind::Extension => {
-            let note = t("manage.addons.details.review");
-            if details.permission_purpose.trim().is_empty() {
-                note.to_string()
-            } else {
-                format!("{}\n{note}", details.permission_purpose)
+            let mut lines = Vec::new();
+            if !details.permission_purpose.trim().is_empty() {
+                lines.push(details.permission_purpose.clone());
             }
+            if let Some(p) = e.permissions.as_deref() {
+                lines.extend(permission_lines(p, &p.hosts));
+            }
+            lines.push(t("manage.addons.details.review").to_string());
+            lines.join("\n")
         }
     };
     let card = e.clone();
+    let source = irori_extensions::catalog_download::display_origin(&e.download_url);
     let preview = Rc::new(move |cx: &App| {
         let mut col = v_flex().gap_2().w_full();
         if card.seed.is_some() {
             col = col.child(render_helpers::render_entry_header_strip(&card, cx));
         }
         col = col.child(render_helpers::render_badges_row(&card, false));
+        if let Some(origin) = &source {
+            col = col.child(muted_sm(origin.clone(), cx).min_w_0().truncate());
+        }
         if let Some(r) = critical.as_ref() {
             let msg = render_helpers::revocation_copy(true, &card.id, &card.version, &r.reason);
             col = col.child(status_banner(
@@ -239,7 +246,12 @@ pub(super) fn open_listing(
         access,
         preview,
         diagnostic: None,
-        origin: t("manage.addons.details.verified"),
+        origin: format!(
+            "{} · {} B",
+            t("manage.addons.details.verified"),
+            irori_ui::i18n::format_int(e.size_bytes)
+        )
+        .into(),
         revoked,
     };
     let apply = irori_ui::hooks::pack_apply_callbacks(cx);
@@ -275,8 +287,10 @@ fn extension_report(ext: &InstalledExtensionInfo) -> String {
     }).to_string()
 }
 
-pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &mut App) {
-    let p = &ext.manifest.permissions;
+pub(crate) fn permission_lines(
+    p: &irori_extensions::ExtensionPermissions,
+    hosts: &[String],
+) -> Vec<String> {
     let mut lines = capability_items(p, None)
         .into_iter()
         .map(|a| t(a.key).to_string())
@@ -290,26 +304,71 @@ pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &m
             .to_string(),
         );
     }
-    for host in ext.effective_hosts() {
-        lines.push(t_args("settings.addons.perm.host", &[("host", &host)]).to_string());
+    if !p.peers.is_empty() {
+        lines.push(
+            t_args(
+                "settings.addons.perm.peers",
+                &[("peers", &p.peers.join(", "))],
+            )
+            .to_string(),
+        );
+    }
+    if !p.fs_read_roots.is_empty() {
+        lines.push(
+            t_args(
+                "settings.addons.perm.fs_roots",
+                &[("roots", &p.fs_read_roots.join(", "))],
+            )
+            .to_string(),
+        );
+    }
+    if !p.launch_uri_schemes.is_empty() {
+        lines.push(
+            t_args(
+                "settings.addons.perm.uri_schemes",
+                &[("schemes", &p.launch_uri_schemes.join(", "))],
+            )
+            .to_string(),
+        );
+    }
+    for host in hosts {
+        lines.push(t_args("settings.addons.perm.host", &[("host", host)]).to_string());
     }
     if lines.is_empty() {
         lines.push(t("settings.addons.perm.none").to_string());
     }
-    let key = status_label_key(&ext.status);
+    lines
+}
+
+pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &mut App) {
+    let p = &ext.manifest.permissions;
+    let lines = permission_lines(p, &ext.effective_hosts());
+    let key = if matches!(ext.status, irori_extensions::ExtensionStatus::Active)
+        && irori_ui::backend(cx).ext_host.host_failure().is_some()
+    {
+        "addons.mix.missing"
+    } else {
+        status_label_key(&ext.status)
+    };
     let sheet = Sheet {
         id: ext.manifest.id.clone(),
         title: ext.manifest.name.clone(),
         kind: AddonKind::Extension,
         version: ext.manifest.version.clone(),
         author: String::new(),
-        description: String::new(),
+        description: crate::view::runtime::destinations(&ext.manifest),
         details: ReleaseDetails {
             compatibility: format!("API {}", ext.manifest.api_version),
             ..Default::default()
         },
         origin: if ext.bundle_dir.as_os_str().is_empty() {
             SharedString::new_static("--ext-dev")
+        } else if ext.grant.as_ref().is_some_and(|grant| {
+            grant.catalog_zip_sha256.is_some()
+                && grant.bundle_sha256 == ext.bundle_sha256
+                && grant.version == ext.manifest.version
+        }) {
+            t("manage.addons.details.verified")
         } else {
             t("settings.addons.status.installed")
         },

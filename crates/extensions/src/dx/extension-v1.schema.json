@@ -38,6 +38,49 @@
       "minLength": 1,
       "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
     },
+    "commands": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "action_id",
+          "label"
+        ],
+        "properties": {
+          "target": {
+            "enum": [
+              "palette",
+              "game_menu"
+            ]
+          },
+          "action_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "labels": {
+            "type": "object",
+            "maxProperties": 24,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9_-]{1,24}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        }
+      }
+    },
     "events": {
       "type": "array",
       "maxItems": 64,
@@ -53,7 +96,11 @@
               "feed.items",
               "launch.before",
               "ui.slot",
-              "ui.action"
+              "ui.action",
+              "game.started",
+              "game.exited",
+              "game.installed",
+              "game.updated"
             ]
           },
           {
@@ -73,6 +120,46 @@
           "type": "boolean",
           "default": false
         },
+        "library_write": {
+          "type": "boolean",
+          "default": false
+        },
+        "collections_read": {
+          "type": "boolean",
+          "default": false
+        },
+        "collections_write": {
+          "type": "boolean",
+          "default": false
+        },
+        "achievements_read": {
+          "type": "boolean",
+          "default": false
+        },
+        "achievements_write": {
+          "type": "boolean",
+          "default": false
+        },
+        "sessions_read": {
+          "type": "boolean",
+          "default": false
+        },
+        "sessions_write": {
+          "type": "boolean",
+          "default": false
+        },
+        "downloads_read": {
+          "type": "boolean",
+          "default": false
+        },
+        "downloads_control": {
+          "type": "boolean",
+          "default": false
+        },
+        "game_events": {
+          "type": "boolean",
+          "default": false
+        },
         "pre_launch_hook": {
           "type": "boolean",
           "default": false
@@ -88,6 +175,17 @@
         "secrets": {
           "type": "boolean",
           "default": false
+        },
+        "peers": {
+          "type": "array",
+          "default": [],
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 108,
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*@(0|[1-9][0-9]*)$"
+          }
         },
         "multi_account": {
           "type": "boolean",
@@ -106,11 +204,9 @@
         "ui_slots": {
           "type": "array",
           "items": {
-            "enum": [
-              "game_card_badge",
-              "game_page_section",
-              "sidebar_page",
-              "bigpicture_shelf"
+            "anyOf": [
+              { "enum": ["game_card_badge", "game_page_section", "sidebar_page", "bigpicture_shelf"] },
+              { "type": "string", "pattern": "^slot:[a-z0-9_.-]{1,48}$" }
             ]
           },
           "default": []
@@ -132,6 +228,24 @@
           "default": []
         }
       },
+      "if": {
+        "anyOf": [
+          { "required": ["library_write"], "properties": { "library_write": { "const": true } } },
+          { "required": ["collections_read"], "properties": { "collections_read": { "const": true } } },
+          { "required": ["collections_write"], "properties": { "collections_write": { "const": true } } },
+          { "required": ["achievements_read"], "properties": { "achievements_read": { "const": true } } },
+          { "required": ["achievements_write"], "properties": { "achievements_write": { "const": true } } },
+          { "required": ["sessions_read"], "properties": { "sessions_read": { "const": true } } },
+          { "required": ["sessions_write"], "properties": { "sessions_write": { "const": true } } },
+          { "required": ["downloads_read"], "properties": { "downloads_read": { "const": true } } },
+          { "required": ["downloads_control"], "properties": { "downloads_control": { "const": true } } },
+          { "required": ["game_events"], "properties": { "game_events": { "const": true } } }
+        ]
+      },
+      "then": {
+        "required": ["library_read"],
+        "properties": { "library_read": { "const": true } }
+      },
       "additionalProperties": false
     },
     "options": {
@@ -139,6 +253,23 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "required": ["events"],
+        "properties": {
+          "events": { "contains": { "enum": ["game.started", "game.exited", "game.installed", "game.updated"] } }
+        }
+      },
+      "then": {
+        "required": ["permissions"],
+        "properties": {
+          "permissions": {
+            "required": ["game_events", "library_read"],
+            "properties": { "game_events": { "const": true }, "library_read": { "const": true } }
+          }
+        }
+      }
+    },
     {
       "if": {
         "required": [

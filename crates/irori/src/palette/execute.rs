@@ -29,7 +29,16 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);
         }),
         P::ToggleFullscreen => window.toggle_fullscreen(),
-        P::AddGame => window.defer(cx, irori_import_dialogs::open_add_game_dialog),
+        P::AddGame => window.defer(cx, |w, cx| {
+            #[cfg(feature = "feature-extensions")]
+            irori_extensions_ui::slot_host::placement::add_game(
+                irori_import_dialogs::open_add_game_dialog,
+                w,
+                cx,
+            );
+            #[cfg(not(feature = "feature-extensions"))]
+            irori_import_dialogs::open_add_game_dialog(w, cx);
+        }),
         #[cfg(feature = "feature-wine")]
         P::NewWinePrefix => window.defer(cx, irori_wine::open_new_prefix_modal),
         P::ImportGogInstallers => window.defer(cx, irori_game::open_import_installers_dialog),
@@ -112,6 +121,18 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             navigate_clear_addon(Route::Downloads, cx);
         }
         P::AppUpdateTerminal => irori_ui::app_update::run_update_in_terminal(window, cx),
+        #[cfg(feature = "feature-extensions")]
+        P::ExtensionCommand(action) => {
+            irori_extensions_ui::slot_host::run_palette_command(action, window, cx)
+        }
+        #[cfg(feature = "feature-extensions")]
+        P::ExtensionCollection(preset) => {
+            if !irori_ui::models::viewer_mode(cx) {
+                show_library_after(cx, |cx| {
+                    super::collection_presets::toggle_collection_preset(preset, cx)
+                });
+            }
+        }
         P::OpenAddons => {
             irori_manage::request_stores_tab("addons", cx);
             navigate_clear_addon(Route::Stores, cx);
@@ -273,6 +294,8 @@ fn open_game_mods_sheet(id: irori_core::GameId, window: &mut Window, cx: &mut Ap
 }
 
 fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
+    #[cfg(feature = "feature-extensions")]
+    irori_extensions_ui::slot_host::desk_keys::restore_library(cx);
     f(cx);
     navigate_clear_addon(Route::Library, cx);
 }

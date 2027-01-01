@@ -128,6 +128,8 @@ pub(super) async fn publish(
         ext_id: report.ext_id.clone(),
         version: report.version.clone(),
         bundle_sha256: report.bundle_sha256.clone(),
+        catalog_zip_sha256: None,
+        catalog_manifest_sha256: None,
         granted_permissions: report.permissions.clone(),
         revoked_hosts: prior.map(|g| g.revoked_hosts.clone()).unwrap_or_default(),
         granted_at_unix: 0,

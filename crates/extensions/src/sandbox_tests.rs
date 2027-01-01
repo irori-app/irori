@@ -250,9 +250,10 @@ async fn factory_falls_back_when_linux_wrapper_exits_after_spawn_before_ping() {
         linux_root_entries: Vec::new(),
     };
 
-    let worker = crate::ext_host::factory::spawn_worker_for_probe(&fake_worker, &probe)
+    let (worker, mode) = crate::ext_host::factory::spawn_worker_for_probe(&fake_worker, &probe)
         .await
         .expect("factory must fall back to hardened worker after wrapper EOF");
+    assert_eq!(mode, "process_hardening");
     let ping = worker
         .client
         .call(
