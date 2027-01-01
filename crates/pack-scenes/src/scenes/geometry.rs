@@ -215,39 +215,21 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
         if let Some(local) = self.choices.overrides.get(&node.id) {
             // Local controls can adjust visual properties but cannot erase a
             // native action or introduce a new hit target.
-            let mut local = *local;
-            local.hidden = None;
-            local.pivot_x = None;
-            local.pivot_y = None;
-            local.offset_x = None;
-            local.offset_y = None;
-            local.shift_x = None;
-            local.shift_y = None;
-            local.span = None;
-            local.grid_row = None;
-            local.grid_column = None;
-            local.row_span = None;
-
-            local.cell_min = None;
-            local.pin_banner = None;
-            local.deck = None;
-            local.region = None;
-            local.picture = None;
-            local.legend = None;
-            local.mirror = None;
-            local.search_first = None;
-            local.separate = None;
-            local.widget = None;
-            local.art = None;
-            local.dock = None;
-            local.title_links = None;
-            local.spotlight = None;
-            local.rounding = None;
-            local.stroke = None;
-            local.tone = None;
-            local.x_percent = None;
-            local.y_percent = None;
-            let candidate = style.overlay(local);
+            let candidate = style.overlay(Style {
+                order: local.order,
+                align: local.align,
+                gap: local.gap,
+                inset: local.inset,
+                width_percent: local.width_percent,
+                min_width: local.min_width,
+                max_width: local.max_width,
+                height: local.height,
+                aspect: local.aspect,
+                columns: local.columns,
+                stack_below_rem: local.stack_below_rem,
+                badge: local.badge,
+                ..Style::default()
+            });
             if candidate.check(node.kind).is_ok() {
                 style = candidate;
                 source = Source::Local;

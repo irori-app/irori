@@ -143,35 +143,22 @@ impl DesktopLayout {
         }
     }
 
-    pub fn permitted(mut self, follow: PackLayoutPrefs) -> Self {
-        if !follow.overlay_style {
-            self.overlay = None;
+    pub fn permitted(self, follow: PackLayoutPrefs) -> Self {
+        Self {
+            overlay: self.overlay.filter(|_| follow.overlay_style),
+            transitions: self.transitions.filter(|_| follow.transitions),
+            game_page: self.game_page.filter(|_| follow.game_page),
+            typography: self.typography.filter(|_| follow.typography),
+            surfaces: if follow.surfaces {
+                self.surfaces
+            } else {
+                SurfaceHints::default()
+            },
+            density: self.density.filter(|_| follow.density),
+            sidebar_rem: self.sidebar_rem.filter(|_| follow.sidebar),
+            radius: self.radius.filter(|_| follow.radius),
+            lift: self.lift.filter(|_| follow.lift),
         }
-        if !follow.transitions {
-            self.transitions = None;
-        }
-        if !follow.game_page {
-            self.game_page = None;
-        }
-        if !follow.typography {
-            self.typography = None;
-        }
-        if !follow.surfaces {
-            self.surfaces = SurfaceHints::default();
-        }
-        if !follow.density {
-            self.density = None;
-        }
-        if !follow.sidebar {
-            self.sidebar_rem = None;
-        }
-        if !follow.radius {
-            self.radius = None;
-        }
-        if !follow.lift {
-            self.lift = None;
-        }
-        self
     }
 
     fn requested(self, d: &DesktopPackConfig) -> [bool; 4] {

@@ -146,159 +146,75 @@ pub(crate) fn strip_typescript(source: &str) -> Result<String> {
 }
 
 fn lex(source: &str) -> Result<Vec<Tok>> {
-    let chars: Vec<char> = source.chars().collect();
+    use TokKind::*;
+    let mut chars = source.chars().peekable();
     let mut out = Vec::new();
-    let mut i = 0;
-
-    while let Some(&ch) = chars.get(i) {
-        if ch == '\n' {
-            out.push(Tok {
-                kind: TokKind::Newline,
-                text: "\n".into(),
-            });
-            i += 1;
-        } else if ch.is_whitespace() {
-            let mut s = String::new();
-            while let Some(&c) = chars.get(i) {
-                if c.is_whitespace() && c != '\n' {
-                    s.push(c);
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            out.push(Tok {
-                kind: TokKind::Space,
-                text: s,
-            });
-        } else if ch == '/' && chars.get(i + 1) == Some(&'/') {
-            i += 2;
-            while let Some(&c) = chars.get(i) {
-                if c == '\n' {
-                    break;
-                }
-                i += 1;
-            }
-        } else if ch == '/' && chars.get(i + 1) == Some(&'*') {
-            i += 2;
-            let mut closed = false;
-            while let Some(&c) = chars.get(i) {
-                if c == '*' && chars.get(i + 1) == Some(&'/') {
-                    closed = true;
-                    i += 2;
-                    break;
-                }
-                if c == '\n' {
-                    out.push(Tok {
-                        kind: TokKind::Newline,
-                        text: "\n".into(),
-                    });
-                }
-                i += 1;
-            }
-            ensure!(closed, "unterminated block comment in TypeScript source");
-        } else if ch == '\'' || ch == '"' {
-            let quote = ch;
-            let mut s = String::new();
-            s.push(ch);
-            i += 1;
-            let mut closed = false;
-            while let Some(&c) = chars.get(i) {
-                s.push(c);
-                if c == '\\' {
-                    if let Some(&esc) = chars.get(i + 1) {
-                        s.push(esc);
-                        i += 2;
-                        continue;
-                    }
-                } else if c == quote {
-                    closed = true;
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-            ensure!(closed, "unterminated string literal in TypeScript source");
-            out.push(Tok {
-                kind: TokKind::Str,
-                text: s,
-            });
-        } else if ch == '`' {
-            let mut s = String::new();
-            s.push(ch);
-            i += 1;
-            let mut closed = false;
-            while let Some(&c) = chars.get(i) {
-                s.push(c);
-                if c == '\\' {
-                    if let Some(&esc) = chars.get(i + 1) {
-                        s.push(esc);
-                        i += 2;
-                        continue;
-                    }
-                } else if c == '`' {
-                    closed = true;
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-            ensure!(closed, "unterminated template literal in TypeScript source");
-            out.push(Tok {
-                kind: TokKind::Template,
-                text: s,
-            });
-        } else if ch.is_ascii_digit() {
-            let mut s = String::new();
-            while let Some(&c) = chars.get(i) {
-                if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') {
-                    s.push(c);
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            out.push(Tok {
-                kind: TokKind::Number,
-                text: s,
-            });
-        } else if ch.is_ascii_alphabetic() || matches!(ch, '_' | '$') {
-            let mut s = String::new();
-            while let Some(&c) = chars.get(i) {
-                if c.is_ascii_alphanumeric() || matches!(c, '_' | '$') {
-                    s.push(c);
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            out.push(Tok {
-                kind: TokKind::Ident,
-                text: s,
-            });
-        } else {
-            // Multi-char operators relevant to grammar disambiguation.
-            let two = chars
-                .get(i + 1)
-                .map(|&b| format!("{ch}{b}"))
-                .unwrap_or_default();
-            if matches!(
-                two.as_str(),
-                "=>" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "??"
-            ) {
+    while let Some(ch) = chars.next() {
+        if ch == '/'
+            && crate::lex::comment(&mut chars, "TypeScript source", || {
                 out.push(Tok {
-                    kind: TokKind::Punct,
-                    text: two,
+                    kind: Newline,
+                    text: "\n".into(),
                 });
-                i += 2;
-            } else {
-                out.push(Tok {
-                    kind: TokKind::Punct,
-                    text: ch.to_string(),
-                });
-                i += 1;
-            }
+            })?
+        {
+            continue;
         }
+        let mut text = String::from(ch);
+        let kind = match ch {
+            '\n' => Newline,
+            c if c.is_whitespace() => {
+                while let Some(c) = chars.next_if(|&c| c.is_whitespace() && c != '\n') {
+                    text.push(c);
+                }
+                Space
+            }
+            '\'' | '"' | '`' => {
+                let (kind, name) = if ch == '`' {
+                    (Template, "template")
+                } else {
+                    (Str, "string")
+                };
+                ensure!(
+                    crate::lex::literal(&mut chars, ch, &mut text),
+                    "unterminated {name} literal in TypeScript source"
+                );
+                kind
+            }
+            c if c.is_ascii_digit() => {
+                while let Some(c) =
+                    chars.next_if(|&c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
+                {
+                    text.push(c);
+                }
+                Number
+            }
+            c if c.is_ascii_alphabetic() || matches!(c, '_' | '$') => {
+                while let Some(c) =
+                    chars.next_if(|&c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$'))
+                {
+                    text.push(c);
+                }
+                Ident
+            }
+            _ => {
+                // Multi-char operators relevant to grammar disambiguation.
+                if let Some(next) = chars.next_if(|&c| {
+                    matches!(
+                        (ch, c),
+                        ('=', '>')
+                            | ('=' | '!' | '<' | '>', '=')
+                            | ('&', '&')
+                            | ('|', '|')
+                            | ('?', '?')
+                    )
+                }) {
+                    text.push(next);
+                }
+                Punct
+            }
+        };
+        out.push(Tok { kind, text });
     }
     Ok(out)
 }
@@ -315,29 +231,13 @@ fn skip_ws(toks: &[Tok], mut idx: usize) -> usize {
 }
 
 fn prev_sig(toks: &[Tok], idx: usize) -> Option<&Tok> {
-    let mut k = idx;
-    while k > 0 {
-        k -= 1;
-        if let Some(t) = toks.get(k)
-            && !matches!(t.kind, TokKind::Space | TokKind::Newline)
-        {
-            return Some(t);
-        }
-    }
-    None
+    toks.get(prev_sig_idx(toks, idx)?)
 }
 
 fn prev_sig_idx(toks: &[Tok], idx: usize) -> Option<usize> {
-    let mut k = idx;
-    while k > 0 {
-        k -= 1;
-        if let Some(t) = toks.get(k)
-            && !matches!(t.kind, TokKind::Space | TokKind::Newline)
-        {
-            return Some(k);
-        }
-    }
-    None
+    toks.iter()
+        .take(idx)
+        .rposition(|t| !matches!(t.kind, TokKind::Space | TokKind::Newline))
 }
 
 fn is_stmt_start(toks: &[Tok], idx: usize) -> bool {

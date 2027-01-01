@@ -167,39 +167,73 @@ impl SceneState {
     }
 }
 
-/// Typed field reference in a pre-compiled data-binding expression.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FieldRef {
-    GameTitle,
-    GameSortTitle,
-    GameRunner,
-    GamePlatform,
-    GameDeveloper,
-    GamePublisher,
-    GameReleaseYear,
-    GameGenres,
-    GameTags,
-    GamePlaytimeMins,
-    GameLastPlayedDays,
-    GameIsInstalled,
-    GameIsFavourite,
-    GameIsRunning,
-    GameCriticScore,
-    GameAchievementsPct,
-    GameHasCover,
-    GameHasHero,
-    GameHasLogo,
-    GameHasIcon,
-    GameHasVideo,
-    LibraryTotalCount,
-    LibraryFilteredCount,
-    LibraryInstalledCount,
-    LibraryActiveFilter,
-    SessionClockHm,
-    SessionActiveDownloads,
-    SessionControllerConnected,
-    Option(String),
-    State(String),
+// The host snapshot and the closed set of accepted paths must agree.
+// Runtime access remains typed and exhaustively matched in EvalContext.
+macro_rules! bindings {
+    ($($group:ident: $snapshot:ident<$life:lifetime> {
+        $($field:ident: $ty:ty => $variant:ident,)+
+    })+) => {
+        $(
+            #[derive(Clone, Debug, Default)]
+            pub struct $snapshot<$life> {
+                $(pub $field: $ty,)+
+            }
+        )+
+
+        /// Typed field reference in a pre-compiled data-binding expression.
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub enum FieldRef {
+            $($($variant,)+)+
+            Option(String),
+            State(String),
+        }
+
+        impl FieldRef {
+            fn host_field(path: &str) -> Result<Self> {
+                match path {
+                    $($(concat!(stringify!($group), ".", stringify!($field)) => Ok(Self::$variant),)+)+
+                    _ => bail!("unknown data-binding path `{path}`"),
+                }
+            }
+        }
+    };
+}
+
+bindings! {
+    game: GameBinding<'a> {
+        title: &'a str => GameTitle,
+        sort_title: &'a str => GameSortTitle,
+        runner: &'a str => GameRunner,
+        platform: &'a str => GamePlatform,
+        developer: &'a str => GameDeveloper,
+        publisher: &'a str => GamePublisher,
+        release_year: Option<i32> => GameReleaseYear,
+        genres: &'a [String] => GameGenres,
+        tags: &'a [String] => GameTags,
+        playtime_mins: u64 => GamePlaytimeMins,
+        last_played_days: Option<u32> => GameLastPlayedDays,
+        is_installed: bool => GameIsInstalled,
+        is_favourite: bool => GameIsFavourite,
+        is_running: bool => GameIsRunning,
+        critic_score: Option<u8> => GameCriticScore,
+        achievements_pct: Option<u8> => GameAchievementsPct,
+        has_cover: bool => GameHasCover,
+        has_hero: bool => GameHasHero,
+        has_logo: bool => GameHasLogo,
+        has_icon: bool => GameHasIcon,
+        has_video: bool => GameHasVideo,
+    }
+    library: LibraryBinding<'a> {
+        total_count: usize => LibraryTotalCount,
+        filtered_count: usize => LibraryFilteredCount,
+        installed_count: usize => LibraryInstalledCount,
+        active_filter: &'a str => LibraryActiveFilter,
+    }
+    session: SessionBinding<'a> {
+        clock_hm: &'a str => SessionClockHm,
+        active_downloads: usize => SessionActiveDownloads,
+        controller_connected: bool => SessionControllerConnected,
+    }
 }
 
 impl FieldRef {
@@ -218,38 +252,7 @@ impl FieldRef {
             );
             return Ok(Self::State(key.to_owned()));
         }
-        let field = match path {
-            "game.title" => Self::GameTitle,
-            "game.sort_title" => Self::GameSortTitle,
-            "game.runner" => Self::GameRunner,
-            "game.platform" => Self::GamePlatform,
-            "game.developer" => Self::GameDeveloper,
-            "game.publisher" => Self::GamePublisher,
-            "game.release_year" => Self::GameReleaseYear,
-            "game.genres" => Self::GameGenres,
-            "game.tags" => Self::GameTags,
-            "game.playtime_mins" => Self::GamePlaytimeMins,
-            "game.last_played_days" => Self::GameLastPlayedDays,
-            "game.is_installed" => Self::GameIsInstalled,
-            "game.is_favourite" => Self::GameIsFavourite,
-            "game.is_running" => Self::GameIsRunning,
-            "game.critic_score" => Self::GameCriticScore,
-            "game.achievements_pct" => Self::GameAchievementsPct,
-            "game.has_cover" => Self::GameHasCover,
-            "game.has_hero" => Self::GameHasHero,
-            "game.has_logo" => Self::GameHasLogo,
-            "game.has_icon" => Self::GameHasIcon,
-            "game.has_video" => Self::GameHasVideo,
-            "library.total_count" => Self::LibraryTotalCount,
-            "library.filtered_count" => Self::LibraryFilteredCount,
-            "library.installed_count" => Self::LibraryInstalledCount,
-            "library.active_filter" => Self::LibraryActiveFilter,
-            "session.clock_hm" => Self::SessionClockHm,
-            "session.active_downloads" => Self::SessionActiveDownloads,
-            "session.controller_connected" => Self::SessionControllerConnected,
-            _ => bail!("unknown data-binding path `{path}`"),
-        };
-        Ok(field)
+        Self::host_field(path)
     }
 }
 
@@ -278,46 +281,6 @@ impl BoundValue<'_> {
 /// Typed host snapshot for evaluating `Expr` against the currently selected
 /// game, library summary, live session, author options, and local `scene.state`.
 #[derive(Clone, Debug, Default)]
-pub struct GameBinding<'a> {
-    pub title: &'a str,
-    pub sort_title: &'a str,
-    pub runner: &'a str,
-    pub platform: &'a str,
-    pub developer: &'a str,
-    pub publisher: &'a str,
-    pub release_year: Option<i32>,
-    pub genres: &'a [String],
-    pub tags: &'a [String],
-    pub playtime_mins: u64,
-    pub last_played_days: Option<u32>,
-    pub is_installed: bool,
-    pub is_favourite: bool,
-    pub is_running: bool,
-    pub critic_score: Option<u8>,
-    pub achievements_pct: Option<u8>,
-    pub has_cover: bool,
-    pub has_hero: bool,
-    pub has_logo: bool,
-    pub has_icon: bool,
-    pub has_video: bool,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct LibraryBinding<'a> {
-    pub total_count: usize,
-    pub filtered_count: usize,
-    pub installed_count: usize,
-    pub active_filter: &'a str,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct SessionBinding<'a> {
-    pub clock_hm: &'a str,
-    pub active_downloads: usize,
-    pub controller_connected: bool,
-}
-
-#[derive(Clone, Debug, Default)]
 pub struct EvalContext<'a> {
     pub game: Option<&'a GameBinding<'a>>,
     pub library: LibraryBinding<'a>,
@@ -328,99 +291,56 @@ pub struct EvalContext<'a> {
 
 impl<'a> EvalContext<'a> {
     pub fn resolve(&'a self, field: &FieldRef) -> BoundValue<'a> {
+        use BoundValue::{Bool, Null, Number, Str, StrList};
+        use FieldRef::*;
+        let game = self.game;
         match field {
-            FieldRef::GameTitle => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::Str(g.title)),
-            FieldRef::GameSortTitle => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::Str(g.sort_title)),
-            FieldRef::GameRunner => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::Str(g.runner)),
-            FieldRef::GamePlatform => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::Str(g.platform)),
-            FieldRef::GameDeveloper => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::Str(g.developer)),
-            FieldRef::GamePublisher => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::Str(g.publisher)),
-            FieldRef::GameReleaseYear => self
-                .game
+            GameTitle => game.map_or(Null, |g| Str(g.title)),
+            GameSortTitle => game.map_or(Null, |g| Str(g.sort_title)),
+            GameRunner => game.map_or(Null, |g| Str(g.runner)),
+            GamePlatform => game.map_or(Null, |g| Str(g.platform)),
+            GameDeveloper => game.map_or(Null, |g| Str(g.developer)),
+            GamePublisher => game.map_or(Null, |g| Str(g.publisher)),
+            GameReleaseYear => game
                 .and_then(|g| g.release_year)
-                .map_or(BoundValue::Null, |y| BoundValue::Number(f64::from(y))),
-            FieldRef::GameGenres => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::StrList(g.genres)),
-            FieldRef::GameTags => self
-                .game
-                .map_or(BoundValue::Null, |g| BoundValue::StrList(g.tags)),
-            FieldRef::GamePlaytimeMins => self.game.map_or(BoundValue::Null, |g| {
-                BoundValue::Number(g.playtime_mins as f64)
-            }),
-            FieldRef::GameLastPlayedDays => self
-                .game
+                .map_or(Null, |v| Number(f64::from(v))),
+            GameGenres => game.map_or(Null, |g| StrList(g.genres)),
+            GameTags => game.map_or(Null, |g| StrList(g.tags)),
+            GamePlaytimeMins => game.map_or(Null, |g| Number(g.playtime_mins as f64)),
+            GameLastPlayedDays => game
                 .and_then(|g| g.last_played_days)
-                .map_or(BoundValue::Null, |d| BoundValue::Number(f64::from(d))),
-            FieldRef::GameIsInstalled => self.game.map_or(BoundValue::Bool(false), |g| {
-                BoundValue::Bool(g.is_installed)
-            }),
-            FieldRef::GameIsFavourite => self.game.map_or(BoundValue::Bool(false), |g| {
-                BoundValue::Bool(g.is_favourite)
-            }),
-            FieldRef::GameIsRunning => self
-                .game
-                .map_or(BoundValue::Bool(false), |g| BoundValue::Bool(g.is_running)),
-            FieldRef::GameCriticScore => self
-                .game
+                .map_or(Null, |v| Number(f64::from(v))),
+            GameIsInstalled => Bool(game.is_some_and(|g| g.is_installed)),
+            GameIsFavourite => Bool(game.is_some_and(|g| g.is_favourite)),
+            GameIsRunning => Bool(game.is_some_and(|g| g.is_running)),
+            GameCriticScore => game
                 .and_then(|g| g.critic_score)
-                .map_or(BoundValue::Null, |s| BoundValue::Number(f64::from(s))),
-            FieldRef::GameAchievementsPct => self
-                .game
+                .map_or(Null, |v| Number(f64::from(v))),
+            GameAchievementsPct => game
                 .and_then(|g| g.achievements_pct)
-                .map_or(BoundValue::Null, |p| BoundValue::Number(f64::from(p))),
-            FieldRef::GameHasCover => self
-                .game
-                .map_or(BoundValue::Bool(false), |g| BoundValue::Bool(g.has_cover)),
-            FieldRef::GameHasHero => self
-                .game
-                .map_or(BoundValue::Bool(false), |g| BoundValue::Bool(g.has_hero)),
-            FieldRef::GameHasLogo => self
-                .game
-                .map_or(BoundValue::Bool(false), |g| BoundValue::Bool(g.has_logo)),
-            FieldRef::GameHasIcon => self
-                .game
-                .map_or(BoundValue::Bool(false), |g| BoundValue::Bool(g.has_icon)),
-            FieldRef::GameHasVideo => self
-                .game
-                .map_or(BoundValue::Bool(false), |g| BoundValue::Bool(g.has_video)),
-            FieldRef::LibraryTotalCount => BoundValue::Number(self.library.total_count as f64),
-            FieldRef::LibraryFilteredCount => {
-                BoundValue::Number(self.library.filtered_count as f64)
-            }
-            FieldRef::LibraryInstalledCount => {
-                BoundValue::Number(self.library.installed_count as f64)
-            }
-            FieldRef::LibraryActiveFilter => BoundValue::Str(self.library.active_filter),
-            FieldRef::SessionClockHm => BoundValue::Str(self.session.clock_hm),
-            FieldRef::SessionActiveDownloads => {
-                BoundValue::Number(self.session.active_downloads as f64)
-            }
-            FieldRef::SessionControllerConnected => {
-                BoundValue::Bool(self.session.controller_connected)
-            }
-            FieldRef::Option(key) => match self.options.and_then(|m| m.get(key)) {
-                Some(Value::Bool(b)) => BoundValue::Bool(*b),
-                Some(Value::Number(n)) => n.as_f64().map_or(BoundValue::Null, BoundValue::Number),
-                Some(Value::String(s)) => BoundValue::Str(s.as_str()),
-                _ => BoundValue::Null,
+                .map_or(Null, |v| Number(f64::from(v))),
+            GameHasCover => Bool(game.is_some_and(|g| g.has_cover)),
+            GameHasHero => Bool(game.is_some_and(|g| g.has_hero)),
+            GameHasLogo => Bool(game.is_some_and(|g| g.has_logo)),
+            GameHasIcon => Bool(game.is_some_and(|g| g.has_icon)),
+            GameHasVideo => Bool(game.is_some_and(|g| g.has_video)),
+            LibraryTotalCount => Number(self.library.total_count as f64),
+            LibraryFilteredCount => Number(self.library.filtered_count as f64),
+            LibraryInstalledCount => Number(self.library.installed_count as f64),
+            LibraryActiveFilter => Str(self.library.active_filter),
+            SessionClockHm => Str(self.session.clock_hm),
+            SessionActiveDownloads => Number(self.session.active_downloads as f64),
+            SessionControllerConnected => Bool(self.session.controller_connected),
+            Option(key) => match self.options.and_then(|m| m.get(key)) {
+                Some(Value::Bool(b)) => Bool(*b),
+                Some(Value::Number(n)) => n.as_f64().map_or(Null, Number),
+                Some(Value::String(s)) => Str(s.as_str()),
+                _ => Null,
             },
-            FieldRef::State(key) => match self.state.and_then(|s| s.get(key)) {
-                Some(StateValue::Bool(b)) => BoundValue::Bool(*b),
-                Some(StateValue::Enum(s)) => BoundValue::Str(s.as_str()),
-                None => BoundValue::Null,
+            State(key) => match self.state.and_then(|s| s.get(key)) {
+                Some(StateValue::Bool(b)) => Bool(*b),
+                Some(StateValue::Enum(s)) => Str(s.as_str()),
+                None => Null,
             },
         }
     }
@@ -551,145 +471,85 @@ enum Token {
 
 fn tokenize(input: &str) -> Result<Vec<Token>> {
     let mut out = Vec::new();
-    let chars: Vec<char> = input.chars().collect();
-    let mut i = 0;
-    while let Some(&ch) = chars.get(i) {
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
         if ch.is_whitespace() {
-            i += 1;
             continue;
         }
         ensure!(
             out.len() < MAX_EXPR_TOKENS,
             "expression exceeds {MAX_EXPR_TOKENS} tokens"
         );
-        match ch {
-            '(' => {
-                out.push(Token::LParen);
-                i += 1;
-            }
-            ')' => {
-                out.push(Token::RParen);
-                i += 1;
-            }
-            '!' => {
-                if chars.get(i + 1) == Some(&'=') {
-                    out.push(Token::Ne);
-                    i += 2;
-                } else {
-                    out.push(Token::Not);
-                    i += 1;
-                }
-            }
-            '=' => {
+        let token = match ch {
+            '(' => Token::LParen,
+            ')' => Token::RParen,
+            '!' if chars.next_if_eq(&'=').is_some() => Token::Ne,
+            '!' => Token::Not,
+            '<' if chars.next_if_eq(&'=').is_some() => Token::Le,
+            '<' => Token::Lt,
+            '>' if chars.next_if_eq(&'=').is_some() => Token::Ge,
+            '>' => Token::Gt,
+            '=' | '&' | '|' => {
                 ensure!(
-                    chars.get(i + 1) == Some(&'='),
-                    "expected `==` in expression"
+                    chars.next_if_eq(&ch).is_some(),
+                    "expected `{ch}{ch}` in expression"
                 );
-                out.push(Token::Eq);
-                i += 2;
-            }
-            '&' => {
-                ensure!(
-                    chars.get(i + 1) == Some(&'&'),
-                    "expected `&&` in expression"
-                );
-                out.push(Token::And);
-                i += 2;
-            }
-            '|' => {
-                ensure!(
-                    chars.get(i + 1) == Some(&'|'),
-                    "expected `||` in expression"
-                );
-                out.push(Token::Or);
-                i += 2;
-            }
-            '<' => {
-                if chars.get(i + 1) == Some(&'=') {
-                    out.push(Token::Le);
-                    i += 2;
-                } else {
-                    out.push(Token::Lt);
-                    i += 1;
-                }
-            }
-            '>' => {
-                if chars.get(i + 1) == Some(&'=') {
-                    out.push(Token::Ge);
-                    i += 2;
-                } else {
-                    out.push(Token::Gt);
-                    i += 1;
+                match ch {
+                    '=' => Token::Eq,
+                    '&' => Token::And,
+                    _ => Token::Or,
                 }
             }
             '\'' | '"' => {
-                let quote = ch;
-                i += 1;
                 let mut buf = String::new();
-                let mut closed = false;
-                while let Some(&c) = chars.get(i) {
-                    if c == '\\' {
-                        let Some(&esc) = chars.get(i + 1) else {
-                            bail!("unterminated escape in expression string");
-                        };
-                        buf.push(esc);
-                        i += 2;
-                    } else if c == quote {
-                        closed = true;
-                        i += 1;
-                        break;
-                    } else {
-                        buf.push(c);
-                        i += 1;
+                loop {
+                    match chars.next() {
+                        Some(c) if c == ch => break,
+                        Some('\\') => buf.push(chars.next().ok_or_else(|| {
+                            anyhow::anyhow!("unterminated escape in expression string")
+                        })?),
+                        Some(c) => buf.push(c),
+                        None => bail!("unterminated string literal in expression"),
                     }
                 }
-                ensure!(closed, "unterminated string literal in expression");
-                out.push(Token::Str(buf));
+                Token::Str(buf)
             }
             c if c.is_ascii_digit()
-                || (c == '-' && chars.get(i + 1).is_some_and(char::is_ascii_digit)) =>
+                || (c == '-' && chars.peek().is_some_and(char::is_ascii_digit)) =>
             {
-                let mut buf = String::new();
-                buf.push(c);
-                i += 1;
-                let mut seen_dot = false;
-                while let Some(&d) = chars.get(i) {
-                    if d.is_ascii_digit() {
+                let mut buf = String::from(c);
+                while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                    buf.push(d);
+                }
+                if chars.next_if_eq(&'.').is_some() {
+                    buf.push('.');
+                    while let Some(d) = chars.next_if(char::is_ascii_digit) {
                         buf.push(d);
-                        i += 1;
-                    } else if d == '.' && !seen_dot {
-                        seen_dot = true;
-                        buf.push(d);
-                        i += 1;
-                    } else {
-                        break;
                     }
                 }
                 let n: f64 = buf
                     .parse()
                     .map_err(|_| anyhow::anyhow!("invalid number `{buf}` in expression"))?;
                 ensure!(n.is_finite(), "non-finite number in expression");
-                out.push(Token::Num(n));
+                Token::Num(n)
             }
             c if c.is_ascii_alphabetic() || c == '_' => {
-                let mut buf = String::new();
-                while let Some(&d) = chars.get(i) {
-                    if d.is_ascii_alphanumeric() || matches!(d, '_' | '.' | '-') {
-                        buf.push(d);
-                        i += 1;
-                    } else {
-                        break;
-                    }
+                let mut buf = String::from(c);
+                while let Some(d) =
+                    chars.next_if(|&d| d.is_ascii_alphanumeric() || matches!(d, '_' | '.' | '-'))
+                {
+                    buf.push(d);
                 }
                 match buf.as_str() {
-                    "true" => out.push(Token::Bool(true)),
-                    "false" => out.push(Token::Bool(false)),
-                    "in" => out.push(Token::In),
-                    _ => out.push(Token::Ident(buf)),
+                    "true" => Token::Bool(true),
+                    "false" => Token::Bool(false),
+                    "in" => Token::In,
+                    _ => Token::Ident(buf),
                 }
             }
             other => bail!("unexpected character `{other}` in expression"),
-        }
+        };
+        out.push(token);
     }
     Ok(out)
 }

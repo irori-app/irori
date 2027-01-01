@@ -6,9 +6,31 @@
 
 #![forbid(unsafe_code)]
 
+// Keep sparse serialization and overlay precedence in lockstep for every field.
+macro_rules! sparse_overlay {
+    ($(#[$doc:meta])* $name:ident { $($field:ident: $ty:ty,)+ }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        pub struct $name {
+            $(
+                #[serde(skip_serializing_if = "Option::is_none")]
+                pub $field: Option<$ty>,
+            )+
+        }
+
+        impl $name {
+            pub fn overlay(self, next: Self) -> Self {
+                Self { $($field: next.$field.or(self.$field),)+ }
+            }
+        }
+    };
+}
+
 pub mod cards;
 pub mod compiler;
 pub mod jsonc;
+mod lex;
 pub mod public_text;
 pub mod scenes;
 pub mod surfaces;

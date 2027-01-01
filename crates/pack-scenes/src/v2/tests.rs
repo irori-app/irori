@@ -162,3 +162,25 @@ fn enforces_v2_depth_and_layer_caps() {
         serde_json::from_value(json!({ "version": 2, "root": nested })).unwrap();
     assert!(too_deep.compile(Template::Library).is_err());
 }
+
+#[test]
+fn missing_game_and_expression_boundaries() {
+    let ctx = EvalContext::default();
+    assert_eq!(
+        ctx.resolve(&FieldRef::GameIsInstalled),
+        BoundValue::Bool(false)
+    );
+    assert_eq!(ctx.resolve(&FieldRef::GameTitle), BoundValue::Null);
+    let expr = Expr::parse(r#"-2.5 <= -2 && 3 >= 1 && "A\"B" == 'A"B' && !game.has_logo"#).unwrap();
+    assert!(expr.eval_bool(&ctx));
+    for invalid in [
+        "game.title = 'x'",
+        "'unfinished\\",
+        "-",
+        "1.2.3",
+        "true & false",
+        "true | false",
+    ] {
+        assert!(Expr::parse(invalid).is_err(), "{invalid}");
+    }
+}

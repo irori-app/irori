@@ -127,3 +127,20 @@ fn stack_distribution_preserves_order_and_rejects_impossible_spacing() {
         .width_percent = Some(99);
     assert!(distribute(&s).is_err());
 }
+
+#[test]
+fn style_overlay_preserves_explicit_false_zero_and_inherited_fields() {
+    use serde_json::json;
+    let base = Style {
+        hidden: Some(true),
+        gap: Some(2.),
+        inset: Some(1.),
+        ..Default::default()
+    };
+    let next = serde_json::from_value(json!({"hidden":false,"gap":0})).unwrap();
+    assert_eq!(
+        serde_json::to_value(base.overlay(next)).unwrap(),
+        json!({"hidden": false, "gap":0.0,"inset":1.0})
+    );
+    assert!(serde_json::from_value::<Style>(json!({"unknown":1})).is_err());
+}

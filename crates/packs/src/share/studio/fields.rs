@@ -4,7 +4,6 @@ use irori_settings_schema::settings::Density;
 
 use crate::{ThemeModePref, ThemeSeed};
 
-use super::super::Draft;
 use super::Design;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,10 +107,10 @@ impl FieldKey {
                 .mul_add(step, 0.)
                 .clamp(min, max)
         };
-        let seed = |d: &Draft| d.desktop.seed.clone();
-        if let Some(raw) = self.color(&seed(&design.draft)) {
+        if let Some(raw) = self.color(&design.draft.desktop.seed) {
             let next = orig
-                .and_then(|o| self.color(&seed(o)).map(str::to_owned))
+                .and_then(|o| self.color(&o.desktop.seed))
+                .map(str::to_owned)
                 .unwrap_or_else(|| cycle(raw, palette_colors));
             self.set_color(design, next);
             if self == Self::Background
@@ -144,21 +143,12 @@ impl FieldKey {
                 a.radius = da.map_or_else(|| number(a.radius, 1., 0., 24.), |o| o.radius);
             }
             Self::Lift => {
-                a.lift = da.map_or_else(
-                    || {
-                        number(
-                            a.lift,
-                            1.,
-                            0.,
-                            if design.controls.contains_key(&Target::Lift) {
-                                6.
-                            } else {
-                                12.
-                            },
-                        )
-                    },
-                    |o| o.lift,
-                );
+                let max = if design.controls.contains_key(&Target::Lift) {
+                    6.
+                } else {
+                    12.
+                };
+                a.lift = da.map_or_else(|| number(a.lift, 1., 0., max), |o| o.lift);
             }
             Self::Sidebar => {
                 a.sidebar = da
