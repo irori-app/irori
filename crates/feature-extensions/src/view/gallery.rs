@@ -1,4 +1,4 @@
-//! First-party shortcuts. Use isolated local examples only before a verified catalog is available.
+//! First-party shortcuts. Offline editing is independent of signed installs and updates.
 use super::*;
 use crate::trial_bar::cached_verified_catalog;
 use gpui_kit::{
@@ -143,21 +143,12 @@ pub(crate) fn matches_task(id: &str, query: &str, caption: &str) -> bool {
         .any(|p| p.id == id && matches(query, *p, caption))
 }
 
-pub(super) fn matching(query: &str, snapshot: &AddonsSnapshot, cx: &App) -> Vec<usize> {
+pub(super) fn matching(query: &str) -> Vec<usize> {
     let q = query.trim().to_lowercase();
-    let catalog = cached_verified_catalog(cx);
     PICKS
         .iter()
         .enumerate()
-        .filter_map(|(i, pick)| {
-            let visible = catalog.is_none()
-                || snapshot.find_extension(pick.id).is_some()
-                || catalog
-                    .as_ref()
-                    .and_then(|v| v.payload.find_pack(pick.id))
-                    .is_some_and(|e| e.kind == irori_packs::AddonKind::Extension);
-            (visible && (q.is_empty() || matches(&q, *pick, &t(pick.caption)))).then_some(i)
-        })
+        .filter_map(|(i, pick)| (q.is_empty() || matches(&q, *pick, &t(pick.caption))).then_some(i))
         .collect()
 }
 
@@ -266,13 +257,15 @@ impl AddonsView {
             })));
         }
         let catalog = cached_verified_catalog(cx);
-        let local = catalog.is_none() && self.snapshot.find_extension(pick.id).is_none();
-        let id = if local { pick.local_id } else { pick.id };
-        let installed = self.snapshot.find_extension(id);
+        let official = self.snapshot.find_extension(pick.id);
         let entry = catalog
             .as_ref()
             .and_then(|v| v.payload.find_pack(pick.id))
             .filter(|e| e.kind == irori_packs::AddonKind::Extension);
+        let local = official.is_none() && entry.is_none();
+        let id = if local { pick.local_id } else { pick.id };
+        let installed = self.snapshot.find_extension(id);
+        let can_review = !local || catalog.is_none() || installed.is_some();
         let updating = installed
             .zip(entry)
             .is_some_and(|(local, e)| crate::model::is_update(&local.manifest.version, &e.version));
@@ -320,6 +313,7 @@ impl AddonsView {
         title = title.flex_1().min_w(rems(11.));
         let installed = installed.is_some();
         let action = Button::new("pick-install")
+            .debug_selector(|| "pick-install".into())
             .small()
             .outline()
             .rounded(CAPSULE_RADIUS)
@@ -342,22 +336,21 @@ impl AddonsView {
                     crate::catalog::open_addon_preview(pick.id.to_owned(), w, cx);
                 }
             }));
-        let mut actions = h_flex().gap_1().flex_wrap();
-        if local {
-            actions = actions.child(
-                Button::new("pick-test")
-                    .small()
-                    .ghost()
-                    .label(t("settings.addons.workshop.test"))
-                    .on_click(cx.listener(move |_, _, w, cx| {
-                        workshop::open_studio(cx.weak_entity(), Some(pick), w, cx)
-                    })),
-            );
-        } else if let Some(item) = entry.filter(|_| !installed || updating).cloned()
+        let mut actions = h_flex().gap_1().flex_wrap().child(
+            Button::new("pick-test")
+                .debug_selector(|| "offline-starter".into())
+                .small()
+                .ghost()
+                .label(t("settings.addons.workshop.test"))
+                .on_click(cx.listener(move |_, _, w, cx| {
+                    workshop::open_studio(cx.weak_entity(), Some(pick), w, cx)
+                })),
+        );
+        if let Some(item) = entry.filter(|_| !installed || updating).cloned()
             && let Some(catalog) = catalog
         {
             actions = actions.child(
-                Button::new("pick-test")
+                Button::new("pick-download-test")
                     .small()
                     .ghost()
                     .label(t("manage.addons.catalog.test_download"))
@@ -372,7 +365,9 @@ impl AddonsView {
                     }),
             );
         }
-        let actions = actions.child(action);
+        if can_review {
+            actions = actions.child(action);
+        }
         let mut content = h_flex()
             .w_full()
             .flex_wrap()
@@ -490,6 +485,7 @@ impl AddonsView {
 mod tests {
     #[test]
     fn all_five_packages_use_the_strict_install_path() {
+        assert_eq!(super::matching(""), [0, 1, 2, 3, 4]);
         let mut ids = std::collections::HashSet::new();
         for entry in super::PICKS {
             let tmp = tempfile::tempdir().unwrap();

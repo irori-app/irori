@@ -363,7 +363,7 @@ impl Render for AddonsView {
         let wide = crate::slots_prefs::viewport_width_rems(window) >= 67.;
         let show = !self.loading && !self.snapshot.suppressed && self.tab != AddonsTab::Packs;
         let picks = if show {
-            gallery::matching(&query, &self.snapshot, cx)
+            gallery::matching(&query)
         } else {
             Vec::new()
         };

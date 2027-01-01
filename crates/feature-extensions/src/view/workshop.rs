@@ -199,6 +199,7 @@ pub(super) fn open_studio(
         Rc::new(move |_, _| view.clone().into_any_element()),
         Some(Rc::new(|_, cx| {
             let close = CapsuleBtn::outline("studio-close", t("settings.addons.action.close"))
+                .debug("studio-close")
                 .on_press(|_, w, cx| w.close_dialog(cx));
             modal_footer(
                 None,

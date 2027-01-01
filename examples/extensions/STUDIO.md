@@ -4,7 +4,7 @@
 
 ## What works in this build?
 
-Use **Stores → Addons** or **Settings → Addons**. Open the catalog and search for **unplayed** or **jogos instalados que nunca abri**. Review a package before installing it. **Download and test** runs the verified ZIP against synthetic data. Without a connection, installed extensions, local projects and the most recent verified catalog remain available for inspection. Before the first verified catalog arrives, five local examples are available. Test a temporary copy or review permissions before installing. These copies use separate `community.example.*` IDs and never replace signed packages.
+Use **Stores → Addons** or **Settings → Addons**. Open the catalog and search for **unplayed** or **jogos instalados que nunca abri**. Review a package before installing it. **Download and test** runs the verified ZIP against synthetic data. Without a connection, installed extensions, local projects and the most recent verified catalog remain available for inspection. In the examples shelf, **Test offline** opens a temporary project for each of the five starters, even after a catalog refresh or installation. **Download and test** uses the verified release when available. Review permissions separately before installing. These copies use separate `community.example.*` IDs and never replace signed packages.
 
 The instructions below apply to the desktop preview with **Visual** and **JavaScript** tabs. For a packaged build, run `irori ext capabilities --json` and look for `visual_templates`. Older API 1 builds may have only the command line. Keep the supplied helper next to the executable. If the helper is missing, use **Retry** after repairing the installation.
 

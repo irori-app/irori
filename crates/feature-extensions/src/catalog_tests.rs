@@ -95,7 +95,7 @@ fn sample_seed() -> ThemeSeed {
     }
 }
 
-pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
+pub(crate) fn signed_catalog() -> Arc<VerifiedCatalog> {
     let (root, env) = signed_fixture(b"pack-zip", 64 * 1024);
     let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
     Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
