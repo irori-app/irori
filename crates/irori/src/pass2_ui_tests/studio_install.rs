@@ -82,16 +82,6 @@ fn studio_preview_requires_install_and_profile_confirmation(cx: &mut TestAppCont
     wait(&mut v, "mix-apply");
     assert_eq!(count + 1, b.packs.inventory().entries().len());
     assert_eq!(before, b.settings.app().ui);
-    click(&mut v, "mix-compare");
-    wait(&mut v, "before-cover");
-    let left = v.debug_bounds("before-cover").unwrap();
-    let right = v.debug_bounds("after-cover").unwrap();
-    assert!(right.left() > left.right());
-    click(&mut v, "pair-width");
-    wait(&mut v, "after-cover");
-    click(&mut v, "compare-next");
-    click(&mut v, "mix-return");
-    assert_eq!(before, b.settings.app().ui);
     click(&mut v, "mix-apply");
     for _ in 0..400 {
         v.run_until_parked();
@@ -112,4 +102,50 @@ fn studio_preview_requires_install_and_profile_confirmation(cx: &mut TestAppCont
         app.ui.scenes.get("screen.home"),
         before.scenes.get("screen.home")
     );
+
+    // Compare two variants of the installed scene through the real Studio hooks.
+    use irori_settings_schema::settings::ThemeProfile;
+    let mut left = ThemeProfile::capture("Left".into(), &app.ui);
+    left.scenes
+        .update("desktop.game", |c| c.cover_right = Some(false));
+    let mut right = left.clone();
+    right
+        .scenes
+        .update("desktop.game", |c| c.cover_right = Some(true));
+    let prepare = v.update(|_, cx| {
+        irori_ui::hooks::studio::hooks(cx)
+            .unwrap()
+            .compare_prepare
+            .as_ref()
+            .unwrap()(left, right, cx)
+    });
+    let prepared = prepare().unwrap();
+    v.update(|w, cx| {
+        use irori_ui::components::{ModalShellSpec, open_modal_shell};
+        let mount = irori_ui::hooks::studio::hooks(cx)
+            .unwrap()
+            .compare_mount
+            .clone()
+            .unwrap();
+        let view = mount(prepared, w, cx);
+        open_modal_shell(
+            ModalShellSpec {
+                width_rems: 64.,
+                ..Default::default()
+            },
+            std::rc::Rc::new(move |_, _| view.clone().into_any_element()),
+            None,
+            w,
+            cx,
+        );
+    });
+    wait(&mut v, "before-cover");
+    let left = v.debug_bounds("before-cover").unwrap();
+    let right = v.debug_bounds("after-cover").unwrap();
+    assert!(right.left() > left.right());
+    click(&mut v, "pair-width");
+    wait(&mut v, "after-cover");
+    click(&mut v, "compare-next");
+    assert!(v.debug_bounds("studio-history").is_none());
+    assert_eq!(app.ui, b.settings.app().ui);
 }
