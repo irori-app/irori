@@ -23,7 +23,11 @@ fn fits(stage: &Stage, panel: &Panel, w: &Window) -> bool {
         .all(|z| panel.in_zone(z))
 }
 
+mod finish;
 fn frame(mut d: Div, stage: &Stage, key: Pane, cx: &App) -> Div {
+    if let Some(f) = stage.finishes.get(&key) {
+        return finish::paint(d, *f, cx);
+    }
     let theme = cx.theme();
     if stage.gradient
         && !crate::theme::reduce_transparency(cx)

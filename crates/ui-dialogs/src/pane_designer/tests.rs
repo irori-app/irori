@@ -43,3 +43,22 @@ fn pane_canvas_layers_keep_identity() {
     assert_eq!(stage.ordered(), [Pane::Right, Pane::Collection]);
     assert_eq!(stage.panes[&Pane::Right][0], 70);
 }
+
+#[test]
+fn pane_canvas_finish_is_portable_bounded_and_reversible() {
+    let mut ed = Designer::default();
+    let mut p = Panel::default();
+    let cells = Cells::from([(Pane::Collection, [0, 0, 100, 100])]);
+    let mut f = PaneFinish {
+        material: Material::Raised,
+        ..Default::default()
+    };
+    ed.apply(Change::Finish(Pane::Collection, f), &mut p, cells.clone());
+    let saved = serde_json::to_string(&p).unwrap();
+    assert_eq!(serde_json::from_str::<Panel>(&saved).unwrap(), p);
+    f.opacity = 101;
+    ed.apply(Change::Finish(Pane::Collection, f), &mut p, cells.clone());
+    assert!(ed.rejected);
+    ed.apply(Change::Undo, &mut p, cells);
+    assert!(p.desk.stage.is_none());
+}
