@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "Показать / скрыть HUD",
   "settings.hud.toggle_preset.help": "Нажмите это сочетание клавиш в игре, чтобы циклически переключать пресеты HUD Irori.",
   "settings.hud.toggle_preset.label": "Смена пресета",
-  "settings.hud.unsupported": "Оверлей FPS недоступен на этой платформе.",
-  "settings.steam_launch.save": "Сохранить в Steam"
+  "settings.hud.unsupported": "Оверлей FPS недоступен на этой платформе."
 }

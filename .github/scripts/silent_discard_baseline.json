@@ -240,7 +240,6 @@
   "crates/feature-settings/src/form/mutations.rs": 1,
   "crates/feature-settings/src/form/render_custom.rs": 1,
   "crates/feature-settings/src/game_defaults.rs": 3,
-  "crates/feature-settings/src/game_view/steam_sync.rs": 1,
   "crates/feature-settings/src/game_view/tools.rs": 1,
   "crates/feature-settings/src/igdb.rs": 2,
   "crates/feature-settings/src/launch_presets.rs": 1,

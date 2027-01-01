@@ -144,7 +144,7 @@ pub type NexusEventCallback = Arc<dyn Fn(NexusWindowEvent, &mut Window, &mut App
 /// A retry after a successful write may only reopen Steam.
 pub enum SteamLaunchAction {
     Apply {
-        expected: Option<String>,
+        expected: irori_settings_schema::steam_sync::LaunchOptionsState,
         line: Option<String>,
         restart: bool,
     },
@@ -157,15 +157,7 @@ pub enum SteamLaunchResult {
     SavedButClosed,
 }
 
-/// Snapshot of a Steam app's `localconfig.vdf` launch options and Steam client
-/// running state (exposed via [`super::Hooks`] so UI crates stay decoupled from
-/// `irori-steam`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SteamLaunchState {
-    pub line: Option<String>,
-    pub steam_running: bool,
-    pub can_close_steam: bool,
-}
+pub use irori_settings_schema::steam_sync::LaunchOptionsState as SteamLaunchState;
 
 /// The library's suggestion to read the Steam library from the Steam client
 /// (the Steam store and its dialog live outside the UI layer).

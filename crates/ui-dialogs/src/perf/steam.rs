@@ -44,14 +44,8 @@ impl SteamSyncStatus {
 /// Cached result of the last async `steam_launch_state` probe for a Steam game.
 #[derive(Debug, Clone, Default)]
 pub struct SteamProbeCache {
-    pub current_line: Option<String>,
-    pub steam_running: bool,
-    pub can_close_steam: bool,
+    pub state: irori_settings_schema::steam_sync::LaunchOptionsState,
     pub error: Option<SharedString>,
-}
-
-fn normalized_line(line: Option<&str>) -> Option<&str> {
-    line.map(str::trim).filter(|s| !s.is_empty())
 }
 
 /// Compose Steam Launch Options for `id` using `game_override`, optional
@@ -121,17 +115,16 @@ pub fn recompute_steam_sync(
         return Some(SteamSyncStatus::Unavailable(err.clone()));
     }
     let composed = compose_steam_for_game(id, game_override, Some(extras), has_mangohud_bin, cx);
-    let current = normalized_line(probe.current_line.as_deref());
-    let merged =
-        irori_services::steam_launch_compose::merge_into_steam_line(current, &composed, extras);
-    let desired = normalized_line(merged.as_deref());
-    Some(if desired == current {
-        SteamSyncStatus::Synced
-    } else {
-        SteamSyncStatus::OutOfSync {
-            steam_running: probe.steam_running,
-            can_close_steam: probe.can_close_steam,
+    use irori_services::steam_launch_compose::{SteamProposal, propose_steam_line};
+    Some(match propose_steam_line(&probe.state, &composed, extras) {
+        SteamProposal::Current => SteamSyncStatus::Synced,
+        SteamProposal::Review(_) => {
+            SteamSyncStatus::Unavailable(irori_ui::i18n::t("settings.steam_launch.review"))
         }
+        SteamProposal::Apply(_) => SteamSyncStatus::OutOfSync {
+            steam_running: probe.state.steam_running,
+            can_close_steam: probe.state.can_close_steam,
+        },
     })
 }
 

@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "HUD 표시 / 숨기기",
   "settings.hud.toggle_preset.help": "게임 내에서 이 키 조합을 눌러 Irori의 HUD 프리셋을 순환합니다.",
   "settings.hud.toggle_preset.label": "프리셋 전환",
-  "settings.hud.unsupported": "이 플랫폼에서는 FPS 오버레이를 사용할 수 없습니다.",
-  "settings.steam_launch.save": "Steam에 저장"
+  "settings.hud.unsupported": "이 플랫폼에서는 FPS 오버레이를 사용할 수 없습니다."
 }

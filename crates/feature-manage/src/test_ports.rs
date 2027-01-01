@@ -78,6 +78,7 @@ impl SteamPort for TestSteam {
             line: s.line,
             steam_running: s.steam_running,
             can_close_steam: s.can_close_steam,
+            ..Default::default()
         })
     }
     async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()> {

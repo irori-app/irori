@@ -15,12 +15,11 @@ use irori_ui::components::{
 };
 use irori_ui::i18n::t;
 use irori_ui::settings_widgets::muted;
-use irori_ui::store_ports::steam_port;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 use irori_ui_dialogs::perf::open_steam_launch_guide_dialog;
 use irori_ui_dialogs::perf::steam_launch_bar::{
-    compose_for_ui, feature_badge_label, flush_sidecars, save_to_steam,
+    compose_for_ui, feature_badge_label, flush_sidecars,
 };
 
 use super::{HudPanel, HudPanelScope};
@@ -83,26 +82,6 @@ impl HudPanel {
             ..CapsuleBtn::outline("hud-steam-copy", t("settings.common.copy"))
         };
 
-        let save_steam_btn = match &self.scope {
-            HudPanelScope::PerGame {
-                id, is_steam: true, ..
-            } if steam_port(cx).is_some() => {
-                let (gid, line, comp_save, scope_save) =
-                    (id.clone(), snippet.to_string(), comp.clone(), steam_scope);
-                Some(CapsuleBtn {
-                    size: Size::XSmall,
-                    icon: Some(IconName::Check),
-                    on_click: Some(Box::new(cx.listener(move |this, _, w, cx| {
-                        this.sync_live_mangohud_config(cx);
-                        flush_sidecars(&comp_save, &scope_save, cx);
-                        save_to_steam(gid.clone(), line.clone(), w, cx);
-                    }))),
-                    ..CapsuleBtn::outline("hud-steam-save", t("settings.steam_launch.save"))
-                })
-            }
-            _ => None,
-        };
-
         let (snippet_guide, comp_guide) = (snippet.clone(), comp);
         let how_to = t("settings.hud.steam.how_to_paste");
         let guide_btn = CapsuleBtn {
@@ -158,7 +137,6 @@ impl HudPanel {
             .gap_1()
             .flex_shrink_0()
             .child(copy_btn)
-            .children(save_steam_btn)
             .child(guide_btn);
         let header = h_flex()
             .w_full()

@@ -274,9 +274,7 @@ impl DownloadsView {
         if irori_ui::hooks::before_launch(id, &params, window, cx) {
             return;
         }
-        let b = backend(cx);
-        let launch_id = id.clone();
-        let task = irori_ui::run(cx, async move { b.launch_with(&launch_id, params).await });
+        let task = irori_ui_dialogs::perf::steam_play::launch(id, params.clone(), window, cx);
         let (id, failure) = (
             id.clone(),
             t_args("manage.downloads.history.play_failed", &[("title", title)]),

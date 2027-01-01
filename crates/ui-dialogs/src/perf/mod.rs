@@ -12,6 +12,7 @@ pub mod snapshot;
 pub mod steam;
 pub mod steam_guide;
 pub mod steam_launch_bar;
+pub mod steam_play;
 
 pub use irori_runtime::{perf_domain, perf_probes};
 pub use mutate::{

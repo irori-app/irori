@@ -89,7 +89,7 @@ pub fn supports_reshade(game: &GameInfo) -> bool {
 
 /// Whether Steam starts the game through Proton, so ReShade's DLL overrides
 /// belong in Steam's launch options.
-pub fn reshade_needs_steam_overrides(game: &GameInfo) -> bool {
+pub(crate) fn reshade_needs_steam_overrides(game: &GameInfo) -> bool {
     game.runner() == Runner::Steam
         && irori_core::HostPlatform::current() == irori_core::HostPlatform::Linux
         && supports_reshade(game)

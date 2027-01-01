@@ -341,8 +341,6 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         cx.notify();
-        let b = backend(cx);
-        let launch_id = id.clone();
         let params = irori_services::LaunchParams {
             option,
             skip_version_check: self.skip_version_check.remove(id),
@@ -353,11 +351,7 @@ impl LibraryView {
             cx.notify();
             return;
         }
-        irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
-        let task = {
-            let params = params.clone();
-            irori_ui::run(cx, async move { b.launch_with(&launch_id, params).await })
-        };
+        let task = irori_ui_dialogs::perf::steam_play::launch(id, params.clone(), window, cx);
         let id = id.clone();
         let title = self
             .game(&id, cx)

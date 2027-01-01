@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "HUD の表示 / 非表示",
   "settings.hud.toggle_preset.help": "ゲーム中にこのキーの組み合わせを押すと、IroriのHUDプリセットを順番に切り替えます。",
   "settings.hud.toggle_preset.label": "プリセット切替",
-  "settings.hud.unsupported": "このプラットフォームでは FPS オーバーレイを利用できません。",
-  "settings.steam_launch.save": "Steam に保存"
+  "settings.hud.unsupported": "このプラットフォームでは FPS オーバーレイを利用できません。"
 }

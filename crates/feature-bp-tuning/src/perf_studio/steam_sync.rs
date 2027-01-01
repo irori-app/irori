@@ -5,7 +5,8 @@ use crate::picker::PickerKind;
 use gpui_kit::{App, Context, SharedString};
 use irori_core::{GameId, Runner};
 use irori_services::steam_launch_compose::{
-    SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope, merge_into_steam_line,
+    SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope, SteamProposal,
+    propose_steam_line,
 };
 use irori_services_media_tuning::{
     ExistingDllKind, MediaTuningServiceExt as _, OptiscalerInstallParams,
@@ -151,16 +152,9 @@ impl BpTuningView {
                     && st.scope.game_id() == Some(&id)
                 {
                     st.steam_probe = Some(match res {
-                        Ok(state) => SteamProbeCache {
-                            current_line: state.line,
-                            steam_running: state.steam_running,
-                            can_close_steam: state.can_close_steam,
-                            error: None,
-                        },
+                        Ok(state) => SteamProbeCache { state, error: None },
                         Err(err) => SteamProbeCache {
-                            current_line: None,
-                            steam_running: false,
-                            can_close_steam: false,
+                            state: Default::default(),
                             error: Some(SharedString::from(format!("{err:#}"))),
                         },
                     });
@@ -226,16 +220,16 @@ impl BpTuningView {
         };
         let comp =
             compose_steam_for_game(id, st.game_settings.as_ref(), Some(&st.steam_extras), cx);
+        let Some(probe) = st.steam_probe.as_ref().filter(|p| p.error.is_none()) else {
+            return;
+        };
+        let line = match propose_steam_line(&probe.state, &comp, &st.steam_extras) {
+            SteamProposal::Review(_) => return,
+            SteamProposal::Apply(line) => line,
+            SteamProposal::Current => probe.state.line.clone(),
+        };
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-            merge_into_steam_line(
-                st.steam_probe
-                    .as_ref()
-                    .and_then(|p| p.current_line.as_deref())
-                    .map(str::trim),
-                &comp,
-                &st.steam_extras,
-            )
-            .unwrap_or_default(),
+            line.unwrap_or_default(),
         ));
         if let Some(st) = self.perf_studio.as_mut() {
             st.set_toast(t("bigpicture.perf.steam_copied"), false);
@@ -322,14 +316,24 @@ impl BpTuningView {
 
         let comp =
             compose_steam_for_game(&id, st.game_settings.as_ref(), Some(&st.steam_extras), cx);
-        let next_line = merge_into_steam_line(
-            st.steam_probe
-                .as_ref()
-                .and_then(|p| p.current_line.as_deref())
-                .map(str::trim),
-            &comp,
-            &st.steam_extras,
-        );
+        let Some(probe) = st.steam_probe.as_ref().filter(|p| p.error.is_none()) else {
+            return;
+        };
+        let SteamProposal::Apply(next_line) =
+            propose_steam_line(&probe.state, &comp, &st.steam_extras)
+        else {
+            return;
+        };
+        if steam_running
+            && irori_ui::backend(cx)
+                .running_games()
+                .iter()
+                .any(|g| g.runner == Runner::Steam)
+        {
+            st.set_toast(t("settings.steam_launch.running"), true);
+            cx.notify();
+            return;
+        }
         irori_ui_dialogs::perf::flush_steam_sidecars(
             &comp,
             &SteamLaunchScope::PerGame(id.clone()),
@@ -340,7 +344,7 @@ impl BpTuningView {
         let Some(apply_task) = irori_ui::hooks::apply_steam_launch(
             id.app_name.to_string(),
             SteamLaunchAction::Apply {
-                expected: st.steam_probe.as_ref().and_then(|p| p.current_line.clone()),
+                expected: probe.state.clone(),
                 line: next_line,
                 restart: steam_running,
             },

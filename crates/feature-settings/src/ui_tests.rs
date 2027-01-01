@@ -389,6 +389,7 @@ fn steam_launch_panel_shows_the_games_line(cx: &mut TestAppContext) {
             &data,
             irori_steam_api::Endpoints::default(),
         ));
+        crate::stores::install_store_handles(Some(store.clone()), cx);
         crate::steam_launch::SteamLaunchPanel::new(id, store, window, cx)
     });
     for _ in 0..200 {
@@ -402,6 +403,28 @@ fn steam_launch_panel_shows_the_games_line(cx: &mut TestAppContext) {
         let state = panel.read(cx).state_for_test().expect("line read");
         assert_eq!(state.line.as_deref(), Some("-novid %command%"));
     });
+    // A Steam edit after opening settings must be shown without accepting
+    // the outdated proposal or requiring a manual reload.
+    let file = user.join("localconfig.vdf");
+    let external = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("-novid", "-new");
+    std::fs::write(&file, &external).unwrap();
+    cx.update_window(handle, |_, w, cx| {
+        panel.update(cx, |p, cx| p.choose("-stale".into(), true, w, cx));
+    })
+    .unwrap();
+    assert!(
+        wait_for(cx, |cx| {
+            panel
+                .read(cx)
+                .state_for_test()
+                .and_then(|s| s.line.as_deref())
+                == Some("-new %command%")
+        }),
+        "stale proposal still displayed"
+    );
+    assert_eq!(std::fs::read_to_string(file).unwrap(), external);
     cx.update_window(handle, |_, window, cx| {
         window.refresh();
         let _ = window.draw(cx);

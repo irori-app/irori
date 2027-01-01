@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "Показати / приховати HUD",
   "settings.hud.toggle_preset.help": "Натисніть цю комбінацію клавіш у грі, щоб перемикати пресети HUD Irori.",
   "settings.hud.toggle_preset.label": "Зміна пресету",
-  "settings.hud.unsupported": "Оверлей FPS недоступний на цій платформі.",
-  "settings.steam_launch.save": "Зберегти в Steam"
+  "settings.hud.unsupported": "Оверлей FPS недоступний на цій платформі."
 }

@@ -2381,6 +2381,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
                             .unwrap_or_else(|| Some("-novid".into())),
                         steam_running: true,
                         can_close_steam: true,
+                        ..Default::default()
                     }))
                 })),
                 apply_steam_launch: Some(Arc::new(move |app_id, action, _cx| {
@@ -2392,7 +2393,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
                     else {
                         panic!("unexpected relaunch")
                     };
-                    assert_eq!(expected.as_deref(), Some("-novid"));
+                    assert_eq!(expected.line.as_deref(), Some("-novid"));
                     applied_hook.lock().push((app_id, line, restart, restart));
                     irori_ui::BackendTask::ready(Ok(irori_ui::hooks::SteamLaunchResult::Complete))
                 })),

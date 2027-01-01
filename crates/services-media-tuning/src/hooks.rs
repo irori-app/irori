@@ -65,10 +65,12 @@ impl LaunchHook for MediaTuningLaunchHook {
         &self,
         backend: &Backend,
         id: &GameId,
-        _game: Option<&GameInfo>,
+        game: Option<&GameInfo>,
         extras: &mut SteamGameLaunchExtras,
     ) {
-        if let Ok(Some(m)) = reshade::load(GraphicsMod::Reshade, id).await {
+        if game.is_none_or(reshade::reshade_needs_steam_overrides)
+            && let Ok(Some(m)) = reshade::load(GraphicsMod::Reshade, id).await
+        {
             let present = tokio::fs::try_exists(m.dll_path()).await.unwrap_or(false);
             if m.enabled && m.complete && present {
                 for dll in &m.overrides {

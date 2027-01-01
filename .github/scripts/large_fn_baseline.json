@@ -63,7 +63,6 @@
   "crates/feature-settings/src/backup/library_tab.rs::render_automatic_card": 382,
   "crates/feature-settings/src/form/render_controls.rs::render_control": 387,
   "crates/feature-settings/src/form/render_custom.rs::render_custom": 227,
-  "crates/feature-settings/src/steam_launch.rs::render": 230,
   "crates/feature-settings/src/storage/cleanup_view.rs::render_cleanup": 333,
   "crates/feature-stats/src/stats/journeys_view.rs::render_journey_lane": 244,
   "crates/feature-stats/src/stats/lightbox_view.rs::render_lightbox": 223,

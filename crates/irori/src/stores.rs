@@ -273,7 +273,16 @@ fn apply_steam_launch_hook(
             return Ok(SteamLaunchResult::Complete);
         };
         if steam
-            .apply_checked_launch_options(&app_id, expected, line, restart)
+            .apply_checked_launch_options(
+                &app_id,
+                irori_settings_schema::steam_sync::SteamEdit {
+                    expected,
+                    launch: Some(line),
+                    managed: true,
+                    compat: None,
+                },
+                restart,
+            )
             .await?
         {
             Ok(SteamLaunchResult::Complete)

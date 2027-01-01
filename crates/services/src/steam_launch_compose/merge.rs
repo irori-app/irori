@@ -275,7 +275,7 @@ fn is_wrapper_basename(token: &str, names: &[&str]) -> bool {
 /// while keeping custom user env vars, custom wrappers, custom DLL overrides,
 /// and user arguments after `%command%`. Returns `None` when the resulting
 /// line is empty so Steam's `LaunchOptions` key can be cleared cleanly.
-pub fn merge_into_steam_line(
+pub(super) fn merge_into_steam_line(
     existing: Option<&str>,
     comp: &SteamLaunchComposition,
     extras: &SteamGameLaunchExtras,
@@ -445,4 +445,63 @@ pub fn merge_into_steam_line(
     prefix_tokens.push(COMMAND_TOKEN.to_string());
     prefix_tokens.extend(post_args);
     Some(prefix_tokens.join(" "))
+}
+
+/// Only a matching receipt proves which text Irori may replace.
+/// Ambiguous shell syntax and destructive edits require manual review.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SteamProposal {
+    Current,
+    Apply(Option<String>),
+    Review(Option<String>),
+}
+
+pub fn propose_steam_line(
+    state: &irori_settings_schema::steam_sync::LaunchOptionsState,
+    comp: &SteamLaunchComposition,
+    extras: &SteamGameLaunchExtras,
+) -> SteamProposal {
+    let original = state.original();
+    let changed_externally = state
+        .record
+        .as_ref()
+        .is_some_and(|r| r.applied != state.line);
+    let Some(_) = comp.command else {
+        return if original == state.line.as_deref() {
+            SteamProposal::Current
+        } else {
+            SteamProposal::Apply(original.map(str::to_string))
+        };
+    };
+    let text = original.unwrap_or_default();
+    let candidate = merge_into_steam_line(original, comp, extras);
+    if candidate == state.line {
+        return SteamProposal::Current;
+    }
+    let words = split_shell_words(text);
+    let complex = text.contains([';', '|', '&', '>', '<', '`', '$', '\n', '\\'])
+        || text.matches(COMMAND_TOKEN).count() > 1
+        || text.matches(COMMAND_TOKEN).count()
+            != words.iter().filter(|w| w.raw == COMMAND_TOKEN).count()
+        || text.matches('"').count() % 2 != 0
+        || text.matches('\'').count() % 2 != 0;
+    // Compare the baseline with what the composer would keep. This also
+    // catches collisions with custom env keys, DLLs and wrapper arguments.
+    let collisions = words
+        .iter()
+        .take_while(|w| w.raw != COMMAND_TOKEN)
+        .any(|word| {
+            parse_assignment(word.raw).is_some_and(|(key, _)| {
+                comp.env_vars.iter().any(|(k, _)| k == key)
+                    || (key.eq_ignore_ascii_case("WINEDLLOVERRIDES")
+                        && !comp.dll_overrides.is_empty())
+            })
+        });
+    let destructive = !text.is_empty()
+        && merge_into_steam_line(original, &Default::default(), extras).as_deref() != original;
+    if complex || changed_externally || (state.record.is_none() && (collisions || destructive)) {
+        SteamProposal::Review(candidate)
+    } else {
+        SteamProposal::Apply(candidate)
+    }
 }
