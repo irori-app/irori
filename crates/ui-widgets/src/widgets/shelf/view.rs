@@ -469,10 +469,9 @@ impl Render for Deck {
                 if let Some(v) = view.upgrade()
                     && v.read(cx).area != area
                 {
-                    v.update(cx, |s, cx| {
-                        s.area = area;
-                        cx.notify()
-                    })
+                    v.update(cx, |s, _| s.area = area);
+                    // Prepaint has already laid out the cards at the old size.
+                    w.request_animation_frame();
                 }
             },
             |_, _, _, _| {},

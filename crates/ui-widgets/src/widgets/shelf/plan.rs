@@ -59,6 +59,29 @@ struct Grid {
     cursor: usize,
 }
 impl Grid {
+    // Keep the last cell available as a drop target even in edit mode.
+    // Explicit widgets and personal placements take priority.
+    fn banner_space(&mut self, panel: &Panel) {
+        let cols = self.result.cols;
+        if self.occupied.get(3 * cols - 1) != Some(&false) {
+            return;
+        }
+        let banner = self.result.pages[0]
+            .iter()
+            .find(|c| c.cell == 2 * cols && c.w == cols - 1);
+        if let Some(Card {
+            kind: Kind::Widget(i),
+            ..
+        }) = banner
+            && panel.tiles[*i]
+                .parts
+                .first()
+                .is_some_and(|p| p.source == Source::Selection)
+        {
+            self.put(Kind::Empty, None, Some(12 + cols - 1), (1, 1));
+        }
+    }
+
     fn widgets(
         &mut self,
         panel: &Panel,
@@ -66,6 +89,7 @@ impl Grid {
         compact: bool,
         user: &crate::host::models::UserData,
     ) {
+        let social = social_index(panel);
         for (i, t) in panel.tiles.iter().enumerate() {
             if compact
                 && t.parts.iter().all(|p| p.source == Source::Activity)
@@ -91,7 +115,7 @@ impl Grid {
                 if let Some(style) = panel.desk.shelf.console
                     && t.parts.len() == 1
                 {
-                    if style.social_header && t.parts[0].source == Source::Friends {
+                    if social == Some(i) {
                         continue;
                     }
                     if style.banner_span > 0 && t.parts[0].source == Source::Selection {
@@ -165,6 +189,14 @@ pub(in crate::widgets) fn widget_key(t: &Tile, i: usize) -> String {
     } else {
         t.id.clone()
     }
+}
+pub(super) fn social_index(panel: &Panel) -> Option<usize> {
+    if !panel.desk.shelf.console?.social_header {
+        return None;
+    }
+    panel.tiles.iter().position(|t| {
+        visible_widget(t) && t.parts.len() == 1 && t.parts[0].source == Source::Friends
+    })
 }
 pub(in crate::widgets) fn visible_widget(tile: &Tile) -> bool {
     !matches!(tile.layout.zone, Zone::Game | Zone::Sidebar) && tile.mount().is_empty()
@@ -332,13 +364,11 @@ pub fn build(
                 widgets(&mut g);
             }
         }
-        // Keep one breathing space at the end of a full banner row.
-        // Local placements and explicit tiles have already claimed their cells.
-        if !editing && shelf.console.is_some_and(|s| usize::from(s.banner_span)+1==cols)
-            && g.occupied.get(3*cols-1)==Some(&false)
-            && g.result.pages.first().is_some_and(|page|page.iter().any(|c|
-                c.cell==2*cols && c.w==cols-1 && matches!(c.kind,Kind::Widget(i) if panel.tiles[i].parts.first().is_some_and(|p|p.source==Source::Selection)))) {
-            g.put(Kind::Empty,None,Some(12+cols-1),(1,1));
+        if shelf
+            .console
+            .is_some_and(|s| usize::from(s.banner_span) + 1 == cols)
+        {
+            g.banner_space(panel);
         }
         for n in available {
             if !excluded.contains(&n) {

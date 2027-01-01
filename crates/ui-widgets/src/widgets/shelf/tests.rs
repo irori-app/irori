@@ -434,51 +434,53 @@ fn console_header_and_banner_keep_all_games_reachable() {
         t.layout.cell = Some(n);
         p.tiles.push(t);
     }
-    for cols in 2..=4 {
-        let m = plan::build(
-            &p,
-            &games(99),
-            &UserData::default(),
-            &Arrangement::default(),
-            "",
-            cols,
-            false,
-        );
-        assert!(
-            !m.pages
-                .iter()
-                .flatten()
-                .any(|c| c.kind == plan::Kind::Widget(3))
-        );
-        if cols == 4 {
-            assert!(
-                m.pages[0]
-                    .iter()
-                    .any(|c| c.cell == 11 && c.kind == plan::Kind::Empty)
+    for editing in [false, true] {
+        for cols in 2..=4 {
+            let m = plan::build(
+                &p,
+                &games(99),
+                &UserData::default(),
+                &Arrangement::default(),
+                "",
+                cols,
+                editing,
             );
+            assert!(
+                !m.pages
+                    .iter()
+                    .flatten()
+                    .any(|c| c.kind == plan::Kind::Widget(3))
+            );
+            if cols == 4 {
+                assert!(
+                    m.pages[0]
+                        .iter()
+                        .any(|c| c.cell == 11 && c.kind == plan::Kind::Empty)
+                );
+                assert_eq!(
+                    m.pages[0]
+                        .iter()
+                        .filter(|c| matches!(c.kind, plan::Kind::Game(..)))
+                        .count(),
+                    4
+                );
+            }
             assert_eq!(
                 m.pages[0]
                     .iter()
+                    .find(|c| c.kind == plan::Kind::Widget(2))
+                    .unwrap()
+                    .w,
+                cols.min(3)
+            );
+            assert_eq!(
+                m.pages
+                    .iter()
+                    .flatten()
                     .filter(|c| matches!(c.kind, plan::Kind::Game(..)))
                     .count(),
-                4
+                99
             );
         }
-        assert_eq!(
-            m.pages[0]
-                .iter()
-                .find(|c| c.kind == plan::Kind::Widget(2))
-                .unwrap()
-                .w,
-            cols.min(3)
-        );
-        assert_eq!(
-            m.pages
-                .iter()
-                .flatten()
-                .filter(|c| matches!(c.kind, plan::Kind::Game(..)))
-                .count(),
-            99
-        );
     }
 }

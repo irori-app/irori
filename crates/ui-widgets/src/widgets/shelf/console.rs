@@ -3,12 +3,7 @@ use super::*;
 use gpui_kit::{Pixels, linear_color_stop, linear_gradient};
 impl Deck {
     pub(super) fn social_index(&self) -> Option<usize> {
-        if !self.panel.desk.shelf.console?.social_header {
-            return None;
-        }
-        self.panel.tiles.iter().position(|t| {
-            plan::visible_widget(t) && t.parts.len() == 1 && t.parts[0].source == Source::Friends
-        })
+        plan::social_index(&self.panel)
     }
     pub(super) fn social(&self, cx: &mut App) -> Option<Div> {
         let i = self.social_index()?;
