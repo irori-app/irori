@@ -222,7 +222,7 @@ export interface SceneEntry {
 
 export type NavLink = "library" | "downloads" | "stores" | "stats" | "settings" | "search";
 export type TitleZone = "left" | "center" | "right";
-export type TitleLink = NavLink | { link: NavLink; zone: TitleZone };
+export type TitleLink = Exclude<NavLink, "search"> | { link: NavLink; zone: TitleZone };
 
 export interface NavigationNode {
   id: string;
