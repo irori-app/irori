@@ -5,8 +5,10 @@
     reason = "Linux uinput and evdev ioctl, pipe2, read/write, and poll FFI"
 )]
 
+mod ff;
 mod hotplug;
 mod shortcuts;
+use ff::FfRelay;
 pub(crate) use hotplug::{Hotplug, Target};
 use hotplug::{PhysicalDevice, Remaps, reconcile};
 
@@ -133,14 +135,16 @@ pub(super) struct VirtualXboxPad {
 }
 
 impl VirtualXboxPad {
-    pub(super) fn create() -> std::io::Result<Self> {
+    pub(super) fn create(ff_bits: u128) -> std::io::Result<Self> {
         let c_path = CString::new(UINPUT_DEVICE_PATH)
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad path"))?;
+        // O_RDWR lets the pad thread read FF requests (`EV_UINPUT`/`EV_FF`)
+        // from the same descriptor it writes input events to.
         // SAFETY: `c_path` is a NUL-terminated path and flags are plain constants.
         let raw = unsafe {
             libc::open(
                 c_path.as_ptr(),
-                libc::O_WRONLY | libc::O_NONBLOCK | libc::O_CLOEXEC,
+                libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC,
             )
         };
         if raw < 0 {
@@ -149,7 +153,7 @@ impl VirtualXboxPad {
         // SAFETY: `raw` was opened exclusively by this call.
         let fd = unsafe { OwnedFd::from_raw_fd(raw) };
         let mut pad = Self { fd, created: false };
-        pad.configure_xbox360()?;
+        pad.configure_xbox360(ff_bits)?;
         // SAFETY: all bits and setup structs were configured on this open uinput fd.
         if unsafe { libc::ioctl(pad.fd.as_raw_fd(), UI_DEV_CREATE as _) } < 0 {
             return Err(std::io::Error::last_os_error());
@@ -166,9 +170,12 @@ impl VirtualXboxPad {
         Ok(())
     }
 
-    fn configure_xbox360(&self) -> std::io::Result<()> {
-        for ev in [EV_SYN, EV_KEY, EV_ABS] {
+    fn configure_xbox360(&self, ff_bits: u128) -> std::io::Result<()> {
+        for ev in [EV_SYN, EV_KEY, EV_ABS, ff::EV_FF] {
             self.ioctl_int(UI_SET_EVBIT, libc::c_int::from(ev))?;
+        }
+        for code in ff::advertised_ff_bits(ff_bits) {
+            self.ioctl_int(ff::UI_SET_FFBIT, libc::c_int::from(code))?;
         }
         for key in XBOX360_KEYS {
             self.ioctl_int(UI_SET_KEYBIT, libc::c_int::from(key))?;
@@ -211,7 +218,7 @@ impl VirtualXboxPad {
                 version: XBOX360_VERSION,
             },
             name,
-            ff_effects_max: 0,
+            ff_effects_max: ff::FF_EFFECTS_MAX,
         };
         // SAFETY: `setup` matches `struct uinput_setup` and outlives the ioctl.
         if unsafe {
@@ -332,7 +339,15 @@ pub(super) fn start_session(
     if router.shared().devices.lock().is_empty() {
         return None;
     }
-    let virtual_pad = match VirtualXboxPad::create() {
+    let ff_paths: Vec<std::path::PathBuf> = router
+        .shared()
+        .devices
+        .lock()
+        .iter()
+        .map(|device| device.path.clone())
+        .collect();
+    let ff_bits = ff::probe_paths_ff_bits(&ff_paths);
+    let virtual_pad = match VirtualXboxPad::create(ff_bits) {
         Ok(pad) => pad,
         Err(err) => {
             tracing::warn!("could not create virtual Xbox 360 controller: {err}");
@@ -483,6 +498,7 @@ fn run_loop(ctx: LoopCtx) {
         tx,
         router,
     } = ctx;
+    let mut ff_relay = FfRelay::default();
     let mut epoch = shared.capture.current();
     let mut diverted = control.diverted.load(Ordering::Acquire);
     // SAFETY: `libc::input_event` is plain integers; zeroed array is valid.
@@ -493,7 +509,7 @@ fn run_loop(ctx: LoopCtx) {
     loop {
         fds.clear();
         fds.extend(
-            [&stop_read, &wake_read]
+            [&stop_read, &wake_read, &virtual_pad.fd]
                 .into_iter()
                 .chain(held.iter().map(|h| &h.fd))
                 .map(|fd| libc::pollfd {
@@ -541,15 +557,27 @@ fn run_loop(ctx: LoopCtx) {
                 break;
             };
             reconcile(&mut held, targets, &remaps, &shared, &virtual_pad, false);
+            ff_relay.sync_devices(&mut held);
             // Rebuild poll entries before indexing the new set of fds.
             continue;
         }
+        if let Some(entry) = fds.get(2)
+            && entry.revents != 0
+        {
+            if entry.revents & libc::POLLIN != 0 {
+                ff_relay.process(&virtual_pad, &mut held);
+            }
+            if entry.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                tracing::debug!("virtual Xbox 360 pad fd closed during poll");
+                break;
+            }
+        }
         gone.clear();
-        for (ix, entry) in fds.iter().enumerate().skip(2) {
+        for (ix, entry) in fds.iter().enumerate().skip(3) {
             if entry.revents == 0 {
                 continue;
             }
-            let dev_idx = ix - 2;
+            let dev_idx = ix - 3;
             if entry.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
                 gone.push(dev_idx);
                 continue;
@@ -590,6 +618,7 @@ fn run_loop(ctx: LoopCtx) {
         }
         for ix in gone.drain(..).rev() {
             let mut dev = held.remove(ix);
+            dev.cleanup_ff();
             let neutral = dev.state.mapper.neutralize_events();
             virtual_pad.emit(&neutral);
         }
@@ -609,6 +638,7 @@ fn run_loop(ctx: LoopCtx) {
         }
     }
     for dev in &mut held {
+        dev.cleanup_ff();
         let neutral = dev.state.mapper.neutralize_events();
         virtual_pad.emit(&neutral);
         // SAFETY: `EVIOCGRAB` with 0 releases the grab on this open evdev fd.

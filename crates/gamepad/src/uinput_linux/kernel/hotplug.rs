@@ -1,6 +1,7 @@
 //! Coalesce gilrs inventory changes on the virtual pad's existing wake pipe.
 //! A weak token names one connection, including a slot/path reused at once.
 
+use super::ff::PhysicalFf;
 use super::*;
 use crate::grab::guide_file::{GuideFile, Node};
 use crate::reader::capture::Cutoff;
@@ -93,6 +94,7 @@ pub(super) type Remaps = BTreeMap<String, BTreeMap<String, String>>;
 pub(super) struct PhysicalDevice {
     pub(super) token: Weak<()>,
     pub(super) fd: OwnedFd,
+    pub(super) ff: PhysicalFf,
     pub(super) state: GameDeviceState,
     pub(super) repeat: Repeater,
     guide: GuideTap,
@@ -105,6 +107,7 @@ pub(super) struct PhysicalDevice {
 fn open_grabbed(target: &Target, initial: bool) -> std::io::Result<Option<OwnedFd>> {
     let file = std::fs::OpenOptions::new()
         .read(true)
+        .write(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
         .open(&target.device.path)?;
     if Node::of(file.as_fd())? != target.node {
@@ -142,6 +145,7 @@ pub(super) fn reconcile(
             .iter()
             .any(|target| target.token.ptr_eq(&device.token));
         if !keep {
+            device.cleanup_ff();
             virtual_pad.emit(&device.state.mapper.neutralize_events());
         }
         keep
@@ -176,6 +180,7 @@ pub(super) fn reconcile(
 impl PhysicalDevice {
     fn new(target: Target, fd: OwnedFd, remaps: &Remaps, shared: &SharedConfig) -> Self {
         let dev = target.device;
+        let ff = PhysicalFf::new(&fd);
         let mut pad = RawPad::with_key_map(dev.kind, dev.key_map);
         let button_remap = remaps
             .get(&dev.profile_key)
@@ -198,6 +203,7 @@ impl PhysicalDevice {
             resync: false,
             through: Cutoff::now(),
             fd,
+            ff,
             state: GameDeviceState {
                 kind: dev.kind,
                 pad,
@@ -209,6 +215,10 @@ impl PhysicalDevice {
                 private_axes: BTreeMap::new(),
             },
         }
+    }
+
+    pub(super) fn cleanup_ff(&mut self) {
+        self.ff.cleanup(&self.fd);
     }
 
     pub(super) fn transfer(&mut self, diverted: bool, virtual_pad: &VirtualXboxPad) {
