@@ -18,6 +18,102 @@ use crate::layout::home::{WALL_FOCUS_SCALE, WALL_GAP};
 use crate::layout::{Metrics, end_scroll, list_scroll};
 
 impl BigPictureView {
+    pub(super) fn render_main_content(
+        &mut self,
+        c: Colors,
+        metrics: Metrics,
+        empty: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(welcome) = self.render_welcome(c, metrics, cx) {
+            welcome
+        } else if empty {
+            self.render_empty_screen(c, metrics, cx)
+        } else if let Some(el) = self.render_v2_screen(window, cx) {
+            el
+        } else if self.page.is_some() {
+            self.render_page(c, metrics, window, cx)
+        } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
+            context
+        } else {
+            let tab = match self.tab {
+                super::Tab::Home => self.render_home_layout(c, metrics, window, cx),
+                super::Tab::Library => self.render_library(c, metrics, window, cx),
+            };
+            if irori_ui::style::reduce_motion(cx) {
+                tab
+            } else {
+                irori_ui::motion::rise_in(
+                    SharedString::from(format!(
+                        "bp-tab-{:?}-{}",
+                        self.tab,
+                        self.look.layout().id()
+                    )),
+                    v_flex().flex_1().min_h_0().size_full().child(tab),
+                    5.,
+                )
+            }
+        }
+    }
+
+    pub(super) fn v2_screen_id(&self) -> Option<&'static str> {
+        irori_ui_bigpicture::v2_scenes::screen_id_for(
+            self.page
+                .as_ref()
+                .map(|p| p.view != super::PageView::Options),
+            self.tab == super::Tab::Library,
+        )
+    }
+
+    pub(super) fn v2_screen_active(&self, cx: &gpui_kit::App) -> bool {
+        self.v2_screen_id().is_some_and(|id| {
+            irori_ui_bigpicture::v2_scenes::active_v2_scene(self.look.pack.as_ref(), id, cx)
+                .is_some()
+        })
+    }
+
+    pub(super) fn render_v2_screen(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let id = self.v2_screen_id()?;
+        let lib = irori_ui::models(cx).library.read(cx);
+        let games: std::sync::Arc<[std::sync::Arc<irori_core::GameInfo>]> =
+            if id == "screen.library" {
+                self.library.games.clone().into()
+            } else {
+                lib.snapshot.games.clone().into()
+            };
+        let selected = self.tab_game().cloned().or_else(|| games.first().cloned());
+        let weak_open = cx.entity().downgrade();
+        let weak_search = cx.entity().downgrade();
+        let args = irori_ui_bigpicture::v2_scenes::BpV2RenderArgs {
+            games,
+            selected,
+            active_filter: SharedString::from(self.library.filter.query.clone()),
+            pending_gamepad: self.packs.pending_v2_input(),
+            on_open_game: Some(std::rc::Rc::new(move |gid, _, cx| {
+                drop(weak_open.update(cx, |this, cx| this.open_page(gid, cx)));
+            })),
+            on_play_game: Some(std::rc::Rc::new(|g, w, cx| {
+                irori_ui::hooks::play_game(g.id(), w, cx);
+            })),
+            on_open_search: Some(std::rc::Rc::new(move |w, cx| {
+                drop(weak_search.update(cx, |this, cx| this.open_home_search(w, cx)));
+            })),
+            on_open_appearance: None,
+        };
+        irori_ui_bigpicture::v2_scenes::render_bp_v2_scene(
+            self.look.pack.as_ref(),
+            id,
+            args,
+            window,
+            cx,
+        )
+    }
+
     pub(super) fn render_home_layout(
         &mut self,
         c: Colors,

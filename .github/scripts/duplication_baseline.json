@@ -39,7 +39,7 @@
     "feature:matches/1": 5,
     "feature:name/0": 4,
     "feature:next/1": 3,
-    "feature:of/1": 4,
+    "feature:of/1": 3,
     "feature:on_key/3": 3,
     "feature:on_key_down/3": 5,
     "feature:on_paths_dropped/3": 4,
