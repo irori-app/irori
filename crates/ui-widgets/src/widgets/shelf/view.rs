@@ -286,8 +286,8 @@ impl Deck {
                     }),
             );
         }
-        let inner = if active && !self.editing {
-            art::effect(tile, c, style.effect, cx)
+        let inner = if (active || (style.on_hover && self.hover == Some(c.cell))) && !self.editing {
+            art::effect(tile, c, style, cx)
         } else {
             tile.into_any_element()
         };

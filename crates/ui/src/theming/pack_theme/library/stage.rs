@@ -97,22 +97,41 @@ fn canvas(
         } else {
             surface.children(body.take())
         };
-        let view = if motion {
+        let custom = stage.transitions.get(&key).copied();
+        let view = if motion && (custom.is_some() || stage.entrance != Entrance::Native) {
+            use irori_settings_schema::settings::widgets::TransitionAxis as Axis;
             let start = stage
                 .timing
                 .get(&key)
                 .copied()
                 .map_or(order as u64 * 45, u64::from);
             let style = stage.entrance;
+            let recipe = custom.unwrap_or_default();
+            let start = custom.map_or(start, |v| u64::from(v.delay));
+            let duration = u64::from(recipe.duration) * u64::from(recipe.repeat);
             surface
                 .with_animation(
                     format!("stage-in-{key:?}"),
-                    Animation::new(std::time::Duration::from_millis(300 + start)),
+                    Animation::new(std::time::Duration::from_millis(duration + start)),
                     move |d, t| {
-                        let progress =
-                            ((t * (300 + start) as f32 - start as f32) / 300.).clamp(0., 1.);
-                        let delta = (1. - progress).powi(3);
-                        let d = d.opacity(1. - delta);
+                        let progress = recipe.progress(
+                            (t * (duration + start) as f32 - start as f32) / duration as f32,
+                        );
+                        let delta = if custom.is_none() {
+                            (1. - progress).powi(3)
+                        } else {
+                            (1. - progress) * f32::from(recipe.intensity) / 100.
+                        };
+                        let d = d.opacity((1. - delta).clamp(0., 1.));
+                        match recipe.axis {
+                            Axis::Up => return d.top(rems(delta * 1.6)),
+                            Axis::Down => return d.top(rems(-delta * 1.6)),
+                            Axis::Left => return d.left(rems(delta * 1.6)),
+                            Axis::Right => return d.left(rems(-delta * 1.6)),
+                            Axis::Zoom => return d.p(rems(delta.max(0.) * 2.)),
+                            Axis::Fade => return d,
+                            Axis::Auto => {}
+                        }
                         match style {
                             Entrance::Panorama => d.left(rems(1.6 * delta)),
                             Entrance::Curtain => {
@@ -155,7 +174,7 @@ pub fn arrange(
         .as_deref()
         .filter(|stage| panel.desk.shelf.recipe == Classic && fits(stage, &panel, window));
     let motion = layout
-        .is_some_and(|s| s.entrance != irori_settings_schema::settings::widgets::Entrance::Native)
+        .is_some_and(|s| !s.transitions.is_empty() || s.entrance != Entrance::Native)
         && scene::stage_motion(window, cx);
     let mut zone = |z| {
         panel
