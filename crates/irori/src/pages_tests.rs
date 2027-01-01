@@ -100,18 +100,26 @@ fn pages_evict_secondary_routes_preserve_memory_and_respect_busy_guards(
             assert!(h.pages.library.is_some());
 
             // 3. Settings evicts on leave when idle and preserves SettingsMemory.
+            let _ = h.pages.view(&Route::Settings("general".into()), window, cx);
+            let initial_mem = h
+                .pages
+                .settings
+                .view
+                .as_ref()
+                .expect("settings mounted")
+                .read(cx)
+                .snapshot_memory();
             let _ = h
                 .pages
-                .view(&Route::Settings("advanced/compat".into()), window, cx);
-            assert!(h.pages.settings.view.is_some());
+                .view(&Route::Settings("general/library".into()), window, cx);
             let _ = h.pages.view(&Route::Library, window, cx);
             assert!(h.pages.settings.view.is_none());
             let saved_mem = h.pages.settings.memory.expect("settings memory saved");
 
+            assert_ne!(saved_mem, initial_mem, "non-default sub-tab saved");
+
             // Reopening Settings restores the saved sub-tab from SettingsMemory.
-            let _ = h
-                .pages
-                .view(&Route::Settings("advanced".into()), window, cx);
+            let _ = h.pages.view(&Route::Settings("general".into()), window, cx);
             let restored_mem = h
                 .pages
                 .settings
