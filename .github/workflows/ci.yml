@@ -123,7 +123,7 @@ jobs:
         if: needs.changes.outputs.code_changed == 'true'
         run: cargo fmt --all -- --check
       - if: needs.changes.outputs.code_changed == 'true'
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-deny@0.22.1,cargo-machete
       - name: Dependency & license policy (cargo-deny)
@@ -292,7 +292,7 @@ jobs:
             Write-Host "Configured fast Windows linker: $envVar=$lld"
           }
       - if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true'
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
       - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
@@ -526,7 +526,7 @@ jobs:
             "$envVar=$lld" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             Write-Host "Configured fast Windows linker: $envVar=$lld"
           }
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
       # Intentionally skip rust-cache in check-extended to preserve the 10 GiB
