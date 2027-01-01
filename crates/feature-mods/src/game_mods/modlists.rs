@@ -49,6 +49,7 @@ impl ModsPanel {
                 .map(|(_, newer)| {
                     let (newer, folder) = (newer.clone(), list.folder.clone());
                     update::button(("wj-row-update", i))
+                        .xsmall()
                         .disabled(running)
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.confirm_update_modlist(newer.clone(), folder.clone(), w, cx);
@@ -69,6 +70,7 @@ impl ModsPanel {
                 .child(
                     btn_outline(("wj-start", i), t("game.mods.wj_start"))
                         .icon(IconName::Play)
+                        .xsmall()
                         .disabled(running)
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.start_modlist(start.clone(), w, cx);
@@ -77,6 +79,7 @@ impl ModsPanel {
                 .child(
                     btn_outline(("wj-delete", i), t("game.mods.wj_delete"))
                         .icon(IconName::Trash)
+                        .xsmall()
                         .disabled(running)
                         .on_click(cx.listener(move |_, _, w, cx| {
                             Self::confirm_delete_modlist(title.clone(), delete.clone(), w, cx);

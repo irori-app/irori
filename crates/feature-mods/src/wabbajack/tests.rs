@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, WindowOptions, px};
+use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, WindowOptions, px, size};
 use irori_core::{GameId, Paths, Runner};
 use irori_mods::wabbajack::Modlist;
 use irori_services_mods::wabbajack::{InstalledList, current_run, dismiss_run};
@@ -206,7 +206,28 @@ fn a_newer_version_of_an_installed_list_is_offered(cx: &mut TestAppContext) {
     }
 }
 
-fn check_rows(cx: &mut TestAppContext, embedded: bool) {
+/// A tile taller than the pane of a low window shows no more than its art.
+#[gpui::test]
+fn a_low_window_keeps_the_lists_usable(cx: &mut TestAppContext) {
+    let mut cx = with_lists(cx, true);
+    for (width, height, shortest, tallest) in [
+        (960., 600., 80., 160.),
+        (1280., 800., 180., 240.),
+        (1920., 1080., 260., 300.),
+    ] {
+        cx.simulate_resize(size(px(width), px(height)));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let tile = cx.debug_bounds("wj-tile-0").expect("first tile");
+        assert!(
+            tile.size.height > px(shortest) && tile.size.height < px(tallest),
+            "at {width}x{height}: {tile:?}"
+        );
+    }
+}
+
+/// A view showing twelve lists.
+fn with_lists(cx: &mut TestAppContext, embedded: bool) -> VisualTestContext {
     setup(cx);
     cx.update(crate::init);
     let game = GameId::new(Runner::Gog, "wabbajack-layout");
@@ -250,6 +271,11 @@ fn check_rows(cx: &mut TestAppContext, embedded: bool) {
     let mut cx = VisualTestContext::from_window(handle, cx);
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx
+}
+
+fn check_rows(cx: &mut TestAppContext, embedded: bool) {
+    let mut cx = with_lists(cx, embedded);
     let first = cx.debug_bounds("wj-tile-0").expect("first tile");
     let beside = cx.debug_bounds("wj-tile-1").expect("second tile");
     assert!(first.size.height > px(150.), "tile too flat: {first:?}");

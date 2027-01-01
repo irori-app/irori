@@ -40,7 +40,7 @@ use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 use irori_ui_dialogs::pack_page::{ModRow, body_height, joined, mod_list, mod_row, overview_body};
 
-use self::card::{ListCard, list_card};
+use self::card::{ListCard, TileArt, list_card};
 use self::page::{PackHeader, PackTab, render_header};
 use crate::game_mods::helpers::{Load, notify_error, open_path, run_reporting};
 use crate::game_mods::{
@@ -391,21 +391,43 @@ impl WabbajackView {
                 }
             }
         };
-        v_flex()
+        let add = btn_ghost("wj-add-folder", t("game.mods.wj_add_folder"))
+            .xsmall()
+            .on_click(cx.listener(|this, _, w, cx| this.add_folder(w, cx)));
+        let view = v_flex()
             .when(self.embedded, |v| v.size_full().min_h_0())
             .gap_3()
-            .child(muted_xs(t("game.mods.wj_note"), cx))
-            .child(Input::new(&self.query))
-            .child(render_filters(cx))
-            .child(body)
-            .child(
-                h_flex().child(
-                    btn_ghost("wj-add-folder", t("game.mods.wj_add_folder"))
-                        .xsmall()
-                        .on_click(cx.listener(|this, _, w, cx| this.add_folder(w, cx))),
-                ),
-            )
-            .into_any_element()
+            .child(muted_xs(t("game.mods.wj_note"), cx));
+        // A low store pane has its height left to the lists.
+        if self.embedded && self.tile_art(window) != TileArt::Full {
+            let search = div()
+                .flex_1()
+                .min_w(rems(12.))
+                .child(Input::new(&self.query));
+            let bar = h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(search)
+                .child(render_filters(cx))
+                .child(add);
+            view.child(bar).child(body)
+        } else {
+            view.child(Input::new(&self.query))
+                .child(render_filters(cx))
+                .child(body)
+                .child(h_flex().child(add))
+        }
+        .into_any_element()
+    }
+
+    /// The dialog has its own size; in the store the window's height counts.
+    fn tile_art(&self, window: &Window) -> TileArt {
+        if !self.embedded {
+            return TileArt::Full;
+        }
+        let height = irori_ui::style::visible_size(window).height;
+        TileArt::for_height(height / window.rem_size())
     }
 
     fn render_grid(
@@ -419,6 +441,7 @@ impl WabbajackView {
         } else {
             2
         };
+        let art = self.tile_art(window);
         let list = uniform_list(
             "wj-lists",
             lists.len().div_ceil(cols),
@@ -430,7 +453,7 @@ impl WabbajackView {
                             .enumerate()
                             .skip(row * cols)
                             .take(cols)
-                            .map(|(i, l)| this.render_tile(i, l, cx))
+                            .map(|(i, l)| this.render_tile(i, l, art, cx))
                             .collect();
                         div()
                             .w_full()
@@ -455,7 +478,13 @@ impl WabbajackView {
         .into_any_element()
     }
 
-    fn render_tile(&self, i: usize, list: &Modlist, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tile(
+        &self,
+        i: usize,
+        list: &Modlist,
+        art: TileArt,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut actions = Vec::new();
         if let Some(url) = list.readme.clone() {
             actions.push(
@@ -489,6 +518,7 @@ impl WabbajackView {
             list,
             installed: self.installed.iter().any(|l| l.is(list)),
             actions,
+            art,
         };
         list_card(tile, cx)
             .on_click(cx.listener(move |this, _, w, cx| {
