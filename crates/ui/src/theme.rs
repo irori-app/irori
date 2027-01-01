@@ -350,6 +350,16 @@ fn scale(cx: &App) -> f32 {
     base * text_scale(cx)
 }
 
+pub fn preview_rem(big_screen: bool, typography: f32, cx: &App) -> Option<f32> {
+    let base = f32::from_bits(cx.try_global::<Applied>()?.font_size);
+    let rem = if big_screen {
+        base
+    } else {
+        (base * typography).clamp(12., 24.) * DESKTOP_INTERFACE_SCALE
+    };
+    Some(rem * text_scale(cx))
+}
+
 fn text_scale(cx: &App) -> f32 {
     cx.try_global::<TextScale>().map_or(1.0, |s| s.0)
 }

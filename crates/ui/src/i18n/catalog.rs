@@ -316,17 +316,9 @@ fn expand_same_as_base<'a>(delta: Cow<'a, [u8]>, parent: &[u8]) -> Result<Cow<'a
 }
 
 /// Decompress (if Zstandard-framed) and parse a single standalone JSON catalog.
-pub fn decode_catalog(raw: &[u8]) -> Result<HashMap<String, String>, String> {
+pub(crate) fn decode_catalog(raw: &[u8]) -> Result<HashMap<String, String>, String> {
     let bytes = decompress_if_zstd(raw, None)?;
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
-}
-
-/// Decompress and combine a key-split `(keys.zst, <code>.vals.zst)` catalog pair.
-pub fn decode_split_catalog(
-    keys_raw: &[u8],
-    vals_raw: &[u8],
-) -> Result<HashMap<String, String>, String> {
-    collect_split_entries(keys_raw, &decompress_if_zstd(vals_raw, None)?)
 }
 
 fn collect_split_entries(

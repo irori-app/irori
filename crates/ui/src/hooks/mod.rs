@@ -41,9 +41,9 @@ pub use dialogs::{
 use fomod::OpenFomodDialogFn;
 pub use fomod::{FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodLabels, open_fomod_dialog_any};
 pub use imports::{
-    apply_steam_launch, bottles_detected, faugus_detected, heroic_detected, import_from_bottles,
-    import_from_faugus, import_from_heroic, import_from_lutris, import_from_playnite,
-    import_steam_collections, lutris_detected, romm_configured, steam_launch_state, sync_romm,
+    apply_steam_launch, import_from_bottles, import_from_faugus, import_from_heroic,
+    import_from_lutris, import_from_playnite, import_steam_collections, romm_configured,
+    steam_launch_state, sync_romm,
 };
 pub use manage::{
     CacheableTabHandle, DealsTabHandle, FriendsSourceKind, ModCollectionRef, ModHooks,

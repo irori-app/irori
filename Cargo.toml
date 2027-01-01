@@ -100,6 +100,7 @@ irori-prefix-ui = { path = "crates/prefix-ui" }
 irori-settings-registry = { path = "crates/settings-registry" }
 irori-settings = { path = "crates/feature-settings" }
 irori-extensions-ui = { path = "crates/feature-extensions" }
+irori-studio = { path = "crates/feature-studio" }
 irori-hud = { path = "crates/feature-hud" }
 irori-graphics-tuning = { path = "crates/feature-graphics-tuning" }
 irori-controller = { path = "crates/feature-controller" }

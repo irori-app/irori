@@ -1,16 +1,23 @@
 //! Early helper-mode dispatch when `irori` is re-invoked for sign-in dialogs,
 //! elevated Windows helpers, or self-update installation.
 
-#[cfg(feature = "feature-extensions")]
+#[cfg(any(feature = "feature-extensions", feature = "feature-studio"))]
 pub(crate) fn open_cli_addons(
     cli: &crate::cli::Cli,
     open: impl FnOnce(Box<dyn FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App)>),
 ) {
-    let watch = cli.pack_dev.is_some();
     let studio = cli.theme_studio && !cli.safe_mode && cli.addon.is_none() && cli.ext_dev.is_none();
-    if studio || watch || cli.addon.is_some() || cli.ext_dev.is_some() {
+    #[cfg(feature = "feature-extensions")]
+    let watch = cli.pack_dev.is_some();
+    #[cfg(feature = "feature-extensions")]
+    let addons = watch || cli.addon.is_some() || cli.ext_dev.is_some();
+    #[cfg(not(feature = "feature-extensions"))]
+    let addons = false;
+    if studio || addons {
+        #[cfg(feature = "feature-extensions")]
         let (a, d) = (cli.addon.clone(), cli.ext_dev.clone());
         open(Box::new(move |w, cx| {
+            #[cfg(feature = "feature-extensions")]
             if watch {
                 irori_extensions_ui::watch_pack_edits(w, cx);
             }
@@ -19,6 +26,7 @@ pub(crate) fn open_cli_addons(
                     open(w, cx);
                 }
             } else {
+                #[cfg(feature = "feature-extensions")]
                 irori_extensions_ui::handle_cli_addons(a, d, w, cx);
             }
         }));

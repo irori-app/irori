@@ -18,15 +18,15 @@ use gpui_kit::{
 };
 use std::sync::Arc;
 mod data;
-mod grid;
+pub mod grid;
 pub mod images;
 pub mod library;
-mod media;
-mod panel;
-mod shelf;
+pub mod media;
+pub mod panel;
+pub mod shelf;
 pub use panel::render;
 pub use shelf::library_shelf;
-trait Labels {
+pub trait Labels {
     fn name(self) -> SharedString;
     fn games(self) -> bool;
     fn icon(self) -> gpui_kit::assets::IconName;
@@ -99,14 +99,14 @@ impl Labels for Source {
         }
     }
 }
-fn caption(p: &Part) -> SharedString {
+pub fn caption(p: &Part) -> SharedString {
     if p.title.trim().is_empty() {
         p.source.name()
     } else {
         p.title.clone().into()
     }
 }
-fn art(i: usize) -> gpui_kit::Img {
+pub fn art(i: usize) -> gpui_kit::Img {
     img(crate::host::pack_theme::studio_art::sample(i % 3).image(true))
         .size_full()
         .object_fit(ObjectFit::Cover)

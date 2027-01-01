@@ -64,7 +64,7 @@ pub fn animate(
 /// Apply the sampled visual displacement in logical rem. The editor scales
 /// the finished frame, the native host uses 1. Controls project their frame
 /// to tint before reaching this function, keeping live hit targets stationary.
-pub(crate) fn apply_frame(el: Div, f: Frame, accent: Hsla, scale: f32) -> AnyElement {
+pub fn apply_frame(el: Div, f: Frame, accent: Hsla, scale: f32) -> AnyElement {
     project(PaintLayer::new(el.into_any_element()), f, accent, scale).into_any_element()
 }
 
@@ -112,7 +112,7 @@ pub fn draw_game<V: 'static>(
     content
 }
 
-pub(crate) fn draw(
+pub fn draw(
     plan: &Plan<'_>,
     scale: f32,
     mut block: impl FnMut(&Placed<'_>) -> AnyElement,

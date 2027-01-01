@@ -76,6 +76,10 @@ const FEATURE_PLUGINS: &[FeaturePlugin] = &[
     FeaturePlugin {
         init: irori_extensions_ui::init,
     },
+    #[cfg(feature = "feature-studio")]
+    FeaturePlugin {
+        init: irori_studio::init,
+    },
     #[cfg(feature = "feature-hud")]
     FeaturePlugin {
         init: irori_hud::init,

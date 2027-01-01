@@ -5,8 +5,8 @@ use crate::host::models::UserData;
 use gpui_kit::{AnyView, FocusHandle, KeyDownEvent, Task, component::input::InputState};
 use plan::{Card, Kind, Map};
 mod art;
-pub(super) mod edit;
-pub(super) mod plan;
+pub mod edit;
+pub mod plan;
 mod view;
 use edit::Command;
 
@@ -66,6 +66,33 @@ fn columns(w: &Window) -> usize {
     } else {
         6
     }
+}
+
+pub fn preview(panel: &Panel, w: &mut Window, cx: &mut App) -> Option<gpui_kit::AnyView> {
+    let library = crate::host::models(cx).library.read(cx);
+    let games: Games = library
+        .snapshot
+        .games
+        .iter()
+        .take(256)
+        .filter(|g| !library.is_hidden(&g.id()))
+        .take(96)
+        .cloned()
+        .collect();
+    if games.is_empty() {
+        return None;
+    }
+    let user = library.user.clone();
+    let mut p = panel.clone();
+    p.expand_links();
+    Some(
+        cx.new(|cx| {
+            let mut deck = Deck::new(Arc::new(p), games, user, w, cx);
+            deck.preview = true;
+            deck
+        })
+        .into(),
+    )
 }
 
 struct Deck {

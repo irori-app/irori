@@ -144,7 +144,7 @@ fn slice_corners(i: usize, count: usize, radius: Pixels) -> Corners<Pixels> {
     }
 }
 
-pub(crate) fn tilted(image: Arc<gpui_kit::RenderImage>, tilt: f32, radius: Pixels) -> AnyElement {
+pub fn tilted(image: Arc<gpui_kit::RenderImage>, tilt: f32, radius: Pixels) -> AnyElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -188,7 +188,7 @@ pub(crate) fn tilted(image: Arc<gpui_kit::RenderImage>, tilt: f32, radius: Pixel
     .into_any_element()
 }
 
-pub(crate) fn positions(
+pub fn positions(
     pose: &Pose,
     from: Option<(&Pose, i32, f32)>,
     n: usize,
