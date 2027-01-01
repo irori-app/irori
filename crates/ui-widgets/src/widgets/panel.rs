@@ -607,6 +607,8 @@ fn block(
     let mut present = true;
     let mut content = None;
     match p.source {
+        Music => return live_tools::music(p, i, cx),
+        Friends => return live_tools::friends(p, i, state, cx),
         Pin | Random | Rediscover | Resume | Shelf | Extension => {
             present = !r.games.is_empty();
             if let Some(b) = binding {

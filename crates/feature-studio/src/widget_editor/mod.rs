@@ -29,7 +29,7 @@ use irori_packs::share::studio::widgets_edit::move_tile;
 use irori_packs::share::studio::widgets_edit::{PanelMutation, apply_panel_mutation};
 use irori_ui_widgets::widgets::{Labels as _, art, caption, grid, images, media, panel, shelf};
 
-const SOURCES: [Source; 21] = [
+const SOURCES: [Source; 23] = [
     Source::Resume,
     Source::Pin,
     Source::Random,
@@ -51,6 +51,8 @@ const SOURCES: [Source; 21] = [
     Source::Media,
     Source::Decor,
     Source::Slideshow,
+    Source::Music,
+    Source::Friends,
 ];
 mod desktop;
 mod gallery;

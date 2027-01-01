@@ -28,6 +28,8 @@ pub enum Source {
     Media,
     Decor,
     Slideshow,
+    Music,
+    Friends,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

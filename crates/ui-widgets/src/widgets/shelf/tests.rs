@@ -356,3 +356,26 @@ fn card_designer_sizes_do_not_lose_games_at_page_boundaries() {
         }
     }
 }
+
+#[test]
+fn live_tools_roundtrip_as_sources_without_personal_data() {
+    let mut p = panel();
+    for source in [Source::Music, Source::Friends] {
+        let tile = Tile::new(source);
+        assert!(tile.parts[0].value.is_empty());
+        p.tiles.push(tile);
+    }
+    assert!(p.valid());
+    let json = serde_json::to_string(&p).unwrap();
+    assert_eq!(serde_json::from_str::<Panel>(&json).unwrap(), p);
+    let m = plan::build(
+        &p,
+        &[],
+        &UserData::default(),
+        &Arrangement::default(),
+        "",
+        4,
+        false,
+    );
+    assert_eq!(m.pages[0].len(), 2);
+}

@@ -209,7 +209,7 @@ fn category(source: Source) -> u8 {
     use Source::*;
     match source {
         Pin | Resume | Random | Shelf | Selection | Rediscover | Extension => 1,
-        Picture | Media | Slideshow | Text | Decor => 2,
+        Picture | Media | Music | Slideshow | Text | Decor => 2,
         _ => 3,
     }
 }
