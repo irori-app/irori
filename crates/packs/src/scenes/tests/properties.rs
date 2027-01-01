@@ -105,6 +105,7 @@ fn every_style_field_changes_layout_and_restores_the_original() {
 
         art: None,
         spotlight: None,
+        title_links: None,
         dock: None,
         tone: None,
         stroke: None,

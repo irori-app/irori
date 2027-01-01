@@ -97,7 +97,7 @@ class CiRustCacheKeyTests(unittest.TestCase):
                 root, env=env, rustc_id="1.95.0|x86_64|abc"
             )
 
-            # Edit inside vendored excluded crate must rotate deps hash, keeping restore_key stable.
+            # A fallback cache must never supply GPUI compiled from different sources.
             (root / "crates" / "gpui-pre" / "src" / "lib.rs").write_text(
                 "pub fn a() { let _ = 1; }", encoding="utf-8"
             )
@@ -105,7 +105,8 @@ class CiRustCacheKeyTests(unittest.TestCase):
                 root, env=env, rustc_id="1.95.0|x86_64|abc"
             )
             self.assertNotEqual(base_key, gpui_key)
-            self.assertEqual(base_rk, gpui_rk)
+            self.assertNotEqual(base_rk, gpui_rk)
+            self.assertFalse(base_key.startswith(gpui_rk))
 
             # Edit in [profile.ci] must also rotate deps hash.
             cargo_toml = root / "Cargo.toml"
@@ -113,10 +114,11 @@ class CiRustCacheKeyTests(unittest.TestCase):
                 cargo_toml.read_text(encoding="utf-8") + "\n[profile.ci.package.serde]\nopt-level = 2\n",
                 encoding="utf-8",
             )
-            profile_key, _ = ci_rust_cache.compute_cache_keys(
+            profile_key, profile_rk = ci_rust_cache.compute_cache_keys(
                 root, env=env, rustc_id="1.95.0|x86_64|abc"
             )
             self.assertNotEqual(gpui_key, profile_key)
+            self.assertEqual(gpui_rk, profile_rk)
 
             # Edit in linker env var must rotate restore_key too.
             win_env = {
