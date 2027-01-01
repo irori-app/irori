@@ -375,17 +375,27 @@ mod tests {
 
     #[gpui_kit::test]
     fn searching_the_mod_picker_confirms_the_matching_mod(cx: &mut gpui_kit::TestAppContext) {
+        check_search(cx, None);
+    }
+
+    #[gpui_kit::test]
+    fn searching_other_mod_overrides_the_suggestion(cx: &mut gpui_kit::TestAppContext) {
+        check_search(cx, Some("hades2"));
+    }
+
+    fn check_search(cx: &mut gpui_kit::TestAppContext, suggestion: Option<&'static str>) {
         let _guard = crate::lock_test_settings();
         let (handle, panel, _, _root) = crate::ui_tests::open_at_with_win_game(
             1024.,
             760.,
             "renodx-search",
             cx,
-            |id, window, cx| {
+            move |id, window, cx| {
                 let mut panel = RenodxPanel::new(id, window, cx);
                 panel.set_status_for_test(
                     RenodxStatus {
                         catalog: Some(catalog()),
+                        suggested: suggestion.into_iter().map(str::to_owned).collect(),
                         ..Default::default()
                     },
                     window,
@@ -396,9 +406,18 @@ mod tests {
         );
         let mut view = gpui_kit::VisualTestContext::from_window(handle, cx);
         view.run_until_parked();
+        view.read(|cx| assert_eq!(panel.read(cx).picked.as_deref(), suggestion));
+        if suggestion.is_some() {
+            assert!(view.debug_bounds("renodx-select-wrap").is_none());
+            let other = view.debug_bounds("renodx-toggle-picker").unwrap();
+            view.simulate_click(other.center(), Default::default());
+            view.run_until_parked();
+        }
         let picker = view.debug_bounds("renodx-select-wrap").unwrap();
         view.simulate_click(picker.center(), Default::default());
-        view.simulate_input("Unreal");
+        view.simulate_input("Un");
+        view.run_until_parked();
+        view.simulate_input("real");
         view.run_until_parked();
         view.simulate_keystrokes("enter");
         view.run_until_parked();
