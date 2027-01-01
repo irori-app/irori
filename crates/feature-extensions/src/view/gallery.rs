@@ -1,4 +1,4 @@
-//! First-party shortcuts. No executable data is compiled into the shelf.
+//! First-party shortcuts. Use isolated local examples only before a verified catalog is available.
 use super::*;
 use crate::trial_bar::cached_verified_catalog;
 use gpui_kit::{
@@ -13,6 +13,9 @@ pub(super) struct Edition {
     name: &'static str,
     id: &'static str,
     caption: &'static str,
+    local_id: &'static str,
+    manifest: &'static str,
+    pub(super) script: &'static str,
 }
 macro_rules! edition {
     ($slug:literal, $name:literal,$caption:literal) => {
@@ -20,6 +23,17 @@ macro_rules! edition {
             name: $name,
             id: concat!("irori.", $slug),
             caption: $caption,
+            local_id: concat!("community.example.", $slug),
+            manifest: include_str!(concat!(
+                "../../../../examples/extensions/official/",
+                $slug,
+                "/extension.json"
+            )),
+            script: include_str!(concat!(
+                "../../../../examples/extensions/official/",
+                $slug,
+                "/index.js"
+            )),
         }
     };
 }
@@ -42,6 +56,18 @@ const PICKS: [Edition; 5] = [
         "settings.addons.workshop.community"
     ),
 ];
+impl Edition {
+    pub(super) fn local_manifest(self) -> anyhow::Result<String> {
+        let mut doc: serde_json::Value = serde_json::from_str(self.manifest)?;
+        anyhow::ensure!(doc["id"] == self.id, "unexpected example ID");
+        doc["id"] = self.local_id.into();
+        doc["name"] = format!("{} ({})", self.name, self.local_id).into();
+        Ok(serde_json::to_string(&doc)?)
+    }
+    fn package(self, tmp: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+        irori_extensions::dx::projects::package_example(tmp, &self.local_manifest()?, self.script)
+    }
+}
 fn matches(task: &str, entry: Edition, caption: &str) -> bool {
     let words = match entry.id {
         "irori.backlog" => {
@@ -124,7 +150,8 @@ pub(super) fn matching(query: &str, snapshot: &AddonsSnapshot, cx: &App) -> Vec<
         .iter()
         .enumerate()
         .filter_map(|(i, pick)| {
-            let visible = snapshot.find_extension(pick.id).is_some()
+            let visible = catalog.is_none()
+                || snapshot.find_extension(pick.id).is_some()
                 || catalog
                     .as_ref()
                     .and_then(|v| v.payload.find_pack(pick.id))
@@ -161,6 +188,26 @@ fn open_page(id: &str, w: &mut Window, cx: &mut App) {
     }
 }
 impl AddonsView {
+    fn review_pick(&self, pick: Edition, w: &mut Window, cx: &mut Context<Self>) {
+        if self.snapshot.suppressed
+            || cached_verified_catalog(cx).is_some()
+            || self.snapshot.find_extension(pick.local_id).is_some()
+            || self.snapshot.find_extension(pick.id).is_some()
+        {
+            return;
+        }
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move {
+            let consent = crate::ops::consent_store(&b);
+            b.spawn_blocking(move || {
+                let temp = tempfile::tempdir()?;
+                let zip = pick.package(temp.path())?;
+                irori_extensions::inventory::inspect_local_extension(&zip, &consent)
+            })
+            .await?
+        });
+        self.review_extension(task, w, cx);
+    }
     pub(super) fn gallery(
         &self,
         wide: bool,
@@ -218,8 +265,10 @@ impl AddonsView {
                 cx.notify();
             })));
         }
-        let installed = self.snapshot.find_extension(pick.id);
         let catalog = cached_verified_catalog(cx);
+        let local = catalog.is_none() && self.snapshot.find_extension(pick.id).is_none();
+        let id = if local { pick.local_id } else { pick.id };
+        let installed = self.snapshot.find_extension(id);
         let entry = catalog
             .as_ref()
             .and_then(|v| v.payload.find_pack(pick.id))
@@ -233,6 +282,19 @@ impl AddonsView {
             .child(div().font_semibold().text_color(c.primary).child(pick.name))
             .child(div().text_sm().whitespace_normal().child(t(pick.caption)));
         let summary = match entry {
+            None if local => {
+                let mut info = vec![pick.local_id.to_string()];
+                if let Ok(m) =
+                    serde_json::from_str::<irori_extensions::ExtensionManifest>(pick.manifest)
+                {
+                    info.push(format!("{} · API {}", m.version, m.api_version));
+                    info.extend(crate::catalog::details::permission_lines(
+                        &m.permissions,
+                        &m.permissions.hosts,
+                    ));
+                }
+                info.join(" · ")
+            }
             Some(e) => format!(
                 "{} · {} · {} B",
                 e.author,
@@ -254,7 +316,7 @@ impl AddonsView {
             && !updating
             && crate::slot_host::sidebar_pages(cx)
                 .iter()
-                .any(|p| p.ext_id == pick.id);
+                .any(|p| p.ext_id == id);
         title = title.flex_1().min_w(rems(11.));
         let installed = installed.is_some();
         let action = Button::new("pick-install")
@@ -271,15 +333,27 @@ impl AddonsView {
                 "manage.addons.catalog.preview_review_extension"
             }))
             .disabled(installed && !updating && !can_open)
-            .on_click(cx.listener(move |_, _, w, cx| {
+            .on_click(cx.listener(move |this, _, w, cx| {
                 if can_open {
-                    open_page(pick.id, w, cx)
+                    open_page(id, w, cx)
+                } else if local {
+                    this.review_pick(pick, w, cx)
                 } else {
                     crate::catalog::open_addon_preview(pick.id.to_owned(), w, cx);
                 }
             }));
         let mut actions = h_flex().gap_1().flex_wrap();
-        if let Some(item) = entry.filter(|_| !installed || updating).cloned()
+        if local {
+            actions = actions.child(
+                Button::new("pick-test")
+                    .small()
+                    .ghost()
+                    .label(t("settings.addons.workshop.test"))
+                    .on_click(cx.listener(move |_, _, w, cx| {
+                        workshop::open_studio(cx.weak_entity(), Some(pick), w, cx)
+                    })),
+            );
+        } else if let Some(item) = entry.filter(|_| !installed || updating).cloned()
             && let Some(catalog) = catalog
         {
             actions = actions.child(
@@ -414,6 +488,19 @@ impl AddonsView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn all_five_packages_use_the_strict_install_path() {
+        let mut ids = std::collections::HashSet::new();
+        for entry in super::PICKS {
+            let tmp = tempfile::tempdir().unwrap();
+            let file = entry.package(tmp.path()).unwrap();
+            let report = irori_extensions::validate_extension_zip(&file, true).unwrap();
+            assert!(report.is_ok(), "{report:?}");
+            assert_eq!(report.ext_id.as_deref(), Some(entry.local_id));
+            assert_ne!(entry.local_id, entry.id);
+            assert!(ids.insert(entry.local_id));
+        }
+    }
     #[test]
     fn task_search_works_without_knowing_the_name() {
         for q in [

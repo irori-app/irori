@@ -55,6 +55,19 @@ class ExtensionExamples(unittest.TestCase):
         reviews = self.compare(picks / "insights")
         self.assertEqual(reviews["ui.action"]["node"]["children"][0]["value"], "80%")
 
+    def test_studio_copies_preserve_offline_results(self):
+        for slug in ("backlog", "pulse", "bridge", "community", "insights"):
+            with self.subTest(slug=slug):
+                source = EXAMPLES / "official" / slug
+                project = self.root / f"community.example.{slug}"
+                project.mkdir()
+                manifest = json.loads((source / "extension.json").read_text())
+                manifest["id"] = project.name
+                manifest["name"] += f" ({project.name})"
+                (project / "extension.json").write_text(json.dumps(manifest))
+                (project / "index.js").write_bytes((source / "index.js").read_bytes())
+                self.assertEqual(self.compare(project), self.compare(source))
+
     def test_desktop_samples(self):
         samples = EXAMPLES / "desktop"
         games = ("--event", "collection.filter", "--input", samples / "games.json")

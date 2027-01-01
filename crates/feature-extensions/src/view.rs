@@ -212,7 +212,7 @@ impl AddonsView {
                 .icon(IconName::BookOpen)
                 .label(t("settings.addons.runtime.create"))
                 .on_click(
-                    cx.listener(|_, _, w, cx| workshop::open_studio(cx.weak_entity(), w, cx)),
+                    cx.listener(|_, _, w, cx| workshop::open_studio(cx.weak_entity(), None, w, cx)),
                 ),
         )
     }

@@ -287,7 +287,10 @@ fn extension_report(ext: &InstalledExtensionInfo) -> String {
     }).to_string()
 }
 
-fn permission_lines(p: &irori_extensions::ExtensionPermissions, hosts: &[String]) -> Vec<String> {
+pub(crate) fn permission_lines(
+    p: &irori_extensions::ExtensionPermissions,
+    hosts: &[String],
+) -> Vec<String> {
     let mut lines = capability_items(p, None)
         .into_iter()
         .map(|a| t(a.key).to_string())

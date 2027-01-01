@@ -166,8 +166,12 @@ fn published_fixtures_match_all_concrete_types_and_execute_in_quickjs() {
         let source = format!(
             "irori.registerHook({}, (p) => {{
             const fixture = {};
+            // IPC may reorder object keys. Arrays and all field values must still match.
+            const encode = value => JSON.stringify(value, (_, v) =>
+              v && typeof v === 'object' && !Array.isArray(v)
+                ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
             for (const k of Object.keys(fixture)) {{
-              if (JSON.stringify(p[k]) !== JSON.stringify(fixture[k])) throw Error(k);
+              if (encode(p[k]) !== encode(fixture[k])) throw Error(k);
             }}
             return {};
         }});",

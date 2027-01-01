@@ -141,7 +141,12 @@ const TEMPLATES: [(Kind, &str, &str); 5] = [
     ),
 ];
 
-pub(super) fn open_studio(parent: gpui_kit::WeakEntity<AddonsView>, w: &mut Window, cx: &mut App) {
+pub(super) fn open_studio(
+    parent: gpui_kit::WeakEntity<AddonsView>,
+    pick: Option<gallery::Edition>,
+    w: &mut Window,
+    cx: &mut App,
+) {
     let view = cx.new(|cx| {
         let name =
             cx.new(|cx| InputState::new(w, cx).placeholder(t("settings.addons.workshop.name")));
@@ -156,7 +161,7 @@ pub(super) fn open_studio(parent: gpui_kit::WeakEntity<AddonsView>, w: &mut Wind
             parent,
             kind: Kind::UiSlot,
             project: None,
-            visual: true,
+            visual: pick.is_none(),
             name,
             _sub: sub,
             recipe: Recipe::studio(),
@@ -167,6 +172,23 @@ pub(super) fn open_studio(parent: gpui_kit::WeakEntity<AddonsView>, w: &mut Wind
             result: None,
         }
     });
+    if let Some(pick) = pick {
+        view.update(cx, |s, cx| {
+            s.load_project(
+                move || {
+                    let tmp = tempfile::tempdir()?;
+                    let path = dx::projects::example_sources(
+                        tmp.path(),
+                        &pick.local_manifest()?,
+                        pick.script,
+                    )?;
+                    Project::read(path, Some(tmp))
+                },
+                w,
+                cx,
+            )
+        });
+    }
     open_modal_shell(
         ModalShellSpec {
             title: t("settings.addons.workshop.title"),

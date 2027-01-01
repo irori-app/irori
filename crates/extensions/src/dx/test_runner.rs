@@ -220,7 +220,7 @@ fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
         && flag_value(&args, "--input").is_none()
         && flag_value(&args, "--responses").is_none()
     {
-        match manifest.id.as_str() {
+        match example_id(&manifest.id).as_ref() {
             "irori.insights" if outcome.is_some() => {
                 Some(results.pointer("/ui.action/node/children/0/value") == Some(&json!("80%")))
             }
@@ -309,7 +309,11 @@ async fn exercise(
         let payload = input.clone().unwrap_or_else(|| match event {
             "collection.filter" if empty => json!({"games":[]}),
             "collection.filter"
-                if visual || matches!(manifest.id.as_str(), "irori.backlog" | "irori.pulse") =>
+                if visual
+                    || matches!(
+                        example_id(&manifest.id).as_ref(),
+                        "irori.backlog" | "irori.pulse"
+                    ) =>
             {
                 super::visual::fixture()
             }
@@ -384,8 +388,17 @@ async fn exercise(
 
 const SAMPLES: &str = include_str!("../../fixtures/hooks.json");
 
+// A starter copy uses the same synthetic inputs as its catalog counterpart.
+// This mapping applies only to offline test data, never to grants or worker IDs.
+fn example_id(id: &str) -> std::borrow::Cow<'_, str> {
+    match id.strip_prefix("community.example.") {
+        Some(slug) => format!("irori.{slug}").into(),
+        None => id.into(),
+    }
+}
+
 fn sample(samples: &[Value], event: &str, m: &ExtensionManifest) -> Value {
-    if event == "ui.action" && m.id == "irori.insights" {
+    if event == "ui.action" && example_id(&m.id) == "irori.insights" {
         return json!({"slot":"game_page_section","action_id":"reviews","game":{"runner":"steam","app_name":"123","title":"Lantern Trail"}});
     }
     let mut input = samples
@@ -407,7 +420,7 @@ fn sample(samples: &[Value], event: &str, m: &ExtensionManifest) -> Value {
         if matches!(slot, Some("sidebar_page" | "bigpicture_shelf")) {
             input = json!({"slot":slot,"os":"linux"});
             if event == "ui.action" {
-                input["action_id"] = json!(if m.id == "irori.pulse" {
+                input["action_id"] = json!(if example_id(&m.id) == "irori.pulse" {
                     "explain"
                 } else {
                     "refresh"
