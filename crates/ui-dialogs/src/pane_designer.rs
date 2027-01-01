@@ -25,6 +25,7 @@ pub struct Designer {
 }
 #[derive(Clone, Copy)]
 pub enum Change {
+    Transition(Pane, Option<Transition>),
     Finish(Pane, PaneFinish),
     Pick(Pane),
     Lock(Pane),
@@ -92,6 +93,13 @@ impl Designer {
                     next.finishes.remove(&k);
                 } else {
                     next.finishes.insert(k, f);
+                }
+            }
+            Change::Transition(k, value) => {
+                if let Some(t) = value {
+                    next.transitions.insert(k, t);
+                } else {
+                    next.transitions.remove(&k);
                 }
             }
             Change::Stack => next.overlap = !next.overlap,
@@ -371,6 +379,7 @@ impl Designer {
             .child(screen)
             .child(values)
             .child(tools)
+            .child(motion::pane(&stage, k, send.clone(), cx))
             .child(finish::controls(&stage, k, send.clone(), cx))
             .when(self.rejected, |d| {
                 d.child(
@@ -384,6 +393,7 @@ impl Designer {
 }
 
 mod finish;
+mod motion;
 #[cfg(test)]
 mod tests;
 
@@ -437,6 +447,7 @@ pub fn card_controls(
         .child(t("library.look.tab.cards"))
         .child(formats)
         .child(images)
+        .child(motion::cards(s, send.clone(), cx))
         .child(
             row()
                 .child(chip(

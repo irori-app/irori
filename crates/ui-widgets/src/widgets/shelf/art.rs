@@ -376,25 +376,33 @@ impl Deck {
         }
     }
 }
-pub(super) fn effect(d: Div, c: Card, effect: Effect, cx: &App) -> AnyElement {
+pub(super) fn effect(d: Div, c: Card, shelf: Shelf, cx: &App) -> AnyElement {
+    let effect = shelf.effect;
     if crate::host::style::reduce_motion(cx) || effect == Effect::Outline {
         return d.into_any_element();
     }
     let primary = cx.theme().primary;
+    let preset = shelf.transition.unwrap_or(Transition {
+        duration: 185,
+        ..Default::default()
+    });
+    let time = u64::from(preset.duration) * u64::from(preset.repeat);
+    let delay = u64::from(preset.delay);
     d.with_animation(
         ("shelf-effect", c.cell),
-        Animation::new(std::time::Duration::from_millis(185)),
+        Animation::new(std::time::Duration::from_millis(time + delay)),
         move |el, p| {
-            let amplitude = (std::f32::consts::PI * p).sin();
+            let p = preset.progress((p * (time + delay) as f32 - delay as f32) / time as f32);
+            let amplitude = (std::f32::consts::PI * p).sin() * f32::from(preset.intensity) / 100.;
             match effect {
                 Effect::Zoom => el.m(rems(-0.17 * amplitude)),
                 Effect::Glow => el
-                    .border_color(primary.opacity(1. - amplitude * 0.5))
+                    .border_color(primary.opacity((1. - amplitude * 0.5).clamp(0., 1.)))
                     .shadow_md(),
                 Effect::Lift => el
                     .relative()
                     .top(rems(-0.24 * amplitude))
-                    .border_color(primary.opacity(1. - amplitude * 0.25)),
+                    .border_color(primary.opacity((1. - amplitude * 0.25).clamp(0., 1.))),
                 Effect::Swing => el
                     .relative()
                     .left(rems(0.17 * (p * std::f32::consts::TAU).sin() * amplitude)),

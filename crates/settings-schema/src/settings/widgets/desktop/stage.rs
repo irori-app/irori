@@ -80,6 +80,51 @@ impl PaneFinish {
             && self.angle < 360
     }
 }
+choices!(TransitionCurve, Linear, EaseOut, Smooth, Spring);
+choices!(TransitionAxis, Auto, Fade, Left, Right, Up, Down, Zoom);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Transition {
+    pub duration: u16,
+    pub delay: u16,
+    pub intensity: u8,
+    pub curve: TransitionCurve,
+    pub axis: TransitionAxis,
+    pub repeat: u8,
+}
+impl Default for Transition {
+    fn default() -> Self {
+        Self {
+            duration: 300,
+            delay: 0,
+            intensity: 100,
+            curve: TransitionCurve::Linear,
+            axis: TransitionAxis::Auto,
+            repeat: 1,
+        }
+    }
+}
+impl Transition {
+    pub(super) fn valid(self) -> bool {
+        (100..=1200).contains(&self.duration)
+            && self.delay <= 500
+            && self.intensity <= 150
+            && (1..=3).contains(&self.repeat)
+    }
+    pub fn progress(self, t: f32) -> f32 {
+        let t = t.clamp(0., 1.);
+        if t >= 1. {
+            return 1.;
+        }
+        let x = (t * f32::from(self.repeat)).fract();
+        match self.curve {
+            TransitionCurve::Linear => x,
+            TransitionCurve::EaseOut => 1. - (1. - x).powi(3),
+            TransitionCurve::Smooth => x * x * (3. - 2. * x),
+            TransitionCurve::Spring => 1. - (1. - x).powi(3) * (x * 10.).cos(),
+        }
+    }
+}
 choices!(Entrance, Native, Cascade, Panorama, Curtain);
 choices!(Mask, Native, Round, Arch, Cut);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -109,6 +154,8 @@ impl Pane {
 #[serde(default, deny_unknown_fields)]
 pub struct Stage {
     #[serde(skip_serializing_if = "is_default")]
+    pub transitions: BTreeMap<Pane, Transition>,
+    #[serde(skip_serializing_if = "is_default")]
     pub finishes: BTreeMap<Pane, PaneFinish>,
     #[serde(skip_serializing_if = "is_default")]
     pub layers: Vec<Pane>,
@@ -133,6 +180,9 @@ impl Stage {
         keys
     }
     pub(super) fn valid(&self) -> bool {
+        if self.transitions.values().any(|t| !t.valid()) {
+            return false;
+        }
         if self.finishes.values().any(|f| !f.valid()) {
             return false;
         }

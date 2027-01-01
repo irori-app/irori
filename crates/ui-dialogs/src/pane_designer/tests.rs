@@ -62,3 +62,26 @@ fn pane_canvas_finish_is_portable_bounded_and_reversible() {
     ed.apply(Change::Undo, &mut p, cells);
     assert!(p.desk.stage.is_none());
 }
+
+#[test]
+fn pane_canvas_motion_curves_end_at_rest_and_invalid_timings_are_rejected() {
+    for curve in [
+        TransitionCurve::Smooth,
+        TransitionCurve::Linear,
+        TransitionCurve::EaseOut,
+        TransitionCurve::Spring,
+    ] {
+        let v = Transition {
+            curve,
+            repeat: 3,
+            ..Default::default()
+        };
+        assert_eq!(v.progress(0.), 0.);
+        assert_eq!(v.progress(1.), 1.);
+        let mut p = Panel::default();
+        p.desk.shelf.transition = Some(v);
+        assert!(p.valid());
+        p.desk.shelf.transition = Some(Transition { duration: 0, ..v });
+        assert!(!p.valid());
+    }
+}

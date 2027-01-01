@@ -144,6 +144,7 @@ impl Desk {
         }
         self.stage.as_deref().is_none_or(Stage::valid)
             && self.shelf.gap <= 4
+            && self.shelf.transition.is_none_or(Transition::valid)
             && self.shelf.radius <= 6
             && self.shelf.matte <= 4
             && (8..=52).contains(&p.width)

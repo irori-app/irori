@@ -22,6 +22,10 @@ choices!(Playback, Inherit, Still, Hover, Focus, Visible);
 #[serde(default, deny_unknown_fields)]
 pub struct Shelf {
     #[serde(skip_serializing_if = "is_default")]
+    pub transition: Option<Transition>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub on_hover: bool,
+    #[serde(skip_serializing_if = "is_default")]
     pub format: CardFormat,
     #[serde(skip_serializing_if = "is_default")]
     pub artwork: GameImage,
@@ -43,6 +47,8 @@ pub struct Shelf {
 impl Default for Shelf {
     fn default() -> Self {
         Self {
+            transition: None,
+            on_hover: false,
             format: CardFormat::Auto,
             artwork: GameImage::Auto,
             installed: false,
