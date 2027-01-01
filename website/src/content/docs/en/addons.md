@@ -54,6 +54,6 @@ Check `irori --help` first. Irori 1.7.1 includes three starters. If your build l
 
 Use **Test and pack** to save a ZIP for installation. If your build offers **Review ZIP**, you can also prepare a packet for maintainers. Enter a public creator name, license, version requirement, changes and a reason for each permission. Select a screenshot with no personal details. Check the image and files before exporting. This only saves a local file.
 
-To suggest a small example, follow the [community guide](https://github.com/irori-app/irori/tree/main/examples/extensions/community). Keep personal files, account details and test data outside the project folder. Include only files you can share. Check your ZIP in a fresh profile before sending it to anyone. A successful local check does not publish your extension. See the [release guide](https://github.com/irori-app/irori/blob/main/docs/EXTENSIONS.md#independent-extension-releases) for review and withdrawal.
+To suggest a small example, follow the [community guide](https://github.com/irori-app/irori/tree/main/examples/extensions/community). Keep personal files, account details and test data outside the project folder. Include only files you can share. Check your ZIP in a fresh profile before sending it to anyone. A successful local check does not publish your extension. See the [release guide](https://github.com/irori-app/irori/blob/main/docs/EXTENSIONS.md#24-preparing-a-release-or-withdrawal) for review and withdrawal.
 
 ## Quick guides

@@ -112,33 +112,22 @@ fn studio_preview_requires_install_and_profile_confirmation(cx: &mut TestAppCont
     right
         .scenes
         .update("desktop.game", |c| c.cover_right = Some(true));
-    let prepare = v.update(|_, cx| {
-        irori_ui::hooks::studio::hooks(cx)
-            .unwrap()
-            .compare_prepare
-            .as_ref()
-            .unwrap()(left, right, cx)
+    right.name = "Right".into();
+    b.settings.update_app(|a| {
+        a.ui.theme_profiles = vec![left, right];
+        a.ui.scenes
+            .update("desktop.game", |c| c.cover_right = Some(false));
     });
-    let prepared = prepare().unwrap();
+    let saved = b.settings.app().ui.clone();
     v.update(|w, cx| {
-        use irori_ui::components::{ModalShellSpec, open_modal_shell};
-        let mount = irori_ui::hooks::studio::hooks(cx)
-            .unwrap()
-            .compare_mount
-            .clone()
-            .unwrap();
-        let view = mount(prepared, w, cx);
-        open_modal_shell(
-            ModalShellSpec {
-                width_rems: 64.,
-                ..Default::default()
-            },
-            std::rc::Rc::new(move |_, _| view.clone().into_any_element()),
-            None,
-            w,
-            cx,
-        );
+        irori_ui::hooks::addons::hook(cx, |a| a.studio_mixer).unwrap()(None, w, cx);
     });
+    wait(&mut v, "mix-save-copy");
+    click(&mut v, "mix-save-copy");
+    wait(&mut v, "mix-choice-2");
+    click(&mut v, "mix-choice-2");
+    wait(&mut v, "mix-compare");
+    click(&mut v, "mix-compare");
     wait(&mut v, "before-cover");
     let left = v.debug_bounds("before-cover").unwrap();
     let right = v.debug_bounds("after-cover").unwrap();
@@ -147,5 +136,14 @@ fn studio_preview_requires_install_and_profile_confirmation(cx: &mut TestAppCont
     wait(&mut v, "after-cover");
     click(&mut v, "compare-next");
     assert!(v.debug_bounds("studio-history").is_none());
-    assert_eq!(app.ui, b.settings.app().ui);
+    assert_eq!(saved, b.settings.app().ui);
+    click(&mut v, "mix-return");
+    wait(&mut v, "mix-compare");
+    click(&mut v, "mix-cancel");
+    v.update(|w, cx| {
+        w.refresh();
+        drop(w.draw(cx));
+    });
+    assert!(v.debug_bounds("mix-choice-2").is_none());
+    assert_eq!(saved, b.settings.app().ui);
 }
