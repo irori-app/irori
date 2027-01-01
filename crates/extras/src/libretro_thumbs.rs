@@ -239,21 +239,20 @@ enum FetchResult {
     },
 }
 
-async fn fetch_tree(api_base: &str, repo: &str, etag: Option<&str>) -> Result<FetchResult> {
+async fn fetch_tree(
+    api_base: &str,
+    repo: &str,
+    etag: Option<&str>,
+    force_github: bool,
+) -> Result<FetchResult> {
+    use irori_core_io::github_releases::{CheckKind, is_github, send_guarded_github_get};
+
     let base = api_base.trim_end_matches('/');
     let url = format!("{base}/repos/libretro-thumbnails/{repo}/git/trees/master?recursive=1");
-    let mut req = irori_core_io::http::client()
-        .get(&url)
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .header(reqwest::header::USER_AGENT, "Irori")
-        .timeout(REQUEST_TIMEOUT);
-    if let Some(tag) = etag {
-        req = req.header(reqwest::header::IF_NONE_MATCH, tag);
-    }
-    let resp = req
-        .send()
+    let github = force_github || is_github(&url);
+    let resp = send_guarded_github_get(&url, etag, REQUEST_TIMEOUT, CheckKind::Automatic, github)
         .await
-        .map_err(|e| anyhow!("Could not reach Libretro Thumbnails: {}", e.without_url()))?;
+        .context("Could not reach Libretro Thumbnails")?;
     let status = resp.status();
     if status == reqwest::StatusCode::NOT_MODIFIED {
         return Ok(FetchResult::NotModified);
@@ -272,43 +271,37 @@ async fn fetch_tree(api_base: &str, repo: &str, etag: Option<&str>) -> Result<Fe
     let body = read_bounded(resp).await?;
     let parsed: GitTreeResponse =
         serde_json::from_slice(&body).context("Libretro Thumbnails returned unexpected JSON")?;
-    if !parsed.truncated {
-        return Ok(FetchResult::Updated {
-            etag: next_etag,
-            entries: parse_tree_entries(parsed.tree, None),
-        });
-    }
-    // Very large repositories can hit GitHub's recursive tree truncation cap;
-    // fall back to fetching `Named_Boxarts` directly so covers still resolve.
-    let box_url = format!("{base}/repos/libretro-thumbnails/{repo}/git/trees/master:Named_Boxarts");
-    let box_resp = irori_core_io::http::client()
-        .get(&box_url)
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .header(reqwest::header::USER_AGENT, "Irori")
-        .timeout(REQUEST_TIMEOUT)
-        .send()
-        .await
-        .map_err(|e| anyhow!("Could not reach Libretro boxarts: {}", e.without_url()))?;
-    if !box_resp.status().is_success() {
-        return Ok(FetchResult::Updated {
-            etag: next_etag,
-            entries: parse_tree_entries(parsed.tree, None),
-        });
-    }
-    let box_body = read_bounded(box_resp).await?;
-    let box_parsed: GitTreeResponse =
-        serde_json::from_slice(&box_body).context("Libretro boxarts returned unexpected JSON")?;
     let mut entries = parse_tree_entries(parsed.tree, None);
-    let mut merged: BTreeMap<String, u8> = entries.drain(..).map(|e| (e.stem, e.flags)).collect();
-    for e in parse_tree_entries(box_parsed.tree, Some(FLAG_BOXART)) {
-        *merged.entry(e.stem).or_insert(0) |= e.flags;
+    if parsed.truncated {
+        let box_url =
+            format!("{base}/repos/libretro-thumbnails/{repo}/git/trees/master:Named_Boxarts");
+        if let Ok(box_resp) = send_guarded_github_get(
+            &box_url,
+            None,
+            REQUEST_TIMEOUT,
+            CheckKind::Automatic,
+            github,
+        )
+        .await
+            && box_resp.status().is_success()
+        {
+            let box_body = read_bounded(box_resp).await?;
+            let box_parsed: GitTreeResponse = serde_json::from_slice(&box_body)
+                .context("Libretro boxarts returned unexpected JSON")?;
+            let mut merged: BTreeMap<String, u8> =
+                entries.drain(..).map(|e| (e.stem, e.flags)).collect();
+            for e in parse_tree_entries(box_parsed.tree, Some(FLAG_BOXART)) {
+                *merged.entry(e.stem).or_insert(0) |= e.flags;
+            }
+            entries = merged
+                .into_iter()
+                .map(|(stem, flags)| ThumbEntry { stem, flags })
+                .collect();
+        }
     }
     Ok(FetchResult::Updated {
         etag: next_etag,
-        entries: merged
-            .into_iter()
-            .map(|(stem, flags)| ThumbEntry { stem, flags })
-            .collect(),
+        entries,
     })
 }
 
@@ -342,7 +335,7 @@ async fn load_or_fetch_index(
     }
 
     let etag = disk.as_ref().and_then(|d| d.etag.as_deref());
-    match fetch_tree(&endpoints.api_base, repo, etag).await {
+    match fetch_tree(&endpoints.api_base, repo, etag, false).await {
         Ok(FetchResult::NotModified) => {
             let mut next = disk.unwrap_or_else(|| SystemThumbIndex {
                 repo: repo.to_owned(),

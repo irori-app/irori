@@ -84,7 +84,7 @@ pub(crate) struct Shortcut {
 use irori_platform::shortcuts::portal::has_known_shortcut_ids;
 /// Ids of the shortcuts within Irori's portal session.
 #[cfg(any(target_os = "linux", test))]
-use irori_platform::shortcuts::portal::{CLIP_ID, QUICK_LAUNCH_ID, SCREENSHOT_ID};
+use irori_platform::shortcuts::portal::{CLIP_ID, HUD_TOGGLE_ID, QUICK_LAUNCH_ID, SCREENSHOT_ID};
 #[cfg(target_os = "linux")]
 use irori_platform::shortcuts::portal::{PortalSession, PortalShortcutDescriptions};
 #[cfg(target_os = "linux")]
@@ -363,6 +363,18 @@ impl Svc {
     }
 
     #[cfg(target_os = "linux")]
+    fn hud_toggle_pressed(&self) {
+        self.spawn(async {
+            let res =
+                irori_core::task::spawn_blocking(irori_runtime::next_hud::session::toggle_hud)
+                    .await;
+            if let Ok(Err(err)) = res {
+                tracing::debug!("MangoHud Next portal toggle: {err:#}");
+            }
+        });
+    }
+
+    #[cfg(target_os = "linux")]
     async fn portal_loop(&self, portal: PortalSession) {
         portal
             .run_loop(
@@ -370,6 +382,7 @@ impl Svc {
                     CLIP_ID => self.shortcut_pressed(false),
                     SCREENSHOT_ID => self.shortcut_pressed(true),
                     QUICK_LAUNCH_ID => self.quick_launch_pressed(),
+                    HUD_TOGGLE_ID => self.hud_toggle_pressed(),
                     _ => {}
                 },
                 |desc| {
@@ -470,5 +483,6 @@ mod tests {
         assert!(has_known_shortcut_ids([SCREENSHOT_ID].into_iter()));
         assert!(has_known_shortcut_ids(["other", CLIP_ID].into_iter()));
         assert!(has_known_shortcut_ids([QUICK_LAUNCH_ID].into_iter()));
+        assert!(has_known_shortcut_ids([HUD_TOGGLE_ID].into_iter()));
     }
 }

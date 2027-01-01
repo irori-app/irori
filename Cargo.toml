@@ -237,6 +237,15 @@ opt-level = "s"
 panic = "abort"
 strip = true
 
+# Keep host build scripts and proc-macros identical across helper builds,
+# PGO stage 1 (`--gen-lto thin`, `strip = "none"`), and PGO stage 3 (`fat` LTO),
+# and skip stripping throwaway build-time binaries on all release platforms.
+[profile.release.build-override]
+opt-level = 0
+codegen-units = 16
+strip = false
+debug = false
+
 # Optimize hot layout, font shaping/raster, image decoding, streaming
 # decompression, TLS crypto, and allocator crates for speed while keeping UI
 # framework (`gpui-pre*`, `gpui-base`), cold archive/legacy-hash, store,
@@ -312,11 +321,76 @@ inherits = "dev"
 opt-level = 0
 debug = 0
 incremental = false
-codegen-units = 64
+codegen-units = 16
 
 [profile.ci.package."*"]
 opt-level = 0
 codegen-units = 16
+
+# Pre-cached external CPU-hot leaf crates exercised heavily across the 7,100+
+# UI, 19-locale i18n, SVG icon, artwork, archive, and crypto tests. Workspace
+# `irori-*` crates stay at `opt-level = 0` with debug assertions and overflow
+# checks enabled.
+[profile.ci.package.taffy]
+opt-level = 2
+[profile.ci.package.cosmic-text]
+opt-level = 2
+[profile.ci.package.swash]
+opt-level = 2
+[profile.ci.package.skrifa]
+opt-level = 2
+[profile.ci.package.harfrust]
+opt-level = 2
+[profile.ci.package.resvg]
+opt-level = 2
+[profile.ci.package.usvg]
+opt-level = 2
+[profile.ci.package.tiny-skia]
+opt-level = 2
+[profile.ci.package.tiny-skia-path]
+opt-level = 2
+[profile.ci.package.image]
+opt-level = 2
+[profile.ci.package.png]
+opt-level = 2
+[profile.ci.package.zune-jpeg]
+opt-level = 2
+[profile.ci.package.zune-core]
+opt-level = 2
+[profile.ci.package.image-webp]
+opt-level = 2
+[profile.ci.package.fdeflate]
+opt-level = 2
+[profile.ci.package.gif]
+opt-level = 2
+[profile.ci.package.weezl]
+opt-level = 2
+[profile.ci.package.flate2]
+opt-level = 2
+[profile.ci.package.miniz_oxide]
+opt-level = 2
+[profile.ci.package.zlib-rs]
+opt-level = 2
+[profile.ci.package.zstd]
+opt-level = 2
+[profile.ci.package.zstd-safe]
+opt-level = 2
+[profile.ci.package.sha2]
+opt-level = 2
+[profile.ci.package.crc32fast]
+opt-level = 2
+[profile.ci.package.aes]
+opt-level = 2
+[profile.ci.package.aes-gcm]
+opt-level = 2
+[profile.ci.package.cbc]
+opt-level = 2
+[profile.ci.package.rsa]
+opt-level = 2
+[profile.ci.package.regex-automata]
+opt-level = 2
+[profile.ci.package.regex-syntax]
+opt-level = 2
 
 # Fast local contributor build with release-like runtime performance.
 [profile.quick]

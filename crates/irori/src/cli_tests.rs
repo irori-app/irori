@@ -5,6 +5,15 @@ fn parse(args: &[&str]) -> Cli {
 }
 
 #[test]
+fn theme_studio_uses_appearance_without_enabling_dev_mode() {
+    let cli = parse(&["--theme-studio"]);
+    assert!(cli.theme_studio && cli.has_request());
+    assert_eq!(cli.route, Some(Route::Settings("appearance".into())));
+    assert!(cli.pack_dev.is_none() && cli.ext_dev.is_none() && cli.addon.is_none());
+    assert!(!parse(&[]).theme_studio);
+}
+
+#[test]
 fn session_flag_implies_big_picture_and_is_a_request() {
     let cli = parse(&["--session"]);
     assert!(cli.session);
@@ -50,6 +59,7 @@ fn the_quick_launcher_is_asked_for_by_flag_and_link() {
     assert!(both.quick_launch && !both.quick_launch_only());
     assert!(!parse(&[]).quick_launch_only());
     assert!(HELP.contains("--quick-launch"));
+    assert!(HELP.contains("--toggle-hud"));
 }
 
 #[test]
@@ -354,13 +364,4 @@ fn wine_prefix_deep_link_preserves_full_path_and_rejects_traversal() {
         irori_core::paths::parse_prefix_deep_link("\\\\server\\share\\pfx"),
         None
     );
-}
-
-#[test]
-fn theme_studio_uses_appearance_without_enabling_dev_mode() {
-    let cli = parse(&["--theme-studio"]);
-    assert!(cli.theme_studio && cli.has_request());
-    assert_eq!(cli.route, Some(Route::Settings("appearance".into())));
-    assert!(cli.pack_dev.is_none() && cli.ext_dev.is_none() && cli.addon.is_none());
-    assert!(!parse(&[]).theme_studio);
 }

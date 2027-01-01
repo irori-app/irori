@@ -49,18 +49,7 @@ pub(crate) fn maybe_run(args: &[String]) {
     }
 }
 
-pub(crate) fn prepare_assets(
-    cli: &crate::cli::Cli,
-    backend: &irori_services::Backend,
-) -> (
-    crate::icons::IroriAssets,
-    impl FnOnce(&mut gpui_kit::App) + use<>,
-) {
-    let (icons, assets) = crate::icons::IroriAssets::shared();
-    (assets, prepare_boot_safety(cli, icons, backend))
-}
-
-fn prepare_boot_safety(
+pub(crate) fn prepare_boot_safety(
     cli: &crate::cli::Cli,
     icon_overlay: crate::icons::IconOverlayHandle,
     b: &irori_services::Backend,
@@ -202,9 +191,19 @@ fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvF
 mod tests;
 #[cfg(target_os = "linux")]
 pub(crate) fn prepare_linux_launch() -> anyhow::Result<()> {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
+    let first = std::env::args_os().nth(1);
+    if first.as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
         let args = std::env::args_os().skip(2).collect::<Vec<_>>();
         std::process::exit(irori_runtime::next_hud::session::steam_command(&args)?);
+    }
+    if first.as_deref() == Some(std::ffi::OsStr::new("--toggle-hud")) {
+        match irori_runtime::next_hud::session::toggle_hud() {
+            Ok(_) => std::process::exit(0),
+            Err(err) => {
+                eprintln!("{err:#}");
+                std::process::exit(1);
+            }
+        }
     }
     super::isolate_mangohud_env();
     super::isolate_appimage_portable_xdg();

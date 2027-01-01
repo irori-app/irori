@@ -171,6 +171,61 @@ fn effective_store_priority_preserves_extension_runners() {
 }
 
 #[test]
+fn explicit_builtin_stays_builtin_across_restarts_and_primary_changes() {
+    use super::PackSlotsPrefs;
+    let mut prefs:PackSlotsPrefs=serde_json::from_str(r#"{"primaryPack":"example.primary","desktopPack":"@irori","iconPack":"@irori","soundPack":"@irori","glyphPack":"@irori","bigpicturePack":"@irori"}"#).unwrap();
+    for primary in [Some("example.primary"), Some("example.new"), None] {
+        prefs.primary_pack = primary.map(str::to_owned);
+        let saved: PackSlotsPrefs =
+            serde_json::from_value(serde_json::to_value(&prefs).unwrap()).unwrap();
+        assert_eq!(saved.effective_desktop_pack(), None);
+        assert_eq!(saved.effective_bigpicture_pack(), None);
+        assert_eq!(saved.effective_icon_pack(), None);
+        assert_eq!(saved.effective_sound_pack(), None);
+        assert_eq!(saved.effective_glyph_pack(), None);
+        assert!(!saved.is_empty());
+        assert_eq!(saved, prefs);
+        let mut inherited = saved;
+        inherited.icon_pack = None;
+        assert_eq!(inherited.effective_icon_pack(), primary);
+    }
+}
+
+#[test]
+fn existing_settings_keep_explicit_look_until_inheritance_is_enabled() {
+    use crate::settings::{PackLayoutPrefs, UiPrefs};
+    let original: UiPrefs =
+        serde_json::from_str(r#"{"density":"compact","coverHover":"outline"}"#).unwrap();
+    assert_eq!(original.pack_layout, PackLayoutPrefs::default());
+    let mut fresh = UiPrefs::default();
+    assert_eq!(fresh.pack_layout, PackLayoutPrefs::FOLLOW);
+    fresh.pack_layout.radius = false;
+    let saved = serde_json::to_value(&fresh).unwrap();
+    assert_eq!(
+        serde_json::from_value::<UiPrefs>(saved)
+            .unwrap()
+            .pack_layout,
+        fresh.pack_layout
+    );
+}
+
+#[test]
+fn malformed_theme_overrides_leave_existing_slots_usable() {
+    for bad in [
+        serde_json::json!(true),
+        serde_json::json!({"missing-version":{"key":false}}),
+        serde_json::json!({"sample@1":null}),
+    ] {
+        let slots: crate::settings::PackSlotsPrefs = serde_json::from_value(serde_json::json!({
+            "primaryPack":"community.aurora","themeOverrides":bad,
+        }))
+        .unwrap();
+        assert_eq!(slots.effective_desktop_pack(), Some("community.aurora"));
+        assert!(slots.theme_overrides.is_empty());
+    }
+}
+
+#[test]
 fn pack_slots_prefs_camel_case_roundtrip_defaults_and_fallbacks() {
     use super::PackSlotsPrefs;
 
@@ -434,59 +489,4 @@ fn emulated_physical_media_defaults_off_and_round_trips() {
     let app: AppSettings =
         serde_json::from_str(r#"{"iroriUi":{"emulatedPhysicalMedia":true}}"#).unwrap();
     assert!(app.ui.emulated_physical_media);
-}
-
-#[test]
-fn explicit_builtin_stays_builtin_across_restarts_and_primary_changes() {
-    use super::PackSlotsPrefs;
-    let mut prefs:PackSlotsPrefs=serde_json::from_str(r#"{"primaryPack":"example.primary","desktopPack":"@irori","iconPack":"@irori","soundPack":"@irori","glyphPack":"@irori","bigpicturePack":"@irori"}"#).unwrap();
-    for primary in [Some("example.primary"), Some("example.new"), None] {
-        prefs.primary_pack = primary.map(str::to_owned);
-        let saved: PackSlotsPrefs =
-            serde_json::from_value(serde_json::to_value(&prefs).unwrap()).unwrap();
-        assert_eq!(saved.effective_desktop_pack(), None);
-        assert_eq!(saved.effective_bigpicture_pack(), None);
-        assert_eq!(saved.effective_icon_pack(), None);
-        assert_eq!(saved.effective_sound_pack(), None);
-        assert_eq!(saved.effective_glyph_pack(), None);
-        assert!(!saved.is_empty());
-        assert_eq!(saved, prefs);
-        let mut inherited = saved;
-        inherited.icon_pack = None;
-        assert_eq!(inherited.effective_icon_pack(), primary);
-    }
-}
-
-#[test]
-fn existing_settings_keep_explicit_look_until_inheritance_is_enabled() {
-    use crate::settings::{PackLayoutPrefs, UiPrefs};
-    let original: UiPrefs =
-        serde_json::from_str(r#"{"density":"compact","coverHover":"outline"}"#).unwrap();
-    assert_eq!(original.pack_layout, PackLayoutPrefs::default());
-    let mut fresh = UiPrefs::default();
-    assert_eq!(fresh.pack_layout, PackLayoutPrefs::FOLLOW);
-    fresh.pack_layout.radius = false;
-    let saved = serde_json::to_value(&fresh).unwrap();
-    assert_eq!(
-        serde_json::from_value::<UiPrefs>(saved)
-            .unwrap()
-            .pack_layout,
-        fresh.pack_layout
-    );
-}
-
-#[test]
-fn malformed_theme_overrides_leave_existing_slots_usable() {
-    for bad in [
-        serde_json::json!(true),
-        serde_json::json!({"missing-version":{"key":false}}),
-        serde_json::json!({"sample@1":null}),
-    ] {
-        let slots: crate::settings::PackSlotsPrefs = serde_json::from_value(serde_json::json!({
-            "primaryPack":"community.aurora","themeOverrides":bad,
-        }))
-        .unwrap();
-        assert_eq!(slots.effective_desktop_pack(), Some("community.aurora"));
-        assert!(slots.theme_overrides.is_empty());
-    }
 }

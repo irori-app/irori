@@ -45,6 +45,52 @@ const FINGERPRINT_ENTRIES: usize = 10;
 /// concurrent release checks never overwrite each other's budget or feed map.
 static STATE_LOCK: Mutex<()> = Mutex::new(());
 
+/// Number of active `api.github.com` requests currently in flight per state
+/// file, used to prevent concurrent bursts from overshooting [`Budget::remaining`]
+/// or [`RESERVE`] before the first response headers are persisted.
+static IN_FLIGHT: Lazy<Mutex<BTreeMap<PathBuf, u32>>> = Lazy::new(Default::default);
+
+struct GithubFlightGuard {
+    key: PathBuf,
+}
+
+impl GithubFlightGuard {
+    fn try_acquire(
+        state_path: &Path,
+        legacy_path: Option<&Path>,
+        now: u64,
+        check: CheckKind,
+    ) -> Result<Self, RateLimited> {
+        let _guard = STATE_LOCK.lock();
+        let state = read_state_at(state_path, legacy_path);
+        let mut inflight = IN_FLIGHT.lock();
+        let active = inflight.get(state_path).copied().unwrap_or(0);
+        let effective = state.github.map(|mut b| {
+            b.remaining = b.remaining.saturating_sub(active);
+            b
+        });
+        may_call_api(effective, now, check)?;
+        let entry = inflight.entry(state_path.to_path_buf()).or_insert(0);
+        *entry = entry.saturating_add(1);
+        Ok(Self {
+            key: state_path.to_path_buf(),
+        })
+    }
+}
+
+impl Drop for GithubFlightGuard {
+    fn drop(&mut self) {
+        let mut inflight = IN_FLIGHT.lock();
+        if let Some(count) = inflight.get_mut(&self.key) {
+            if *count <= 1 {
+                inflight.remove(&self.key);
+            } else {
+                *count -= 1;
+            }
+        }
+    }
+}
+
 /// Who asked for a check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckKind {
@@ -194,24 +240,6 @@ pub fn exhausted_until(now: u64) -> Option<u64> {
         .map(|b| b.reset)
 }
 
-/// Check the persisted GitHub budget for `check` without hitting the network.
-pub fn check_budget(check: CheckKind) -> Result<(), RateLimited> {
-    let state = read_state();
-    may_call_api(state.github, util::unix_now(), check)
-}
-
-/// Record `x-ratelimit-*` headers from a GitHub API response and return
-/// [`RateLimited`] if `status` was a rate-limit refusal (403/429).
-pub fn record_response(headers: &HeaderMap, status: u16, now: u64) -> Option<RateLimited> {
-    record_response_at(
-        &state_file(),
-        Some(&legacy_state_file()),
-        headers,
-        status,
-        now,
-    )
-}
-
 fn record_response_at(
     path: &Path,
     fallback: Option<&Path>,
@@ -257,7 +285,7 @@ pub fn feed_url(api_url: &str) -> Option<String> {
 
 /// What identifies a feed's newest releases: the id and update time of its
 /// first entries. A new release, or an edited one, changes it.
-pub fn feed_fingerprint(xml: &str) -> Option<String> {
+fn feed_fingerprint(xml: &str) -> Option<String> {
     static ENTRY: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?s)<entry\b.*?</entry>");
     static ID: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?s)<id>\s*(.*?)\s*</id>");
     static UPDATED: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?s)<updated>\s*(.*?)\s*</updated>");
@@ -282,7 +310,7 @@ pub fn feed_fingerprint(xml: &str) -> Option<String> {
 }
 
 /// GitHub's budget from an API answer's headers.
-pub fn budget_from_headers(headers: &HeaderMap) -> Option<Budget> {
+fn budget_from_headers(headers: &HeaderMap) -> Option<Budget> {
     let number =
         |name: &str| -> Option<u64> { headers.get(name)?.to_str().ok()?.trim().parse().ok() };
     Some(Budget {
@@ -294,7 +322,7 @@ pub fn budget_from_headers(headers: &HeaderMap) -> Option<Budget> {
 
 /// Whether a check may call GitHub's API with `budget` left at `now`. A
 /// budget whose reset time has passed is full again.
-pub fn may_call_api(budget: Option<Budget>, now: u64, check: CheckKind) -> Result<(), RateLimited> {
+fn may_call_api(budget: Option<Budget>, now: u64, check: CheckKind) -> Result<(), RateLimited> {
     let Some(b) = budget.filter(|b| b.reset > now) else {
         return Ok(());
     };
@@ -388,11 +416,10 @@ pub async fn fetch_guarded_json_with(
         None => None,
     };
 
-    let (saved_budget, saved_feed, saved_etag) = {
+    let (saved_feed, saved_etag) = {
         let _guard = STATE_LOCK.lock();
         let state = read_state_at(state_path, legacy_path);
         (
-            state.github,
             state.feeds.get(cache_key).cloned(),
             state.etags.get(cache_key).cloned(),
         )
@@ -404,9 +431,16 @@ pub async fn fetch_guarded_json_with(
     }
 
     let now = util::unix_now();
-    if treat_as_github {
-        may_call_api(saved_budget, now, check)?;
-    }
+    let flight = if treat_as_github {
+        Some(GithubFlightGuard::try_acquire(
+            state_path,
+            legacy_path,
+            now,
+            check,
+        )?)
+    } else {
+        None
+    };
 
     let mut req = auth::github_get(api_url, treat_as_github);
     if has_cached && let Some(etag) = saved_etag.as_deref() {
@@ -441,6 +475,7 @@ pub async fn fetch_guarded_json_with(
             )
         })
         .flatten();
+    drop(flight);
 
     if status == reqwest::StatusCode::NOT_MODIFIED && has_cached {
         update_state_at(state_path, legacy_path, |state| {
@@ -482,6 +517,143 @@ pub async fn fetch_guarded_json_with(
     });
 
     Ok(GuardedFetch::Updated(body))
+}
+
+/// Default freshness window (24 h) for automatic cached release checks.
+pub const RELEASE_CACHE_FRESH_SECS: u64 = 24 * 60 * 60;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedReleaseBody {
+    url: String,
+    #[serde(default)]
+    fetched_at: u64,
+    body: String,
+}
+
+/// Parameters for [`fetch_cached_json`].
+pub struct CachedReleaseRequest<'a> {
+    pub api_url: &'a str,
+    pub cache_key: &'a str,
+    pub cache_path: &'a Path,
+    pub state_path: &'a Path,
+    pub check: CheckKind,
+    pub treat_as_github: bool,
+    pub fresh_secs: u64,
+}
+
+/// Fetch a GitHub/Forgejo release JSON payload with an on-disk TTL cache for
+/// [`CheckKind::Automatic`] checks and Atom-feed + `If-None-Match` ETag
+/// revalidation via [`fetch_guarded_json_with`]. Returns `Ok(None)` on HTTP 404.
+pub async fn fetch_cached_json(req: CachedReleaseRequest<'_>) -> Result<Option<String>> {
+    let now = util::unix_now();
+    let cached = json_store::read::<CachedReleaseBody>(req.cache_path)
+        .ok()
+        .flatten()
+        .filter(|c| c.url == req.api_url);
+
+    if req.check == CheckKind::Automatic
+        && let Some(entry) = cached.as_ref()
+        && entry.fetched_at > 0
+        && now.saturating_sub(entry.fetched_at) < req.fresh_secs
+    {
+        return Ok(Some(entry.body.clone()));
+    }
+
+    let feed = feed_url(req.api_url);
+    match fetch_guarded_json_with(
+        req.api_url,
+        feed.as_deref(),
+        req.cache_key,
+        cached.is_some(),
+        req.check,
+        req.state_path,
+        None,
+        req.treat_as_github,
+    )
+    .await?
+    {
+        GuardedFetch::Updated(body) => {
+            let entry = CachedReleaseBody {
+                url: req.api_url.to_string(),
+                fetched_at: now,
+                body: body.clone(),
+            };
+            if let Err(e) = json_store::write(req.cache_path, &entry) {
+                tracing::warn!("caching {} release metadata: {e:#}", req.cache_key);
+            }
+            Ok(Some(body))
+        }
+        GuardedFetch::Unchanged => {
+            let Some(mut entry) = cached else {
+                return Ok(None);
+            };
+            entry.fetched_at = now;
+            if let Err(e) = json_store::write(req.cache_path, &entry) {
+                tracing::warn!("updating {} release cache timestamp: {e:#}", req.cache_key);
+            }
+            Ok(Some(entry.body))
+        }
+        GuardedFetch::NotFound => Ok(None),
+    }
+}
+
+/// Send a guarded GitHub API `GET` request (used by non-release endpoints such
+/// as Git trees) enforcing the shared in-flight budget, attaching optional
+/// token auth, and recording `x-ratelimit-*` headers.
+pub async fn send_guarded_github_get(
+    url: &str,
+    etag: Option<&str>,
+    timeout: std::time::Duration,
+    check: CheckKind,
+    treat_as_github: bool,
+) -> Result<reqwest::Response> {
+    let now = util::unix_now();
+    let state_path = state_file();
+    let legacy_path = legacy_state_file();
+    let flight = if treat_as_github {
+        Some(GithubFlightGuard::try_acquire(
+            &state_path,
+            Some(&legacy_path),
+            now,
+            check,
+        )?)
+    } else {
+        None
+    };
+
+    let mut req = auth::github_get(url, treat_as_github)
+        .header(reqwest::header::USER_AGENT, "Irori")
+        .timeout(timeout);
+    if let Some(tag) = etag {
+        req = req.header(reqwest::header::IF_NONE_MATCH, tag);
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| e.without_url())
+        .context("could not reach GitHub API")?;
+    let status = resp.status();
+    let refused = treat_as_github
+        .then(|| {
+            record_response_at(
+                &state_path,
+                Some(&legacy_path),
+                resp.headers(),
+                status.as_u16(),
+                now,
+            )
+        })
+        .flatten();
+    drop(flight);
+
+    if treat_as_github && status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(anyhow::Error::new(InvalidToken));
+    }
+    if let Some(limited) = refused {
+        return Err(anyhow::Error::new(limited));
+    }
+    Ok(resp)
 }
 
 #[cfg(test)]
