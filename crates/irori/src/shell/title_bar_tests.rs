@@ -45,7 +45,7 @@ impl Render for TitleBarHarness {
             self.rail,
             |_, _, _| {},
             |_, _, _| {},
-            None,
+            Default::default(),
             self.downloads.clone().into_any_element(),
         ))
     }
@@ -323,7 +323,7 @@ impl Render for IntegratedChromeHarness {
             rail,
             on_toggle,
             |_, _, _| {},
-            None,
+            Default::default(),
             self.downloads.clone().into_any_element(),
         );
         let theme = cx.theme();
@@ -572,8 +572,19 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
                     self.rail,
                     |_, _, _| {},
                     |_, _, _| {},
-                    None,
+                    Default::default(),
                     self.downloads.clone().into_any_element(),
+                ))
+                .child(crate::title_bar::destination(
+                    crate::sidebar::NavItem {
+                        id: "nav-stores",
+                        label: "Stores".into(),
+                        icon: gpui_kit::assets::IconName::Store,
+                        active: false,
+                        route: Route::Stores,
+                        suffix: None,
+                    },
+                    cx,
                 ))
         }
     }
@@ -647,6 +658,17 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
         0,
         "interactive title-bar controls must not bubble left mouse-down to drag/zoom handlers"
     );
+
+    let stores = vcx.debug_bounds("nav-stores").expect("Stores in title bar");
+    assert_eq!(stores.size.width, stores.size.height);
+    assert!(stores.left() >= downloads.right());
+    vcx.simulate_click(stores.center(), gpui_kit::Modifiers::none());
+    draw(&mut vcx);
+    assert_eq!(
+        vcx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Stores
+    );
+    assert_eq!(bubbled_downs.load(Ordering::SeqCst), 0);
 
     // Empty space between nav arrows and search pill stays draggable.
     let forward = vcx
@@ -938,7 +960,7 @@ fn title_bar_pills_keep_vertical_clearance_inside_bar(cx: &mut TestAppContext) {
                 rail,
                 |_, _, _| {},
                 |_, _, _| {},
-                None,
+                Default::default(),
                 self.downloads.clone().into_any_element(),
             );
             v_flex()
@@ -1306,7 +1328,7 @@ fn working_offline_button_prevents_default_and_blocks_title_bar_drag(cx: &mut Te
                     rail,
                     |_, _, _| {},
                     |_, _, _| {},
-                    None,
+                    Default::default(),
                     self.downloads.clone().into_any_element(),
                 ))
         }

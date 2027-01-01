@@ -57,6 +57,36 @@ fn init_isolated_backend() -> (irori_services::Backend, std::path::PathBuf) {
 }
 
 #[gpui_kit::test]
+fn boot_honors_explicit_icons_with_and_without_a_desktop_theme(cx: &mut gpui_kit::TestAppContext) {
+    let (backend, _) = init_isolated_backend();
+    let root = backend.packs.packs_root();
+    for (id, icon) in [("example.desktop", "pause"), ("example.icons", "play")] {
+        let dir = root.join(id);
+        std::fs::create_dir_all(dir.join("icons")).unwrap();
+        std::fs::write(dir.join("manifest.json"),format!(r##"{{
+            "manifest_version":2,"id":"{id}","name":"Pack","version":"1.0",
+            "seed":{{"background":"#111722","surface":"#202A36","foreground":"#EBF6FA","accent":"#73E3BF"}}
+        }}"##)).unwrap();
+        std::fs::write(dir.join(format!("icons/{icon}.svg")),
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 1L8 8Z"/></svg>"#).unwrap();
+    }
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        for primary in [Some("example.desktop".to_string()), None] {
+            backend.settings.update_app(|s| {
+                s.ui.pack_slots.primary_pack = primary;
+                s.ui.pack_slots.icon_pack = Some("example.icons".into());
+            });
+            let icons = crate::icons::IconOverlayHandle::default();
+            apply_boot_safety(&crate::cli::Cli::default(), icons.clone(), &backend, cx);
+            assert!(icons.0.read().get("icons/play.svg").is_some());
+            assert!(icons.0.read().get("icons/pause.svg").is_none());
+        }
+    });
+}
+
+#[gpui_kit::test]
 fn apply_boot_safety_safe_mode_strips_theme_and_suppresses_ext_host(
     cx: &mut gpui_kit::TestAppContext,
 ) {
@@ -268,34 +298,4 @@ fn apply_boot_safety_recovered_from_trial_crash_preserves_discarded_trial_for_sh
         Some(trial_id)
     );
     assert!(backend.boot_guard.take_discarded_trial().is_none());
-}
-
-#[gpui_kit::test]
-fn boot_honors_explicit_icons_with_and_without_a_desktop_theme(cx: &mut gpui_kit::TestAppContext) {
-    let (backend, _) = init_isolated_backend();
-    let root = backend.packs.packs_root();
-    for (id, icon) in [("example.desktop", "pause"), ("example.icons", "play")] {
-        let dir = root.join(id);
-        std::fs::create_dir_all(dir.join("icons")).unwrap();
-        std::fs::write(dir.join("manifest.json"),format!(r##"{{
-            "manifest_version":2,"id":"{id}","name":"Pack","version":"1.0",
-            "seed":{{"background":"#111722","surface":"#202A36","foreground":"#EBF6FA","accent":"#73E3BF"}}
-        }}"##)).unwrap();
-        std::fs::write(dir.join(format!("icons/{icon}.svg")),
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 1L8 8Z"/></svg>"#).unwrap();
-    }
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        irori_ui::init(backend.clone(), cx);
-        for primary in [Some("example.desktop".to_string()), None] {
-            backend.settings.update_app(|s| {
-                s.ui.pack_slots.primary_pack = primary;
-                s.ui.pack_slots.icon_pack = Some("example.icons".into());
-            });
-            let icons = crate::icons::IconOverlayHandle::default();
-            apply_boot_safety(&crate::cli::Cli::default(), icons.clone(), &backend, cx);
-            assert!(icons.0.read().get("icons/play.svg").is_some());
-            assert!(icons.0.read().get("icons/pause.svg").is_none());
-        }
-    });
 }
