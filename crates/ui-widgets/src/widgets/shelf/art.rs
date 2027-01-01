@@ -237,41 +237,7 @@ impl Deck {
                 let photo = if let Some(frame) = frame {
                     Some((img(frame), !crop))
                 } else {
-                    let icon = images::icon_path(game);
-                    let selection = self.panel.desk.shelf.artwork;
-                    let art = match selection {
-                        GameImage::Cover => game.cover_art(),
-                        GameImage::Icon => icon.as_deref(),
-                        GameImage::Square => game.art_square.as_deref(),
-                        GameImage::Banner => game.wide_cover_art(),
-                        GameImage::Logo => game.art_logo.as_deref(),
-                        GameImage::Text => None,
-                        GameImage::Auto => {
-                            if c.w > c.h {
-                                game.wide_cover_art()
-                            } else if c.w > 1 {
-                                game.art_square.as_deref().or_else(|| game.cover_art())
-                            } else {
-                                icon.as_deref()
-                            }
-                        }
-                    };
-                    if selection == GameImage::Text {
-                        None
-                    } else {
-                        art.and_then(|v| art_img(v, if c.w > 1 { 448 } else { 168 }, true, cx))
-                            .or_else(|| game.cover_art().and_then(|v| art_img(v, 192, false, cx)))
-                            .map(|pic| {
-                                (
-                                    pic,
-                                    !crop
-                                        && (matches!(selection, GameImage::Logo | GameImage::Icon)
-                                            || selection == GameImage::Auto
-                                                && c.w == 1
-                                                && icon.is_some()),
-                                )
-                            })
-                    }
+                    game_photo(game, c, self.panel.desk.shelf.artwork, crop, cx)
                 };
                 let mut d = if let Some((pic, contain)) = photo {
                     let fit = if contain {
@@ -312,7 +278,7 @@ impl Deck {
                             .text_color(cx.theme().foreground)
                             .px_1()
                             .text_xs()
-                            .child(t("addons.label.installed")),
+                            .child(t("settings.addons.status.installed")),
                     );
                 }
                 let name = match source {
@@ -437,4 +403,46 @@ pub(super) fn effect(d: Div, c: Card, effect: Effect, cx: &App) -> AnyElement {
         },
     )
     .into_any_element()
+}
+
+fn game_photo(
+    game: &GameInfo,
+    c: Card,
+    selection: GameImage,
+    crop: bool,
+    cx: &mut App,
+) -> Option<(Img, bool)> {
+    let icon = images::icon_path(game);
+
+    let art = match selection {
+        GameImage::Cover => game.cover_art(),
+        GameImage::Icon => icon.as_deref(),
+        GameImage::Square => game.art_square.as_deref(),
+        GameImage::Banner => game.wide_cover_art(),
+        GameImage::Logo => game.art_logo.as_deref(),
+        GameImage::Text => None,
+        GameImage::Auto => {
+            if c.w > c.h {
+                game.wide_cover_art()
+            } else if c.w > 1 {
+                game.art_square.as_deref().or_else(|| game.cover_art())
+            } else {
+                icon.as_deref()
+            }
+        }
+    };
+    if selection == GameImage::Text {
+        None
+    } else {
+        art.and_then(|v| art_img(v, if c.w > 1 { 448 } else { 168 }, true, cx))
+            .or_else(|| game.cover_art().and_then(|v| art_img(v, 192, false, cx)))
+            .map(|pic| {
+                (
+                    pic,
+                    !crop
+                        && (matches!(selection, GameImage::Logo | GameImage::Icon)
+                            || selection == GameImage::Auto && c.w == 1 && icon.is_some()),
+                )
+            })
+    }
 }
