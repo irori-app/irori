@@ -413,7 +413,7 @@ Options:
       --open-launcher <id>      Open a third-party launcher set up in Irori
                                 (battlenet, ea, ubisoft, rockstar)
       --safe-mode               Use builtin theme/layout and disable extensions for this session
-      --theme-studio             Open the visual theme editor (requires extension support)
+      --theme-studio             Open the visual theme editor (requires Studio support)
       --pack-dev <dir>          Load a local declarative theme/layout pack folder for development
       --ext-dev <dir>           Load a local extension folder for session development
   -V, --version                 Print the version
