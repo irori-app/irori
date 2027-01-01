@@ -268,6 +268,41 @@ impl super::SteamStore {
         Ok(Some(cached.clone()))
     }
 
+    /// One request for all chats, restricted to a fresh roster for this sign-in.
+    pub async fn unread_sessions(&self, owner: (u64, u64)) -> anyhow::Result<Vec<(u64, u32, u32)>> {
+        use anyhow::{Context, ensure};
+        ensure!(
+            !irori_core::net::working_offline()
+                && self.friends_identity() == Some(owner)
+                && !crate::compat::steam_running().await?,
+            "Chat monitoring unavailable"
+        );
+        let roster = self.friends(false).await?.context("No Steam account")?;
+        ensure!(
+            roster.is_fresh() && self.friends_identity() == Some(owner),
+            "Steam account changed"
+        );
+        let session = {
+            let _ops = self.account_ops.lock().await;
+            self.live_session().await.context("Steam unavailable")?
+        };
+        ensure!(
+            session.steamid()? == owner.0 && self.friends_identity() == Some(owner),
+            "Steam account changed"
+        );
+        let mut rows = self
+            .client()?
+            .unread_sessions(session.auth().context("Sign-in expired")?)
+            .await?;
+        ensure!(
+            self.friends_identity() == Some(owner),
+            "Steam account changed"
+        );
+        let ids: std::collections::HashSet<_> = roster.list.iter().map(|f| f.steamid).collect();
+        rows.retain(|(id, _, _)| ids.contains(id));
+        Ok(rows)
+    }
+
     /// Open `link` in the Steam client.
     pub async fn open_friend_link(&self, link: FriendLink) -> anyhow::Result<()> {
         use anyhow::Context;

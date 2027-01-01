@@ -105,6 +105,7 @@ impl FriendsDialog {
     }
 
     pub(super) fn show_info(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.social.open = false;
         self.info = show;
         self.focus.focus(window, cx);
         if !show {
@@ -130,6 +131,21 @@ impl FriendsDialog {
         };
         let tools = h_flex().items_center().gap_1().flex_shrink_0();
         tools
+            .when(
+                self.page && self.owners.steam.is_some() && !self.owners.offline,
+                |d| {
+                    d.child(
+                        Button::new("friends-social")
+                            .debug_selector(|| "friends-social".into())
+                            .ghost()
+                            .rounded_full()
+                            .icon(IconName::Settings)
+                            .tooltip(t("manage.friends.social.title"))
+                            .accessibility_label(t("manage.friends.social.title"))
+                            .on_click(cx.listener(|v, _, w, cx| v.toggle_social(w, cx))),
+                    )
+                },
+            )
             .when(self.page && super::floating::available(cx), |d| {
                 d.child(super::floating::toggle_button(cx))
             })
@@ -413,6 +429,9 @@ impl FriendsDialog {
     }
 
     fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.social.open {
+            return self.social_panel(cx);
+        }
         if self.activity.games.is_empty() {
             self.artwork = Default::default();
         }

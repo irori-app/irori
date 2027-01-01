@@ -13,9 +13,9 @@ use irori_steam::aurelia::{AureliaClient, ChatEvent, ChatMessage};
 use irori_ui::store_ports::steam::{
     AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryError,
     ClientLibraryMode, ClientLibraryState, DetectedBottle, FriendLink, FriendState, Friends,
-    LaunchOptionsState, SteamChat, SteamChatEvent, SteamChatMessage, SteamCollectionPreview,
-    SteamCollectionsInfo, SteamFriend, SteamGuideOverlayState, SteamHiddenGames, SteamPort,
-    SteamRunning,
+    LaunchOptionsState, SocialAction, SteamChat, SteamChatEvent, SteamChatMessage,
+    SteamCollectionPreview, SteamCollectionsInfo, SteamFriend, SteamGuideOverlayState,
+    SteamHiddenGames, SteamPort, SteamRunning, UnreadSession,
 };
 
 struct SteamPortImpl(Arc<SteamStore>);
@@ -236,6 +236,33 @@ impl SteamPort for SteamPortImpl {
 
     async fn open_friend_link(&self, link: FriendLink) -> Result<()> {
         self.0.open_friend_link(to_store_link(link)).await
+    }
+
+    async fn unread_sessions(&self, identity: (u64, u64)) -> Result<Vec<UnreadSession>> {
+        Ok(self
+            .0
+            .unread_sessions(identity)
+            .await?
+            .into_iter()
+            .map(|(friend, timestamp, count)| UnreadSession {
+                friend,
+                timestamp,
+                count,
+            })
+            .collect())
+    }
+    async fn social_action(&self, identity: (u64, u64), action: SocialAction) -> Result<()> {
+        use irori_steam::aurelia::SocialAction as Op;
+        self.0
+            .social_action(
+                identity,
+                match action {
+                    SocialAction::Add(id) => Op::Add(id),
+                    SocialAction::Remove(id) => Op::Remove(id),
+                    SocialAction::Presence(online) => Op::Presence(online),
+                },
+            )
+            .await
     }
 
     fn chat_available(&self) -> bool {

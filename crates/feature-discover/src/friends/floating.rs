@@ -1,7 +1,8 @@
 //! Desktop-only Friends windows. The small non-activating bubble has no
 //! roster or network job. The list is created on demand. Only an explicitly
-//! opened Aurelia conversation can keep receiving events when collapsed.
+//! opened conversation receives live chat. The optional account watcher reads counts.
 mod bubble;
+pub(super) mod inbox;
 mod placement;
 #[cfg(test)]
 mod tests;
@@ -40,7 +41,6 @@ struct Detached {
 struct Alert {
     owner: Identity,
     friend: u64,
-    count: usize,
     avatar: String,
     name: String,
     target: WeakEntity<FriendsDialog>,
@@ -60,6 +60,7 @@ struct Desktop {
     free: bool,
     detached: Option<Detached>,
     parked: Option<Entity<FriendsDialog>>,
+    inbox: inbox::Inbox,
     alert: Option<Alert>,
     observers: Vec<Subscription>,
 }
@@ -195,6 +196,10 @@ fn enabled(opt_in: bool, minimized: bool, visible: bool, desktop: bool) -> bool 
 }
 
 fn reconcile(cx: &mut App) {
+    let identity = steam_store(cx)
+        .and_then(|s| s.friends_identity())
+        .filter(|_| !models::working_offline(cx));
+    cx.global_mut::<Desktop>().inbox.reset_if_changed(identity);
     let state = cx.global::<Desktop>();
     let Some(_main) = state.main else { return };
     let ui = &models(cx).settings.read(cx).app.ui;
@@ -280,7 +285,14 @@ fn reconcile(cx: &mut App) {
 }
 
 fn refresh(cx: &mut App) {
-    let state = cx.global::<Desktop>();
+    let state = cx.global_mut::<Desktop>();
+    if state
+        .alert
+        .as_ref()
+        .is_some_and(|a| state.inbox.count(a.friend) == 0)
+    {
+        state.alert = None;
+    }
     let bubble = state.bubble;
     let page = state.page.as_ref().map(|p| p.view.clone());
     let list = state.list.as_ref().map(|l| l.view.clone());
@@ -374,29 +386,33 @@ pub(super) fn settings(cx: &mut App) {
 }
 
 pub(super) fn unread(friend: u64, cx: &App) -> usize {
-    cx.try_global::<Desktop>()
-        .and_then(|s| s.alert.as_ref())
-        .filter(|a| a.friend == friend)
-        .map_or(0, |a| a.count)
+    inbox::state(cx).map_or(0, |inbox| inbox.count(friend))
 }
 
 pub(super) fn chat_seen(friend: u64, cx: &mut App) {
     if unread(friend, cx) > 0 {
-        cx.global_mut::<Desktop>().alert = None;
+        let state = cx.global_mut::<Desktop>();
+        state.inbox.seen(friend);
+        if state.alert.as_ref().is_some_and(|a| a.friend == friend) {
+            state.alert = None;
+        }
         refresh(cx);
     }
 }
 
-pub(super) fn incoming(identity: Identity, friend: u64, cx: &mut Context<FriendsDialog>) {
+pub(super) fn incoming(
+    identity: Identity,
+    friend: u64,
+    stamp: u64,
+    cx: &mut Context<FriendsDialog>,
+) {
     if !available(cx) {
         return;
     }
     let view = cx.weak_entity();
     cx.defer(move |cx| {
         let state = cx.global::<Desktop>();
-        if state.bubble.is_none() && state.parked.is_none() {
-            return;
-        }
+
         let Some(sender) = view.upgrade() else { return };
         let source = sender.read(cx);
         if source.owners.steam != Some(identity) {
@@ -424,26 +440,30 @@ pub(super) fn incoming(identity: Identity, friend: u64, cx: &mut Context<Friends
         } else {
             state.main
         };
-        if window.is_some_and(|w| {
-            w.update(cx, |_, w, _| w.is_window_active() && w.is_visible())
-                .unwrap_or(false)
-        }) {
+        let visible = !source.info
+            && !source.social.open
+            && window.is_some_and(|w| {
+                w.update(cx, |_, w, _| w.is_window_active() && w.is_visible())
+                    .unwrap_or(false)
+            });
+        let state = cx.global_mut::<Desktop>();
+        state.inbox.reset_if_changed(Some(identity));
+        state.inbox.live(friend, stamp, visible);
+        if visible {
+            refresh(cx);
             return;
         }
-        let state = cx.global_mut::<Desktop>();
-        let count = state
-            .alert
-            .as_ref()
-            .filter(|a| a.owner == identity && a.friend == friend)
-            .map_or(1, |a| (a.count + 1).min(99));
+        let notify = state.inbox.notifications.then(|| state.inbox.total());
         state.alert = Some(Alert {
             owner: identity,
             friend,
-            count,
             avatar,
             name,
             target: view,
         });
+        if let Some(count) = notify {
+            inbox::notify(count, cx);
+        }
         refresh(cx);
     })
 }

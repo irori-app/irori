@@ -159,6 +159,17 @@ impl SteamPort for TestSteam {
             .as_ref()
             .map(|s| (s.owner.load(std::sync::atomic::Ordering::SeqCst), 1))
     }
+    async fn unread_sessions(
+        &self,
+        identity: (u64, u64),
+    ) -> Result<Vec<irori_ui::store_ports::steam::UnreadSession>> {
+        assert_eq!(self.friends_identity(), Some(identity));
+        Ok(vec![irori_ui::store_ports::steam::UnreadSession {
+            friend: 20,
+            timestamp: 23,
+            count: 3,
+        }])
+    }
     fn chat_available(&self) -> bool {
         self.1.is_some()
     }

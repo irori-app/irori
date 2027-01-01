@@ -286,6 +286,20 @@ pub struct SteamChatMessage {
     pub timestamp: u64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SocialAction {
+    Add(u64),
+    Remove(u64),
+    Presence(bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct UnreadSession {
+    pub friend: u64,
+    pub timestamp: u32,
+    pub count: u32,
+}
+
 pub enum SteamChatEvent {
     Typing,
     GameInvite,
@@ -396,6 +410,13 @@ pub trait SteamPort: Send + Sync {
     }
     async fn friends(&self, force: bool) -> Result<Option<Friends>>;
     async fn open_friend_link(&self, link: FriendLink) -> Result<()>;
+    async fn unread_sessions(&self, _identity: (u64, u64)) -> Result<Vec<UnreadSession>> {
+        bail!("Steam chat unavailable")
+    }
+    async fn social_action(&self, _identity: (u64, u64), _action: SocialAction) -> Result<()> {
+        bail!("Aurelia unavailable")
+    }
+
     /// Local opt-in and availability only. Opening verifies the live session.
     fn chat_available(&self) -> bool {
         false

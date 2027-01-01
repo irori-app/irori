@@ -131,6 +131,55 @@ fn avatar_url(digest: &str) -> String {
 }
 
 impl Client {
+    /// Account-wide unread metadata only. Never request message bodies.
+    pub async fn unread_sessions(
+        &self,
+        auth: crate::auth::SteamAuth<'_>,
+    ) -> Result<Vec<(u64, u32, u32)>> {
+        #[derive(Deserialize)]
+        struct Answer {
+            response: Sessions,
+        }
+        #[derive(Deserialize)]
+        struct Sessions {
+            #[serde(default)]
+            message_sessions: Vec<Session>,
+        }
+        #[derive(Deserialize)]
+        struct Session {
+            accountid_friend: u32,
+            #[serde(default)]
+            last_message: u32,
+            #[serde(default)]
+            unread_message_count: u32,
+        }
+        let credential = match auth {
+            crate::auth::SteamAuth::WebSession(token) => ("access_token", token.to_owned()),
+            crate::auth::SteamAuth::ApiKey(key) => ("key", key.to_owned()),
+        };
+        let url = format!(
+            "{}/IFriendMessagesService/GetActiveMessageSessions/v1/",
+            self.endpoints().api
+        );
+        let answer: Answer = self
+            .get_json(url, &[credential], "chat sessions")
+            .await
+            .map_err(not_shared)?;
+        Ok(answer
+            .response
+            .message_sessions
+            .into_iter()
+            .filter(|s| s.accountid_friend != 0 && s.unread_message_count > 0 && s.last_message > 0)
+            .map(|s| {
+                (
+                    76_561_197_960_265_728 + u64::from(s.accountid_friend),
+                    s.last_message,
+                    s.unread_message_count,
+                )
+            })
+            .collect())
+    }
+
     /// SteamID64s of the friends of `steamid`, without `steamid` itself.
     pub async fn friend_list(
         &self,
@@ -333,6 +382,25 @@ mod tests {
             assets: server.base(),
         })
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn sessions_are_metadata_only_and_never_poll_chat_history() {
+        let server = TestServer::start(|req| {
+            assert!(req.path.starts_with(
+                "/IFriendMessagesService/GetActiveMessageSessions/v1/?access_token=fixture"
+            ));
+            Resp::json(
+                json!({"response":{"message_sessions":[{"accountid_friend":2,"last_message":42,"unread_message_count":5},{"accountid_friend":3,"last_message":7}]}}),
+            )
+        });
+        assert_eq!(
+            client(&server)
+                .unread_sessions(crate::auth::SteamAuth::WebSession("fixture"))
+                .await
+                .unwrap(),
+            vec![(ME + 1, 42, 5)]
+        );
     }
 
     #[tokio::test]

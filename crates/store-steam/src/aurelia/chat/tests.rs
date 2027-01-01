@@ -70,7 +70,7 @@ case "$2 $3" in
         if [ -f unsupported ]; then
             printf '%s\n' '{"schema":1,"events":["ready","echo","message","closed","error"],"commands":{"chat":{"subcommands":{"open":{}}}}}'
         else
-            printf '%s\n' '{"schema":1,"events":["ready","echo","message","closed","error"],"commands":{"chat":{"subcommands":{"open":{},"history":{}}}}}'
+            printf '%s\n' '{"schema":1,"events":["ready","echo","message","closed","error"],"commands":{"chat":{"subcommands":{"open":{},"history":{}}},"config":{"subcommands":{"presence":{}}},"friends":{"subcommands":{"add":{},"remove":{}}}}}'
         fi ;;
     'login --health')
         if [ -f mismatch ]; then
@@ -82,6 +82,9 @@ case "$2 $3" in
         else
             printf '%s\n' '{"daemon":true,"logged_in":true,"steam_id":1}'
         fi ;;
+    'config presence') printf '{"chat_presence":"%s"}' "$4" ;;
+    'friends add') printf '{"steam_id":%s,"status":"request_sent"}' "$4" ;;
+    'friends remove') printf '{"steam_id":%s,"status":"removed"}' "$4" ;;
     'chat history')
         [ "$4 $5 $6" = "2 --count 40" ] || exit 1
         if [ -f corrupt ]; then
@@ -139,6 +142,33 @@ esac
                 steam_running: || Box::pin(async { Ok(false) }),
             },
         ))
+    }
+
+    #[tokio::test]
+    async fn social_actions_verify_owner_and_never_retry_mutations() -> Result<()> {
+        let (temp, session) = fixture()?;
+        for action in [
+            SocialAction::Add(2),
+            SocialAction::Remove(2),
+            SocialAction::Presence(false),
+            SocialAction::Presence(true),
+        ] {
+            session.manage(action).await?;
+        }
+        fs::write(temp.path().join("mismatch"), [])?;
+        assert!(session.manage(SocialAction::Remove(2)).await.is_err());
+        fs::write(temp.path().join("unsupported"), [])?;
+        assert!(session.manage(SocialAction::Presence(true)).await.is_err());
+        let args = fs::read_to_string(temp.path().join("args"))?;
+        for cmd in [
+            "friends add 2",
+            "friends remove 2",
+            "config presence offline",
+            "config presence online",
+        ] {
+            assert_eq!(args.matches(cmd).count(), 1);
+        }
+        Ok(())
     }
 
     async fn start(session: Session, cancel: &CancellationToken) -> Result<Chat<ChatEvent>> {

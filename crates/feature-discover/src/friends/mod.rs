@@ -24,6 +24,7 @@ mod pin_tests;
 mod pins;
 mod playing;
 mod scenery;
+mod social;
 mod steam;
 mod xbox;
 
@@ -208,6 +209,7 @@ impl<T> Load<T> {
 }
 
 pub(crate) struct FriendsDialog {
+    social: social::Social,
     steam: Option<Arc<dyn SteamPort>>,
     xbox: Option<Arc<dyn LaunchersPort>>,
     battlenet: Option<Arc<dyn BattleNetPort>>,
@@ -340,6 +342,7 @@ impl FriendsDialog {
             activity: Activity::default(),
             artwork: Default::default(),
             chat: None,
+            social: Default::default(),
             chat_drafts: Default::default(),
             favorites: favorites::Favorites::read(cx),
             steam_game: None,

@@ -99,6 +99,7 @@ impl FriendsDialog {
         self.refreshing.clear();
         self.keyboard = None;
         self.chat = None;
+        self.social = Default::default();
         self.chat_drafts.clear();
         self.steam_friends = Load::Idle;
         self.xbox_friends = Load::Idle;

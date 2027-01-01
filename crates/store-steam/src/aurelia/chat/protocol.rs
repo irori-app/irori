@@ -92,6 +92,42 @@ impl Session {
         decode(&bytes)
     }
 
+    pub(super) async fn manage(&self, action: super::SocialAction) -> Result<()> {
+        use super::SocialAction::*;
+        let (group, verb, value, expected) = match action {
+            Add(id) => ("friends", "add", id.to_string(), "request_sent"),
+            Remove(id) => ("friends", "remove", id.to_string(), "removed"),
+            Presence(online) => (
+                "config",
+                "presence",
+                if online { "online" } else { "offline" }.to_owned(),
+                "",
+            ),
+        };
+        let caps: AureliaCapabilities = self.query(["capabilities".into()]).await?;
+        ensure!(
+            caps.schema > 0
+                && caps
+                    .commands
+                    .pointer(&format!("/{group}/subcommands/{verb}"))
+                    .is_some_and(serde_json::Value::is_object),
+            "Unsupported command"
+        );
+        self.verify_owner().await?;
+        let response: serde_json::Value = self
+            .query([group.into(), verb.into(), value.clone().into()])
+            .await?;
+        let confirmed = match action {
+            Presence(_) => response["chat_presence"].as_str() == Some(value.as_str()),
+            Add(id) | Remove(id) => {
+                response["steam_id"].as_u64() == Some(id)
+                    && response["status"].as_str() == Some(expected)
+            }
+        };
+        ensure!(confirmed, "Unconfirmed social action");
+        Ok(())
+    }
+
     pub(super) async fn verify_support(&self) -> Result<()> {
         let caps: AureliaCapabilities = self.query(["capabilities".into()]).await?;
         let commands = caps

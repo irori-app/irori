@@ -65,6 +65,7 @@ fn open(
                 .push(cx.observe_window_activation(w, |this, w, cx| {
                     if w.is_window_active()
                         && let Some(c) = &this.chat
+                        && c.connected()
                     {
                         chat_seen(c.friend, cx);
                     }
@@ -104,7 +105,9 @@ fn activate(panel: &Panel, cx: &mut App) {
             w.activate_window();
             view.update(cx, |v, cx| {
                 if let Some(chat) = &v.chat {
-                    chat_seen(chat.friend, cx);
+                    if chat.connected() {
+                        chat_seen(chat.friend, cx);
+                    }
                     chat.focus.focus(w, cx);
                 } else {
                     v.focus.focus(w, cx);

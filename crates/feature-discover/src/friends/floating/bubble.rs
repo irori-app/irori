@@ -118,7 +118,7 @@ impl Render for Bubble {
         let surface = theme.background;
         let edge = theme.border;
         let hover = theme.secondary;
-        let count = state.alert.as_ref().map_or(0, |a| a.count);
+        let count = state.inbox.total();
         let label = if count > 0 {
             t("manage.friends.float.new")
         } else if expanded {

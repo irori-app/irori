@@ -17,7 +17,7 @@ pub mod workshop;
 #[cfg(test)]
 mod tests;
 
-pub use chat::{Chat, ChatEvent, ChatMessage};
+pub use chat::{Chat, ChatEvent, ChatMessage, SocialAction};
 pub use client::{
     AureliaCapabilities, AureliaClient, AureliaCloudSyncResult, AureliaGame, AureliaGameInfo,
     AureliaInstallEstimate, AureliaLaunchTarget, AureliaLoginHealth, AureliaQrEvent,

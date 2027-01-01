@@ -57,10 +57,10 @@ fn friends_desktop_tracks_notification_and_panel_outlines(cx: &mut TestAppContex
             })
             .unwrap();
         for count in [0, 1, 0] {
+            cx.global_mut::<Desktop>().inbox.live(2, 1, count == 0);
             cx.global_mut::<Desktop>().alert = (count > 0).then(|| Alert {
                 owner: (1, 0),
                 friend: 2,
-                count,
                 avatar: String::new(),
                 name: "Player".into(),
                 target: panel.view.clone(),
@@ -230,4 +230,50 @@ fn friends_bubble_respects_both_opt_ins_and_never_covers_big_screen() {
             assert!(!enabled(on, minimized, false, false));
         }
     }
+}
+
+#[gpui_kit::test]
+fn monitoring_is_opt_in_and_stops_on_account_change(cx: &mut TestAppContext) {
+    let (_, social, _dir) = fixture(cx);
+    cx.update(|cx| {
+        let owner = (10, 1);
+        assert!(!inbox::state(cx).unwrap().watching());
+        inbox::toggle(owner, true, cx);
+        assert!(inbox::state(cx).unwrap().watching());
+        inbox::toggle(owner, true, cx);
+        assert!(!inbox::state(cx).unwrap().watching());
+        inbox::toggle(owner, false, cx);
+        inbox::toggle(owner, true, cx);
+        assert!(inbox::state(cx).unwrap().notifications);
+        social.owner.store(99, std::sync::atomic::Ordering::SeqCst);
+        reconcile(cx);
+        assert!(!inbox::state(cx).unwrap().watching());
+        assert!(!inbox::state(cx).unwrap().notifications);
+        inbox::toggle(owner, true, cx);
+        assert!(!inbox::state(cx).unwrap().watching());
+    });
+    cx.update(main_closed);
+}
+
+#[gpui_kit::test]
+fn background_counts_survive_tray_without_opening_a_chat(cx: &mut TestAppContext) {
+    let (_, social, _dir) = fixture(cx);
+    cx.update(|cx| {
+        inbox::toggle((10, 1), true, cx);
+        main_closed(cx);
+    });
+    for _ in 0..100 {
+        cx.run_until_parked();
+        if cx.update(|cx| unread(20, cx) == 3) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    cx.update(|cx| {
+        assert_eq!(unread(20, cx), 3);
+        assert!(social.cancel.lock().unwrap().is_none());
+        assert!(cx.global::<Desktop>().main.is_none());
+        inbox::toggle((10, 1), true, cx);
+        assert_eq!(unread(20, cx), 0);
+    });
 }

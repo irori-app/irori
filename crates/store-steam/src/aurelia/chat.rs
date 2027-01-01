@@ -31,6 +31,13 @@ pub struct ChatMessage {
     pub timestamp: u64,
 }
 
+#[derive(Clone, Copy)]
+pub enum SocialAction {
+    Add(u64),
+    Remove(u64),
+    Presence(bool),
+}
+
 pub enum ChatEvent {
     Typing,
     GameInvite,
@@ -54,35 +61,16 @@ impl SteamStore {
             && self.friends_identity().is_some()
     }
 
-    /// Caller supplies the identity that owned the selected row, not whichever
-    /// account happens to be active when the asynchronous work begins.
-    pub async fn open_chat<T: Send + 'static>(
-        self: &Arc<Self>,
-        identity: (u64, u64),
-        friend: u64,
-        cancel: CancellationToken,
-        map: fn(ChatEvent) -> T,
-    ) -> Result<Chat<T>> {
+    fn social_session(self: &Arc<Self>, identity: (u64, u64), friend: u64) -> Result<Session> {
         ensure!(
-            !cancel.is_cancelled()
-                && self.chat_available()
-                && self.friends_identity() == Some(identity)
-                && friend != identity.0
-                && friend != 0,
-            "Steam chat unavailable"
+            self.chat_available() && self.friends_identity() == Some(identity),
+            "Steam unavailable"
         );
-        let mut changes = self.bus.subscribe();
-        // Allow the previous pane to finish closing after quick navigation.
-        let slot = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => bail!("Steam chat cancelled"),
-            result = timeout(Duration::from_secs(2), ACTIVE.lock()) => result?,
-        };
         let client = self.aurelia_client().context("Aurelia unavailable")?;
         let store = Arc::clone(self);
         let contacts = Arc::clone(self);
-        let session = Session {
-            _slot: Some(slot),
+        Ok(Session {
+            _slot: None,
             client,
             owner: identity.0,
             friend,
@@ -110,7 +98,62 @@ impl SteamStore {
                 })
             }),
             steam_running: || Box::pin(crate::compat::steam_running()),
+        })
+    }
+
+    pub async fn social_action(
+        self: &Arc<Self>,
+        identity: (u64, u64),
+        action: SocialAction,
+    ) -> Result<()> {
+        let id = match action {
+            SocialAction::Add(id) | SocialAction::Remove(id) => id,
+            SocialAction::Presence(_) => 0,
         };
+        if !matches!(action, SocialAction::Presence(_)) {
+            ensure!(
+                id > 76_561_197_960_265_728
+                    && id <= 76_561_197_960_265_728 + u64::from(u32::MAX)
+                    && id != identity.0,
+                "Invalid SteamID"
+            );
+            let roster = self.friends(true).await?.context("No Steam friends")?;
+            ensure!(
+                roster.is_fresh()
+                    && roster.list.iter().any(|f| f.steamid == id)
+                        == matches!(action, SocialAction::Remove(_)),
+                "Friendship changed"
+            );
+        }
+        self.social_session(identity, id)?.manage(action).await
+    }
+
+    /// Caller supplies the identity that owned the selected row, not whichever
+    /// account happens to be active when the asynchronous work begins.
+    pub async fn open_chat<T: Send + 'static>(
+        self: &Arc<Self>,
+        identity: (u64, u64),
+        friend: u64,
+        cancel: CancellationToken,
+        map: fn(ChatEvent) -> T,
+    ) -> Result<Chat<T>> {
+        ensure!(
+            !cancel.is_cancelled()
+                && self.chat_available()
+                && self.friends_identity() == Some(identity)
+                && friend != identity.0
+                && friend != 0,
+            "Steam chat unavailable"
+        );
+        let mut changes = self.bus.subscribe();
+        // Allow the previous pane to finish closing after quick navigation.
+        let slot = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => bail!("Steam chat cancelled"),
+            result = timeout(Duration::from_secs(2), ACTIVE.lock()) => result?,
+        };
+        let mut session = self.social_session(identity, friend)?;
+        session._slot = Some(slot);
         let invalidated = Box::pin(async move {
             while let Ok(change) = changes.recv().await {
                 if matches!(

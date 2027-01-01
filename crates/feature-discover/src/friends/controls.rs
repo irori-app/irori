@@ -33,7 +33,8 @@ impl FriendsDialog {
         let panel = panel
             .on_action(
                 cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, w, cx| {
-                    if this.can_search()
+                    if !this.social.open
+                        && this.can_search()
                         && (this.chat.is_none() || this.has_side_column(w))
                         && this.keyboard.is_none()
                     {
@@ -57,7 +58,12 @@ impl FriendsDialog {
             )
             .on_action(
                 cx.listener(|this, _: &gpui_kit::component::dialog::Cancel, w, cx| {
-                    if this.chat.is_some() || this.info || this.keyboard.is_some() || this.mini {
+                    if this.social.open
+                        || this.chat.is_some()
+                        || this.info
+                        || this.keyboard.is_some()
+                        || this.mini
+                    {
                         this.control(Pad::Back, w, cx);
                         cx.stop_propagation();
                     } else {
@@ -216,6 +222,12 @@ impl FriendsDialog {
 
     pub(super) fn control(&mut self, button: Pad, window: &mut Window, cx: &mut Context<Self>) {
         if self.sync_accounts(cx) {
+            return;
+        }
+        if self.social.open {
+            if button == Pad::Back {
+                self.toggle_social(window, cx);
+            }
             return;
         }
         if self.keyboard.is_some() {

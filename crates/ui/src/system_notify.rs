@@ -421,6 +421,28 @@ pub(crate) fn notice(notice: &Notice, cx: &mut App) {
     show(post, cx);
 }
 
+/// Coalesce all Steam messages under one anonymous tag. The notification
+/// carries neither a message body nor an account or contact identifier.
+pub fn friends(body: SharedString, cx: &mut App) {
+    show(
+        Post {
+            tag: "irori-friends".into(),
+            title: t("manage.friends.title"),
+            body,
+            click: Click {
+                route: Some(Route::Friends),
+                ..Click::default()
+            },
+            buttons: Vec::new(),
+            category: Some("im.received"),
+            low_priority: false,
+            sound: false,
+            art: None,
+        },
+        cx,
+    );
+}
+
 /// The log of a game's launches, in its settings; Steam games have none of
 /// their own there, so Irori's log stands in.
 fn game_log_route(id: &GameId) -> Route {

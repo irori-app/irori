@@ -154,7 +154,7 @@ impl FriendsDialog {
         }
         if let Some(chat) = self.chat.as_ref().filter(|chat| chat.friend == friend) {
             chat.focus.focus(window, cx);
-            if self.page || self.mini || self.detached {
+            if chat.connected() && (self.page || self.mini || self.detached) {
                 super::floating::chat_seen(friend, cx);
             }
             return;
@@ -209,9 +209,6 @@ impl FriendsDialog {
         let (draft, subscription) = Self::new_chat_editor(initial, window, cx);
         let (destination, _) = watch::channel(Some(cx.weak_entity()));
         let profile = self.contact(friend).cloned();
-        if self.page || self.mini || self.detached {
-            super::floating::chat_seen(friend, cx);
-        }
         self.chat = Some(Chat {
             friend,
             focus,
@@ -326,6 +323,9 @@ impl FriendsDialog {
                 chat.thread.accept(Some(SteamChatEvent::History(messages)));
                 chat.thread.outgoing = Some(outgoing);
                 chat.scroll.scroll_to_bottom();
+                if this.page || this.mini || this.detached {
+                    super::floating::chat_seen(friend, cx);
+                }
                 Some(events)
             }) else {
                 return;
@@ -333,8 +333,10 @@ impl FriendsDialog {
             loop {
                 let event = events.recv().await;
                 let ended = event.is_none();
-                let incoming =
-                    matches!(&event, Some(SteamChatEvent::Message(msg)) if !msg.from_self);
+                let incoming = match &event {
+                    Some(SteamChatEvent::Message(msg)) if !msg.from_self => Some(msg.timestamp),
+                    _ => None,
+                };
                 let Some(this) = transfer::recipient(&mut destination).await else {
                     return;
                 };
@@ -347,8 +349,10 @@ impl FriendsDialog {
                             this.keyboard = None;
                         }
                         chat.receive(event, cx);
-                        if incoming && (this.page || this.mini || this.detached) {
-                            super::floating::incoming(identity, friend, cx);
+                        if let Some(stamp) = incoming
+                            && (this.page || this.mini || this.detached)
+                        {
+                            super::floating::incoming(identity, friend, stamp, cx);
                         }
                         cx.notify();
                     }

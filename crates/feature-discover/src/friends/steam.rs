@@ -79,6 +79,7 @@ impl FriendsDialog {
         let accent = theme.primary;
         let muted = theme.muted_foreground;
         let id = friend.steamid;
+        let unread = super::floating::unread(id, cx);
         let label = t("manage.friends.chat.saved_draft");
         let tip = t("manage.friends.message");
         let title = if show_draft {
@@ -99,9 +100,11 @@ impl FriendsDialog {
                 })
                 .text_color(if show_draft || active { accent } else { muted }),
             )
-            .when(show_draft && self.has_side_column(window), |b| {
-                b.label(label)
-            })
+            .when(unread > 0, |b| b.label(unread.to_string()))
+            .when(
+                unread == 0 && show_draft && self.has_side_column(window),
+                |b| b.label(label),
+            )
             .selected(active)
             .tooltip(title.clone())
             .accessibility_label(title)

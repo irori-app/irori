@@ -48,7 +48,9 @@ impl FriendsDialog {
                 if w.is_window_active()
                     && w.is_visible()
                     && !this.info
+                    && !this.social.open
                     && let Some(chat) = &this.chat
+                    && chat.connected()
                 {
                     floating::chat_seen(chat.friend, cx);
                 }
@@ -56,7 +58,7 @@ impl FriendsDialog {
         })
     }
 
-    pub(super) fn contact(&self, id: u64) -> Option<&SteamFriend> {
+    pub(in crate::friends) fn contact(&self, id: u64) -> Option<&SteamFriend> {
         if let Load::Ready(data) = &self.steam_friends {
             return data.list.iter().find(|friend| friend.steamid == id);
         }
@@ -144,7 +146,9 @@ impl FriendsDialog {
         chat.focus.focus(window, cx);
         chat.destination
             .send_modify(|target| *target = Some(cx.weak_entity()));
-        floating::chat_seen(chat.friend, cx);
+        if chat.connected() {
+            floating::chat_seen(chat.friend, cx);
+        }
         self.chat = Some(chat);
         cx.notify();
         true
