@@ -488,6 +488,20 @@ pub fn tune_pipe_size(stdout: &tokio::process::ChildStdout, bytes: i32) {
 #[cfg(not(target_os = "linux"))]
 pub fn tune_pipe_size(_stdout: &tokio::process::ChildStdout, _bytes: i32) {}
 
+/// Best-effort hint to size a child stdin pipe buffer on Linux (for example
+/// shrinking the default 64 KB buffer to reduce PCM playback latency).
+/// No-op on macOS and Windows.
+#[cfg(target_os = "linux")]
+pub fn tune_stdin_pipe_size(stdin: &tokio::process::ChildStdin, bytes: i32) {
+    if let Err(err) = nix::fcntl::fcntl(stdin, nix::fcntl::FcntlArg::F_SETPIPE_SZ(bytes)) {
+        tracing::debug!(bytes, "F_SETPIPE_SZ on stdin ignored: {err}");
+    }
+}
+
+/// No-op outside Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn tune_stdin_pipe_size(_stdin: &tokio::process::ChildStdin, _bytes: i32) {}
+
 /// Start a tool Irori feeds a stream of bytes into (an audio output reading
 /// raw PCM on its standard input), with stdin and stderr piped, stdout
 /// discarded, and no console window. Killed when the returned child is dropped.

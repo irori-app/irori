@@ -351,7 +351,7 @@ impl AmbientMediaController {
         let vol = (!use_bgm_theme && allow_sound).then(|| prefs.preview_gain());
         let will_play_audio = vol.is_some();
         if will_play_audio {
-            self.stop_bgm(true);
+            self.stop_bgm(true, cx);
         }
 
         let video_path = allow_video.then_some(target.video_path.clone()).flatten();

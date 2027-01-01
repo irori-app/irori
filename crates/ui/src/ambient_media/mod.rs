@@ -197,7 +197,7 @@ pub fn note_activity(cx: &mut App) {
 pub fn suspend_all(cx: &mut App) {
     update_ctrl(cx, |this, cx| {
         this.disarm_game_preview(cx);
-        this.stop_bgm(true);
+        this.stop_bgm(true, cx);
         this.stop_audition(cx);
         cx.notify();
     });
@@ -238,6 +238,7 @@ pub struct AmbientMediaController {
     pub(super) duck_factor: f32,
     pub(super) theme_handoff_hold: bool,
     pub(in crate::ambient_media) bgm: Option<ActiveBgm>,
+    pub(in crate::ambient_media) retiring_bgm: Option<MusicStream>,
     pub(super) paused_pill: Option<MusicPillInfo>,
     pub(super) bgm_settle: Option<Task<()>>,
     pub(super) bgm_task: Option<Task<()>>,
@@ -303,6 +304,7 @@ impl AmbientMediaController {
             this.drop_preview_images(cx);
             this.preview = None;
             this.bgm = None;
+            this.retiring_bgm = None;
             this.audition_handle = None;
         })
         .detach();
@@ -439,7 +441,7 @@ impl AmbientMediaController {
     ) {
         self.stop_audition(cx);
         self.disarm_game_preview(cx);
-        self.stop_bgm(true);
+        self.stop_bgm(true, cx);
         if cfg!(test) {
             return;
         }
@@ -453,7 +455,11 @@ impl AmbientMediaController {
             let vol = req.volume.unwrap_or(0.5);
             let start = req.start;
             let loop_single = req.loop_single;
+            let retiring = self.retiring_bgm.take();
             let resolve = run_infallible(cx, async move {
+                if let Some(prev) = retiring {
+                    prev.stop_immediate_async().await;
+                }
                 let probe = b.metadata.probe_local_media(path.clone()).await;
                 let track = if probe.is_dir {
                     let mut queue = FolderQueue::new(b.metadata.list_audio_folder(path).await);
@@ -476,10 +482,13 @@ impl AmbientMediaController {
                 };
                 let (_dummy_tx, dummy_rx) = tokio::sync::mpsc::channel(1);
                 let mut ev_rx = std::mem::replace(&mut stream.events, dummy_rx);
+                let mut stream_slot = Some(stream);
                 let ok = this
                     .update(cx, |this, cx| {
-                        if this.audition_gen == generation {
-                            this.audition_handle = Some(AuditionHandle::Pcm { _s: stream });
+                        if this.audition_gen == generation
+                            && let Some(s) = stream_slot.take()
+                        {
+                            this.audition_handle = Some(AuditionHandle::Pcm { _s: s });
                             cx.notify();
                             return true;
                         }
@@ -487,6 +496,12 @@ impl AmbientMediaController {
                     })
                     .unwrap_or(false);
                 if !ok {
+                    if let Some(stale) = stream_slot {
+                        cx.update(|cx| {
+                            run_infallible(cx, async move { stale.stop_immediate_async().await })
+                                .detach();
+                        });
+                    }
                     return;
                 }
                 while let Some(ev) = ev_rx.recv().await {
@@ -618,7 +633,7 @@ impl AmbientMediaController {
         if blocked {
             self.disarm_game_preview(cx);
             self.paused_pill = None;
-            self.stop_bgm(true);
+            self.stop_bgm(true, cx);
             cx.notify();
             return;
         }
@@ -674,7 +689,7 @@ impl AmbientMediaController {
                 clear_last_if_uninterrupted(self);
                 self.paused_pill = None;
             }
-            self.stop_bgm(true);
+            self.stop_bgm(true, cx);
             cx.notify();
             return;
         }
@@ -682,7 +697,7 @@ impl AmbientMediaController {
         let Some((source, path, label)) = desired_unmuted else {
             clear_last_if_uninterrupted(self);
             self.paused_pill = None;
-            self.stop_bgm(true);
+            self.stop_bgm(true, cx);
             cx.notify();
             return;
         };

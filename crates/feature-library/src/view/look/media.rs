@@ -39,59 +39,79 @@ fn persist_category_music(cat: CategoryRef, val: Option<String>, cx: &App) {
     .detach();
 }
 
+fn spawn_music_pick(is_dir: bool, cx: &mut App, save: impl FnOnce(String, &mut App) + 'static) {
+    use futures::future::Either;
+    let fut = if is_dir {
+        Either::Left(pick_music_folder(t("library.media.pick_folder"), cx))
+    } else {
+        Either::Right(pick_media_file(
+            MediaKind::Audio,
+            t("library.media.pick_audio"),
+            cx,
+        ))
+    };
+    cx.spawn(async move |cx| {
+        if let Some(path) = fut.await {
+            cx.update(|cx| {
+                remember_dir(MediaKind::Audio, &path, is_dir, cx);
+                save(path.to_string_lossy().into_owned(), cx);
+            });
+        }
+    })
+    .detach();
+}
+
+type SaveMusicFn = std::rc::Rc<dyn Fn(Option<String>, &mut App)>;
+
+fn music_capsule_row(
+    id_prefix: &'static str,
+    path: Option<&str>,
+    save: SaveMusicFn,
+    cx: &App,
+) -> AnyElement {
+    let (s1, s2, s3, s4) = (save.clone(), save.clone(), save.clone(), save);
+    render_music_capsule(
+        MusicCapsuleSpec {
+            id_prefix,
+            path,
+            track_count: None,
+            missing: false,
+        },
+        move |_, _, cx| {
+            let f = s1.clone();
+            spawn_music_pick(false, cx, move |p, cx| f(Some(p), cx));
+        },
+        move |_, _, cx| {
+            let f = s2.clone();
+            spawn_music_pick(true, cx, move |p, cx| f(Some(p), cx));
+        },
+        move |_, _, cx| s3(None, cx),
+        cx,
+    )
+    .on_drop(move |paths: &gpui_kit::ExternalPaths, _, cx| {
+        if let Some((p, is_dir)) = crate::dialogs::media_picker::first_music_drop(paths.paths()) {
+            remember_dir(MediaKind::Audio, &p, is_dir, cx);
+            s4(Some(p.to_string_lossy().into_owned()), cx);
+        }
+    })
+    .into_any_element()
+}
+
 fn build_global_music_picker(prefs: &AmbientMediaPrefs, cx: &App) -> AnyElement {
     let c = UiColors::of(cx);
+    let save = std::rc::Rc::new(|val: Option<String>, cx: &mut App| {
+        persist_ambient(cx, move |p| p.global_music = val);
+    });
     v_flex()
         .w_full()
         .gap_1p5()
         .child(control_label(t("library.media.library_music"), cx))
-        .child(
-            render_music_capsule(
-                MusicCapsuleSpec {
-                    id_prefix: "look-global-music",
-                    path: prefs.global_music_path(),
-                    track_count: None,
-                    missing: false,
-                },
-                |_, _, cx| {
-                    let fut = pick_media_file(MediaKind::Audio, t("library.media.pick_audio"), cx);
-                    cx.spawn(async move |cx| {
-                        if let Some(path) = fut.await {
-                            cx.update(|cx| {
-                                remember_dir(MediaKind::Audio, &path, false, cx);
-                                let s = path.to_string_lossy().into_owned();
-                                persist_ambient(cx, move |p| p.global_music = Some(s));
-                            });
-                        }
-                    })
-                    .detach();
-                },
-                |_, _, cx| {
-                    let fut = pick_music_folder(t("library.media.pick_folder"), cx);
-                    cx.spawn(async move |cx| {
-                        if let Some(path) = fut.await {
-                            cx.update(|cx| {
-                                remember_dir(MediaKind::Audio, &path, true, cx);
-                                let s = path.to_string_lossy().into_owned();
-                                persist_ambient(cx, move |p| p.global_music = Some(s));
-                            });
-                        }
-                    })
-                    .detach();
-                },
-                |_, _, cx| persist_ambient(cx, |p| p.global_music = None),
-                cx,
-            )
-            .on_drop(|paths: &gpui_kit::ExternalPaths, _, cx| {
-                if let Some((p, is_dir)) =
-                    crate::dialogs::media_picker::first_music_drop(paths.paths())
-                {
-                    remember_dir(MediaKind::Audio, &p, is_dir, cx);
-                    let s = p.to_string_lossy().into_owned();
-                    persist_ambient(cx, move |prefs| prefs.global_music = Some(s));
-                }
-            }),
-        )
+        .child(music_capsule_row(
+            "look-global-music",
+            prefs.global_music_path(),
+            save,
+            cx,
+        ))
         .child(
             div()
                 .pt(rems(0.2))
@@ -104,7 +124,9 @@ fn build_global_music_picker(prefs: &AmbientMediaPrefs, cx: &App) -> AnyElement 
 
 fn build_collection_music_picker(cat: CategoryRef, col_name: String, cx: &App) -> AnyElement {
     let cur = models(cx).library.read(cx).user.category_look(&cat).music;
-    let (c1, c2, c3, c4) = (cat.clone(), cat.clone(), cat.clone(), cat);
+    let save = std::rc::Rc::new(move |val: Option<String>, cx: &mut App| {
+        persist_category_music(cat.clone(), val, cx);
+    });
     v_flex()
         .w_full()
         .gap_1p5()
@@ -117,60 +139,12 @@ fn build_collection_music_picker(cat: CategoryRef, col_name: String, cx: &App) -
                 .child(control_label(t("library.media.collection_music"), cx))
                 .child(Pill::neutral(col_name.into())),
         )
-        .child(
-            render_music_capsule(
-                MusicCapsuleSpec {
-                    id_prefix: "look-collection-music",
-                    path: cur.as_deref(),
-                    track_count: None,
-                    missing: false,
-                },
-                move |_, _, cx| {
-                    let cat = c1.clone();
-                    let fut = pick_media_file(MediaKind::Audio, t("library.media.pick_audio"), cx);
-                    cx.spawn(async move |cx| {
-                        if let Some(path) = fut.await {
-                            cx.update(|cx| {
-                                remember_dir(MediaKind::Audio, &path, false, cx);
-                                persist_category_music(
-                                    cat,
-                                    Some(path.to_string_lossy().into_owned()),
-                                    cx,
-                                );
-                            });
-                        }
-                    })
-                    .detach();
-                },
-                move |_, _, cx| {
-                    let cat = c2.clone();
-                    let fut = pick_music_folder(t("library.media.pick_folder"), cx);
-                    cx.spawn(async move |cx| {
-                        if let Some(path) = fut.await {
-                            cx.update(|cx| {
-                                remember_dir(MediaKind::Audio, &path, true, cx);
-                                persist_category_music(
-                                    cat,
-                                    Some(path.to_string_lossy().into_owned()),
-                                    cx,
-                                );
-                            });
-                        }
-                    })
-                    .detach();
-                },
-                move |_, _, cx| persist_category_music(c3.clone(), None, cx),
-                cx,
-            )
-            .on_drop(move |paths: &gpui_kit::ExternalPaths, _, cx| {
-                if let Some((p, is_dir)) =
-                    crate::dialogs::media_picker::first_music_drop(paths.paths())
-                {
-                    remember_dir(MediaKind::Audio, &p, is_dir, cx);
-                    persist_category_music(c4.clone(), Some(p.to_string_lossy().into_owned()), cx);
-                }
-            }),
-        )
+        .child(music_capsule_row(
+            "look-collection-music",
+            cur.as_deref(),
+            save,
+            cx,
+        ))
         .into_any_element()
 }
 
@@ -264,6 +238,7 @@ fn active_music_player(cx: &mut App) -> Option<AnyElement> {
 
 pub(super) fn build_media_tab(
     prefs: &AmbientMediaPrefs,
+    displayed_volume: u32,
     music_slider: &Entity<SliderState>,
     active_collection: Option<(CategoryRef, String)>,
     cx: &mut App,
@@ -332,7 +307,7 @@ pub(super) fn build_media_tab(
                     .items_center()
                     .justify_between()
                     .child(control_label(t("library.media.music_volume"), cx))
-                    .child(Pill::neutral(format!("{}%", prefs.music_volume).into()).mono()),
+                    .child(Pill::neutral(format!("{}%", displayed_volume).into()).mono()),
             )
             .child(
                 h_flex()
@@ -340,7 +315,7 @@ pub(super) fn build_media_tab(
                     .items_center()
                     .gap_1()
                     .child(
-                        Icon::new(if prefs.music_volume == 0 {
+                        Icon::new(if displayed_volume == 0 {
                             IconName::VolumeX
                         } else {
                             IconName::Volume2

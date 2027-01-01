@@ -100,7 +100,7 @@ pub struct LibraryView {
     tabs_scroll: ScrollHandle,
     pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
-    ambient: preview::DesktopAmbient,
+    pub(crate) ambient: preview::DesktopAmbient,
     scroll: VirtualListScrollHandle,
     images: Entity<LruImageCache>,
     games: FilteredGames,
@@ -1224,6 +1224,8 @@ use helpers::{
     caption, display_mode_button, initial_tab_and_prefs, persist_ui, search_placeholder_for,
     slider_value, status_text, store_badges_shown,
 };
+#[cfg(test)]
+pub(crate) use preview::music_volume_pct;
 
 #[cfg(test)]
 mod type_to_search_tests;

@@ -5960,3 +5960,143 @@ fn cards_tab_hides_physical_media_toggle_without_emulated_games(cx: &mut TestApp
         "non-emulation libraries should not show the physical media toggle"
     );
 }
+
+#[test]
+fn music_volume_pct_covers_full_0_to_100_range_without_tile_rem_clamping() {
+    use crate::view::music_volume_pct;
+    use gpui_kit::component::slider::SliderValue;
+
+    assert_eq!(music_volume_pct(&SliderValue::Single(-5.0)), 0);
+    assert_eq!(music_volume_pct(&SliderValue::Single(0.0)), 0);
+    assert_eq!(music_volume_pct(&SliderValue::Single(7.0)), 7);
+    assert_eq!(music_volume_pct(&SliderValue::Single(16.0)), 16);
+    assert_eq!(music_volume_pct(&SliderValue::Single(40.0)), 40);
+    assert_eq!(music_volume_pct(&SliderValue::Single(85.4)), 85);
+    assert_eq!(music_volume_pct(&SliderValue::Single(85.6)), 86);
+    assert_eq!(music_volume_pct(&SliderValue::Single(100.0)), 100);
+    assert_eq!(music_volume_pct(&SliderValue::Single(140.0)), 100);
+}
+
+#[gpui_kit::test]
+fn desktop_media_volume_slider_persists_full_range_and_resets_to_40(cx: &mut TestAppContext) {
+    let backend = start(cx);
+    backend.settings.update_app(|s| {
+        s.ambient_media.scope = irori_settings_schema::settings::AmbientMediaScope::Both;
+        s.ambient_media.music_volume = 40;
+    });
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..4 {
+            cx.update_window(window, |_, w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+
+    cx.update(|cx| view.update(cx, |v, cx| v.open_look_popover(cx)));
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let media_tab = vcx
+            .debug_bounds("look-tab-media")
+            .expect("Media tab rendered");
+        vcx.simulate_click(media_tab.center(), Default::default());
+    }
+    settle(cx);
+
+    // Drag/click across the full 0..=100 range: must never get clamped to 7..=16.
+    let slider = cx.read(|cx| view.read(cx).ambient.music_slider.clone());
+    for target in [82.0_f32, 0.0, 100.0, 64.0] {
+        cx.update_window(window, |_, w, cx| {
+            slider.update(cx, |s, cx| {
+                s.set_value(target, w, cx);
+                cx.emit(gpui_kit::component::slider::SliderEvent::Change(
+                    gpui_kit::component::slider::SliderValue::Single(target),
+                ));
+            });
+        })
+        .unwrap();
+        settle(cx);
+        // Mid-drag redraws must not snap the slider back to the stale persisted setting.
+        let mid_val = cx.read(|cx| slider.read(cx).value().end().round() as u32);
+        assert_eq!(mid_val, target as u32);
+
+        cx.update_window(window, |_, _, cx| {
+            slider.update(cx, |_, cx| {
+                cx.emit(gpui_kit::component::slider::SliderEvent::Release(
+                    gpui_kit::component::slider::SliderValue::Single(target),
+                ));
+            });
+        })
+        .unwrap();
+        // Wait for async persist_ambient to commit on the backend Tokio runtime.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while backend.settings.app().ambient_media.music_volume != target as u32
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            backend.settings.app().ambient_media.music_volume,
+            target as u32,
+            "volume slider must persist {target}% without clamping to 7%..16%"
+        );
+        cx.update(|cx| {
+            let settings = irori_ui::models(cx).settings.clone();
+            settings.update(cx, |m, cx| {
+                m.app = backend.settings.app();
+                cx.notify();
+            });
+        });
+        settle(cx);
+        let settled_val = cx.read(|cx| slider.read(cx).value().end().round() as u32);
+        assert_eq!(settled_val, target as u32);
+    }
+
+    // Reset button restores default 40% and syncs the slider back to 40%.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let reset = vcx
+            .debug_bounds("library-look-reset")
+            .expect("Reset button rendered on Media tab");
+        vcx.simulate_click(reset.center(), Default::default());
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while backend.settings.app().ambient_media.music_volume != 40
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    assert_eq!(backend.settings.app().ambient_media.music_volume, 40);
+    cx.update(|cx| {
+        let settings = irori_ui::models(cx).settings.clone();
+        settings.update(cx, |m, cx| {
+            m.app = backend.settings.app();
+            cx.notify();
+        });
+    });
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| slider.read(cx).value().end().round() as u32),
+        40
+    );
+}

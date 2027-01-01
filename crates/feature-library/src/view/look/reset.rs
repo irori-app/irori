@@ -103,6 +103,8 @@ impl DisplayUndo {
     fn apply(self, v: &mut LibraryView, window: &mut Window, cx: &mut Context<LibraryView>) {
         let section = self.section;
         if section == LookTab::Media {
+            v.ambient.music_slider_dragging = false;
+            v.ambient.music_volume_draft = None;
             crate::dialogs::media_picker::persist_ambient(cx, move |m| copy_media(m, &self.media));
             return;
         }

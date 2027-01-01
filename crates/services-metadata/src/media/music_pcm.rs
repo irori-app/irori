@@ -1,5 +1,5 @@
 //! PCM audio-only playback engine (`s16le`, 48 kHz, stereo) with Rust-side
-//! quadratic fade envelope (`0.8s` fade-in, `0.6s` fade-out, `0.2s` volume
+//! quadratic fade envelope (`0.8s` fade-in, `0.25s` fade-out, `0.1s` volume
 //! glide), lossless pause/resume without restarting `ffmpeg`, and per-platform
 //! low-latency output (`ffmpeg` stdin pipe on Linux/macOS; event-driven WASAPI
 //! `super::win_audio::PcmSink` on Windows).
@@ -22,10 +22,10 @@ use super::ffmpeg::{self, Ffmpeg};
 pub const RATE: u32 = 48_000;
 pub const CHANNELS: u16 = 2;
 pub const FRAME_BYTES: usize = CHANNELS as usize * 2;
-const CHUNK_FRAMES: usize = RATE as usize / 10;
+const CHUNK_FRAMES: usize = RATE as usize / 50;
 const FADE_IN: Duration = Duration::from_millis(800);
-const FADE_OUT: Duration = Duration::from_millis(600);
-const VOLUME_GLIDE: Duration = Duration::from_millis(200);
+const FADE_OUT: Duration = Duration::from_millis(250);
+const VOLUME_GLIDE: Duration = Duration::from_millis(100);
 const IMMEDIATE_STOP_WAIT: Duration = Duration::from_millis(250);
 
 /// Live playback control sent to an active [`MusicStream`].
@@ -43,15 +43,16 @@ pub enum MusicEvent {
     Failed(String),
 }
 
-/// Handle to one playing (or paused) audio track. Dropping triggers a 0.6 s
-/// fade-out; [`Self::stop_immediate`] aborts with zero fade-out so OS handles
-/// release synchronously.
+/// Handle to one playing (or paused) audio track. Dropping triggers a 0.25 s
+/// fade-out; [`Self::stop_immediate`] and [`Self::stop_immediate_async`] abort
+/// with zero fade-out so OS handles release cleanly.
 pub struct MusicStream {
     pub events: mpsc::Receiver<MusicEvent>,
     control: watch::Sender<AudioControl>,
     stop: CancellationToken,
     immediate_stop: CancellationToken,
     finished: Arc<(Mutex<bool>, Condvar)>,
+    finished_watch: watch::Receiver<bool>,
     wait_on_immediate_stop: bool,
 }
 
@@ -69,8 +70,32 @@ impl MusicStream {
         });
     }
 
-    /// Immediately cancel playback without the 0.6 s fade-out envelope so
-    /// `ffmpeg` and audio backends close file handles synchronously.
+    /// Trigger the smooth fade-out while retaining the handle so callers can
+    /// escalate to [`Self::stop_immediate_async`] if another track starts first.
+    pub fn begin_stop(&self) {
+        self.stop.cancel();
+    }
+
+    /// Immediately cancel playback without fade-out and wait asynchronously
+    /// until the background task closes its audio handles (bounded by
+    /// [`IMMEDIATE_STOP_WAIT`]), without blocking the calling thread.
+    pub async fn stop_immediate_async(mut self) {
+        self.immediate_stop.cancel();
+        self.stop.cancel();
+        if *self.finished_watch.borrow() {
+            return;
+        }
+        let wait = self.finished_watch.wait_for(|done| *done);
+        if tokio::time::timeout(IMMEDIATE_STOP_WAIT, wait)
+            .await
+            .is_err()
+        {
+            tracing::debug!("music_pcm: timed out waiting for async immediate stop");
+        }
+    }
+
+    /// Immediately cancel playback without fade-out so `ffmpeg` and audio
+    /// backends close file handles synchronously.
     pub fn stop_immediate(self) {
         self.immediate_stop.cancel();
         self.stop.cancel();
@@ -101,13 +126,17 @@ impl Drop for MusicStream {
     }
 }
 
-struct FinishGuard(Arc<(Mutex<bool>, Condvar)>);
+struct FinishGuard {
+    condvar: Arc<(Mutex<bool>, Condvar)>,
+    watch: watch::Sender<bool>,
+}
 
 impl Drop for FinishGuard {
     fn drop(&mut self) {
-        if let Ok(mut done) = self.0.0.lock() {
+        self.watch.send_modify(|done| *done = true);
+        if let Ok(mut done) = self.condvar.0.lock() {
             *done = true;
-            self.0.1.notify_all();
+            self.condvar.1.notify_all();
         }
     }
 }
@@ -239,12 +268,16 @@ pub(crate) fn play_on(
     let stop = CancellationToken::new();
     let immediate_stop = CancellationToken::new();
     let finished = Arc::new((Mutex::new(false), Condvar::new()));
+    let (finished_tx, finished_watch) = watch::channel(false);
     let task_stop = stop.clone();
     let task_immediate = immediate_stop.clone();
     let task_finished = Arc::clone(&finished);
     let wait_on_immediate_stop = rt.runtime_flavor() == RuntimeFlavor::MultiThread;
     irori_core::task::spawn_on(rt, async move {
-        let _finish = FinishGuard(task_finished);
+        let _finish = FinishGuard {
+            condvar: task_finished,
+            watch: finished_tx,
+        };
         if let Err(e) = run_track(
             track,
             start,
@@ -265,6 +298,7 @@ pub(crate) fn play_on(
         stop,
         immediate_stop,
         finished,
+        finished_watch,
         wait_on_immediate_stop,
     }
 }
@@ -311,6 +345,21 @@ impl Session {
         self.envelope.cut_immediate();
     }
 
+    fn poll_pending_signals(&mut self) {
+        if self.stopping {
+            return;
+        }
+        if self.stop.is_cancelled() {
+            self.begin_stopping();
+            return;
+        }
+        match self.control.has_changed() {
+            Ok(true) => self.apply_control(),
+            Ok(false) => {}
+            Err(_) => self.begin_stopping(),
+        }
+    }
+
     async fn wait_while_paused(&mut self) {
         tokio::select! {
             biased;
@@ -320,6 +369,102 @@ impl Session {
                 Err(_) => self.begin_stopping(),
             },
             () = self.stop.cancelled() => self.begin_stopping(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PumpOutcome {
+    Eof { played: usize },
+    StoppedEarly,
+    Aborted,
+}
+
+trait PcmOutput {
+    fn write_chunk(
+        &mut self,
+        samples: Vec<i16>,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
+}
+
+impl PcmOutput for out::Output {
+    async fn write_chunk(&mut self, samples: Vec<i16>) -> Result<()> {
+        self.write(samples).await
+    }
+}
+
+async fn pump_stream<R, O>(
+    reader: &mut R,
+    output: &mut O,
+    session: &mut Session,
+    events: &mpsc::Sender<MusicEvent>,
+) -> Result<PumpOutcome>
+where
+    R: tokio::io::AsyncRead + Unpin,
+    O: PcmOutput,
+{
+    let mut buf = vec![0u8; CHUNK_FRAMES * FRAME_BYTES];
+    let mut pending: Vec<u8> = Vec::with_capacity(buf.len() + FRAME_BYTES);
+    let mut played = 0usize;
+    let mut started_sent = false;
+
+    loop {
+        if session.immediate_stop.is_cancelled() {
+            session.cut_immediate();
+            return Ok(PumpOutcome::Aborted);
+        }
+        session.poll_pending_signals();
+        if session.envelope.silent() {
+            if session.stopping {
+                return Ok(PumpOutcome::StoppedEarly);
+            }
+            session.wait_while_paused().await;
+            continue;
+        }
+        let read = tokio::select! {
+            biased;
+            () = session.immediate_stop.cancelled() => {
+                session.cut_immediate();
+                return Ok(PumpOutcome::Aborted);
+            }
+            () = session.stop.cancelled(), if !session.stopping => {
+                session.begin_stopping();
+                continue;
+            }
+            changed = session.control.changed(), if !session.stopping => {
+                match changed {
+                    Ok(()) => session.apply_control(),
+                    Err(_) => session.begin_stopping(),
+                }
+                continue;
+            }
+            read = reader.read(&mut buf) => read?,
+        };
+        if read == 0 {
+            return Ok(PumpOutcome::Eof { played });
+        }
+        pending.extend_from_slice(buf.get(..read).unwrap_or_default());
+        let whole = pending.len() - pending.len() % FRAME_BYTES;
+        if whole == 0 {
+            continue;
+        }
+        let mut chunk = samples(pending.get(..whole).unwrap_or_default());
+        pending.drain(..whole);
+        session.envelope.apply(&mut chunk);
+        if !started_sent {
+            started_sent = true;
+            if let Err(err) = events.try_send(MusicEvent::Started) {
+                tracing::debug!(?err, "music_pcm: failed to emit Started event");
+            }
+        }
+        played += chunk.len();
+        tokio::select! {
+            biased;
+            () = session.immediate_stop.cancelled() => {
+                session.cut_immediate();
+                return Ok(PumpOutcome::Aborted);
+            }
+            res = output.write_chunk(chunk) => res?,
         }
     }
 }
@@ -377,92 +522,24 @@ async fn run_track(
         irori_core::task::spawn(log_errors(stderr, "decoding"));
     }
 
-    let mut buf = vec![0u8; CHUNK_FRAMES * FRAME_BYTES];
-    let mut pending: Vec<u8> = Vec::with_capacity(buf.len() + FRAME_BYTES);
-    let mut played = 0usize;
-    let mut started_sent = false;
-    let mut stopped_early = false;
-    let mut aborted = false;
-
-    loop {
-        if session.immediate_stop.is_cancelled() {
-            session.cut_immediate();
+    let outcome = pump_stream(&mut stdout, &mut output, &mut session, &events).await?;
+    match outcome {
+        PumpOutcome::Aborted => {
             kill_decoder(&mut decoder).await;
-            stopped_early = true;
-            aborted = true;
-            break;
+            output.abort().await;
         }
-        if session.envelope.silent() {
-            if session.stopping {
-                kill_decoder(&mut decoder).await;
-                stopped_early = true;
-                break;
-            }
-            session.wait_while_paused().await;
-            continue;
+        PumpOutcome::StoppedEarly => {
+            kill_decoder(&mut decoder).await;
+            output.finish().await;
         }
-        let read = tokio::select! {
-            biased;
-            () = session.immediate_stop.cancelled() => {
-                session.cut_immediate();
-                kill_decoder(&mut decoder).await;
-                stopped_early = true;
-                aborted = true;
-                break;
-            }
-            read = stdout.read(&mut buf) => read?,
-            changed = session.control.changed(), if !session.stopping => {
-                match changed {
-                    Ok(()) => session.apply_control(),
-                    Err(_) => session.begin_stopping(),
-                }
-                continue;
-            }
-            () = session.stop.cancelled(), if !session.stopping => {
-                session.begin_stopping();
-                continue;
-            }
-        };
-        if read == 0 {
+        PumpOutcome::Eof { played } => {
             decoder.wait().await.ok();
-            break;
-        }
-        pending.extend_from_slice(buf.get(..read).unwrap_or_default());
-        let whole = pending.len() - pending.len() % FRAME_BYTES;
-        if whole == 0 {
-            continue;
-        }
-        let mut chunk = samples(pending.get(..whole).unwrap_or_default());
-        pending.drain(..whole);
-        session.envelope.apply(&mut chunk);
-        if !started_sent {
-            started_sent = true;
-            events.try_send(MusicEvent::Started).ok();
-        }
-        played += chunk.len();
-        tokio::select! {
-            biased;
-            () = session.immediate_stop.cancelled() => {
-                session.cut_immediate();
-                kill_decoder(&mut decoder).await;
-                stopped_early = true;
-                aborted = true;
-                break;
+            output.finish().await;
+            if played == 0 {
+                bail!("ffmpeg found no audio in {}", track.display());
             }
-            res = output.write(chunk) => res?,
+            events.send(MusicEvent::Ended).await.ok();
         }
-    }
-
-    if aborted {
-        output.abort().await;
-    } else {
-        output.finish().await;
-    }
-    if !stopped_early {
-        if played == 0 {
-            bail!("ffmpeg found no audio in {}", track.display());
-        }
-        events.send(MusicEvent::Ended).await.ok();
     }
     Ok(())
 }
@@ -488,7 +565,7 @@ async fn log_errors(stderr: impl tokio::io::AsyncRead + Unpin, what: &str) {
 /// Arguments for the Linux/macOS `ffmpeg` stdin audio sink.
 #[cfg(any(not(windows), test))]
 fn output_play_args(device: &str) -> Vec<OsString> {
-    const PULSE_BUFFER_MS: &str = "200";
+    const PULSE_BUFFER_MS: &str = "60";
     let rate = RATE.to_string();
     let channels = CHANNELS.to_string();
     let target = match device {
@@ -500,6 +577,14 @@ fn output_play_args(device: &str) -> Vec<OsString> {
         "-hide_banner",
         "-loglevel",
         "error",
+        "-fflags",
+        "nobuffer",
+        "-flags",
+        "low_delay",
+        "-probesize",
+        "32",
+        "-analyzeduration",
+        "0",
         "-f",
         "s16le",
         "-ar",
@@ -532,7 +617,8 @@ mod out {
     use crate::media::ffmpeg::Ffmpeg;
 
     const FINISH_TIMEOUT: Duration = Duration::from_secs(3);
-    const SILENT_TAIL: Duration = Duration::from_millis(300);
+    const SILENT_TAIL: Duration = Duration::from_millis(80);
+    const STDIN_PIPE_BYTES: i32 = 8 * 1024;
 
     pub(super) struct Output {
         child: Child,
@@ -546,6 +632,7 @@ mod out {
             };
             let mut child = process::spawn_fed(&ffmpeg.command(output_play_args(device)))?;
             let stdin = child.stdin.take().context("ffmpeg took no audio input")?;
+            process::tune_stdin_pipe_size(&stdin, STDIN_PIPE_BYTES);
             if let Some(stderr) = child.stderr.take() {
                 irori_core::task::spawn(log_errors(stderr, "playing"));
             }

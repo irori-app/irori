@@ -243,28 +243,21 @@ pub(super) struct TabLookState {
 /// Reset visual display preferences to defaults.
 mod reset;
 pub(super) use reset::DisplayUndo;
-fn active_collection_for_media(
+fn media_tab_state(
     view: &WeakEntity<LibraryView>,
     music_volume: u32,
     window: &mut Window,
     cx: &mut App,
-) -> Option<(irori_services::CategoryRef, String)> {
-    let v = view.upgrade()?;
-    v.update(cx, |this, cx| {
-        this.sync_music_slider(music_volume, window, cx);
-    });
-    let cat = super::preview::single_category(&v.read(cx).filter(cx))?;
-    let lib = models(cx).library.read(cx);
-    let name = match &cat {
-        irori_services::CategoryRef::Manual(n) => n.clone(),
-        irori_services::CategoryRef::Smart(id) => lib
-            .user
-            .smart_categories
-            .get(id)
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| id.clone()),
+) -> (u32, Option<(irori_services::CategoryRef, String)>) {
+    let Some(v) = view.upgrade() else {
+        return (music_volume, None);
     };
-    Some((cat, name))
+    let displayed = v.update(cx, |this, cx| {
+        this.sync_music_slider(music_volume, window, cx)
+    });
+    let filter = v.read(cx).filter(cx);
+    let col = super::preview::single_category_named(&filter, &models(cx).library.read(cx).user);
+    (displayed, col)
 }
 
 fn intersperse_separators(items: Vec<AnyElement>, cx: &App) -> Vec<AnyElement> {
@@ -318,6 +311,9 @@ impl LibraryView {
                 if this.look_open != *open {
                     this.shape_preview = None;
                     this.shape_timer = None;
+                    if !*open {
+                        this.ambient.music_slider_dragging = false;
+                    }
                     this.look_open = *open;
                     cx.notify();
                 }
@@ -360,17 +356,17 @@ impl LibraryView {
                     ),
                     LookTab::Cards => build_cards_tab(layout, &tab_state, ui, &view, window, cx),
                     LookTab::Backdrop => build_backdrop_tab(layout, ui, &tab_state, cx),
-                    LookTab::Media => build_media_tab(
-                        &app.ambient_media,
-                        &music_slider,
-                        active_collection_for_media(
-                            &view,
-                            app.ambient_media.music_volume,
-                            window,
+                    LookTab::Media => {
+                        let (displayed_volume, active_collection) =
+                            media_tab_state(&view, app.ambient_media.music_volume, window, cx);
+                        build_media_tab(
+                            &app.ambient_media,
+                            displayed_volume,
+                            &music_slider,
+                            active_collection,
                             cx,
-                        ),
-                        cx,
-                    ),
+                        )
+                    }
                 };
 
                 let separated_items = intersperse_separators(body_items, cx);
