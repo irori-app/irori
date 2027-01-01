@@ -77,7 +77,7 @@ pub(super) fn preset_for_tab(key: &TabKey) -> Option<PresetChip> {
 
 /// Resolve the icon and display label for any tab key (returns `None` if a
 /// collection was deleted or the key is a legacy saved view).
-fn tab_icon_and_label(
+pub(super) fn tab_icon_and_label(
     key: &TabKey,
     user: &irori_services::UserData,
 ) -> Option<(IconName, SharedString)> {

@@ -658,7 +658,7 @@ impl LibraryView {
                 .border_b_1()
                 .border_color(band_border)
                 .children(steam_band)
-                .child(self.render_toolbar_block(&filter, Some(actions), window, cx))
+                .child(self.render_toolbar_block(&filter, actions, window, cx))
                 .child(tour::mark(tour::anchors::LIBRARY_HEADER))
                 .into_any_element(),
         )

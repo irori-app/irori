@@ -406,7 +406,8 @@ impl LibraryView {
         });
         // The top row isn't filtered, so the controls that filter sit under
         // it; without one (or with nothing to show) they stay in the header.
-        let toolbar_in_list = top.is_some() && !games.is_empty();
+        let toolbar_in_list =
+            top.is_some() && !games.is_empty() && self.ui_prefs.library_toolbar.is_empty();
         let toolbar_height = self.toolbar_height(rem);
 
         let top_collapsed = self.ui_prefs.library_top_collapsed;

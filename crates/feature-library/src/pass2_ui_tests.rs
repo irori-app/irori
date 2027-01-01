@@ -662,3 +662,52 @@ fn library_toolbar_add_button_fits_unclipped_at_960x600_16px_and_22px(cx: &mut T
         }
     }
 }
+
+#[gpui_kit::test]
+fn custom_toolbar_places_and_sizes_native_search_filters_and_collection(cx: &mut TestAppContext) {
+    use irori_settings_schema::settings::{LibraryControl as Key, Placement, TabKey};
+    let _backend = start(cx);
+    enable_reduce_motion(cx);
+    cx.update(|cx| {
+        models(cx).settings.clone().update(cx, |s, cx| {
+            let mut next = (*s.app).clone();
+            next.ui.library_toolbar.0 = vec![
+                Placement {
+                    key: Key::Filters,
+                    row: 0,
+                    width: Some(16),
+                    height: Some(10),
+                },
+                Placement {
+                    key: Key::Search,
+                    row: 0,
+                    width: Some(20),
+                    height: Some(12),
+                },
+                Placement {
+                    key: Key::Tab(TabKey::All),
+                    row: 1,
+                    width: Some(48),
+                    height: Some(14),
+                },
+            ]
+            .into();
+            s.app = Arc::new(next);
+            cx.notify();
+        })
+    });
+    let (window, _view) = open_sized(960., 600., cx, |w, cx| {
+        w.set_rem_size(px(16.));
+        cx.new(|cx| LibraryView::new(w, cx))
+    });
+    settle(window, cx, 4);
+    let mut bounds = |id| assert_nonzero_within_viewport(window, cx, id, 960., 600.);
+    let filters = bounds("library-filters-trigger");
+    let search = bounds("library-search-trigger");
+    let all = bounds("chip-all");
+    assert!(filters.right() <= search.left());
+    assert!(search.bottom() <= all.top());
+    assert_eq!(search.size, size(px(80.), px(48.)));
+    assert_eq!(filters.size, size(px(64.), px(40.)));
+    assert_eq!(all.size, size(px(192.), px(56.)));
+}
