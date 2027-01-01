@@ -108,6 +108,14 @@ impl Editor {
         let radius = rems(f32::from(s.radius) * 0.16);
         for &c in map.pages.first().into_iter().flatten() {
             let (x, y) = c.origin(6);
+            let radius = if s.format == CardFormat::Round
+                && c.w == c.h
+                && matches!(c.kind, plan::Kind::Game(..))
+            {
+                rems(step * 0.5)
+            } else {
+                radius
+            };
             let mut item = v_flex()
                 .items_center()
                 .justify_center()
@@ -171,6 +179,16 @@ impl Editor {
             return d.child(t("settings.option.nav_sounds.classic"));
         }
         let set = |v| Edit::Set(Set::Shelf(v));
+        let owner = cx.weak_entity();
+        d = d.child(irori_ui_dialogs::pane_designer::card_controls(
+            s,
+            move |v, w, cx| {
+                owner
+                    .update(cx, |ed, cx| ed.edit(Edit::Set(Set::Shelf(v)), w, cx))
+                    .ok();
+            },
+            cx,
+        ));
         d = d
             .child(
                 row()
