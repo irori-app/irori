@@ -1275,6 +1275,7 @@ struct PolySpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) sprite_id: u32,
+    @location(2) @interpolate(flat) sample_bounds: vec4<f32>,
     @location(3) clip_distances: vec4<f32>,
 }
 
@@ -1286,6 +1287,12 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     var out = PolySpriteVarying();
     out.position = to_device_position(unit_vertex, sprite.bounds);
     out.tile_position = to_tile_position(unit_vertex, sprite.tile);
+    // Linear filtering must stop at the outer texel centres of this tile.
+    // Clamp after interpolation so the image interior keeps its original scale.
+    let lo = vec2<f32>(sprite.tile.bounds.origin) + 0.5;
+    let hi = vec2<f32>(sprite.tile.bounds.origin + sprite.tile.bounds.size) - 0.5;
+    let atlas_size = vec2<f32>(textureDimensions(t_sprite, 0));
+    out.sample_bounds = vec4<f32>(lo / atlas_size, hi / atlas_size);
     out.sprite_id = instance_id;
     out.clip_distances = distance_from_clip_rect(unit_vertex, sprite.bounds, sprite.content_mask);
     return out;
@@ -1293,7 +1300,8 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position);
+    let uv = clamp(input.tile_position, input.sample_bounds.xy, input.sample_bounds.zw);
+    let sample = textureSample(t_sprite, s_sprite, uv);
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);

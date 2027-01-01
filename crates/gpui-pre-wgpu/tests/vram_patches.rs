@@ -164,3 +164,56 @@ fn lazy_path_intermediate_predicate_skips_quad_only_and_empty_path_scenes() {
     path_scene.finish();
     assert!(scene_has_drawable_paths(&path_scene));
 }
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+#[test]
+fn magnified_image_samples_only_its_own_atlas_tile() -> anyhow::Result<()> {
+    use gpui::{PlatformHeadlessRenderer, PolychromeSprite, size};
+    use gpui_wgpu::WgpuHeadlessRenderer;
+
+    let mut renderer = WgpuHeadlessRenderer::new()?;
+    // Red neighbours around a black/white 2x2 tile, independent of atlas packing.
+    let mut bgra = [[0u8, 0, 255, 255]; 16];
+    for row in [1, 2] {
+        bgra[row * 4 + 1] = [0, 0, 0, 255];
+        bgra[row * 4 + 2] = [255; 4];
+    }
+    let square = |side| size(DevicePixels(side), DevicePixels(side));
+    let mut tile = renderer
+        .sprite_atlas()
+        .get_or_insert_with(make_image_key(1), &mut || {
+            Ok(Some((square(4), Cow::Borrowed(bgra.as_flattened()))))
+        })?
+        .expect("test image should be allocated");
+    tile.bounds.origin.x += DevicePixels(1);
+    tile.bounds.origin.y += DevicePixels(1);
+    tile.bounds.size = square(2);
+    let bounds = Bounds {
+        origin: Point::default(),
+        size: size(8.0.into(), 8.0.into()),
+    };
+    let mut scene = Scene::default();
+    scene.insert_primitive(PolychromeSprite {
+        order: 0,
+        pad: 0,
+        grayscale: false.into(),
+        opacity: 1.,
+        bounds,
+        content_mask: ContentMask { bounds },
+        corner_radii: Corners::default(),
+        tile,
+    });
+    scene.finish();
+    let image = renderer.render_scene_to_image(&scene, square(8))?;
+    // The interior must retain its linear ramp, even on the top and bottom rows.
+    for (x, gray) in [0, 0, 32, 96, 159, 223, 255, 255].into_iter().enumerate() {
+        for y in 0..8 {
+            let pixel = image.get_pixel(x as u32, y).0;
+            assert!(
+                pixel[..3].iter().all(|c| c.abs_diff(gray) <= 3) && pixel[3] == 255,
+                "pixel ({x}, {y}) was {pixel:?}, expected gray {gray}"
+            );
+        }
+    }
+    Ok(())
+}
