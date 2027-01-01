@@ -24,3 +24,17 @@ pub(crate) mod host {
         pack_theme, state, style, surface, theme,
     };
 }
+
+use gpui_kit::assets::IconName as I;
+use irori_pack_scenes::scenes::NavLink;
+/// One visual identity for the live desktop and the theme editor.
+pub fn navigation_link(link: NavLink) -> (&'static str, I) {
+    match link {
+        NavLink::Search => ("shell.search.placeholder", I::Search),
+        NavLink::Library => ("shell.nav.library", I::LibraryBig),
+        NavLink::Downloads => ("shell.nav.downloads", I::Download),
+        NavLink::Stores => ("shell.nav.stores", I::Store),
+        NavLink::Stats => ("shell.nav.stats", I::ChartColumn),
+        NavLink::Settings => ("shell.nav.settings", I::Settings),
+    }
+}
