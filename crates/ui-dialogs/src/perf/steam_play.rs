@@ -97,10 +97,10 @@ pub fn check(id: &GameId, window: &mut Window, cx: &mut App) -> Option<Task<bool
                         cx.default_global::<Skipped>().0 =
                             Some((skip_id.clone(), skip_edit.clone()));
                         w.close_dialog(cx);
-                        if let Some(tx) = skip_tx.lock().take() {
-                            if tx.send(true).is_err() {
-                                tracing::debug!("launch request dismissed");
-                            }
+                        if let Some(tx) = skip_tx.lock().take()
+                            && tx.send(true).is_err()
+                        {
+                            tracing::debug!("launch request dismissed");
                         }
                     });
                 let (id, edit, comp, send) = (id.clone(), edit.clone(), comp.clone(), send.clone());
@@ -129,10 +129,10 @@ pub fn check(id: &GameId, window: &mut Window, cx: &mut App) -> Option<Task<bool
                         }
                         cx.default_global::<Drafts>().0.remove(&game);
                         cx.default_global::<Skipped>().0 = None;
-                        if let Some(tx) = tx.lock().take() {
-                            if tx.send(true).is_err() {
-                                tracing::debug!("launch request dismissed");
-                            }
+                        if let Some(tx) = tx.lock().take()
+                            && tx.send(true).is_err()
+                        {
+                            tracing::debug!("launch request dismissed");
                         }
                     });
                     save_to_steam_with_compat(

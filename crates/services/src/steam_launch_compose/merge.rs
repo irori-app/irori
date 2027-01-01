@@ -483,8 +483,8 @@ pub fn propose_steam_line(
         || text.matches(COMMAND_TOKEN).count() > 1
         || text.matches(COMMAND_TOKEN).count()
             != words.iter().filter(|w| w.raw == COMMAND_TOKEN).count()
-        || text.matches('"').count() % 2 != 0
-        || text.matches('\'').count() % 2 != 0;
+        || !text.matches('"').count().is_multiple_of(2)
+        || !text.matches('\'').count().is_multiple_of(2);
     // Compare the baseline with what the composer would keep. This also
     // catches collisions with custom env keys, DLLs and wrapper arguments.
     let collisions = words
