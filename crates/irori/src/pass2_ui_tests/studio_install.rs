@@ -6,12 +6,11 @@ fn click(v: &mut VisualTestContext, selector: &'static str) {
         w.refresh();
         drop(w.draw(cx));
     });
-    v.simulate_click(
-        v.debug_bounds(selector)
-            .unwrap_or_else(|| panic!("{selector}"))
-            .center(),
-        Modifiers::default(),
-    );
+    let pos = v
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector}"))
+        .center();
+    v.simulate_click(pos, Modifiers::default());
     v.run_until_parked();
 }
 
