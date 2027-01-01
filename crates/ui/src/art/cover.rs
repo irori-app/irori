@@ -244,10 +244,10 @@ impl ArtStore {
                             cover_key.url.clone(),
                             (done.width, super::ThumbKind::Standard(keep_alpha)),
                         );
-                        if !done.from_disk && !stood_in {
-                            store.arrived.insert(art_key.clone(), Instant::now());
-                        }
                         let path: Arc<Path> = done.path.into();
+                        if !done.from_disk && !stood_in {
+                            store.arrived.insert(path.clone(), Instant::now());
+                        }
                         store.note_shown(&art_key.url, &path, cx);
                         store.ready.insert(art_key, path);
                     }
@@ -265,6 +265,12 @@ impl ArtStore {
         })
         .detach();
         shown
+    }
+
+    /// Consume only this exact thumbnail so a later stationary redraw
+    /// cannot restart a transition for art that is already on screen.
+    pub(crate) fn finish_arrival(&mut self, path: &Path) {
+        self.arrived.remove(path);
     }
 
     /// Whether the cover thumbnail for these arguments arrived moments ago.

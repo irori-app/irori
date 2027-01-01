@@ -343,6 +343,10 @@ impl LruImageCache {
 
     fn start_decode(&mut self, key: u64, resource: &Resource, last_frame: u64, cx: &mut App) {
         let generation = self.generation;
+        let path = match resource {
+            Resource::Path(path) => Some(path.clone()),
+            _ => None,
+        };
         let future = ImgResourceLoader::load(resource.clone(), cx);
         let bg_task = cx.background_executor().spawn(future);
         let weak = self.self_handle.clone();
@@ -352,7 +356,7 @@ impl LruImageCache {
             cx.update(|cx| {
                 if let Some(entity) = weak.upgrade() {
                     let waiters = entity.update(cx, |cache, cx| {
-                        cache.on_decode_complete(key, generation, result, cx)
+                        cache.on_decode_complete(key, generation, result, path.as_ref(), cx)
                     });
                     for view_id in waiters {
                         cx.notify(view_id);
@@ -488,6 +492,7 @@ impl LruImageCache {
         key: u64,
         epoch: u64,
         result: Result<Arc<RenderImage>, ImageCacheError>,
+        path: Option<&Arc<std::path::Path>>,
         cx: &mut App,
     ) -> Vec<EntityId> {
         if self.generation != epoch || !self.items.contains_key(&key) {
@@ -520,6 +525,17 @@ impl LruImageCache {
                 group = entry.asset_group;
             }
         }
+        // A successful decode with no mounted waiter was prepared offscreen.
+        // Treat that exact path like a disk hit. A visible arrival still fades.
+        if bytes > 0
+            && waiters.is_empty()
+            && let Some(path) = path
+            && let Some(store) = super::try_art_store(cx)
+        {
+            store.update(cx, |s, _| {
+                s.finish_arrival(path);
+            });
+        }
         if let Some(group) = group {
             self.evict_superseded(key, group, cx);
         }
@@ -535,7 +551,9 @@ impl LruImageCache {
         waiters: Vec<EntityId>,
         cx: &mut App,
     ) -> Vec<EntityId> {
-        if waiters.is_empty() {
+        // The last decode can be a speculative one. Even then a visible
+        // tile from the same batch may still need its final repaint.
+        if waiters.is_empty() && (self.loading_count > 0 || self.pending_notify.is_empty()) {
             return Vec::new();
         }
         self.pending_notify.extend(waiters);
@@ -637,4 +655,22 @@ impl ImageCache for LruImageCache {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[gpui_kit::test]
+fn final_prefetch_flushes_pending_visible_views(cx: &mut gpui_kit::TestAppContext) {
+    cx.update(|cx| {
+        let cache = LruImageCache::new(4, cx);
+        let id = cache.entity_id();
+        cache.update(cx, |c, cx| {
+            c.loading_count = 1;
+            c.pending_notify.insert(id);
+            assert!(c.queue_waiter_notifications(vec![], cx).is_empty());
+            assert!(c.pending_notify.contains(&id));
+            c.loading_count = 0;
+            assert_eq!(c.queue_waiter_notifications(vec![], cx), vec![id]);
+            assert!(c.queue_waiter_notifications(vec![], cx).is_empty());
+        });
+    });
 }

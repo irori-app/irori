@@ -33,7 +33,7 @@ Read `crates/ui/src/{state,theme,i18n,models}.rs`, `crates/ui/src/theming/{style
 - Cap non-obvious helper text to one short sentence, move technical detail into `(i)` tooltips or disclosures, limit empty states and banners to one line plus an optional CTA, and keep explicit consequence copy on destructive actions, script consent, and actionable errors.
 - Default controls, chips, and tabs (`crates/ui-kit/src/components/capsule_tabs.rs`) to `rounded_full()` + `hairline()`, size segmented rails equally (`flex_1().w_0()`), prefer `Switch` for booleans, and wrap `Input::appearance(false)` in a `rounded_full()` hairline shell.
 - Use translucent semantic fills over stark `bg(fg)` pills, tinted circular icon halos on category tabs, and hide `0` count badges.
-- Prefer tactile controls over plain lists or grey accordions: GPUI wireframes (`crates/feature-library/src/view/look/previews.rs`), semantic icons (`crates/ui/src/formatters/play_status.rs`), official monochrome SVGs (`crates/ui/src/components/{store_logo,system_logo}.rs`, `assets/brand/`), single-row toolbars with collapsible search, and count-backed drill-downs (`crates/feature-library/src/filters_panel/drilldown.rs`).
+- Prefer tactile controls over plain lists or grey accordions: GPUI wireframes (`crates/ui-dialogs/src/library_previews.rs`), semantic icons (`crates/ui/src/formatters/play_status.rs`), official monochrome SVGs (`crates/ui/src/components/{store_logo,system_logo}.rs`, `assets/brand/`), single-row toolbars with collapsible search, and count-backed drill-downs (`crates/feature-library/src/filters_panel/drilldown.rs`).
 
 ## Where to start in the code
 

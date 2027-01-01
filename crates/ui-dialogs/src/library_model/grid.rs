@@ -7,6 +7,26 @@ use irori_settings_schema::settings::{
     CoverCaption, CoverShape, Density, ListColumns, ListRowSize,
 };
 
+/// One entry of the virtual list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Top,
+    /// Room for the toolbar under the top row (see `toolbar.rs`).
+    Toolbar,
+    Heading,
+    /// The heading of `the corresponding group`.
+    GroupHeading(usize),
+    ListHeader,
+    /// The games at `start..end` of the shown list.
+    GridRow {
+        start: usize,
+        end: usize,
+    },
+    ListRow(usize),
+    /// One compact single-column row inside Focus `List` mode.
+    FocusListRow(usize),
+}
+
 /// Gap between tiles, in rem.
 pub const GAP_REM: f32 = 1.25;
 /// Room under the cover for the title and status lines, in rem.

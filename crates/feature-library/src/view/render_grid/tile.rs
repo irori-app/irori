@@ -237,7 +237,11 @@ impl LibraryView {
                     )
                     .child(self.cover_more_button(game, ctx.in_recent, ctx.banner, cx)),
             );
-        irori_ui::motion::content_in("tile-actions", actions)
+        if !ctx.in_recent && self.hover_from_scroll && self.hovered.as_ref() == Some(&ctx.id) {
+            actions.into_any_element()
+        } else {
+            irori_ui::motion::content_in("tile-actions", actions)
+        }
     }
 
     /// A cover tile with live status, markers, and Play/Install plus "…" on
@@ -507,6 +511,7 @@ impl LibraryView {
             });
 
         let lift_key: SharedString = format!("tile-lift:{key}").into();
+        let lift = Self::tile_lift(active && lifts, look.fast_scroll && !in_recent && !keyboard);
 
         let caption_el = render_tile_caption(
             &game.title,
@@ -520,7 +525,7 @@ impl LibraryView {
             },
         );
         let media = wrap_tile_cover(
-            cover.with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
+            cover.with_spring(lift_key, lift, move |el, lift: f32| {
                 el.top(px(-TILE_LIFT_PX * lift)).when(
                     !keyboard && !picked && !transparent_stage && lift > 0.0,
                     |el| {
@@ -538,6 +543,15 @@ impl LibraryView {
         );
         self.tile_shell(game, id, width, media, caption_el, cx)
     }
+    fn tile_lift(active: bool, immediate: bool) -> gpui_kit::SpringAnimation<f32> {
+        let lift = emphasis(active);
+        if immediate {
+            lift.playback(gpui_kit::SpringPlayback::Completed)
+        } else {
+            lift
+        }
+    }
+
     pub(super) fn tile_shell(
         &self,
         game: &Arc<GameInfo>,
@@ -680,7 +694,8 @@ fn render_tile_media(
     let cover = GameCover::new(game.clone())
         .shape(look.cover)
         .radius(radius)
-        .animated_active(animated_active);
+        .animated_active(animated_active)
+        .scrolling_fast(look.fast_scroll);
     match look.whole {
         Some((w, h)) => cover.width(rems(w)).height(rems(h)),
         None => cover.width(look.width),

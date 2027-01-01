@@ -159,6 +159,7 @@ pub struct LibraryView {
     /// view changed).
     scroll_pending: bool,
     hovered: Option<GameId>,
+    hover_from_scroll: bool,
     menu_open: Option<GameId>,
     /// Games picked for bulk actions.
     selection: crate::selection::Selection,
@@ -383,6 +384,7 @@ impl LibraryView {
             rom_setup: Default::default(),
             header_scrolled: false,
             hovered: None,
+            hover_from_scroll: false,
             menu_open: None,
             selection: crate::selection::Selection::default(),
             launching: HashSet::new(),

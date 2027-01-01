@@ -23,6 +23,7 @@ pub mod game_model;
 pub mod hidden_lock;
 pub mod journal;
 mod launcher_problem;
+pub mod library_art;
 pub mod library_icon;
 pub mod library_model;
 pub mod library_previews;

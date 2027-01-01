@@ -824,11 +824,15 @@ impl LibraryView {
         if hovered {
             if self.hovered.as_ref() != Some(id) {
                 self.check_shortcut(id, cx);
+                // Keep the actions fully visible until exit, even after
+                // the wheel burst expires. Restarting the fade would flash.
+                self.hover_from_scroll = self.prefetch.scrolling_fast();
                 self.hovered = Some(id.clone());
                 cx.notify();
             }
         } else if self.hovered.as_ref() == Some(id) {
             self.hovered = None;
+            self.hover_from_scroll = false;
             cx.notify();
         }
     }

@@ -1441,7 +1441,15 @@ fn lru_image_cache_prefetch_decodes_before_first_load(cx: &mut gpui_kit::TestApp
     image::RgbaImage::from_pixel(64, 36, image::Rgba([40, 140, 220, 255]))
         .save_with_format(&img_path, image::ImageFormat::Png)
         .unwrap();
-    let resource = gpui_kit::Resource::Path(img_path);
+    let resource = gpui_kit::Resource::Path(img_path.clone());
+    let other: Arc<Path> = dir.path().join("other.png").into();
+    cx.update(|cx| {
+        super::install(cx);
+        art_store(cx).update(cx, |store, _| {
+            store.arrived.insert(img_path.clone(), Instant::now());
+            store.arrived.insert(other.clone(), Instant::now());
+        });
+    });
 
     let cache = cx.update(|cx| LruImageCache::new(4, cx));
     cx.update(|cx| {
@@ -1458,6 +1466,11 @@ fn lru_image_cache_prefetch_decodes_before_first_load(cx: &mut gpui_kit::TestApp
         std::thread::sleep(Duration::from_millis(5));
     }
 
+    cx.read(|cx| {
+        let store = art_store(cx);
+        assert!(!store.read(cx).arrived.contains_key(&img_path));
+        assert!(store.read(cx).arrived.contains_key(&other));
+    });
     // Calling prefetch again on an already-ready entry is a no-op.
     let len_before = cx.read(|cx| cache.read(cx).len());
     cx.update(|cx| {

@@ -29,6 +29,13 @@ fn weights(size: usize, step: f32, dst: usize, buffer: &mut Vec<f32>) -> usize {
     start
 }
 
+// Triangle samples are nonnegative. Widen before adding half a unit
+// so e.g. the f32 immediately below 0.5 still truncates to zero. This
+// avoids a call to roundf per colour channel on baseline x86-64.
+fn rounded_channel(value: f32) -> u8 {
+    (f64::from(value) + 0.5) as u8
+}
+
 fn triangle<const C: usize>(src: &[u8], width: usize, out: &mut [u8], target: usize) -> Option<()> {
     let stride = width * C;
     let height = src.len() / stride;
@@ -69,7 +76,7 @@ fn triangle<const C: usize>(src: &[u8], width: usize, out: &mut [u8], target: us
                 }
             }
             for (channel, v) in dst.iter_mut().zip(value) {
-                *channel = v.round() as u8;
+                *channel = rounded_channel(v);
             }
         }
     }
@@ -179,6 +186,16 @@ pub fn backdrop(img: &DynamicImage, width: u32, height: u32) -> RgbImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn channel_rounding_matches_reference_around_every_half_step() {
+        for i in 0..=255u8 {
+            let mid = f32::from(i) + 0.5;
+            for v in [mid.next_down(), mid, mid.next_up()] {
+                assert_eq!(rounded_channel(v), v.round() as u8);
+            }
+        }
+    }
+
     #[test]
     fn streamed_filters_match_reference_pixels_and_rounding() {
         for (w, h, width, height) in [

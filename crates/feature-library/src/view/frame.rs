@@ -25,25 +25,7 @@ use crate::top::TopKind;
 /// How long a checked shortcut state is trusted before it is checked again.
 const SHORTCUT_TTL: Duration = Duration::from_secs(30);
 
-/// One entry of the virtual list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Item {
-    Top,
-    /// Room for the toolbar under the top row (see `toolbar.rs`).
-    Toolbar,
-    Heading,
-    /// The heading of `Frame::groups[ix]`.
-    GroupHeading(usize),
-    ListHeader,
-    /// The games at `start..end` of the shown list.
-    GridRow {
-        start: usize,
-        end: usize,
-    },
-    ListRow(usize),
-    /// One compact single-column row inside Focus `List` mode.
-    FocusListRow(usize),
-}
+pub(super) use irori_ui_dialogs::library_model::grid::Item;
 
 #[derive(Debug, Clone, PartialEq)]
 struct FrameKey {
@@ -402,6 +384,7 @@ impl LibraryView {
                 })
                 .collect();
             let content_height = sizes.iter().fold(px(0.), |sum, s| sum + s.height);
+            self.prefetch = Default::default();
             self.frame.items = Rc::new(items);
             self.frame.sizes = Rc::new(sizes);
             self.frame.content_height = content_height;
@@ -410,6 +393,7 @@ impl LibraryView {
         // Picks a filter or search now hides are dropped: bulk actions only
         // ever touch games on screen.
         if !Arc::ptr_eq(&self.frame.games, &games) {
+            self.prefetch = Default::default();
             self.selection.keep_shown(&games);
         }
         let prev_toolbar_in_list = self.frame.toolbar_in_list;

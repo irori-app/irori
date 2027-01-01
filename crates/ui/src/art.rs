@@ -169,7 +169,7 @@ pub struct ArtStore {
     logo: logo::LogoCache,
     /// When thumbnails freshly produced in this session became ready (art
     /// already on disk is not listed: it shows without a fade).
-    arrived: HashMap<ArtKey, Instant>,
+    arrived: HashMap<Arc<Path>, Instant>,
     /// Ambient art by URL and blur strength; `None` when it could not be produced.
     ambient: HashMap<AmbientKey, Option<Ambient>>,
     /// Height over width of art by URL, learnt from its thumbnail; `None`
@@ -429,10 +429,10 @@ impl ArtStore {
                 let stood_in = store.stood_in.remove(&key);
                 match result {
                     Ok(done) => {
-                        if kind != ThumbKind::Icon && !done.from_disk && !stood_in {
-                            store.arrived.insert(key.clone(), Instant::now());
-                        }
                         let path: Arc<Path> = done.path.into();
+                        if kind != ThumbKind::Icon && !done.from_disk && !stood_in {
+                            store.arrived.insert(path.clone(), Instant::now());
+                        }
                         if kind != ThumbKind::Icon {
                             store.note_shown(&key.url, &path, cx);
                         }
@@ -579,7 +579,9 @@ impl ArtStore {
             return false;
         }
         let lookup = UrlKeyRef(url, (bucket(width), ThumbKind::Standard(keep_alpha)));
-        self.arrived.contains_key(&lookup as &dyn UrlKeyLookup<_>)
+        self.ready
+            .get(&lookup as &dyn UrlKeyLookup<_>)
+            .is_some_and(|path| self.arrived.contains_key(path))
     }
 
     /// The blurred backdrop and colour of `url` at the standard blur radius.

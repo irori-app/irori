@@ -2538,7 +2538,6 @@
   "crates/ui/src/art.rs::ArtStore": 1,
   "crates/ui/src/art.rs::clear_art_store_cache": 1,
   "crates/ui/src/categories.rs::index_for": 1,
-  "crates/ui/src/components/cover.rs::art_is_fresh_cover": 1,
   "crates/ui/src/components/cover.rs::emulated_box_size_for_aspect": 1,
   "crates/ui/src/components/match_dialog.rs::MatchAfterSaveFn": 1,
   "crates/ui/src/components/match_dialog.rs::MatchSearchFn": 1,

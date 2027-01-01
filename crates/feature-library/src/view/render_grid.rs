@@ -29,6 +29,7 @@ pub(super) struct TileLook {
     pub(super) cover: CoverShape,
     pub(super) whole: Option<(f32, f32)>,
     pub(super) physical_media: bool,
+    fast_scroll: bool,
 }
 
 impl LibraryView {
@@ -73,6 +74,7 @@ impl LibraryView {
             .then(|| self.whole_shapes(slice, metrics.tile_rem, cx))
             .flatten();
         let physical_media = self.layout == LibraryLayout::Grid && self.emulated_physical_media;
+        let fast_scroll = self.layout == LibraryLayout::Grid && self.prefetch.scrolling_fast();
         row(metrics)
             .children(slice.iter().enumerate().map(|(ix, g)| {
                 let shape = shapes.as_ref().and_then(|s| s.get(ix).copied());
@@ -81,6 +83,7 @@ impl LibraryView {
                     cover,
                     whole: shape,
                     physical_media,
+                    fast_scroll,
                 };
                 self.render_tile(g, look, false, window, cx)
             }))
