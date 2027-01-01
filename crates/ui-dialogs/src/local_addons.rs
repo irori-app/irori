@@ -1,9 +1,13 @@
 //! Manage declarative packs and inspect the local extension supervisor.
-use super::*;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, rems};
 use gpui_kit::{PathPromptOptions, component::button::ButtonVariants as _};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::extensions::PackManifest;
 use irori_ui::surface::{hairline, icon_halo, surface};
+use irori_ui::{backend, i18n::t};
 use std::path::PathBuf;
 
 enum Operation {
@@ -14,7 +18,7 @@ enum Operation {
 }
 
 #[derive(Default)]
-pub(super) struct Addons {
+pub struct Addons {
     filter: usize,
     installed: Vec<PackManifest>,
     busy: bool,
@@ -24,7 +28,7 @@ pub(super) struct Addons {
 }
 
 impl Addons {
-    pub(super) fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.busy && self.review.is_none() && self.removing.is_none() {
             self.perform(Operation::Read, w, cx);
         }

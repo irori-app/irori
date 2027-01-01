@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Avg",
   "manage.downloads.telemetry.peak": "Peak",
   "manage.downloads.undo": "Undo",
+  "manage.downloads.unlimited": "Unlimited",
   "manage.downloads.update_all": "Update all ({count})",
   "manage.downloads.update_all_failed": "Couldn’t queue updates",
   "manage.downloads.web.add_to_library": "Add to library…",

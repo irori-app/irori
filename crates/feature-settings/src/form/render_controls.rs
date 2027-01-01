@@ -28,7 +28,8 @@ use super::render::capsule_btn;
 pub(super) fn full_width_text(path: &str) -> bool {
     matches!(
         path,
-        "winePrefix"
+        "iroriUi.libraryBackgroundPicture"
+            | "winePrefix"
             | "beforeLaunchScriptPath"
             | "afterLaunchScriptPath"
             | "launcherArgs"

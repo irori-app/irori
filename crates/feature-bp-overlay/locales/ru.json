@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "Настроить {title}",
   "bigpicture.quick.customize": "Настроить",
   "bigpicture.quick.device": "Устройство",
+  "bigpicture.quick.disconnect_confirm": "Подтвердить отключение {name}?",
   "bigpicture.quick.disconnect_controller": "Отключить {name}",
   "bigpicture.quick.dsu_configure_emulators": "Настроить эмуляторы для гироскопа",
   "bigpicture.quick.dsu_server": "Сервер движения (DSU / Cemuhook)",

@@ -150,6 +150,12 @@ pub fn hooks(backend: &irori_services::Backend) -> Hooks {
             cx.new(|cx| irori_stats::StatsView::new(w, cx)).into()
         })),
         global_settings_view: Some(Arc::new(|section, w, cx| {
+            if section == "stores/recomp-catalog" {
+                return cx
+                    .new(|cx| irori_settings::SettingsForm::recomp_catalog(w, cx))
+                    .into();
+            }
+
             let section: gpui_kit::SharedString = section.to_string().into();
             cx.new(|cx| irori_settings::SettingsView::new_with_memory(section, None, w, cx))
                 .into()

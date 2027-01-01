@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "平均",
   "manage.downloads.telemetry.peak": "最大",
   "manage.downloads.undo": "元に戻す",
+  "manage.downloads.unlimited": "無制限",
   "manage.downloads.update_all": "すべてアップデート（{count}）",
   "manage.downloads.update_all_failed": "アップデートをキューに追加できませんでした",
   "manage.downloads.web.add_to_library": "ライブラリに追加…",

@@ -89,6 +89,7 @@ pub struct SettingRow {
     pub disabled_reason: Option<SharedString>,
     pub error: Option<SharedString>,
     pub stacked: bool,
+    pub compact_switch: bool,
     pub control: AnyElement,
 }
 
@@ -110,6 +111,7 @@ impl SettingRow {
             disabled_reason: None,
             error: None,
             stacked: false,
+            compact_switch: false,
             control,
         }
     }
@@ -224,17 +226,25 @@ impl RenderOnce for SettingRow {
             v_flex()
                 .w_full()
                 .gap_1()
-                .px_4()
+                .px(if self.compact_switch {
+                    rems(0.75)
+                } else {
+                    rems(1.)
+                })
                 .py_2()
                 .child(
                     h_flex()
                         .w_full()
                         .flex_wrap()
                         .items_center()
-                        .gap_x_4()
+                        .gap_x(if self.compact_switch {
+                            rems(0.25)
+                        } else {
+                            rems(1.)
+                        })
                         .gap_y_2()
                         .justify_between()
-                        .child(text.min_w(rems(12.)))
+                        .child(text.min_w(rems(if self.compact_switch { 4. } else { 12. })))
                         .child(trailing.child(div().flex_shrink_0().child(self.control))),
                 )
                 .when_some(error, |col, e| col.child(e))

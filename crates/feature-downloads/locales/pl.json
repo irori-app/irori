@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Śr.",
   "manage.downloads.telemetry.peak": "Szczyt",
   "manage.downloads.undo": "Cofnij",
+  "manage.downloads.unlimited": "Bez limitu",
   "manage.downloads.update_all": "Zaktualizuj wszystko ({count})",
   "manage.downloads.update_all_failed": "Nie udało się dodać aktualizacji do kolejki",
   "manage.downloads.web.add_to_library": "Dodaj do biblioteki…",

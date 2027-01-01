@@ -17,7 +17,7 @@ use crate::registry::ChoiceOption;
 use crate::widgets::group_panel;
 
 use super::ChoiceItem;
-use crate::registry::FieldSpec;
+use crate::registry::{FieldKind, FieldSpec, PanelKind};
 
 /// Shared visual configuration for selectable toggle/preset capsule chips across `form/`.
 pub(super) struct ChipSpec {
@@ -349,4 +349,17 @@ impl ColumnScroll {
             }
         })
     }
+}
+
+pub(super) fn is_attached_inset(kind: FieldKind) -> bool {
+    matches!(
+        kind,
+        FieldKind::Panel(
+            PanelKind::Igdb
+                | PanelKind::LaunchBox
+                | PanelKind::ArtworkBacklog
+                | PanelKind::Sunshine
+                | PanelKind::ScreenScraper
+        )
+    )
 }

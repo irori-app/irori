@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Schnitt",
   "manage.downloads.telemetry.peak": "Spitze",
   "manage.downloads.undo": "Rückgängig",
+  "manage.downloads.unlimited": "Unbegrenzt",
   "manage.downloads.update_all": "Alle aktualisieren ({count})",
   "manage.downloads.update_all_failed": "Updates konnten nicht eingereiht werden",
   "manage.downloads.web.add_to_library": "Zur Bibliothek hinzufügen…",

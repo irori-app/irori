@@ -43,6 +43,8 @@ pub struct RowState {
     pub error: Option<SharedString>,
     /// Lay the control out under the label (lists, wide editors).
     pub stacked: bool,
+    /// Keep short switch labels beside their controls in a multi-field row.
+    pub compact_switch: bool,
 }
 
 /// A labelled settings row: label, qualifiers and help on the leading side,
@@ -63,7 +65,8 @@ pub fn field_row(state: RowState, control: AnyElement, _cx: &App) -> Div {
         highlighted: false,
         disabled_reason: state.disabled_reason,
         error: state.error,
-        stacked: state.stacked,
+        stacked: state.stacked && !state.compact_switch,
+        compact_switch: state.compact_switch,
         control,
     };
     div().w_full().child(row)

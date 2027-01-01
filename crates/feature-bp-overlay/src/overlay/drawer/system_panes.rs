@@ -324,6 +324,10 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::DisconnectController { address, .. } => {
+                if !self.disconnect.request(address) {
+                    cx.notify();
+                    return true;
+                }
                 let addr = address.clone();
                 let b = irori_ui::backend(cx);
                 irori_ui::run(cx, async move { b.hw.disconnect_bluetooth(&addr).await }).detach();

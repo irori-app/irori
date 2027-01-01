@@ -666,10 +666,7 @@ impl QuickAccessDrawer {
             QuickRow::DisconnectController(addr, name) => danger_spec(
                 format!("bp-qa-bt-off-{addr}"),
                 I::BluetoothOff,
-                t_args(
-                    "bigpicture.quick.disconnect_controller",
-                    &[("name", name.as_str())],
-                ),
+                self.disconnect.label(addr, name),
             ),
             QuickRow::CancelEnd
             | QuickRow::ConfirmEnd(..)

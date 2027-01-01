@@ -21,13 +21,15 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
+use irori_core::util::format_bytes;
 use irori_services_prefixes::{
     PrefixServiceExt as _,
     storage::{CleanupKind, GameSize, StorageReport},
 };
 use irori_ui::art::LruImageCache;
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
@@ -72,6 +74,7 @@ pub(crate) enum StorageTab {
     #[default]
     Games,
     Cleanup,
+    Folders,
 }
 
 mod cleanup_actions;
@@ -89,10 +92,12 @@ use rows::GameRow;
 
 /// The Storage section's content.
 pub(crate) struct StoragePanel {
+    pub(super) folder_settings: Option<gpui_kit::Entity<crate::form::SettingsForm>>,
     report: Option<Arc<StorageReport>>,
     loading: bool,
     error: Option<SharedString>,
     active_tab: StorageTab,
+    folders: Option<Entity<crate::library_folders::LibraryFoldersPanel>>,
     selected_drive: Option<usize>,
     treemap_drive: usize,
     treemap_collapsed: bool,
@@ -116,6 +121,47 @@ pub(crate) struct StoragePanel {
 }
 
 impl StoragePanel {
+    fn render_tabs(&self, report: Option<&StorageReport>, cx: &mut Context<Self>) -> AnyElement {
+        let game_count: usize = report
+            .into_iter()
+            .flat_map(|r| r.disks.iter())
+            .map(|d| d.games.len())
+            .sum();
+        let chosen_bytes = self.selected_cleanup_bytes();
+        div()
+            .w_full()
+            .child(
+                CapsuleTabs::new("storage-tabs")
+                    .selected_index(self.active_tab as usize)
+                    .child(
+                        CapsuleTab::new(t("settings.storage.tab.games"))
+                            .icon(IconName::Gamepad2)
+                            .opt_badge((game_count > 0).then(|| game_count.to_string().into())),
+                    )
+                    .child(
+                        CapsuleTab::new(t("settings.storage.tab.cleanup"))
+                            .icon(IconName::BrushCleaning)
+                            .opt_badge(
+                                (chosen_bytes > 0).then(|| format_bytes(chosen_bytes).into()),
+                            ),
+                    )
+                    .child(
+                        CapsuleTab::new(t("settings.group.folders"))
+                            .icon(IconName::FolderOpen)
+                            .debug_selector("storage-folders-tab"),
+                    )
+                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                        this.active_tab = match *ix {
+                            1 => StorageTab::Cleanup,
+                            2 => StorageTab::Folders,
+                            _ => StorageTab::Games,
+                        };
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
+    }
+
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let art = irori_ui::art::art_store(cx);
         let library = models(cx).library.clone();
@@ -134,10 +180,12 @@ impl StoragePanel {
                 }
             });
         Self {
+            folder_settings: None,
             report: None,
             loading: false,
             error: None,
             active_tab: StorageTab::Games,
+            folders: None,
             selected_drive: None,
             treemap_drive: 0,
             treemap_collapsed: false,
@@ -217,8 +265,14 @@ impl StoragePanel {
         cx.notify();
     }
 
+    pub(crate) fn open_folders(&mut self, cx: &mut Context<Self>) {
+        self.active_tab = StorageTab::Folders;
+        cx.notify();
+    }
+
     pub(crate) fn step_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
-        const ORDER: [StorageTab; 2] = [StorageTab::Games, StorageTab::Cleanup];
+        const ORDER: [StorageTab; 3] =
+            [StorageTab::Games, StorageTab::Cleanup, StorageTab::Folders];
         let idx = ORDER
             .iter()
             .position(|&t| t == self.active_tab)
@@ -404,8 +458,24 @@ impl Render for StoragePanel {
             .error
             .clone()
             .map(|e| Alert::error("storage-error", e).title(t("settings.storage.measure_failed")));
+        if self.active_tab == StorageTab::Folders {
+            let folders = self
+                .folders
+                .get_or_insert_with(|| {
+                    cx.new(|cx| crate::library_folders::LibraryFoldersPanel::new(window, cx))
+                })
+                .clone();
+            return v_flex()
+                .w_full()
+                .gap_3()
+                .child(self.render_tabs(self.report.as_deref(), cx))
+                .children(self.folder_settings.clone())
+                .child(div().max_w(rems(64.)).child(folders))
+                .into_any_element();
+        }
         let Some(report) = self.report.clone() else {
             return v_flex()
+                .child(self.render_tabs(None, cx))
                 .gap_4()
                 .children(error)
                 .when(self.loading, |v| {
@@ -446,6 +516,7 @@ impl Render for StoragePanel {
                 })
                 .into_any_element(),
             StorageTab::Cleanup => self.render_cleanup_tab(&report, cx),
+            StorageTab::Folders => div().into_any_element(),
         };
         v_flex()
             .w_full()
@@ -469,7 +540,7 @@ impl Render for StoragePanel {
                 )
             })
             .child(self.selection_summary(&report, cx))
-            .child(self.render_tabs(&report, cx))
+            .child(self.render_tabs(Some(&report), cx))
             .when(self.active_tab == StorageTab::Cleanup, |v| {
                 v.child(self.downloaded_media.clone())
             })

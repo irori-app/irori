@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "平均",
   "manage.downloads.telemetry.peak": "峰值",
   "manage.downloads.undo": "復原",
+  "manage.downloads.unlimited": "無限制",
   "manage.downloads.update_all": "全部更新（{count}）",
   "manage.downloads.update_all_failed": "無法將更新加入佇列",
   "manage.downloads.web.add_to_library": "加入遊戲庫…",

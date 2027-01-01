@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "Configurează {title}",
   "bigpicture.quick.customize": "Personalizează",
   "bigpicture.quick.device": "Dispozitiv",
+  "bigpicture.quick.disconnect_confirm": "Confirmi deconectarea {name}?",
   "bigpicture.quick.disconnect_controller": "Deconectează {name}",
   "bigpicture.quick.dsu_configure_emulators": "Configureaza emulatoarele pentru miscare",
   "bigpicture.quick.dsu_server": "Server de miscare (DSU / Cemuhook)",

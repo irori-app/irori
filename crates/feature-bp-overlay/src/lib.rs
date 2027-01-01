@@ -5,6 +5,7 @@
 //! hotkeys) and Win32 foreground/fullscreen queries (`SHQueryUserNotificationState`,
 //! `AllowSetForegroundWindow`) out of `irori-bigpicture` core.
 
+mod disconnect;
 pub mod gamepad;
 mod i18n;
 pub mod overlay;

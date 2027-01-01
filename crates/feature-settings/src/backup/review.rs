@@ -36,7 +36,48 @@ impl BackupPanel {
             ),
         };
         let labels = super::library_tab::included_summary(parts, art, prefixes);
-        let description = format!("{}\n{labels}\n\n{note}", file_name(path)).into();
+        let date = irori_ui::dates::localized_day(&backup.created);
+        let created = irori_ui::i18n::t_args("settings.backup.made_on", &[("date", &date)]);
+        let paths = irori_core::Paths::get();
+        let mut destinations = Vec::new();
+        if settings {
+            destinations.push(paths.config.display().to_string());
+        }
+        if parts.library || parts.playtime || parts.installs {
+            destinations.push(paths.data.display().to_string());
+        }
+        if art {
+            destinations.push(paths.images_dir().join("orig").display().to_string());
+        }
+        let mut remaps = self.paths.remaps.clone();
+        remaps.sort_by_key(|m| std::cmp::Reverse(m.from.len()));
+        remaps.extend_from_slice(&self.paths.automatic);
+        if prefixes {
+            for p in &backup.wine_prefixes {
+                let target = irori_services::backup_paths::remap_path(
+                    &p.original_path,
+                    &remaps,
+                    cfg!(windows),
+                );
+                if std::path::Path::new(&target).is_absolute() {
+                    destinations.push(target);
+                }
+            }
+        }
+        for map in remaps {
+            destinations.push(format!("{} → {}", map.from, map.to));
+        }
+        if destinations.len() > 6 {
+            let hidden = destinations.len() - 5;
+            destinations.truncate(5);
+            destinations.push(format!("… +{hidden}"));
+        }
+        let destination = destinations.join("\n");
+        let description = format!(
+            "{} · {created}\n{labels}\n{destination}\n\n{note}",
+            file_name(path)
+        )
+        .into();
         let file = path.clone();
         let panel = cx.weak_entity();
         open_confirm_dialog(

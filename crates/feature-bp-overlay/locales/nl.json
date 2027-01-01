@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "{title} instellen",
   "bigpicture.quick.customize": "Aanpassen",
   "bigpicture.quick.device": "Apparaat",
+  "bigpicture.quick.disconnect_confirm": "Verbinding met {name} echt verbreken?",
   "bigpicture.quick.disconnect_controller": "{name} loskoppelen",
   "bigpicture.quick.dsu_configure_emulators": "Emulators configureren voor beweging",
   "bigpicture.quick.dsu_server": "Bewegingsserver (DSU / Cemuhook)",

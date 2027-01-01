@@ -129,6 +129,7 @@ impl QuickAccessDrawer {
         let was_open = matches!(self.host.current_overlay(cx), Some(Overlay::Menu { .. }));
         let switched_tab = was_open && self.tab != tab;
         self.customizing = false;
+        self.disconnect.clear();
         self.pending_end = None;
         self.focus_anchor = None;
         self.tab = tab;
@@ -292,6 +293,9 @@ impl QuickAccessDrawer {
         cx: &mut Context<Self>,
     ) {
         let snap = self.host.read_snapshot(cx);
+        if !matches!(row, QuickRow::DisconnectController(..)) {
+            self.disconnect.clear();
+        }
         if !snap.has_bp_tuning
             && let QuickRow::StopGame(id) | QuickRow::RestartRunningGame(id) = &row
         {
@@ -434,6 +438,10 @@ impl QuickAccessDrawer {
                     .run_action(BpHostAction::ConfigureDsuEmulators, window, cx);
             }
             QuickRow::DisconnectController(addr, _) => {
+                if !self.disconnect.request(&addr) {
+                    cx.notify();
+                    return;
+                }
                 let b = irori_ui::backend(cx);
                 irori_ui::run(cx, async move { b.hw.disconnect_bluetooth(&addr).await }).detach();
             }

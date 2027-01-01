@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Medie",
   "manage.downloads.telemetry.peak": "Vârf",
   "manage.downloads.undo": "Anulează",
+  "manage.downloads.unlimited": "Nelimitat",
   "manage.downloads.update_all": "Actualizează tot ({count})",
   "manage.downloads.update_all_failed": "Actualizările nu au putut fi puse în coadă",
   "manage.downloads.web.add_to_library": "Adaugă în bibliotecă…",

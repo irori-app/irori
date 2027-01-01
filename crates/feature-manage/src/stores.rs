@@ -25,6 +25,7 @@ use crate::accounts::AccountsView;
 use crate::common::{segmented_pill, segmented_track};
 
 mod sites;
+mod visibility;
 
 pub use sites::open_store_in_browser;
 pub(crate) use sites::{store_site, website_url_and_blurb};
@@ -470,7 +471,19 @@ impl StoresView {
             }
             StoresTab::Addons => {
                 if self.addons.is_none() {
-                    self.addons = irori_ui::hooks::addons::extensions_manage_tab(window, cx);
+                    self.addons = irori_ui::hooks::addons::extensions_manage_tab(window, cx)
+                        .or_else(|| {
+                            let local = cx.new(|cx| {
+                                let mut panel = irori_ui_dialogs::local_addons::Addons::default();
+                                panel.refresh(window, cx);
+                                panel
+                            });
+                            Some(CacheableTabHandle {
+                                view: local.into(),
+                                clear_image_cache: Rc::new(|_, _| {}),
+                                render_hub_actions: Rc::new(|_, _| Vec::new()),
+                            })
+                        });
                 }
             }
         }
@@ -684,6 +697,7 @@ impl Render for StoresView {
             actions.extend((addons.render_hub_actions)(window, cx));
         }
 
+        actions.extend(visibility::show_tabs(cx));
         let current_tab = self.tab;
         let tab_bar = (tabs.len() > 1).then(|| {
             segmented_track(cx)

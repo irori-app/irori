@@ -35,6 +35,7 @@ pub struct QuickAccessDrawer {
     pub(crate) host: BpHost,
     pub(crate) qa_scroll: ScrollHandle,
     pending_end: Option<(irori_core::GameId, std::time::Instant, bool)>,
+    disconnect: crate::disconnect::DisconnectGuard,
     focus_anchor: Option<(QuickTab, usize, QuickRow)>,
 }
 
@@ -48,6 +49,7 @@ impl QuickAccessDrawer {
             qa_scroll: ScrollHandle::new(),
             focus_anchor: None,
             pending_end: None,
+            disconnect: Default::default(),
         }
     }
 
@@ -239,6 +241,10 @@ impl QuickAccessDrawer {
         cx: &mut gpui_kit::Context<Self>,
     ) {
         let snap = self.host.read_snapshot(cx);
+        if !matches!(input, GamepadInput::Confirm) && self.disconnect.is_armed() {
+            self.disconnect.clear();
+            cx.notify();
+        }
         let rows = self.quick_rows(&snap, cx);
         if self.pending_end.is_some()
             && matches!(

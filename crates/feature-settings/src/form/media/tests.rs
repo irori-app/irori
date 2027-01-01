@@ -150,6 +150,24 @@ fn media_tab_dependencies_preserve_settings_and_explain_inactive_controls(cx: &m
     vcx.simulate_resize(size(px(960.), px(600.)));
     redraw(&mut vcx);
     click(&mut vcx, "media-display");
+    for (first, second) in [
+        (
+            "row-iroriAmbientMedia.gamePreviews",
+            "row-iroriAmbientMedia.previewDelayMs",
+        ),
+        (
+            "row-iroriAmbientMedia.previewSound",
+            "row-iroriAmbientMedia.previewVolume",
+        ),
+        (
+            "row-iroriAmbientMedia.collectionMusic",
+            "row-iroriAmbientMedia.themeMusic",
+        ),
+    ] {
+        let a = vcx.debug_bounds(first).unwrap();
+        let b = vcx.debug_bounds(second).unwrap();
+        assert!(a.right() <= b.left() && b.right() <= px(960.), "{first}");
+    }
     let write = |vcx: &mut VisualTestContext, key, value| {
         vcx.update(|w, cx| form.update(cx, |f, cx| f.write_for_test(key, value, w, cx)));
         redraw(vcx);

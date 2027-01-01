@@ -39,6 +39,7 @@ use irori_ui_dialogs::wine_installs;
 
 pub use self::chrome::InstallFooter;
 use self::chrome::InstallHeader;
+mod preferences;
 use self::offline::OfflineInstallerState;
 use self::proton::ProtonDownload;
 use crate::choice::{Choice, ChoiceSelect, choice_select};
@@ -46,6 +47,9 @@ use crate::hooks::CompatibilityInfo;
 use crate::load::Load;
 use crate::ops::notify_error;
 use crate::sizes::{DiskSpace, InstallSize, drive_label};
+pub(crate) use irori_ui_dialogs::game_model::install::{
+    installable_platforms_for, nothing_to_install, sheet_shows_wine_prefix, sheet_uses_wine,
+};
 
 /// Whether the modal installs a new game or modifies an installed one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +169,10 @@ fn open_sheet_at(
         }
         sheet
     });
+    show_sheet(sheet, window, cx);
+}
+
+fn show_sheet(sheet: Entity<InstallSheet>, window: &mut Window, cx: &mut App) {
     let header = cx.new(|cx| InstallHeader::new(sheet.clone(), cx));
     let footer = cx.new(|cx| InstallFooter::new(sheet.clone(), cx));
     irori_ui::components::open_dialog(window, cx, move |d, window, cx| {
@@ -185,24 +193,6 @@ fn open_sheet_at(
             .child(sheet.clone())
             .footer(footer.clone())
     });
-}
-
-/// Whether the store's answer leaves nothing to download (a GOG goodie
-/// pack, say). A game another launcher installs (EA app, Ubisoft Connect)
-/// has no sizes either, yet Irori installs it by starting that launcher, so
-/// it never counts (#167).
-pub(crate) fn nothing_to_install(info: &InstallInfo, game: &GameInfo) -> bool {
-    if game.runner() == Runner::Emulation && game.app_name.starts_with("romm:") {
-        return false;
-    }
-    let launcher = info
-        .third_party_managed_app
-        .as_ref()
-        .or(game.third_party_managed_app.as_ref());
-    launcher.is_none()
-        && info.download_size == 0
-        && info.disk_size == 0
-        && info.language_sizes.is_empty()
 }
 
 /// The explanation for [`nothing_to_install`]: only GOG's mentions GOG's
@@ -238,36 +228,6 @@ fn should_auto_expand_options(
 /// Platforms the user can install on this host, native platform first.
 pub fn installable_platforms(game: &GameInfo) -> Vec<InstallPlatform> {
     installable_platforms_for(game, irori_core::HostPlatform::current())
-}
-
-/// Platforms the user can install on `host`, native platform first (so macOS
-/// users can pick native macOS or Windows builds when a game ships both).
-pub(crate) fn installable_platforms_for(
-    game: &GameInfo,
-    host: irori_core::HostPlatform,
-) -> Vec<InstallPlatform> {
-    let native = host.native();
-    if game.runner() == Runner::Emulation {
-        return vec![native];
-    }
-    let mut out = Vec::new();
-    if native != InstallPlatform::Windows
-        && (game.platforms.contains(&native)
-            || (native == InstallPlatform::Linux && game.is_linux_native)
-            || (native == InstallPlatform::Mac && game.is_mac_native))
-    {
-        out.push(native);
-    }
-    if game.platforms.is_empty() || game.platforms.contains(&InstallPlatform::Windows) {
-        out.push(InstallPlatform::Windows);
-    }
-    if game.platforms.contains(&InstallPlatform::Browser) {
-        out.push(InstallPlatform::Browser);
-    }
-    if out.is_empty() {
-        out.push(InstallPlatform::Windows);
-    }
-    out
 }
 
 fn default_target_label(dir: &Path, base_label: SharedString) -> SharedString {
@@ -324,31 +284,6 @@ pub(crate) fn romm_install_targets(
         }
     }
     (default_path, targets)
-}
-
-/// Whether the install sheet shows a compatibility-tool selector for this
-/// runner/platform combination. Steam only uses Irori's Wine/Proton choice
-/// when launching through Aurelia (`iroriSteamAureliaLaunch`); native Steam
-/// launches read Steam's own `CompatToolMapping` in Game Settings.
-pub(crate) fn sheet_uses_wine(
-    runner: &Runner,
-    platform: InstallPlatform,
-    steam_aurelia_launch: bool,
-) -> bool {
-    if !platform.needs_wine() {
-        return false;
-    }
-    match runner {
-        Runner::Emulation => false,
-        Runner::Steam => steam_aurelia_launch,
-        _ => true,
-    }
-}
-
-/// Whether the install sheet should display and persist an Irori Wine prefix
-/// folder. Steam and Aurelia always manage `steamapps/compatdata/<appid>`.
-pub(crate) fn sheet_shows_wine_prefix(runner: &Runner) -> bool {
-    *runner != Runner::Steam
 }
 
 /// Default install folder and quick-pick destination chips for a Steam/Aurelia

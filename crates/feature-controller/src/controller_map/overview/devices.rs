@@ -126,6 +126,22 @@ impl ButtonMapPanel {
                         })),
                 )
             });
+        use irori_settings_schema::OverlayToggleTrigger;
+        use irori_ui::gamepad::PadButton;
+        let shortcut = match irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .overlay
+            .effective_toggle_trigger(irori_core::platform::in_steam_game_mode())
+        {
+            OverlayToggleTrigger::Guide => shown.button_label(PadButton::Guide).to_string(),
+            OverlayToggleTrigger::SelectStart => format!(
+                "{} + {}",
+                shown.button_label(PadButton::Select),
+                shown.button_label(PadButton::Start)
+            ),
+        };
         let nav = panel_card(cx)
             .child(heading(
                 IconName::SlidersHorizontal,
@@ -133,6 +149,19 @@ impl ButtonMapPanel {
                 cx,
             ))
             .child(controls)
+            .child(
+                row_between()
+                    .px_3p5()
+                    .py_2()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(txt_xs_bold(shortcut, c.fg))
+                    .child(link(
+                        "device-overlay-shortcuts",
+                        "settings.overlay.shortcuts_title",
+                        "field:panel.overlay",
+                    )),
+            )
             .child(
                 row_between()
                     .px_3p5()

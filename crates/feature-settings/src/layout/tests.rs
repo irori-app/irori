@@ -53,10 +53,17 @@ fn every_app_and_shared_field_on_subtabbed_pages_has_a_subtab() {
         }
         let tab = subtab_of(f).unwrap_or_else(|| panic!("{} lacks a sub-tab", f.path));
         let valid = match f.section {
-            FieldSection::General => tab == "artwork" || GENERAL_TABS.iter().any(|t| t.id == tab),
+            FieldSection::General => {
+                (tab == "folders" && f.path == "iroriInstallPerStore")
+                    || tab == "artwork"
+                    || GENERAL_TABS.iter().any(|t| t.id == tab)
+            }
             FieldSection::Controller => CONTROLLER_TABS.iter().any(|t| t.id == tab),
             FieldSection::Saves => BACKUP_TABS.iter().any(|t| t.id == tab),
-            FieldSection::Advanced => matches!(tab, "artwork" | "integrations" | "app"),
+            FieldSection::Advanced => {
+                (tab == "wine" && f.path == "allowInstallationBrokenAnticheat")
+                    || matches!(tab, "artwork" | "integrations" | "app" | "recovery")
+            }
             _ => DEFAULTS_TABS
                 .iter()
                 .any(|t| t.id == tab && defaults_sections_for_tab(t.id).contains(&f.section)),
@@ -66,15 +73,28 @@ fn every_app_and_shared_field_on_subtabbed_pages_has_a_subtab() {
 }
 
 #[test]
-fn sidebar_groups_cover_every_settings_section_once() {
-    let mut seen = HashSet::new();
-    for group in SIDEBAR_GROUPS {
-        for &s in group.sections {
-            assert!(seen.insert(s), "duplicate sidebar section {s:?}");
+fn fourteen_sidebar_items_cover_all_settings_destinations_once() {
+    use super::tabs::SidebarItem::*;
+    let mut pages = HashSet::new();
+    let mut preferences = HashSet::new();
+    for item in SIDEBAR_GROUPS.iter().flat_map(|g| g.items) {
+        match *item {
+            Page(section) => assert!(pages.insert(section)),
+            Preference(tab) => assert!(preferences.insert(tab)),
         }
     }
-    assert!(!seen.contains(&SettingsSection::Advanced));
-    assert_eq!(seen.len() + 1, SettingsSection::ALL.len());
+    assert_eq!(preferences.len() + pages.len(), 14);
+    assert_eq!(preferences, GENERAL_TABS.iter().map(|t| t.id).collect());
+    for section in [
+        SettingsSection::General,
+        SettingsSection::Media,
+        SettingsSection::Logs,
+        SettingsSection::PerformanceHud,
+    ] {
+        assert!(pages.insert(section));
+    }
+    assert!(!pages.contains(&SettingsSection::Advanced));
+    assert_eq!(pages.len() + 1, SettingsSection::ALL.len());
 }
 
 #[test]
@@ -432,4 +452,24 @@ fn game_performance_tabs_for(is_steam: bool, supports_optiscaler: bool) -> Vec<S
             })
         })
         .collect()
+}
+
+#[test]
+fn compact_fields_keep_platform_filters_and_independent_neighbors() {
+    let paths = [
+        "iroriUseDxmt",
+        "iroriDxmtVersion",
+        "eacRuntime",
+        "battlEyeRuntime",
+        "addDesktopShortcuts",
+        "addSteamShortcuts",
+        "iroriShortcutIconFromExe",
+    ];
+    let fields = paths.map(|path| find(path).unwrap());
+    let groups: Vec<_> = compact::groups(&fields).map(|g| g.len()).collect();
+    assert_eq!(groups, [2, 2, 2, 1]);
+    // With the first member hidden, the version must survive as a standalone control.
+    let filtered: Vec<_> = fields.into_iter().skip(1).collect();
+    let groups: Vec<_> = compact::groups(&filtered).map(|g| g.len()).collect();
+    assert_eq!(groups, [1, 2, 2, 1]);
 }

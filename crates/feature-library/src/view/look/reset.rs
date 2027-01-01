@@ -16,6 +16,8 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
     match section {
         LookTab::Layout => {
             u.library_layout = source.library_layout;
+            u.library_quick_controls = source.library_quick_controls;
+            u.library_auto_layout = source.library_auto_layout;
             u.tile_size = source.tile_size;
             u.cover_caption = source.cover_caption;
             u.density = source.density;

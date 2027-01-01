@@ -8,6 +8,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     Window, div, px, relative, rems,
 };
+use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
@@ -239,6 +240,38 @@ impl DownloadsView {
         }
     }
 
+    fn transfer_heading(cx: &Context<Self>) -> impl IntoElement + use<> {
+        let muted = cx.theme().muted_foreground;
+        let limit = models(cx).settings.read(cx).app.max_download_speed;
+        let cap = if limit == 0 {
+            t("manage.downloads.unlimited").to_string()
+        } else {
+            format::rate(Some(u64::from(limit) * 1024))
+        };
+        h_flex()
+            .gap_1p5()
+            .flex_wrap()
+            .items_center()
+            .child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(muted)
+                    .child(t("manage.downloads.web.transfer_rate")),
+            )
+            .child(
+                CapsuleBtn::outline("download-cap", cap.into())
+                    .xs()
+                    .btn_icon(gpui_kit::assets::IconName::Gauge)
+                    .on_press(|_, _, cx| {
+                        irori_ui::navigate(
+                            irori_ui::Route::Settings("field:maxDownloadSpeed".into()),
+                            cx,
+                        )
+                    }),
+            )
+    }
+
     fn render_speed_bento_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let store_id = self
             .queue
@@ -374,35 +407,26 @@ impl DownloadsView {
                         .justify_between()
                         .gap_4()
                         .child(
-                            v_flex()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(muted)
-                                        .child(t("manage.downloads.web.transfer_rate")),
-                                )
-                                .child(
-                                    h_flex()
-                                        .items_baseline()
-                                        .gap_1p5()
-                                        .child(
-                                            div()
-                                                .text_3xl()
-                                                .font_semibold()
-                                                .font_family(mono.clone())
-                                                .line_height(rems(1.9))
-                                                .child(rate_num),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_medium()
-                                                .text_color(primary)
-                                                .child(rate_unit),
-                                        ),
-                                ),
+                            v_flex().gap_1().child(Self::transfer_heading(cx)).child(
+                                h_flex()
+                                    .items_baseline()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .text_3xl()
+                                            .font_semibold()
+                                            .font_family(mono.clone())
+                                            .line_height(rems(1.9))
+                                            .child(rate_num),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .text_color(primary)
+                                            .child(rate_unit),
+                                    ),
+                            ),
                         )
                         .child(
                             h_flex()

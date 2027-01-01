@@ -8,6 +8,26 @@ use irori_ui::nav;
 use crate::FieldSection;
 use crate::english;
 
+pub const PLAYBACK: [&str; 5] = [
+    "iroriUi.trailerAutoplay",
+    "iroriAmbientMedia.scope",
+    "iroriAmbientMedia.gamePreviews",
+    "iroriAmbientMedia.previewDelayMs",
+    "iroriAmbientMedia.storeTrailerFallback",
+];
+
+pub const AUDIO: [&str; 5] = [
+    "iroriAmbientMedia.previewSound",
+    "iroriAmbientMedia.previewVolume",
+    "iroriAmbientMedia.collectionMusic",
+    "iroriAmbientMedia.themeMusic",
+    "iroriAmbientMedia.musicVolume",
+];
+
+/// Artwork controls shown alongside playback and audio.
+pub const ART_IMAGES: [&str; 2] = ["iroriPhysicalMediaLogos", "iroriUi.programIconArt"];
+pub const PLAYBACK_IMAGES: [&str; 1] = ["iroriUi.animatedArtwork"];
+
 /// Sections of the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingsSection {
@@ -188,6 +208,10 @@ impl SettingsSection {
     pub fn home_for_spec(spec: &crate::FieldSpec) -> (Self, Option<&'static str>) {
         match spec.path {
             "disableLogs" | "iroriShowLogOnLaunch" => (SettingsSection::Logs, None),
+            "allowInstallationBrokenAnticheat" => (Self::GameDefaults, Some("wine")),
+            "iroriInstallPerStore" | "panel.libraryFolders" => {
+                (SettingsSection::Storage, Some("folders"))
+            }
             "iroriArtCacheLimit" => (SettingsSection::Storage, Some("cleanup")),
             "iroriCompatToolsPath"
             | "defaultWinePrefixDir"
@@ -197,7 +221,13 @@ impl SettingsSection {
             _ => {
                 let tab = crate::layout::subtab_of(spec);
                 if tab == Some("artwork") {
-                    (Self::Media, None)
+                    let display = spec.path.starts_with("iroriAmbientMedia.")
+                        || PLAYBACK.contains(&spec.path)
+                        || PLAYBACK_IMAGES.contains(&spec.path);
+                    (
+                        Self::Media,
+                        Some(if display { "display" } else { "library" }),
+                    )
                 } else if spec.section == FieldSection::Advanced {
                     (Self::General, tab)
                 } else {

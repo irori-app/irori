@@ -97,10 +97,7 @@ impl SettingsForm {
         }
         let c = UiColors::of(cx);
         let graphics = (!graphics.is_empty()).then(|| {
-            let rows = graphics
-                .into_iter()
-                .map(|f| self.render_field(f, true, window, cx))
-                .collect();
+            let rows = self.wine_rows(&graphics, window, cx);
             card(
                 t("settings.group.graphics_translation"),
                 IconName::Package,
@@ -208,17 +205,17 @@ impl SettingsForm {
                 .into_any_element(),
         ];
         if expanded {
-            for path in [
+            let ordered: Vec<_> = [
                 "autoInstallDxvk",
                 "iroriDxvkVersion",
                 "autoInstallVkd3d",
                 "iroriVkd3dVersion",
                 "preferSystemLibs",
-            ] {
-                if let Some(field) = fields.iter().find(|f| f.path == path) {
-                    rows.push(self.render_field(field, true, window, cx));
-                }
-            }
+            ]
+            .into_iter()
+            .filter_map(|path| fields.iter().copied().find(|f| f.path == path))
+            .collect();
+            rows.extend(self.wine_rows(&ordered, window, cx));
             rows.extend(self.dx_tools(cx));
         }
         div().w_full().pt_4().child(divided_card(rows, cx))

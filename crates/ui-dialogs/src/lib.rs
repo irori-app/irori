@@ -27,6 +27,7 @@ pub mod library_art;
 pub mod library_icon;
 pub mod library_model;
 pub mod library_previews;
+pub mod local_addons;
 pub mod log_viewer;
 pub mod lutris_summary;
 mod missing_files;

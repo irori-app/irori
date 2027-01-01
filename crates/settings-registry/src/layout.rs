@@ -2,7 +2,10 @@
 //! horizontal sub-tabs for long pages, dependent-field hiding, group
 //! descriptions, and side-by-side field pairs.
 
+pub mod compact;
+pub mod media;
 pub mod preferences;
+pub mod search;
 pub mod tabs;
 
 use serde_json::Value;
@@ -45,9 +48,9 @@ pub fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
 
 fn controller_subtab(path: &str) -> Option<&'static str> {
     match path {
-        "panel.button-map" => Some("overview"),
+        "panel.controllers" | "panel.button-map" => Some("overview"),
         "panel.game-remaps" => Some("in-game-remaps"),
-        "panel.controllers" | "panel.controller-test" => Some("test"),
+        "panel.controller-test" => Some("test"),
 
         _ => None,
     }
@@ -73,11 +76,10 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "panel.screenscraper"
         | "iroriUi.programIconArt"
         | "iroriUi.animatedArtwork" => Some("artwork"),
-        "githubApiToken" => Some("integrations"),
-        "defaultSteamPath"
-        | "action.open-windows-files"
-        | "allowInstallationBrokenAnticheat"
-        | "action.reset-settings" => Some("app"),
+        "githubApiToken" | "defaultSteamPath" => Some("integrations"),
+        "action.open-windows-files" => Some("app"),
+        "allowInstallationBrokenAnticheat" => Some("wine"),
+        "action.reset-settings" => Some("recovery"),
         // Relocated to their dedicated pages (`Logs`, `Storage`, `Wine & Proton`).
         "disableLogs"
         | "iroriShowLogOnLaunch"
@@ -148,7 +150,6 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "exitToTray"
         | "minimizeOnLaunch"
         | "hideWindowOnProtocolLaunch"
-        | "iroriUi.middleClickScroll"
         | "iroriUi.quickLaunchShortcut"
         | "panel.quick_launch" => Some("app"),
         "iroriUi.bigPictureLayout"
@@ -183,7 +184,6 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriAmbientMedia.themeMusic"
         | "iroriAmbientMedia.musicVolume" => Some("artwork"),
         "panel.libraryFolders"
-        | "iroriInstallPerStore"
         | "addDesktopShortcuts"
         | "addStartMenuShortcuts"
         | "iroriShortcutIconFromExe"
@@ -192,9 +192,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.groupCopies"
         | "iroriUi.showAgeRatings"
         | "iroriUi.ageRatingBoard"
-        | "iroriUi.trailerAutoplay"
         | "iroriUi.libraryOpenDetailsOnSelect"
-        | "maxRecentGames"
         | "iroriLaunchersRescan"
         | "iroriNews"
         | "iroriDeals"
@@ -216,14 +214,16 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriAutoUpdateComponents"
         | "iroriAutoUpdateFrom"
         | "iroriAutoUpdateUntil"
-        | "iroriAutoUpdateUnmetered"
-        | "iroriNetworkMode" => Some("downloads"),
+        | "iroriAutoUpdateUnmetered" => Some("downloads"),
+        "iroriNetworkMode" => Some("app"),
+        "iroriInstallPerStore" => Some("folders"),
+        "iroriUi.trailerAutoplay" => Some("artwork"),
         "iroriNotificationEmoji"
         | "iroriAchievementNotices"
         | "iroriAchievementToast.overGame"
         | "iroriFileAchievements"
-        | "panel.achievement-details"
-        | "discordRPC"
+        | "panel.achievement-details" => Some("app"),
+        "discordRPC"
         | "discordClientId"
         | "iroriSunshine.enabled"
         | "iroriSunshine.games"
@@ -409,6 +409,6 @@ pub fn has_inline_help(subtab: Option<&str>, path: &str) -> bool {
                 | "iroriDlssUpgrade"
         ))
         || matches!(subtab, Some("downloads" | "integrations"))
-        || (subtab == Some("library") && matches!(path, "maxRecentGames" | "iroriUi.viewerMode"))
+        || (subtab == Some("library") && path == "iroriUi.viewerMode")
         || path == "iroriAutoFillArtwork"
 }

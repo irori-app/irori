@@ -40,13 +40,68 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(
+            id,
+            "media"
+                | "media/library"
+                | "media/display"
+                | "library/media"
+                | "library/playback"
+                | "advanced/media"
+                | "advanced/artwork"
+        ) {
+            self.select_family(
+                false,
+                if matches!(id, "media/display" | "library/playback") {
+                    2
+                } else {
+                    1
+                },
+                false,
+                window,
+                cx,
+            );
+            return;
+        }
+        if matches!(id, "recovery" | "system/recovery" | "general/recovery") {
+            self.select_family(true, 2, false, window, cx);
+            return;
+        }
+        if id == "system/logs" {
+            self.open(SettingsSection::Logs, false, window, cx);
+            return;
+        }
+        if id == "backup/create" {
+            self.open_route_id("backup/library", false, window, cx);
+            self.ensure_backup(window, cx)
+                .update(cx, |b, cx| b.open_save_copy_dialog(window, cx));
+            return;
+        }
+        if id == "storage/folders" {
+            self.open(SettingsSection::Storage, false, window, cx);
+            self.ensure_storage(window, cx)
+                .update(cx, |s, cx| s.open_folders(cx));
+            return;
+        }
         if let Some(path) = id.strip_prefix("field:") {
             if !self.open_field(path, window, cx) {
                 self.open(SettingsSection::General, false, window, cx);
             }
             return;
         }
+        if id == "advanced/compat"
+            && cfg!(target_os = "linux")
+            && self.open_field("allowInstallationBrokenAnticheat", window, cx)
+        {
+            return;
+        }
+        if id == "general" && self.general_tab == "recovery" {
+            self.general_tab = "app";
+            self.open(SettingsSection::General, false, window, cx);
+            return;
+        }
         if matches!(id, "accounts" | "account" | "login") {
+            irori_ui::hooks::request_stores_tab("stores", cx);
             nav::navigate(nav::Route::Stores, cx);
             return;
         }
@@ -112,6 +167,7 @@ impl SettingsView {
         let target = SettingsSection::from_id(id);
         if !force
             && target == self.section
+            && !self.only_changes
             && self.query.is_empty()
             && (!target.is_embedded() || self.embedded_view(target).is_some())
         {
@@ -129,6 +185,10 @@ impl SettingsView {
     ) {
         match section {
             SettingsSection::General => {
+                if tab == "recovery" {
+                    self.general_tab = "recovery";
+                    return;
+                }
                 let normalized = match tab {
                     "basics" | "window" => "app",
                     "big_picture" | "bigpicture" => "big-picture",
@@ -259,6 +319,10 @@ impl SettingsView {
             self.open(SettingsSection::Logs, false, window, cx);
             return true;
         }
+        if matches!(path, "panel.libraryFolders" | "iroriInstallPerStore") {
+            self.open_route_id("storage/folders", false, window, cx);
+            return true;
+        }
         if path == "iroriArtCacheLimit" {
             self.open_storage_cleanup(true, window, cx);
             return true;
@@ -309,9 +373,11 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.query.is_empty()
-            && (self.section == SettingsSection::Appearance
-                || (self.section == SettingsSection::General && self.general_tab == "big-picture"))
+        if self.only_changes || !self.query.trim().is_empty() {
+            return;
+        }
+        if self.section == SettingsSection::Appearance
+            || (self.section == SettingsSection::General && self.general_tab == "big-picture")
         {
             let appearance = self.section == SettingsSection::Appearance;
             self.app_form.update(cx, |form, cx| {
@@ -319,8 +385,9 @@ impl SettingsView {
             });
             return;
         }
-        if self.section == SettingsSection::Media && self.query.is_empty() {
-            self.app_form.update(cx, |form, cx| form.step_media_tab(cx));
+        if let Some((system, index)) = self.family(cx) {
+            let next = (index as isize + delta).rem_euclid(3) as usize;
+            self.select_family(system, next, true, window, cx);
             return;
         }
         if self.section == SettingsSection::Backup {
@@ -333,15 +400,8 @@ impl SettingsView {
             storage.update(cx, |s, cx| s.step_tab(delta, cx));
             return;
         }
-        let (tabs, current): (Vec<crate::layout::SubTab>, &'static str) = match self.section {
-            SettingsSection::General => (crate::layout::GENERAL_TABS.to_vec(), self.general_tab),
-            SettingsSection::Controller => {
-                (crate::layout::CONTROLLER_TABS.to_vec(), self.controller_tab)
-            }
-            SettingsSection::GameDefaults => {
-                (crate::layout::supported_defaults_tabs(), self.defaults_tab)
-            }
-            _ => return,
+        let Some((_, tabs, current)) = self.visible_subtabs() else {
+            return;
         };
         if tabs.len() <= 1 {
             return;
@@ -359,3 +419,6 @@ impl SettingsView {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

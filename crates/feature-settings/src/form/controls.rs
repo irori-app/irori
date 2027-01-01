@@ -58,6 +58,7 @@ impl SettingsForm {
                     };
                     if let Some(tab) = self.subtab
                         && field_tab != Some(tab)
+                        && !(tab == "test" && f.path == "panel.controllers")
                     {
                         return false;
                     }
@@ -106,7 +107,10 @@ impl SettingsForm {
                     f.path.starts_with("iroriAmbientMedia.")
                         || !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
                 }
-                FormFilter::Query(q) => self.matches_search_query(f, q),
+                FormFilter::Query(q) => {
+                    (!self.only_changes || self.changed_app_fields.contains(f.path))
+                        && self.matches_search_query(f, q)
+                }
                 FormFilter::Changed => self.is_overridden(f),
             }
         })
@@ -122,7 +126,7 @@ impl SettingsForm {
                 self.snapshot = serde_json::to_value(&*app).unwrap_or_default();
                 self.highlight_changed = app.ui.highlight_changed_settings;
                 self.changed_app_fields.clear();
-                if self.highlight_changed {
+                if self.highlight_changed || self.only_changes {
                     for &spec in &self.fields {
                         if crate::changed_defaults::is_field_changed(spec, &app, &self.snapshot) {
                             self.changed_app_fields.insert(spec.path);

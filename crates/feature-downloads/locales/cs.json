@@ -151,6 +151,7 @@
   "manage.downloads.telemetry.avg": "Průměr",
   "manage.downloads.telemetry.peak": "Maximum",
   "manage.downloads.undo": "Zpět",
+  "manage.downloads.unlimited": "Neomezeno",
   "manage.downloads.update_all": "Aktualizovat vše ({count})",
   "manage.downloads.update_all_failed": "Aktualizace se nepodařilo zařadit do fronty",
   "manage.downloads.web.add_to_library": "Přidat do knihovny…",

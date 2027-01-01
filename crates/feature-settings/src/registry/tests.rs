@@ -625,17 +625,15 @@ fn appearance_deduplication_and_relocations() {
 
     // Relocated fields live on their logical sections and sub-tabs.
     let middle = find("iroriUi.middleClickScroll").expect("middleClickScroll");
-    assert_eq!(middle.section, FieldSection::General);
-    assert_eq!(crate::layout::subtab_of(middle), Some("app"));
+    assert_eq!(middle.section, FieldSection::Appearance);
+    assert_eq!(crate::layout::subtab_of(middle), None);
 
     for path in [
         "iroriUi.viewerMode",
         "iroriUi.groupCopies",
         "iroriUi.showAgeRatings",
         "iroriUi.ageRatingBoard",
-        "iroriUi.trailerAutoplay",
         "iroriUi.libraryOpenDetailsOnSelect",
-        "maxRecentGames",
         "iroriLaunchersRescan",
     ] {
         let f = find(path).unwrap_or_else(|| panic!("missing {path}"));
@@ -643,7 +641,11 @@ fn appearance_deduplication_and_relocations() {
         assert_eq!(crate::layout::subtab_of(f), Some("library"), "{path}");
     }
 
-    for path in ["iroriUi.sidebarGameArt", "iroriUi.sidebarRecentGames"] {
+    for path in [
+        "maxRecentGames",
+        "iroriUi.sidebarGameArt",
+        "iroriUi.sidebarRecentGames",
+    ] {
         let field = find(path).unwrap_or_else(|| panic!("missing {path}"));
         assert_eq!(field.section, FieldSection::Appearance);
         assert_eq!(field.group, "settings.group.sidebar");

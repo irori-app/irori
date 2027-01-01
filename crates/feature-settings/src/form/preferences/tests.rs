@@ -4,7 +4,7 @@ use super::*;
 fn preference_tabs_follow_registry_paths() {
     for (path, index) in [
         ("iroriUi.bigPictureHoldButton", 0),
-        ("iroriBigPicture.customSoundPack", 0),
+        ("iroriBigPicture.customSoundPack", 1),
         ("iroriUi.bigPictureLayout", 1),
         ("panel.big-screen-navigation", 2),
         ("iroriOverlay.toggleTrigger", 3),
@@ -83,7 +83,7 @@ fn library_exposes_real_removed_entries_and_disclosures(cx: &mut TestAppContext)
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.simulate_resize(size(px(1440.), px(1800.)));
     redraw(&mut vcx);
-    assert!(vcx.debug_bounds("row-maxRecentGames").is_some());
+    assert!(vcx.debug_bounds("row-maxRecentGames").is_none());
     assert!(vcx.debug_bounds("row-iroriUi.sidebarRecentGames").is_none());
     assert!(vcx.debug_bounds("row-iroriUi.sidebarGameArt").is_none());
     let removed = "pref-open-settings.field.panel_removed_games.label";
@@ -94,6 +94,15 @@ fn library_exposes_real_removed_entries_and_disclosures(cx: &mut TestAppContext)
     assert!(folders.right() <= nav.left());
     click(&mut vcx, "pref-open-settings.group.new_installs");
     assert!(vcx.debug_bounds("row-addDesktopShortcuts").is_some());
+    let group = vcx.debug_bounds("compact-addDesktopShortcuts").unwrap();
+    for id in [
+        "row-addDesktopShortcuts",
+        "row-addStartMenuShortcuts",
+        "row-addSteamShortcuts",
+    ] {
+        let member = vcx.debug_bounds(id).unwrap();
+        assert!(group.contains(&member.center()), "{id}");
+    }
     vcx.update(|_, cx| {
         models(cx).library.clone().update(cx, |lib, cx| {
             std::sync::Arc::make_mut(&mut lib.user).removed.insert(
@@ -134,15 +143,16 @@ fn screen_tabs_separate_navigation_and_overlay_and_reveal_search_results(cx: &mu
     redraw(&mut vcx);
     assert!(
         vcx.debug_bounds("row-iroriBigPicture.customSoundPack")
-            .is_some()
+            .is_none()
     );
-    assert!(vcx.debug_bounds("row-iroriUi.bigPictureScale").is_some());
+    assert!(vcx.debug_bounds("row-iroriUi.bigPictureScale").is_none());
     assert!(vcx.debug_bounds("row-iroriUi.bigPictureLayout").is_none());
     click(&mut vcx, "big-screen-look");
+    assert!(vcx.debug_bounds("row-iroriUi.bigPictureScale").is_some());
     assert!(vcx.debug_bounds("row-iroriUi.bigPictureLayout").is_some());
     assert!(
         vcx.debug_bounds("row-iroriBigPicture.customSoundPack")
-            .is_none()
+            .is_some()
     );
     click(&mut vcx, "big-screen-nav");
     assert!(
@@ -223,6 +233,10 @@ fn rating_system_follows_the_age_rating_switch(cx: &mut TestAppContext) {
         });
         redraw(&mut vcx);
         assert_eq!(
+            vcx.debug_bounds("compact-iroriUi.showAgeRatings").is_some(),
+            show
+        );
+        assert_eq!(
             vcx.debug_bounds("row-iroriUi.ageRatingBoard").is_some(),
             show
         );
@@ -247,7 +261,7 @@ fn sidebar_search_reveals_both_controls_in_appearance(cx: &mut TestAppContext) {
         let recent = vcx.debug_bounds("row-iroriUi.sidebarRecentGames").unwrap();
         assert!(group.contains(&art.origin) && group.contains(&recent.origin));
         assert!(art.bottom() <= recent.top() && group.right() <= px(width));
-        assert!(vcx.debug_bounds("row-maxRecentGames").is_none());
+        assert!(vcx.debug_bounds("row-maxRecentGames").is_some());
     }
 }
 
@@ -310,13 +324,16 @@ fn preferences_use_both_columns_for_related_controls(cx: &mut TestAppContext) {
         ),
         (
             "general/big-picture",
-            "row-startInConsoleMode",
+            "row-iroriUi.bigPictureLayout",
             "row-iroriBigPicture.sounds",
         ),
         ("appearance", "row-iroriUi.theme", "row-iroriUi.accentColor"),
     ] {
         vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section(route, w, cx)));
         redraw(&mut vcx);
+        if route == "general/big-picture" {
+            click(&mut vcx, "big-screen-look");
+        }
         let positioned = vcx
             .debug_bounds(first)
             .zip(vcx.debug_bounds(second))
@@ -604,5 +621,178 @@ fn appearance_game_page_tab_renders_1068_controls_and_theme_tab_does_not(cx: &mu
             vcx.debug_bounds(sel).is_some(),
             "{sel} must render in Appearance -> Game page tab (look_tab == 3)"
         );
+    }
+}
+
+#[gpui_kit::test]
+fn grouped_navigation_keeps_old_links_and_switches_both_ways(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |w, cx| {
+        SettingsView::new("general/library".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1280.), px(800.)));
+    redraw(&mut vcx);
+    click(&mut vcx, "media-display");
+    assert!(vcx.debug_bounds("library-behavior").is_some());
+    click(&mut vcx, "library-behavior");
+    assert!(vcx.debug_bounds("row-panel.libraryFolders").is_some());
+    for (route, selector) in [
+        ("advanced/artwork", "media-sources"),
+        ("about", "system-recovery"),
+        ("logs", "system-about"),
+        ("system/recovery", "row-action.reset-settings"),
+        ("general", "startup-banner"),
+        ("field:panel.libraryFolders", "library-folder-open-0"),
+        ("controller/overlay", "big-screen-game"),
+    ] {
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section(route, w, cx)));
+        redraw(&mut vcx);
+        assert!(
+            vcx.debug_bounds(selector).is_some(),
+            "{route} should show {selector}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn only_changes_excludes_unmodified_controls_and_can_be_cleared(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, view) = open(cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|app| {
+            app.ui.highlight_changed_settings = false;
+            app.exit_to_tray = true;
+        });
+        SettingsView::new("general/app".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1280.), px(800.)));
+    redraw(&mut vcx);
+    click(&mut vcx, "settings-only-changed");
+    vcx.read(|cx| {
+        assert!(view.read(cx).query().is_empty());
+        let paths = view.read(cx).app_form().read(cx).visible_paths();
+        assert!(paths.contains(&"exitToTray"));
+        assert!(!paths.contains(&"uiLanguage"));
+    });
+    vcx.update(|w, cx| view.update(cx, |v, cx| v.set_query("tray".into(), w, cx)));
+    redraw(&mut vcx);
+    vcx.read(|cx| {
+        assert!(
+            view.read(cx)
+                .app_form()
+                .read(cx)
+                .visible_paths()
+                .contains(&"exitToTray")
+        )
+    });
+    vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section("field:exitToTray", w, cx)));
+    redraw(&mut vcx);
+    click(&mut vcx, "settings-return-search");
+    vcx.read(|cx| {
+        assert_eq!(view.read(cx).query(), "tray");
+        assert!(
+            !view
+                .read(cx)
+                .app_form()
+                .read(cx)
+                .visible_paths()
+                .contains(&"uiLanguage")
+        );
+    });
+    click(&mut vcx, "settings-only-changed");
+    vcx.read(|cx| assert_eq!(view.read(cx).query(), "tray"));
+    vcx.update(|w, cx| view.update(cx, |v, cx| v.set_query(String::new(), w, cx)));
+    redraw(&mut vcx);
+    assert!(vcx.debug_bounds("startup-banner").is_some());
+}
+
+#[gpui_kit::test]
+fn compact_preferences_follow_conditional_fields(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |w, cx| SettingsView::new("general/app".into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1440.), px(1800.)));
+    let form = vcx.read(|cx| view.read(cx).app_form().clone());
+    for (route, field, row, group, dependent, on, off) in [
+        (
+            "general/app",
+            "iroriAchievementNotices",
+            "row-iroriAchievementNotices",
+            "compact-iroriAchievementNotices",
+            "row-iroriAchievementToast.overGame",
+            serde_json::json!(true),
+            serde_json::json!(false),
+        ),
+        (
+            "field:iroriUi.libraryBackground",
+            "iroriUi.libraryBackground",
+            "row-iroriUi.libraryBackground",
+            "compact-iroriUi.libraryBackground",
+            "row-iroriUi.libraryBackgroundPicture",
+            serde_json::json!("picture"),
+            serde_json::json!("none"),
+        ),
+        (
+            "general/app",
+            "iroriUi.quickLaunchShortcut",
+            "row-iroriUi.quickLaunchShortcut",
+            "compact-iroriUi.quickLaunchShortcut",
+            "row-panel.quick_launch",
+            serde_json::json!(true),
+            serde_json::json!(false),
+        ),
+        (
+            "general/big-picture",
+            "iroriBigPicture.idleMinutes",
+            "row-iroriBigPicture.idleMinutes",
+            "compact-iroriBigPicture.idleMinutes",
+            "row-iroriBigPicture.idleScreen",
+            serde_json::json!(5),
+            serde_json::json!(0),
+        ),
+    ] {
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section(route, w, cx)));
+        for (value, visible) in [(on, true), (off, false)] {
+            vcx.update(|w, cx| form.update(cx, |f, cx| f.write_for_test(field, value, w, cx)));
+            redraw(&mut vcx);
+            assert!(vcx.debug_bounds(row).is_some());
+            assert_eq!(
+                vcx.debug_bounds(dependent).is_some(),
+                visible,
+                "{dependent}"
+            );
+            assert_eq!(vcx.debug_bounds(group).is_some(), visible, "{field}");
+        }
+    }
+    assert!(vcx.debug_bounds("compact-startInConsoleMode").is_some());
+    click(&mut vcx, "big-screen-look");
+    assert!(vcx.debug_bounds("compact-iroriBigPicture.sounds").is_some());
+}
+
+#[gpui_kit::test]
+fn relocated_fields_open_their_own_controls(cx: &mut TestAppContext) {
+    let (h, view) = open(cx, |w, cx| SettingsView::new("general/app".into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    vcx.simulate_resize(size(px(1440.), px(1900.)));
+    for id in [
+        "row-iroriInstallPerStore",
+        "row-iroriUi.middleClickScroll",
+        "row-iroriUi.bigPictureScale",
+        "row-iroriUi.bigPictureFullscreen",
+        "row-iroriNetworkMode",
+        "row-iroriUi.trailerAutoplay",
+        "row-maxRecentGames",
+        "row-iroriRecompsCatalogUrl",
+        "row-iroriPhysicalMediaLogos",
+        "row-iroriUi.programIconArt",
+        "row-allowInstallationBrokenAnticheat",
+    ] {
+        let path = id.strip_prefix("row-").unwrap();
+        if !crate::registry::find(path).unwrap().supported_on_host() {
+            continue;
+        }
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section(&format!("field:{path}"), w, cx)));
+        redraw(&mut vcx);
+
+        assert!(vcx.debug_bounds(id).is_some(), "{path}");
     }
 }

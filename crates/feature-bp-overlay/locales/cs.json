@@ -106,6 +106,7 @@
   "bigpicture.quick.configure_game": "Nastavit {title}",
   "bigpicture.quick.customize": "Přizpůsobit",
   "bigpicture.quick.device": "Zařízení",
+  "bigpicture.quick.disconnect_confirm": "Potvrdit odpojení {name}?",
   "bigpicture.quick.disconnect_controller": "Odpojit {name}",
   "bigpicture.quick.dsu_configure_emulators": "Nastavit emulatory pro pohyb",
   "bigpicture.quick.dsu_server": "Pohybovy server (DSU / Cemuhook)",

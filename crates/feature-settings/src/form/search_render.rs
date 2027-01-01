@@ -19,129 +19,20 @@ use irori_ui::i18n::t;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
-use crate::registry::{FieldKind, FieldSection, FieldSpec, PanelKind};
+use crate::registry::FieldSpec;
 use crate::widgets::neutral_pill_tag;
 
 use super::render::{capsule_btn, divided_card};
 use super::{JumpToField, SettingsForm};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SearchBucket {
-    Compatibility,
-    Launch,
-    Performance,
-    FpsOverlay,
-    OptiScaler,
-    Clips,
-    Saves,
-    Artwork,
-}
-
-impl SearchBucket {
-    const ALL: [Self; 8] = [
-        Self::Compatibility,
-        Self::Launch,
-        Self::Performance,
-        Self::FpsOverlay,
-        Self::OptiScaler,
-        Self::Clips,
-        Self::Saves,
-        Self::Artwork,
-    ];
-
-    fn for_spec(spec: &FieldSpec) -> Self {
-        match spec.section {
-            FieldSection::Wine => Self::Compatibility,
-            FieldSection::Launch => Self::Launch,
-            FieldSection::Gpu => Self::Performance,
-            FieldSection::Performance => match crate::layout::game_subtab_of(spec) {
-                Some("hud") => Self::FpsOverlay,
-                Some("optiscaler") => Self::OptiScaler,
-                Some("replay") => Self::Clips,
-                _ => Self::Performance,
-            },
-            FieldSection::CloudSaves => Self::Saves,
-            FieldSection::Artwork => Self::Artwork,
-            _ => Self::Launch,
-        }
-    }
-
-    fn meta(self) -> (&'static str, IconName, SharedString) {
-        match self {
-            Self::Compatibility => ("compat", IconName::Wine, t("settings.game.section.wine")),
-            Self::Launch => (
-                "launch",
-                IconName::Rocket,
-                t("settings.game.section.launch"),
-            ),
-            Self::Performance => (
-                "perf",
-                IconName::Monitor,
-                if cfg!(windows) {
-                    t("settings.game.section.display_gpu")
-                } else {
-                    t("settings.game.section.display_perf")
-                },
-            ),
-            Self::FpsOverlay => (
-                "hud",
-                IconName::Activity,
-                t("settings.page.performance_hud"),
-            ),
-            Self::OptiScaler => (
-                "optiscaler",
-                IconName::Scaling,
-                t("settings.group.optiscaler"),
-            ),
-            Self::Clips => ("clips", IconName::Video, t("settings.game.section.clips")),
-            Self::Saves => ("saves", IconName::Cloud, t("settings.game.section.saves")),
-            Self::Artwork => (
-                "artwork",
-                IconName::Images,
-                t("settings.game.section.artwork"),
-            ),
-        }
-    }
-}
-
+use irori_settings_registry::layout::search::{
+    SearchBucket, is_inline_game_search_panel, is_studio_jump_panel,
+};
 struct BucketGroup {
     open_btn_id: String,
     icon: IconName,
     label: SharedString,
     items: Vec<&'static FieldSpec>,
-}
-
-fn is_studio_jump_panel(kind: FieldKind) -> bool {
-    matches!(
-        kind,
-        FieldKind::Panel(
-            PanelKind::PerformanceHud
-                | PanelKind::WebDebrid
-                | PanelKind::Replay
-                | PanelKind::Optiscaler
-                | PanelKind::SaveBackups
-                | PanelKind::Artwork
-                | PanelKind::ButtonMap
-                | PanelKind::GameRemaps
-                | PanelKind::Controllers
-                | PanelKind::ControllerTest
-        )
-    )
-}
-
-fn is_inline_game_search_panel(kind: FieldKind) -> bool {
-    matches!(
-        kind,
-        FieldKind::Panel(
-            PanelKind::HowItStarts
-                | PanelKind::LaunchPrograms
-                | PanelKind::UserActions
-                | PanelKind::LaunchPresets
-                | PanelKind::SaveSync
-                | PanelKind::SteamLaunchOptions
-                | PanelKind::Umu
-        )
-    )
 }
 
 impl SettingsForm {
@@ -156,7 +47,7 @@ impl SettingsForm {
             && crate::registry::FIELDS
                 .iter()
                 .any(|key| key.path.starts_with("iroriReplay.") && key.matches(q));
-        if !replay_match && !f.matches(q) {
+        if !q.is_empty() && !replay_match && !f.matches(q) {
             return false;
         }
         if f.path.starts_with("iroriReplay.")
@@ -228,31 +119,26 @@ impl SettingsForm {
     ) -> Div {
         use crate::view::SettingsSection;
 
-        let mut buckets: Vec<(SettingsSection, Vec<&'static FieldSpec>)> = Vec::new();
+        let mut groups: Vec<BucketGroup> = Vec::new();
         for &spec in fields {
-            let (section, _) = SettingsSection::home_for_spec(spec);
-            if let Some((_, list)) = buckets.iter_mut().find(|(s, _)| *s == section) {
-                list.push(spec);
+            let (section, tab) = SettingsSection::home_for_spec(spec);
+            let id = format!(
+                "search-open-global-{}-{}",
+                section.id(),
+                tab.unwrap_or_default()
+            );
+            if let Some(group) = groups.iter_mut().find(|g| g.open_btn_id == id) {
+                group.items.push(spec);
             } else {
-                buckets.push((section, vec![spec]));
+                groups.push(BucketGroup {
+                    open_btn_id: id,
+                    icon: section.icon(),
+                    label: crate::search_catalog::breadcrumb_for(section, tab),
+                    items: vec![spec],
+                });
             }
         }
-        let groups = buckets
-            .into_iter()
-            .filter(|(_, items)| !items.is_empty())
-            .map(|(section, items)| BucketGroup {
-                open_btn_id: format!("search-open-global-{}", section.id()),
-                icon: section.icon(),
-                label: if items
-                    .iter()
-                    .all(|f| crate::layout::subtab_of(f) == Some("downloads"))
-                {
-                    t("settings.group.downloads")
-                } else {
-                    section.label()
-                },
-                items,
-            });
+        let groups = groups.into_iter();
         self.render_search_buckets(groups, false, window, cx)
     }
 
