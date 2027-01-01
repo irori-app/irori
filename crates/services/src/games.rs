@@ -15,6 +15,7 @@ use crate::Backend;
 
 mod executables;
 mod ext_launch_hook;
+pub(crate) mod extension_events;
 pub(crate) use ext_launch_hook::ExtensionLaunchHook;
 pub(crate) mod launch;
 mod launch_hooks;

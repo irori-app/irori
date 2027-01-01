@@ -447,6 +447,8 @@ jobs:
           [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
           unset APPIMAGE_EXTRACT_AND_RUN
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
+          "$RUNNER_TEMP/binaries/irori" ext doctor --probe --json
+          "$appimage" ext doctor --probe --json
           IRORI_APPIMAGE_RUNTIME=host "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_APPIMAGE_RUNTIME=bundled "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
@@ -510,18 +512,21 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./irori_*.deb
           irori --version
+          irori ext doctor --probe --json
           DEBIAN_FRONTEND=noninteractive apt-get install -y ./irori-sign-in_*.deb
       - name: Install on Fedora
         if: startsWith(matrix.image, 'fedora')
         run: |
           dnf install -y --setopt=install_weak_deps=False ./irori-[0-9]*.rpm
           irori --version
+          irori ext doctor --probe --json
           dnf install -y ./irori-sign-in-*.rpm
       - name: Install on openSUSE
         if: startsWith(matrix.image, 'opensuse')
         run: |
           zypper --non-interactive install --no-recommends --allow-unsigned-rpm ./irori-[0-9]*.rpm
           irori --version
+          irori ext doctor --probe --json
           zypper --non-interactive install --allow-unsigned-rpm ./irori-sign-in-*.rpm
       - name: The sign-in window loads its libraries
         shell: bash
@@ -895,6 +900,7 @@ jobs:
       - name: Bundled aria2c starts inside the Flatpak
         run: |
           flatpak install --user --noninteractive --no-deps "./Irori-${{ needs.version.outputs.version }}-linux${{ matrix.suffix }}.flatpak"
+          flatpak run --user app.irori.Irori ext doctor --probe --json
           flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'BitTorrent'
           flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'HTTPS'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1008,6 +1014,7 @@ jobs:
         run: |
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/irori" dist/*.dmg
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori" --version
+          "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori" ext doctor --probe --json
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'BitTorrent'
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'HTTPS'
           test -f "$RUNNER_TEMP/irori/Irori.app/Contents/Resources/irori-bnet-gamelogin.exe"
@@ -1151,6 +1158,8 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'portable-version.txt'
           $process = Start-Process (Join-Path $app 'irori.exe') -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $out
           if ($process.ExitCode -ne 0 -or (Get-Content $out -Raw) -notmatch '^irori [0-9]+\.[0-9]+\.[0-9]+') { throw 'Portable Irori failed to start' }
+          $process = Start-Process (Join-Path $app 'irori.exe') -ArgumentList 'ext doctor --probe --json' -Wait -PassThru -RedirectStandardOutput $out
+          if ($process.ExitCode -ne 0) { throw 'Portable extension host did not answer' }
           $process = Start-Process (Join-Path $app 'irori.exe') -ArgumentList 'list' -Wait -PassThru -RedirectStandardOutput $out
           if ($process.ExitCode -ne 0) { throw "irori list exited with $($process.ExitCode)" }
           # `list` writes only its state under config; commands without a window

@@ -24,9 +24,17 @@ pub const CLOCK_SKEW_TOLERANCE_SECS: i64 = 5 * 60;
 /// Minimum required overlap window when rotating signing keys (18 months = 540 days).
 pub const MIN_KEY_OVERLAP_SECS: i64 = 18 * 30 * 24 * 60 * 60;
 /// Filename persisted under `<state_dir>/` for anti-downgrade & rotated root keys.
-pub const ADDONS_TRUST_FILE_NAME: &str = "addons_trust.json";
+/// Never let a release build inherit a rehearsal root or its revocations.
+pub const ADDONS_TRUST_FILE_NAME: &str = if super::transport::rehearsal_enabled() {
+    "addons_trust.rehearsal.json"
+} else {
+    "addons_trust.json"
+};
 /// Base URL of the community addons catalog documented in `SECURITY.md`.
-pub const CATALOG_BASE_URL: &str = "https://addons.irori.app";
+pub const CATALOG_BASE_URL: &str = match option_env!("IRORI_ADDONS_BASE_URL") {
+    Some(url) => url,
+    None => "https://addons.irori.app",
+};
 
 /// Distinct error variants for catalog verification, key rotation, clock-skew
 /// vs snapshot expiry, revocations, and trust-store persistence.
@@ -364,6 +372,9 @@ pub struct CatalogPackEntry {
     /// Optional explicit signing key ID for this package (defaults to catalog `key_id`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_key_id: Option<String>,
+    /// Signed, informational manifest declaration. Never a grant. Absent on legacy offers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<std::sync::Arc<irori_addon_options::ExtensionPermissions>>,
     #[serde(default)]
     pub size_bytes: u64,
     /// Canonical 4-to-5 color seed enabling 1-frame Quick Peek without downloading `.zip`.
@@ -474,9 +485,24 @@ pub struct CatalogPayload {
 }
 
 impl CatalogPayload {
-    /// Find a pack entry by ID.
+    /// A verified projection never contains two entries under the same ID.
+    /// Treat ambiguity in an unverified or manually edited view as unavailable.
     pub fn find_pack(&self, pack_id: &str) -> Option<&CatalogPackEntry> {
-        self.packs.iter().find(|p| p.id == pack_id)
+        let mut matching = self.packs.iter().filter(|p| p.id == pack_id);
+        let entry = matching.next()?;
+        matching.next().is_none().then_some(entry)
+    }
+
+    /// Resolve the exact bytes shown on a card, including the release identity.
+    pub fn find_exact(
+        &self,
+        kind: AddonKind,
+        id: &str,
+        version: &str,
+        sha256: &str,
+    ) -> Option<&CatalogPackEntry> {
+        self.find_pack(id)
+            .filter(|e| e.kind == kind && e.version == version && e.sha256 == sha256)
     }
 
     /// Extract a Quick Peek [`ThemeSeed`] for `pack_id` without downloading any
@@ -533,7 +559,9 @@ impl CatalogEnvelope {
 /// Result of successfully verifying a signed `catalog.json` envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedCatalog {
+    /// Exact signed bytes, including releases intended for other clients.
     pub envelope: CatalogEnvelope,
+    /// Read-only host projection rebuilt from the envelope at authorization.
     pub payload: CatalogPayload,
     pub verified_at: i64,
 }

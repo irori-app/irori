@@ -51,6 +51,18 @@ pub fn open_consent_modal(
     window: &mut Window,
     cx: &mut App,
 ) {
+    open_review_modal(report, mode, false, on_approve, on_cancel, window, cx);
+}
+
+pub(crate) fn open_review_modal(
+    report: ExtensionConsentReport,
+    mode: ConsentMode,
+    replacing_local: bool,
+    on_approve: OnAddonsChanged,
+    on_cancel: Option<OnAddonsChanged>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let title = match mode {
         ConsentMode::Install => t_args(
             "settings.addons.consent.install_title",
@@ -90,7 +102,24 @@ pub fn open_consent_modal(
                 }) as Rc<dyn Fn(&mut Window, &mut App)>
             }),
         },
-        Rc::new(move |_, cx| render_consent_body(&body_report, mode, cx)),
+        Rc::new(move |_, cx| {
+            let body = render_consent_body(&body_report, mode, cx);
+            if !replacing_local {
+                return body;
+            }
+            v_flex()
+                .gap_2()
+                .child(status_banner(
+                    "catalog-local-replacement".into(),
+                    IconName::ShieldAlert,
+                    PillTone::Warning,
+                    t("manage.addons.catalog.replace_local"),
+                    None,
+                    cx,
+                ))
+                .child(body)
+                .into_any_element()
+        }),
         Some(Rc::new(move |_, cx| {
             let approve_cb = Rc::clone(&on_approve);
             let flag = Rc::clone(&approved_on_click);
@@ -296,6 +325,16 @@ fn render_consent_permission_rows(report: &ExtensionConsentReport, cx: &App) -> 
         }
     }
 
+    if !report.permissions.peers.is_empty() {
+        perm_rows.push(simple_perm_row(
+            IconName::ExternalLink,
+            t_args(
+                "settings.addons.perm.peers",
+                &[("peers", &report.permissions.peers.join(", "))],
+            ),
+            cx,
+        ));
+    }
     if !report.permissions.fs_read_roots.is_empty() {
         let roots = report.permissions.fs_read_roots.join(", ");
         perm_rows.push(simple_perm_row(
@@ -450,6 +489,16 @@ impl Render for PermissionsModalView {
                 ),
         );
 
+        if !perms.peers.is_empty() {
+            col = col.child(simple_perm_row(
+                IconName::ExternalLink,
+                t_args(
+                    "settings.addons.perm.peers",
+                    &[("peers", &perms.peers.join(", "))],
+                ),
+                cx,
+            ));
+        }
         if !perms.hosts.is_empty() {
             let host_rows: Vec<AnyElement> = perms
                 .hosts

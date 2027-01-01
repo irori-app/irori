@@ -31,16 +31,23 @@ pub(crate) type WorkerSpawnFuture =
     Pin<Box<dyn std::future::Future<Output = Result<SpawnedWorker>> + Send>>;
 
 pub(crate) trait WorkerFactory: Send + Sync {
+    fn health(&self) -> Option<std::sync::Arc<super::health::Health>> {
+        None
+    }
     fn spawn(&self, key: &WorkerKey) -> WorkerSpawnFuture;
 }
 
 pub(super) struct ProcessWorkerFactory {
     binary_override: Option<PathBuf>,
+    health: std::sync::Arc<super::health::Health>,
 }
 
 impl ProcessWorkerFactory {
     pub(super) fn new(binary_override: Option<PathBuf>) -> Self {
-        Self { binary_override }
+        Self {
+            binary_override,
+            health: Default::default(),
+        }
     }
 
     pub(super) fn resolve_binary(&self) -> Result<PathBuf> {
@@ -56,20 +63,20 @@ impl ProcessWorkerFactory {
 }
 
 impl WorkerFactory for ProcessWorkerFactory {
+    fn health(&self) -> Option<std::sync::Arc<super::health::Health>> {
+        Some(self.health.clone())
+    }
     fn spawn(&self, _key: &WorkerKey) -> WorkerSpawnFuture {
         let bin_res = self.resolve_binary();
-        Box::pin(async move {
-            let bin = bin_res?;
-            let probe = SandboxProbe::detect();
-            spawn_worker_for_probe(&bin, &probe).await
-        })
+        let health = self.health.clone();
+        Box::pin(async move { health.start(bin_res, false).await })
     }
 }
 
 pub(crate) async fn spawn_worker_for_probe(
     bin: &std::path::Path,
     probe: &SandboxProbe,
-) -> Result<SpawnedWorker> {
+) -> Result<(SpawnedWorker, &'static str)> {
     let uses_os_sandbox = matches!(
         plan_worker_sandbox(probe, bin),
         SandboxPlan::LinuxBwrap { .. }
@@ -85,7 +92,7 @@ pub(crate) async fn spawn_worker_for_probe(
             .call("ping", json!({}), WRAPPER_HANDSHAKE_TIMEOUT)
             .await
         {
-            Ok(_) => return Ok(worker),
+            Ok(_) => return Ok((worker, "os_wrapper")),
             Err(err) => {
                 tracing::warn!(
                     error = %err,
@@ -104,11 +111,11 @@ pub(crate) async fn spawn_worker_for_probe(
                         format!("spawn hardened fallback extension host {}", bin.display())
                     })?,
                 );
-                return attach_rpc_pipes(fallback);
+                return Ok((attach_rpc_pipes(fallback)?, "process_hardening"));
             }
         }
     }
-    Ok(worker)
+    Ok((worker, "process_hardening"))
 }
 
 fn attach_rpc_pipes(mut proc: SandboxedProcess) -> Result<SpawnedWorker> {

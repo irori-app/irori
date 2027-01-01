@@ -2,6 +2,9 @@
 //! permissions or secret inputs. All readers validate before using a schema.
 #![forbid(unsafe_code)]
 
+// Shared wire declaration only. Options cannot change requested or granted access.
+mod permissions;
+pub use permissions::ExtensionPermissions;
 mod store;
 pub use store::{Selection, Store};
 

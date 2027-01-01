@@ -10,7 +10,8 @@ declare namespace irori {
     | "game_card_badge"
     | "game_page_section"
     | "sidebar_page"
-    | "bigpicture_shelf";
+    | "bigpicture_shelf"
+    | `slot:${string}`;
 
   export type Label = string | ({ en: string } & Record<string, string>);
   export type Control =
@@ -38,11 +39,30 @@ declare namespace irori {
     version: string;
     entry: string;
     events?: HookName[];
+    commands?: CommandSpec[];
     permissions?: ExtensionPermissions;
     options?: Options;
   }
 
+  export interface CommandSpec {
+    target: "palette" | "game_menu";
+    action_id: string;
+    label: string;
+    labels?: Record<string, string>;
+  }
+
   export interface ExtensionPermissions {
+    peers?: string[]; // Optional mutual grants: community.other@1
+    library_write?: boolean;
+    collections_read?: boolean;
+    collections_write?: boolean;
+    sessions_read?: boolean;
+    sessions_write?: boolean;
+    achievements_read?: boolean;
+    achievements_write?: boolean;
+    downloads_read?: boolean;
+    downloads_control?: boolean;
+    game_events?: boolean;
     hosts?: string[];
     library_read?: boolean;
     metadata_write?: boolean;
@@ -70,19 +90,43 @@ declare namespace irori {
   export interface StoreSlot { slot_id: string }
   export interface StoreGame extends StoreSlot { app_name: string }
 
+  export interface ExtensionCollection {
+    id: string;
+    name: string;
+    game_keys: string[];
+    /** Follow game_keys order while this collection alone is selected. */
+    ranked?: boolean;
+    sort_only?: boolean;
+    /** Permit other desktop panels to display this summary without sharing game keys with scripts. */
+    public?: boolean;
+    /** Public values only. Unknown and hidden keys are discarded. */
+    value?: string | boolean | number;
+    values?: Record<string, string | boolean | number>;
+    /** Optional chart values. Up to 28 integers between 0 and 65535. */
+    series?: number[];
+    /** Optional unsigned count and one line of plain text, at most 64 characters. */
+    metric?: number;
+    caption?: string;
+  }
+  export type CollectionResponse = ExtensionCollection[] | ExtensionCollection | { collections: ExtensionCollection[] };
+
   export interface StarterHooks {
+    "game.started": { input: { key:string; runner:string; app_name:string }; output: void | null };
+    "game.exited": { input: { key:string; runner:string; app_name:string; seconds:number; crashed:boolean }; output: void | null };
+    "game.installed": { input: { key:string; runner:string; app_name:string }; output: void | null };
+    "game.updated": { input: { key:string; runner:string; app_name:string }; output: void | null };
     "metadata.resolve": { input: { runner: string; app_name: string; title: string; release_year?: number }; output: { summary?: string; genres?: string[]; tags?: string[]; rating?: number; developer?: string; publisher?: string; release_date?: string } };
-    "collection.filter": { input: { games: CollectionGame[] }; output: { id: string; name: string; game_keys: string[] }[] };
+    "collection.filter": { input: { games: CollectionGame[] }; output: CollectionResponse };
     "artwork.search": { input: { runner: string; app_name: string; title: string; slot?: string }; output: { slot: string; url: string; width?: number; height?: number }[] };
-    "ui.slot": { input: GamePageSlotPayload | {slot: "sidebar_page" | "bigpicture_shelf"; os: string}; output: UiSlotNode };
+    "ui.slot": { input: GamePageSlotPayload | NamedSlotPayload | {slot: "sidebar_page" | "bigpicture_shelf"; os: string}; output: UiSlotNode | null };
     "store.descriptor": { input: Record<string, never>; output: StoreDescriptorPayload };
     "feed.items": { input: { max_items: number }; output: { id: string; title: string; url: string; summary?: string }[] };
     "launch.before": { input: { runner: string; app_name: string; title: string; sandboxed: boolean }; output: { safe_env?: Record<string, string>; notice_message?: string } };
-    "ui.action": { input: UiActionPayload | SidebarActionPayload; output: UiActionOutcome };
+    "ui.action": { input: UiActionPayload | SidebarActionPayload | (NamedSlotPayload & { action_id: string }); output: UiActionOutcome };
     "store.login_flow": { input: Record<string, never>; output: ExtensionLoginFlowPayload };
     "store.login": { input: StoreSlot & { input: string }; output: { account_id: string; display_name: string } };
     "store.logout": { input: StoreSlot; output: void | null };
-    "store.games": { input: StoreSlot & { full: boolean }; output: ExtensionGameRecord[] };
+    "store.games": { input: StoreSlot & { full: boolean; cursor?: string }; output: ExtensionGameRecord[] | { games: ExtensionGameRecord[]; next_cursor?: string | null } };
     "store.extra_info": { input: StoreGame; output: { description?: string; genres?: string[]; [key: string]: unknown } };
     "store.install_info": { input: StoreGame & { platform: string; branch?: string | null; build?: string | null; language?: string | null }; output: { title?: string; download_size?: number; disk_size?: number; [key: string]: unknown } };
     "store.updatable_games": { input: StoreSlot & { installed: Record<string, string> }; output: string[] };
@@ -139,6 +183,23 @@ declare namespace irori {
     | { type: "text"; text: string; muted?: boolean }
     | { type: "metric"; label: string; value: string }
     | { type: "progress"; label?: string; value: number }
+    | { type: "list"; children: UiSlotNode[] }
+    | { type: "sparkline"; values: number[]; label?: string }
+    | { type: "bar_chart"; bars: Array<{ label: string; value: number; tone?: UiSlotTone }>; height_rem?: number }
+    | { type: "stat_grid"; columns: number; items: Array<{ label: string; value: string; tone?: UiSlotTone }> }
+    | { type: "chip_list"; items: Array<{ label: string; tone?: UiSlotTone; icon?: string }> }
+    | { type: "image"; url: string; aspect?: number; fit?: string; alt?: string }
+    | { type: "tabs"; active: string; tabs: Array<{ id: string; label: string }>; content: UiSlotNode }
+    | { type: "transfer" }
+    | { type: "chart"; label: string; values: number[] }
+    | { type: "table"; headers: string[]; rows: string[][] }
+    | { type: "cover"; collection: string; index: number; hero?: boolean }
+    | { type: "summary"; source: string; collection: string }
+    | { type: "shortcut"; source: string; command: string }
+    | { type: "guide"; label: string; steps: string[]; action_id: string }
+    | { type: "grid"; columns: 1 | 2 | 3 | 4; children: UiSlotNode[] }
+    | { type: "toggle"; label: string; checked: boolean; action_id: string }
+    | { type: "input" | "command"; label: string; action_id: string }
     | { type: "button"; label: string; action_id: string }
     | { type: "link"; label: string; href: string }
     | { type: "card"; title?: string; children?: UiSlotNode[] }
@@ -161,6 +222,12 @@ declare namespace irori {
     os: string;
   }
 
+  export interface NamedSlotPayload {
+    slot: `slot:${string}`;
+    os: string;
+    game?: { runner: string; app_name: string; title: string };
+  }
+
   export interface UiActionPayload {
     slot: "game_page_section";
     action_id: string;
@@ -170,6 +237,8 @@ declare namespace irori {
   export interface SidebarActionPayload {
     slot: "sidebar_page";
     action_id: string;
+    /** Only sent after the user submits an input or presses a toggle. */
+    value?: string | boolean;
     os: string;
   }
 
@@ -179,7 +248,32 @@ declare namespace irori {
     notice?: string;
   }
 
+
+  export interface VisibleGame {
+    key: string; runner: string; app_name: string; title: string;
+    installed: boolean; is_installed: boolean; playtime_mins: number;
+    favourite: boolean; rating: number | null;
+  }
+  export interface GameWindow { offset?: number; limit?: number }
+  export interface GameSession { started: string; seconds: number; manual: boolean; crashed: boolean }
+  export interface LocalUnlock { id: string; name: string; at: string }
+  export interface DownloadRow { key: string; state: "queued" | "running" | "paused"; kind: "install" | "update"; download_size: number | null }
   export interface HostCallMap {
+    "host.library.list": { params: GameWindow; result: { total: number; items: VisibleGame[] } };
+    "host.library.get": { params: { key: string }; result: VisibleGame };
+    "host.library.update": { params: { key: string; favourite?: boolean; rating?: number }; result: { changed: boolean } };
+    "host.collections.list": { params: GameWindow & { key: string }; result: { total: number; items: string[] } };
+    "host.collections.update": { params: { key: string; category: string; member: boolean }; result: { changed: boolean } };
+    "host.achievements.list": { params: GameWindow & { key: string }; result: { total: number; items: LocalUnlock[] } };
+    "host.achievements.import": { params: { key: string; unlocks: LocalUnlock[] }; result: { added: number } };
+    "host.sessions.list": { params: GameWindow & { key: string }; result: { total: number; items: GameSession[] } };
+    "host.sessions.add": { params: { key: string; id: string; started: string; seconds: number }; result: { added: boolean } };
+    "host.downloads.list": { params: Record<string, never>; result: { paused:boolean; items:DownloadRow[]; truncated:boolean } };
+    "host.downloads.pause": { params: Record<string, never>; result: { paused:boolean; changed:boolean } };
+    "host.downloads.resume": { params: Record<string, never>; result: { paused:boolean; changed:boolean } };
+    "host.peers.status": { params:{peer:string}; result:{state:"ready"|"unavailable"|"incompatible"|"not_linked"} };
+    "host.peers.publish": { params:{peer:string; topic:string; value:unknown}; result:boolean };
+    "host.peers.read": { params:{peer:string; topic:string}; result:unknown | null };
     "host.ping": { params: Record<string, never>; result: { ok: boolean; ext_id: string; slot_id: string } };
     "host.http.fetch": { params: HttpFetchRequest; result: HttpFetchResponse };
     "host.kv.get": { params: { key: string }; result: { value: string | null } };
@@ -286,6 +380,10 @@ declare namespace irori {
     | { kind: "uri"; uri: string };
 
   export type HookName =
+    | "game.started"
+    | "game.exited"
+    | "game.installed"
+    | "game.updated"
     | "metadata.resolve"
     | "collection.filter"
     | "artwork.search"
@@ -305,6 +403,15 @@ declare namespace irori {
     | "store.launch_plan"
     | "store.after_exit"
     | `store.${string}`;
+
+  /** Feature flags in matching desktop builds. Use irori.capabilities?.() on older API 1 hosts.
+   * These describe supported features, never permission grants or installed extensions. */
+  export function capabilities(): Readonly<{
+    api: 1;
+    collectionValues: boolean;
+    paletteSearch: boolean;
+    desktopReview: boolean;
+  }>;
 
   export function registerHook<K extends keyof StarterHooks>(
     hook: K,

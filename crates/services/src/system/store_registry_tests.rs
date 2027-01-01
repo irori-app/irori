@@ -238,10 +238,9 @@ fn download_worker_pauses_not_fails_suppressed_and_pending_consent_extensions() 
         );
         tokio::time::sleep(Duration::from_millis(60)).await;
         let snap = backend.downloads();
-        assert_eq!(
-            snap.finished.len(),
-            0,
-            "pending extension download must never fail"
+        assert!(
+            snap.finished.iter().all(|item| item.id != pending_id),
+            "pending extension download must never finish"
         );
         let item = snap
             .active
@@ -261,10 +260,9 @@ fn download_worker_pauses_not_fails_suppressed_and_pending_consent_extensions() 
         );
         tokio::time::sleep(Duration::from_millis(60)).await;
         let snap = backend.downloads();
-        assert_eq!(
-            snap.finished.len(),
-            0,
-            "suppressed extension download must never fail"
+        assert!(
+            snap.finished.iter().all(|item| item.id != sup_id),
+            "suppressed extension download must never finish"
         );
         let item = snap
             .active
@@ -486,4 +484,15 @@ fn running_wine_prefix_populates_from_launch_environment() {
     assert_eq!(wine.lib32.as_deref(), Some("/opt/proton/lib"));
     assert_eq!(wine.wineserver.as_deref(), Some("/opt/proton/wineserver"));
     assert_eq!(prefix, PathBuf::from("/prefixes/ext-game"));
+}
+
+#[tokio::test]
+async fn missing_helper_only_holds_extension_downloads() {
+    let temp = tempfile::tempdir().unwrap();
+    let host = irori_extensions::ExtHostManager::with_binary_path(temp.path().join("absent"));
+    let store = Runner::extension("example.paused").unwrap();
+    assert!(!runtime_holds_download(&host, &store));
+    assert!(host.check_host().await.is_err());
+    assert!(runtime_holds_download(&host, &store));
+    assert!(!runtime_holds_download(&host, &Runner::Steam));
 }

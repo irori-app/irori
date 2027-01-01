@@ -1,0 +1,14 @@
+{
+  "manifest_version": 1,
+  "id": "example.pulso",
+  "name": "Pulso",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "collection.filter"
+  ],
+  "permissions": {
+    "library_read": true
+  }
+}

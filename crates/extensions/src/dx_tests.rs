@@ -194,11 +194,55 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
             .cloned()
             .collect::<BTreeSet<_>>()
     };
-    let permissions = serde_json::to_value(ExtensionPermissions::default()).unwrap();
+    // Optional grants are absent from older signed manifests. Exercise both
+    // their non-empty wire keys and their actual default values.
+    let populated = serde_json::to_value(ExtensionPermissions {
+        library_write: true,
+        collections_read: true,
+        collections_write: true,
+        achievements_read: true,
+        achievements_write: true,
+        sessions_read: true,
+        sessions_write: true,
+        downloads_read: true,
+        downloads_control: true,
+        game_events: true,
+        peers: vec!["demo.status@1".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    let mut permissions = serde_json::to_value(ExtensionPermissions::default()).unwrap();
+    for (key, value) in populated.as_object().unwrap() {
+        if permissions.get(key).is_none() {
+            permissions[key] = if value.is_array() {
+                serde_json::json!([])
+            } else {
+                serde_json::json!(false)
+            };
+        }
+    }
+    assert_eq!(
+        serde_json::from_value::<ExtensionPermissions>(permissions.clone()).unwrap(),
+        ExtensionPermissions::default()
+    );
     let declared = &props["permissions"]["properties"];
     assert_eq!(keys(declared), keys(&permissions));
     assert_eq!(keys(&permissions), fields("ExtensionPermissions"));
     assert_eq!(keys(props), fields("ExtensionManifest"));
+    assert_eq!(
+        keys(&props["commands"]["items"]["properties"]),
+        fields("CommandSpec")
+    );
+    let compass: Value = serde_json::from_str(include_str!(
+        "../../../examples/extensions/compass/extension.json"
+    ))
+    .unwrap();
+    let manifest: crate::ExtensionManifest = serde_json::from_value(compass.clone()).unwrap();
+    manifest.validate_commands().unwrap();
+    assert_eq!(
+        serde_json::to_value(&manifest.commands).unwrap(),
+        compass["commands"]
+    );
     for (name, value) in permissions.as_object().unwrap() {
         assert_eq!(value, &declared[name]["default"]);
         let ts_type = match name.as_str() {
@@ -212,13 +256,19 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
     for event in events.as_array().unwrap() {
         let name = event.as_str().unwrap();
         assert!(dts.contains(&format!("| \"{name}\"")));
-        assert_ne!(
-            irori_helper_ipc::extension_events::observed_hook_bit(name),
-            0
+        assert_eq!(
+            irori_helper_ipc::extension_events::observed_hook_bit(name) == 0,
+            irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name)
         );
     }
-    assert_eq!(events.as_array().unwrap().len(), 7);
-    for slot in declared["ui_slots"]["items"]["enum"].as_array().unwrap() {
+    assert_eq!(
+        events.as_array().unwrap().len(),
+        7 + irori_helper_ipc::extension_events::GAME_EVENTS.len()
+    );
+    let slots = &declared["ui_slots"]["items"]["anyOf"];
+    assert_eq!(slots[1]["pattern"], "^slot:[a-z0-9_.-]{1,48}$");
+    assert!(dts.contains("`slot:${string}`"));
+    for slot in slots[0]["enum"].as_array().unwrap() {
         let slot: crate::UiSlotKind = serde_json::from_value(slot.clone()).unwrap();
         assert!(dts.contains(&format!("| \"{}\"", slot.as_str())));
     }
@@ -234,8 +284,10 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
         // Controls are optional. Require parity for the complete public
         // schema and every field actually emitted by each starter.
         let mut expected = keys(props);
-        if !actual.contains("options") {
-            expected.remove("options");
+        for optional in ["options", "commands"] {
+            if !actual.contains(optional) {
+                expected.remove(optional);
+            }
         }
         assert_eq!(expected, actual);
         let defs = &schema["$defs"];
@@ -264,4 +316,29 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
         assert_eq!(manifest, installed);
         assert_eq!(bundle, source);
     }
+}
+
+#[test]
+fn exclude_local_fixtures_secrets_and_nested_archives_from_distribution() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("community.private");
+    handle_ext_new(&dir, ExtensionKind::Collection).unwrap();
+    std::fs::create_dir(dir.join("fixtures")).unwrap();
+    for name in [
+        "fixtures/data.json",
+        "input.json",
+        "RESPONSEs.json",
+        "tokens.json",
+        "signing.key",
+        "TEST.ZIP",
+        "secrets.json",
+        "release.json",
+        "demo.test.js",
+    ] {
+        std::fs::write(dir.join(name), "private").unwrap();
+    }
+    std::fs::write(dir.join("assets.json"), "{}").unwrap();
+    let files = collect_package_files(&dir).unwrap();
+    assert!(files.iter().any(|(name, _)| name == "assets.json"));
+    assert_eq!(files.len(), 5);
 }

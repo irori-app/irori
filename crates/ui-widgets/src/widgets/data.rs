@@ -13,6 +13,8 @@ pub(super) struct Reading {
     pub percent: Vec<Option<u16>>,
     pub missing: bool,
     pub series: Vec<u16>,
+    pub metric: Option<u32>,
+    pub caption: Option<String>,
     pub graphic: Option<Arc<gpui_kit::Image>>,
     pub graphic_hash: Option<u64>,
 
@@ -404,6 +406,8 @@ impl Live {
                             && bind.is_some_and(|b| b.series)
                         {
                             r.series = e.series.clone();
+                            r.metric = e.metric;
+                            r.caption = e.caption.clone();
                         }
                     }
                     let query = bind.and_then(|b| b.query.as_ref());

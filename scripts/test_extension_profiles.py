@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 import wave
 
+import extension_catalog as catalog
 import extension_profiles as profiles
 
 
@@ -46,6 +47,29 @@ class ExtensionProfiles(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "refusing timings"):
                     profiles.measure_list(Path("irori"), root, 1)
                 self.assertFalse((root / "list.json").exists())
+
+
+class SourceCatalog(unittest.TestCase):
+    def test_index_and_version_changes(self):
+        entries = catalog.source_index(catalog.ROOT)
+        self.assertEqual(entries, json.loads((catalog.ROOT / catalog.INDEX).read_text("utf-8")))
+        self.assertTrue({"irori." + x for x in ("pulse", "backlog", "insights", "bridge", "community")} <= entries.keys())
+        item = entries["irori.pulse"].copy()
+        item["permissions"] = {}
+        with self.assertRaises(ValueError):
+            catalog.check_updates(entries, {"irori.pulse": item})
+        item["version"] = "9999.0.0"
+        catalog.check_updates(entries, {"irori.pulse": item})
+
+    def test_unexpected_files_never_enter_index(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "official").mkdir()
+            project = root / "community" / "community.lantern"
+            project.mkdir(parents=True)
+            (project / "secrets.txt").write_text("example", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                catalog.source_index(root)
 
 
 if __name__ == "__main__":

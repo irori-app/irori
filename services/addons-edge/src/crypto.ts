@@ -271,7 +271,7 @@ export async function verifyAuthJwt(
     sub,
     provider,
     account_created_at: accountCreatedAt,
-    token_type: tokenType,
+    token_type: expectedType,
     iat,
     exp,
     jti,

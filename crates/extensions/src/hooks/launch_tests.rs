@@ -114,6 +114,7 @@ fn mock_manager() -> (ExtHostManager, Arc<LaunchMockState>) {
 
 fn manifest(id: &str, pre_launch_hook: bool) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,

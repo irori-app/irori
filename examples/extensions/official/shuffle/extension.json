@@ -1,0 +1,55 @@
+{
+  "manifest_version": 1,
+  "id": "irori.shuffle",
+  "name": "Irori Shuffle",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "ui_slots": [
+      "sidebar_page"
+    ]
+  },
+  "commands": [
+    {
+      "target": "palette",
+      "action_id": "refresh",
+      "label": "Pick a random game",
+      "labels": {
+        "pt_BR": "Sortear um jogo"
+      }
+    }
+  ],
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "language",
+        "label": {
+          "en": "Language",
+          "pt_BR": "Idioma"
+        },
+        "target": "setting",
+        "control": {
+          "type": "select",
+          "default": "en",
+          "choices": [
+            {
+              "value": "en",
+              "label": "English"
+            },
+            {
+              "value": "pt_BR",
+              "label": "Português (Brasil)"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

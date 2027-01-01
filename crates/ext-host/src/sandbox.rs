@@ -435,6 +435,9 @@ fn eval_prelude_and_bundle<'js>(
             delete globalThis.__irori_settings_json;
             globalThis.irori = Object.freeze({
                 settings: Object.freeze(settings),
+                capabilities() {
+                    return Object.freeze({ api: 1, collectionValues: true, paletteSearch: true, desktopReview: true });
+                },
                 registerHook(name, fn) {
                     if (typeof name !== 'string' || typeof fn !== 'function') {
                         throw new TypeError('registerHook(name, fn) requires a string and function');

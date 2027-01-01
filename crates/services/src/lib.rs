@@ -73,6 +73,8 @@ pub(crate) use irori_platform::inhibit;
 #[path = "launch_support/installer_run.rs"]
 mod installer_run;
 pub use irori_services_userdata::journal;
+mod extension_downloads;
+mod extension_library;
 #[path = "system/keyring_unlock.rs"]
 mod keyring_unlock;
 mod library;
@@ -266,7 +268,7 @@ pub struct Inner {
     /// so concurrent rebuilds cannot overwrite newer state with an older snapshot.
     library_rebuild: Mutex<()>,
     downloads: Mutex<downloads::QueueState>,
-    downloads_wake: Notify,
+    downloads_wake: Arc<Notify>,
     local_tasks: Mutex<local_tasks::LocalTasksState>,
     files: Mutex<files::FilesState>,
     files_wake: Notify,
@@ -372,8 +374,7 @@ impl Backend {
         Self::start_with(make_stores, true, false)
     }
 
-    /// Like [`Backend::start`] for UI tests: the app's state, models and
-    /// workers, without what would reach outside the test. No connectivity
+    /// Start isolated UI tests with local models and workers. No connectivity
     /// probe (the backend counts as online), no update, compatibility-data,
     /// sync or store refresh at start, no periodic tasks, no clip shortcut,
     /// Sunshine or graphics-preference watch. The first library build is the
@@ -422,9 +423,7 @@ impl Backend {
         if !isolated {
             settings.drive_network_policy();
         }
-        // On a brand-new desktop install (outside Steam Game Mode), keep local
-        // Steam detection off until the user opts in during onboarding, Stores,
-        // or Accounts. Existing configs, tests, and Game Mode stay unaffected.
+        // Fresh desktop installs defer Steam detection until the user opts in.
         if interactive
             && !isolated
             && settings.is_fresh_install()
@@ -438,6 +437,8 @@ impl Backend {
         };
         let paths = irori_core::Paths::get();
         let ext_host = Arc::new(irori_extensions::ExtHostManager::for_paths(paths));
+        let downloads_wake = Arc::new(Notify::new());
+        ext_host.notify_on_recovery(downloads_wake.clone());
         let stores = irori_extensions::ExtHostManager::scope_current(&ext_host, || {
             make_stores(bus.clone(), settings_fn)
         });
@@ -500,7 +501,7 @@ impl Backend {
             library,
             library_rebuild: Mutex::new(()),
             downloads: Mutex::new(downloads::QueueState::load()),
-            downloads_wake: Notify::new(),
+            downloads_wake,
             local_tasks: Mutex::new(local_tasks::LocalTasksState::default()),
             files: Mutex::new(files::FilesState::default()),
             files_wake: Notify::new(),
@@ -548,6 +549,7 @@ impl Backend {
             packs: settings::PacksService::for_paths(paths),
             bus,
         }));
+        extension_library::bind(&backend);
         backend.wire_satellites();
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
             backend: backend.clone(),
@@ -566,7 +568,6 @@ impl Backend {
         Ok(backend)
     }
 
-    /// Run a future on the backend runtime.
     /// Spawn a type-erased `()` future on the backend runtime without
     /// monomorphizing Tokio's task harness per call site.
     pub fn spawn_erased(
@@ -676,15 +677,6 @@ impl Backend {
     pub fn store_manages_installs_directly(&self, runner: &Runner) -> bool {
         let caps = self.store_capabilities(runner);
         caps.manages_installs && !caps.has_client
-    }
-
-    pub(crate) fn is_extension_download_held(&self, runner: &Runner) -> bool {
-        let Some(ext_id) = runner.extension_id() else {
-            return false;
-        };
-        self.boot_guard.is_suppressed()
-            || self.ext_host.is_suppressed()
-            || self.pending_consent_extensions.read().contains(ext_id)
     }
 
     /// Whether Irori may use the network now: the connection works and the

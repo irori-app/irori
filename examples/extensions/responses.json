@@ -1,0 +1,16 @@
+{
+    "https://api.github.com/repos/irori-app/irori/releases?per_page=10": [
+        {
+            "id": 11,
+            "name": "Demo",
+            "body": "Sample news",
+            "html_url": "https://github.com/irori-app/irori/releases/tag/v1"
+        }
+    ],
+    "https://store.steampowered.com/appreviews/123?json=1&language=all&num_per_page=0": {
+        "query_summary": {
+            "total_reviews": 5,
+            "total_positive": 4
+        }
+    }
+}

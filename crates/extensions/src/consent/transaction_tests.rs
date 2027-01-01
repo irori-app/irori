@@ -140,3 +140,30 @@ fn staging_and_recovery_reject_symlinks() {
     assert!(store.stage_upgrade(&src).is_err());
     assert_eq!(store.verify_installed_before_spawn(ID).unwrap().1, "v1");
 }
+
+#[test]
+fn interrupted_upgrade_never_reactivates_a_revoked_predecessor() {
+    let (tmp, store, active) = fixture();
+    store.block_catalog_version(ID, "1.0.0").unwrap();
+    let dir = journal(store.layout(), ID);
+    let stage = dir.join("next");
+    let manifest = write_ext_dir(&stage, ID, "2.0.0", &Default::default(), "v2");
+    let next = store.next_grant(&manifest, sha256_hex(b"v2")).unwrap();
+    json_store::write(
+        &dir.join("intent.json"),
+        &Intent {
+            next,
+            pending: false,
+            replace: true,
+        },
+    )
+    .unwrap();
+    fs::rename(&active, dir.join("previous")).unwrap();
+    fs::rename(&stage, &active).unwrap();
+    drop(store);
+    let store = ConsentStore::new(ExtensionStorageLayout::under(tmp.path()));
+    store.recover_changes();
+    assert!(!dir.exists());
+    assert_eq!(store.read_grant(ID).unwrap().unwrap().version, "1.0.0");
+    assert!(store.verify_installed_before_spawn(ID).is_err());
+}

@@ -657,6 +657,8 @@ fn matches_query(entry: &CatalogPackEntry, query_lower: &str, locale: &str) -> b
             e.description.as_deref()
         });
     contains_ascii_ci(localized_desc, query_lower)
+        || (entry.kind == AddonKind::Extension
+            && crate::view::gallery::matches_task(&entry.id, query_lower, localized_desc))
 }
 
 /// Responsive catalog grid column count across narrow, `16:10`, `16:9`, `21:9`,

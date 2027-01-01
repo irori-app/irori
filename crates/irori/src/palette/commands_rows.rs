@@ -435,11 +435,35 @@ fn append_picked_and_artwork_commands(b: &mut super::commands::CmdList<'_>, cx: 
         );
     }
     #[cfg(feature = "feature-extensions")]
-    append_trial_commands(b, cx);
+    append_extension_commands(b, cx);
 }
 
 #[cfg(feature = "feature-extensions")]
-fn append_trial_commands(b: &mut super::commands::CmdList<'_>, cx: &App) {
+fn append_extension_commands(b: &mut super::commands::CmdList<'_>, cx: &App) {
+    for action in irori_extensions_ui::slot_host::palette_commands(cx) {
+        b.push(
+            Entry::new()
+                .label(action.label.clone())
+                .icon(IconName::Puzzle)
+                .window_only(),
+            PaletteTarget::ExtensionCommand(action),
+        );
+    }
+    for preset in super::collection_presets::collection_presets(cx) {
+        let icon = if preset.selected {
+            IconName::Check
+        } else {
+            IconName::Puzzle
+        };
+        b.push(
+            Entry::new()
+                .label(preset.label.clone())
+                .help(irori_ui::i18n::t("addons.label.collections"))
+                .icon(icon)
+                .window_only(),
+            PaletteTarget::ExtensionCollection(preset),
+        );
+    }
     let state = irori_extensions_ui::trial_bar::current_trial_state(cx);
     if !state.is_visible() {
         return;

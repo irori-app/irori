@@ -180,6 +180,16 @@ pub async fn approve_and_install_extension(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ExtensionGrant> {
+    install_candidate(candidate, backend, port, None).await
+}
+
+/// Local imports cannot inherit the provenance of a previously signed archive.
+pub(crate) async fn install_candidate(
+    candidate: StagedExtensionCandidate,
+    backend: Backend,
+    port: Option<ExtensionStoreBuilder>,
+    catalog_sha: Option<String>,
+) -> Result<ExtensionGrant> {
     let is_store = candidate.report.permissions.store_adapter;
     let consent = consent_store(&backend);
     let is_upgrade = candidate.report.previous.is_some();
@@ -189,7 +199,14 @@ pub async fn approve_and_install_extension(
     }
     let grant = backend
         .spawn_blocking(move || {
-            let result = consent.install_reviewed(&candidate.staging_dir, &candidate.report);
+            let result = match catalog_sha {
+                Some(hash) => consent.install_reviewed_from_catalog(
+                    &candidate.staging_dir,
+                    &candidate.report,
+                    &hash,
+                ),
+                None => consent.install_reviewed(&candidate.staging_dir, &candidate.report),
+            };
             candidate.cleanup();
             result
         })
@@ -218,17 +235,13 @@ pub async fn toggle_extension(
 ) -> Result<ToggleOutcome> {
     let _edit = backend.ext_host.dev_edit().await;
     if enable {
-        let consent = consent_store(&backend);
-        let check_id = ext_id.clone();
-        backend
-            .spawn_blocking(move || consent.verify_installed_before_spawn(&check_id).map(|_| ()))
-            .await
-            .context("verify extension grant task failed")??;
+        let manifest = verified_manifest(&ext_id, &backend).await?;
         backend.ext_host.reset_kill_switch(&ext_id);
         if is_store_adapter && !backend.ext_host.is_suppressed() {
             register_installed_store(&ext_id, &backend, port).await?;
         }
         enable_in_settings(&backend, &ext_id, true);
+        backend.ext_host.index_installed_subscriptions(manifest);
         Ok(ToggleOutcome::Enabled)
     } else {
         if is_store_adapter
@@ -302,6 +315,10 @@ pub async fn set_host_revoked(
         }
         register_installed_store(&ext_id, &backend, port).await?;
     }
+    if is_enabled && backend.ext_host.dev_session_grant(&ext_id).is_none() {
+        let manifest = verified_manifest(&ext_id, &backend).await?;
+        backend.ext_host.index_installed_subscriptions(manifest);
+    }
     Ok(grant)
 }
 
@@ -325,9 +342,7 @@ async fn refresh_installed(
         }
         backend.ext_host.unload_extension(id).await?;
     }
-    if store
-        && !backend.ext_host.is_suppressed()
-        && !backend.ext_host.is_auto_disabled(id)
+    if !backend.ext_host.is_auto_disabled(id)
         && backend
             .settings
             .app()
@@ -335,7 +350,11 @@ async fn refresh_installed(
             .iter()
             .any(|v| v == id)
     {
-        register_installed_store(id, backend, port).await?;
+        if store && !backend.ext_host.is_suppressed() {
+            register_installed_store(id, backend, port).await?;
+        }
+        let manifest = verified_manifest(id, backend).await?;
+        backend.ext_host.index_installed_subscriptions(manifest);
     }
     Ok(())
 }
@@ -385,17 +404,13 @@ pub async fn reset_kill_switch(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<()> {
-    let consent = consent_store(&backend);
-    let check_id = ext_id.clone();
-    backend
-        .spawn_blocking(move || consent.verify_installed_before_spawn(&check_id).map(|_| ()))
-        .await
-        .context("verify extension grant task failed")??;
+    let manifest = verified_manifest(&ext_id, &backend).await?;
     backend.ext_host.reset_kill_switch(&ext_id);
     if is_store_adapter && !backend.ext_host.is_suppressed() {
         register_installed_store(&ext_id, &backend, port).await?;
     }
     enable_in_settings(&backend, &ext_id, true);
+    backend.ext_host.index_installed_subscriptions(manifest);
     Ok(())
 }
 
@@ -498,6 +513,22 @@ pub async fn approve_dev_extension(
     Ok(report)
 }
 
+async fn verified_manifest(
+    id: &str,
+    backend: &Backend,
+) -> Result<irori_extensions::ExtensionManifest> {
+    let consent = consent_store(backend);
+    let id = id.to_string();
+    backend
+        .spawn_blocking(move || {
+            consent
+                .verify_installed_before_spawn(&id)
+                .map(|(manifest, _, _)| manifest)
+        })
+        .await
+        .context("verify extension grant task failed")?
+}
+
 async fn register_installed_store(
     ext_id: &str,
     backend: &Backend,
@@ -526,4 +557,46 @@ fn enable_in_settings(backend: &Backend, ext_id: &str, enable: bool) {
             s.enabled_extensions.retain(|id| id != ext_id);
         }
     });
+}
+
+/// Record critical decisions before unloading live workers. The receipt stays
+/// beside the grant even when the next start is offline. Never delete data.
+pub(crate) async fn enforce_revocations(
+    backend: &Backend,
+    installed: &[irori_packs::InstalledAddonRef],
+    revoked: &[irori_packs::RevocationEntry],
+) -> Result<bool> {
+    if revoked.is_empty() {
+        return Ok(false);
+    }
+    let mut changed = false;
+    let _edit = backend.ext_host.dev_edit().await;
+    for ext in installed.iter().filter(|ext| {
+        ext.kind == irori_packs::AddonKind::Extension
+            && irori_packs::find_critical_revocation(&ext.id, &ext.version, revoked).is_some()
+    }) {
+        let store = consent_store(backend);
+        let (id, version) = (ext.id.clone(), ext.version.clone());
+        let block = backend
+            .spawn_blocking(move || store.block_catalog_version(&id, &version))
+            .await?;
+        let enabled = backend
+            .settings
+            .app()
+            .enabled_extensions
+            .iter()
+            .any(|id| id == &ext.id);
+        if enabled {
+            enable_in_settings(backend, &ext.id, false);
+        }
+        backend.ext_host.clear_dev_session_grant(&ext.id);
+        backend.ext_host.unload_extension(&ext.id).await?;
+        if let Some(runner) = Runner::extension(&ext.id)
+            && let Err(e) = backend.stores_registry().unregister_store(&runner).await
+        {
+            tracing::warn!("revocation: could not detach adapter: {e:#}");
+        }
+        changed |= block? || enabled;
+    }
+    Ok(changed)
 }

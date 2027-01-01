@@ -286,5 +286,51 @@
       "played_secs": 90
     },
     "output": null
+  },
+  {
+    "key": "game.started",
+    "grant": "game_events",
+    "ms": 1500,
+    "input": {
+      "key": "steam:42",
+      "runner": "steam",
+      "app_name": "42"
+    },
+    "output": null
+  },
+  {
+    "key": "game.exited",
+    "grant": "game_events",
+    "ms": 1500,
+    "input": {
+      "key": "steam:42",
+      "runner": "steam",
+      "app_name": "42",
+      "seconds": 90,
+      "crashed": false
+    },
+    "output": null
+  },
+  {
+    "key": "game.installed",
+    "grant": "game_events",
+    "ms": 1500,
+    "input": {
+      "key": "steam:42",
+      "runner": "steam",
+      "app_name": "42"
+    },
+    "output": null
+  },
+  {
+    "key": "game.updated",
+    "grant": "game_events",
+    "ms": 1500,
+    "input": {
+      "key": "steam:42",
+      "runner": "steam",
+      "app_name": "42"
+    },
+    "output": null
   }
 ]

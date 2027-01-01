@@ -1,0 +1,57 @@
+{
+  "manifest_version": 1,
+  "id": "irori.pin",
+  "name": "Irori Pin",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "collections_read": true,
+    "collections_write": true,
+    "ui_slots": [
+      "game_page_section"
+    ]
+  },
+  "commands": [
+    {
+      "target": "game_menu",
+      "action_id": "pin",
+      "label": "Add to Irori Pin",
+      "labels": {
+        "pt_BR": "Adicionar ao Irori Pin"
+      }
+    }
+  ],
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "language",
+        "label": {
+          "en": "Language",
+          "pt_BR": "Idioma"
+        },
+        "target": "setting",
+        "control": {
+          "type": "select",
+          "default": "en",
+          "choices": [
+            {
+              "value": "en",
+              "label": "English"
+            },
+            {
+              "value": "pt_BR",
+              "label": "Português (Brasil)"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

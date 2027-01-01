@@ -1,0 +1,399 @@
+{
+  "irori.atlas": {
+    "api_version": "1",
+    "events": [
+      "collection.filter",
+      "ui.slot"
+    ],
+    "name": "Irori Atlas",
+    "permissions": {
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "993b4b0029761f45dbcf49c815c1eada2986a657f6f84bb5e2865f3738e3cf84",
+      "index.js": "86fe4d7c0811ff24a1bac93d116cc1c21062440954b8059ef05f811ff55db213"
+    },
+    "source": "official/atlas",
+    "version": "1.0.0"
+  },
+  "irori.backlog": {
+    "api_version": "1",
+    "events": [
+      "collection.filter",
+      "ui.slot"
+    ],
+    "name": "Irori Backlog",
+    "permissions": {
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "2a3fb4e27e95ccfa7cd2fdc6894ffda936dc92195666ded22bcba5373afbb0bf",
+      "index.js": "e11d4a80a328cedacd8dddb99741f7935c0a4085ab5fec77aad66cc3a70f87ad"
+    },
+    "source": "official/backlog",
+    "version": "1.0.0"
+  },
+  "irori.bandwidth": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Bandwidth",
+    "permissions": {
+      "downloads_read": true,
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "fb9598cec8e23b4bbed6eddb96311090ea0c4d848e397dd031e2227c5d84071f",
+      "index.js": "9669b442ebb8adbee7b082d99e86270bfe83b37cbec4938bdcd87e35af98d539"
+    },
+    "source": "official/bandwidth",
+    "version": "1.0.0"
+  },
+  "irori.bridge": {
+    "api_version": "1",
+    "events": [
+      "ui.slot"
+    ],
+    "name": "Irori Bridge",
+    "permissions": {
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "753434e7eef190a37beed467de971f5e82a618e1d8bcdee4c679fadf8c5ba05f",
+      "index.js": "98004df6bd9dbb8e37dd916fc63be60b503f1711e9c5060a8a9fbb33306f3245"
+    },
+    "source": "official/bridge",
+    "version": "1.0.0"
+  },
+  "irori.community": {
+    "api_version": "1",
+    "events": [
+      "feed.items"
+    ],
+    "name": "Irori Community",
+    "permissions": {
+      "hosts": [
+        "https://api.github.com",
+        "https://github.com"
+      ]
+    },
+    "sha256": {
+      "extension.json": "5520a58596d0c8e6ae0faec163d170be4f20423d79e70a4d7ca26c6dc4198c76",
+      "index.js": "e47105a3f11fda1f15b62de71286b4d89c3d3a2fdf339673289285ae28208210"
+    },
+    "source": "official/community",
+    "version": "1.0.0"
+  },
+  "irori.compass": {
+    "api_version": "1",
+    "events": [
+      "collection.filter"
+    ],
+    "name": "Irori Compass",
+    "permissions": {
+      "library_read": true
+    },
+    "sha256": {
+      "extension.json": "09c07282bfca6e23e087af1176cae636238c4e4443720111157f1e5ccaa6bb3c",
+      "index.js": "ed463817ea2338232893b38392a0a1e35e774fd60ffbfdd8a9ad87b04ff1cdae"
+    },
+    "source": "official/compass",
+    "version": "1.0.0"
+  },
+  "irori.copies": {
+    "api_version": "1",
+    "events": [
+      "collection.filter"
+    ],
+    "name": "Irori Copies",
+    "permissions": {
+      "library_read": true
+    },
+    "sha256": {
+      "extension.json": "87db14b296bd231bdba73b7144bb2a080491334c688dfae036224b3b77f18351",
+      "index.js": "e14087bdff80d98dae912e43736717cfe3862cdcd19fee99df365dd1c81fe3c1"
+    },
+    "source": "official/copies",
+    "version": "1.0.0"
+  },
+  "irori.couch": {
+    "api_version": "1",
+    "events": [
+      "collection.filter"
+    ],
+    "name": "Irori Couch",
+    "permissions": {
+      "library_read": true
+    },
+    "sha256": {
+      "extension.json": "3bc7a6a5cb4aca7966de967bc8ee30601213faabf69a5317e17919ee7983fa9e",
+      "index.js": "f9cceb453721f38f8a6b41110dcd6c3247dcc3c54e1bc13af8d9b76fa856a2ba"
+    },
+    "source": "official/couch",
+    "version": "1.0.0"
+  },
+  "irori.curator": {
+    "api_version": "1",
+    "events": [
+      "collection.filter"
+    ],
+    "name": "Irori Curator",
+    "permissions": {
+      "library_read": true
+    },
+    "sha256": {
+      "extension.json": "ae6164f5e636e690f999811a9533b4213eb0d2de74155c05e86fbd20b1c1b727",
+      "index.js": "01e68fe6f51816c7d5b1a1e36c7e97e58948c32416570db7577439b4148815d4"
+    },
+    "source": "official/curator",
+    "version": "1.0.0"
+  },
+  "irori.highlights": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Highlights",
+    "permissions": {
+      "achievements_read": true,
+      "library_read": true,
+      "sessions_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "d88e7ba697eef4a632c6f5b6eb4c31a434a9cf6bcd4fd28f9d5674b3d025f90d",
+      "index.js": "7ce9540b34f111c8bec23c4efd38476ac1ac524d68da3e5cae2a92f48d9954c1"
+    },
+    "source": "official/highlights",
+    "version": "1.0.0"
+  },
+  "irori.insights": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Insights",
+    "permissions": {
+      "hosts": [
+        "https://store.steampowered.com"
+      ],
+      "library_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "5317069436f69bd71722baf96c3d89a2396f85179a6b008e5d086dbad116a622",
+      "index.js": "a24529544895f7204b88c0e4cc9ba58759c93ee21e5e254c715403ba908a9862"
+    },
+    "source": "official/insights",
+    "version": "1.0.0"
+  },
+  "irori.journal": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Journal",
+    "permissions": {
+      "library_read": true,
+      "sessions_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "da55048e7deb0b9b20372810d31f677634e58500dfb868cd018c135d495dc1d4",
+      "index.js": "99178aecf6ba8d9fbebb548432ac0fa0716e5eaefb84a3cdcdff14cfafd333f2"
+    },
+    "source": "official/journal",
+    "version": "1.0.0"
+  },
+  "irori.laurels": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Laurels",
+    "permissions": {
+      "achievements_read": true,
+      "library_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "41da1fc9c0ddf4583138a2f4df1735090f031454aad268778231e19c6db63bfb",
+      "index.js": "c12a9b145868a2a299298d99f73693067299201481d649a366deb8a234f742bb"
+    },
+    "source": "official/laurels",
+    "version": "1.0.0"
+  },
+  "irori.milestone": {
+    "api_version": "1",
+    "events": [
+      "collection.filter",
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Milestone",
+    "permissions": {
+      "library_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "c457cc391b84ed5d67b27e4149d5de2d1057be023c5b43a32878773dabee91d6",
+      "index.js": "4d4617f15045475ec39f467a9989d5a024f2479a4d07c8235119cb1d50780e91"
+    },
+    "source": "official/milestone",
+    "version": "1.0.0"
+  },
+  "irori.pin": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Pin",
+    "permissions": {
+      "collections_read": true,
+      "collections_write": true,
+      "library_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "9545ff4891a89767a4ec2c52c18e0500a42b26101693cbecd9bd91456ff33ffe",
+      "index.js": "050b1ca2719657f5b48f999ba7942a47ebbb54658b24d2bb4bcf9c5ca617cca0"
+    },
+    "source": "official/pin",
+    "version": "1.0.0"
+  },
+  "irori.pulse": {
+    "api_version": "1",
+    "events": [
+      "collection.filter",
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Pulse",
+    "permissions": {
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "ef9ce8913fa2ff13a8c0c05f966bac9ab719c00a7b2a78da1c5066743782bd61",
+      "index.js": "e22dd37eebb10ac06fb9cd3d8ca456cadf9efd32c29c00a54cc2a3a8352a6656"
+    },
+    "source": "official/pulse",
+    "version": "1.0.0"
+  },
+  "irori.queue": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Queue",
+    "permissions": {
+      "downloads_control": true,
+      "downloads_read": true,
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "48e7dc390166483f9f0cad776bc552dc5bd7c21b4cfc30b9dcb0e2df238c787c",
+      "index.js": "ec4fd6154f6d75a81939036aa8403a950fcf22327bf81ffbd52a167d049bc8e2"
+    },
+    "source": "official/queue",
+    "version": "1.0.0"
+  },
+  "irori.rhythm": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Rhythm",
+    "permissions": {
+      "library_read": true,
+      "sessions_read": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "99dc24525ce3bd1572d22d2300c78a59b413f04cad6beddecf133d059d45f286",
+      "index.js": "8b81fb33b4c30e0f9d129f842c49d98c601a393b43f4f9aacf2a831c41cbb34a"
+    },
+    "source": "official/rhythm",
+    "version": "1.0.0"
+  },
+  "irori.scorecard": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Scorecard",
+    "permissions": {
+      "library_read": true,
+      "library_write": true,
+      "ui_slots": [
+        "game_page_section"
+      ]
+    },
+    "sha256": {
+      "extension.json": "05d95e7255afee137abedef9af0cbdd6e004295df67dc3f0324b5fd00f529ab9",
+      "index.js": "f3559ad370816ad947d7cd34b09085b985d97c28b54610208748ca4413613ae2"
+    },
+    "source": "official/scorecard",
+    "version": "1.0.0"
+  },
+  "irori.shuffle": {
+    "api_version": "1",
+    "events": [
+      "ui.slot",
+      "ui.action"
+    ],
+    "name": "Irori Shuffle",
+    "permissions": {
+      "library_read": true,
+      "ui_slots": [
+        "sidebar_page"
+      ]
+    },
+    "sha256": {
+      "extension.json": "e329ff0acdc463452581bbfdc101bf687788d4263c1b4c247b2810bc84d74f2e",
+      "index.js": "3ad69f7701a492ad929eaff73a74117edf0296dceb2f59961f9318b42f920451"
+    },
+    "source": "official/shuffle",
+    "version": "1.0.0"
+  }
+}

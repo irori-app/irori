@@ -82,6 +82,7 @@ fn build_signed_pack_entry(
         sha256,
         package_signature: sig.to_base64(),
         package_key_id: None,
+        permissions: None,
         size_bytes: bytes.len() as u64,
         seed: Some(seed_with_accent(accent)),
         preview_url: None,

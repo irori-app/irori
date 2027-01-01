@@ -1,0 +1,47 @@
+{
+  "manifest_version": 1,
+  "id": "irori.queue",
+  "name": "Irori Queue",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "downloads_read": true,
+    "downloads_control": true,
+    "ui_slots": [
+      "sidebar_page"
+    ]
+  },
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "language",
+        "label": {
+          "en": "Panel language",
+          "pt_BR": "Idioma do painel"
+        },
+        "target": "setting",
+        "control": {
+          "type": "select",
+          "default": "en",
+          "choices": [
+            {
+              "value": "en",
+              "label": "English"
+            },
+            {
+              "value": "pt_BR",
+              "label": "Português (Brasil)"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

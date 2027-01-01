@@ -26,6 +26,9 @@ impl WorkerPool {
         manifest: &ExtensionManifest,
         source: &str,
     ) -> Result<()> {
+        if let Some(consent) = self.consent_store() {
+            consent.ensure_allowed(&manifest.id, &manifest.version)?;
+        }
         let key = WorkerKey::new(manifest.id.clone(), "@irori/dev-check");
         let _reservation = {
             let mut state = self.state.lock();

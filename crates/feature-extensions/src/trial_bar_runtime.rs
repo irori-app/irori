@@ -215,7 +215,29 @@ pub(crate) fn now_unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
-pub(crate) use irori_extensions::catalog_download::fetch_bounded_bytes;
+/// Offline mode blocks all remote work. A rehearsal reads only local files,
+/// so the rest of Irori can stay offline throughout the exercise.
+pub(crate) fn catalog_offline() -> bool {
+    irori_extensions::catalog_download::working_offline()
+        && !irori_packs::catalog::rehearsal_enabled()
+}
+
+/// The rehearsal binary reads only the test repository. A missing file never
+/// falls through to the network. Release clients keep the HTTPS checks.
+pub(crate) async fn fetch_bounded_bytes(
+    url: &str,
+    limit: usize,
+    artifact: bool,
+) -> Result<Vec<u8>> {
+    if irori_packs::catalog::rehearsal_enabled() {
+        let url = url.to_owned();
+        return tokio::task::spawn_blocking(move || {
+            irori_packs::catalog::rehearsal_bytes(&url, limit)
+        })
+        .await?;
+    }
+    irori_extensions::catalog_download::fetch_bounded_bytes(url, limit, artifact).await
+}
 
 /// Fetch and verify `catalog.json` + optional unsigned `metrics.json` off-thread.
 pub(crate) async fn fetch_and_verify_catalog(
@@ -262,11 +284,16 @@ pub(crate) async fn fetch_and_verify_catalog(
         Ok(v) => Arc::new(v),
         Err(e) => return CatalogRefreshOutcome::CatalogError(e),
     };
-    let m_url = format!("{base_url}/v1/metrics.json");
-    let metrics = fetch_bounded_bytes(&m_url, MAX_METRICS_BYTES, false)
-        .await
-        .ok()
-        .and_then(|b| parse_metrics_bytes(&b).ok());
+    let metrics = if let Some(url) = option_env!("IRORI_ADDONS_METRICS_URL")
+        .filter(|url| !url.is_empty() && !irori_packs::catalog::rehearsal_enabled())
+    {
+        fetch_bounded_bytes(url, MAX_METRICS_BYTES, false)
+            .await
+            .ok()
+            .and_then(|b| parse_metrics_bytes(&b).ok())
+    } else {
+        None
+    };
     let mut installed: Vec<InstalledAddonRef> = packs
         .inventory()
         .entries()

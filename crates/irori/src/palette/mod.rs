@@ -171,6 +171,10 @@ pub(crate) enum PaletteTarget {
     AppUpdateTerminal,
     OpenAddons,
     #[cfg(feature = "feature-extensions")]
+    ExtensionCommand(irori_extensions_ui::slot_host::SidebarCommand),
+    #[cfg(feature = "feature-extensions")]
+    ExtensionCollection(collection_presets::CollectionPreset),
+    #[cfg(feature = "feature-extensions")]
     ToggleTrialCompare,
     #[cfg(feature = "feature-extensions")]
     DiscardTrial,
@@ -235,6 +239,8 @@ impl Palette {
     }
 }
 
+#[cfg(feature = "feature-extensions")]
+mod collection_presets;
 mod commands;
 mod commands_rows;
 pub(crate) mod desktop;

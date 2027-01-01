@@ -8,6 +8,7 @@
 pub mod artwork;
 pub mod collection;
 pub mod feed;
+pub mod game_events;
 pub mod launch;
 pub mod metadata;
 pub(crate) mod query;
@@ -136,9 +137,27 @@ pub struct ExtensionCollectionResult {
     /// Matched game keys (`"<runner>:<app_name>"`).
     #[serde(default)]
     pub game_keys: Vec<String>,
+    /// Opt in to stable ordering when this is the only selected collection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ranked: bool,
+    /// Preserve unrelated games and apply only an ordering to the current results.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sort_only: bool,
+    /// Make summary data available to declarative desktop widgets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub public: bool,
+    /// Short typed scalar for the collection plus one scalar per member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, serde_json::Value>,
     /// Optional desktop sparkline from this provider. Each point is an unsigned count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
 }
 
 #[cfg(test)]
@@ -200,7 +219,14 @@ mod tests {
             id: "short".into(),
             name: "Short Games".into(),
             game_keys: vec!["steam:620".into()],
+            ranked: true,
+            sort_only: false,
+            public: false,
+            value: None,
+            values: Default::default(),
             series: vec![1, 2],
+            metric: Some(3),
+            caption: Some("Played".into()),
         };
         let encoded = serde_json::to_string(&col).unwrap();
         let decoded: ExtensionCollectionResult = serde_json::from_str(&encoded).unwrap();

@@ -1,0 +1,29 @@
+{
+  "manifest_version": 1,
+  "id": "irori.pulse",
+  "name": "Irori Pulse",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "collection.filter",
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "ui_slots": [
+      "sidebar_page"
+    ]
+  },
+  "commands": [
+    {
+      "target": "palette",
+      "action_id": "explain",
+      "label": "Explain playtime groups",
+      "labels": {
+        "pt_BR": "Explicar faixas de tempo"
+      }
+    }
+  ]
+}

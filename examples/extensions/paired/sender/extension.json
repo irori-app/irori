@@ -1,0 +1,29 @@
+{
+  "manifest_version": 1,
+  "id": "demo.sender",
+  "name": "Sinal",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "events": [
+    "collection.filter",
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "ui_slots": [
+      "sidebar_page"
+    ],
+    "peers": [
+      "demo.reader@1"
+    ],
+    "library_read": true
+  },
+  "commands": [
+    {
+      "target": "palette",
+      "action_id": "test",
+      "label": "Enviar sinal de teste"
+    }
+  ]
+}

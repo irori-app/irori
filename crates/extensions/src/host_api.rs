@@ -5,6 +5,7 @@
 pub mod fs;
 pub mod http;
 pub mod kv;
+pub mod library;
 pub mod secrets;
 
 use std::collections::BTreeMap;
@@ -183,6 +184,8 @@ pub struct HostCapabilities {
     secrets: Arc<SecretsStore>,
     fs: Arc<ConfinedFsCapability>,
     offline_override: AtomicBool,
+    library: RwLock<Option<library::LibraryHandler>>,
+    library_budget: tokio::sync::Semaphore,
 }
 
 impl HostCapabilities {
@@ -197,6 +200,8 @@ impl HostCapabilities {
             secrets,
             fs,
             offline_override: AtomicBool::new(false),
+            library: RwLock::new(None),
+            library_budget: tokio::sync::Semaphore::new(4),
         }
     }
 
@@ -339,6 +344,19 @@ impl HostCapabilities {
                 "ext_id": ctx.key.ext_id,
                 "slot_id": ctx.key.slot_id,
             })),
+            method
+                if [
+                    "host.library.",
+                    "host.collections.",
+                    "host.achievements.",
+                    "host.sessions.",
+                    "host.downloads.",
+                ]
+                .iter()
+                .any(|prefix| method.starts_with(prefix)) =>
+            {
+                self.library_call(ctx, req).await
+            }
             "host.http.fetch" | "net.fetch" => self.handle_http_fetch(&ctx, req.params).await,
             "host.kv.get" => self.handle_kv_get(&ctx, req.params).await,
             "host.kv.set" => self.handle_kv_set(&ctx, req.params).await,

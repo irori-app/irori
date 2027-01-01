@@ -1,6 +1,5 @@
 //! Update filtering never touches the filesystem or executes an extension.
 use super::*;
-use crate::model::is_update;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Default)]
@@ -34,8 +33,7 @@ impl CatalogState {
             let release = match versions.get(&(e.kind, e.id.as_str())) {
                 None => Release::Absent,
                 Some(&i)
-                    if is_update(&installed[i].version, &e.version)
-                        && !self.is_entry_critically_revoked(e) =>
+                    if e.is_update_for(&installed[i]) && !self.is_entry_critically_revoked(e) =>
                 {
                     self.updates.available += 1;
                     Release::Newer(i)
@@ -78,6 +76,9 @@ impl CatalogState {
             .get(i)
             .copied()
             .unwrap_or(Release::Absent)
+    }
+    pub(crate) fn update_count(&self) -> usize {
+        self.updates.available
     }
     pub(crate) fn no_updates(&self) -> bool {
         self.updates.available == 0

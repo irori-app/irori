@@ -48,6 +48,10 @@ jobs:
         run: python .github/scripts/check_security_domains.py
       - name: Executable architecture check
         run: python .github/scripts/check_architecture.py
+      - name: Theme surface registry check
+        run: python .github/scripts/check_theme_surfaces.py
+      - name: Check Library SDK types
+        run: python scripts/library_types.py --check
       - name: Agent docs and O(1) catalog index check
         run: |
           python .github/scripts/catalog.py --check-index

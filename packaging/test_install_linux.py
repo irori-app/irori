@@ -28,12 +28,14 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def make_tarball(version: str, *, include_bnet_gamelogin: bool = False) -> bytes:
+def make_tarball(version: str, *, include_bnet_gamelogin: bool = False, with_host: bool = False) -> bytes:
     entries = [
         ("Irori/irori", b"#!/bin/sh\necho 'irori " + version.encode() + b"'\n", 0o755),
         ("Irori/irori-sign-in", b"#!/bin/sh\necho 'sign-in'\n", 0o755),
         ("Irori/app.irori.Irori.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>\n", 0o644),
     ]
+    if with_host:
+        entries.append(("Irori/irori-ext-host", b"#!/bin/sh\nexit 0\n", 0o755))
     if include_bnet_gamelogin:
         entries.append(("Irori/irori-bnet-gamelogin.exe", b"MZ\x90\x00helper", 0o644))
     buf = io.BytesIO()
@@ -448,11 +450,48 @@ class InstallLinuxTests(unittest.TestCase):
             server.close()
 
     @needs_linux
+    def test_incomplete_tarball_preserves_current_installation(self) -> None:
+        if not (shutil.which("curl") or shutil.which("wget")):
+            self.skipTest("curl or wget required")
+        version = "1.7.1"
+        tarball = make_tarball(version)
+        tar_asset = f"Irori-{version}-linux.tar.gz"
+        sums = f"{sha256_bytes(tarball)}  {tar_asset}\n".encode()
+        server = StaticServer(
+            {
+                "/repos/irori-app/irori/releases/latest": f'{{"tag_name": "v{version}"}}'.encode(),
+                f"/irori-app/irori/releases/download/v{version}/SHA256SUMS": sums,
+                f"/irori-app/irori/releases/download/v{version}/{tar_asset}": tarball,
+            }
+        )
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                prefix = Path(tmp) / "local"
+                installed = prefix / "lib" / "irori" / "irori"
+                installed.parent.mkdir(parents=True)
+                installed.write_bytes(b"original")
+                res = self.run_installer(
+                    "--user",
+                    "--tarball",
+                    env={
+                        "IRORI_GITHUB_API": server.url,
+                        "IRORI_GITHUB_DOWNLOAD": server.url,
+                        "IRORI_USER_PREFIX": str(prefix),
+                        "IRORI_ARCH": "x86_64",
+                    },
+                )
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("irori-ext-host", res.stderr)
+                self.assertEqual(installed.read_bytes(), b"original")
+        finally:
+            server.close()
+
+    @needs_linux
     def test_user_tarball_installs_and_uninstalls_bnet_gamelogin_helper(self) -> None:
         if not (shutil.which("curl") or shutil.which("wget")):
             self.skipTest("curl or wget required")
-        version = "1.4.0"
-        tarball = make_tarball(version, include_bnet_gamelogin=True)
+        version = "1.7.1"
+        tarball = make_tarball(version, include_bnet_gamelogin=True, with_host=True)
         tar_asset = f"Irori-{version}-linux.tar.gz"
         sums = f"{sha256_bytes(tarball)}  {tar_asset}\n".encode()
         server = StaticServer(
@@ -476,6 +515,9 @@ class InstallLinuxTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                host = prefix / "bin" / "irori-ext-host"
+                self.assertTrue(os.access(host, os.X_OK))
+                self.assertTrue(host.samefile(prefix / "lib" / "irori" / "irori-ext-host"))
                 helper = prefix / "lib" / "irori" / "irori-bnet-gamelogin.exe"
                 self.assertTrue(helper.is_file())
                 self.assertEqual(helper.read_bytes(), b"MZ\x90\x00helper")
@@ -487,6 +529,7 @@ class InstallLinuxTests(unittest.TestCase):
 
                 un = self.run_installer("--uninstall", env={"IRORI_USER_PREFIX": str(prefix)})
                 self.assertEqual(un.returncode, 0, un.stderr)
+                self.assertFalse(host.is_symlink())
                 self.assertFalse(helper.exists())
                 self.assertFalse(libexec_helper.exists())
                 self.assertFalse(libexec_helper.parent.exists())
