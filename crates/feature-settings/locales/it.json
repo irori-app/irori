@@ -1082,7 +1082,7 @@
   "settings.field.ui_sidebar_recent_games.label": "Giochi recenti nella barra laterale",
   "settings.field.ui_sidebar_recent_games.tip": "Disattiva per mantenere la barra laterale focalizzata su navigazione e raccolte fissate.",
   "settings.field.ui_start_maximized.label": "Avvia ingrandita",
-  "settings.field.ui_start_maximized.tip": "Apre sempre Irori a schermo intero, indipendentemente dalle dimensioni della finestra alla chiusura precedente.",
+  "settings.field.ui_start_maximized.tip": "Aprire Irori riempie sempre l'intero schermo, indipendentemente dalle dimensioni della finestra alla chiusura precedente.",
   "settings.field.ui_system_accent.label": "Usa accento di sistema",
   "settings.field.ui_system_accent.tip": "Usa il colore d’accento configurato nelle impostazioni del desktop quando è attivo il tema predefinito di Irori.",
   "settings.field.ui_theme.label": "Modalità colore",

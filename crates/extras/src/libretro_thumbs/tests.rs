@@ -219,3 +219,64 @@ async fn truncated_tree_falls_back_to_boxarts_subtree() {
     assert_eq!(found[0].display_title, "Metal Slug");
     assert!(found[0].boxart_url.is_some());
 }
+
+#[tokio::test]
+async fn github_tree_fetch_respects_shared_budget_and_records_headers() {
+    use irori_core_io::github_releases::{self, Budget, CheckState, RESERVE, rate_limited};
+    use std::sync::OnceLock;
+
+    static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let root = ROOT.get_or_init(|| tempfile::tempdir().unwrap());
+    irori_core::Paths::init(irori_core::Paths::under(root.path()));
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_c = hits.clone();
+    let reset = irori_core::util::unix_now() + 1800;
+    let server = TestServer::start(move |_| {
+        hits_c.fetch_add(1, Ordering::SeqCst);
+        Resp {
+            status: 200,
+            headers: vec![
+                ("Content-Type".into(), "application/json".into()),
+                ("x-ratelimit-limit".into(), "60".into()),
+                ("x-ratelimit-remaining".into(), "42".into()),
+                ("x-ratelimit-reset".into(), reset.to_string()),
+            ],
+            body: serde_json::to_vec(&serde_json::json!({
+                "truncated": false,
+                "tree": [{"path": "Named_Boxarts/Doom (USA).png", "type": "blob"}]
+            }))
+            .unwrap(),
+            ..Default::default()
+        }
+    });
+
+    // When remaining is below RESERVE, automatic Libretro tree fetch fails fast
+    // without making any network call.
+    github_releases::write_state(&CheckState {
+        github: Some(Budget {
+            limit: 60,
+            remaining: RESERVE - 1,
+            reset,
+        }),
+        ..Default::default()
+    });
+    let err = fetch_tree(&server.base(), "MAME", None, true)
+        .await
+        .err()
+        .expect("should refuse below RESERVE");
+    assert!(rate_limited(&err).is_some());
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    // With healthy budget, fetch succeeds and records the returned rate-limit headers.
+    github_releases::write_state(&CheckState::default());
+    let fetched = fetch_tree(&server.base(), "MAME", None, true)
+        .await
+        .unwrap();
+    assert!(matches!(fetched, FetchResult::Updated { .. }));
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        github_releases::read_state().github.map(|b| b.remaining),
+        Some(42)
+    );
+}

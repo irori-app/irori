@@ -129,3 +129,101 @@ fn winetricks_lists() {
     let out = "Using winetricks 20250102 - sha256sum: abc\n===== dlls =====\nd3dx9                    MS d3dx9_??.dll\nvcrun2019  Visual C++ 2015-2019\n\n";
     assert_eq!(parse_winetricks_list(out), vec!["d3dx9", "vcrun2019"]);
 }
+
+#[tokio::test]
+async fn fetch_tool_release_reuses_24h_cache_on_automatic_and_etag_on_manual() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpListener;
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_c = hits.clone();
+    let cond_304 = Arc::new(AtomicUsize::new(0));
+    let cond_304_c = cond_304.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let hits_c = hits_c.clone();
+            let cond_304_c = cond_304_c.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                hits_c.fetch_add(1, Ordering::SeqCst);
+                let out = if req.contains("if-none-match: \"dxvk-v2.7\"") {
+                    cond_304_c.fetch_add(1, Ordering::SeqCst);
+                    "HTTP/1.1 304 Not Modified\r\nETag: \"dxvk-v2.7\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                } else {
+                    let body = r#"{"tag_name":"v2.7","assets":[{"name":"dxvk-2.7.tar.gz","browser_download_url":"https://example.invalid/dxvk.tar.gz"}]}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nETag: \"dxvk-v2.7\"\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                let _ = stream.write_all(out.as_bytes()).await;
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache_path = dir.path().join("dxvk.json");
+    let state_path = dir.path().join("state.json");
+    let url = format!("http://{addr}/repos/doitsujin/dxvk/releases/latest");
+
+    let first = fetch_tool_release_at(
+        "DXVK",
+        github_releases::CachedReleaseRequest {
+            api_url: &url,
+            cache_key: "tool:dxvk",
+            cache_path: &cache_path,
+            state_path: &state_path,
+            check: CheckKind::Automatic,
+            treat_as_github: false,
+            fresh_secs: github_releases::RELEASE_CACHE_FRESH_SECS,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.tag_name, "v2.7");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Within 24h TTL, automatic check makes zero HTTP requests.
+    let second = fetch_tool_release_at(
+        "DXVK",
+        github_releases::CachedReleaseRequest {
+            api_url: &url,
+            cache_key: "tool:dxvk",
+            cache_path: &cache_path,
+            state_path: &state_path,
+            check: CheckKind::Automatic,
+            treat_as_github: false,
+            fresh_secs: github_releases::RELEASE_CACHE_FRESH_SECS,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(second.tag_name, "v2.7");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Manual check revalidates with If-None-Match and reuses cached payload on 304.
+    let third = fetch_tool_release_at(
+        "DXVK",
+        github_releases::CachedReleaseRequest {
+            api_url: &url,
+            cache_key: "tool:dxvk",
+            cache_path: &cache_path,
+            state_path: &state_path,
+            check: CheckKind::Manual,
+            treat_as_github: false,
+            fresh_secs: github_releases::RELEASE_CACHE_FRESH_SECS,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(third.tag_name, "v2.7");
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(cond_304.load(Ordering::SeqCst), 1);
+    server.abort();
+}
