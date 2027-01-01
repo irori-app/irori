@@ -4,10 +4,10 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
+    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
 };
 use irori_core::cmd_spec::CancellationToken;
 use irori_services_prefixes::{PrefixDetail, PrefixServiceExt as _};
@@ -70,12 +70,9 @@ impl PrefixDetailView {
                 v_flex()
                     .w_full()
                     .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .child(t("manage.wine.prefixes.detail.tools_title")),
-                    )
+                    .child(irori_ui::components::panels::section_title(t(
+                        "manage.wine.prefixes.detail.tools_title",
+                    )))
                     .when_some(self.tool_busy.clone(), |col, status| {
                         col.child(
                             h_flex()

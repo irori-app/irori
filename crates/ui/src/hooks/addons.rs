@@ -2,24 +2,68 @@
 //! `UiSlotNode` hooks decoupling `irori-ui` and peer feature crates from
 //! `irori-extensions-ui` and `crates/irori`.
 
-use std::path::PathBuf;
+use irori_packs::composition::IconOverlayStore;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
-use irori_core::GameId;
+use irori_core::{GameId, GameInfo};
+use irori_packs::scenes::templates::Slot;
+use irori_settings_schema::settings::widgets::View;
+pub(crate) type ShelfFn = fn(
+    &mut Option<AnyView>,
+    bool,
+    Arc<irori_settings_schema::settings::widgets::Panel>,
+    Arc<[Arc<GameInfo>]>,
+    &mut Window,
+    &mut App,
+) -> AnyElement;
+pub(crate) type PanelFn = fn(View, &mut Window, &mut App) -> AnyElement;
+pub(crate) type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
+pub(crate) type ImageFn =
+    fn(&GameInfo, irori_packs::desktop::ImageSpec, (f32, f32), &mut App) -> gpui_kit::Div;
+pub(crate) type NamedCardFn = fn(
+    &Arc<GameInfo>,
+    &str,
+    (f32, f32),
+    (bool, bool),
+    Option<irori_packs::desktop::ImageSpec>,
+    &App,
+) -> Option<AnyElement>;
+pub(crate) type CardFn =
+    fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
+/// Optional desktop binding. Keep the carousel independent unless a theme requests it.
+pub type OrbitLink = (usize, std::rc::Rc<dyn Fn(usize, &mut App)>);
+pub(crate) type OrbitFn = fn(
+    &irori_packs::scenes::templates::stage::Orbit,
+    &[Arc<GameInfo>],
+    (f32, f32),
+    bool,
+    Entity<crate::art::LruImageCache>,
+    Option<OrbitLink>,
+) -> AnyElement;
+pub(crate) type BadgeFn = fn(&GameId, &str, &App) -> Vec<AnyElement>;
+pub(crate) type NamedSlotFn =
+    fn(&str, &str, Option<Arc<GameInfo>>, Option<&str>, &mut Window, &mut App) -> AnyElement;
+pub fn card(cx: &App) -> Option<CardFn> {
+    hook(cx, |a| a.card)
+}
+pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
+    hook(cx, |a| a.named_badge).map_or_else(Vec::new, |f| f(id, name, cx))
+}
 pub use irori_ui_kit::ext_collections::{
     AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, BpExtensionShelvesFn, BpPacksPanelFn,
-    ClearTrialSentinelFn, EnsureExtCollectionsFn, ExtCollection, ExtCollectionsState,
-    ExtCollectionsWithRevFn, InvalidateSoundPackFn, PacksSettingsPanelFn, RenderSidebarPageFn,
-    SidebarPagesFn, SwapIconOverlayFn, TrialBarViewFn,
+    ClearTrialSentinelFn, CustomizePackFn, EnsureExtCollectionsFn, ExtCollection,
+    ExtCollectionsState, ExtCollectionsWithRevFn, InvalidateSoundPackFn, PacksSettingsPanelFn,
+    RenderSidebarPageFn, SidebarPagesFn, TrialBarViewFn,
 };
 
 use super::Hooks;
 use super::manage::CacheableTabHandle;
 
-pub type ArmTrialSentinelFn = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
-pub type ExtensionsManageTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
-pub type GameCardBadgesFn = Arc<dyn Fn(&GameId, &App) -> Vec<AnyElement>>;
+pub(crate) type SwapIconOverlayFn = Arc<dyn Fn(Option<IconOverlayStore>, &mut App) + Send + Sync>;
+pub(crate) type ArmTrialSentinelFn = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
+pub(crate) type ExtensionsManageTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
+pub(crate) type GameCardBadgesFn = Arc<dyn Fn(&GameId, &App) -> Vec<AnyElement>>;
 
 /// Shell-owned side effects invoked when applying, swapping, or discarding a
 /// declarative pack or trial session.
@@ -32,9 +76,9 @@ pub struct PackApplyCallbacks {
 }
 
 impl PackApplyCallbacks {
-    pub fn swap_icons(&self, pack_dir: Option<PathBuf>, cx: &mut App) {
+    pub fn swap_icons(&self, icons: Option<IconOverlayStore>, cx: &mut App) {
         if let Some(f) = &self.swap_icon_overlay {
-            f(pack_dir, cx);
+            f(icons, cx);
         }
     }
     pub fn invalidate_sounds(&self) {
@@ -57,19 +101,32 @@ impl PackApplyCallbacks {
 /// Hook bundle installed by `irori` shell from `irori-extensions-ui`.
 #[derive(Clone, Default)]
 pub struct AddonsHooks {
+    pub game_image: Option<ImageFn>,
+    pub library_shelf: Option<ShelfFn>,
+    pub widget_panel: Option<PanelFn>,
+    pub named_slot: Option<NamedSlotFn>,
+    pub studio_mixer: Option<fn(Option<super::studio::StudioCopy>, &mut Window, &mut App)>,
+    pub headlines: Option<fn(&App) -> Headlines>,
+    pub card: Option<CardFn>,
+    pub named_card: Option<NamedCardFn>,
+    pub region_strip: Option<crate::pack_theme::library::Strip>,
+    pub region_feature: Option<crate::pack_theme::library::Feature>,
+    pub orbit: Option<OrbitFn>,
+    pub named_badge: Option<BadgeFn>,
     pub packs_settings_panel: Option<PacksSettingsPanelFn>,
     pub extensions_manage_tab: Option<ExtensionsManageTabFn>,
     pub trial_bar_view: Option<TrialBarViewFn>,
     pub game_card_badges: Option<GameCardBadgesFn>,
     pub sidebar_pages: Option<SidebarPagesFn>,
     pub bp_extension_shelves: Option<BpExtensionShelvesFn>,
+    pub customize_pack: Option<CustomizePackFn>,
     pub bp_packs_panel: Option<BpPacksPanelFn>,
     pub ensure_ext_collections: Option<EnsureExtCollectionsFn>,
     pub ext_collections_with_rev: Option<ExtCollectionsWithRevFn>,
     pub pack_apply: PackApplyCallbacks,
 }
 
-fn hook<R>(cx: &App, f: impl FnOnce(&AddonsHooks) -> Option<R>) -> Option<R> {
+pub fn hook<R>(cx: &App, f: impl FnOnce(&AddonsHooks) -> Option<R>) -> Option<R> {
     cx.try_global::<Hooks>().and_then(|h| f(&h.addons))
 }
 
@@ -91,7 +148,9 @@ pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
     hook(cx, |a| a.game_card_badges.clone()).map_or_else(Vec::new, |f| f(id, cx))
 }
 pub fn sidebar_pages(cx: &App) -> Vec<AddonSidebarEntry> {
-    hook(cx, |a| a.sidebar_pages.clone()).map_or_else(Vec::new, |f| f(cx))
+    crate::ext_collections::unique_pages(
+        hook(cx, |a| a.sidebar_pages.clone()).map_or_else(Vec::new, |f| f(cx)),
+    )
 }
 pub fn bp_extension_shelves(cx: &App) -> Vec<AddonBpShelf> {
     hook(cx, |a| a.bp_extension_shelves.clone()).map_or_else(Vec::new, |f| f(cx))
@@ -106,7 +165,16 @@ pub fn ext_collections_with_rev(cx: &App) -> (u64, Arc<Vec<ExtCollection>>) {
     hook(cx, |a| a.ext_collections_with_rev.clone()).map_or_else(|| (0, Arc::default()), |f| f(cx))
 }
 pub fn pack_apply_callbacks(cx: &App) -> PackApplyCallbacks {
-    cx.try_global::<Hooks>()
-        .map(|h| h.addons.pack_apply.clone())
-        .unwrap_or_default()
+    hook(cx, |a| Some(a.pack_apply.clone())).unwrap_or_default()
+}
+pub fn named_slot(
+    provider: &str,
+    slot_id: &str,
+    game: Option<Arc<GameInfo>>,
+    fallback_text: Option<&str>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let f = hook(cx, |a| a.named_slot)?;
+    Some(f(provider, slot_id, game, fallback_text, window, cx))
 }

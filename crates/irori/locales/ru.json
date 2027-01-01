@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Не удалось переключить сравнение",
+  "shell.addons.trial.icon_source": "Значки из {name}",
+  "shell.addons.trial.restore_icons": "Вернуть прежние значки",
+  "shell.addons.trial.use_icons": "Использовать значки этой темы",
   "shell.app_update.available": "Доступна версия Irori {version}",
   "shell.app_update.available_command": "У вас версия {current}. Чтобы обновиться, выполните {command}",
   "shell.app_update.available_message": "У вас версия {current}.",

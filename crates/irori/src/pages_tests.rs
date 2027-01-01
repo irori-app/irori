@@ -202,6 +202,7 @@ fn pages_evict_secondary_routes_preserve_memory_and_respect_busy_guards(
             #[cfg(feature = "feature-extensions")]
             {
                 let entry = irori_ui::hooks::AddonSidebarEntry {
+                    policy: irori_ui::ext_collections::SlotPolicy::Inherit,
                     ext_id: "community.planner".into(),
                     title: "Planner".into(),
                     render_page: std::rc::Rc::new(|_, cx| cx.new(|_| gpui_kit::Empty).into()),

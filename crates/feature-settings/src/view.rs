@@ -641,7 +641,7 @@ impl Render for SettingsView {
                     this.search.update(cx, |s, cx| s.focus(window, cx));
                 }),
             )
-            .child(self.render_nav(cx))
+            .child(self.render_nav(window, cx))
             .child(irori_ui::motion::content_in(
                 (subtab, section as usize),
                 div()

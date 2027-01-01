@@ -3,8 +3,6 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use gpui_kit::assets::IconName;
@@ -15,7 +13,7 @@ use gpui_kit::{
 };
 use irori_packs::{
     ContrastMeasurement, DiagnosticSeverity, PackDiagnostic, ValidationProfile, ValidationReport,
-    build_pack_archive, parse_hex_rgba, validate_pack_dir, validate_pack_zip,
+    parse_hex_rgba, validate_pack_dir,
 };
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnExt as _, Pill, PillTone, SectionCard, heading_xs, status_banner,
@@ -23,8 +21,6 @@ use irori_ui::components::{
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_strong;
 
-use crate::ops::packs_service;
-use crate::state::manager_state::needs_fixes_outcome;
 pub use crate::state::manager_state::{
     DiagnosticsPanelState, GroupedDiagnostics, LocalPackImportOutcome, PackFixOutcome,
     count_auto_fixes, format_contrast_ratio, group_diagnostics, is_auto_fixable,
@@ -33,8 +29,6 @@ pub use crate::state::manager_state::{
 
 /// Callback invoked when a diagnostics or pack-import action button is pressed.
 pub type DiagnosticsActionFn = Rc<dyn Fn(&mut Window, &mut App)>;
-
-static IMPORT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Localized contrast ratio badge text for a [`ContrastMeasurement`].
 pub fn contrast_badge_label(c: &ContrastMeasurement) -> SharedString {
@@ -55,10 +49,14 @@ pub fn apply_pack_fixes(
     cx: &App,
 ) -> irori_ui::BackendTask<Result<PackFixOutcome>> {
     let backend = irori_ui::backend(cx);
+    let service = backend.packs.clone();
     irori_ui::run(cx, async move {
         backend
             .spawn_blocking(move || {
                 let fixed_count = irori_packs::apply_fixes_to_pack_dir(&pack_dir, &diagnostics)?;
+                if fixed_count > 0 && pack_dir.starts_with(service.packs_root()) {
+                    service.invalidate_inventory();
+                }
                 let updated_report = validate_pack_dir(&pack_dir, profile);
                 Ok(PackFixOutcome {
                     fixed_count,
@@ -94,76 +92,6 @@ pub fn validate_installed_pack(
             }
         }
     })
-}
-
-/// Import a local `.irori-pack.zip` archive off the UI thread.
-pub fn import_local_pack_zip(
-    archive_path: PathBuf,
-    cx: &App,
-) -> irori_ui::BackendTask<Result<LocalPackImportOutcome>> {
-    let backend = irori_ui::backend(cx);
-    irori_ui::run(cx, async move {
-        backend
-            .spawn_blocking(move || {
-                let svc = packs_service();
-                match svc.install_zip(&archive_path) {
-                    Ok(installed) => Ok(LocalPackImportOutcome::Installed(Box::new(installed))),
-                    Err(install_err) => {
-                        if let Ok(report) =
-                            validate_pack_zip(&archive_path, ValidationProfile::HubStrict)
-                            && !report.is_ok()
-                        {
-                            return Ok(needs_fixes_outcome(archive_path, false, report));
-                        }
-                        Err(install_err)
-                    }
-                }
-            })
-            .await
-            .map_err(|e| anyhow::anyhow!("pack zip import task failed: {e}"))?
-    })
-}
-
-/// Import an unpacked local pack directory off the UI thread, validating it
-/// against `HubStrict` before archiving and installing into `<data>/packs`.
-pub fn import_local_pack_folder(
-    folder_path: PathBuf,
-    cx: &App,
-) -> irori_ui::BackendTask<Result<LocalPackImportOutcome>> {
-    let backend = irori_ui::backend(cx);
-    irori_ui::run(cx, async move {
-        backend
-            .spawn_blocking(move || import_local_pack_folder_blocking(folder_path))
-            .await
-            .map_err(|e| anyhow::anyhow!("pack folder import task failed: {e}"))?
-    })
-}
-
-fn import_local_pack_folder_blocking(folder_path: PathBuf) -> Result<LocalPackImportOutcome> {
-    let report = validate_pack_dir(&folder_path, ValidationProfile::HubStrict);
-    if !report.is_ok() {
-        return Ok(needs_fixes_outcome(folder_path, true, report));
-    }
-    let paths = irori_core::Paths::get();
-    let seq = IMPORT_SEQ.fetch_add(1, Ordering::Relaxed);
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let staging_dir = paths
-        .cache
-        .join("pack-imports")
-        .join(format!("local-{stamp}-{seq}"));
-    let zip_path = staging_dir.join("pack.irori-pack.zip");
-    let install_res = build_pack_archive(&folder_path, &zip_path)
-        .and_then(|_| packs_service().install_zip(&zip_path));
-    if let Err(clean_err) = irori_core_io::fs_guard::remove_dir_all(&staging_dir) {
-        tracing::debug!(
-            path = %staging_dir.display(),
-            "cleanup local pack import staging failed: {clean_err}"
-        );
-    }
-    Ok(LocalPackImportOutcome::Installed(Box::new(install_res?)))
 }
 
 fn hex_to_hsla(raw: &str) -> Option<Hsla> {
@@ -355,7 +283,15 @@ pub fn render_diagnostics_panel(
         .flex_wrap()
         .items_center()
         .gap_2()
-        .children(summary_pills(summary));
+        .children(summary_pills(summary))
+        .child(crate::help::button(
+            report
+                .diagnostics
+                .first()
+                .map_or(crate::help::Topic::Build, |item| {
+                    crate::help::diagnostic(&item.code)
+                }),
+        ));
 
     if summary.fixable_count > 0
         && let Some(fix_cb) = on_fix
@@ -440,7 +376,7 @@ pub(crate) fn render_pack_import_buttons(
 ) -> AnyElement {
     let zip_btn = CapsuleBtn::outline(
         "addons-packs-import-zip",
-        t("settings.addons.packs.import_zip"),
+        t("settings.addons.local.import_zip"),
     )
     .btn_icon(IconName::FileArchive)
     .debug("addons-packs-import-zip")

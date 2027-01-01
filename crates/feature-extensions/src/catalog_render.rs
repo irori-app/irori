@@ -1,39 +1,34 @@
 //! Rendering helpers, 4-color `ThemeSeed` swatches, revocation copy, and
 //! extension consent routing for `catalog`.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as I;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
 use irori_packs::{
-    AddonKind, CatalogEntryWithMetrics, CatalogPackEntry, RevocationEntry, RootPayload, ThemeSeed,
-    VerifiedCatalog,
+    AddonKind, CatalogEntryWithMetrics, CatalogPackEntry, RootPayload, ThemeSeed, VerifiedCatalog,
 };
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant as BtnVar, ModalShell, Pill,
-    PillTone as Tone, clamped_modal_width, modal_title_with_icon, muted_sm, status_banner,
+    CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant as BtnVar, Pill, PillTone as Tone,
 };
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::i18n::{format_int, t, t_args};
 use irori_ui::surface::{hairline_color, icon_halo};
-use irori_ui::toast::{notify_error, notify_success};
+use irori_ui::toast::notify_error;
 use irori_ui::tooltip::plain as plain_tooltip;
 
 use super::CatalogBrowserView;
-use crate::consent_modal::{ConsentMode, open_consent_modal};
+use crate::consent_modal::open_pending_upgrade_consent;
 use crate::state::catalog_state::{
     CatalogBadgeKind, CatalogSort, CatalogState, CatalogStatus, CatalogTargetFilter, TrialBarMode,
     TrialBarState, compact_count, entry_target_badges,
 };
-use crate::trial_bar::{
-    cached_verified_catalog, current_trial_state, trigger_quick_peek, trigger_start_trial,
-};
+use crate::trial_bar::{cached_verified_catalog, trigger_quick_peek, trigger_start_trial};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CatalogDataKey {
@@ -102,6 +97,7 @@ pub(super) struct ActionCtx {
     pub(super) pack_apply: PackApplyCallbacks,
     pub(super) view: Option<Entity<CatalogBrowserView>>,
     pub(super) in_dialog: bool,
+    pub(super) release: crate::state::catalog_state::Release,
 }
 
 pub(super) fn dispatch_action(
@@ -127,6 +123,43 @@ fn entry_btn(id: String, var: BtnVar, icon: I, lbl: SharedString, xs: bool) -> C
     }
     b.label = Some(lbl);
     b
+}
+
+/// Keep the signed catalog shared while rendering. Resolve the full localized
+/// listing only when the user presses an action for this exact release.
+pub(super) struct ListingKey {
+    id: String,
+    version: String,
+    digest: String,
+    kind: AddonKind,
+}
+
+impl ListingKey {
+    pub(super) fn new(entry: &CatalogPackEntry) -> Self {
+        Self {
+            id: entry.id.clone(),
+            version: entry.version.clone(),
+            digest: entry.sha256.clone(),
+            kind: entry.kind,
+        }
+    }
+
+    pub(super) fn resolve<'a>(&self, catalog: &'a VerifiedCatalog) -> Option<&'a CatalogPackEntry> {
+        catalog.payload.find_pack(&self.id).filter(|item| {
+            item.version == self.version && item.sha256 == self.digest && item.kind == self.kind
+        })
+    }
+
+    fn missing(&self, window: &mut Window, cx: &mut App) {
+        irori_ui::toast::notify_info(
+            t_args(
+                "manage.addons.catalog.preview_not_loaded",
+                &[("id", &self.id)],
+            ),
+            window,
+            cx,
+        );
+    }
 }
 
 fn run_quick_peek(
@@ -162,26 +195,20 @@ pub(super) fn route_extension_install(ext_id: String, window: &mut Window, cx: &
     let check_id = ext_id.clone();
     let task = irori_ui::run(cx, async move {
         let consent = crate::ops::consent_store(&check_backend);
-        let is_enabled = check_backend
-            .settings
-            .app()
-            .enabled_extensions
-            .iter()
-            .any(|id| id == &check_id);
         let report = check_backend
             .spawn_blocking(move || consent.pending_upgrade_report(&check_id))
             .await
             .map_err(|e| anyhow::anyhow!("pending upgrade check task failed: {e}"))??;
-        Ok((report, is_enabled))
+        Ok::<_, anyhow::Error>(report)
     });
     window
         .spawn(cx, async move |cx| {
             let res = task.await;
             let upd = cx.update(|window, cx| match res {
-                Ok((Some(report), is_enabled)) => {
-                    open_pending_upgrade_consent(ext_id, report, is_enabled, window, cx);
+                Ok(Some(report)) => {
+                    open_pending_upgrade_consent(report, None, window, cx);
                 }
-                Ok((None, _)) => {
+                Ok(None) => {
                     crate::addon_modal::open_addon_modal(ext_id, window, cx);
                 }
                 Err(e) => {
@@ -196,61 +223,6 @@ pub(super) fn route_extension_install(ext_id: String, window: &mut Window, cx: &
         .detach();
 }
 
-fn open_pending_upgrade_consent(
-    ext_id: String,
-    report: irori_extensions::ExtensionConsentReport,
-    is_enabled: bool,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let is_store = report.permissions.store_adapter;
-    let approve_id = ext_id.clone();
-    let discard_id = ext_id;
-    let on_approve = Rc::new(move |w: &mut Window, cx: &mut App| {
-        let b = irori_ui::backend(cx);
-        let port = irori_ui::store_ports::extensions_port(cx);
-        let id = approve_id.clone();
-        let task = irori_ui::run(
-            cx,
-            crate::ops::resolve_pending_upgrade(id, true, is_store, is_enabled, b, port),
-        );
-        w.spawn(cx, async move |cx| {
-            let outcome = task.await;
-            let upd = cx.update(|w, cx| match outcome {
-                Ok(()) => notify_success(t("settings.addons.toast.upgrade_applied"), w, cx),
-                Err(e) => notify_error(t("settings.addons.toast.install_failed"), &e, w, cx),
-            });
-            if let Err(err) = upd {
-                tracing::debug!("window closed during pending upgrade approval: {err:#}");
-            }
-        })
-        .detach();
-    });
-    let on_cancel = Rc::new(move |w: &mut Window, cx: &mut App| {
-        let b = irori_ui::backend(cx);
-        let port = irori_ui::store_ports::extensions_port(cx);
-        let id = discard_id.clone();
-        let task = irori_ui::run(
-            cx,
-            crate::ops::resolve_pending_upgrade(id, false, is_store, is_enabled, b, port),
-        );
-        w.spawn(cx, async move |_cx| {
-            if let Err(e) = task.await {
-                tracing::warn!("discard pending upgrade failed: {e:#}");
-            }
-        })
-        .detach();
-    });
-    open_consent_modal(
-        report,
-        ConsentMode::Upgrade,
-        on_approve,
-        Some(on_cancel),
-        window,
-        cx,
-    );
-}
-
 pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> Vec<AnyElement> {
     if ctx.is_critical {
         let lbl = t("manage.addons.catalog.revoked_blocked");
@@ -263,19 +235,45 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
     let dlg = ctx.in_dialog;
     let pfx = if dlg { "addon-preview" } else { "catalog" };
     if entry.kind == AddonKind::Extension {
-        let ext_id = entry.id.clone();
-        let lbl = if dlg {
+        let key = ListingKey::new(entry);
+        let catalog = ctx.catalog.clone();
+        let root = ctx.trust_root.clone();
+        let release = ctx.release;
+        let current = matches!(release, crate::state::catalog_state::Release::Current);
+        let updating = matches!(release, crate::state::catalog_state::Release::Newer(_));
+        let lbl = if current {
+            t("settings.addons.action.permissions")
+        } else if updating && dlg {
+            t("settings.addons.action.review_upgrade")
+        } else if updating {
+            t("addons.label.update")
+        } else if dlg {
             t("manage.addons.catalog.preview_review_extension")
         } else {
             t("manage.addons.catalog.install_extension")
         };
         let bid = format!("{pfx}-install-{}", entry.id);
-        let btn =
-            entry_btn(bid, BtnVar::Primary, I::Puzzle, lbl, !dlg).on_press(move |_, w, cx| {
-                let ext = ext_id.clone();
-                dispatch_action(dlg, w, cx, move |w, cx| {
-                    route_extension_install(ext, w, cx);
-                });
+        let btn = entry_btn(bid, BtnVar::Primary, I::Puzzle, lbl, !dlg)
+            .off(!current && catalog.is_none())
+            .on_press(move |_, w, cx| {
+                let id = key.id.clone();
+                let Some(verified) = catalog.clone().filter(|_| !current) else {
+                    dispatch_action(dlg, w, cx, move |w, cx| route_extension_install(id, w, cx));
+                    return;
+                };
+                let Some(item) = key.resolve(&verified) else {
+                    key.missing(w, cx);
+                    return;
+                };
+                let root = root.clone();
+                if dlg {
+                    let listing = item.clone();
+                    dispatch_action(true, w, cx, move |w, cx| {
+                        crate::trial_bar::extension::request(verified, listing, root, w, cx)
+                    });
+                } else {
+                    super::details::open_listing(id, Some(verified), root, release, w, cx);
+                }
             });
         return vec![btn.into_any_element()];
     }
@@ -298,7 +296,7 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         btn.toggled = Some(peeking);
         actions.push(btn.into_any_element());
     }
-    let entry_try = entry.clone();
+    let entry_try = ListingKey::new(entry);
     let lbl = if trying {
         t("manage.addons.catalog.trying")
     } else {
@@ -310,7 +308,11 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         .off(busy || trying || ctx.catalog.is_none())
         .on_press(move |_, w, cx| {
             let Some(v) = ctx.catalog.clone() else { return };
-            let (item, root) = (entry_try.clone(), ctx.trust_root.clone());
+            let Some(item) = entry_try.resolve(&v).cloned() else {
+                entry_try.missing(w, cx);
+                return;
+            };
+            let root = ctx.trust_root.clone();
             let apply = ctx.pack_apply.clone();
             dispatch_action(dlg, w, cx, move |w, cx| {
                 trigger_start_trial(v, item, root, apply, w, cx)
@@ -318,31 +320,6 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         });
     actions.push(try_btn.into_any_element());
     actions
-}
-
-pub(super) fn render_preview_body(
-    entry: &CatalogPackEntry,
-    critical: Option<&RevocationEntry>,
-    cx: &App,
-) -> AnyElement {
-    let a = entry.author.trim();
-    let author = (!a.is_empty()).then(|| Pill::neutral(author_copy(a)));
-    let ver = Pill::neutral(SharedString::from(entry.version.clone())).mono();
-    let meta = h_flex().flex_wrap().items_center().gap_1p5();
-    let meta = meta
-        .child(ver)
-        .children(author)
-        .child(render_badges_row(entry, false));
-    let rev = critical.map(|r| {
-        let msg = revocation_copy(true, &entry.id, &entry.version, &r.reason);
-        let id = ElementId::Name("addon-preview-revoked".into());
-        status_banner(id, I::ShieldAlert, Tone::Danger, msg, None, cx)
-    });
-    let desc =
-        (!entry.description.trim().is_empty()).then(|| muted_sm(entry.description.clone(), cx));
-    let strip = render_entry_header_strip(entry, cx);
-    let body = v_flex().w_full().gap_3().child(strip).children(rev);
-    body.child(meta).children(desc).into_any_element()
 }
 
 pub(super) fn render_badges_row(entry: &CatalogPackEntry, advisory: bool) -> Div {
@@ -382,6 +359,7 @@ pub(super) fn status_banner_spec(
         S::Offline { .. } => ("catalog-status-offline", I::WifiOff, Tone::Info),
         S::ClockSkew { .. } => ("catalog-status-clock-skew", I::Clock, Tone::Warning),
         S::ExpiredSnapshot { .. } => ("catalog-status-expired", I::TriangleAlert, Tone::Warning),
+        S::MissingTrustRoot => ("catalog-status-missing-root", I::ShieldAlert, Tone::Warning),
         S::VerificationError(_) => (
             "catalog-status-verification-error",
             I::ShieldAlert,
@@ -400,6 +378,7 @@ pub(super) fn status_banner_spec(
             )
         }
         S::ExpiredSnapshot { .. } => t("manage.addons.catalog.status_expired"),
+        S::MissingTrustRoot => t("manage.addons.catalog.status_missing_root"),
         S::VerificationError(_) => t("manage.addons.catalog.status_verification_error"),
         S::FetchError(_) => t("manage.addons.catalog.status_fetch_error"),
         S::Idle | S::Loading | S::Ready => return None,
@@ -532,59 +511,12 @@ pub(super) fn sort_label(s: CatalogSort) -> SharedString {
 /// Open preview/consent UI for `irori://addon/<id>` from the cached verified
 /// catalog without silently installing.
 pub fn open_addon_preview(addon_id: String, window: &mut Window, cx: &mut App) {
-    let width = clamped_modal_width(34.0, window);
-    let catalog = cached_verified_catalog(cx);
-    let pack_apply = irori_ui::hooks::pack_apply_callbacks(cx);
-    irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
-        let entry = catalog
-            .as_ref()
-            .and_then(|c| c.payload.find_pack(&addon_id))
-            .cloned();
-        let crit = catalog.as_ref().zip(entry.as_ref()).and_then(|(c, e)| {
-            irori_packs::find_critical_revocation(&e.id, &e.version, &c.payload.revoked).cloned()
-        });
-        let title = entry
-            .as_ref()
-            .map(|e| SharedString::from(e.name.clone()))
-            .unwrap_or_else(|| t("manage.addons.catalog.preview_title"));
-        let is_ext = entry
-            .as_ref()
-            .is_some_and(|e| e.kind == AddonKind::Extension);
-        let icon = if is_ext { I::Puzzle } else { I::Palette };
-        let tone = if crit.is_some() {
-            Tone::Danger
-        } else {
-            Tone::Primary
-        };
-        let clbl = t("manage.addons.catalog.preview_close");
-        let close = CapsuleBtn::ghost("addon-preview-close", clbl)
-            .on_press(|_, w, cx| w.close_dialog(cx))
-            .into_any_element();
-        let (body, footer) = match entry {
-            Some(e) => {
-                let ctx = ActionCtx {
-                    is_critical: crit.is_some(),
-                    trial: current_trial_state(cx),
-                    catalog: catalog.clone(),
-                    trust_root: None,
-                    pack_apply: pack_apply.clone(),
-                    view: None,
-                    in_dialog: true,
-                };
-                let mut actions = vec![close];
-                actions.extend(build_entry_actions(&e, ctx));
-                (render_preview_body(&e, crit.as_ref(), cx), actions)
-            }
-            None => {
-                let msg = t_args(
-                    "manage.addons.catalog.preview_not_loaded",
-                    &[("id", &addon_id)],
-                );
-                (muted_sm(msg, cx).into_any_element(), vec![close])
-            }
-        };
-        let hdr = modal_title_with_icon(icon, tone, title, cx);
-        let shell = ModalShell::new(body).footer_actions(footer);
-        dialog.title(hdr).w(width).child(shell)
-    });
+    super::details::open_listing(
+        addon_id,
+        cached_verified_catalog(cx),
+        None,
+        crate::state::catalog_state::Release::Absent,
+        window,
+        cx,
+    );
 }

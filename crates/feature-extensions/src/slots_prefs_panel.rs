@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use anyhow::Result;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, FocusHandle,
@@ -22,8 +22,8 @@ use irori_ui::style::reduce_motion;
 use irori_ui::toast::{notify_error, notify_info, notify_success, notify_warning};
 
 use crate::diagnostics::{
-    LocalPackImportOutcome, apply_pack_fixes, import_local_pack_folder, import_local_pack_zip,
-    render_diagnostics_panel, render_pack_import_buttons, validate_installed_pack,
+    LocalPackImportOutcome, apply_pack_fixes, render_diagnostics_panel, render_pack_import_buttons,
+    validate_installed_pack,
 };
 use crate::state::manager_state::{ManagerState, PackSlotKind, parse_pack_dev_flag_from_args};
 
@@ -53,8 +53,10 @@ pub struct PackSlotsPanel {
     pub pack_apply: PackApplyCallbacks,
     surface: PackPanelSurface,
     backend: Backend,
+    pub(super) scenes: crate::scene_controls::Offers,
     focus_handle: FocusHandle,
     fixing: bool,
+    load_generation: u64,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -85,12 +87,16 @@ impl PackSlotsPanel {
         state.sync_saved_slots(app.ui.pack_slots.clone());
 
         let settings = irori_ui::models(cx).settings.clone();
-        let _subscriptions = vec![cx.observe(&settings, |this, settings, cx| {
-            let app = &settings.read(cx).app;
-            if this.state.sync_from_settings(&app.ui.pack_slots) {
-                cx.notify();
-            }
-        })];
+        let signal = crate::view::refresh_signal(cx);
+        let _subscriptions = vec![
+            cx.observe_in(&signal, window, |this, _, w, cx| this.refresh_packs(w, cx)),
+            cx.observe(&settings, |this, settings, cx| {
+                let app = &settings.read(cx).app;
+                if this.state.sync_from_settings(&app.ui.pack_slots) {
+                    cx.notify();
+                }
+            }),
+        ];
 
         let mut panel = Self {
             state,
@@ -99,6 +105,8 @@ impl PackSlotsPanel {
             backend,
             focus_handle: cx.focus_handle(),
             fixing: false,
+            load_generation: 0,
+            scenes: Default::default(),
             language: LanguageStamp::new(),
             _subscriptions,
         };
@@ -113,11 +121,17 @@ impl PackSlotsPanel {
 
     /// Reload installed packs and their discovered asset flags off the UI thread.
     pub fn refresh_packs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_generation = self.load_generation.wrapping_add(1);
+        let generation = self.load_generation;
         let task = load_packs_snapshot(cx);
         cx.spawn_in(window, async move |this, cx| {
             let snap = task.await;
             if let Err(err) = this.update(cx, |this, cx| {
+                if this.load_generation != generation {
+                    return;
+                }
                 if let Some(s) = snap {
+                    this.scenes = s.scenes;
                     this.state.installed_packs = s.packs;
                     this.state.pack_assets = s.assets;
                     this.state.preview_mode = s.preview_mode;
@@ -149,7 +163,6 @@ impl PackSlotsPanel {
             &self.backend,
             self.pack_apply.clone(),
             self.state.slots.clone(),
-            self.state.installed_packs.clone(),
             window,
             cx,
         );
@@ -163,7 +176,7 @@ impl PackSlotsPanel {
         let prompt = if directories {
             t("settings.addons.packs.import_folder_prompt")
         } else {
-            t("settings.addons.packs.import_zip_prompt")
+            t("settings.addons.local.import_zip_prompt")
         };
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: !directories,
@@ -178,19 +191,23 @@ impl PackSlotsPanel {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let Ok(task) = this.update(cx, |_, cx| {
-                if directories {
-                    import_local_pack_folder(path, cx)
-                } else {
-                    import_local_pack_zip(path, cx)
-                }
-            }) else {
-                return;
-            };
-            let res = task.await;
-            if let Err(err) = this.update_in(cx, |this, w, cx| this.handle_pack_import(res, w, cx))
-            {
-                log_dropped("import_pack", err);
+            if let Err(err) = this.update_in(cx, |_, w, cx| {
+                let weak = cx.entity().downgrade();
+                crate::local_import::start(
+                    path,
+                    None,
+                    Rc::new(move |res, w, cx| {
+                        if let Err(err) =
+                            weak.update(cx, |this, cx| this.handle_pack_import(res, w, cx))
+                        {
+                            log_dropped("import_pack", err);
+                        }
+                    }),
+                    w,
+                    cx,
+                );
+            }) {
+                log_dropped("inspect_pack", err);
             }
         })
         .detach();
@@ -211,7 +228,7 @@ impl PackSlotsPanel {
                     cx,
                 );
                 self.state.clear_active_diagnostics();
-                self.refresh_packs(window, cx);
+                crate::view::notify_inventory_changed(cx);
             }
             Ok(LocalPackImportOutcome::NeedsFixes {
                 pack_id,
@@ -345,7 +362,9 @@ impl PackSlotsPanel {
                         if let Err(err) = this.update_in(cx, |this, w, cx| match res {
                             Ok(updated) => {
                                 let changed = updated != this.state.slots;
+                                this.scenes.remove(&id);
                                 this.state.remove_pack_from_state(&id);
+                                crate::view::notify_inventory_changed(cx);
                                 if changed {
                                     this.state.sync_saved_slots(updated);
                                     this.apply_slots(false, None, w, cx);
@@ -431,7 +450,22 @@ impl PackSlotsPanel {
         v_flex()
             .w_full()
             .gap_3()
+            .when(self.surface == PackPanelSurface::SettingsPacks, |d| {
+                d.child(h_flex().child(crate::help::button(crate::help::Topic::Install)))
+            })
             .child(slots)
+            .when(self.surface == PackPanelSurface::SettingsPacks, |col| {
+                col.children(super::layout::controls(&self.backend, &self.scenes, cx))
+                    .child(super::profiles::button(
+                        cx,
+                        self.state.safe_mode || self.state.pack_dev_dir.is_some(),
+                    ))
+                    .children(
+                        irori_ui::hooks::studio::hooks(cx)
+                            .and_then(|h| h.appearance_buttons)
+                            .map(|f| f(cx)),
+                    )
+            })
             .child(
                 SectionCard::new()
                     .id(ElementId::Name(SharedString::new_static(

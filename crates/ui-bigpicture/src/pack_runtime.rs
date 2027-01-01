@@ -5,12 +5,14 @@
 
 mod ui;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyView, App, SharedString, Window};
 use irori_core::GameInfo;
+use irori_packs::PacksService;
 use irori_services::{Backend, CategoryIndex, LibrarySnapshot, UserData};
 use irori_settings_schema::{AppSettings, settings::PackSlotsPrefs};
 use irori_ui::ambient_media;
@@ -216,9 +218,18 @@ pub struct ActiveBpPack {
     pub loaded: LoadedDesktopPack,
     pub is_trial: bool,
     pub resolved: ResolvedBpPack,
+    pub scenes: Arc<irori_packs::scenes::Compiled>,
+    /// Pre-resolved author options (defaults + saved choices + profile overrides)
+    /// loaded off-thread for Big Screen v2 `when: "options.<key>"` evaluation.
+    pub options: Option<Arc<BTreeMap<String, serde_json::Value>>>,
 }
 
 impl ActiveBpPack {
+    /// Return a pre-compiled `composition.version: 2` scene for `scene_id`
+    /// (`screen.home`, `screen.library`, `screen.launch`) if present.
+    pub fn v2_scene(&self, scene_id: &str) -> Option<Arc<irori_packs::scenes::v2::PreparedV2>> {
+        self.scenes.0.get(scene_id).and_then(|s| s.v2.clone())
+    }
     /// Resolve dynamic colors for the focused game's artwork.
     pub fn resolve_colors(
         &self,
@@ -251,6 +262,7 @@ pub struct InstalledPackSummary {
 struct PackSyncKey {
     slots: PackSlotsPrefs,
     pack_rev: u64,
+    composition_rev: u64,
     suppressed: bool,
 }
 
@@ -277,6 +289,8 @@ pub enum PacksPaneAction {
 pub struct LoadedBpAssets {
     pub installed: Vec<InstalledPackSummary>,
     pub bp_pack: Option<LoadedDesktopPack>,
+    pub bp_scenes: Option<Arc<irori_packs::scenes::Compiled>>,
+    pub bp_options: Option<Arc<BTreeMap<String, serde_json::Value>>>,
     pub glyph_cache: Option<GlyphPackCache>,
     pub sound_source: Option<PackSoundSource>,
     pub ambient_track: Option<PackAmbientTrack>,
@@ -295,6 +309,7 @@ pub struct BpPacksRuntime {
     pub bp_trial_bar: Option<AnyView>,
     trial_bar_key: Option<(u64, bool, bool)>,
     pub ext_shelves: Vec<ExtensionShelfData>,
+    v2_input: crate::v2_scenes::BpV2InputState,
 }
 
 /// Decision returned by [`BpPacksRuntime::prepare_sync`].
@@ -305,6 +320,14 @@ pub enum PackSyncAction {
 }
 
 impl BpPacksRuntime {
+    pub fn push_v2_input(&mut self, input: GamepadInput) -> bool {
+        self.v2_input.push(input)
+    }
+
+    pub fn pending_v2_input(&self) -> Option<(u64, GamepadInput)> {
+        self.v2_input.pending()
+    }
+
     /// Whether Big Picture should show the Packs pane tab in Appearance.
     /// Hidden when no packs are installed, no trial bar is active, and no pack
     /// slots are configured so users without external packs do not see an empty
@@ -334,9 +357,11 @@ impl BpPacksRuntime {
                 .flatten();
         }
         let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
+        let composition_rev = irori_ui::backend(cx).packs.composition_revision();
         let key = PackSyncKey {
             slots,
             pack_rev,
+            composition_rev,
             suppressed,
         };
         if self.sync_key.as_ref() == Some(&key) {
@@ -387,10 +412,16 @@ impl BpPacksRuntime {
         let is_dark = cx.theme().is_dark();
         let app = models(cx).settings.read(cx).app.clone();
         let resolved = resolve_bp_pack_from_loaded(&loaded, base, &app, overrides, is_dark, None)?;
+        let scenes = assets.bp_scenes.unwrap_or_default();
+        let options = assets
+            .bp_options
+            .or_else(|| PacksService::default_options(&loaded.manifest));
         Some(ActiveBpPack {
             loaded,
             is_trial: self.bp_trial_bar.is_some(),
             resolved,
+            scenes,
+            options,
         })
     }
 
@@ -540,52 +571,77 @@ pub async fn load_bp_pack_assets(
         slots.effective_glyph_pack().map(str::to_owned),
         slots.effective_sound_pack().map(str::to_owned),
     );
-    let (installed, bp_pack, glyph_target, sound_source, ambient_track) = backend
-        .spawn_blocking(move || {
-            let loaded: Vec<LoadedDesktopPack> = dir_ids
-                .iter()
-                .filter_map(|id| load_installed_pack(&packs_root, id))
-                .collect();
-            let installed = loaded
-                .iter()
-                .map(|p| InstalledPackSummary {
-                    id: p.manifest.id.clone(),
-                    name: p.manifest.localized_name(&lang).to_owned(),
-                    dir: p.dir.clone(),
-                })
-                .collect();
-            let find = |id: &str| loaded.iter().find(|p| p.manifest.id == id);
-            let bp_pack = bp_id.as_deref().and_then(find).cloned();
-            let glyph_target = glyph_id
-                .as_deref()
-                .and_then(find)
-                .map(|p| (p.manifest.id.clone(), p.dir.clone()));
-            let sound_source =
-                sound_id
+    let packs_svc = backend.packs.clone();
+    let (installed, bp_pack, bp_scenes, bp_options, glyph_target, sound_source, ambient_track) =
+        backend
+            .spawn_blocking(move || {
+                let svc = if packs_svc.packs_root() == packs_root {
+                    packs_svc
+                } else {
+                    PacksService::new(packs_root.clone())
+                };
+                let loaded: Vec<LoadedDesktopPack> = dir_ids
+                    .iter()
+                    .filter_map(|id| load_installed_pack(&packs_root, id))
+                    .collect();
+                let installed = loaded
+                    .iter()
+                    .map(|p| InstalledPackSummary {
+                        id: p.manifest.id.clone(),
+                        name: p.manifest.localized_name(&lang).to_owned(),
+                        dir: p.dir.clone(),
+                    })
+                    .collect();
+                let find = |id: &str| loaded.iter().find(|p| p.manifest.id == id);
+                let mut bp_pack = bp_id.as_deref().and_then(find).cloned();
+                let bp_options = bp_pack
+                    .as_mut()
+                    .and_then(|p| svc.apply_and_resolve_options(&mut p.manifest, &slots));
+                let bp_scenes = bp_pack.as_ref().map(|p| {
+                    let mut diagnostics = Vec::new();
+                    Arc::new(irori_packs::scenes::Compiled::read(
+                        &p.manifest,
+                        &mut diagnostics,
+                    ))
+                });
+                let glyph_target = glyph_id
                     .as_deref()
                     .and_then(find)
-                    .map(|p| PackSoundSource::InstalledPack {
-                        pack_id: p.manifest.id.clone(),
-                        pack_dir: p.dir.clone(),
+                    .map(|p| (p.manifest.id.clone(), p.dir.clone()));
+                let sound_source =
+                    sound_id
+                        .as_deref()
+                        .and_then(find)
+                        .map(|p| PackSoundSource::InstalledPack {
+                            pack_id: p.manifest.id.clone(),
+                            pack_dir: p.dir.clone(),
+                        });
+                let ambient = sound_id
+                    .as_deref()
+                    .or(bp_id.as_deref())
+                    .and_then(find)
+                    .and_then(|p| {
+                        PackAmbientTrack::discover(
+                            &p.manifest.id,
+                            &p.dir,
+                            false,
+                            p.manifest.localized_name(&lang).to_owned(),
+                        )
+                        .ok()
+                        .flatten()
                     });
-            let ambient = sound_id
-                .as_deref()
-                .or(bp_id.as_deref())
-                .and_then(find)
-                .and_then(|p| {
-                    PackAmbientTrack::discover(
-                        &p.manifest.id,
-                        &p.dir,
-                        false,
-                        p.manifest.localized_name(&lang).to_owned(),
-                    )
-                    .ok()
-                    .flatten()
-                });
-            (installed, bp_pack, glyph_target, sound_source, ambient)
-        })
-        .await
-        .map_err(|e| anyhow::anyhow!("loading Big Picture pack assets failed: {e}"))?;
+                (
+                    installed,
+                    bp_pack,
+                    bp_scenes,
+                    bp_options,
+                    glyph_target,
+                    sound_source,
+                    ambient,
+                )
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("loading Big Picture pack assets failed: {e}"))?;
     let glyph_cache = if let Some((id, dir)) = glyph_target {
         match GlyphPackCache::load_from_pack_dir(id, &dir).await {
             Ok(c) if !c.is_empty() => Some(c),
@@ -601,6 +657,8 @@ pub async fn load_bp_pack_assets(
     Ok(LoadedBpAssets {
         installed,
         bp_pack,
+        bp_scenes,
+        bp_options,
         glyph_cache,
         sound_source,
         ambient_track,

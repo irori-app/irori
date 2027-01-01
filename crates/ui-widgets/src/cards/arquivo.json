@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "definitions": {
+    "arquivo": {
+      "name": "Arquivo",
+      "author": "Irori contributors",
+      "license": "MIT",
+      "version": 1,
+      "controls": [
+        "reverse",
+        "accent",
+        "gap"
+      ],
+      "root": {
+        "kind": "row",
+        "children": [
+          {
+            "kind": "cover",
+            "width": 2.3,
+            "shape": "square"
+          },
+          {
+            "kind": "title"
+          },
+          {
+            "kind": "developer",
+            "width": 10,
+            "role": "secondary",
+            "when": {
+              "from": 32,
+              "all": [
+                "developer"
+              ]
+            }
+          },
+          {
+            "kind": "star",
+            "width": 1.3,
+            "role": "accent"
+          }
+        ],
+        "inset": 0.12
+      },
+      "defaults": {
+        "gap": 0.35,
+        "accent": true
+      },
+      "on": {
+        "selection": "pulse"
+      }
+    }
+  },
+  "sequences": {
+    "pulse": {
+      "target": "card",
+      "event": "select",
+      "effect": "lift",
+      "duration_ms": 140,
+      "intensity": 70,
+      "keyframes": [
+        {
+          "at": 35,
+          "value": 68
+        }
+      ]
+    }
+  }
+}

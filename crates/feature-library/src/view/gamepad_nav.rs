@@ -252,6 +252,8 @@ impl LibraryView {
                 _ => true,
             })
             .collect();
+        let layout = &self.ui_prefs.library_toolbar;
+        let tabs = layout.visible_tabs(tabs);
         if tabs.len() <= 1 {
             return;
         }

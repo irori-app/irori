@@ -33,7 +33,7 @@ pub fn open_mod_tools_modal(
 ) {
     let modal = cx.new(|cx| ModToolsModal::new(game_id, game_title, window, cx));
     let width = clamped_modal_width(38.0, window);
-    irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, _, cx| {
         let title = modal_title_with_icon(
             IconName::Wrench,
             PillTone::Primary,

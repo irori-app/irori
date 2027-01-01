@@ -35,6 +35,7 @@ pub fn clear_volatile_caches(cx: &mut App) {
     crate::i18n::clear_thread_cache();
     crate::art::clear_art_store_cache(cx);
     crate::surface::clear_backdrop_cache(cx);
+    crate::theming::pack_theme::scene::clear_dashboard_cache();
     crate::components::clear_wordmark_cache(cx);
     crate::components::clear_system_logo_cache(cx);
     let clearers = cx

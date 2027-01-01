@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{Cancel, Dialog, DialogEntrance, DialogFooter};
+use gpui_kit::component::dialog::{Cancel, DialogFooter};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
@@ -15,18 +15,7 @@ use super::modal_shell::{ModalActionFn, clamped_modal_width, modal_title_with_ic
 use super::pill::{CAPSULE_RADIUS, PillTone};
 use crate::style::{max_h_scroll, visible_size};
 
-/// All desktop dialogs settle near their final position. GPUI applies the
-/// theme's short travel and normal duration, and skips the entrance when
-/// motion is reduced. A builder may still opt out for a particular surface.
-pub fn open_dialog(
-    window: &mut Window,
-    cx: &mut App,
-    build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
-) {
-    window.open_dialog(cx, move |dialog, window, cx| {
-        build(dialog.entrance(DialogEntrance::FadeSlide), window, cx)
-    });
-}
+pub use crate::native::dialog as open_dialog;
 
 /// Lazy dialog body builder invoked when `Dialog` renders.
 pub type ModalBodyFn = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
@@ -71,7 +60,7 @@ pub fn open_modal_shell(
     window: &mut Window,
     cx: &mut App,
 ) {
-    open_dialog(window, cx, move |dialog, window, cx| {
+    crate::native::dialog(window, cx, move |dialog, window, cx| {
         let title = match spec.icon {
             Some((ic, tone)) => modal_title_with_icon(ic, tone, spec.title.clone(), cx),
             None => spec.title.clone().into_any_element(),

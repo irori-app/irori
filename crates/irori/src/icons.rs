@@ -8,19 +8,16 @@
 //! guarantee every `IconName::*` reference across the workspace stays bundled.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Result as AnyResult;
 use gpui_kit::{AssetSource, Global, Result, SharedString};
-use irori_packs::{DiscoveredAssets, validate_svg_bytes};
 use irori_ui::components::{
     GOOGLE_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, mark_svg, wordmark_svg,
 };
 use parking_lot::RwLock;
 
 /// Asset path prefix covering Lucide icons, `StoreLogo`, `SystemLogo`, and brand marks.
+#[cfg(any(test, feature = "feature-extensions"))]
 pub const ICON_ASSET_PREFIX: &str = "icons/";
 
 macro_rules! define_irori_icons {
@@ -319,64 +316,7 @@ define_irori_icons!(
     ZoomOut,
 );
 
-/// In-memory validated SVG icon overrides shared with [`IroriAssets`].
-///
-/// Covers all 276 Lucide icons (`icons/<name>.svg`), 22 [`StoreLogo`] marks
-/// (`icons/stores/<id>.svg`), 67 [`SystemLogo`] marks (`icons/systems/<id>.svg`),
-/// and brand marks (`icons/brand/{mark,wordmark,protondb}.svg`).
-#[derive(Debug, Default, Clone)]
-pub struct IconOverlayStore {
-    overrides: HashMap<String, Vec<u8>>,
-}
-
-impl IconOverlayStore {
-    pub fn is_empty(&self) -> bool {
-        self.overrides.is_empty()
-    }
-
-    pub fn get(&self, path: &str) -> Option<&[u8]> {
-        self.overrides.get(path).map(Vec::as_slice)
-    }
-
-    pub fn clear(&mut self) {
-        self.overrides.clear();
-    }
-
-    pub fn insert_svg(&mut self, path: impl Into<String>, svg_bytes: Vec<u8>) -> AnyResult<()> {
-        validate_svg_bytes(&svg_bytes)?;
-        self.overrides.insert(path.into(), svg_bytes);
-        Ok(())
-    }
-
-    /// Load and validate all conventional icon SVGs discovered in `pack_dir`.
-    pub fn load_from_pack_dir(pack_dir: &Path, discovered: &DiscoveredAssets) -> Self {
-        let mut store = Self::default();
-        for (prefix, map, norm_store) in [
-            ("icons/", &discovered.icons.lucide, false),
-            ("icons/stores/", &discovered.icons.stores, true),
-            ("icons/systems/", &discovered.icons.systems, false),
-            ("icons/brand/", &discovered.icons.brand, false),
-        ] {
-            for (id, rel) in map {
-                let stem = if norm_store {
-                    StoreLogo::from_asset_id(id)
-                        .map(StoreLogo::asset_id)
-                        .unwrap_or(id)
-                } else {
-                    id.as_str()
-                };
-                let full = pack_dir.join(rel);
-                if let Err(e) = std::fs::read(&full)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|b| store.insert_svg(format!("{prefix}{stem}.svg"), b))
-                {
-                    tracing::warn!("skipping pack icon {}: {e:#}", full.display());
-                }
-            }
-        }
-        store
-    }
-}
+pub use irori_packs::composition::IconOverlayStore;
 
 /// GPUI global handle to the shared [`IconOverlayStore`] for live swaps and atlas eviction.
 #[derive(Clone, Default)]
@@ -384,6 +324,7 @@ pub struct IconOverlayHandle(pub Arc<RwLock<IconOverlayStore>>);
 
 impl Global for IconOverlayHandle {}
 
+#[cfg(any(test, feature = "feature-extensions"))]
 impl IconOverlayHandle {
     pub fn swap(&self, next: IconOverlayStore, cx: &mut gpui_kit::App) -> usize {
         *self.0.write() = next;
@@ -396,6 +337,7 @@ impl IconOverlayHandle {
     }
 }
 
+#[cfg(any(test, feature = "feature-extensions"))]
 fn evict_icon_caches(cx: &mut gpui_kit::App) -> usize {
     let evicted = cx.evict_svg_prefix(ICON_ASSET_PREFIX);
     irori_ui::components::clear_system_logo_cache(cx);

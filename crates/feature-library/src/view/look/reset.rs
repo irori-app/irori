@@ -19,6 +19,7 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.tile_size = source.tile_size;
             u.cover_caption = source.cover_caption;
             u.density = source.density;
+            u.pack_layout.density = source.pack_layout.density;
             u.group_copies = source.group_copies;
             u.library_focus_columns = source.library_focus_columns;
             u.library_focus_cover_size = source.library_focus_cover_size;
@@ -37,6 +38,8 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.cover_fit = source.cover_fit;
             u.cover_corners = source.cover_corners;
             u.cover_hover = source.cover_hover;
+            u.pack_layout.radius = source.pack_layout.radius;
+            u.pack_layout.lift = source.pack_layout.lift;
             u.cover_favourite = source.cover_favourite;
             u.cover_playtime = source.cover_playtime;
             u.show_store_badges = source.show_store_badges;
@@ -46,6 +49,7 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.cover_categories = source.cover_categories;
         }
         LookTab::Backdrop => {
+            u.pack_layout.wallpaper = source.pack_layout.wallpaper;
             u.library_background = source.library_background;
             u.library_background_strength = source.library_background_strength;
             u.library_background_dim = source.library_background_dim;
@@ -283,50 +287,4 @@ impl LibraryView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn backdrop_reset_undo_preserves_game_page_and_distinct_blur_choice() {
-        use irori_settings_schema::settings::LibraryBackgroundBlur;
-        let mut ui = UiPrefs {
-            library_background_blur: LibraryBackgroundBlur::Sharp,
-            hero_banner_strength: 0,
-            show_hero_logos: false,
-            ..UiPrefs::default()
-        };
-        let original = ui.clone();
-        copy_section(&mut ui, &Default::default(), LookTab::Backdrop);
-        assert_eq!(ui.library_background_blur, LibraryBackgroundBlur::Standard);
-        assert_eq!(ui.hero_banner_strength, 0);
-        assert!(!ui.show_hero_logos);
-        copy_section(&mut ui, &original, LookTab::Backdrop);
-        assert_eq!(ui, original);
-    }
-
-    #[test]
-    fn cards_reset_preserves_density_and_sort() {
-        let mut prefs = TabViewPrefs {
-            descending: Some(true),
-            tile_size: Some(11.),
-            cover_shape: Some(Default::default()),
-            emulated_physical_media: Some(true),
-            ..Default::default()
-        };
-        copy_tab(&mut prefs, &TabViewPrefs::default(), LookTab::Cards);
-        assert!(prefs.cover_shape.is_none());
-        assert!(prefs.emulated_physical_media.is_none());
-        assert_eq!(prefs.tile_size, Some(11.));
-        assert_eq!(prefs.descending, Some(true));
-        let mut ui = UiPrefs::default();
-        ui.tile_size = 13.;
-        ui.cover_playtime = !ui.cover_playtime;
-        ui.emulated_physical_media = true;
-        let original = ui.clone();
-        copy_section(&mut ui, &Default::default(), LookTab::Cards);
-        assert_eq!(ui.tile_size, 13.);
-        assert_ne!(ui.cover_playtime, original.cover_playtime);
-        assert!(!ui.emulated_physical_media);
-        copy_section(&mut ui, &original, LookTab::Cards);
-        assert_eq!(ui, original);
-    }
-}
+mod tests;

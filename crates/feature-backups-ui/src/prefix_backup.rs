@@ -51,7 +51,7 @@ pub fn open_backup_prefix_dialog(
 ) {
     let dialog_view = cx.new(|cx| PrefixBackupDialog::new(prefix, display_name, window, cx));
     let title = t("ui.prefix_backup.backup_title");
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
         dialog
             .title(modal_title_with_icon(
                 IconName::FileArchive,
@@ -139,7 +139,7 @@ pub fn open_restore_prefix_dialog(
     } else {
         t("ui.prefix_backup.restore_title")
     };
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
         dialog
             .title(modal_title_with_icon(
                 IconName::ArchiveRestore,
@@ -163,7 +163,7 @@ pub fn open_prefix_snapshots_dialog(
 ) {
     let dialog_view = cx.new(|cx| PrefixSnapshotsDialog::new(prefix, display_name, window, cx));
     let title = t("ui.prefix_backup.snapshots_title");
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
         dialog
             .title(modal_title_with_icon(
                 IconName::Clock,

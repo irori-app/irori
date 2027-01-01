@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Kunde inte växla jämförelse",
+  "shell.addons.trial.icon_source": "Ikoner från {name}",
+  "shell.addons.trial.restore_icons": "Återställ tidigare ikoner",
+  "shell.addons.trial.use_icons": "Använd detta temas ikoner",
   "shell.app_update.available": "Irori {version} finns tillgänglig",
   "shell.app_update.available_command": "Du har version {current}. Kör {command} för att uppdatera",
   "shell.app_update.available_message": "Du har version {current}.",

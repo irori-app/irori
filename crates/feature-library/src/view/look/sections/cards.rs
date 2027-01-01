@@ -122,7 +122,12 @@ pub(in super::super) fn build_cards_tab(
             ),
         ],
         hover_glyph,
-        |value, cx| persist_ui(cx, move |u| u.cover_hover = value),
+        |value, cx| {
+            persist_ui(cx, move |u| {
+                u.cover_hover = value;
+                u.pack_layout.lift = false;
+            })
+        },
         cx,
     ));
     style_card.push(

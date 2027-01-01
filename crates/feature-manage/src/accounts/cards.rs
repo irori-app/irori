@@ -4,8 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -101,7 +100,7 @@ impl AccountsView {
                     plain_tooltip(t("manage.accounts.steam_auto_switch_setup"), window, cx)
                 })
                 .on_click(|_, window, cx| {
-                    window.open_alert_dialog(cx, |alert, _, _| {
+                    irori_ui::native::alert(window, cx, |alert, _, _| {
                         alert
                             .title(t("manage.accounts.steam_auto_switch_dialog_title"))
                             .description(t("manage.accounts.steam_auto_switch_setup"))

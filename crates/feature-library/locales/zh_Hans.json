@@ -263,7 +263,7 @@
   "library.edit.background_hint": "用作游戏页面和“继续游戏”卡片的背景。",
   "library.edit.badge_custom": "自定义",
   "library.edit.badge_store": "商店",
-  "library.edit.cover_hint": "用于游戏库卡片的竖版图片。",
+  "library.edit.cover_hint": "用于游戏库卡片的竖版图片。支持 GIF 和 WebP 动图。",
   "library.edit.field.title": "标题",
   "library.edit.hide_from_home": "从 Big Screen 主页隐藏",
   "library.edit.hide_from_home_help": "将此游戏从 Big Screen 主页书架中隐藏，同时保留在游戏库中可见。",

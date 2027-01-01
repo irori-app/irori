@@ -19,7 +19,7 @@ use crate::Colors;
 use crate::layout::Metrics;
 use crate::row_helpers::{bp_h_box, bp_tint, bp_v_box};
 use crate::text::store_name;
-use crate::types::PageLayout;
+pub use crate::types::PageLayout;
 
 /// Best landscape artwork for a game: screenshot first, then hero art, falling
 /// back to wide cover art.
@@ -218,4 +218,69 @@ pub fn ach_icon_box(image: Option<Img>, cache: &Entity<LruImageCache>, style: Ac
                     .text_color(style.fallback_color),
             ),
         })
+}
+
+/// Breakpoint below which the Hero lower columns and left-rail sub-views stack.
+pub const NARROW_BELOW: f32 = 64.0;
+
+/// Buttons on the Hero page's horizontal action bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeroBarButton {
+    Primary(crate::model::GameAction),
+    Stop,
+    Status,
+    Options,
+    Favourite,
+}
+
+pub fn hero_bar_buttons(state: crate::model::GameState) -> Vec<HeroBarButton> {
+    if state.read_only {
+        return vec![HeroBarButton::Status, HeroBarButton::Favourite];
+    }
+    if state.playing {
+        return vec![
+            HeroBarButton::Primary(crate::model::GameAction::BackToGame),
+            HeroBarButton::Stop,
+            HeroBarButton::Status,
+            HeroBarButton::Options,
+            HeroBarButton::Favourite,
+        ];
+    }
+    vec![
+        HeroBarButton::Primary(crate::model::main_action(state)),
+        HeroBarButton::Status,
+        HeroBarButton::Options,
+        HeroBarButton::Favourite,
+    ]
+}
+
+/// Cached ProtonDB and Steam Deck ratings read off disk / wiki off the UI thread.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CachedCompat {
+    pub protondb: Option<&'static str>,
+    pub steam_deck: Option<&'static str>,
+}
+
+/// Cached HowLongToBeat milestones in hours (Main, Main + Extras, Completionist).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct HltbSummary {
+    pub main: Option<f32>,
+    pub main_extra: Option<f32>,
+    pub completionist: Option<f32>,
+}
+
+impl HltbSummary {
+    pub fn from_hours(main: u32, main_extra: u32, completionist: u32) -> Option<Self> {
+        Self::from_durations([main, main_extra, completionist].map(|v| v as f32))
+    }
+    pub fn from_durations([main, main_extra, completionist]: [f32; 3]) -> Option<Self> {
+        let to_opt = |h: f32| (h > 0.).then_some(h);
+        let out = Self {
+            main: to_opt(main),
+            main_extra: to_opt(main_extra),
+            completionist: to_opt(completionist),
+        };
+        (out.main.is_some() || out.main_extra.is_some() || out.completionist.is_some())
+            .then_some(out)
+    }
 }

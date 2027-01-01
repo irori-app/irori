@@ -32,6 +32,28 @@ pub enum GameSection {
     Log,
 }
 
+irori_ui::theme_destinations! {
+    GameSection {
+        Self::Changed => "game-settings.changed": Inherit;
+        Self::Wine => "game-settings.wine": Inherit;
+        Self::Launch => "game-settings.launch": Protected(Permission);
+        Self::DisplayPerformance => "game-settings.display-performance": Inherit;
+        Self::PerformanceHud => "game-settings.performance-hud": Inherit;
+        Self::OptiScaler => "game-settings.opti-scaler": Inherit;
+        Self::FrameGen => "game-settings.frame-gen": Inherit;
+        Self::Upscaling => "game-settings.upscaling": Inherit;
+        Self::ShadersHdr => "game-settings.shaders-hdr": Inherit;
+        Self::Replay => "game-settings.replay": Inherit;
+        Self::Mods => "game-settings.mods": Protected(Permission);
+        Self::HexPatches => "game-settings.hex-patches": Protected(Confirmation);
+        Self::Cheats => "game-settings.cheats": Inherit;
+        Self::Textures => "game-settings.textures": Inherit;
+        Self::CloudSaves => "game-settings.cloud-saves": Protected(Confirmation);
+        Self::Artwork => "game-settings.artwork": Inherit;
+        Self::Log => "game-settings.log": Protected(Account);
+    }
+}
+
 impl GameSection {
     pub const ALL: [GameSection; 17] = [
         GameSection::Changed,

@@ -263,7 +263,7 @@
   "library.edit.background_hint": "Vyplňuje stránku hry a karty „Pokračovat v hraní“.",
   "library.edit.badge_custom": "Vlastní",
   "library.edit.badge_store": "Obchod",
-  "library.edit.cover_hint": "Svislý obrázek pro dlaždice knihovny.",
+  "library.edit.cover_hint": "Svislý obrázek pro dlaždice knihovny. Podporuje animované soubory GIF a WebP.",
   "library.edit.field.title": "Název",
   "library.edit.hide_from_home": "Skrýt z domovské obrazovky Big Screen",
   "library.edit.hide_from_home_help": "Skryje hru z polic na domovské obrazovce Big Screen, ale ponechá ji viditelnou v knihovně.",

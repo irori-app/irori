@@ -737,7 +737,7 @@ pub(crate) fn source_label(source: &irori_mods::ModSource) -> SharedString {
 pub fn open_mods_sheet(game: Arc<GameInfo>, window: &mut Window, cx: &mut App) {
     let title = t_args("game.mods.sheet_title", &[("title", &game.title)]);
     let panel = cx.new(|cx| ModsPanel::new(game, window, cx));
-    window.open_sheet(cx, move |sheet, _, _| {
+    irori_ui::native::sheet(window, cx, move |sheet, _, _| {
         sheet
             .title(title.clone())
             .size(gpui_kit::rems(40.))

@@ -44,6 +44,9 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori import-playnite               Import the games and playtime of Playnite (Windows)
   irori import-steam-collections      Import favourites and manual collections from Steam
   irori refresh                       Refresh every store's library
+  irori <pack|ext> submit ZIP RELEASE.json PREVIEW.png [--confirm DIGEST --output FILE]
+  irori <pack|ext> withdraw ID VERSION REASON [--confirm DIGEST --output FILE]
+                                      Review first, then write the exact review packet
   irori list [--installed]            List the library
   irori list --json [--include-clients]
                                       Installed games as JSON: folders, programs,
@@ -71,8 +74,8 @@ pub const HELP: &str = "Commands (run without opening a window):
                                       Validate a pack folder or .irori-pack.zip archive
   irori pack build <dir> [--output FILE]
                                       Validate under HubStrict and build a .irori-pack.zip
-  irori ext new <dir> [--kind general|ui-slot|store-adapter]
-                                      Scaffold an extension with $schema and irori.d.ts
+  irori ext new <dir> [--kind general|ui-slot|store-adapter|collection|artwork]
+  irori ext test <dir> [--event NAME] [--input FILE] [--responses FILE] [--now-ms N] [--json]
   irori ext check <dir|zip> [--hub] [--json]
                                       Validate an extension folder or .irori-ext.zip archive
   irori ext build <dir> [--output FILE]

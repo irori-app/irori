@@ -76,6 +76,7 @@ pub struct CapsuleTabs {
     selected: usize,
     translucent: bool,
     on_click: Option<ClickHandler>,
+    preview: Option<(f32, gpui_kit::Hsla, gpui_kit::Hsla)>,
 }
 
 impl CapsuleTabs {
@@ -86,7 +87,14 @@ impl CapsuleTabs {
             selected: 0,
             translucent: false,
             on_click: None,
+            preview: None,
         }
+    }
+
+    /// Render an inert copy for a scaled canvas. The parent receives all input.
+    pub fn preview(mut self, scale: f32, panel: gpui_kit::Hsla, text: gpui_kit::Hsla) -> Self {
+        self.preview = Some((scale.clamp(0., 1.), panel, text));
+        self
     }
 
     pub fn selected_index(mut self, selected: usize) -> Self {
@@ -141,7 +149,30 @@ impl RenderOnce for CapsuleTabs {
             .opacity(if theme.mode.is_dark() { 0.24 } else { 0.16 });
         let id = self.id;
         let selected_ix = self.selected;
-        let on_click = self.on_click;
+        let interactive = self.preview.is_none();
+        let (stroke, track, border, active, active_border, fg, muted_fg) =
+            if let Some((scale, panel, text)) = self.preview {
+                (
+                    gpui_kit::px(scale),
+                    panel,
+                    text.opacity(0.18),
+                    text.opacity(0.09),
+                    text.opacity(0.5),
+                    text,
+                    text.opacity(0.8),
+                )
+            } else {
+                (
+                    gpui_kit::px(1.),
+                    track,
+                    border,
+                    active,
+                    active_border,
+                    fg,
+                    muted_fg,
+                )
+            };
+        let on_click = self.on_click.filter(|_| interactive);
         let translucent = self.translucent;
         let compact_pills = self.items.len() >= 5;
 
@@ -155,7 +186,7 @@ impl RenderOnce for CapsuleTabs {
                 .p_1()
                 .rounded(gpui_kit::rems(1.1))
                 .bg(track)
-                .when(!translucent, |bar| bar.border_1().border_color(border))
+                .when(!translucent, |bar| bar.border(stroke).border_color(border))
                 .children(self.items.into_iter().enumerate().map(|(ix, item)| {
                     let selected = ix == selected_ix;
                     let on_click = on_click.clone();
@@ -167,7 +198,9 @@ impl RenderOnce for CapsuleTabs {
                     let pill = h_flex()
                         .id(ElementId::Name(pill_id))
                         .debug_selector(move || pill_selector.to_string())
-                        .keyboard_focusable(cx)
+                        .when(interactive, |pill| {
+                            pill.keyboard_focusable(cx).cursor_pointer()
+                        })
                         .gap_1p5()
                         .items_center()
                         .when(compact_pills, |d| d.px_2p5())
@@ -176,15 +209,16 @@ impl RenderOnce for CapsuleTabs {
                         .rounded_full()
                         .text_sm()
                         .font_medium()
-                        .cursor_pointer()
-                        .border_1()
+                        .border(stroke)
                         .map(|d| {
                             if selected {
                                 d.border_color(active_border).text_color(fg).font_semibold()
                             } else {
                                 d.border_color(gpui_kit::transparent_black())
                                     .text_color(muted_fg)
-                                    .hover(move |s| s.bg(hover).text_color(fg))
+                                    .when(interactive, |d| {
+                                        d.hover(move |s| s.bg(hover).text_color(fg))
+                                    })
                             }
                         })
                         .children(item.icon.map(|i| Icon::new(i).small()))

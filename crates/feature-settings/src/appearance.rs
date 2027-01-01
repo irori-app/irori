@@ -42,8 +42,7 @@ pub(crate) fn viewport_rem(window: &Window) -> f32 {
 }
 
 /// Accents offered at a glance, both inline and inside the colour wheel: a
-/// spread of hues that each read on Irori's light and dark surfaces once held
-/// legible.
+/// spread of hues for light and dark surfaces.
 pub(super) const FEATURED_ACCENTS: [u32; 10] = [
     0x3b82f6, 0x6366f1, 0x8b5cf6, 0xd946ef, 0xec4899, 0xef4444, 0xf97316, 0xeab308, 0x22c55e,
     0x14b8a6,
@@ -113,8 +112,7 @@ fn font_items(names: &[SharedString]) -> Vec<FontItem> {
     items
 }
 
-/// The interface font picker: Manrope first, then every installed family,
-/// each drawn in its own face.
+/// Local font choices take precedence over the active pack.
 pub(crate) struct FontPicker {
     state: Entity<SelectState<Vec<FontItem>>>,
     names: Rc<[SharedString]>,
@@ -138,8 +136,10 @@ impl FontPicker {
                 window,
                 |_, _, event: &SelectEvent<Vec<FontItem>>, window, cx| {
                     if let SelectEvent::Confirm(Some(family)) = event {
-                        let family = family.to_string();
-                        set_ui(window, cx, |ui| ui.font_family = family);
+                        set_ui(window, cx, |ui| {
+                            ui.pack_layout.font = false;
+                            ui.font_family = family.to_string();
+                        });
                     }
                 },
             ),

@@ -15,17 +15,17 @@ use crate::store_ports::emulation::ScummvmUpsertReport;
 use crate::store_ports::launchers::LauncherKind;
 
 /// Callback taking a [`GameId`] plus mutable window and app context.
-pub type GameWindowCallback = Rc<dyn Fn(GameId, &mut Window, &mut App)>;
+pub(crate) type GameWindowCallback = Rc<dyn Fn(GameId, &mut Window, &mut App)>;
 
 /// Callback returning header actions for an embedded `StoresView` sub-tab.
-pub type RenderHubActionsFn = Rc<dyn Fn(&Window, &App) -> Vec<AnyElement>>;
+pub(crate) type RenderHubActionsFn = Rc<dyn Fn(&Window, &App) -> Vec<AnyElement>>;
 
 /// Result callback when the ScummVM picker closes: `Some(report)` when the user
 /// confirmed an import/update, `None` when cancelled or closed without changes.
 pub type OnScummvmDone = Box<dyn FnOnce(Option<ScummvmUpsertReport>, &mut Window, &mut App)>;
 
 /// One-shot callback invoked when an async management dialog finishes.
-pub type OnAppDone = Box<dyn FnOnce(&mut App)>;
+pub(crate) type OnAppDone = Box<dyn FnOnce(&mut App)>;
 
 /// Friend list source offered by `feature-discover`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,15 +54,15 @@ pub struct CacheableTabHandle {
 }
 
 pub type ModCollectionRef = (String, String, Option<u32>);
-pub type ModPanelFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App) -> AnyView>;
+pub(crate) type ModPanelFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App) -> AnyView>;
 pub type ModConfigTarget = (GameId, Option<std::path::PathBuf>);
 pub type ModConfigFn = Arc<dyn Fn(ModConfigTarget, &mut Window, &mut App)>;
-pub type ModConfigCallback = Rc<dyn Fn(ModConfigTarget, &mut Window, &mut App)>;
-pub type ModCollectionsFn = Rc<dyn Fn(GameId, &mut Window, &mut App) -> AnyView>;
-pub type ModSheetFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App)>;
+pub(crate) type ModConfigCallback = Rc<dyn Fn(ModConfigTarget, &mut Window, &mut App)>;
+pub(crate) type ModCollectionsFn = Rc<dyn Fn(GameId, &mut Window, &mut App) -> AnyView>;
+pub(crate) type ModSheetFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App)>;
 pub type ModColFn = Arc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
-pub type ModToolsFn = Arc<dyn Fn(GameId, String, &mut Window, &mut App)>;
-pub type ModColCb = Rc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
+pub(crate) type ModToolsFn = Arc<dyn Fn(GameId, String, &mut Window, &mut App)>;
+pub(crate) type ModColCb = Rc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
 #[derive(Clone, Default)]
 pub struct ModHooks {
     pub panel: Option<ModPanelFn>,

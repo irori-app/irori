@@ -487,6 +487,9 @@ impl DownloadsView {
     }
 }
 
+mod dashboard;
+use dashboard::themed_sections;
+
 impl Render for DownloadsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = models(cx).clone();
@@ -605,17 +608,20 @@ impl Render for DownloadsView {
                 self.viewport_width.get(),
                 window,
             );
+            let (summary_first, gap, mut summary, current) =
+                themed_sections(telemetry, current, window, cx);
             let sections = v_flex()
-                .gap_4()
+                .gap(gpui_kit::rems(gap))
                 .when(!alerts.is_empty(), |d| {
                     d.child(v_flex().gap_3().children(alerts))
                 })
                 .when(show_idle_banner, |d| d.child(self.render_idle_banner(cx)))
                 .children(irori)
                 .children(featured)
+                .when(summary_first, |d| d.children(summary.take()))
                 .children(current)
                 .children(local_tasks)
-                .children(telemetry)
+                .children(summary)
                 .children(lower);
             div()
                 .id("downloads-body")

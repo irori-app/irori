@@ -199,3 +199,103 @@ pub fn supported_defaults_tabs() -> Vec<SubTab> {
         })
         .collect()
 }
+
+/// Keep the preference root and system recovery fixed. Optional setup and
+/// data groups may swap order; no individual setting is supplied by the pack.
+pub fn navigation(
+    window: &gpui_kit::Window,
+    cx: &gpui_kit::App,
+) -> impl Iterator<Item = (usize, &'static SidebarGroup, Vec<SettingsSection>)> + use<> {
+    use irori_ui::pack_theme::{
+        scene,
+        scenes::{Kind, Rail},
+    };
+    let align = scene::desktop("desktop.settings", cx)
+        .and_then(|(s, p)| s.native_style(p, Kind::Groups, scene::facts(window)))
+        .and_then(|s| s.align);
+    let mut groups: Vec<_> = SIDEBAR_GROUPS.iter().collect();
+    Rail::SETTINGS.order_groups(&mut groups, align);
+    groups.into_iter().enumerate().filter_map(|(i, g)| {
+        let items: Vec<_> = g
+            .sections
+            .iter()
+            .copied()
+            .filter(|s| s.supported_on_host())
+            .collect();
+        (!items.is_empty()).then_some((i, g, items))
+    })
+}
+
+pub fn navigation_width(window: &gpui_kit::Window, cx: &gpui_kit::App) -> f32 {
+    use irori_ui::pack_theme::{scene, scenes::Kind};
+    let rail = irori_ui::pack_theme::scenes::Rail::SETTINGS;
+    scene::desktop("desktop.settings", cx)
+        .and_then(|(s, p)| {
+            let facts = scene::facts(window);
+            let style = s.native_style(p, Kind::Groups, facts)?;
+            Some(rail.width(style, facts.usable_rem))
+        })
+        .unwrap_or(rail.default)
+}
+
+/// Keep one direct child per section for the scroll-to-selection contract.
+pub fn navigation_list(
+    mut rows: Vec<gpui_kit::AnyElement>,
+    target: Option<usize>,
+    scroll: &gpui_kit::ScrollHandle,
+    window: &gpui_kit::Window,
+    cx: &gpui_kit::App,
+) -> gpui_kit::AnyElement {
+    use gpui_kit::component::{ActiveTheme as _, v_flex};
+    use gpui_kit::{
+        InteractiveElement as _, IntoElement as _, ParentElement as _,
+        StatefulInteractiveElement as _, Styled as _, div, rems,
+    };
+    use irori_ui::pack_theme::{
+        scene,
+        scenes::{Kind, motion::Event},
+    };
+    let rail = irori_ui::pack_theme::scenes::Rail::SETTINGS;
+    let request = scene::desktop("desktop.settings", cx);
+    let gap = request
+        .and_then(|(s, p)| {
+            let facts = scene::facts(window);
+            let owner = s.native_style(p, Kind::Groups, facts)?;
+            Some(rail.spacing(s.native_gap(p, facts), owner.inset).gap)
+        })
+        .unwrap_or(rail.gap.default);
+    if target.is_some() && request.is_some_and(|(s, p)| p.motion && s.motion.is_some()) {
+        for (index, item) in rows.iter_mut().enumerate() {
+            let row = std::mem::replace(item, div().into_any_element());
+            *item = irori_ui::motion::RowFeedback {
+                id: format!("settings-row-feedback-{index}").into(),
+                selected: target == Some(index),
+                content: row,
+                paint: |row, cue, window, cx| {
+                    use irori_ui::motion::RowCue;
+                    let (event, key) = match cue {
+                        // The shell already plays Settings page entry.
+                        RowCue::Enter => return (row, false),
+                        RowCue::Move => (Event::Move, "settings-move"),
+                        RowCue::Select => (Event::Select, "settings-select"),
+                    };
+                    let effect = scene::effect("desktop.settings", Kind::Groups, event, window, cx);
+                    (
+                        scene::animate(row, key, effect, cx.theme().primary, true),
+                        effect.is_some(),
+                    )
+                },
+            }
+            .into_any_element();
+        }
+    }
+    v_flex()
+        .id("settings-nav-list")
+        .flex_1()
+        .min_h_0()
+        .gap(rems(gap))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .children(rows)
+        .into_any_element()
+}

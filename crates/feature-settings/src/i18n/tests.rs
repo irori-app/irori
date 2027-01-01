@@ -66,6 +66,9 @@ fn every_key_used_in_sources_exists() {
         .expect("shared workspace catalog");
     let call = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).expect("regex");
     let literal = Regex::new(r#""(settings\.[A-Za-z0-9_.]+)""#).expect("regex");
+    // A destination ID in theme_destinations! is a wire identifier, even
+    // when its namespace is also used for translations. Still check all t() calls.
+    let policy = Regex::new(r"^\s*:\s*(?:Inherit;|Protected\(|Editable\()").expect("regex");
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut used = BTreeSet::new();
 
@@ -87,7 +90,11 @@ fn every_key_used_in_sources_exists() {
         let text = std::fs::read_to_string(&path).expect("read source");
         for c in call
             .captures_iter(&text)
-            .chain(literal.captures_iter(&text))
+            .chain(literal.captures_iter(&text).filter(|id| {
+                !id.get(0)
+                    .and_then(|m| text.get(m.end()..))
+                    .is_some_and(|rest| policy.is_match(rest))
+            }))
         {
             let key = &c[1];
             if !key.starts_with("settings.") {

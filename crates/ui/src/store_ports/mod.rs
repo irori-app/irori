@@ -70,7 +70,7 @@ port_accessors! {
 
 pub enum ExtStoreSource {
     Installed(String),
-    DevDir(std::path::PathBuf),
+    DevSession(Arc<irori_extensions::ext_host::development::DevProject>),
 }
 
 pub type ExtensionStoreBuilder =

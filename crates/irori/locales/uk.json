@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "Не вдалося перемкнути порівняння",
+  "shell.addons.trial.icon_source": "Піктограми з {name}",
+  "shell.addons.trial.restore_icons": "Відновити попередні піктограми",
+  "shell.addons.trial.use_icons": "Використати піктограми цієї теми",
   "shell.app_update.available": "Доступна версія Irori {version}",
   "shell.app_update.available_command": "У вас версія {current}. Щоб оновитися, виконайте {command}",
   "shell.app_update.available_message": "У вас версія {current}.",

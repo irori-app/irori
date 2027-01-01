@@ -44,7 +44,7 @@ pub(crate) fn open_apply_dialog(preset: LaunchPreset, window: &mut Window, cx: &
     let view = cx.new(|cx| ApplyPresetDialog::new(preset, window, cx));
     let search = view.read(cx).search.clone();
     let focus = std::cell::Cell::new(true);
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             search.focus_handle(cx).focus(window, cx);
         }

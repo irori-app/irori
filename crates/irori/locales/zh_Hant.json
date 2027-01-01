@@ -1,5 +1,8 @@
 {
   "shell.addons.trial.error_compare": "無法切換比較",
+  "shell.addons.trial.icon_source": "圖示來自 {name}",
+  "shell.addons.trial.restore_icons": "還原先前的圖示",
+  "shell.addons.trial.use_icons": "使用此佈景主題的圖示",
   "shell.app_update.available": "Irori {version} 現已推出",
   "shell.app_update.available_command": "目前版本為 {current}。若要更新，請執行 {command}",
   "shell.app_update.available_message": "目前版本為 {current}。",

@@ -11,6 +11,8 @@ mod packs;
 mod profiles;
 mod scenes;
 mod subtypes;
+mod toolbar;
+pub use toolbar::*;
 
 pub use game_page::*;
 pub use packs::*;
@@ -316,6 +318,13 @@ pub struct UiPrefs {
     /// library's header, shown as far as its width allows
     /// (`libraryQuickControls`, on unless turned off).
     pub library_quick_controls: bool,
+    /// Local toolbar layout, never embedded in a shared theme.
+    #[serde(
+        default,
+        deserialize_with = "read_or_default",
+        skip_serializing_if = "LibraryToolbar::is_empty"
+    )]
+    pub library_toolbar: LibraryToolbar,
     /// Collapse the Library top section (`Continue playing` / `Favorites`)
     /// down to its heading row (`libraryTopCollapsed`, off by default).
     pub library_top_collapsed: bool,
@@ -658,6 +667,7 @@ impl Default for UiPrefs {
             program_icon_art: true,
             trailer_autoplay: false,
             library_quick_controls: true,
+            library_toolbar: LibraryToolbar::default(),
             library_top_collapsed: false,
             sidebar_recent_games: true,
             shuffle_sounds: true,

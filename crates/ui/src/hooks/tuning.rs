@@ -14,32 +14,32 @@ pub type AppCallback = Rc<dyn Fn(&mut App)>;
 /// Callback invoked with mutable window and app context.
 pub type WindowCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 /// Read-only predicate against app state.
-pub type AppPredicate = Rc<dyn Fn(&App) -> bool>;
-pub type AppAvailability = Rc<dyn Fn(&App) -> Option<bool>>;
+pub(crate) type AppPredicate = Rc<dyn Fn(&App) -> bool>;
+pub(crate) type AppAvailability = Rc<dyn Fn(&App) -> Option<bool>>;
 /// Read-only optional label query against app state.
 pub type AppOptLabel = Rc<dyn Fn(&App) -> Option<SharedString>>;
 /// Read-only string query against app state.
-pub type AppStringQuery = Rc<dyn Fn(&App) -> String>;
+pub(crate) type AppStringQuery = Rc<dyn Fn(&App) -> String>;
 /// Read-only label query against app state.
-pub type AppLabelQuery = Rc<dyn Fn(&App) -> SharedString>;
+pub(crate) type AppLabelQuery = Rc<dyn Fn(&App) -> SharedString>;
 /// Read-only optional element renderer against app state.
-pub type AppOptElement = Rc<dyn Fn(&App) -> Option<AnyElement>>;
+pub(crate) type AppOptElement = Rc<dyn Fn(&App) -> Option<AnyElement>>;
 /// Boolean setter against app state.
-pub type BoolSetter = Rc<dyn Fn(bool, &mut App)>;
+pub(crate) type BoolSetter = Rc<dyn Fn(bool, &mut App)>;
 /// String-slice setter against app state.
-pub type StrSetter = Rc<dyn Fn(&str, &mut App)>;
+pub(crate) type StrSetter = Rc<dyn Fn(&str, &mut App)>;
 /// Static-string setter requiring window and app context.
-pub type StaticStrWindowSetter = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
+pub(crate) type StaticStrWindowSetter = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 /// OptiScaler lane selector callback.
-pub type OptiLaneSetter = Rc<dyn Fn(OptiLane, &mut App)>;
+pub(crate) type OptiLaneSetter = Rc<dyn Fn(OptiLane, &mut App)>;
 /// Frame Generation sidebar dot query.
-pub type FrameGenDotQuery = Rc<dyn Fn(&App) -> Option<FrameGenDot>>;
+pub(crate) type FrameGenDotQuery = Rc<dyn Fn(&App) -> Option<FrameGenDot>>;
 /// Installer for a window callback listener.
-pub type WindowCallbackRegistrar = Rc<dyn Fn(WindowCallback, &mut App)>;
+pub(crate) type WindowCallbackRegistrar = Rc<dyn Fn(WindowCallback, &mut App)>;
 /// Observer registrar returning a GPUI subscription.
-pub type ObserveAppFn = Rc<dyn Fn(AppCallback, &mut App) -> Subscription>;
+pub(crate) type ObserveAppFn = Rc<dyn Fn(AppCallback, &mut App) -> Subscription>;
 /// Window-aware observer registrar returning a GPUI subscription.
-pub type ObserveWindowFn = Rc<dyn Fn(WindowCallback, &mut Window, &mut App) -> Subscription>;
+pub(crate) type ObserveWindowFn = Rc<dyn Fn(WindowCallback, &mut Window, &mut App) -> Subscription>;
 
 /// Scope of an embedded [`hud_panel`] view (Global settings vs Per-game).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -279,7 +279,7 @@ pub enum BpAppearanceField {
 }
 
 pub type SettingsWriteFn = Rc<dyn Fn(&'static str, serde_json::Value, &mut Window, &mut App)>;
-pub type BpAppearanceFieldFn = Rc<
+pub(crate) type BpAppearanceFieldFn = Rc<
     dyn Fn(
         BpAppearanceField,
         &'static str,
@@ -315,7 +315,7 @@ pub enum EmuPanelKind {
     Textures,
 }
 
-pub type EmuPanelFn =
+pub(crate) type EmuPanelFn =
     Rc<dyn Fn(EmuPanelKind, GameId, &mut Window, &mut App) -> ActivatableViewHandle>;
 
 struct EmuPanelHook(EmuPanelFn);
@@ -344,4 +344,4 @@ pub trait FrameRateHost {
     fn observe(&self, notify: AppCallback, cx: &mut App) -> Option<Subscription>;
 }
 pub type FrameRateBinding = Rc<dyn FrameRateHost>;
-pub type BindFrameRate = Rc<dyn Fn(FrameRateBinding, &mut App)>;
+pub(crate) type BindFrameRate = Rc<dyn Fn(FrameRateBinding, &mut App)>;

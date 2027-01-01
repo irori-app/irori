@@ -2,7 +2,12 @@
 
 mod actions;
 pub(crate) mod art_fetch;
+mod backdrop;
+mod board;
+#[cfg(test)]
+mod board_tests;
 pub(crate) mod bulk;
+mod composition;
 mod continue_card;
 pub(crate) mod details;
 mod empty;
@@ -105,6 +110,7 @@ pub struct LibraryView {
     images: Entity<LruImageCache>,
     games: FilteredGames,
     top: TopCache,
+    board: board::Board,
     /// What the empty library shows (see `empty.rs`), made once.
     found_sources: Option<gpui_kit::AnyView>,
     /// Active top-strip tab whose per-tab prefs are live, or `None` for custom filters.
@@ -131,7 +137,11 @@ pub struct LibraryView {
     pub(super) suppress_filter_sync: bool,
     density: Density,
     /// The interface preferences, for the background behind the covers.
+    widget_home: bool,
+    shelf: Option<gpui_kit::AnyView>,
     ui_prefs: UiPrefs,
+    /// The latest top row write holds the strong reference until it finishes.
+    top_write: Option<std::sync::Weak<()>>,
     /// Measured size of the scroll region (zero until the first paint).
     viewport: Size<Pixels>,
     /// Cached game counts for the view tabs.
@@ -153,6 +163,7 @@ pub struct LibraryView {
     /// The grid's drawer and the views of selected games.
     pub(crate) panels: panel::Panels,
     backdrop_history: irori_ui::components::BackdropHistory,
+    backdrop_revision: u64,
     /// Scroll the selected game into view once the items are rebuilt (the
     /// view changed).
     scroll_pending: bool,
@@ -212,6 +223,20 @@ impl LibraryView {
         })
     }
 
+    fn init_filters(cx: &mut Context<Self>) -> (Entity<FilterModel>, Entity<FiltersPanel>) {
+        let filters = cx.new(|_| FilterModel::new(filter::load()));
+        set_active_filters(&filters, cx);
+        remove::set_active_library(cx.entity().downgrade(), cx);
+        // After the saved criteria, so a change asked for before the view
+        // existed (a game page's mode chip) wins over them.
+        crate::filters_panel::apply_pending(&filters, cx);
+        if let Some(pending) = crate::take_pending_emulated_filter(cx) {
+            filters.update(cx, |m, cx| m.update(|f| *f = pending, cx));
+        }
+        let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
+        (filters, filters_panel)
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::init(cx);
         let m = models(cx).clone();
@@ -223,16 +248,7 @@ impl LibraryView {
 
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("library.search.placeholder")));
-        let filters = cx.new(|_| FilterModel::new(filter::load()));
-        set_active_filters(&filters, cx);
-        remove::set_active_library(cx.entity().downgrade(), cx);
-        // After the saved criteria, so a change asked for before the view
-        // existed (a game page's mode chip) wins over them.
-        crate::filters_panel::apply_pending(&filters, cx);
-        if let Some(pending) = crate::take_pending_emulated_filter(cx) {
-            filters.update(cx, |m, cx| m.update(|f| *f = pending, cx));
-        }
-        let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
+        let (filters, filters_panel) = Self::init_filters(cx);
         let art = irori_ui::art::art_store(cx);
         let ext_collections = crate::ext_collections::ensure(cx);
         let saved_views = crate::views::saved_views(cx);
@@ -320,6 +336,11 @@ impl LibraryView {
                 },
             ),
         ];
+        subscriptions.extend(irori_ui::motion::observe_interruptions(
+            window,
+            cx,
+            Self::interrupt_backdrop,
+        ));
         if let Some(ext) = ext_collections {
             subscriptions.push(cx.observe(&ext, |_, _, cx| cx.notify()));
         }
@@ -349,6 +370,7 @@ impl LibraryView {
             images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
             games: FilteredGames::default(),
             top: TopCache::default(),
+            board: Default::default(),
             found_sources: None,
             active_tab,
             layout: initial_layout,
@@ -364,7 +386,10 @@ impl LibraryView {
             tile_slider_dirty: false,
             suppress_filter_sync: false,
             density: ui.density,
+            widget_home: false,
+            shelf: None,
             ui_prefs: ui.clone(),
+            top_write: None,
             viewport: Size::default(),
             chip_counts: Default::default(),
             search_placeholder_applied: None,
@@ -375,6 +400,7 @@ impl LibraryView {
             focused_ix: None,
             panels: panel::Panels::new(ui.library_drawer_width),
             backdrop_history: Default::default(),
+            backdrop_revision: irori_ui::pack_theme::active_pack_revision(cx),
             scroll_pending: false,
             toolbar: Default::default(),
             rom_setup: Default::default(),
@@ -446,163 +472,6 @@ impl LibraryView {
     /// The game with keyboard focus in the grid or list.
     pub fn focused_game(&self) -> Option<&GameId> {
         self.focused.as_ref()
-    }
-
-    /// Picked games in display order, and whether selection mode is on.
-    #[cfg(test)]
-    pub(crate) fn selection_state(&self) -> (Vec<String>, bool) {
-        let picked = self.selection.games(&self.frame.games);
-        (
-            picked.iter().map(|g| g.title.clone()).collect(),
-            self.selection.is_active(),
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn click_for_test(
-        &mut self,
-        id: &GameId,
-        modifiers: gpui_kit::Modifiers,
-        count: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.click_game(id, modifiers, count, window, cx)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn hover_for_test(&mut self, id: &GameId, hovered: bool, cx: &mut Context<Self>) {
-        self.set_hovered(id, hovered, cx)
-    }
-
-    /// Scroll `y` down from the top, as the wheel would.
-    #[cfg(test)]
-    pub(crate) fn scroll_for_test(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        use gpui_kit::point;
-        self.scroll.set_offset(point(px(0.), -y));
-        cx.notify();
-    }
-
-    /// Forget the selected game, as a fresh library has none.
-    #[cfg(test)]
-    pub(crate) fn clear_focus_for_test(&mut self, cx: &mut Context<Self>) {
-        self.focused = None;
-        self.focused_ix = None;
-        cx.notify();
-    }
-
-    /// Switch views without remembering it (tests share one settings file).
-    #[cfg(test)]
-    pub(crate) fn show_layout_for_test(&mut self, layout: LibraryLayout, cx: &mut Context<Self>) {
-        self.layout = layout;
-        self.scroll_to_focused();
-        cx.notify();
-    }
-
-    /// Whether the view tabs strip is shown.
-    #[cfg(test)]
-    pub(crate) fn view_tabs_shown(&self) -> bool {
-        self.ui_prefs.library_quick_controls
-    }
-
-    /// Cached counts for the preset and saved-view tabs.
-    #[cfg(test)]
-    pub(crate) fn chip_counts(&self) -> &crate::chips::ChipCountMap {
-        &self.frame.chip_counts
-    }
-    /// Turn the header's quick controls on or off without saving it (tests
-    /// share one settings file).
-    #[cfg(test)]
-    pub(crate) fn set_quick_controls_for_test(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.ui_prefs.library_quick_controls = on;
-        cx.notify();
-    }
-
-    /// Turn opening the drawer on a click on or off without saving it
-    /// (tests share one settings file).
-    #[cfg(test)]
-    pub(crate) fn set_open_details_for_test(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.ui_prefs.library_open_details_on_select = on;
-        cx.notify();
-    }
-
-    /// Follow the window's width with the view, or stop, without saving it
-    /// (tests share one settings file).
-    #[cfg(test)]
-    pub(crate) fn set_auto_layout_for_test(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.ui_prefs.library_auto_layout = on;
-        self.auto_wide = None;
-        cx.notify();
-    }
-
-    /// The view shown, whether the drawer is open, and its width in rem.
-    #[cfg(test)]
-    pub(crate) fn view_state(&self, window: &Window) -> (LibraryLayout, bool, f32) {
-        (
-            self.layout,
-            self.panels.drawer_open,
-            self.drawer_rem(window),
-        )
-    }
-
-    /// The list's scroll offset (down from the top), the content height its
-    /// scrollbar knows, the height of every item laid end to end, and the
-    /// height of the list's viewport.
-    #[cfg(test)]
-    pub(crate) fn scroll_state(&self) -> (Pixels, Pixels, Pixels, Pixels) {
-        use gpui_kit::component::scroll::ScrollbarHandle as _;
-        let items = self
-            .frame
-            .sizes
-            .iter()
-            .fold(px(0.), |sum, size| sum + size.height);
-        (
-            -self.scroll.offset().y,
-            self.scroll.content_size().height,
-            items,
-            self.scroll.viewport_bounds().size.height,
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn grid_focus_handle(&self) -> FocusHandle {
-        self.grid_focus.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn search_focus_handle(&self, cx: &App) -> FocusHandle {
-        self.search.focus_handle(cx)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn current_cover_shape(&self) -> CoverShape {
-        self.cover_shape
-    }
-
-    #[cfg(test)]
-    pub(crate) fn current_emulated_physical_media(&self) -> bool {
-        self.emulated_physical_media
-    }
-
-    #[cfg(test)]
-    pub(crate) fn current_list_row_size(&self) -> ListRowSize {
-        self.list_row_size
-    }
-
-    #[cfg(test)]
-    pub(crate) fn current_tile_rem(&self) -> f32 {
-        self.tile_rem
-    }
-
-    #[cfg(test)]
-    pub(crate) fn layout_for_test(&self) -> LibraryLayout {
-        self.layout
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_layout_for_test(&mut self, layout: LibraryLayout, cx: &mut Context<Self>) {
-        self.layout = layout;
-        cx.notify();
     }
 
     /// Whether the active layout currently displays compatibility badges.
@@ -726,7 +595,12 @@ impl LibraryView {
         self.frame.toolbar_in_list
     }
 
-    fn render_header(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_header(
+        &mut self,
+        force: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let steam_hint = self.render_steam_hint(cx);
         let steam_band = steam_hint.map(|hint| {
             v_flex()
@@ -742,7 +616,7 @@ impl LibraryView {
         // (including Refresh and `+ Add ▾`) rides inside the list right under
         // the Hero cards, so the header only renders if the Steam hint is
         // visible.
-        if self.frame.toolbar_in_list {
+        if self.frame.toolbar_in_list && !force {
             return steam_band.map(|band| {
                 v_flex()
                     .px(rems(grid::EDGE_REM))
@@ -784,7 +658,7 @@ impl LibraryView {
                 .border_b_1()
                 .border_color(band_border)
                 .children(steam_band)
-                .child(self.render_toolbar_block(&filter, Some(actions), window, cx))
+                .child(self.render_toolbar_block(&filter, actions, window, cx))
                 .child(tour::mark(tour::anchors::LIBRARY_HEADER))
                 .into_any_element(),
         )
@@ -1117,7 +991,7 @@ impl LibraryView {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.panels.clear_views(Some(window), cx);
-        self.backdrop_history.clear_previous();
+        self.backdrop_history.clear();
     }
 }
 
@@ -1132,37 +1006,12 @@ impl Render for LibraryView {
         self.maybe_push_artwork_fill_toast(window, cx);
         self.register_focus_zones(window, cx);
         let bulk_bar = self.render_bulk_bar(window, cx);
-        let focus_url = self.focus_backdrop_url(cx);
-        let backdrop_url = (self.layout != LibraryLayout::Focus)
-            .then(|| self.backdrop_url(cx))
-            .flatten();
-        let active_backdrop = focus_url.as_deref().or(backdrop_url.as_deref());
-        let prev_backdrop = self.backdrop_history.sync(active_backdrop, cx, |this, cx| {
-            this.backdrop_history.clear_previous();
-            cx.notify();
-        });
-        let focus_backdrop = self.render_focus_backdrop(focus_url, prev_backdrop.clone());
-        self.frame.muted_ink = backdrop_url.as_deref().map(|url| {
-            irori_ui::components::BackdropInk::of_library(&self.ui_prefs, Some(url), cx).muted
-        });
-        let backdrop = backdrop_url.map(|url| {
-            let mut bd = irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
-                .previous(prev_backdrop)
-                .image_cache(&self.images);
-            if self.layout == LibraryLayout::List {
-                let list_dim =
-                    (self.ui_prefs.library_background_dim.min(100) as f32 / 100.).max(0.18);
-                bd = bd.dim(list_dim);
-            }
-            bd
-        });
-        if backdrop.is_none() && focus_backdrop.is_none() {
-            irori_ui::surface::set_backdrop_path(None, cx);
-        }
+        let content = self.arrange_library(window, cx);
+        let layers = self.backdrop_layers(window, cx);
         v_flex()
             .id("library")
             .relative()
-            .children(backdrop)
+            .children(layers.background)
             .key_context(LIBRARY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &ShowGrid, w, cx| {
@@ -1203,9 +1052,8 @@ impl Render for LibraryView {
             .size_full()
             .min_h_0()
             .text_color(cx.theme().foreground)
-            .children(focus_backdrop)
-            .children(self.render_header(window, cx))
-            .child(self.render_body(window, cx))
+            .children(layers.focus)
+            .children(content)
             .children(bulk_bar)
             .child(
                 // Shows where a dragged file lands; it takes no clicks.

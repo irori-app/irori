@@ -6,41 +6,37 @@
 //! `game_page_section` is owned directly by `crates/feature-game/src/page/ext_slots.rs`.
 
 mod cache;
+mod named_action;
+mod sidebar_view;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) use cache::build_slot_action_params;
 pub use cache::{MAX_SLOT_CACHE_ENTRIES, SlotCache, SlotCacheKey};
+use irori_core::cmd_spec::CancellationToken;
+use sidebar_view::SidebarSlotPageView;
 
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, rems,
+    AnyElement, App, AppContext as _, Context, Entity, Global, IntoElement, SharedString,
+    Subscription, Window, div,
 };
-use irori_core::{GameId, cmd_spec::CancellationToken};
+use irori_core::{GameId, GameInfo};
 use irori_extensions::ui_slot::{MAX_SHELF_ENTRIES, MAX_TEXT_CHARS};
 use irori_extensions::ui_slot_runner::{
-    invoke_slot_action, load_badge_slots, load_bigpicture_shelf_slots, load_sidebar_page_slots,
+    load_badge_slots, load_bigpicture_shelf_slots, load_sidebar_page_slots, load_slots_for_kind,
 };
 use irori_extensions::{
-    CallCancelledError, RenderedSlotSection, UiSlotKind, UiSlotNode, UiSlotShelfEntry, WorkerKey,
+    RenderedSlotSection, UiSlotKind, UiSlotNode, UiSlotShelfEntry, WorkerKey, current_os_name,
     has_potential_ui_slot_extensions,
 };
-use irori_ui::components::action_button::{CapsuleBtnVariant, cap_btn_xs};
-use irori_ui::components::ext_slot::{
-    apply_ext_slot_feedback, ext_slot_action_handler, render_ext_slot_widget,
-};
-use irori_ui::components::layout::{heading_xs, muted_xs, row_between};
+use irori_ui::components::ext_slot::render_ext_slot_widget;
+use irori_ui::components::layout::muted_xs;
 use irori_ui::components::ui_slot_node_to_widget;
 use irori_ui::hooks::{AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry};
-use irori_ui::i18n::{t, t_args};
 use irori_ui::state::AppState;
-use irori_ui::toast;
 use irori_ui::{Models, backend, models, run};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Request parameters for an asynchronous off-thread declarative UI slot query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,7 +102,17 @@ pub fn extract_bp_shelf(section: &RenderedSlotSection) -> Option<AddonBpShelf> {
     })
 }
 
-type ExtStateSnapshot = (bool, Vec<String>, Vec<String>);
+/// Build the JSON payload passed to [`invoke_slot_action`] for interactive
+/// declarative buttons in non-game-page slots.
+pub(crate) fn build_slot_action_params(
+    slot: UiSlotKind,
+    action_id: &str,
+    game: Option<(&GameId, &str)>,
+) -> Value {
+    cache::build_slot_action_params(slot, action_id, game)
+}
+
+type ExtStateSnapshot = (bool, u64, Vec<String>, Vec<String>);
 
 const ALL_SLOT_BITS: u8 = 0x1F;
 
@@ -128,6 +134,14 @@ pub struct SlotHostModel {
     /// Cached bitmask of [`UiSlotKind`] values that have at least one enabled,
     /// non-auto-disabled extension (failing open for unregistered extensions).
     potential_mask: u8,
+    pub(super) next_named_action_seq: u64,
+    pub(super) named_action_cancels: HashMap<(UiSlotKind, String), (u64, CancellationToken)>,
+}
+
+impl Drop for SlotHostModel {
+    fn drop(&mut self) {
+        self.cancel_named_actions();
+    }
 }
 
 impl SlotHostModel {
@@ -136,8 +150,41 @@ impl SlotHostModel {
         cx.notify();
     }
 
-    fn has_potential_slot(&self, slot: &UiSlotKind) -> bool {
-        (self.potential_mask & slot_bit(slot)) != 0
+    fn cancel_named_actions(&mut self) {
+        for (_, (_, token)) in self.named_action_cancels.drain() {
+            token.cancel();
+        }
+    }
+
+    pub(super) fn begin_named_action(
+        &mut self,
+        slot: UiSlotKind,
+        scope_key: String,
+    ) -> (u64, CancellationToken) {
+        self.next_named_action_seq = self.next_named_action_seq.wrapping_add(1);
+        let seq = self.next_named_action_seq;
+        let cancel = CancellationToken::new();
+        if let Some((_, prev)) = self
+            .named_action_cancels
+            .insert((slot, scope_key), (seq, cancel.clone()))
+        {
+            prev.cancel();
+        }
+        (seq, cancel)
+    }
+
+    pub(super) fn finish_named_action(&mut self, key: &(UiSlotKind, String), seq: u64) {
+        if self
+            .named_action_cancels
+            .get(key)
+            .is_some_and(|(stored_seq, _)| *stored_seq == seq)
+        {
+            self.named_action_cancels.remove(key);
+        }
+    }
+
+    fn has_potential_slot(&self, slot: impl std::borrow::Borrow<UiSlotKind>) -> bool {
+        (self.potential_mask & slot_bit(slot.borrow())) != 0
     }
 }
 
@@ -162,14 +209,19 @@ fn enabled_extension_ids(cx: &App) -> Vec<String> {
 
 fn current_ext_state(cx: &App) -> ExtStateSnapshot {
     if cx.try_global::<AppState>().is_none() {
-        return (false, Vec::new(), Vec::new());
+        return (false, 0, Vec::new(), Vec::new());
     }
     let b = backend(cx);
     let enabled = b
         .ext_host
         .enabled_extensions_with(&b.settings.app().enabled_extensions);
     let auto_disabled = b.ext_host.auto_disabled_extensions();
-    (b.ext_host.is_suppressed(), enabled, auto_disabled)
+    (
+        b.ext_host.is_suppressed(),
+        b.ext_host.extension_revision(),
+        enabled,
+        auto_disabled,
+    )
 }
 
 fn current_library_revision(cx: &App) -> u64 {
@@ -205,36 +257,19 @@ fn compute_potential_slot_mask(cx: &App) -> u8 {
         if b.ext_host.is_auto_disabled(id) {
             continue;
         }
-        match b.ext_host.registered_manifest(&WorkerKey::default_slot(id)) {
-            Some(manifest) => {
-                for slot in [
-                    UiSlotKind::GameCardBadge,
-                    UiSlotKind::SidebarPage,
-                    UiSlotKind::BigpictureShelf,
-                    UiSlotKind::GamePageSection,
-                ] {
-                    let slot_name = slot.as_str();
-                    if manifest
-                        .permissions
-                        .ui_slots
-                        .iter()
-                        .any(|s| s == slot_name.as_ref())
-                    {
-                        mask |= slot_bit(&slot);
-                    }
-                }
-                if manifest
-                    .permissions
-                    .ui_slots
-                    .iter()
-                    .any(|s| s.starts_with("slot:"))
-                {
-                    mask |= 1 << 4;
-                }
+        let key = WorkerKey::default_slot(id);
+        for slot in [
+            UiSlotKind::GameCardBadge,
+            UiSlotKind::SidebarPage,
+            UiSlotKind::BigpictureShelf,
+            UiSlotKind::GamePageSection,
+        ] {
+            match b.ext_host.registered_ui_slot(&key, &slot.as_str()) {
+                Some(true) => mask |= slot_bit(&slot),
+                Some(false) => {}
+                // Keep lazy consent discovery possible before registration.
+                None => return ALL_SLOT_BITS,
             }
-            // Not yet registered in the pool: fail open for all slots pending
-            // lazy ConsentStore verification off-thread.
-            None => return ALL_SLOT_BITS,
         }
         if mask == ALL_SLOT_BITS {
             break;
@@ -248,6 +283,14 @@ fn compute_potential_slot_mask(cx: &App) -> u8 {
 /// extensions are enabled, or when every enabled extension is already
 /// registered without declaring `slot` (or auto-disabled).
 pub fn has_potential_slot_extension(slot: UiSlotKind, cx: &App) -> bool {
+    if matches!(slot, UiSlotKind::Named { .. }) {
+        return !is_ext_suppressed(cx)
+            && cx.try_global::<AppState>().is_some()
+            && has_potential_ui_slot_extensions(
+                &backend(cx).ext_host,
+                &backend(cx).settings.app().enabled_extensions,
+            );
+    }
     (compute_potential_slot_mask(cx) & slot_bit(&slot)) != 0
 }
 
@@ -265,6 +308,7 @@ pub fn refresh_potential_slots(cx: &mut App) {
         m.potential_mask = mask;
         if ext_changed {
             m.last_ext_state = next_ext;
+            m.cancel_named_actions();
             m.cache.invalidate_on_extension_toggle();
             m.bump(cx);
             cx.refresh_windows();
@@ -288,6 +332,8 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
         generation: 0,
         last_ext_state,
         potential_mask,
+        next_named_action_seq: 0,
+        named_action_cancels: HashMap::new(),
     });
 
     let mut subs = Vec::new();
@@ -299,6 +345,7 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
             m_lib.update(cx, |m, cx| {
                 m.potential_mask = mask;
                 if m.cache.revision() != rev {
+                    m.cancel_named_actions();
                     m.cache.invalidate(rev);
                     m.bump(cx);
                     cx.refresh_windows();
@@ -313,6 +360,7 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
                 m.potential_mask = mask;
                 if m.last_ext_state != ext {
                     m.last_ext_state = ext;
+                    m.cancel_named_actions();
                     m.cache.invalidate_on_extension_toggle();
                     m.bump(cx);
                     cx.refresh_windows();
@@ -335,6 +383,7 @@ pub fn invalidate_slots(cx: &mut App) {
     model.update(cx, |m, cx| {
         m.last_ext_state = next_ext;
         m.potential_mask = mask;
+        m.cancel_named_actions();
         m.cache.invalidate_on_extension_toggle();
         m.bump(cx);
         cx.refresh_windows();
@@ -346,6 +395,7 @@ pub fn invalidate_slots(cx: &mut App) {
 pub fn clear_slot_cache(cx: &mut App) {
     if let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) {
         model.update(cx, |m, _| {
+            m.cancel_named_actions();
             m.cache.invalidate_on_extension_toggle();
         });
     }
@@ -411,19 +461,25 @@ fn spawn_slot_fetch(
             UiSlotKind::SidebarPage => load_sidebar_page_slots(host, enabled, cancel).await,
             UiSlotKind::BigpictureShelf => load_bigpicture_shelf_slots(host, enabled, cancel).await,
             UiSlotKind::GamePageSection => Vec::new(),
-            UiSlotKind::Named { .. } => {
-                let mut payload = build_slot_action_params(
-                    req.slot.clone(),
-                    "",
-                    req.game
-                        .as_ref()
-                        .map(|g| (g, req.title.as_deref().unwrap_or(g.app_name.as_ref()))),
-                );
-                if let Value::Object(map) = &mut payload {
-                    map.remove("action_id");
+            UiSlotKind::Named { ref slot_id } => {
+                let mut payload = Map::new();
+                payload.insert("slot".into(), Value::String(format!("slot:{slot_id}")));
+                payload.insert("os".into(), Value::String(current_os_name().to_owned()));
+                if let Some(game) = req.game {
+                    payload.insert("runner".into(), Value::String(game.runner.id().to_owned()));
+                    payload.insert("app_name".into(), Value::String(game.app_name.to_string()));
+                    if let Some(title) = req.title {
+                        payload.insert("title".into(), Value::String(title));
+                    }
                 }
-                irori_extensions::load_slots_for_kind(host, enabled, req.slot, payload, cancel)
-                    .await
+                load_slots_for_kind(
+                    host,
+                    enabled,
+                    req.slot.clone(),
+                    Value::Object(payload),
+                    cancel,
+                )
+                .await
             }
         };
         Ok(sections)
@@ -465,7 +521,7 @@ pub fn request_slot_fetch(
     if let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) {
         model.update(cx, |m, _| m.potential_mask = mask);
     }
-    if (mask & slot_bit(&req.slot)) == 0 {
+    if !matches!(req.slot, UiSlotKind::Named { .. }) && (mask & slot_bit(&req.slot)) == 0 {
         return false;
     }
     let model = install_slot_host(cx);
@@ -473,9 +529,8 @@ pub fn request_slot_fetch(
 }
 
 fn refresh_slot_now(slot: UiSlotKind, game: Option<&GameId>, scope_key: &str, cx: &mut App) {
-    let slot_for_inv = slot.clone();
     install_slot_host(cx).update(cx, |m, cx| {
-        m.cache.invalidate_slot(slot_for_inv, scope_key);
+        m.cache.invalidate_slot(slot.clone(), scope_key);
         m.bump(cx);
     });
     let req = SlotFetchRequest {
@@ -534,7 +589,7 @@ fn cached_or_fetch(
                 return Some(sections);
             }
         }
-        if !model.has_potential_slot(&slot) {
+        if !matches!(slot, UiSlotKind::Named { .. }) && !model.has_potential_slot(&slot) {
             return None;
         }
         let req = SlotFetchRequest {
@@ -568,6 +623,9 @@ fn cached_or_fetch(
 
 /// Render cached `game_card_badge` declarative elements for `id` (zero IPC on the UI thread).
 pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
+    named_badge(id, "", cx)
+}
+pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
     if is_ext_suppressed(cx) {
         return Vec::new();
     }
@@ -586,162 +644,12 @@ pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
     };
     sections
         .iter()
+        .filter(|sec| name.is_empty() || sec.ext_id == name)
         .filter_map(|sec| {
             let widget = ui_slot_node_to_widget(&sec.node)?;
             Some(render_ext_slot_widget(&sec.ext_id, &widget, None, cx))
         })
         .collect()
-}
-
-struct SidebarSlotPageView {
-    ext_id: String,
-    title: SharedString,
-    action_cancel: Option<CancellationToken>,
-    _sub: Subscription,
-}
-
-impl Drop for SidebarSlotPageView {
-    fn drop(&mut self) {
-        if let Some(token) = self.action_cancel.take() {
-            token.cancel();
-        }
-    }
-}
-
-impl SidebarSlotPageView {
-    fn dispatch_action(&mut self, action_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        if cx.try_global::<AppState>().is_none() || is_ext_suppressed(cx) {
-            return;
-        }
-        if let Some(prev) = self.action_cancel.take() {
-            prev.cancel();
-        }
-        let cancel = CancellationToken::new();
-        self.action_cancel = Some(cancel.clone());
-
-        let ext_id = self.ext_id.clone();
-        let target_id = ext_id.clone();
-        let host = Arc::clone(&backend(cx).ext_host);
-        let params = build_slot_action_params(UiSlotKind::SidebarPage, &action_id, None);
-        let guard = cancel.clone();
-        let task = run(cx, async move {
-            invoke_slot_action(host, target_id, UiSlotKind::SidebarPage, params, cancel).await
-        });
-        window
-            .spawn(cx, async move |cx| {
-                let res = task.await;
-                if guard.is_cancelled() {
-                    return;
-                }
-                if let Err(e) = cx.update(|w, cx| match res {
-                    Ok(out) => {
-                        apply_ext_slot_feedback(
-                            out.copy_text,
-                            out.notice,
-                            t("manage.addons.slot.copied"),
-                            w,
-                            cx,
-                        );
-                        if let Some(node) = out.node {
-                            let model = install_slot_host(cx);
-                            model.update(cx, |m, cx| {
-                                if m.cache.replace_section_node(
-                                    UiSlotKind::SidebarPage,
-                                    "",
-                                    &ext_id,
-                                    node,
-                                ) {
-                                    m.bump(cx);
-                                    cx.refresh_windows();
-                                }
-                            });
-                        }
-                    }
-                    Err(err) if !CallCancelledError::is_in(&err) => {
-                        tracing::warn!(ext_id = %ext_id, error = %err, "extension ui.action failed");
-                        let title = t_args("manage.addons.slot.action_failed", &[("ext", &ext_id)]);
-                        toast::notify_error(title, &err, w, cx);
-                    }
-                    Err(_) => {}
-                }) {
-                    tracing::debug!("sidebar slot action UI update dropped: {e:#}");
-                }
-            })
-            .detach();
-    }
-
-    fn render_section(
-        &self,
-        section: &RenderedSlotSection,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let widget = ui_slot_node_to_widget(&section.node)?;
-        let weak = cx.entity().downgrade();
-        let cb = ext_slot_action_handler(move |action_id, window, cx| {
-            if let Some(entity) = weak.upgrade() {
-                entity.update(cx, |this, cx| this.dispatch_action(action_id, window, cx));
-            }
-        });
-        Some(render_ext_slot_widget(
-            &section.ext_id,
-            &widget,
-            Some(cb),
-            cx,
-        ))
-    }
-}
-
-impl Render for SidebarSlotPageView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rev = current_library_revision(cx);
-        let cached = if is_ext_suppressed(cx) {
-            None
-        } else {
-            install_slot_host(cx)
-                .read(cx)
-                .cache
-                .get_arc(UiSlotKind::SidebarPage, "", rev)
-        };
-        let loading = cached.is_none() && has_potential_slot_extension(UiSlotKind::SidebarPage, cx);
-        if loading {
-            ensure_sidebar_pages(cx);
-        }
-        let content = cached
-            .as_deref()
-            .and_then(|list| list.iter().find(|sec| sec.ext_id == self.ext_id))
-            .and_then(|sec| self.render_section(sec, cx))
-            .unwrap_or_else(|| {
-                let msg = if loading {
-                    t("shell.addons.slot.loading")
-                } else {
-                    t("shell.addons.slot.empty")
-                };
-                muted_xs(msg, cx).into_any_element()
-            });
-        let refresh = cap_btn_xs(
-            ElementId::Name(format!("ext-sidebar-refresh-{}", self.ext_id).into()),
-            CapsuleBtnVariant::Outline,
-            None,
-            t("shell.addons.slot.refresh"),
-            move |_, _, cx| refresh_slot_now(UiSlotKind::SidebarPage, None, "", cx),
-        );
-        v_flex()
-            .size_full()
-            .overflow_y_scrollbar()
-            .p(rems(1.25))
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(rems(52.0))
-                    .gap(rems(0.75))
-                    .child(
-                        row_between()
-                            .child(heading_xs(self.title.clone(), cx))
-                            .child(refresh),
-                    )
-                    .child(content),
-            )
-    }
 }
 
 /// Return declarative `sidebar_page` entries from the non-blocking [`SlotCache`].
@@ -759,6 +667,7 @@ pub fn sidebar_pages(cx: &App) -> Vec<AddonSidebarEntry> {
             };
             let (id, label) = (sec.ext_id.clone(), title.clone());
             AddonSidebarEntry {
+                policy: irori_ui::ext_collections::SlotPolicy::Inherit,
                 ext_id: sec.ext_id.clone(),
                 title,
                 render_page: Rc::new(move |_, cx| {
@@ -786,6 +695,55 @@ pub fn bp_extension_shelves(cx: &App) -> Vec<AddonBpShelf> {
         return Vec::new();
     };
     sections.iter().filter_map(extract_bp_shelf).collect()
+}
+
+/// Render a targeted named extension slot (`slot:<slot_id>`) embedded in a v2
+/// theme scene, performing an O(1) subscription check before scheduling IPC.
+pub fn named_slot(
+    provider: &str,
+    slot_id: &str,
+    game: Option<Arc<GameInfo>>,
+    fallback_text: Option<&str>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let fallback = || match fallback_text {
+        Some(text) if !text.is_empty() => muted_xs(text.to_owned(), cx).into_any_element(),
+        _ => div().into_any_element(),
+    };
+    if is_ext_suppressed(cx) || cx.try_global::<AppState>().is_none() {
+        return fallback();
+    }
+    let slot = UiSlotKind::Named {
+        slot_id: slot_id.to_owned(),
+    };
+    if !backend(cx).ext_host.is_slot_subscribed(provider, &slot) {
+        return fallback();
+    }
+    let game_meta = game.as_ref().map(|g| (g.id(), g.title.clone()));
+    let game_id = game_meta.as_ref().map(|(id, _)| id);
+    let scope_key = game_id.map_or_else(
+        || provider.to_owned(),
+        |id| format!("{provider}:{}", id.key()),
+    );
+    let Some(sections) = cached_or_fetch(slot.clone(), game_id, &scope_key, cx) else {
+        return fallback();
+    };
+    sections
+        .iter()
+        .find(|sec| sec.ext_id == provider)
+        .and_then(|sec| {
+            let widget = ui_slot_node_to_widget(&sec.node)?;
+            let cb = named_action::named_slot_action_handler(
+                sec.ext_id.clone(),
+                slot.clone(),
+                scope_key.clone(),
+                game_meta.clone(),
+            );
+            let widget_ns = format!("{}:{slot_id}", sec.ext_id);
+            Some(render_ext_slot_widget(&widget_ns, &widget, Some(cb), cx))
+        })
+        .unwrap_or_else(fallback)
 }
 
 #[cfg(test)]

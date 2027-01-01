@@ -9,23 +9,26 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
-irori-core-io.workspace = true
+irori-addon-options.workspace = true
 irori-settings-schema.workspace = true
 irori-extensions.workspace = true
 irori-packs.workspace = true
 irori-services.workspace = true
 irori-ui.workspace = true
+irori-ui-widgets.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+tokio.workspace = true
+tempfile.workspace = true
+semver.workspace = true
 
 [build-dependencies]
 zstd.workspace = true
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
-tempfile = "3"
 zip.workspace = true
 
 [lints]

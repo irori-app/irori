@@ -29,7 +29,7 @@ pub fn download_launchbox(window: &mut Window, cx: &mut App) {
     if irori_ui::models(cx).settings.read(cx).app.launchbox {
         return start_download(window, cx);
     }
-    window.open_alert_dialog(cx, |alert, _, _| {
+    irori_ui::native::alert(window, cx, |alert, _, _| {
         alert
             .title(t("library.launchbox.confirm_title"))
             .description(t("library.art.launchbox.intro"))

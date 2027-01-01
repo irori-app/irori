@@ -9,6 +9,7 @@ pub(super) struct HeroBannerStyle {
     pub top_veil: f32,
     /// Mid stop of the primary vertical gradient veil (`c.bg.opacity(mid_veil)` at 64%).
     pub mid_veil: f32,
+    pub media: irori_ui::pack_theme::media::Hero,
 }
 
 /// Compute hero banner image opacity and background veil stops for `is_dark`
@@ -28,12 +29,14 @@ pub(super) fn hero_banner_style(is_dark: bool, strength: u32) -> Option<HeroBann
     let s = clamped as f32 / 100.0;
     if is_dark {
         Some(HeroBannerStyle {
+            media: Default::default(),
             opacity: 0.15 + 0.70 * s,
             top_veil: 0.50 - 0.40 * s,
             mid_veil: 0.86 - 0.30 * s,
         })
     } else {
         Some(HeroBannerStyle {
+            media: Default::default(),
             opacity: 0.20 + 0.64 * s,
             top_veil: 0.44 - 0.34 * s,
             mid_veil: 0.78 - 0.26 * s,

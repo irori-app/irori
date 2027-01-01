@@ -203,6 +203,11 @@ impl super::GamePage {
         &mut self,
         value: crate::load::Load<std::sync::Arc<Vec<irori_core::Achievement>>>,
     ) {
+        // Count once per response. Partial results have no known denominator.
+        self.badge_progress = value.ready().filter(|a| !a.is_empty()).map(|items| {
+            let total = (!irori_core::Achievement::partial_list(items)).then_some(items.len());
+            (items.iter().filter(|a| a.is_unlocked()).count(), total)
+        });
         self.achievements = value;
         if !self.has_achievements() {
             if self.tab == super::InfoTab::Achievements {
