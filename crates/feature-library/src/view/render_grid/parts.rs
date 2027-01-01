@@ -25,6 +25,7 @@ pub(super) struct TileStatusSummary {
 }
 
 pub(super) struct TileFooterBadges {
+    pub(super) mirrored: bool,
     pub(super) top_tags: Option<AnyElement>,
     pub(super) foot_tags: Option<AnyElement>,
     pub(super) compat_badge: Option<crate::compat_badges::CompatBadge>,
@@ -87,6 +88,7 @@ pub(super) fn render_tile_markers(
     show_copies_badge: bool,
     favourite_star: bool,
     scrim: Hsla,
+    mirrored: bool,
 ) -> Div {
     let icon_pill = |icon| {
         div()
@@ -98,7 +100,7 @@ pub(super) fn render_tile_markers(
     h_flex()
         .absolute()
         .top_2()
-        .right_2()
+        .when_else(mirrored, |d| d.left_2(), |d| d.right_2())
         .gap_1()
         .when(show_copies_badge, |el| {
             el.child(
@@ -219,6 +221,7 @@ pub(super) fn render_tile_footer_badges(
     cx: &App,
 ) -> Option<AnyElement> {
     let TileFooterBadges {
+        mirrored,
         top_tags,
         foot_tags,
         compat_badge,
@@ -248,6 +251,7 @@ pub(super) fn render_tile_footer_badges(
                 col.child(
                     h_flex()
                         .debug_selector(move || format!("tile-ext-badges:{ext_key}"))
+                        .when(mirrored, |d| d.justify_end())
                         .w_full()
                         .min_w_0()
                         .overflow_hidden()

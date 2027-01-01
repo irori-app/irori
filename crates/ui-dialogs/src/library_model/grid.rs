@@ -1,6 +1,9 @@
 //! Geometry of the cover grid and keyboard movement within it. Pure
 //! functions over logical pixels and rem sizes so they can be unit-tested.
 
+pub use irori_ui::pack_theme::scenes::cards::{
+    CAPTION_REM, LIST_ROW_REM, TITLE_ONLY_REM, caption_rem, list_row_rem,
+};
 use std::ops::Range;
 
 use irori_settings_schema::settings::{
@@ -9,19 +12,6 @@ use irori_settings_schema::settings::{
 
 /// Gap between tiles, in rem.
 pub const GAP_REM: f32 = 1.25;
-/// Room under the cover for the title and status lines, in rem.
-pub const CAPTION_REM: f32 = 2.75;
-/// Room under the cover for the title alone, in rem.
-pub const TITLE_ONLY_REM: f32 = 1.75;
-
-/// Room under each cover for what `caption` writes there, in rem.
-fn caption_rem(caption: CoverCaption) -> f32 {
-    match caption {
-        CoverCaption::Full => CAPTION_REM,
-        CoverCaption::Title => TITLE_ONLY_REM,
-        CoverCaption::Hover | CoverCaption::None => 0.0,
-    }
-}
 
 /// Maximum number of top-section cards shown in one row on wide displays.
 pub const TOP_CARD_MAX_VISIBLE: usize = 4;
@@ -101,8 +91,6 @@ pub fn top_card_widths_for(
 pub const ROW_INSET_REM: f32 = 0.25;
 /// Horizontal content inset of the scroll region, in rem.
 pub const EDGE_REM: f32 = 1.5;
-/// Height of one list-layout row, in rem.
-pub const LIST_ROW_REM: f32 = 2.5;
 /// Height of a section heading row, in rem.
 pub const HEADING_REM: f32 = 2.75;
 /// Cover aspect ratio (height / width).
@@ -170,15 +158,6 @@ pub fn list_widths(available: f32, shown: [bool; 8]) -> [f32; 8] {
         }
     }
     widths
-}
-
-pub fn list_row_rem(size: ListRowSize, density: Density) -> f32 {
-    let base = match size {
-        ListRowSize::Compact => LIST_ROW_REM,
-        ListRowSize::Medium => 3.6,
-        ListRowSize::Large => 4.9,
-    };
-    base * density.row_scale()
 }
 
 /// Width of a list row's thumbnail for `size`, in rem.
@@ -481,4 +460,28 @@ fn row_step(ix: usize, sections: &[Range<usize>], columns: usize, down: bool) ->
             .find(|r| !r.is_empty())
             .map_or(ix, |prev| target(prev, row_count(prev.len(), columns) - 1))
     }
+}
+
+/// Same body width, density and user-selected cover shape as the native grid.
+/// The fixture deliberately has no drawer or per-tab overrides.
+pub fn preview_row(
+    density: Density,
+    body: f32,
+    prefs: &irori_settings_schema::UiPrefs,
+) -> Option<irori_ui::pack_theme::cards::CardRow> {
+    let available = (body - 2. * EDGE_REM).max(0.);
+    let m = grid_metrics_shaped(
+        available,
+        prefs.tile_size,
+        density,
+        prefs.cover_caption,
+        prefs.cover_shape,
+    );
+    irori_ui::pack_theme::cards::CardRow::measured(
+        m.columns,
+        EDGE_REM,
+        m.tile_rem + m.gap_rem,
+        m.tile_rem,
+        m.tile_rem * prefs.cover_shape.ratio(),
+    )
 }

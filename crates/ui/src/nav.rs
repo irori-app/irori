@@ -34,6 +34,24 @@ pub enum Route {
     Onboarding,
 }
 
+crate::theme_destinations! {
+    Route {
+        Self::Library => "desktop.library": Editable(Library);
+        Self::Game(..) => "desktop.game": Editable(Game);
+        Self::Downloads => "desktop.downloads": Editable(Dashboard);
+        Self::Settings(..) => "desktop.settings": Editable(Settings);
+        Self::GameSettings(..) => "desktop.game-settings": Inherit;
+        Self::WineManager => "desktop.wine-manager": Inherit;
+        Self::WinePrefix(..) => "desktop.wine-prefix": Editable(Dashboard);
+        Self::Emulators => "desktop.emulators": Editable(Dashboard);
+        Self::Stores => "desktop.stores": Inherit;
+        Self::Stats => "desktop.stats": Editable(Dashboard);
+        Self::YearInReview(..) => "desktop.year-in-review": Inherit;
+        Self::BigPicture => "desktop.big-picture": Inherit;
+        Self::Onboarding => "desktop.onboarding": Protected(Permission);
+    }
+}
+
 impl Route {
     /// Top-level section this route belongs to, for sidebar highlighting.
     pub fn section(&self) -> &'static str {

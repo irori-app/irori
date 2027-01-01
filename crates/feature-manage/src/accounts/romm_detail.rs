@@ -18,7 +18,7 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{WindowExt as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
@@ -307,7 +307,7 @@ impl RommDetailPanel {
 
     pub(super) fn confirm_disconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let view = view.clone();
             alert
                 .confirm()

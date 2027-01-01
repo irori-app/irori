@@ -242,12 +242,22 @@ fn open(cx: &mut App) {
     };
     let kind = kind(cx);
     let layer = !matches!(kind, WindowKind::Normal | WindowKind::PopUp);
-    let opened = match gpui_kit::open_window(options(kind, cx), cx, build) {
+    let opened = match irori_ui::theme_registry::open(
+        irori_ui::theme_registry::Host::QuickLaunch,
+        options(kind, cx),
+        cx,
+        build,
+    ) {
         Ok(opened) => Ok(opened),
         // A Wayland compositor without layer-shell (GNOME).
         Err(e) if layer => {
             tracing::info!("the quick launcher opens as a pop-up: {e:#}");
-            gpui_kit::open_window(options(WindowKind::PopUp, cx), cx, build)
+            irori_ui::theme_registry::open(
+                irori_ui::theme_registry::Host::QuickLaunch,
+                options(WindowKind::PopUp, cx),
+                cx,
+                build,
+            )
         }
         Err(e) => Err(e),
     };

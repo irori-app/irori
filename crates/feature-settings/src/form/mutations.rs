@@ -125,6 +125,7 @@ impl SettingsForm {
                 let mut result = Ok(());
                 b.settings.update_app(|s| match with_path(s, path, value) {
                     Ok(mut next) => {
+                        next.ui.pack_layout.use_local(path);
                         if path == "iroriUi.bigPictureScale" {
                             next.ui.big_picture_scale_auto = false;
                         }

@@ -46,7 +46,7 @@ pub mod regions;
 pub mod scenes;
 pub mod share;
 pub mod submission;
-pub use irori_pack_scenes::surfaces;
+pub use irori_pack_scenes::{surfaces, theme_destinations};
 pub mod svg_guard;
 pub mod trial;
 pub mod typeface;

@@ -355,6 +355,15 @@ fn modals_width_clamping_footer_visibility_and_close_at_960x600_and_1280x800(
 
 #[gpui_kit::test]
 fn continue_card_click_navigates_and_collapse_toggle_persists(cx: &mut TestAppContext) {
+    exercise_continue_card(cx, false);
+}
+
+#[gpui_kit::test]
+fn continue_card_survives_a_delayed_collapse_notification(cx: &mut TestAppContext) {
+    exercise_continue_card(cx, true);
+}
+
+fn exercise_continue_card(cx: &mut TestAppContext, delayed: bool) {
     let backend = start(cx);
     // `top_games` for Continue Playing only lists installed titles (Hades=gog:3, Outer Wilds=gog:5).
     let gog3 = GameId::new(Runner::Gog, "3");
@@ -397,13 +406,63 @@ fn continue_card_click_navigates_and_collapse_toggle_persists(cx: &mut TestAppCo
             "collapsing top row must hide ContinueCard"
         );
     }
+    // Hold the queue between the two clicks to deliver the first real
+    // snapshot after the row has already been expanded.
+    let delayed = delayed.then(|| {
+        let (snapshot, readback) = std::sync::mpsc::channel();
+        let (resume, wait) = std::sync::mpsc::channel();
+        cx.update(|cx| {
+            irori_ui::state::enqueue_blocking(cx, move |b| {
+                let _ = snapshot.send(b.settings.app());
+                let _ = wait.recv_timeout(Duration::from_secs(10));
+            })
+        });
+        let collapsed = readback.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(collapsed.ui.library_top_collapsed);
+        (collapsed, resume)
+    });
     click_selector(window, cx, "library-top-collapse");
+    let notify_settings = |cx: &mut TestAppContext, snapshot| {
+        cx.update(|cx| {
+            models(cx).settings.clone().update(cx, |s, cx| {
+                s.app = snapshot;
+                cx.notify();
+            });
+        });
+        settle(window, cx, 2);
+    };
+    if let Some((collapsed, _)) = &delayed {
+        notify_settings(cx, collapsed.clone());
+    }
     assert_nonzero_within_viewport(window, cx, card_sel, 1280., 800.);
 
-    // Clicking ContinueCard navigates to the game's page.
+    // The card remains a real pointer target while the write is pending.
     click_selector(window, cx, card_sel);
     let route = cx.read(|cx| nav::navigator(cx).read(cx).current().clone());
     assert_eq!(route, Route::Game(gog3));
+    if let Some((_, resume)) = &delayed {
+        resume.send(()).unwrap();
+    }
+    let (saved, readback) = std::sync::mpsc::channel();
+    cx.update(|cx| {
+        irori_ui::state::enqueue_blocking(cx, move |b| {
+            let _ = saved.send(b.settings.app().ui.library_top_collapsed);
+        })
+    });
+    assert!(!readback.recv_timeout(Duration::from_secs(10)).unwrap());
+    if let Some((collapsed, _)) = delayed {
+        // Cover a notification that was already queued when the save finished.
+        notify_settings(cx, collapsed);
+        assert_nonzero_within_viewport(window, cx, card_sel, 1280., 800.);
+
+        // The guard must expire to allow future changes from other windows.
+        backend
+            .settings
+            .update_app(|s| s.ui.library_top_collapsed = true);
+        notify_settings(cx, backend.settings.app());
+        let mut vcx = VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds(card_sel).is_none());
+    }
 }
 
 #[gpui_kit::test]
@@ -602,4 +661,59 @@ fn library_toolbar_add_button_fits_unclipped_at_960x600_16px_and_22px(cx: &mut T
             );
         }
     }
+}
+
+#[gpui_kit::test]
+fn custom_toolbar_places_and_sizes_native_search_filters_and_collection(cx: &mut TestAppContext) {
+    use irori_settings_schema::settings::{LibraryControl as Key, Placement, TabKey};
+    let _backend = start(cx);
+    enable_reduce_motion(cx);
+    cx.update(|cx| {
+        models(cx).settings.clone().update(cx, |s, cx| {
+            let mut next = (*s.app).clone();
+            next.ui.library_toolbar.0 = vec![
+                Placement {
+                    hidden: false,
+                    caption: None,
+                    key: Key::Filters,
+                    row: 0,
+                    width: Some(16),
+                    height: Some(10),
+                },
+                Placement {
+                    hidden: false,
+                    caption: None,
+                    key: Key::Search,
+                    row: 0,
+                    width: Some(20),
+                    height: Some(12),
+                },
+                Placement {
+                    hidden: false,
+                    caption: None,
+                    key: Key::Tab(TabKey::All),
+                    row: 1,
+                    width: Some(48),
+                    height: Some(14),
+                },
+            ]
+            .into();
+            s.app = Arc::new(next);
+            cx.notify();
+        })
+    });
+    let (window, _view) = open_sized(960., 600., cx, |w, cx| {
+        w.set_rem_size(px(16.));
+        cx.new(|cx| LibraryView::new(w, cx))
+    });
+    settle(window, cx, 4);
+    let mut bounds = |id| assert_nonzero_within_viewport(window, cx, id, 960., 600.);
+    let filters = bounds("library-filters-trigger");
+    let search = bounds("library-search-trigger");
+    let all = bounds("chip-all");
+    assert!(filters.right() <= search.left());
+    assert!(search.bottom() <= all.top());
+    assert_eq!(search.size, size(px(80.), px(48.)));
+    assert_eq!(filters.size, size(px(64.), px(40.)));
+    assert_eq!(all.size, size(px(192.), px(56.)));
 }

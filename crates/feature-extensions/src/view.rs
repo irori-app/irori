@@ -30,7 +30,7 @@ const ADDONS_MAX_WIDTH_REM: f32 = 64.0;
 struct AddonsRefreshSignal(gpui_kit::Entity<u64>);
 impl gpui_kit::Global for AddonsRefreshSignal {}
 
-fn refresh_signal(cx: &mut gpui_kit::App) -> gpui_kit::Entity<u64> {
+pub(crate) fn refresh_signal(cx: &mut gpui_kit::App) -> gpui_kit::Entity<u64> {
     if let Some(sig) = cx.try_global::<AddonsRefreshSignal>() {
         return sig.0.clone();
     }
@@ -43,6 +43,10 @@ fn refresh_signal(cx: &mut gpui_kit::App) -> gpui_kit::Entity<u64> {
 /// ephemeral `--ext-dev` session extension that does not touch `settings.json`).
 pub(crate) fn notify_addons_changed(cx: &mut gpui_kit::App) {
     crate::slot_host::refresh_potential_slots(cx);
+    notify_inventory_changed(cx);
+}
+
+pub(crate) fn notify_inventory_changed(cx: &mut gpui_kit::App) {
     let ent = refresh_signal(cx);
     ent.update(cx, |n, cx| {
         *n = n.wrapping_add(1);
@@ -55,6 +59,7 @@ pub struct AddonsView {
     pub(super) tab: AddonsTab,
     pub(super) snapshot: AddonsSnapshot,
     pub(super) loading: bool,
+    load_generation: u64,
     pub(super) busy_id: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
@@ -63,20 +68,21 @@ impl AddonsView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings_model = models(cx).settings.clone();
         let sub = cx.observe_in(&settings_model, window, |this, _, window, cx| {
-            this.reload(window, cx);
+            this.refresh_snapshot(window, cx);
         });
         let signal = refresh_signal(cx);
         let dev_sub = cx.observe_in(&signal, window, |this, _, window, cx| {
-            this.reload(window, cx);
+            this.refresh_snapshot(window, cx);
         });
         let mut this = Self {
             tab: AddonsTab::All,
             snapshot: AddonsSnapshot::default(),
             loading: true,
+            load_generation: 0,
             busy_id: None,
             _subscriptions: vec![sub, dev_sub],
         };
-        this.reload(window, cx);
+        this.refresh_snapshot(window, cx);
         this
     }
 
@@ -97,7 +103,16 @@ impl AddonsView {
         }
     }
 
+    /// Explicit user or development reload. Ordinary settings notifications
+    /// reuse the cached inventory without touching the filesystem again.
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        backend(cx).packs.invalidate_inventory();
+        self.refresh_snapshot(window, cx);
+    }
+
+    fn refresh_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_generation = self.load_generation.wrapping_add(1);
+        let generation = self.load_generation;
         self.loading = true;
         cx.notify();
         let b = backend(cx);
@@ -105,6 +120,9 @@ impl AddonsView {
         cx.spawn_in(window, async move |this, cx| {
             let snap = task.await.unwrap_or_default();
             let update_res = this.update(cx, |this, cx| {
+                if this.load_generation != generation {
+                    return;
+                }
                 this.snapshot = snap;
                 this.loading = false;
                 cx.notify();
@@ -122,7 +140,7 @@ impl AddonsView {
     ) -> crate::consent_modal::OnAddonsChanged {
         let weak = cx.entity().downgrade();
         Rc::new(move |window, cx| {
-            if let Err(e) = weak.update(cx, |this, cx| this.reload(window, cx)) {
+            if let Err(e) = weak.update(cx, |this, cx| this.refresh_snapshot(window, cx)) {
                 tracing::debug!("addons view dropped before callback reload: {e:#}");
             }
         })

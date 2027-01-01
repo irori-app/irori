@@ -412,7 +412,7 @@ fn open_game_bulk_remove_modal(
     dep_names.sort();
     dep_names.dedup();
     let width = clamped_modal_width(30.0, window);
-    irori_ui::components::open_dialog(window, cx, move |dialog, _w, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, _w, cx| {
         let c = UiColors::of(cx);
         let title_el = modal_title_with_icon(IconName::Trash, PillTone::Danger, title.clone(), cx);
         let mut list = v_flex().gap_1().p_2().rounded(px(8.0));

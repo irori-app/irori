@@ -5,7 +5,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Focusable as _, ParentElement as _, SharedString, Styled as _,
     Window, div,
@@ -95,7 +95,7 @@ impl Editor {
         let owner = cx.entity().downgrade();
         let focus = Cell::new(true);
         let invalid = Rc::new(Cell::new(false));
-        w.open_alert_dialog(cx, move |dialog, w, cx| {
+        irori_ui::native::alert(w, cx, move |dialog, w, cx| {
             if focus.replace(false) {
                 first.focus_handle(cx).focus(w, cx);
             }

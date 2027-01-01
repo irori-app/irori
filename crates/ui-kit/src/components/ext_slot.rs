@@ -225,6 +225,19 @@ pub fn ext_slot_action_handler(
     })
 }
 
+/// A delayed failure must not take focus from a newly selected control.
+pub fn restore_ext_slot_focus(
+    previous: Option<&gpui_kit::FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(handle) = previous
+        && window.focused(cx).is_none()
+    {
+        window.focus(handle, cx);
+    }
+}
+
 /// Apply clipboard copy and toast feedback from a validated `ui.action` outcome.
 pub fn apply_ext_slot_feedback(
     copy_text: Option<String>,

@@ -1199,36 +1199,7 @@ impl Render for BigPictureView {
         if empty || self.page.is_none() {
             self.sync_log(None, cx);
         }
-        let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
-            welcome
-        } else if empty {
-            self.render_empty_screen(c, metrics, cx)
-        } else if self.page.is_some() {
-            self.render_page(c, metrics, window, cx)
-        } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
-            context
-        } else {
-            let tab = match self.tab {
-                Tab::Home => self.render_home_layout(c, metrics, window, cx),
-                Tab::Library => self.render_library(c, metrics, window, cx),
-            };
-            // A tab (or the tab under a closed page) rises in as it appears,
-            // and again when Home changes layout; it keeps its id while
-            // showing, so this plays once.
-            if irori_ui::style::reduce_motion(cx) {
-                tab
-            } else {
-                irori_ui::motion::rise_in(
-                    SharedString::from(format!(
-                        "bp-tab-{:?}-{}",
-                        self.tab,
-                        self.look.layout().id()
-                    )),
-                    v_flex().flex_1().min_h_0().size_full().child(tab),
-                    5.,
-                )
-            }
-        };
+        let content = self.render_main_content(c, metrics, empty, window, cx);
         // Full-height surfaces own their headings and input hints.
         let show_chrome = !matches!(self.overlay, Some(Overlay::Menu { .. }))
             && !self

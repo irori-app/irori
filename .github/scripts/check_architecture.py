@@ -124,6 +124,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/ui",
     "crates/ui-bigpicture",
     "crates/ui-dialogs",
+    "crates/ui-widgets",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
@@ -210,6 +211,7 @@ LAYER_5_UI = frozenset({
     "crates/ui",
     "crates/ui-desktop",
     "crates/ui-dialogs",
+    "crates/ui-widgets",
     "crates/settings-registry",
     "crates/prefix-ui",
 })
@@ -666,7 +668,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-widgets", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():
@@ -707,7 +709,7 @@ SUPPRESSION_HEAD_RE = re.compile(r"^(?:allow|expect)\s*\(")
 CFG_ATTR_HEAD_RE = re.compile(r"^cfg_attr\s*\(")
 
 
-def _strip_comments_and_strings(src: str) -> str:
+def _strip_comments_and_strings(src: str, *, keep_literal: re.Pattern[str] | None = None) -> str:
     """Replace Rust comments and string/char literal bodies with empty placeholders."""
     out: list[str] = []
     i = 0
@@ -758,7 +760,11 @@ def _strip_comments_and_strings(src: str) -> str:
                     j += 1
                     break
                 j += 1
-            out.append('"' + ("\n" * src[i:j].count("\n")) + '"')
+            literal = src[i:j]
+            if keep_literal is not None and keep_literal.fullmatch(literal):
+                out.append(literal)
+            else:
+                out.append('"' + ("\n" * literal.count("\n")) + '"')
             i = j
             continue
         if ch == "'" and i + 1 < n:
@@ -1659,7 +1665,7 @@ def _iter_ui_prod_files(root: Path):
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-widgets", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():

@@ -263,7 +263,7 @@
   "library.edit.background_hint": "Riempie la pagina del gioco e le schede «Continua a giocare».",
   "library.edit.badge_custom": "Personalizzata",
   "library.edit.badge_store": "Negozio",
-  "library.edit.cover_hint": "Immagine verticale per i riquadri della libreria.",
+  "library.edit.cover_hint": "Immagine verticale per i riquadri della libreria. Sono supportati GIF e WebP animati.",
   "library.edit.field.title": "Titolo",
   "library.edit.hide_from_home": "Nascondi dalla Home di Big Screen",
   "library.edit.hide_from_home_help": "Esclude questo gioco dalla Home di Big Screen mantenendolo visibile nella libreria.",

@@ -96,7 +96,7 @@ impl LogoCache {
 
 impl ArtStore {
     /// Resolve an alpha-trimmed game logo at `width` physical pixels off the UI thread.
-    pub fn get_logo(
+    pub(crate) fn get_logo(
         &mut self,
         url: &str,
         width: u32,
@@ -163,7 +163,7 @@ impl ArtStore {
     }
 
     /// Non-blocking lookup of a trimmed logo's `height / width` aspect ratio.
-    pub fn logo_aspect(&self, url: &str) -> Option<f32> {
+    pub(crate) fn logo_aspect(&self, url: &str) -> Option<f32> {
         if url.is_empty() {
             return None;
         }
@@ -174,7 +174,7 @@ impl ArtStore {
     }
 
     /// Non-blocking lookup of a trimmed logo's dominant perceptual lightness.
-    pub fn logo_tone(&self, url: &str) -> Option<LogoTone> {
+    pub(crate) fn logo_tone(&self, url: &str) -> Option<LogoTone> {
         (!url.is_empty())
             .then(|| self.logo.tones.get(url).copied())
             .flatten()

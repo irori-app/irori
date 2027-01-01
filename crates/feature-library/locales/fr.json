@@ -263,7 +263,7 @@
   "library.edit.background_hint": "Remplit la page du jeu et les cartes « Reprendre ».",
   "library.edit.badge_custom": "Perso",
   "library.edit.badge_store": "Boutique",
-  "library.edit.cover_hint": "Image verticale pour les vignettes de la bibliothèque.",
+  "library.edit.cover_hint": "Image verticale pour les vignettes de la bibliothèque. Les GIF et WebP animés sont acceptés.",
   "library.edit.field.title": "Titre",
   "library.edit.hide_from_home": "Masquer de l'accueil Big Screen",
   "library.edit.hide_from_home_help": "Retire ce jeu de l'accueil Big Screen tout en le laissant visible dans la bibliothèque.",

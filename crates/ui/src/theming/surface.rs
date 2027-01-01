@@ -99,7 +99,7 @@ pub fn glass_panel(radius: Pixels, cx: &App) -> Div {
     let art_opacity = if theme.mode.is_dark() { 0.22 } else { 0.10 };
     let border = hairline_strong(cx);
     let spec = specular_color(cx);
-    let fill = theme.popover.opacity(fill_alpha);
+    let fill = panel_fill(theme.popover.opacity(fill_alpha), cx);
 
     let backdrop_cache = cx.try_global::<GlassBackdropCache>().map(|c| c.0.clone());
 
@@ -107,7 +107,7 @@ pub fn glass_panel(radius: Pixels, cx: &App) -> Div {
         .relative()
         .overflow_hidden()
         .rounded(radius)
-        .border_1()
+        .border(panel_border(cx))
         .border_color(border)
         .bg(fill)
         .shadow(elevation_shadow(cx))
@@ -150,11 +150,4 @@ pub fn glass_menu_surface(cx: &App) -> Div {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::ActiveBackdrop;
-
-    #[test]
-    fn active_backdrop_defaults_empty() {
-        assert!(ActiveBackdrop::default().0.is_none());
-    }
-}
+mod tests;

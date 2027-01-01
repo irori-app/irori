@@ -269,7 +269,31 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | tiles.layout | Object | Optional | Place and style this tile |
 | widgetDesk.images | Optional desktop game media | Absent | Only game representations, independent of wallpaper and search trigger |
 | widgetDesk.stage | Optional [desktop stage](stage/README.md) | Absent | Positions the real collection and widget regions |
-| widgetStage.panes | Map of collection, left, right, top, bottom, banner | Empty | Each rectangle is [x, y, width, height] in integer percentages. No overlaps. |
+| widgetStage.layers | Unique pane names | Empty | Back to front ordering. |
+| widgetStage.overlap | Boolean | false | Allow intentional intersections. |
+| widgetStage.transitions, widgetStage.finishes | Maps keyed by pane | Empty | Use widgetTransition and widgetFinish per pane. |
+| widgetFinish.material | native, solid, glass, frost, acrylic, raised, gradient, metal, pixel, custom | native | Uses palette colors. |
+| widgetFinish.opacity | 0–100 | 85 | Surface alpha percentage. |
+| widgetFinish.corners | Four integers 0–12 | [4,4,4,4] | Clockwise from top left. |
+| widgetFinish.inset, widgetFinish.depth | 0–8 | 1, 2 | Padding and shadow. |
+| widgetFinish.angle | 0–359 | 135 | Gradient direction in degrees. |
+| widgetFinish.border, widgetFinish.accent, widgetFinish.inner | Boolean | true, false, false | Outline, tint, inset shadow. |
+| widgetTransition.duration, widgetTransition.delay | 100–1200, 0–500 | 300, 0 | Milliseconds. |
+| widgetTransition.curve, widgetTransition.axis | linear/ease_out/smooth/spring, auto/fade/left/right/up/down/zoom | linear, auto | Easing and entrance direction. |
+| widgetTransition.intensity, widgetTransition.repeat | 0–150, 1–3 | 100, 1 | Percent strength and cycles. |
+| shelf.format | auto, square, portrait, wide, hero, round, large | auto | Card shape. |
+| shelf.artwork | gameImage | auto | Preferred artwork. |
+| shelf.installed, shelf.on_hover | Boolean | false | Installation badge and hover animation. |
+| shelf.matte | 0–4 | 0 | Inset around the image. |
+| shelf.transition | widgetTransition | Absent | Card animation settings. |
+| shelf.console | consoleStyle | Absent | Optional dashboard treatment. |
+| consoleStyle.columns | 2–6 | 4 | Target columns, limited by available space. |
+| consoleStyle.banner_span | 0–columns | 0 | Selection banner columns, zero inherits tile span. |
+| consoleStyle.dots, consoleStyle.raised, consoleStyle.halo | Boolean | false | Surface pattern, elevation, focus ring. |
+| consoleStyle.immersive | Boolean | false | Hide the desktop rail in the Library. |
+| consoleStyle.social_header | Boolean | false | Place the friends widget in the header. |
+| consoleStyle.compact_player, consoleStyle.resume_icon | Boolean | false | Album layout and game badge. |
+| widgetStage.panes | Map of collection, left, right, top, bottom, banner | Empty | Each rectangle is [x, y, width, height] in integer percentages. Overlap requires explicit opt-in. |
 | widgetStage.rail | native, top, bottom, floating, compact | native | Floating includes shortcuts on wide windows. Compact starts with the sidebar collapsed in the library. |
 | widgetStage.presentation | native, console, cinema, minimal, arcade, dashboard | native | Optional desktop behavior. See [the five examples](stage/README.md) for the matching widgets, media and layouts. |
 | widgetStage.entrance | native, cascade, panorama, curtain | native | Desktop page entrance and regional choreography. Honors motion preferences. |

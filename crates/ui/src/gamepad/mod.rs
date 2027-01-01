@@ -151,7 +151,7 @@ impl GamepadModel {
 }
 
 /// Callback installed by `irori-bigpicture` to route non-captured gamepad inputs.
-pub type InputDispatcher = Arc<dyn Fn(GamepadInput, &mut App) + Send + Sync>;
+pub(crate) type InputDispatcher = Arc<dyn Fn(GamepadInput, &mut App) + Send + Sync>;
 
 struct GamepadGlobal {
     model: Entity<GamepadModel>,

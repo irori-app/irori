@@ -12,7 +12,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, px, relative,
+    SharedString, Styled, div, px,
 };
 use irori_core::util::unix_now;
 use irori_core::{Event, GameInfo, Runner};
@@ -28,7 +28,8 @@ use crate::ops;
 use crate::saves::CloudSupport;
 
 mod rows;
-use rows::{row, text};
+use irori_ui::components::overview::detail_row as row;
+use rows::text;
 
 /// Chips shown before the rest collapse into a "+N" chip.
 const MAX_CHIPS: usize = 3;
@@ -197,7 +198,10 @@ impl GamePage {
         let mut card = super::panel(self.ink.panel, cx).px_4().py_3().child(head);
         card = card.children(group(credits, cx)).children(group(tags, cx));
         card = card.children(group(play, cx)).children(group(steam, cx));
-        card.children(links).id("game-details").into_any_element()
+        card.children(links)
+            .id("game-details")
+            .debug_selector(|| "game-details".into())
+            .into_any_element()
     }
 
     /// The Steam app a game of another store is linked to, with "Link to

@@ -29,6 +29,7 @@ use irori_ui::style::{ICON_CONTRAST, art_tint, legible};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
+mod composition;
 use super::GamePage;
 use super::ui::{between_row, fill_layer, pill_shell, trunc_sm, xs};
 use crate::state::PrimaryAction;
@@ -138,23 +139,8 @@ impl GamePage {
         }
     }
 
-    /// Full-bleed Hero banner with fluid adaptive content, action bar, and KPI strip.
-    pub(super) fn render_header(
-        &mut self,
-        game: &Arc<GameInfo>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let ink = self.ink;
-        let is_dark = cx.theme().mode.is_dark();
-        let c = UiColors::of(cx);
-        let page_rem = self
-            .page_rem(window)
-            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
-        let compact = page_rem < HERO_COMPACT_REM;
-        let is_focus = self.panel == Some(super::GamePanel::Focus);
-        let tight = compact || is_focus;
-        let (cover_w, logo_h) = if compact {
+    fn hero_sizes(page_rem: f32, compact: bool, is_focus: bool) -> (f32, f32) {
+        if compact {
             (6.0, 3.5)
         } else if is_focus {
             (6.0, 4.75)
@@ -162,30 +148,53 @@ impl GamePage {
             (9.25, 5.5)
         } else {
             (8.75, 5.25)
-        };
-        let (hero_strength, show_hero_logos) = {
-            let ui = &models(cx).settings.read(cx).app.ui;
-            (ui.hero_banner_strength, ui.show_hero_logos)
-        };
-        let banner_style = banner_style::hero_banner_style(is_dark, hero_strength);
-        let banner_url = (banner_style.is_some() && !irori_ui::theme::reduce_transparency(cx))
-            .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
-            .flatten();
-        let banner_art =
-            banner_url.and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
-                ArtImage::Ready(i) => Some((u, i)),
-                ArtImage::Loading | ArtImage::Missing => None,
-            });
-        let heading = self.render_hero_heading(game, logo_h, tight, is_dark, show_hero_logos, cx);
-        let store = store_display_name(game);
-        let top_left = match self.panel {
-            Some(_) => open_page_button(&self.id),
-            None => back_button(cx),
         }
-        .outline()
-        .small()
-        .rounded(PILL);
-        let top_right = self.render_hero_store_pill(game, &store, cx);
+    }
+
+    fn page_cover(
+        &self,
+        game: &Arc<GameInfo>,
+        is_dark: bool,
+        cover_w: f32,
+        shared: bool,
+        cx: &mut App,
+    ) -> Option<gpui_kit::Div> {
+        let cover_edge = if is_dark {
+            gpui_kit::white().opacity(0.14)
+        } else {
+            gpui_kit::black().opacity(0.08)
+        };
+        (self.panel != Some(super::GamePanel::Focus)).then(|| {
+            // Explicit scene boxes must keep their allotted width.
+            let (cw, ch) = irori_ui::components::standalone_cover_size(
+                game,
+                cover_w,
+                if shared { cover_w } else { cover_w * 1.45 },
+                cover_w * 1.5,
+                cx,
+            );
+            div()
+                .w(rems(cw))
+                .flex_shrink_0()
+                .rounded(rems(0.85))
+                .overflow_hidden()
+                .shadow_lg()
+                .border_1()
+                .border_color(cover_edge)
+                .child(
+                    GameCover::new(game.clone())
+                        .desktop("game", cx)
+                        .when(shared, |el| el.shared(true))
+                        .width(rems(cw))
+                        .when(game.runner() == irori_core::Runner::Emulation, |c| {
+                            c.height(rems(ch))
+                        })
+                        .animated_active(true),
+                )
+        })
+    }
+
+    fn hero_action_row(&mut self, game: &Arc<GameInfo>, cx: &mut Context<Self>) -> AnyElement {
         let primary = self
             .primary_action(cx)
             .filter(|a| *a != PrimaryAction::ReadOnly)
@@ -210,6 +219,96 @@ impl GamePage {
                     .child(self.render_primary(action, game, false, cx))
             });
         let tools = self.render_tools(game, cx);
+        let account_pill =
+            self.render_account_switcher_pill(game, "hero-account-picker", false, cx);
+        use irori_ui::pack_theme::regions::Align;
+        let alignment = self.layout.map(|p| p.align);
+        h_flex()
+            .when(alignment == Some(Align::Center), |row| row.justify_center())
+            .when(alignment == Some(Align::End), |row| row.justify_end())
+            .id("game-action-bar")
+            .w_full()
+            .pt_1()
+            .items_center()
+            .gap_2p5()
+            .flex_wrap()
+            .children(primary)
+            .children(account_pill)
+            .child(tools)
+            .into_any_element()
+    }
+
+    /// Full-bleed Hero banner with fluid adaptive content, action bar, and KPI strip.
+    pub(super) fn render_header(
+        &mut self,
+        game: &Arc<GameInfo>,
+        flow: Option<&irori_ui::pack_theme::scenes::geometry::GameFlow<'_>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ink = self.ink;
+        let is_dark = cx.theme().mode.is_dark();
+        let c = UiColors::of(cx);
+        let page_rem = self
+            .header_rem
+            .or_else(|| self.page_rem(window))
+            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
+        let compact = page_rem < HERO_COMPACT_REM;
+        let is_focus = self.panel == Some(super::GamePanel::Focus);
+        let tight = compact || is_focus;
+        let (cover_w, logo_h) = Self::hero_sizes(page_rem, compact, is_focus);
+        let (hero_strength, show_hero_logos, media) = {
+            let ui = &models(cx).settings.read(cx).app.ui;
+            (
+                ui.hero_banner_strength,
+                ui.show_hero_logos,
+                irori_ui::pack_theme::media::hero(ui, cx),
+            )
+        };
+        let banner_style = banner_style::hero_banner_style(is_dark, hero_strength)
+            .filter(|_| !media.hidden && self.layout.is_none_or(|p| p.banner))
+            .map(|mut s| {
+                s.media = media;
+                s.opacity *= 1. - media.dim;
+                s
+            });
+        let banner_url = (banner_style.is_some() && !irori_ui::theme::reduce_transparency(cx))
+            .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
+            .flatten();
+        let banner_art = banner_url.and_then(|u| {
+            if let Some(blur) = media.blur {
+                return irori_ui::art::ambient_with_blur(u, blur, cx)
+                    .map(|a| (u, gpui_kit::img(a.backdrop.clone())));
+            }
+            match art_image(u, HERO_BANNER_WIDTH, false, cx) {
+                ArtImage::Ready(i) => Some((u, i)),
+                ArtImage::Loading | ArtImage::Missing => None,
+            }
+        });
+        let separate_logo = flow.is_some_and(|f| {
+            f.plan
+                .nodes
+                .iter()
+                .any(|n| n.kind == irori_ui::pack_theme::scenes::Kind::Logo)
+        });
+        let heading = self.render_hero_heading(
+            game,
+            logo_h,
+            tight,
+            is_dark,
+            show_hero_logos && !separate_logo,
+            cx,
+        );
+        let store = store_display_name(game);
+        let top_left = match self.panel {
+            Some(_) => open_page_button(&self.id),
+            None => back_button(cx),
+        }
+        .outline()
+        .small()
+        .rounded(PILL);
+        let top_right = self.render_hero_store_pill(game, &store, cx);
+        let act = self.hero_action_row(game, cx);
         let (measure, scroll) = (Rc::clone(&self.header_height), self.scroll.clone());
         let marker = canvas(
             move |b, _, _| measure.set(b.bottom() - scroll.bounds().top() - scroll.offset().y),
@@ -226,67 +325,17 @@ impl GamePage {
             .px_2p5()
             .py_1()
             .child(stars);
-        let cover_edge = if is_dark {
-            gpui_kit::white().opacity(0.14)
+        let cinema = self
+            .layout
+            .is_some_and(|p| p.header == super::Header::Cinema);
+        let has_art = banner_art.is_some();
+        let cover = if flow.is_some() || (cinema && has_art) {
+            None
         } else {
-            gpui_kit::black().opacity(0.08)
+            self.page_cover(game, is_dark, cover_w, false, cx)
         };
-        let cover = (self.panel != Some(super::GamePanel::Focus)).then(|| {
-            let (cw, ch) = irori_ui::components::standalone_cover_size(
-                game,
-                cover_w,
-                cover_w * 1.45,
-                cover_w * 1.5,
-                cx,
-            );
-            div()
-                .w(rems(cw))
-                .flex_shrink_0()
-                .rounded(rems(0.85))
-                .overflow_hidden()
-                .shadow_lg()
-                .border_1()
-                .border_color(cover_edge)
-                .child(
-                    GameCover::new(game.clone())
-                        .width(rems(cw))
-                        .when(game.runner() == irori_core::Runner::Emulation, |c| {
-                            c.height(rems(ch))
-                        })
-                        .animated_active(true),
-                )
-        });
-        let account_pill =
-            self.render_account_switcher_pill(game, "hero-account-picker", false, cx);
-        let act = h_flex()
-            .id("game-action-bar")
-            .w_full()
-            .pt_1()
-            .items_center()
-            .gap_2p5()
-            .flex_wrap()
-            .children(primary)
-            .children(account_pill)
-            .child(tools);
-        let id_col = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2p5()
-            .child(heading)
-            .children(self.render_hero_badge_row(game, cx))
-            .child(act)
-            .child(marker)
-            .children(status);
-        let main_row = if page_rem < 32. {
-            v_flex().items_start().gap_3()
-        } else {
-            h_flex()
-                .items_end()
-                .gap(rems(if tight { 1.0 } else { 1.5 }))
-        }
-        .w_full()
-        .children(cover)
-        .child(id_col);
+        use irori_ui::pack_theme::regions::Align;
+        let alignment = self.layout.map(|p| p.align);
         let top = between_row().gap_3().flex_wrap().child(top_left).child(
             h_flex()
                 .items_center()
@@ -295,6 +344,72 @@ impl GamePage {
                 .child(rating)
                 .child(top_right),
         );
+        let mut root = div()
+            .id("game-header")
+            .debug_selector(|| "game-hero-banner".into())
+            .relative()
+            .w_full()
+            .overflow_hidden();
+        if let (Some((url, img)), Some(style)) = (banner_art, banner_style) {
+            root = self.attach_hero_banner(root, url, img, style, c.bg, cx);
+        }
+        if let Some(flow) = flow {
+            let parts = composition::Parts {
+                title: Some(
+                    v_flex()
+                        .child(heading)
+                        .children(self.render_hero_badge_row(game, cx))
+                        .into_any_element(),
+                ),
+                actions: Some(
+                    v_flex()
+                        .child(act)
+                        .child(marker)
+                        .children(status)
+                        .into_any_element(),
+                ),
+                banner: Some(root.size_full().into_any_element()),
+            };
+            let content = self.composed_game(flow, game, parts, window, cx);
+            return v_flex()
+                .id("game-composition")
+                .w_full()
+                .gap_3()
+                .child(div().px_4().pt_3().child(top))
+                .child(content)
+                .context_menu(self.page_menu_builder(game, false, cx))
+                .into_any_element();
+        }
+        let cover =
+            cover.map(|el| composition::native_cover(el, game, cover_w, has_art, window, cx));
+        let vertical = page_rem < 32. || self.header_rem.is_some();
+        let id_col = v_flex()
+            .when_else(vertical, |v| v.w_full(), |v| v.flex_1())
+            .when(alignment == Some(Align::Center), |col| col.items_center())
+            .when(alignment == Some(Align::End), |col| col.items_end())
+            .min_w_0()
+            .gap_2p5()
+            .child(heading)
+            .children(self.render_hero_badge_row(game, cx))
+            .child(act)
+            .child(marker)
+            .children(status);
+        let main_row = if vertical {
+            v_flex().items_start().gap_3()
+        } else {
+            h_flex()
+                .items_end()
+                .gap(rems(if tight { 1.0 } else { 1.5 }))
+        }
+        .w_full()
+        .when(vertical && alignment == Some(Align::Center), |row| {
+            row.items_center()
+        })
+        .when(vertical && alignment == Some(Align::End), |row| {
+            row.items_end()
+        })
+        .children(cover)
+        .child(id_col);
         let pad_x = if tight {
             1.0
         } else {
@@ -308,67 +423,11 @@ impl GamePage {
             .px(rems(pad_x))
             .when_else(tight, |d| d.pt_2().pb_3(), |d| d.pt_4().pb_6())
             .child(top)
+            .when(cinema && has_art && !compact, |v| v.gap(rems(5.)))
             .child(main_row);
-        let mut root = div()
-            .id("game-header")
-            .debug_selector(|| "game-hero-banner".into())
-            .relative()
-            .w_full()
-            .overflow_hidden();
-        if let (Some((url, img)), Some(style)) = (banner_art, banner_style) {
-            root = self.attach_hero_banner(root, url, img, style, c.bg, cx);
-        }
         root.child(inner)
             .context_menu(self.page_menu_builder(game, false, cx))
             .into_any_element()
-    }
-
-    fn attach_hero_banner(
-        &self,
-        root: gpui_kit::Stateful<gpui_kit::Div>,
-        url: &str,
-        img: gpui_kit::Img,
-        style: banner_style::HeroBannerStyle,
-        bg: Hsla,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        let im = img
-            .image_cache(&self.image_cache)
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .object_fit(ObjectFit::Cover)
-            .opacity(style.opacity);
-        let anim = irori_ui::animated_backdrop::animated_art_overlay(
-            url,
-            (HERO_BANNER_WIDTH, HERO_BANNER_WIDTH),
-            true,
-            gpui_kit::Pixels::ZERO,
-            ObjectFit::Cover,
-            style.opacity,
-            cx,
-        );
-        let g1 = linear_gradient(
-            180.,
-            linear_color_stop(bg.opacity(style.top_veil), 0.),
-            linear_color_stop(bg.opacity(style.mid_veil), 0.64),
-        );
-        let g2 = linear_gradient(
-            180.,
-            linear_color_stop(bg.opacity(0.), 0.45),
-            linear_color_stop(bg, 1.),
-        );
-        root.child(
-            div()
-                .debug_selector(|| "game-hero-banner-art".into())
-                .absolute()
-                .inset_0()
-                .child(im),
-        )
-        .children(anim)
-        .child(fill_layer().bg(g1))
-        .child(fill_layer().bg(g2))
     }
 
     fn render_hero_store_pill(
@@ -614,7 +673,7 @@ impl GamePage {
                     t("game.action.play"),
                     false,
                     true,
-                    false,
+                    Self::action_colors(game, cx),
                     cx,
                 ),
                 other => self.render_primary(other, game, false, cx),

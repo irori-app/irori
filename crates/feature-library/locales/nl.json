@@ -263,7 +263,7 @@
   "library.edit.background_hint": "Vult de gamepagina en de kaarten bij ‘Verder spelen’.",
   "library.edit.badge_custom": "Aangepast",
   "library.edit.badge_store": "Winkel",
-  "library.edit.cover_hint": "Staande afbeelding voor de tegels in de bibliotheek.",
+  "library.edit.cover_hint": "Staande afbeelding voor de tegels in de bibliotheek. Geanimeerde GIF- en WebP-bestanden worden ondersteund.",
   "library.edit.field.title": "Titel",
   "library.edit.hide_from_home": "Verbergen op Big Screen-startscherm",
   "library.edit.hide_from_home_help": "Houdt dit spel weg van het Big Screen-startscherm maar zichtbaar in de bibliotheek.",

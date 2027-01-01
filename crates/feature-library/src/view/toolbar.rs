@@ -20,10 +20,12 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 use irori_services::StoreFilter;
+use irori_settings_schema::settings::LibraryControl as Key;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::library_toolbar as bar;
 use irori_ui_dialogs::tour;
 
 use super::{Item, LibraryView, item_rem};
@@ -34,6 +36,12 @@ use crate::{grid, views};
 
 /// Height of the tabs + toolbar block before it was first measured, in rem.
 pub(super) const TOOLBAR_REM: f32 = 5.5;
+
+fn filters_tooltip(filter: &ViewFilter) -> SharedString {
+    let mut parts = vec![t("library.toolbar.filters_tooltip").to_string()];
+    parts.extend(crate::filters_panel::organize_summary(filter));
+    SharedString::from(parts.join(" · "))
+}
 
 impl LibraryView {
     /// Expand the search field (if collapsed) and move keyboard focus into it.
@@ -77,15 +85,62 @@ impl LibraryView {
     pub(super) fn render_toolbar_block(
         &mut self,
         filter: &ViewFilter,
-        trailing: Option<AnyElement>,
+        trailing: bar::Actions,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.sync_ambient(filter, cx);
         let parts = self.build_narrowing_parts(filter, window, cx);
-        let display = self.render_display_controls(cx);
+        let shuffle = self.shuffle_button(cx);
+        let look = self.render_look_popover(cx);
+        if !self.ui_prefs.library_toolbar.is_empty() {
+            let mut items = self.view_pills(filter, cx);
+            items.push((Key::Filters, parts.filters_trigger));
+            if let Some(account) = parts.account_switcher {
+                items.push((Key::Account, account));
+            }
+            items.extend([
+                (Key::Search, parts.search_box),
+                (Key::Shuffle, shuffle),
+                (Key::View, look),
+            ]);
+            items.extend(trailing.buttons);
+            let rows = bar::rows(
+                &self.ui_prefs.library_toolbar,
+                items,
+                self.spotlight_game().map(|g| g.title.as_str()),
+                self.search_open || !filter.query.is_empty(),
+            );
+            let strip = self
+                .tab_strip(vec![rows], cx)
+                .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Tabs))
+                .on_key_down(cx.listener(|this, e, w, cx| {
+                    this.on_band_key_down(super::gamepad_nav::Band::Tabs, e, w, cx)
+                }));
+            return v_flex()
+                .w_full()
+                .min_w_0()
+                .gap_2()
+                .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
+                .on_key_down(cx.listener(|this, e, w, cx| {
+                    this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, w, cx)
+                }))
+                .child(strip)
+                .children(trailing.counter)
+                .children(super::score_fetch::progress(cx))
+                .children(self.render_emulated_systems_bar(filter, cx))
+                .children(parts.chips_row)
+                .children(self.render_art_fetch_banner(cx))
+                .into_any_element();
+        }
         let divider = irori_ui::surface::hairline_color(cx);
 
+        let mut search = Some(parts.search_box);
+        let leading = if self.board.style.search_first == Some(true) {
+            search.take()
+        } else {
+            None
+        };
         let right_controls = h_flex()
             .flex_shrink_0()
             .items_center()
@@ -95,9 +150,11 @@ impl LibraryView {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
             }))
             .children(super::score_fetch::progress(cx))
-            .child(parts.search_box)
-            .child(display)
-            .children(trailing)
+            .children(search)
+            .child(shuffle)
+            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
+            .child(look)
+            .child(trailing.native())
             .into_any_element();
 
         let top_bar = if self.ui_prefs.library_quick_controls {
@@ -109,8 +166,7 @@ impl LibraryView {
                 .child(parts.filters_trigger)
                 .children(parts.account_switcher)
                 .into_any_element();
-            self.render_view_tabs(filter, Some(left_extras), Some(right_controls), cx)
-                .unwrap_or_else(|| div().into_any_element())
+            self.render_view_tabs(filter, left_extras, right_controls, cx)
         } else {
             h_flex()
                 .w_full()
@@ -134,7 +190,17 @@ impl LibraryView {
         v_flex()
             .w_full()
             .gap_2()
-            .child(top_bar)
+            .child(if let Some(search) = leading {
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(search)
+                    .child(div().flex_1().min_w_0().child(top_bar))
+                    .into_any_element()
+            } else {
+                top_bar
+            })
             .children(emulated_bar)
             .children(parts.chips_row)
             .children(art_banner)
@@ -154,12 +220,6 @@ impl LibraryView {
         let filter_chips = toolbar_filter_chips(filter, active_tab.as_ref(), &user, cx);
         let active = filter_chips.len();
         let panel = self.filters_panel.clone();
-        let filters_tooltip = {
-            let mut parts = vec![t("library.toolbar.filters_tooltip").to_string()];
-            parts.extend(crate::filters_panel::organize_summary(filter));
-            SharedString::from(parts.join(" · "))
-        };
-
         let anchor_bottom = panel.read(cx).anchor_bottom();
         let panel_for_anchor = panel.clone();
         let filters_open = self.filters_open;
@@ -242,6 +302,7 @@ impl LibraryView {
                 .selected(active_account.is_some())
                 .tooltip(t("library.filters.section.account"))
                 .label(button_label)
+                .map(|b| bar::sized(b, &self.ui_prefs.library_toolbar, Key::Account))
                 .dropdown_menu(move |menu, _, _| {
                     let clear_entity = filters_entity.clone();
                     let active_for_clear = active_account.clone();
@@ -365,21 +426,14 @@ impl LibraryView {
             .any(|g| g.exo_collection.is_some());
         let search_expanded = self.search_open || self.search_help_open || !filter.query.is_empty();
         let search_focused = self.search.focus_handle(cx).is_focused(window);
-        let rem_px = f32::from(window.rem_size()).max(1.);
-        let width_rem = f32::from(irori_ui::style::visible_size(window).width) / rem_px;
-        let search_expand_delta = if width_rem >= 68. {
-            14.0
-        } else if width_rem >= 52. {
-            10.3
-        } else {
-            7.3
-        };
+        let slot = self.ui_prefs.library_toolbar.get(&Key::Search);
+        let search_expand_delta = bar::search_delta(window, slot.and_then(|p| p.width_rem()));
         let search_box = if search_expanded {
             let help_popover = self.render_search_help_popover(has_exo, cx);
             h_flex()
                 .id("library-search")
                 .debug_selector(|| "library-search".into())
-                .h(rems(1.75))
+                .h(rems(slot.and_then(|p| p.height_rem()).unwrap_or(1.75)))
                 .pl_2p5()
                 .pr_1()
                 .gap_1()
@@ -457,6 +511,7 @@ impl LibraryView {
                         .icon(IconName::Search)
                         .accessibility_label(search_tooltip.clone())
                         .tooltip(search_tooltip)
+                        .map(|b| bar::sized(b, &self.ui_prefs.library_toolbar, Key::Search))
                         .on_click(cx.listener(|this, _, window, cx| this.focus_search(window, cx))),
                 )
                 .into_any_element()
@@ -492,7 +547,13 @@ impl LibraryView {
                             } else {
                                 t("library.toolbar.filters")
                             })
-                            .tooltip(filters_tooltip)
+                            .tooltip(filters_tooltip(filter))
+                            .when(
+                                active == 0
+                                    && self.frame.filter_label
+                                    && self.ui_prefs.library_toolbar.is_empty(),
+                                |b| b.label(t("library.toolbar.filters")),
+                            )
                             .when(active > 0, |b| {
                                 b.bg(c.primary.opacity(0.16))
                                     .border_1()
@@ -501,7 +562,8 @@ impl LibraryView {
                                     .font_semibold()
                                     .label(active.to_string())
                             })
-                            .when(active == 0, |b| b.text_color(c.muted)),
+                            .when(active == 0, |b| b.text_color(c.muted))
+                            .map(|b| bar::sized(b, &self.ui_prefs.library_toolbar, Key::Filters)),
                     )
                     .content(move |_, _, _| panel.clone()),
             )
@@ -557,7 +619,7 @@ impl LibraryView {
         let (y, stuck) = toolbar_placement(row, offset);
         self.toolbar.offset = offset;
         let compact = self.is_compact_toolbar(window);
-        let trailing = Some(self.render_header_actions(compact, cx));
+        let trailing = self.render_header_actions(compact, cx);
         let toolbar = self.render_toolbar_block(filter, trailing, window, cx);
         let view = cx.entity().downgrade();
         // Its height sizes the list's empty item, and a scroll the list
@@ -689,89 +751,5 @@ pub(super) struct ListToolbar {
 pub(super) use super::helpers::{clamped_scroll_offset, nearest_offset, toolbar_placement};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::view::look::offers_background;
-    use irori_settings_schema::settings::{LibraryBackground, UiPrefs};
-
-    #[test]
-    fn the_look_menu_offers_a_picture_only_once_one_is_chosen() {
-        let mut ui = UiPrefs::default();
-        assert!(offers_background(&ui, LibraryBackground::None));
-        assert!(offers_background(&ui, LibraryBackground::GameArt));
-        assert!(!offers_background(&ui, LibraryBackground::Picture));
-        ui.library_background_picture = "/pictures/sky.png".into();
-        assert!(offers_background(&ui, LibraryBackground::Picture));
-        let ui = UiPrefs {
-            library_background: LibraryBackground::Picture,
-            ..UiPrefs::default()
-        };
-        assert!(offers_background(&ui, LibraryBackground::Picture));
-    }
-
-    #[test]
-    fn rows_scroll_clear_of_the_held_toolbar() {
-        let (viewport, inset) = (px(500.), px(50.));
-        // Already in view below the toolbar: nothing moves.
-        assert_eq!(
-            nearest_offset(px(300.), px(100.), px(200.), viewport, inset),
-            px(200.)
-        );
-        // Under the toolbar: moved down to just below it.
-        assert_eq!(
-            nearest_offset(px(220.), px(100.), px(200.), viewport, inset),
-            px(170.)
-        );
-        // Past the foot: its foot meets the viewport's.
-        assert_eq!(
-            nearest_offset(px(700.), px(100.), px(200.), viewport, inset),
-            px(300.)
-        );
-        // Near the list's top the offset never goes negative.
-        assert_eq!(
-            nearest_offset(px(10.), px(100.), px(40.), viewport, inset),
-            px(0.)
-        );
-        // Without a held toolbar, a row's top meets the viewport's.
-        assert_eq!(
-            nearest_offset(px(220.), px(100.), px(300.), viewport, px(0.)),
-            px(220.)
-        );
-    }
-
-    #[test]
-    fn toolbar_clamps_upward_and_downward_overscroll() {
-        let row = px(240.);
-        // Scrolling up past the top leaves GPUI's raw scroll_y positive until
-        // VirtualList prepaint clamps it; the toolbar must stay at `row`.
-        let offset = clamped_scroll_offset(px(120.), px(2000.), px(800.));
-        assert_eq!(offset, px(0.));
-        assert_eq!(toolbar_placement(row, offset), (row, false));
-
-        // Normal scroll between 0 and `row` shifts the toolbar up smoothly.
-        let offset = clamped_scroll_offset(px(-90.), px(2000.), px(800.));
-        assert_eq!(offset, px(90.));
-        assert_eq!(toolbar_placement(row, offset), (px(150.), false));
-
-        // Scrolling past `row` pins the toolbar to the top edge.
-        let offset = clamped_scroll_offset(px(-300.), px(2000.), px(800.));
-        assert_eq!(offset, px(300.));
-        assert_eq!(toolbar_placement(row, offset), (px(0.), true));
-
-        // On a short list that cannot scroll as far as `row`, downward
-        // overscroll clamps to the real maximum scroll distance.
-        let offset = clamped_scroll_offset(px(-300.), px(860.), px(800.));
-        assert_eq!(offset, px(60.));
-        assert_eq!(toolbar_placement(row, offset), (px(180.), false));
-
-        // When the entire list fits inside the viewport, downward overscroll
-        // stays pinned at 0.
-        let offset = clamped_scroll_offset(px(-150.), px(500.), px(800.));
-        assert_eq!(offset, px(0.));
-        assert_eq!(toolbar_placement(row, offset), (row, false));
-
-        // Before the viewport has been measured, only the top bound clamps.
-        assert_eq!(clamped_scroll_offset(px(80.), px(500.), px(0.)), px(0.));
-        assert_eq!(clamped_scroll_offset(px(-80.), px(500.), px(0.)), px(80.));
-    }
-}
+#[path = "toolbar_tests.rs"]
+mod tests;

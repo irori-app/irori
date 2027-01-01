@@ -11,8 +11,8 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex, v_virtual_list,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -48,7 +48,7 @@ pub(super) fn open_browser(
     cx: &mut App,
 ) {
     let browser = cx.new(|cx| Browser::new(panel, community, window, cx));
-    window.open_sheet(cx, move |sheet, _, _| {
+    irori_ui::native::sheet(window, cx, move |sheet, _, _| {
         sheet
             .title("Thunderstore")
             .size(rems(34.))

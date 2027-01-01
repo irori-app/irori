@@ -257,3 +257,28 @@ fn sync_from_settings_and_asset_flags_filter_compatible_packs_per_slot() {
         highlight: None,
     };
 }
+
+#[test]
+fn inferred_targets_do_not_turn_assets_into_theme_choices() {
+    for (asset, correct, incorrect) in [
+        (
+            "sounds/move.wav",
+            PackSlotKind::Sound,
+            PackSlotKind::BigPicture,
+        ),
+        ("icons/play.svg", PackSlotKind::Icon, PackSlotKind::Desktop),
+    ] {
+        let discovery = DiscoveredAssets::from_relative_paths([std::path::Path::new(asset)]);
+        let manifest = PackManifest::parse_bytes_with_profile(
+            br#"{"manifest_version":2,"name":"Test","id":"example.resources","version":"1.0.0"}"#,
+            ValidationProfile::HubStrict,
+            None,
+            Some(&discovery),
+        )
+        .unwrap();
+        assert!(!manifest.targets.is_empty());
+        let flags = PackAssetFlags::from_manifest_and_assets(&manifest, &discovery);
+        assert!(flags.supports_slot(correct));
+        assert!(!flags.supports_slot(incorrect));
+    }
+}

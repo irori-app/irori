@@ -136,6 +136,8 @@ impl Render for DiagHarness {
 #[gpui_kit::test]
 fn diagnostics_panel_renders_fix_cta_and_applies_fixes_off_thread(cx: &mut TestAppContext) {
     init_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -249,23 +251,18 @@ fn diagnostics_panel_renders_fix_cta_and_applies_fixes_off_thread(cx: &mut TestA
         }"##,
     )
     .expect("write bad manifest");
-    let import_task = vcx.update(|_, cx| import_local_pack_folder(bad_dir.clone(), cx));
+    let import_task = vcx.update(|_, cx| crate::local_import::review_source(bad_dir.clone(), cx));
     let import_res = backend
         .runtime()
         .block_on(import_task)
         .expect("folder import completed");
     match import_res {
-        LocalPackImportOutcome::NeedsFixes {
-            pack_id,
-            can_apply_fixes,
-            report,
-            ..
-        } => {
-            assert_eq!(pack_id, "community.bad-folder");
-            assert!(can_apply_fixes);
+        irori_packs::local::LocalReview::NeedsFixes { folder, report, .. } => {
+            assert_eq!(report.pack_id.as_deref(), Some("community.bad-folder"));
+            assert!(folder);
             assert!(!report.is_ok());
         }
-        LocalPackImportOutcome::Installed(_) => {
+        _ => {
             panic!("low-contrast folder should require fixes before installing")
         }
     }

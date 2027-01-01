@@ -328,7 +328,7 @@ fn open_recomp_uninstall(
             cx,
         )
     });
-    irori_ui::components::open_dialog(window, cx, move |dialog, w, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, w, cx| {
         let close = CapsuleBtn {
             debug_id: Some("uninstall-close".into()),
             on_click: Some(Box::new(|_, w, cx| w.close_dialog(cx))),
@@ -575,7 +575,7 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
                 &[("title", &title), ("status", &status_label(kind))],
             )
         };
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             alert
                 .title(t("game.uninstall.blocked_title"))
                 .description(text.clone())

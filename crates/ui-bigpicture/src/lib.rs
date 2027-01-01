@@ -52,6 +52,7 @@ pub mod text;
 pub mod theme;
 pub mod top_bar;
 pub mod types;
+pub mod v2_scenes;
 
 /// Record that Big Picture's first-run welcome flow was completed or skipped.
 pub fn mark_bp_welcome_done() -> anyhow::Result<()> {

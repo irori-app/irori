@@ -263,7 +263,7 @@
   "library.edit.background_hint": "Заповнює сторінку гри й картки «Продовжити гру».",
   "library.edit.badge_custom": "Власна",
   "library.edit.badge_store": "Крамниця",
-  "library.edit.cover_hint": "Вертикальне зображення для плиток бібліотеки.",
+  "library.edit.cover_hint": "Вертикальне зображення для плиток бібліотеки. Підтримуються анімовані файли GIF і WebP.",
   "library.edit.field.title": "Назва",
   "library.edit.hide_from_home": "Сховати з головної Big Screen",
   "library.edit.hide_from_home_help": "Прибирає гру з полиць головної сторінки Big Screen, залишаючи її видимою в бібліотеці.",

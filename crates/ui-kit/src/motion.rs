@@ -4,13 +4,46 @@
 //! setting), so callers need no checks of their own.
 
 use std::time::Duration;
+mod feedback;
+pub use feedback::{RowCue, RowFeedback};
 
 use gpui_kit::component::progress::Progress;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, Context, Div, ElementId, Hsla, IntoElement,
-    ParentElement as _, SpringAnimation, SpringConfig, Styled, Task, div, linear_color_stop,
+    ParentElement as _, SpringAnimation, SpringConfig, Styled, div, linear_color_stop,
     linear_gradient, px, rems,
 };
+
+/// Cancel a host's current transitions even when the platform suppresses the
+/// next draw. Owned by the view. No timer or strong reference to that view.
+pub fn observe_interruptions<V: 'static>(
+    window: &mut gpui_kit::Window,
+    cx: &mut Context<V>,
+    interrupt: fn(&mut V) -> bool,
+) -> [gpui_kit::Subscription; 3] {
+    let on_power = || {
+        let view = cx.weak_entity();
+        move |cx: &mut gpui_kit::App| {
+            if let Some(owner) = view.upgrade() {
+                owner.update(cx, |host, cx| {
+                    if interrupt(host) {
+                        cx.notify();
+                    }
+                });
+            }
+        }
+    };
+    [
+        cx.observe_window_visibility(window, move |host, visibility, _, cx| {
+            if !visibility.is_visible() && interrupt(host) {
+                cx.notify();
+            }
+        }),
+        cx.on_system_sleep(on_power()),
+        // Some platforms only report wake. Cancellation is idempotent.
+        cx.on_system_wake(on_power()),
+    ]
+}
 
 /// Feedback to a pointer or key: hover lifts, presses.
 pub const QUICK: Duration = Duration::from_millis(140);
@@ -278,62 +311,8 @@ pub fn hero_seam_fade(height_rem: f32, bg: Hsla) -> Div {
         ))
 }
 
-/// Tracks the previous active backdrop URL during [`STANDARD`] fades so
-/// switching games blends art-to-art and drops the underlay once settled.
-#[derive(Default)]
-pub struct BackdropHistory {
-    current: Option<String>,
-    previous: Option<String>,
-    clear_task: Option<Task<()>>,
-}
-
-impl BackdropHistory {
-    /// Update the active backdrop URL and return the outgoing URL to render
-    /// underneath while the new backdrop fades in.
-    pub fn sync<V: 'static>(
-        &mut self,
-        next: Option<&str>,
-        cx: &mut Context<V>,
-        mut clear_fn: impl FnMut(&mut V, &mut Context<V>) + 'static,
-    ) -> Option<String> {
-        if cx.reduce_motion() {
-            self.clear_previous();
-        }
-        if self.current.as_deref() != next {
-            match next {
-                Some(url) => {
-                    let prev = self.current.replace(url.to_owned());
-                    if prev.is_some() && !cx.reduce_motion() {
-                        self.previous = prev;
-                        let clear_after = STANDARD + Duration::from_millis(40);
-                        self.clear_task = Some(cx.spawn(async move |this, cx| {
-                            cx.background_executor().timer(clear_after).await;
-                            this.update(cx, |this, cx| clear_fn(this, cx)).ok();
-                        }));
-                    } else {
-                        self.previous = None;
-                        self.clear_task = None;
-                    }
-                }
-                None => self.clear(),
-            }
-        }
-        self.previous.clone()
-    }
-
-    /// Drop only the outgoing underlay once its transition has settled.
-    pub fn clear_previous(&mut self) {
-        self.previous = None;
-        self.clear_task = None;
-    }
-
-    /// Clear active and previous URLs plus any pending timer.
-    pub fn clear(&mut self) {
-        self.current = None;
-        self.previous = None;
-        self.clear_task = None;
-    }
-}
+mod backdrop;
+pub use backdrop::{BackdropCurve, BackdropFrame, BackdropHistory};
 
 /// Critically damped spring (≈400 ms response) for progress bars.
 const PROGRESS_SPRING: SpringConfig = SpringConfig::new(200.0, 28.3, 1.0);
@@ -441,18 +420,32 @@ mod tests {
         use gpui_kit::AppContext as _;
         let history = cx.new(|_| BackdropHistory::default());
         history.update(cx, |h, cx| {
-            h.sync(Some("a"), cx, |h, _| h.clear_previous());
+            h.sync(Some("a"), cx, |h, _| {
+                h.clear_previous();
+            });
             assert_eq!(
-                h.sync(Some("b"), cx, |h, _| h.clear_previous()).as_deref(),
+                h.sync(Some("b"), cx, |h, _| {
+                    h.clear_previous();
+                })
+                .as_deref(),
                 Some("a")
             );
-            assert!(h.clear_task.is_some());
+            assert!(h.has_underlay());
         });
         cx.update(|cx| cx.set_reduce_motion(true));
         history.update(cx, |h, cx| {
-            assert!(h.sync(Some("b"), cx, |h, _| h.clear_previous()).is_none());
-            assert!(h.clear_task.is_none());
-            assert_eq!(h.current.as_deref(), Some("b"));
+            assert!(
+                h.sync(Some("b"), cx, |h, _| {
+                    h.clear_previous();
+                })
+                .is_none()
+            );
+            assert!(!h.has_underlay());
+            assert_eq!(h.current_key(), Some("b"));
         });
     }
 }
+
+#[cfg(test)]
+#[path = "backdrop_history_tests.rs"]
+mod backdrop_history_tests;

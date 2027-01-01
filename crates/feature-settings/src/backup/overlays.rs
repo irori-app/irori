@@ -40,7 +40,7 @@ impl BackupPanel {
         let panel = cx.entity();
         let weak = panel.downgrade();
         let view = cx.new(|cx| SaveCopyDialog::new(panel, cx));
-        irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+        irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
             let weak = weak.clone();
             dialog
                 .title(modal_title_with_icon(
@@ -73,7 +73,7 @@ impl BackupPanel {
         let weak = panel.downgrade();
         let state_panel = panel.clone();
         let view = cx.new(|cx| RestoreDialog::new(panel, cx));
-        irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+        irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
             let weak = weak.clone();
             let cancel_panel = state_panel.clone();
             let restoring = state_panel.read(cx).restoring;

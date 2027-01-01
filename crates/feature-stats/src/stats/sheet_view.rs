@@ -57,7 +57,7 @@ impl StatsView {
             Self::today(),
         ));
         let (title, images) = (SharedString::from(game.title.clone()), self.images.clone());
-        window.open_sheet(cx, move |sheet, _, cx| {
+        irori_ui::native::sheet(window, cx, move |sheet, _, cx| {
             sheet.title(title.clone()).size(rems(30.)).child(
                 div()
                     .image_cache(images.clone())

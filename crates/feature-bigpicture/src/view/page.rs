@@ -33,94 +33,15 @@ use irori_ui::motion::rise_in;
 
 use super::{BigPictureView, Colors, PageView};
 use crate::layout::Metrics;
-use crate::model::{GameAction, GameState, main_action};
+pub(crate) use irori_ui_bigpicture::page_helpers::{
+    CachedCompat, HeroBarButton, HltbSummary, NARROW_BELOW, PageLayout, hero_bar_buttons,
+};
 
-/// Breakpoint below which the Hero lower columns and left-rail sub-views stack
-/// into a single column (e.g. Steam Deck at 150%+ manual zoom).
-pub(crate) const NARROW_BELOW: f32 = 64.0;
 /// Maximum content width of the Hero page so ultrawide monitors keep readable
 /// proportions while the full-bleed hero artwork frames the screen.
 pub(crate) const HERO_MAX_W: f32 = 124.0;
 /// Maximum content width of the Options split view (`19.5` rail + `<= 72` pane).
 pub(crate) const OPTIONS_MAX_W: f32 = 96.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PageLayout {
-    Narrow,
-    Wide,
-}
-
-impl PageLayout {
-    pub(crate) fn of(width_rem: f32) -> Self {
-        if width_rem < NARROW_BELOW {
-            Self::Narrow
-        } else {
-            Self::Wide
-        }
-    }
-}
-
-/// Buttons on the Hero page's horizontal action bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HeroBarButton {
-    Primary(GameAction),
-    Stop,
-    Status,
-    Options,
-    Favourite,
-}
-
-pub(crate) fn hero_bar_buttons(state: GameState) -> Vec<HeroBarButton> {
-    if state.read_only {
-        return vec![HeroBarButton::Status, HeroBarButton::Favourite];
-    }
-    if state.playing {
-        return vec![
-            HeroBarButton::Primary(GameAction::BackToGame),
-            HeroBarButton::Stop,
-            HeroBarButton::Status,
-            HeroBarButton::Options,
-            HeroBarButton::Favourite,
-        ];
-    }
-    vec![
-        HeroBarButton::Primary(main_action(state)),
-        HeroBarButton::Status,
-        HeroBarButton::Options,
-        HeroBarButton::Favourite,
-    ]
-}
-
-/// Cached ProtonDB and Steam Deck ratings read off disk / wiki off the UI thread.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct CachedCompat {
-    pub(crate) protondb: Option<&'static str>,
-    pub(crate) steam_deck: Option<&'static str>,
-}
-
-/// Cached HowLongToBeat milestones in hours (Main, Main + Extras, Completionist).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct HltbSummary {
-    pub(crate) main: Option<f32>,
-    pub(crate) main_extra: Option<f32>,
-    pub(crate) completionist: Option<f32>,
-}
-
-impl HltbSummary {
-    pub(crate) fn from_hours(main: u32, main_extra: u32, completionist: u32) -> Option<Self> {
-        Self::from_durations([main, main_extra, completionist].map(|v| v as f32))
-    }
-    pub(crate) fn from_durations([main, main_extra, completionist]: [f32; 3]) -> Option<Self> {
-        let to_opt = |h: f32| (h > 0.).then_some(h);
-        let out = Self {
-            main: to_opt(main),
-            main_extra: to_opt(main_extra),
-            completionist: to_opt(completionist),
-        };
-        (out.main.is_some() || out.main_extra.is_some() || out.completionist.is_some())
-            .then_some(out)
-    }
-}
 
 /// Game page extras loaded asynchronously off the UI thread.
 #[derive(Debug, Clone, Default)]

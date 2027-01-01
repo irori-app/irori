@@ -54,7 +54,7 @@ impl LibraryView {
         // Focus keeps its column of boxes; the grid takes the chosen shape,
         // and only boxes can be drawn whole in their cells.
         let cover = match self.layout {
-            LibraryLayout::Grid => self.cover_shape,
+            LibraryLayout::Grid => self.board.picture(self.cover_shape),
             _ => CoverShape::Portrait,
         };
         let slice = self.frame.games.get(start..end).unwrap_or(&[]);

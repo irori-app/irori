@@ -84,7 +84,10 @@ pub use winetricks::clear_catalog_cache as clear_winetricks_cache;
 
 /// Register the settings feature's translations with `irori_ui::i18n`.
 /// Safe to call more than once; only the first call registers.
-pub fn init(_cx: &mut gpui_kit::App) {
+pub fn init(cx: &mut gpui_kit::App) {
+    irori_ui::theme_registry::register::<SettingsSection>(cx);
+    irori_ui::theme_registry::register::<GameSection>(cx);
+
     i18n::register();
 }
 
