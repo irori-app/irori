@@ -68,6 +68,10 @@ impl Pane {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Stage {
+    #[serde(skip_serializing_if = "is_default")]
+    pub layers: Vec<Pane>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub overlap: bool,
     pub panes: BTreeMap<Pane, [u8; 4]>,
     #[serde(skip_serializing_if = "is_default")]
     pub presentation: Presentation,
@@ -81,7 +85,21 @@ pub struct Stage {
     pub timing: BTreeMap<Pane, u16>,
 }
 impl Stage {
+    pub fn ordered(&self) -> Vec<Pane> {
+        let mut keys = self.panes.keys().copied().collect::<Vec<_>>();
+        keys.sort_by_key(|k| self.layers.iter().position(|x| x == k).map_or(0, |i| i + 1));
+        keys
+    }
     pub(super) fn valid(&self) -> bool {
+        if self.layers.len() > 6
+            || self
+                .layers
+                .iter()
+                .enumerate()
+                .any(|(i, k)| self.layers[..i].contains(k))
+        {
+            return false;
+        }
         if self.links.len() > LIMIT
             || self.links.iter().any(|(to, from)| {
                 !identifier(to) || !identifier(from) || self.links.contains_key(from)
@@ -100,6 +118,9 @@ impl Stage {
             let min = if *key == Pane::Collection { 40 } else { 15 };
             if w < min || h < min || x.saturating_add(w) > 100 || y.saturating_add(h) > 100 {
                 return false;
+            }
+            if self.overlap {
+                continue;
             }
             for (_, &[a, b, c, d]) in self.panes.range(..key) {
                 if x < a + c && y < b + d && a < x + w && b < y + h {

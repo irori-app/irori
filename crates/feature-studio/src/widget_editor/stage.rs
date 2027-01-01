@@ -31,7 +31,7 @@ impl Editor {
         let panel = &self.panel;
         let base = Stage::default();
         let s = panel.desk.stage.as_deref().unwrap_or(&base);
-        let mut d = v_flex().gap_3().w_full().child(
+        let d = v_flex().gap_3().w_full().child(
             row()
                 .child(button(
                     "stage-back",
@@ -47,48 +47,25 @@ impl Editor {
         } else {
             s.panes.clone()
         };
-        let mut screen = div()
-            .relative()
-            .w_full()
-            .h(rems((col * 0.48).clamp(12., 22.)))
-            .bg(cx.theme().secondary.opacity(0.4))
-            .rounded_lg();
-        let ratio = |v| gpui_kit::relative(f32::from(v) / 100.);
-        let accent = cx.theme().primary;
-        for (key, [x, y, w, h]) in cells {
-            let main = key == Pane::Collection;
-            let block = v_flex()
-                .items_center()
-                .justify_center()
-                .size_full()
-                .gap_1()
-                .overflow_hidden()
-                .rounded_lg()
-                .border_1()
-                .border_color(accent.opacity(if main { 0.72 } else { 0.21 }))
-                .bg(accent.opacity(if main { 0.12 } else { 0.04 }))
-                .when(main, |d| {
-                    d.child(
-                        h_flex()
-                            .gap_1()
-                            .children((0..3).map(|i| art(i).size(rems(1.8)).rounded_md())),
-                    )
+        let owner = cx.entity().downgrade();
+        let dispatch = move |action, _: &mut Window, cx: &mut App| {
+            owner
+                .update(cx, |ed, cx| {
+                    if ed.busy {
+                        return;
+                    }
+                    let initial = layout(&ed.panel, 25);
+                    ed.designer.apply(action, &mut ed.panel, initial);
+                    ed.preview = None;
+                    ed.live_shelf = None;
+                    ed.reset = false;
+                    cx.notify();
                 })
-                .child(label(title(key)));
-            screen = screen.child(
-                div()
-                    .absolute()
-                    .left(ratio(x))
-                    .top(ratio(y))
-                    .w(ratio(w))
-                    .h(ratio(h))
-                    .p_1()
-                    .child(block),
-            );
-        }
-        d = d.child(screen);
+                .ok();
+        };
+        let canvas = self.designer.render(panel, cells, col, dispatch, cx);
         if panel.desk.shelf.recipe != Recipe::Classic {
-            return d.child(button(
+            return d.child(canvas).child(button(
                 "stage-classic",
                 t("settings.option.nav_sounds.classic"),
                 false,
@@ -127,7 +104,7 @@ impl Editor {
                 cx,
             ));
         }
-        d.child(zones).child(sizes)
+        d.child(zones).child(sizes).child(canvas)
     }
 
     pub(super) fn stage_options(&self, cx: &Context<Self>) -> Div {
