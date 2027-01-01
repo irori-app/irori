@@ -25,6 +25,7 @@ pub struct Designer {
 }
 #[derive(Clone, Copy)]
 pub enum Change {
+    Finish(Pane, PaneFinish),
     Pick(Pane),
     Lock(Pane),
     Group(Pane),
@@ -85,6 +86,13 @@ impl Designer {
                     panel.desk.stage = entry;
                 }
                 return;
+            }
+            Change::Finish(k, f) => {
+                if f.material == Material::Native {
+                    next.finishes.remove(&k);
+                } else {
+                    next.finishes.insert(k, f);
+                }
             }
             Change::Stack => next.overlap = !next.overlap,
             Change::Front(k) => {
@@ -363,6 +371,7 @@ impl Designer {
             .child(screen)
             .child(values)
             .child(tools)
+            .child(finish::controls(&stage, k, send.clone(), cx))
             .when(self.rejected, |d| {
                 d.child(
                     div()
@@ -374,5 +383,6 @@ impl Designer {
     }
 }
 
+mod finish;
 #[cfg(test)]
 mod tests;

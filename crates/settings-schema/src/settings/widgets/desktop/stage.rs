@@ -40,6 +40,46 @@ impl Desk {
             .unwrap_or_default()
     }
 }
+choices!(
+    Material, Native, Solid, Glass, Frost, Acrylic, Raised, Gradient, Metal, Pixel, Custom
+);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PaneFinish {
+    pub material: Material,
+    pub opacity: u8,
+    pub corners: [u8; 4],
+    pub inset: u8,
+    pub depth: u8,
+    pub angle: u16,
+    pub border: bool,
+    pub accent: bool,
+    pub inner: bool,
+}
+impl Default for PaneFinish {
+    fn default() -> Self {
+        Self {
+            material: Material::Native,
+            opacity: 85,
+            corners: [4; 4],
+            inset: 1,
+            depth: 2,
+            angle: 135,
+            border: true,
+            accent: false,
+            inner: false,
+        }
+    }
+}
+impl PaneFinish {
+    fn valid(self) -> bool {
+        self.opacity <= 100
+            && self.corners.iter().all(|v| *v <= 12)
+            && self.inset <= 8
+            && self.depth <= 8
+            && self.angle < 360
+    }
+}
 choices!(Entrance, Native, Cascade, Panorama, Curtain);
 choices!(Mask, Native, Round, Arch, Cut);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -69,6 +109,8 @@ impl Pane {
 #[serde(default, deny_unknown_fields)]
 pub struct Stage {
     #[serde(skip_serializing_if = "is_default")]
+    pub finishes: BTreeMap<Pane, PaneFinish>,
+    #[serde(skip_serializing_if = "is_default")]
     pub layers: Vec<Pane>,
     #[serde(skip_serializing_if = "is_default")]
     pub overlap: bool,
@@ -91,6 +133,9 @@ impl Stage {
         keys
     }
     pub(super) fn valid(&self) -> bool {
+        if self.finishes.values().any(|f| !f.valid()) {
+            return false;
+        }
         if self.layers.len() > 6
             || self
                 .layers

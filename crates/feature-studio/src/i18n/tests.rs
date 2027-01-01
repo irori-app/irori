@@ -133,6 +133,10 @@ fn every_used_key_is_registered_and_own_keys_are_used() {
     collect_rs_files(&src_dir, &mut files);
     collect_rs_files(&src_dir.join("../../packs/src/share/studio"), &mut files);
 
+    // Library controls shared between Studio and the local dashboard use this catalog.
+    let designer = src_dir.join("../../ui-dialogs/src/pane_designer");
+    files.push(designer.with_extension("rs"));
+    collect_rs_files(&designer, &mut files);
     let mut all_source = String::new();
     for file in &files {
         let text = std::fs::read_to_string(file).expect("read source");
