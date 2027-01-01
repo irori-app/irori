@@ -673,18 +673,24 @@ fn custom_toolbar_places_and_sizes_native_search_filters_and_collection(cx: &mut
             let mut next = (*s.app).clone();
             next.ui.library_toolbar.0 = vec![
                 Placement {
+                    hidden: false,
+                    caption: None,
                     key: Key::Filters,
                     row: 0,
                     width: Some(16),
                     height: Some(10),
                 },
                 Placement {
+                    hidden: false,
+                    caption: None,
                     key: Key::Search,
                     row: 0,
                     width: Some(20),
                     height: Some(12),
                 },
                 Placement {
+                    hidden: false,
+                    caption: None,
                     key: Key::Tab(TabKey::All),
                     row: 1,
                     width: Some(48),

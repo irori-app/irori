@@ -254,8 +254,11 @@ fn render_view_tab_pill(
                 .when(height >= 2.5, |el| el.large())
                 .when_some(icon_color, |el, colour| el.text_color(colour)),
         )
-        .child(div().min_w_0().truncate().child(spec.label))
-        .children(count_el)
+        .aria_label(spec.label.clone())
+        .when(slot.is_none_or(|p| p.show_text()), |d| {
+            d.child(div().min_w_0().truncate().child(spec.label))
+                .children(count_el)
+        })
         .children(spec.trailing)
         .on_click(cx.listener(move |this, _, window, cx| {
             this.apply_tab(click_key.clone(), Some(window), cx)

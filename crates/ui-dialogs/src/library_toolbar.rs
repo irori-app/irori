@@ -21,8 +21,14 @@ fn catalog(cx: &mut App) -> Vec<(Key, (IconName, SharedString))> {
     if let Some(tabs) = cx.try_global::<LibraryTabs>().map(|h| h.0) {
         items.extend(tabs(cx).into_iter().map(|(k, i, l)| (Key::Tab(k), (i, l))));
     }
+    for (key, icon, label) in actions() {
+        items.push((key, (icon, t(label))));
+    }
+    items
+}
+fn actions() -> [(Key, IconName, &'static str); 13] {
     use IconName as I;
-    for (key, icon, label) in [
+    [
         (Key::Filters, I::ListFilter, "library.toolbar.filters"),
         (
             Key::Account,
@@ -36,10 +42,15 @@ fn catalog(cx: &mut App) -> Vec<(Key, (IconName, SharedString))> {
         (Key::Widgets, I::Grid3x3, "ui.studio.widgets"),
         (Key::Refresh, I::RefreshCw, "library.header.refresh"),
         (Key::Add, I::Plus, "library.header.add"),
-    ] {
-        items.push((key, (icon, t(label))));
-    }
-    items
+        (Key::Downloads, I::Download, "shell.nav.downloads"),
+        (Key::Settings, I::Settings, "shell.nav.settings"),
+        (
+            Key::Selection,
+            I::Gamepad2,
+            "addons.scene.block.library.edit.field.title",
+        ),
+        (Key::Clock, I::Clock, "addons.widgets.clock"),
+    ]
 }
 
 pub fn sized(button: Button, layout: &LibraryToolbar, key: Key) -> Button {
@@ -47,6 +58,20 @@ pub fn sized(button: Button, layout: &LibraryToolbar, key: Key) -> Button {
         return button;
     };
     use gpui_kit::component::Sizable as _;
+    let button = if let Some(text) = p.caption
+        && let Some((_, _, label)) = actions().into_iter().find(|(k, _, _)| k == &key)
+    {
+        if text {
+            button.label(t(label))
+        } else {
+            button
+                .label("")
+                .accessibility_label(t(label))
+                .tooltip(t(label))
+        }
+    } else {
+        button
+    };
     button
         .when(
             p.height_rem().is_some_and(|h| h >= 2.5) && p.width_rem().unwrap_or(3.) >= 2.,
@@ -75,10 +100,60 @@ impl Actions {
 
 /// One horizontal scroll viewport surrounds all rows. Intrinsic widths,
 /// popover triggers and expanding search inputs remain real native elements.
-pub fn rows(layout: &LibraryToolbar, items: Controls) -> AnyElement {
+pub fn rows(
+    layout: &LibraryToolbar,
+    mut items: Controls,
+    selected: Option<&str>,
+    searching: bool,
+) -> AnyElement {
+    use gpui_kit::component::{Sizable as _, button::ButtonVariants as _};
+    use irori_ui::{Route, navigate};
+    for (key, id, route) in [
+        (
+            Key::Settings,
+            "bar-settings",
+            Route::Settings("general".into()),
+        ),
+        (Key::Downloads, "bar-downloads", Route::Downloads),
+    ] {
+        if layout.get(&key).is_some_and(|p| !p.hidden)
+            && let Some((_, icon, label)) = actions().into_iter().find(|(k, _, _)| k == &key)
+        {
+            let button = Button::new(id)
+                .small()
+                .ghost()
+                .rounded_full()
+                .icon(icon)
+                .tooltip(t(label))
+                .on_click(move |_, _, cx| navigate(route.clone(), cx));
+            items.push((key.clone(), sized(button, layout, key).into_any_element()));
+        }
+    }
+    for key in [Key::Selection, Key::Clock] {
+        if let Some(p) = layout.get(&key).filter(|p| !p.hidden) {
+            let label = if key == Key::Clock {
+                chrono::Local::now().format("%H:%M").to_string()
+            } else {
+                selected.unwrap_or_default().to_owned()
+            };
+            let el = h_flex()
+                .justify_center()
+                .items_center()
+                .h(rems(p.height_rem().unwrap_or(2.)))
+                .w(rems(p.width_rem().unwrap_or(if key == Key::Clock {
+                    5.
+                } else {
+                    16.
+                })))
+                .child(gpui_kit::div().truncate().child(label));
+            items.push((key, el.into_any_element()));
+        }
+    }
     let mut lines: [Vec<AnyElement>; 3] = Default::default();
     for (slot, item) in layout.arrange(items) {
-        lines[usize::from(slot.row)].push(item);
+        if !slot.hidden || (slot.key == Key::Search && searching) {
+            lines[usize::from(slot.row)].push(item);
+        }
     }
     v_flex()
         .gap_1p5()

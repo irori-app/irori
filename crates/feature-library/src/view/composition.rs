@@ -63,7 +63,7 @@ impl LibraryView {
             cx,
         )
     }
-    fn spotlight_game(&self) -> Option<&Arc<GameInfo>> {
+    pub(super) fn spotlight_game(&self) -> Option<&Arc<GameInfo>> {
         if self.board_active() && self.board.orbit_game.is_some() {
             return self.board.orbit_game.as_ref();
         }
