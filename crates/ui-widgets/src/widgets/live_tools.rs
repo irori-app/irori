@@ -88,7 +88,12 @@ pub(super) fn music(p: &Part, index: usize, cx: &mut App) -> Option<AnyElement> 
         (false, true) => I::VolumeX,
         (false, false) => I::Volume2,
     };
-    let mut controls = h_flex().flex_wrap().items_center();
+    let mut controls = h_flex()
+        .flex_wrap()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(cx.theme().background.opacity(0.85));
     for (n, icon, label) in [
         (0, I::SkipBack, "addons.widgets.live.prev"),
         (
@@ -249,7 +254,17 @@ pub(super) fn friends(
         FriendsSourceKind::BattleNet
     } else {
         return Some(
-            row.child(t("addons.widgets.live.signed_out"))
+            v_flex()
+                .gap_1()
+                .items_center()
+                .child(row)
+                .child(
+                    div()
+                        .text_center()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t("addons.widgets.live.signed_out")),
+                )
                 .into_any_element(),
         );
     };

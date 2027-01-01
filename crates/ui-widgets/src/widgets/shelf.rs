@@ -41,8 +41,9 @@ pub fn library_shelf(
                     s.rebuild(cx)
                 }
             }
-            if s.cols != columns(w) {
-                s.cols = columns(w);
+            let cols = columns(w, &s.panel);
+            if s.cols != cols {
+                s.cols = cols;
                 s.rebuild(cx);
             }
         });
@@ -57,11 +58,14 @@ pub fn library_shelf(
     }
     view.into_any_element()
 }
-fn columns(w: &Window) -> usize {
-    let width = crate::host::style::visible_size(w).width / w.rem_size();
+fn columns(w: &Window, panel: &Panel) -> usize {
+    let size = crate::host::style::visible_size(w);
+    let width = size.width / w.rem_size();
     if width < 36. {
         3
-    } else if width < 54. {
+    } else if width < 54.
+        || (panel.desk.presentation() == Presentation::Dashboard && size.width < size.height * 1.45)
+    {
         4
     } else {
         6
@@ -143,6 +147,7 @@ impl Deck {
         if let Some(store) = crate::host::art::try_art_store(cx) {
             cx.observe(&store, |_, _, cx| cx.notify()).detach()
         }
+        let cols = columns(w, &panel);
         let mut s = Self {
             preview: false,
             area: (40., 20.),
@@ -154,7 +159,7 @@ impl Deck {
             undo: vec![],
             redo: vec![],
             live: None,
-            cols: columns(w),
+            cols,
             map: Map::default(),
             page: 0,
             linking: None,

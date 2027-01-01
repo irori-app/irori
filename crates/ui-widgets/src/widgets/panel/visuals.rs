@@ -137,3 +137,59 @@ impl Skin<'_> {
         self.frame(cover, g, cx).flex_1().min_h_0().w_full()
     }
 }
+
+pub(super) fn dashboard_banner(
+    part: &Part,
+    index: usize,
+    state: &Entity<Live>,
+    game: Option<&Arc<GameInfo>>,
+    radius: gpui_kit::Pixels,
+    cx: &mut App,
+) -> Option<Div> {
+    if part.binding.is_some() || !part.value.is_empty() {
+        return None;
+    }
+    let item = match part.source {
+        Source::Selection => game?.clone(),
+        Source::Resume => state.read(cx).values.get(index)?.games.first()?.clone(),
+        _ => return None,
+    };
+    let url = item.wide_cover_art().or_else(|| item.cover_art())?;
+    let photo = crate::host::components::art_img(url, 640, true, cx)?;
+    let title = if part.source == Source::Resume || !part.title.is_empty() {
+        caption(part)
+    } else {
+        item.title.clone().into()
+    };
+    let chip = div()
+        .absolute()
+        .bottom_2()
+        .right_2()
+        .max_w_full()
+        .rounded_full()
+        .px_3()
+        .py_1()
+        .bg(cx.theme().background.opacity(0.94))
+        .text_color(cx.theme().foreground)
+        .text_sm()
+        .font_semibold()
+        .truncate()
+        .child(title);
+    let banner = div()
+        .relative()
+        .size_full()
+        .child(
+            photo
+                .size_full()
+                .rounded(radius)
+                .object_fit(ObjectFit::Cover),
+        )
+        .child(chip);
+    Some(div().size_full().child(action(
+        banner,
+        format!("banner-{index}"),
+        item.title.clone().into(),
+        Route::Game(item.id()),
+        cx,
+    )))
+}

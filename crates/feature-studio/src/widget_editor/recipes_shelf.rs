@@ -29,7 +29,26 @@ impl Editor {
                 .flex_1(),
             );
         }
-        let mut output = v_flex().gap_3().w_full().child(tabs);
+        let owner = cx.weak_entity();
+        let chooser = self.templates.chooser(
+            move |choice, w, cx| {
+                if let Some(owner) = owner.upgrade() {
+                    owner.update(cx, |ed, cx| {
+                        ed.templates.select(choice, &mut ed.panel);
+                        ed.designer = Default::default();
+                        ed.live_shelf = None;
+                        ed.selection = 0;
+                        ed.layer = 0;
+                        ed.preview = None;
+                        ed.reset = false;
+                        ed.sync(w, cx);
+                        cx.notify();
+                    });
+                }
+            },
+            cx,
+        );
+        let mut output = v_flex().gap_3().w_full().child(chooser).child(tabs);
         let mut controls = row().child(button(
             "stage-open",
             t("addons.studio.flow"),

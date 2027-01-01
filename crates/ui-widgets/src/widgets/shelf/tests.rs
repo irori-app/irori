@@ -379,3 +379,38 @@ fn live_tools_roundtrip_as_sources_without_personal_data() {
     );
     assert_eq!(m.pages[0].len(), 2);
 }
+#[test]
+fn library_templates_pair_widgets_around_a_game_row() {
+    let mut p = Panel::default();
+    p.desk.shelf.recipe = Recipe::Panel;
+    p.desk.shelf.highlights = false;
+    for c in [0, 3, 12, 15] {
+        let mut tile = Tile::new(Source::Clock);
+        tile.layout.cell = Some(c);
+        tile.span = 3;
+        p.tiles.push(tile);
+    }
+    for cols in 1..=6 {
+        let m = plan::build(
+            &p,
+            &games(16),
+            &UserData::default(),
+            &Arrangement::default(),
+            "",
+            cols,
+            false,
+        );
+        let mut cells = std::collections::HashSet::new();
+        for card in m.pages.iter().flatten() {
+            for x in card.cell..card.cell + card.w {
+                assert!(cells.insert(x));
+            }
+            if cols > 1 && matches!(card.kind, plan::Kind::Widget(_)) {
+                assert!(card.cell < cols || (2 * cols..3 * cols).contains(&card.cell));
+            }
+        }
+        if cols > 1 {
+            assert_eq!(m.pages[0].len(), cols + 4);
+        }
+    }
+}
