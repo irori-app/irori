@@ -24,7 +24,10 @@ use irori_ui::theme::UiColors;
 use crate::accounts::AccountsView;
 use crate::common::{segmented_pill, segmented_track};
 
+mod pane;
 mod sites;
+
+pub use pane::browse_store;
 
 pub use sites::open_store_in_browser;
 pub(crate) use sites::{store_site, website_url_and_blurb};
@@ -131,6 +134,7 @@ impl StoresTab {
 }
 
 struct StoresTabRequest {
+    page: Option<pane::Page>,
     tab: StoresTab,
     game: Option<GameId>,
     collection: Option<ModCollectionRef>,
@@ -145,6 +149,7 @@ impl StoresTabRequest {
     fn for_tab(tab: StoresTab) -> Self {
         Self {
             tab,
+            page: None,
             game: None,
             collection: None,
             configs: None,
@@ -307,6 +312,7 @@ impl Default for StoresMemory {
 /// Store accounts, storefronts, external launchers, deals, news, and PC
 /// recompilations under capsule tabs.
 pub struct StoresView {
+    browser: Option<Entity<pane::StorePane>>,
     tab: StoresTab,
     accounts: Entity<AccountsView>,
     /// Built lazily when the user opens the Deals tab while `iroriDeals` is on,
@@ -355,6 +361,7 @@ impl StoresView {
         let mut this = Self {
             tab: StoresTab::Stores,
             accounts,
+            browser: None,
             deals: None,
             news: None,
             recomps: None,
@@ -402,6 +409,9 @@ impl StoresView {
         if self.tab != tab {
             self.evict_tab(self.tab, window, cx);
         }
+        self.browser = req
+            .page
+            .map(|page| cx.new(|cx| pane::StorePane::new(page, window, cx)));
         self.tab = tab;
         match tab {
             StoresTab::Stores => {
@@ -531,6 +541,7 @@ impl StoresView {
 
     /// Release decoded images and inactive sub-tabs when leaving `Route::Stores`.
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser = None;
         for tab in [
             StoresTab::Deals,
             StoresTab::News,
@@ -620,6 +631,9 @@ impl StoresView {
 
 impl Render for StoresView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(browser) = &self.browser {
+            return browser.clone().into_any_element();
+        }
         let tabs = self.tabs(cx);
         let c = UiColors::of(cx);
         let body: AnyElement = match self.tab {

@@ -542,7 +542,7 @@ impl AccountsView {
             return;
         }
         cx.notify();
-        let task = irori_ui::run(cx, async move { store.account_logout(&slot).await });
+        let task = irori_ui::run(cx, crate::store_profile::logout(store, slot));
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {

@@ -48,7 +48,7 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
             url: "https://shop.battle.net/",
             blurb: t("manage.stores.blurb.battlenet"),
         },
-        // Steam's games come from its own client and store opens in the browser.
+        // Steam uses the inline storefront, but has no legacy helper window.
         Runner::Steam
         | Runner::Sideload
         | Runner::Emulation

@@ -202,6 +202,11 @@ impl AccountsView {
             let menu_debug = format!("acc-more-{}-{}", runner.id(), account.slot);
             let menu_id = ElementId::Name(menu_debug.clone().into());
             let show_set_default = several && account.signed_in && !is_default;
+            let reauthenticate = crate::store_profile::shared(&runner)
+                && account.signed_in
+                && account.expired.is_none()
+                && self.online
+                && !busy;
             let menu_label: SharedString = format!(
                 "{} · {}",
                 t("manage.accounts.account_actions"),
@@ -240,6 +245,14 @@ impl AccountsView {
                                         });
                                     }),
                             )
+                            .separator();
+                    }
+                    if reauthenticate {
+                        menu = menu
+                            .item(reauthenticate_item(
+                                menu_runner.clone(),
+                                account.slot.clone(),
+                            ))
                             .separator();
                     }
                     let v = view.clone();
@@ -343,6 +356,14 @@ impl AccountsView {
             .justify_end()
             .into_any_element()
     }
+}
+
+fn reauthenticate_item(runner: Runner, slot: String) -> PopupMenuItem {
+    PopupMenuItem::new(t("manage.accounts.login_again"))
+        .icon(Icon::new(IconName::LogIn))
+        .on_click(move |_, window, cx| {
+            open_account_login_dialog(runner.clone(), Some(slot.clone()), window, cx)
+        })
 }
 
 fn account_summary(account: &StoreAccount) -> (SharedString, bool) {

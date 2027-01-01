@@ -27,6 +27,16 @@ tokio.workspace = true
 futures.workspace = true
 tracing.workspace = true
 chrono.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+dispatch2.workspace = true
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Already shipped on these targets by irori-sign-in.
+wry.workspace = true
 
 [dev-dependencies]
 # gpui-kit/test-support pulls the GPUI Fast crates, which conflict with gpui-pre in the

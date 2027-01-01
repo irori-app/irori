@@ -876,8 +876,13 @@ fn stores_buttons_account_menu_and_bulk_confirmation_cancel(cx: &mut TestAppCont
     click(&mut vcx, "acc-more-gog-main");
     let menu = vcx.update(|window, cx| window.focused(cx));
     assert!(menu.is_some() && menu != before);
-    // The default account's only selectable action opens a confirmation.
+    // The existing account can start a new web sign-in without logging out.
     vcx.simulate_keystrokes("down enter");
+    draw(&mut vcx);
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    press_escape(&mut vcx);
+    click(&mut vcx, "acc-more-gog-main");
+    vcx.simulate_keystrokes("down down enter");
     draw(&mut vcx);
     assert!(
         vcx.update(|window, cx| window.has_active_dialog(cx)),

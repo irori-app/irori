@@ -1,5 +1,5 @@
 //! The sign-in window: the store's page in a process of its own, which reports
-//! what the store's login returned. Irori's window never embeds a web engine.
+//! what the store's login returned. Login capture stays outside the main window.
 //! The store window (`crate::store_window`) runs in the same program.
 //! The process is the `irori-sign-in` helper or, on macOS and Windows, Irori
 //! started in its sign-in mode; on Linux without the helper the dialog uses the
@@ -77,6 +77,7 @@ pub(super) struct SignInRequest {
 pub(super) async fn sign_in(
     helper: Helper,
     request: SignInRequest,
+    profile: Option<std::sync::Arc<super::Pending>>,
     cancel: CancellationToken,
 ) -> Result<WindowOutcome> {
     let mut args = vec![
@@ -110,6 +111,22 @@ pub(super) async fn sign_in(
         args.push(after_url);
         args.push("--after-label");
         args.push(after_label);
+    }
+    // A named WKWebsiteDataStore belongs to its application. Use the
+    // main bundle's existing sign-in mode in a separate process on macOS.
+    #[cfg(target_os = "macos")]
+    let helper = if profile.is_some() {
+        Helper {
+            program: std::env::current_exe()?,
+            args: &["--sign-in-window"],
+        }
+    } else {
+        helper
+    };
+    let path;
+    if let Some(pending) = &profile {
+        path = pending.prepare().await?.to_string_lossy().into_owned();
+        args.extend(["--data-dir", &path]);
     }
     run(helper, &args, cancel).await
 }
