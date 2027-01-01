@@ -212,6 +212,16 @@ pub struct IconStyle {
     pub hide_titles: bool,
 }
 
+/// Artwork for pinned and recent games in the main desktop sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarGameArt {
+    Icon,
+    #[default]
+    #[serde(other)]
+    Cover,
+}
+
 /// How the Focus view's left sidebar displays games (`libraryFocusSidebarMode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -392,6 +402,7 @@ pub struct UiPrefs {
     /// Recently played games section in the app sidebar (`sidebarRecentGames`,
     /// on unless turned off).
     pub sidebar_recent_games: bool,
+    pub sidebar_game_art: SidebarGameArt,
     /// Slot/reel sound effects in Surprise Me (`shuffleSounds`, on unless muted).
     pub shuffle_sounds: bool,
     pub sidebar_collapsed: bool,
@@ -699,6 +710,7 @@ impl Default for UiPrefs {
             library_quick_controls: true,
             library_top_collapsed: false,
             sidebar_recent_games: true,
+            sidebar_game_art: SidebarGameArt::Cover,
             shuffle_sounds: true,
             sidebar_collapsed: false,
             window_width: 1440.0,

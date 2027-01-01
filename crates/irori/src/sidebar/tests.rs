@@ -239,6 +239,22 @@ fn collapsed_sidebar_renders_pinned_collections_and_recent_games(cx: &mut TestAp
     assert!(recent_bounds.right() <= sidebar_bounds.right() + px(1.));
     assert!(manual_bounds.top() < recent_bounds.top());
 
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            std::sync::Arc::make_mut(&mut s.app).ui.sidebar_game_art =
+                irori_settings_schema::SidebarGameArt::Icon;
+            cx.notify();
+        });
+    });
+    redraw(cx);
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        assert!(vcx.debug_bounds("sidebar-icon").is_some());
+        assert!(vcx.debug_bounds("sidebar-cover").is_none());
+        assert_eq!(vcx.debug_bounds(recent_sel), Some(recent_bounds));
+    }
+
     // Clicking the recent thumbnail navigates to the game page.
     {
         let mut vcx = VisualTestContext::from_window(handle, cx);

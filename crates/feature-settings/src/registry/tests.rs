@@ -636,6 +636,7 @@ fn appearance_deduplication_and_relocations() {
         "iroriUi.trailerAutoplay",
         "iroriUi.libraryOpenDetailsOnSelect",
         "iroriUi.sidebarRecentGames",
+        "iroriUi.sidebarGameArt",
         "maxRecentGames",
         "iroriLaunchersRescan",
     ] {

@@ -193,27 +193,6 @@ impl SettingsForm {
         self.reload(window, cx);
     }
 
-    #[cfg(test)]
-    pub(crate) fn write_for_test(
-        &mut self,
-        path: &'static str,
-        value: Value,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.write(path, value, window, cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn reset_for_test(
-        &mut self,
-        path: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.reset_field(path, window, cx);
-    }
-
     /// Return a field to the global default (game target) or Irori's default
     /// (application / game defaults target).
     pub(super) fn reset_field(

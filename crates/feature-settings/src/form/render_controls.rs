@@ -69,10 +69,47 @@ impl SettingsForm {
         spec: &'static FieldSpec,
         disabled: bool,
         row: Option<&mut RowState>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = spec.path;
         match spec.kind {
+            FieldKind::Choice(options) if path == "iroriUi.sidebarGameArt" && !disabled => {
+                use irori_ui::components::{CapsuleTab, CapsuleTabs, GameCover};
+                let games = crate::appearance::AppearancePreview::games(cx);
+                let sample = games
+                    .iter()
+                    .find(|g| g.art_icon.is_some() && g.cover_art().is_some())
+                    .or(games.first());
+                let current = self.value(path).unwrap_or(&Value::Null);
+                let selected = options
+                    .iter()
+                    .position(|o| o.value.matches(current))
+                    .unwrap_or_default();
+                let items = options.iter().map(|opt| {
+                    let preview = sample.map(|game| {
+                        if opt.value == crate::registry::ChoiceValue::Str("icon") {
+                            irori_ui_dialogs::library_icon::list_thumbnail(
+                                game, 1.25, 1.75, window, cx,
+                            )
+                        } else {
+                            GameCover::new(game.clone())
+                                .width(rems(0.85))
+                                .into_any_element()
+                        }
+                    });
+                    CapsuleTab::new(opt.label.text()).opt_suffix(preview)
+                });
+                CapsuleTabs::new("sidebar-game-art")
+                    .children(items)
+                    .selected_index(selected)
+                    .on_click(cx.listener(move |this, ix: &usize, window, cx| {
+                        if let Some(opt) = options.get(*ix) {
+                            this.write(path, opt.value.to_json(), window, cx)
+                        }
+                    }))
+                    .into_any_element()
+            }
             FieldKind::Choice(_)
                 if matches!(
                     path,
@@ -456,7 +493,7 @@ impl SettingsForm {
                         | "iroriUi.bigPictureScale"
                 ) || crate::layout::is_segmented_choice(path) =>
             {
-                self.render_segmented_or_trigger(spec, disabled, row, cx)
+                self.render_segmented_or_trigger(spec, disabled, row, window, cx)
             }
             FieldKind::Choice(options) => {
                 if path == "iroriArtCacheLimit" && !compact_pair {
