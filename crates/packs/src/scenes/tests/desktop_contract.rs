@@ -92,3 +92,16 @@ fn wrong_regions_unknown_states_and_unbounded_timelines_are_rejected() {
             .is_err()
     );
 }
+
+#[test]
+fn navigation_style_keeps_legacy_and_positioned_shortcuts() {
+    use irori_pack_scenes::scenes::{NavLink, Style, TitleLinks, TitleZone};
+    let style: Style = serde_json::from_value(serde_json::json!({
+        "title_links": ["stores", {"link":"search","zone":"center"}]
+    }))
+    .unwrap();
+    let links: TitleLinks = style.title_links.unwrap();
+    assert_eq!(links.zone(NavLink::Stores), Some(TitleZone::Right));
+    assert_eq!(links.zone(NavLink::Search), Some(TitleZone::Center));
+    assert!(links.zone(NavLink::Library).is_none());
+}
