@@ -43,8 +43,10 @@ class PayloadTooLargeError extends Error {
   }
 }
 
-function maxSubmissionBytes(env: Env): number {
-  return parsePositiveInt(env.MAX_SUBMISSION_BYTES, DEFAULT_MAX_SUBMISSION_BYTES);
+// Match the desktop extension download cap, including ZIP headers.
+function maxSubmissionBytes(env: Env, kind: string): number {
+  const configured = parsePositiveInt(env.MAX_SUBMISSION_BYTES, DEFAULT_MAX_SUBMISSION_BYTES);
+  return kind === "extension" ? Math.min(configured, 4 * 1024 * 1024 + 128 * 1024) : configured;
 }
 
 function encodeUtf8Base64(input: string): string {
@@ -120,7 +122,7 @@ export async function handleSubmissionInit(
     return errorResponse(400, "invalid_size_bytes", "size_bytes must be a positive integer");
   }
 
-  const maxBytes = maxSubmissionBytes(env);
+  const maxBytes = maxSubmissionBytes(env, kind);
   if (sizeBytes > maxBytes) {
     return errorResponse(
       413,
@@ -196,7 +198,7 @@ export async function handleSubmissionInit(
  * `PUT /v1/submissions/upload/:token`
  *
  * Streams the request body directly into R2 staging via a `TransformStream`
- * enforcing the 20 MiB byte ceiling and computing incremental O(1)-memory
+ * enforcing the per-kind byte ceiling and computing incremental O(1)-memory
  * SHA-256 without ever buffering the archive in Worker RAM.
  */
 export async function handleSubmissionUpload(
@@ -224,7 +226,7 @@ export async function handleSubmissionUpload(
     return errorResponse(403, "upload_token_owner_mismatch", "Upload token belongs to another user");
   }
 
-  const maxBytes = maxSubmissionBytes(env);
+  const maxBytes = maxSubmissionBytes(env, token.kind);
   const contentLengthHeader = request.headers.get("Content-Length");
   if (contentLengthHeader !== null) {
     if (!/^[0-9]+$/.test(contentLengthHeader.trim())) {
@@ -637,7 +639,7 @@ export async function handleSubmissionFinalize(
     );
   }
 
-  const maxBytes = maxSubmissionBytes(env);
+  const maxBytes = maxSubmissionBytes(env, token.kind);
   if (
     staged.size <= 0 ||
     staged.size > maxBytes ||

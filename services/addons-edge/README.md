@@ -7,7 +7,7 @@ Cloudflare Worker backed by D1 and R2 that powers dynamic catalog metrics, priva
 1. Unsigned `GET /v1/metrics.json` returns `{ generated_at, packs }` with `Cache-Control: public, max-age=60`, matching `crates/packs/src/catalog/metrics.rs::MetricsSnapshot` so desktop clients merge live counts without invalidating the Ed25519-signed `catalog.json`.
 2. Anonymous download counting truncates client IPs to `/24` (IPv4 and IPv4-mapped IPv6) or `/48` (IPv6) immediately, hashes the coarse prefix with a volatile 256-bit daily salt stored only in Worker isolate memory, and batches counter deltas into D1. No raw IP, subnet prefix, or daily salt ever leaves isolate memory.
 3. Upvotes and addon authorship require an opt-in GitHub or Discord OAuth account that is at least 7 days old. D1 stores only `HMAC-SHA256(UPVOTE_PEPPER, provider + ":" + provider_user_id)` and never stores raw OAuth user IDs.
-4. Zero-git submissions stream `.zip` uploads (up to 20 MiB) directly from `request.body` through an O(1)-memory byte-cap and SHA-256 `TransformStream` into R2 staging (`STAGING_BUCKET`). Pull requests in `irori-app/irori-addons` carry only the small JSON metadata file (`submissions/<addon_id>.json`) containing the checksum and R2 staging key.
+4. Zero-git submissions stream `.zip` uploads (up to 20 MiB by default for packs and 4 MiB + 128 KiB for extensions) directly from `request.body` through an O(1)-memory byte-cap and SHA-256 `TransformStream` into R2 staging (`STAGING_BUCKET`). Pull requests in `irori-app/irori-addons` carry only the small JSON metadata file (`submissions/<addon_id>.json`) containing the checksum and R2 staging key.
 
 ## Signed releases
 
@@ -26,8 +26,8 @@ Bind PUBLIC_CATALOG to the dedicated irori-addons-published bucket. Keep STAGING
 | `POST /v1/auth/refresh` | Refresh JWT | Exchanges `{ refresh_token }` for a new short-lived `access_token`. |
 | `POST /v1/upvotes/:id` | Bearer JWT | Idempotently adds one peppered HMAC upvote in D1 and updates `addon_metrics.upvotes`. |
 | `DELETE /v1/upvotes/:id` | Bearer JWT | Idempotently removes the caller's upvote and updates `addon_metrics.upvotes`. |
-| `POST /v1/submissions/init` | Bearer JWT | Verifies `addon_authors` ownership (`403` on hijack) and `size_bytes <= 20 MiB` (`413`), returning a short-lived signed `upload_token` and staging `r2_key`. |
-| `PUT /v1/submissions/upload/:token` | Bearer JWT + token | Streams archive directly to R2 staging with a 20 MiB hard cap (`413`) and streaming SHA-256 verification (`422` on mismatch). |
+| `POST /v1/submissions/init` | Bearer JWT | Verifies `addon_authors` ownership (`403` on hijack) and the per-kind size limit (`413`), returning a short-lived signed `upload_token` and staging `r2_key`. |
+| `PUT /v1/submissions/upload/:token` | Bearer JWT + token | Streams archive directly to R2 staging with the same per-kind limit (`413`) and streaming SHA-256 verification (`422` on mismatch). |
 | `POST /v1/submissions/finalize` | Bearer JWT | Verifies R2 staging object and ownership, commits `submissions/<addon_id>.json` (metadata, SHA-256, R2 key), and opens or updates the PR on `irori-app/irori-addons`. |
 
 ## Setup and deployment
