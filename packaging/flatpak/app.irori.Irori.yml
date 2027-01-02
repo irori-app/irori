@@ -28,6 +28,8 @@ finish-args:
   - --filesystem=~/.var/app/io.github.Faugus.faugus-launcher:ro
   - --filesystem=~/.var/app/com.usebottles.bottles:ro
   - --talk-name=org.kde.StatusNotifierWatcher
+  # Big Screen pairs controllers using BlueZ on the system bus.
+  - --system-talk-name=org.bluez
 
 add-extensions:
   org.freedesktop.Platform.Compat.i386:

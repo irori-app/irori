@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{Context, Window};
+use gpui_kit::{App, Context, Window};
 use irori_services::bluetooth::BluetoothDevice;
 
 use super::confirm::{BtGuardAction, needs_controller_guard};
@@ -15,6 +15,21 @@ use super::{BtConfirm, SystemErrorCtx, system_error_message};
 use crate::BpTuningView;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui_bigpicture::Overlay;
+
+// Keep radio mutations in input order, even on rapid Scan, Back, Scan.
+// The backend still runs StopDiscovery if the view drops its pending reply.
+fn queue_bluetooth(
+    cx: &App,
+    operation: impl Future<Output = anyhow::Result<()>> + Send + 'static,
+) -> impl Future<Output = anyhow::Result<()>> + 'static {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    irori_ui::state::enqueue(cx, async move {
+        if let Err(Err(err)) = tx.send(operation.await) {
+            tracing::debug!("bluetooth request completed after dismissal: {err:#}");
+        }
+    });
+    async move { rx.await? }
+}
 
 impl BpTuningView {
     pub(crate) fn open_bluetooth_sheet(&mut self, cx: &mut Context<Self>) {
@@ -33,7 +48,7 @@ impl BpTuningView {
             self.stop_bluetooth_discovery(cx);
         }
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.hw.bluetooth_set_powered(next).await });
+        let task = queue_bluetooth(cx, async move { b.hw.bluetooth_set_powered(next).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update_in(cx, |this, window, cx| {
@@ -51,52 +66,56 @@ impl BpTuningView {
     }
 
     pub(super) fn toggle_bluetooth_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.system_hub.bt_scanning {
+        if self.system_hub.bt_scan_task.is_some() {
             self.stop_bluetooth_discovery(cx);
-            cx.notify();
             return;
         }
-        self.system_hub.bt_scanning = true;
-        cx.notify();
+        let bt = &self.system_hub.bluetooth;
+        if !bt.available || !bt.can_manage_inline || !bt.powered {
+            return;
+        }
+
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.hw.bluetooth_set_discovery(true).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            if let Err(err) = this.update_in(cx, |this, window, cx| {
-                if let Err(e) = res {
-                    tracing::warn!("bluetooth discovery toggle failed: {e:#}");
-                    this.system_hub.bt_scanning = false;
+        self.system_hub.bt_refresh_task = None;
+        self.system_hub.bluetooth_loading = false;
+        let start = queue_bluetooth(cx, async move { b.hw.bluetooth_set_discovery(true).await });
+        self.system_hub.bt_scan_task = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Err(e) = start.await {
+                tracing::warn!("bluetooth discovery start failed: {e:#}");
+                if let Err(err) = this.update_in(cx, |this, window, cx| {
+                    this.system_hub.bt_scan_task = None;
                     let msg = system_error_message(&e, SystemErrorCtx::BluetoothGeneric);
                     window.push_notification(Notification::error(msg), cx);
+                    this.refresh_bluetooth(cx);
                     cx.notify();
-                    return;
+                }) {
+                    tracing::debug!("bluetooth scan update dropped: {err:#}");
                 }
-                this.refresh_bluetooth(cx);
-                // Poll discovered devices every 2s ONLY while scanning is active.
-                this.system_hub.bt_scan_task = Some(cx.spawn(async move |this, cx| {
-                    loop {
-                        cx.background_executor().timer(Duration::from_secs(2)).await;
-                        let keep_going = this
-                            .update(cx, |this, cx| {
-                                if !this.system_hub.bt_scanning
-                                    || this.current_overlay(cx) != Some(Overlay::BluetoothSheet)
-                                {
-                                    return false;
-                                }
-                                this.refresh_bluetooth(cx);
-                                true
-                            })
-                            .unwrap_or(false);
-                        if !keep_going {
-                            break;
-                        }
-                    }
-                }));
-            }) {
-                tracing::debug!("bluetooth scan update dropped: {err:#}");
+                return;
             }
-        })
-        .detach();
+
+            let mut first = true;
+            loop {
+                let keep_going = this
+                    .update_in(cx, |this, _, cx| {
+                        if this.current_overlay(cx) != Some(Overlay::BluetoothSheet) {
+                            this.stop_bluetooth_discovery(cx);
+                            return false;
+                        }
+                        if first || !this.system_hub.bluetooth_loading {
+                            this.read_bluetooth_status(!first, cx);
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+                first = false;
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+            }
+        }));
+        cx.notify();
     }
 
     fn activate_bluetooth_device(
@@ -319,9 +338,13 @@ impl BpTuningView {
                     });
                 }
             }
-            GamepadInput::NextPage if inline => self.toggle_bluetooth_scan(window, cx),
+            GamepadInput::NextPage if inline && bt.available && bt.powered => {
+                self.toggle_bluetooth_scan(window, cx)
+            }
             GamepadInput::NextPage => self.refresh_bluetooth(cx),
-            GamepadInput::Search if inline => self.request_bluetooth_power_toggle(window, cx),
+            GamepadInput::Search if inline && bt.available => {
+                self.request_bluetooth_power_toggle(window, cx)
+            }
             GamepadInput::Back | GamepadInput::Menu => self.close_system_sheet(cx),
             _ => {}
         }

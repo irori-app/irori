@@ -42,7 +42,13 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertNotIn("--talk-name=org.freedesktop.secrets", manifest)
         self.assertNotIn("--system-talk-name=org.freedesktop.login1", manifest)
         self.assertNotIn("--system-talk-name=org.freedesktop.NetworkManager", manifest)
-        self.assertNotIn("--system-talk-name=org.bluez", manifest)
+        # Only BlueZ is needed on the system bus for Bluetooth discovery.
+        self.assertEqual(
+            re.findall(r"^\s*- --system-talk-name=(\S+)", manifest, re.MULTILINE),
+            ["org.bluez"],
+        )
+        self.assertNotIn("--socket=system-bus", manifest)
+        self.assertNotIn("--allow=bluetooth", manifest)
         self.assertNotIn("--talk-name=org.gnome.SessionManager", manifest)
         self.assertNotIn("--talk-name=org.kde.Shutdown", manifest)
         self.assertNotIn("--talk-name=org.kde.ksmserver", manifest)
