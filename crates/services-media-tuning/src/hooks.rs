@@ -254,10 +254,19 @@ impl TuningSyncHook for MediaTuningSyncHook {
     ) -> Result<()> {
         let rtss = Svc(backend.clone()).rtss();
         let target_id = id.clone();
+        let app = (*backend.settings.app()).clone();
+        let settings = backend.settings.game(id);
         let prof = profile.clone();
         backend
             .spawn_blocking(move || {
-                rtss.sync_game_live(&target_id, &prof, fps_limit_update, no_display_update);
+                rtss.sync_game_live(
+                    &target_id,
+                    &app,
+                    &settings,
+                    &prof,
+                    fps_limit_update,
+                    no_display_update,
+                );
             })
             .await
             .context("synchronizing per-game RTSS HUD settings")?;

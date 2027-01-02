@@ -123,7 +123,16 @@ fn session_lifecycle_never_mutates_rtss_directory_or_creates_managed_files() {
     assert_eq!(pid_notice, Some(RtssSessionNotice::GameElevationMismatch));
 
     svc.sync_global_live(&app, Some(Some(60)), Some(false));
-    svc.sync_game_live(&id, &app.hud.mangohud, Some(Some(75)), Some(true));
+    let mut custom_settings = settings.clone();
+    custom_settings.game_hud.mode = irori_settings_schema::GameHudMode::Custom;
+    svc.sync_game_live(
+        &id,
+        &app,
+        &custom_settings,
+        &app.hud.mangohud,
+        Some(Some(75)),
+        Some(true),
+    );
     svc.end_session(&id);
     svc.shutdown();
 
@@ -179,7 +188,10 @@ fn sync_game_live_preserves_active_fps_cap_when_toggling_metrics() {
         fps_limit: None,
         ..Default::default()
     };
-    svc.sync_game_live(&id, &edited, None, None);
+    let app = AppSettings::default();
+    let mut gs = GameSettings::default();
+    gs.game_hud.mode = irori_settings_schema::GameHudMode::Custom;
+    svc.sync_game_live(&id, &app, &gs, &edited, None, None);
 
     let st = svc.inner.lock();
     let sess = st.sessions.get(&id).expect("session");
@@ -188,11 +200,40 @@ fn sync_game_live_preserves_active_fps_cap_when_toggling_metrics() {
     assert!(!sess.profile.gpu_fan);
     drop(st);
 
-    svc.sync_game_live(&id, &edited, Some(Some(60)), None);
+    svc.sync_game_live(&id, &app, &gs, &edited, Some(Some(60)), None);
     assert_eq!(
         svc.inner.lock().sessions.get(&id).unwrap().fps_limit,
         Some(60)
     );
+}
+
+#[test]
+fn switching_to_your_system_mode_hides_irori_osd_slot_live() {
+    let svc = RtssService::default();
+    let id = GameId::new(Runner::Steam, "system-rtss-app");
+    let mut app = AppSettings::default();
+    app.hud.mode = GlobalHudMode::IroriProfile;
+    let mut gs = GameSettings::default();
+    svc.begin_session_with_access(
+        (&id, "System RTSS Game", 0),
+        &app,
+        &gs,
+        false,
+        RtssAccessState::NotRunning,
+    );
+    assert!(!svc.inner.lock().sessions.get(&id).unwrap().hidden);
+
+    app.hud.mode = GlobalHudMode::MangoHudUserConfig;
+    svc.sync_global_live(&app, None, None);
+    assert!(svc.inner.lock().sessions.get(&id).unwrap().hidden);
+
+    app.hud.mode = GlobalHudMode::IroriProfile;
+    svc.sync_global_live(&app, None, None);
+    assert!(!svc.inner.lock().sessions.get(&id).unwrap().hidden);
+
+    gs.game_hud.mode = irori_settings_schema::GameHudMode::MangoHudUserConfig;
+    svc.sync_game_live(&id, &app, &gs, &app.hud.mangohud, None, None);
+    assert!(svc.inner.lock().sessions.get(&id).unwrap().hidden);
 }
 
 #[test]

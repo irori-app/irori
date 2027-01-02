@@ -144,7 +144,7 @@ pub(crate) fn rtss_status_card_copy(
         RtssState::NotInstalled => (
             t("bigpicture.perf.rtss_status_not_installed"),
             t("bigpicture.perf.rtss_desc_not_installed"),
-            t("bigpicture.perf.rtss_recheck"),
+            t("bigpicture.perf.install"),
             false,
         ),
         RtssState::InstalledNotRunning => (

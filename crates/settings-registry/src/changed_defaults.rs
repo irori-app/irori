@@ -168,7 +168,7 @@ pub fn hud_changed(app: &AppSettings) -> bool {
             app.hud.mode == irori_settings_schema::GlobalHudMode::IroriProfile || app.game.show_fps
         }
         irori_settings_schema::HudBackend::Rtss => {
-            app.hud.mode == irori_settings_schema::GlobalHudMode::IroriProfile
+            app.hud.mode != irori_settings_schema::GlobalHudMode::Off
         }
     }
 }

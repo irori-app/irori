@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Opnieuw installeren",
   "bigpicture.perf.reset_done": "Tabblad hersteld naar standaardwaarden",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Deze game draait als administrator, zodat RTSS met standaardrechten niet kan koppelen. Start RTSS buiten Irori als administrator.",
-  "bigpicture.perf.rtss_desc_not_installed": "Installeer RivaTuner Statistics Server zelf (of met MSI Afterburner) en start het om de overlay te gebruiken.",
+  "bigpicture.perf.rtss_desc_not_installed": "Installeer RivaTuner Statistics Server met één klik (of met MSI Afterburner) om de overlay te gebruiken.",
   "bigpicture.perf.rtss_desc_not_running": "Start RivaTuner Statistics Server om de overlay in games te tonen. Irori wijzigt je RTSS-profielen nooit.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS draait als administrator, waardoor Irori zonder administratorrechten zijn overlay-slot niet kan bijwerken.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Verbonden met verhoogde RTSS. Irori werkt alleen zijn eigen overlay-slot bij en laat je RTSS-instellingen ongemoeid.",

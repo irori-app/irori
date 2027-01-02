@@ -173,7 +173,6 @@ fn init_isolated_paths() {
             std::env::temp_dir().join(format!("irori-bigpicture-pass2-{}", std::process::id()));
         Paths::init(Paths::under(&root));
     });
-    let _ = super::welcome::mark_welcome_done();
 }
 
 fn mk_game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameInfo> {

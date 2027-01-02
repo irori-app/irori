@@ -398,11 +398,9 @@ pub struct BigPictureView {
     pub(crate) intro: Option<intro::IntroState>,
     /// Full-screen splash while a game launches from Play.
     pub(crate) launch_splash: Option<launch_splash::LaunchSplash>,
-    /// First-run controller welcome flow, shown until completed or skipped.
-    welcome: Option<welcome::WelcomeState>,
     /// Focused action on the controller-navigable empty state.
     empty_ix: usize,
-    /// Addable ROM folders discovered off the UI thread for Welcome / Empty.
+    /// Addable ROM folders discovered off the UI thread for the Empty state.
     found_roms: Vec<std::path::PathBuf>,
     /// Whether adding discovered ROM folders is currently running.
     adding_roms: bool,
@@ -661,7 +659,6 @@ impl BigPictureView {
             idle: idle::Idle::new(),
             intro: None,
             launch_splash: None,
-            welcome: welcome::should_show_welcome().then(welcome::WelcomeState::default),
             empty_ix: 0,
             found_roms: Vec::new(),
             adding_roms: false,
@@ -719,7 +716,7 @@ impl BigPictureView {
 
     fn finish_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let m = models(cx);
-        if self.welcome.is_some() || m.library.read(cx).snapshot.games.is_empty() {
+        if m.library.read(cx).snapshot.games.is_empty() {
             self.probe_rom_folders(window, cx);
         }
         self.load_user_themes(window, cx);
@@ -1199,9 +1196,7 @@ impl Render for BigPictureView {
         if empty || self.page.is_none() {
             self.sync_log(None, cx);
         }
-        let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
-            welcome
-        } else if empty {
+        let content = if empty {
             self.render_empty_screen(c, metrics, cx)
         } else if self.page.is_some() {
             self.render_page(c, metrics, window, cx)

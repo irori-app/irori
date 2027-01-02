@@ -87,7 +87,7 @@ impl HudPanel {
         match &self.scope {
             HudPanelScope::Global => {
                 let cur = self.effective_global_mode();
-                let irori_key = if self.backend == HudBackend::MangoHud {
+                let irori_key = if self.backend.uses_rich_profile() {
                     "settings.hud.mode.irori_profile_linux"
                 } else {
                     "settings.hud.mode.irori_profile"
@@ -96,7 +96,7 @@ impl HudPanel {
                     ("hud-mode-off", "settings.hud.mode.off", GlobalHudMode::Off),
                     ("hud-mode-irori", irori_key, GlobalHudMode::IroriProfile),
                 ];
-                if self.backend == HudBackend::MangoHud {
+                if self.backend.uses_rich_profile() {
                     entries.push((
                         "hud-mode-user-config",
                         "settings.hud.mode.user_config",
@@ -130,7 +130,7 @@ impl HudPanel {
                         GameHudMode::Custom,
                     ),
                 ];
-                if self.backend == HudBackend::MangoHud {
+                if self.backend.uses_rich_profile() {
                     entries.push((
                         "hud-game-mode-user-config",
                         "settings.hud.mode.user_config",

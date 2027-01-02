@@ -19,7 +19,7 @@ use irori_ui::i18n::{t, t_args};
 
 use super::{
     AchFocus, BigPictureView, Colors, HeroZone, HomeFocus, LibraryFocus, NewsFocus, OptionsFocus,
-    OptionsTab, Overlay, PageView, PerfTab, PickerKind, Tab, welcome,
+    OptionsTab, Overlay, PageView, PerfTab, PickerKind, Tab,
 };
 use crate::grid::FocusGrid;
 use crate::model::MenuItem;
@@ -57,7 +57,6 @@ pub(super) struct NavKey {
     pub(super) picker_ix: Option<usize>,
     pub(super) file_picker_ix: Option<usize>,
     pub(super) transfer_sheet_ix: Option<usize>,
-    pub(super) welcome: Option<welcome::WelcomeState>,
     pub(super) empty_ix: usize,
     pub(super) grid: FocusGrid,
     pub(super) home_focus: HomeFocus,

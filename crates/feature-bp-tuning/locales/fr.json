@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Réinstaller",
   "bigpicture.perf.reset_done": "Onglet réinitialisé",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Ce jeu tourne en administrateur, RTSS en mode standard ne peut donc pas s'y attacher. Lancez RTSS en administrateur hors d'Irori.",
-  "bigpicture.perf.rtss_desc_not_installed": "Installez RivaTuner Statistics Server vous-même (ou avec MSI Afterburner), puis lancez-le pour afficher l'overlay.",
+  "bigpicture.perf.rtss_desc_not_installed": "Installez RivaTuner Statistics Server en un clic (ou avec MSI Afterburner) pour utiliser l'overlay.",
   "bigpicture.perf.rtss_desc_not_running": "Lancez RivaTuner Statistics Server pour afficher l'overlay en jeu. Irori ne modifie jamais vos profils RTSS.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS fonctionne en administrateur, ce qui empêche Irori sans privilèges de mettre à jour son emplacement d'overlay.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Connecté au RTSS élevé. Irori met à jour uniquement son propre emplacement d'overlay sans toucher à vos réglages RTSS.",

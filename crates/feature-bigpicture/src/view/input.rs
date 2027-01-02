@@ -45,7 +45,6 @@ impl BigPictureView {
             picker_ix: self.tuning.as_ref().and_then(|t| t.picker_ix(cx)),
             file_picker_ix: self.file_picker.as_ref().map(|p| p.ix),
             transfer_sheet_ix: self.store.as_ref().and_then(|s| s.transfer_sheet_ix(cx)),
-            welcome: self.welcome,
             empty_ix: self.empty_ix,
             grid: self.grid.clone(),
             home_focus: self.home_focus,
@@ -143,13 +142,6 @@ impl BigPictureView {
         if input == GamepadInput::Guide {
             if self.overlay.is_some() {
                 self.dismiss_transient_overlays(cx);
-            } else if self.welcome.is_some() {
-                if irori_core::platform::in_standalone_session() {
-                    self.finish_welcome(cx);
-                    self.open_menu(cx);
-                } else {
-                    crate::exit_big_picture(cx);
-                }
             } else {
                 self.open_menu(cx);
             }
@@ -157,8 +149,6 @@ impl BigPictureView {
         }
         if self.media_panel.osk.is_some() {
             self.osk_input(input, window, cx);
-        } else if self.welcome.is_some() {
-            self.welcome_input(input, window, cx);
         } else if let Some(overlay) = self.overlay.clone() {
             self.overlay_input(overlay, input, window, cx);
         } else if self.look.editor.is_some() {

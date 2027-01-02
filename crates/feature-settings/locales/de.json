@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Deaktiviert",
   "settings.hud.mode.global_help": "Gilt automatisch für Spiele und Drittanbieter-Launcher, die Irori startet. Für Spielprofile öffne Spieleinstellungen > FPS-Overlay.",
   "settings.hud.mode.inherit_global": "Global übernehmen",
-  "settings.hud.mode.user_config": "MangoHud-Konfig",
+  "settings.hud.mode.user_config": "Dein System",
   "settings.hud.preview.close_vulkan": "Vulkan-Fenster schließen",
   "settings.hud.simulation": "Simulierte Daten",
   "settings.hud.steam.copied": "Steam-Startoptionen in die Zwischenablage kopiert",

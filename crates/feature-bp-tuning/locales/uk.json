@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Перевстановити",
   "bigpicture.perf.reset_done": "Вкладку скинуто до типових",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Ця гра запущена від імені адміністратора, тому RTSS зі звичайними правами не може до неї підключитися. Запустіть RTSS як адміністратор поза Irori.",
-  "bigpicture.perf.rtss_desc_not_installed": "Встановіть RivaTuner Statistics Server самостійно (або з MSI Afterburner) і запустіть його для роботи оверлею.",
+  "bigpicture.perf.rtss_desc_not_installed": "Установіть RivaTuner Statistics Server в один клік (або разом із MSI Afterburner), щоб користуватися оверлеєм.",
   "bigpicture.perf.rtss_desc_not_running": "Запустіть RivaTuner Statistics Server, щоб показувати оверлей в іграх. Irori ніколи не змінює ваші профілі RTSS.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS запущено від імені адміністратора, через що Irori без прав адміністратора не може оновлювати слот оверлею.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Підключено до RTSS із правами адміністратора. Irori оновлює лише власний слот оверлею та не змінює налаштування RTSS.",

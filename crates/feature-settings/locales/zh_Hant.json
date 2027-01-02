@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "已停用",
   "settings.hud.mode.global_help": "自動套用至透過 Irori 啟動的遊戲與第三方啟動器。若要為個別遊戲設定，請開啟遊戲設定 > FPS 疊加層。",
   "settings.hud.mode.inherit_global": "繼承全域",
-  "settings.hud.mode.user_config": "MangoHud 設定",
+  "settings.hud.mode.user_config": "系統",
   "settings.hud.preview.close_vulkan": "關閉 Vulkan 視窗",
   "settings.hud.simulation": "模擬資料",
   "settings.hud.steam.copied": "已將 Steam 啟動選項複製到剪貼簿",

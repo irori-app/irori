@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Installera om",
   "bigpicture.perf.reset_done": "Fliken återställd till standard",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Detta spel körs som administratör, så RTSS med standardbehörighet kan inte ansluta till det. Starta RTSS som administratör utanför Irori.",
-  "bigpicture.perf.rtss_desc_not_installed": "Installera RivaTuner Statistics Server själv (eller med MSI Afterburner) och starta det för att använda överlägget.",
+  "bigpicture.perf.rtss_desc_not_installed": "Installera RivaTuner Statistics Server med ett klick (eller med MSI Afterburner) för att använda överlägget.",
   "bigpicture.perf.rtss_desc_not_running": "Starta RivaTuner Statistics Server för att visa överlägget i spel. Irori ändrar aldrig dina RTSS-profiler.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS körs som administratör, vilket hindrar Irori utan administratörsbehörighet från att uppdatera sin överläggsplats.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Ansluten till RTSS med administratörsbehörighet. Irori uppdaterar bara sin egen överläggsplats och lämnar dina RTSS-inställningar orörda.",

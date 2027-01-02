@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "다시 설치",
   "bigpicture.perf.reset_done": "탭을 기본값으로 초기화했습니다",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "이 게임이 관리자 권한으로 실행 중이라 표준 권한 RTSS가 후킹할 수 없습니다. Irori 외부에서 RTSS를 관리자 권한으로 시작하세요.",
-  "bigpicture.perf.rtss_desc_not_installed": "RivaTuner Statistics Server를 직접(또는 MSI Afterburner와 함께) 설치하고 실행하여 오버레이를 사용하세요.",
+  "bigpicture.perf.rtss_desc_not_installed": "오버레이를 사용하려면 한 번의 클릭으로 RivaTuner Statistics Server를 설치하거나 MSI Afterburner와 함께 설치하세요.",
   "bigpicture.perf.rtss_desc_not_running": "게임에서 오버레이를 표시하려면 RivaTuner Statistics Server를 시작하세요. Irori는 RTSS 프로필을 수정하지 않습니다.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS가 관리자 권한으로 실행 중이어서 일반 권한의 Irori가 오버레이 슬롯을 업데이트할 수 없습니다.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "관리자 권한 RTSS에 연결되었습니다. Irori는 자체 오버레이 슬롯만 업데이트하며 RTSS 설정을 변경하지 않습니다.",

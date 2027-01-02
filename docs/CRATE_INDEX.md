@@ -14,7 +14,7 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 | --- | --- | --- | --- | --- |
 | `crates/core` | `irori-core` | 78 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
 | `crates/core-io` | `irori-core-io` | 67 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
-| `crates/depot` | `irori-depot` | 24 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
+| `crates/depot` | `irori-depot` | 25 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
 | `crates/helper-ipc` | `irori-helper-ipc` | 3 | 0 | Bounded stdio IPC codecs and helper-process supervision primitives shared across Irori's isolated worker processes (`irori --galaxy-service` and `irori-ext-host`). |
 | `crates/rich-text` | `irori-rich-text` | 2 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
 | `crates/secrets` | `irori-secrets` | 24 | 0 | Files that hold secrets: store logins and private branch passwords. |
@@ -61,7 +61,7 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 | `crates/packs` | `irori-packs` | 7 | 3 | Declarative Theme and Layout Pack v2 core (`irori-packs`). |
 | `crates/platform` | `irori-platform` | 8 | 2 | OS and hardware platform bridges for Irori. |
 | `crates/reshade` | `irori-reshade` | 3 | 5 | ReShade per game, below the UI and the backend, on a layer every graphics mod shares ([`layer`]). |
-| `crates/rtss` | `irori-rtss` | 1 | 4 | Windows Performance HUD integration backed by an external, user-managed RivaTuner Statistics Server (`RTSS`). |
+| `crates/rtss` | `irori-rtss` | 1 | 5 | Windows Performance HUD integration backed by an external, user-managed RivaTuner Statistics Server (`RTSS`). |
 | `crates/runtime` | `irori-runtime` | 41 | 4 | Running Windows games on Linux: Wine/Proton discovery and downloads, prefix management, DXVK/VKD3D, umu and the Steam runtime, and assembly of the launch environment (env vars a... |
 | `crates/scripts` | `irori-scripts` | 2 | 4 | A safe interpreter for Lutris community install scripts. |
 | `crates/steam-controller` | `irori-steam-controller` | 4 | 2 | Pure-Rust Valve Steam Controller HID report codec, dual-touchpad/trackball physics, 6-DoF gyro processor, rear grip paddles, haptic pulses, profile persistence, and desktop/liza... |

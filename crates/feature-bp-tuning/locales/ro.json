@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Reinstalează",
   "bigpicture.perf.reset_done": "Fila a fost resetată la valorile implicite",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Acest joc rulează ca administrator, așa că RTSS cu privilegii standard nu se poate atașa. Pornește RTSS ca administrator în afara Irori.",
-  "bigpicture.perf.rtss_desc_not_installed": "Instalează RivaTuner Statistics Server manual (sau cu MSI Afterburner), apoi pornește-l pentru a folosi overlay-ul.",
+  "bigpicture.perf.rtss_desc_not_installed": "Instalează RivaTuner Statistics Server cu un clic (sau cu MSI Afterburner) pentru a folosi suprapunerea.",
   "bigpicture.perf.rtss_desc_not_running": "Pornește RivaTuner Statistics Server pentru a afișa overlay-ul în jocuri. Irori nu modifică niciodată profilurile tale RTSS.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS rulează ca administrator, blocând Irori fără drepturi de administrator să își actualizeze slotul de overlay.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Conectat la RTSS cu drepturi de administrator. Irori actualizează doar propriul slot de overlay și lasă setările RTSS neschimbate.",

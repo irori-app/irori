@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Disabled",
   "settings.hud.mode.global_help": "Applies automatically to games and third-party launchers started by Irori. For per-game profiles, open Game Settings > FPS overlay.",
   "settings.hud.mode.inherit_global": "Inherit global",
-  "settings.hud.mode.user_config": "MangoHud config",
+  "settings.hud.mode.user_config": "Your system",
   "settings.hud.preview.close_vulkan": "Close live test",
   "settings.hud.simulation": "Preview · Sample data",
   "settings.hud.steam.copied": "Steam launch options copied to clipboard",

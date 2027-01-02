@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Yeniden yükle",
   "bigpicture.perf.reset_done": "Sekme varsayılanlara sıfırlandı",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Bu oyun yönetici olarak çalışıyor, bu yüzden standart yetkili RTSS ona bağlanamıyor. RTSS'yi Irori dışında yönetici olarak başlatın.",
-  "bigpicture.perf.rtss_desc_not_installed": "RivaTuner Statistics Server'ı kendiniz (veya MSI Afterburner ile) kurun, ardından katmanı kullanmak için başlatın.",
+  "bigpicture.perf.rtss_desc_not_installed": "Katmanı kullanmak için RivaTuner Statistics Server'ı tek tıkla (veya MSI Afterburner ile) yükleyin.",
   "bigpicture.perf.rtss_desc_not_running": "Oyunlarda katmanı göstermek için RivaTuner Statistics Server'ı başlatın. Irori, RTSS profillerinizi asla değiştirmez.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS yönetici olarak çalışıyor; bu nedenle yönetici olmayan Irori kendi katman yuvasını güncelleyemiyor.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Yönetici yetkili RTSS'ye bağlandı. Irori yalnızca kendi katman yuvasını günceller ve RTSS ayarlarınıza dokunmaz.",

@@ -283,10 +283,6 @@ fn library() -> Vec<Arc<GameInfo>> {
     ]
 }
 
-/// Serializes tests that remove the shared `bigpicture-welcome-done` marker
-/// against parallel tests that open `BigPictureView` expecting it to exist.
-static WELCOME_MARKER_LOCK: parking_lot::RwLock<()> = parking_lot::RwLock::new(());
-
 /// Serializes tests that mutate shared on-disk `userdata.json` (favourites or
 /// user collections) against parallel tests loading `UserDataService`.
 /// Lock order when taking both locks: `USERDATA_LOCK` before `SETTINGS_LOCK`.
@@ -340,11 +336,6 @@ fn init_test_paths() {
 
 fn start_backend_unlocked() -> Backend {
     init_test_paths();
-    // Existing Home/Library tests open Big Picture directly into the shelves.
-    {
-        let _welcome = WELCOME_MARKER_LOCK.read();
-        let _ = super::welcome::mark_welcome_done();
-    }
     let backend = Backend::start_for_tests(|_, _| {
         let games = library();
         let store = |runner: Runner| -> DynStore {
@@ -414,24 +405,20 @@ pub(super) fn open_with_backend(
         crate::register_catalogs();
         crate::bind_keys(cx);
     });
-    let (handle, view) = {
-        let _welcome = WELCOME_MARKER_LOCK.read();
-        let _ = super::welcome::mark_welcome_done();
-        cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1280.), px(800.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| BigPictureView::new(window, cx)),
-            )
-            .expect("open test window")
-        })
-    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1280.), px(800.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| BigPictureView::new(window, cx)),
+        )
+        .expect("open test window")
+    });
     cx.run_until_parked();
     (handle, view)
 }
@@ -1485,59 +1472,18 @@ fn inputs_sound_only_when_they_do_something() {
 }
 
 #[gpui_kit::test]
-fn big_picture_welcome_walks_two_steps_with_controller(cx: &mut TestAppContext) {
-    struct RestoreWelcomeMarker;
-    impl Drop for RestoreWelcomeMarker {
-        fn drop(&mut self) {
-            let _ = super::welcome::mark_welcome_done();
-        }
-    }
-
+fn big_picture_opens_directly_into_home_without_welcome_modal(cx: &mut TestAppContext) {
     let (handle, view) = open(cx);
-    // Hold the exclusive marker lock while removing `bigpicture-welcome-done`
-    // so parallel tests opening `BigPictureView` never observe a missing marker.
-    let _welcome = WELCOME_MARKER_LOCK.write();
-    let _restore = RestoreWelcomeMarker;
-    // Re-open the first-run welcome state as on a fresh Game Mode boot.
-    cx.update(|cx| {
-        let marker = Paths::get().state_dir().join("bigpicture-welcome-done");
-        let _ = std::fs::remove_file(marker);
-        view.update(cx, |v, cx| {
-            v.welcome = Some(super::welcome::WelcomeState::default());
-            cx.notify();
-        });
-    });
+    // Even without a `bigpicture-welcome-done` marker on disk, Big Picture opens
+    // directly into Home and responds to normal shelf navigation immediately.
+    let marker = Paths::get().state_dir().join("bigpicture-welcome-done");
+    let _ = std::fs::remove_file(marker);
     cx.run_until_parked();
 
-    // Intro starts focused on Continue (ix = 1); Up moves to Language (ix = 0).
-    cx.dispatch_action(handle, gamepad::Up);
-    cx.read(|cx| {
-        let w = view.read(cx).welcome.expect("welcome active");
-        assert_eq!(w.step, super::welcome::WelcomeStep::Intro);
-        assert_eq!(w.ix, 0);
-        assert!(
-            view.read(cx).hints(cx).iter().any(|(inputs, _)| {
-                inputs == &vec![gamepad::GamepadInput::Left, gamepad::GamepadInput::Right]
-            }),
-            "language row exposes Left/Right hint"
-        );
-    });
-
-    // Confirm on language moves to Continue; Confirm again advances to Sources.
-    cx.dispatch_action(handle, gamepad::Confirm);
-    cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        let w = view.read(cx).welcome.expect("welcome on step 2");
-        assert_eq!(w.step, super::welcome::WelcomeStep::Sources);
-        assert_eq!(w.ix, 0);
-    });
-
-    // Library has 3 games, so action 0 is "Start playing". Confirm finishes welcome.
-    cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert!(view.read(cx).welcome.is_none());
-        assert!(!super::welcome::should_show_welcome());
-    });
+    let before = focused_title(&view, cx);
+    assert!(!before.is_empty());
+    cx.dispatch_action(handle, gamepad::Right);
+    assert_ne!(focused_title(&view, cx), before);
 }
 
 #[gpui_kit::test]
@@ -1556,28 +1502,23 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
         crate::register_catalogs();
         crate::bind_keys(cx);
     });
-    let (handle, view) = {
-        let _welcome = WELCOME_MARKER_LOCK.read();
-        let _ = super::welcome::mark_welcome_done();
-        cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        Default::default(),
-                        size(px(1280.), px(800.)),
-                    ))),
-                    ..Default::default()
-                },
-                cx,
-                |window, cx| cx.new(|cx| BigPictureView::new(window, cx)),
-            )
-            .expect("open empty big picture window")
-        })
-    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1280.), px(800.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| BigPictureView::new(window, cx)),
+        )
+        .expect("open empty big picture window")
+    });
     cx.run_until_parked();
 
     cx.read(|cx| {
-        assert!(view.read(cx).welcome.is_none());
         assert_eq!(view.read(cx).empty_ix, 0);
     });
     cx.dispatch_action(handle, gamepad::Down);

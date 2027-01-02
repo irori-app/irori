@@ -369,6 +369,83 @@ pub fn open_rtss_ui_executable(rtss_dir: &Path) -> Result<()> {
     bail!("Opening RTSS UI is only supported on Windows")
 }
 
+/// Run the official `RTSSSetup*.exe /S` installer elevated via UAC into the
+/// standard Windows location (`Program Files (x86)\RivaTuner Statistics Server`).
+#[cfg(target_os = "windows")]
+pub(crate) fn run_elevated_rtss_setup(
+    setup_exe: &Path,
+    cancel: &irori_core::cmd_spec::CancellationToken,
+) -> Result<()> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt as _;
+    use std::time::{Duration, Instant};
+
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::UI::Shell::{
+        SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    fn wide(s: &OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    let verb = wide(OsStr::new("runas"));
+    let file = wide(setup_exe.as_os_str());
+    let params = wide(OsStr::new("/S"));
+
+    // SAFETY: `SHELLEXECUTEINFOW` is a plain C struct valid when zeroed.
+    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    sei.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = verb.as_ptr();
+    sei.lpFile = file.as_ptr();
+    sei.lpParameters = params.as_ptr();
+    sei.nShow = SW_SHOWNORMAL;
+
+    // SAFETY: All wide buffers remain alive across `ShellExecuteExW` and `cbSize` matches.
+    if unsafe { ShellExecuteExW(&raw mut sei) } == 0 {
+        bail!("RTSS installation was cancelled or could not start");
+    }
+    if sei.hProcess.is_null() {
+        return Ok(());
+    }
+    let deadline = Instant::now() + Duration::from_secs(300);
+    loop {
+        if cancel.is_cancelled() {
+            // SAFETY: `sei.hProcess` is a valid process handle owned here.
+            unsafe { CloseHandle(sei.hProcess) };
+            return Err(irori_depot::asset_download::Cancelled.into());
+        }
+        // SAFETY: waiting 200ms on the valid process handle.
+        if unsafe { WaitForSingleObject(sei.hProcess, 200) } == WAIT_OBJECT_0 {
+            let mut code = 0u32;
+            // SAFETY: `sei.hProcess` is valid; `code` is an initialized stack out-parameter.
+            let got = unsafe { GetExitCodeProcess(sei.hProcess, &raw mut code) };
+            // SAFETY: closing the valid process handle.
+            unsafe { CloseHandle(sei.hProcess) };
+            if got != 0 && code != 0 {
+                bail!("RTSS installer exited with code {code}");
+            }
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            // SAFETY: closing timed-out process handle.
+            unsafe { CloseHandle(sei.hProcess) };
+            bail!("RTSS installation timed out");
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn run_elevated_rtss_setup(
+    _setup_exe: &Path,
+    _cancel: &irori_core::cmd_spec::CancellationToken,
+) -> Result<()> {
+    bail!("RTSS installation is only supported on Windows")
+}
+
 #[cfg(target_os = "windows")]
 struct MappedRtss {
     handle: windows_sys::Win32::Foundation::HANDLE,
@@ -707,28 +784,5 @@ pub fn foreground_window_pid() -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shared_memory_structs_match_rtss_v2_abi() {
-        assert_eq!(std::mem::size_of::<RtssSharedMemoryHeader>(), 36);
-        assert_eq!(std::mem::size_of::<RtssEmbeddedObjectGraph>(), 36);
-        assert_eq!(std::mem::offset_of!(RtssEmbeddedObjectGraph, dw_flags), 20);
-        assert_eq!(std::mem::offset_of!(RtssEmbeddedObjectGraph, flt_min), 24);
-        assert_eq!(std::mem::offset_of!(RtssEmbeddedObjectGraph, flt_max), 28);
-        assert_eq!(
-            std::mem::offset_of!(RtssEmbeddedObjectGraph, dw_data_count),
-            32
-        );
-        assert_eq!(
-            std::mem::size_of::<RtssOsdEntry>(),
-            256 + 256 + 4096 + 262_144
-        );
-        assert_eq!(encode_rtss_ansi("48°C · ok"), b"48\xB0C \xB7 ok");
-        assert_eq!(decode_rtss_api_label(0x0007), "D3D11");
-        assert_eq!(decode_rtss_api_label(0x0008), "D3D12");
-        assert_eq!(decode_rtss_api_label(0x000A), "Vulkan");
-        assert_eq!(decode_rtss_api_label(0x0001), "OGL");
-    }
-}
+#[path = "shared_memory_tests.rs"]
+mod tests;

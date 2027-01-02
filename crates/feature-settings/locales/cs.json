@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Zakázáno",
   "settings.hud.mode.global_help": "Platí automaticky pro hry a spouštěče spuštěné přes Irori. Pro profily her otevřete Nastavení hry > FPS překryv.",
   "settings.hud.mode.inherit_global": "Zdědit globální",
-  "settings.hud.mode.user_config": "Konfigurace MangoHud",
+  "settings.hud.mode.user_config": "Váš systém",
   "settings.hud.preview.close_vulkan": "Zavřít okno Vulkan",
   "settings.hud.simulation": "Simulovaná data",
   "settings.hud.steam.copied": "Možnosti spuštění pro Steam zkopírovány do schránky",

@@ -908,7 +908,7 @@ fn mangohud_user_config_hides_editor_and_renders_global_and_per_game(cx: &mut Te
             assert_eq!(p.game.mode, GameHudMode::InheritGlobal);
             assert!(!p.is_editing_profile());
             assert!(
-                p.display.inherit_summary.contains("MangoHud"),
+                p.display.inherit_summary.contains("Your system"),
                 "inherit summary: {}",
                 p.display.inherit_summary
             );
@@ -1079,17 +1079,21 @@ fn rtss_panel_renders_unified_status_card_across_all_states(cx: &mut TestAppCont
             assert!(!desc.badge.is_empty());
             match snap.state {
                 RtssState::NotInstalled => {
+                    assert!(desc.show_install_rtss);
                     assert!(!desc.show_open_rtss);
                 }
                 RtssState::InstalledNotRunning => {
+                    assert!(!desc.show_install_rtss);
                     assert!(desc.show_open_rtss);
                     assert!(desc.open_is_primary);
                 }
                 RtssState::RunningStandard => {
+                    assert!(!desc.show_install_rtss);
                     assert!(desc.show_open_rtss);
                     assert!(!desc.open_is_primary);
                 }
                 RtssState::RunningElevated | RtssState::ElevationMismatchForGame => {
+                    assert!(!desc.show_install_rtss);
                     assert!(desc.show_open_rtss);
                 }
             }
@@ -1103,8 +1107,18 @@ fn rtss_panel_renders_unified_status_card_across_all_states(cx: &mut TestAppCont
             let _ = window.draw(cx);
 
             panel.update(cx, |p, cx| {
+                p.set_global_mode(GlobalHudMode::MangoHudUserConfig, window, cx);
+                assert!(!p.is_editing_profile());
+                assert!(p.using_user_config());
+                assert!(p.display.user_config_note.contains("RTSS"));
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+
+            panel.update(cx, |p, cx| {
                 p.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
                 assert!(p.is_editing_profile());
+                assert!(!p.using_user_config());
                 // Legacy "rtss" tab id falls back cleanly to Metrics (no managed RTSS tab).
                 p.set_tab_by_id("rtss", cx);
                 assert_eq!(p.active_tab, super::HudTab::Metrics);
@@ -1128,6 +1142,13 @@ fn rtss_panel_renders_unified_status_card_across_all_states(cx: &mut TestAppCont
     cx.update_window(g_handle, |_, window, cx| {
         g_panel.update(cx, |p, cx| {
             p.set_rtss_status_for_test(states[5].clone(), cx);
+            p.set_game_mode(GameHudMode::MangoHudUserConfig, window, cx);
+            assert!(p.using_user_config());
+            assert!(!p.is_editing_profile());
+            assert!(p.display.user_config_note.contains("RTSS"));
+            p.set_game_mode(GameHudMode::Custom, window, cx);
+            assert!(!p.using_user_config());
+            assert!(p.is_editing_profile());
             p.set_tab_by_id("rtss", cx);
             assert_eq!(p.active_tab, super::HudTab::Metrics);
             assert!(p.display.steam_snippet.is_none());

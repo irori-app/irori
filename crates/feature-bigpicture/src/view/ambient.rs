@@ -467,8 +467,7 @@ impl BigPictureView {
             || self.look.editor.is_some()
             || self.home_search.searching
             || self.home_search.osk.is_some()
-            || self.idle.showing
-            || self.welcome.is_some();
+            || self.idle.showing;
         let backdrop_video = self
             .tab_game()
             .and_then(|g| self.preview_frame_for(&g.id(), cx))

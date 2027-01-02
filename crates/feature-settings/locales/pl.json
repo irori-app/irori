@@ -1430,7 +1430,7 @@
   "settings.hud.mode.disabled": "Wyłączony",
   "settings.hud.mode.global_help": "Działa automatycznie w grach i launcherach uruchamianych przez Irori. Dla profili gry otwórz Ustawienia gry > Nakładka FPS.",
   "settings.hud.mode.inherit_global": "Dziedzicz globalne",
-  "settings.hud.mode.user_config": "Konfiguracja MangoHud",
+  "settings.hud.mode.user_config": "Twój system",
   "settings.hud.preview.close_vulkan": "Zamknij okno Vulkan",
   "settings.hud.simulation": "Dane symulowane",
   "settings.hud.steam.copied": "Skopiowano opcje uruchamiania Steam do schowka",

@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Reinstall",
   "bigpicture.perf.reset_done": "Tab reset to defaults",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "This game is running as administrator, so standard-privilege RTSS cannot hook it. Start RTSS as administrator outside Irori.",
-  "bigpicture.perf.rtss_desc_not_installed": "Install RivaTuner Statistics Server yourself (or with MSI Afterburner), then start it to use the overlay.",
+  "bigpicture.perf.rtss_desc_not_installed": "Install RivaTuner Statistics Server in one click (or with MSI Afterburner) to use the overlay.",
   "bigpicture.perf.rtss_desc_not_running": "Start RivaTuner Statistics Server to show the overlay in games. Irori never modifies your RTSS profiles.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS is running as administrator, which blocks non-admin Irori from updating its overlay slot.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Connected to elevated RTSS. Irori updates only its own overlay slot and leaves your RTSS settings untouched.",

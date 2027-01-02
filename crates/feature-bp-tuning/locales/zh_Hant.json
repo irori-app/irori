@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "重新安裝",
   "bigpicture.perf.reset_done": "已將分頁重設為預設值",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "此遊戲正以系統管理員身分執行，標準權限的 RTSS 無法掛鉤。請在 Irori 外部以系統管理員身分啟動 RTSS。",
-  "bigpicture.perf.rtss_desc_not_installed": "請自行安裝 RivaTuner Statistics Server (或隨 MSI Afterburner 安裝)，再啟動它以使用效能覆疊層。",
+  "bigpicture.perf.rtss_desc_not_installed": "一鍵安裝 RivaTuner Statistics Server（或隨 MSI Afterburner 安裝）即可使用覆疊層。",
   "bigpicture.perf.rtss_desc_not_running": "請啟動 RivaTuner Statistics Server 以在遊戲中顯示覆疊層。Irori 不會修改你的 RTSS 設定檔。",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS 正以系統管理員身分執行，導致一般權限的 Irori 無法更新自身覆疊層槽位。",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "已連線至系統管理員權限的 RTSS。Irori 僅更新自身專用覆疊層槽位，不會修改你的 RTSS 設定。",

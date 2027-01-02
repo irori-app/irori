@@ -141,7 +141,7 @@
   "bigpicture.perf.reinstall": "Přeinstalovat",
   "bigpicture.perf.reset_done": "Karta obnovena na výchozí hodnoty",
   "bigpicture.perf.rtss_desc_elevation_mismatch": "Tato hra běží jako správce, takže běžný RTSS ji nemůže zachytit. Spusťte RTSS jako správce mimo Irori.",
-  "bigpicture.perf.rtss_desc_not_installed": "Nainstalujte RivaTuner Statistics Server sami (nebo s MSI Afterburner) a spusťte ho pro zobrazení překryvu.",
+  "bigpicture.perf.rtss_desc_not_installed": "Nainstalujte RivaTuner Statistics Server jedním kliknutím (nebo s MSI Afterburner), abyste mohli používat překryv.",
   "bigpicture.perf.rtss_desc_not_running": "Spusťte RivaTuner Statistics Server pro zobrazení překryvu ve hrách. Irori nikdy nemění vaše profily RTSS.",
   "bigpicture.perf.rtss_desc_running_elevated_blocked": "RTSS běží jako správce, což brání běžnému Irori aktualizovat jeho slot překryvu.",
   "bigpicture.perf.rtss_desc_running_elevated_ready": "Připojeno k RTSS se zvýšenými právy. Irori aktualizuje pouze vlastní slot překryvu a nastavení RTSS nemění.",

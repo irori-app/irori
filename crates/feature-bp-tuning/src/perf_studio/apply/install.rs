@@ -34,15 +34,48 @@ fn finish_version_toast(st: &mut PerfStudioState, name: &str, res: anyhow::Resul
 }
 
 impl BpTuningView {
-    /// Activate the unified Big Screen RTSS status card: opens the detected
-    /// external RTSS UI explicitly when available, or rechecks RTSS status.
-    /// Never downloads, extracts, or installs RTSS.
+    /// Activate the unified Big Screen RTSS status card: installs external
+    /// RTSS into Windows' standard Program Files directory when not installed,
+    /// opens the detected external RTSS UI when available, or rechecks status.
     pub(crate) fn activate_perf_rtss_status(&mut self, cx: &mut Context<Self>) {
-        let has_detected = self
+        use irori_services_media_tuning::rtss::RtssState;
+
+        let (not_installed, has_detected) = self
             .perf_studio
             .as_ref()
-            .is_some_and(|s| s.rtss_status.detected_path.is_some());
+            .map(|s| {
+                (
+                    s.rtss_status.state == RtssState::NotInstalled,
+                    s.rtss_status.detected_path.is_some(),
+                )
+            })
+            .unwrap_or((false, false));
         let b = irori_ui::backend(cx);
+        if not_installed {
+            self.spawn_perf_install(
+                t_args("bigpicture.perf.installing", &[("name", "RTSS")]),
+                |_| {},
+                async move {
+                    let res = b
+                        .install_external_rtss(
+                            CancellationToken::new(),
+                            Arc::new(|_| {}),
+                            Arc::new(|_| {}),
+                        )
+                        .await;
+                    let status = irori_core::task::spawn_blocking(move || b.rtss_status())
+                        .await
+                        .unwrap_or_default();
+                    (res, status)
+                },
+                move |_, st, (res, status), _| {
+                    st.rtss_status = status;
+                    finish_version_toast(st, "RTSS", res);
+                },
+                cx,
+            );
+            return;
+        }
         let busy = if has_detected {
             t("bigpicture.perf.rtss_open")
         } else {
