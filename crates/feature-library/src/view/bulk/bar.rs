@@ -426,7 +426,8 @@ fn build_collections_button(
         .rounded_full()
         .icon(IconName::Layers)
         .label(t("library.bulk.collections"))
-        .dropdown_menu(move |mut menu, _, _| {
+        .dropdown_menu(move |menu, w, _| {
+            let mut menu = irori_ui::style::scrollable_submenu(menu, w);
             for col in collections.iter() {
                 let membership = Membership::of(col.inside, ids.len());
                 let (ids, sid, name, add) = (
@@ -643,7 +644,8 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                     t("library.bulk.move"),
                     window,
                     cx,
-                    move |mut sub, _, _| {
+                    move |sub, w, _| {
+                        let mut sub = irori_ui::style::scrollable_submenu(sub, w);
                         for folder in &folders {
                             let (games, folder) = (games.clone(), folder.clone());
                             sub = sub.item(

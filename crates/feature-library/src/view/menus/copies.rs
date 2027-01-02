@@ -17,7 +17,7 @@ pub(super) fn copies_menu(
             t("ui.copies.title"),
             window,
             cx,
-            move |sub, _, cx| irori_ui_dialogs::copies::menu_items(sub, &id, cx),
+            move |s, w, cx| irori_ui_dialogs::copies::menu_items(scrollable_submenu(s, w), &id, cx),
         );
     }
     let (view, title) = (view.clone(), game.title.clone());

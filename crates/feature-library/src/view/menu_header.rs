@@ -5,15 +5,13 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
-
-use gpui_kit::{AnyElement, App, Entity, ParentElement as _, Styled as _, rems};
+use gpui_kit::{
+    AnyElement, App, Entity, InteractiveElement as _, ParentElement as _, Styled as _, rems,
+};
 
 use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, Runner};
 use irori_services::PlayStatus;
-use irori_ui::art::LruImageCache;
-
-use irori_ui::i18n::t;
-use irori_ui::theme::UiColors;
+use irori_ui::{art::LruImageCache, i18n::t, theme::UiColors};
 
 use crate::commands::GameState;
 
@@ -123,6 +121,7 @@ pub(super) fn prepare_prefix_item(id: GameId, cx: &App) -> PopupMenuItem {
 pub(super) fn mods_item(id: GameId) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         h_flex()
+            .debug_selector(|| "manage-submenu-mods".into())
             .h(rems(1.85))
             .items_center()
             .child(t("library.menu.mods"))
