@@ -572,6 +572,34 @@ pub fn autologin_region(product_code: &str, region: crate::Region) -> &'static s
     }
 }
 
+/// Canonical relative Windows executable path for well-known Battle.net products.
+///
+/// Used as a deterministic offline hint when adopting or importing an existing
+/// installation on disk (especially shared World of Warcraft folders with
+/// multiple flavors and helper launchers) before CDN `product_config` is
+/// hydrated.
+pub fn known_windows_executable(product_code: &str) -> Option<&'static str> {
+    match product_code.trim().to_ascii_lowercase().as_str() {
+        "wow" => Some("_retail_/Wow.exe"),
+        "wow_classic" => Some("_classic_/WowClassic.exe"),
+        "wow_classic_era" | "wow_anniversary" | "wow_classic_anniversary" => {
+            Some("_classic_era_/WowClassic.exe")
+        }
+        "wowt" | "wow_ptr" => Some("_ptr_/WowT.exe"),
+        "fenris" | "fenrisb" | "fenristest" => Some("Diablo IV.exe"),
+        "osi" | "osit" => Some("D2R.exe"),
+        "d3" | "d3t" | "diablo3" => Some("x64/Diablo III64.exe"),
+        "hsb" | "hs_beta" | "wtcg" => Some("Hearthstone.exe"),
+        "pro" | "prot" | "prometheus" => Some("_retail_/Overwatch.exe"),
+        "s2" | "s2t" => Some("Support64/SC2Switcher_x64.exe"),
+        "s1" | "s1t" => Some("x86_64/StarCraft.exe"),
+        "w3" => Some("_retail_/x86_64/Warcraft III.exe"),
+        "hero" | "herot" | "heroes" => Some("Support64/HeroesSwitcher_x64.exe"),
+        "d2" => Some("Diablo II.exe"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -691,5 +719,21 @@ mod tests {
         assert_eq!(title_for_bgs_program("BSAp"), None);
         assert_eq!(title_for_bgs_program("UNKN"), None);
         assert_eq!(title_for_bgs_program(""), None);
+    }
+
+    #[test]
+    fn resolves_known_windows_executables() {
+        assert_eq!(known_windows_executable("wow"), Some("_retail_/Wow.exe"));
+        assert_eq!(
+            known_windows_executable("wow_classic"),
+            Some("_classic_/WowClassic.exe")
+        );
+        assert_eq!(known_windows_executable("fenris"), Some("Diablo IV.exe"));
+        assert_eq!(known_windows_executable("osi"), Some("D2R.exe"));
+        assert_eq!(
+            known_windows_executable("pro"),
+            Some("_retail_/Overwatch.exe")
+        );
+        assert_eq!(known_windows_executable("unknown_game"), None);
     }
 }

@@ -135,6 +135,10 @@ class ReleaseManifestTests(unittest.TestCase):
                       "        url: https://github.com/irori-app/irori.git\n"
                       "        tag: v1.2.3\n"
                       f"        commit: {COMMIT}\n"
+                      "      - type: archive\n"
+                      "        url: https://github.com/irori-app/irori/releases/download/v1.2.3/Irori-1.2.3-linux.tar.gz\n"
+                      f"        sha256: {self.sums['Irori-1.2.3-linux.tar.gz']}\n"
+                      "        dest: bnet-gamelogin\n"
                       "      - cargo-sources.json\n", flathub)
         self.assertNotIn("type: dir", flathub)
         self.assertNotIn("path: ../..", flathub)

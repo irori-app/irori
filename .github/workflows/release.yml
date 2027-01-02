@@ -132,7 +132,7 @@ jobs:
   # helper so Linux and macOS packages can bundle it for Wine/Proton prefixes
   # without waiting for the full Windows desktop build.
   bnet-gamelogin:
-    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux","appimage","macos"]'), needs.version.outputs.target)
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux","appimage","flatpak","macos"]'), needs.version.outputs.target)
     needs: version
     runs-on: windows-2022
     steps:
@@ -813,6 +813,10 @@ jobs:
         with:
           name: cargo-sources
           path: packaging/flatpak
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bnet-gamelogin
+          path: bnet-gamelogin
       - name: Validate desktop, AppStream, and Flatpak manifest
         run: |
           desktop-file-validate packaging/app.irori.Irori.desktop
@@ -822,7 +826,7 @@ jobs:
 
   flatpak:
     if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","flatpak"]'), needs.version.outputs.target)
-    needs: [version, cargo-sources]
+    needs: [version, cargo-sources, bnet-gamelogin]
     strategy:
       fail-fast: false
       matrix:
@@ -873,6 +877,10 @@ jobs:
         with:
           name: cargo-sources
           path: packaging/flatpak
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bnet-gamelogin
+          path: bnet-gamelogin
       - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
           manifest-path: packaging/flatpak/app.irori.Irori.yml
@@ -880,11 +888,12 @@ jobs:
           arch: ${{ matrix.arch }}
           cache-key: flatpak-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
           upload-artifact: false
-      - name: Bundled aria2c starts inside the Flatpak
+      - name: Bundled aria2c and Battle.net helper work inside the Flatpak
         run: |
           flatpak install --user --noninteractive --no-deps "./Irori-${{ needs.version.outputs.version }}-linux${{ matrix.suffix }}.flatpak"
           flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'BitTorrent'
           flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'HTTPS'
+          flatpak run --user --command=test app.irori.Irori -f /app/libexec/irori/irori-bnet-gamelogin.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak${{ matrix.suffix }}

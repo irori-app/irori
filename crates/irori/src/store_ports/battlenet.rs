@@ -1,8 +1,10 @@
 //! Battle.net store port backed by `MultiAccountStore<irori_battlenet::BattleNetStore>`.
 use anyhow::Result;
 use irori_battlenet::{BattleNetOnlineState as S, BattleNetStore};
+use irori_core::Store as _;
 use irori_services::MultiAccountStore;
 use irori_ui::store_ports::battlenet::{self as p, BattleNetOnlineState as P};
+use std::path::PathBuf;
 use std::sync::Arc;
 struct Port(Arc<MultiAccountStore<BattleNetStore>>);
 pub(super) fn new(s: Arc<MultiAccountStore<BattleNetStore>>) -> Arc<dyn p::BattleNetPort> {
@@ -20,6 +22,12 @@ impl p::BattleNetPort for Port {
             list: s.list.into_iter().map(friend).collect(),
             read_at: s.read_at,
         }))
+    }
+    async fn rescan_local(&self) -> Result<bool> {
+        self.0.rescan_local().await
+    }
+    async fn adopt_prefix(&self, prefix: PathBuf) -> Result<usize> {
+        self.0.main().adopt_prefix(&prefix).await
     }
 }
 fn friend(f: irori_battlenet::BattleNetFriend) -> p::BattleNetFriend {

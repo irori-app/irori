@@ -91,7 +91,10 @@ pub fn hooks(backend: &irori_services::Backend) -> Hooks {
             crate::shell::block_in_viewer_mode(window, cx)
                 || irori_game::before_recomp_launch(id, params, window, cx)
         })),
-        resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
+        resolve_launch_error: Some(Arc::new(|id, params, err, window, cx| {
+            irori_game::resolve_recomp_launch_error(id, params.clone(), err, window, cx)
+                || crate::battlenet_launch::resolve_launch_error(id, params, err, window, cx)
+        })),
         install: Some(Arc::new(crate::shell::install_game)),
         open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
         #[cfg(feature = "feature-stats")]

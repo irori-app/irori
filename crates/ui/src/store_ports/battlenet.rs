@@ -42,10 +42,16 @@ impl BattleNetFriends {
     }
 }
 
-/// Capability trait exposing Battle.net Friends and presence to feature UI
-/// crates without depending on `irori-store-battlenet`.
+/// Capability trait exposing Battle.net Friends, presence, and local install
+/// discovery to feature UI crates without depending on `irori-store-battlenet`.
 #[irori_core::async_trait]
 pub trait BattleNetPort: Send + Sync {
     fn friends_enabled(&self) -> bool;
     async fn friends(&self, force: bool) -> Result<Option<BattleNetFriends>>;
+    async fn rescan_local(&self) -> Result<bool> {
+        Ok(false)
+    }
+    async fn adopt_prefix(&self, _prefix: std::path::PathBuf) -> Result<usize> {
+        Ok(0)
+    }
 }

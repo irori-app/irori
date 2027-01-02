@@ -225,6 +225,44 @@ fn append_classic_in_roots(drive_root: &Path, installs: &mut Vec<DetectedInstall
     }
 }
 
+/// Locate `Battle.net.exe` from the `bna` / `battle.net` entry in Battle.net
+/// Agent's `product.db` beneath `program_data` (handles custom install paths).
+pub fn find_agent_client_exe(
+    program_data: &Path,
+    resolve_path: impl Fn(&str) -> PathBuf,
+) -> Option<PathBuf> {
+    let db_path = find_case_insensitive(program_data, Path::new(AGENT_PRODUCT_DB_REL));
+    let bytes = product_db::read_bounded_file(&db_path).ok()?;
+    let db = product_db::decode_agent_db(&bytes).ok()?;
+    for record in db.product_installs {
+        let code = record.product_code.trim();
+        let uid = record.uid.trim();
+        if !code.eq_ignore_ascii_case("bna") && !uid.eq_ignore_ascii_case("battle.net") {
+            continue;
+        }
+        let raw_dir = record
+            .settings
+            .as_ref()
+            .map(|s| s.install_path.trim())
+            .unwrap_or_default();
+        if raw_dir.is_empty() {
+            continue;
+        }
+        let exe = find_case_insensitive(&resolve_path(raw_dir), Path::new("Battle.net.exe"));
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
+    None
+}
+
+/// Locate `Battle.net.exe` recorded in `product.db` inside a Wine or Proton prefix.
+pub fn find_agent_client_in_wine_prefix(prefix: &Path) -> Option<PathBuf> {
+    let effective = wine_prefix_root(prefix);
+    let program_data = find_case_insensitive(&effective.join("drive_c"), Path::new("ProgramData"));
+    find_agent_client_exe(&program_data, |raw| resolve_wine_path(prefix, raw))
+}
+
 /// Scan a specific Battle.net Agent `product.db` file with a caller-supplied
 /// install-path resolver.
 pub fn scan_agent_product_db(
@@ -343,13 +381,7 @@ fn parse_build_info_installs(
         let tags = row.get("Tags").unwrap_or_default().to_owned();
         let platform =
             infer_platform_from_tags(&tags).unwrap_or_else(|| infer_platform_from_dir(dir));
-        let executable = if platform == TargetPlatform::MacOs {
-            find_mac_app_bundles(dir)
-                .into_iter()
-                .find_map(|(bundle, exe)| exe.or(Some(bundle)))
-        } else {
-            None
-        };
+        let executable = resolve_detected_executable(dir, &product_code, platform);
         let title = compat::lookup(&product_code)
             .map(|c| c.title.to_owned())
             .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(str::to_owned))
@@ -417,13 +449,7 @@ fn install_from_record(
         })
         .unwrap_or_else(|| code.to_owned());
     let platform = infer_platform_from_tags(&base.active_tag_string).unwrap_or(default_platform);
-    let executable = if platform == TargetPlatform::MacOs && install_dir.is_dir() {
-        find_mac_app_bundles(&install_dir)
-            .into_iter()
-            .find_map(|(bundle, exe)| exe.or(Some(bundle)))
-    } else {
-        None
-    };
+    let executable = resolve_detected_executable(&install_dir, code, platform);
     let build_key = if !base.installed_build_key.is_empty() {
         base.installed_build_key
     } else {
@@ -443,6 +469,24 @@ fn install_from_record(
         source,
         executable,
     })
+}
+
+fn resolve_detected_executable(
+    install_dir: &Path,
+    product_code: &str,
+    platform: TargetPlatform,
+) -> Option<PathBuf> {
+    if !install_dir.is_dir() {
+        return None;
+    }
+    if platform == TargetPlatform::MacOs {
+        return find_mac_app_bundles(install_dir)
+            .into_iter()
+            .find_map(|(bundle, exe)| exe.or(Some(bundle)));
+    }
+    compat::known_windows_executable(product_code)
+        .map(|rel| find_case_insensitive(install_dir, Path::new(rel)))
+        .filter(|path| path.is_file())
 }
 
 fn read_local_product_code(dir: &Path) -> Option<String> {

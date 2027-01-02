@@ -10,6 +10,7 @@ mod actions;
 mod allocator;
 mod app_update;
 mod autostart;
+mod battlenet_launch;
 mod cli;
 mod crash;
 mod crash_toast;

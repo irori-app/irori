@@ -397,9 +397,12 @@ ReleaseNotesUrl: https://github.com/{repo}/releases/tag/v{version}
     }
 
 
-def flathub(version: str, repo: str, commit: str, manifest: str) -> str:
+def flathub(version: str, repo: str, commit: str, manifest: str,
+            linux_sha: str | None = None) -> str:
     """The Flatpak manifest CI builds from a checkout, with its `dir` source
-    replaced by the release's tag and commit, as Flathub requires."""
+    replaced by the release's tag and commit (and, when `linux_sha` is given,
+    a pinned release archive supplying `irori-bnet-gamelogin.exe`), as Flathub
+    requires."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"Not a full commit hash: {commit}")
     lines = manifest.splitlines()
@@ -415,6 +418,13 @@ def flathub(version: str, repo: str, commit: str, manifest: str) -> str:
               f"{indent}  url: https://github.com/{repo}.git",
               f"{indent}  tag: v{version}",
               f"{indent}  commit: {commit}"]
+    if linux_sha is not None:
+        source.extend([
+            f"{indent}- type: archive",
+            f"{indent}  url: https://github.com/{repo}/releases/download/v{version}/Irori-{version}-linux.tar.gz",
+            f"{indent}  sha256: {linux_sha}",
+            f"{indent}  dest: bnet-gamelogin",
+        ])
     return "\n".join([*lines[:start], *source, *lines[end:]]) + "\n"
 
 
@@ -422,8 +432,9 @@ def render(version: str, dist: Path, repo: str, commit: str | None = None,
            flatpak_manifest: str | None = None) -> dict[str, str]:
     """Manifest contents keyed by their path under the output folder."""
     found = artifacts(version, dist)
+    linux_sha = sha256(found["linux"])
     files = {
-        "aur/PKGBUILD": pkgbuild(version, repo, sha256(found["linux"])),
+        "aur/PKGBUILD": pkgbuild(version, repo, linux_sha),
         "homebrew/Casks/irori.rb": CASK.format(
             version=version, repo=repo, homepage=HOMEPAGE,
             arm_sha=sha256(found["macos-arm64"]), intel_sha=sha256(found["macos-x86_64"])),
@@ -433,7 +444,7 @@ def render(version: str, dist: Path, repo: str, commit: str | None = None,
     }
     if commit:
         manifest = flatpak_manifest if flatpak_manifest is not None else FLATPAK_MANIFEST.read_text()
-        files["flathub/app.irori.Irori.yml"] = flathub(version, repo, commit, manifest)
+        files["flathub/app.irori.Irori.yml"] = flathub(version, repo, commit, manifest, linux_sha)
     return files
 
 

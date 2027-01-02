@@ -23,18 +23,6 @@ fn cookie(name: &str, value: &str, domain: &str) -> SessionCookie {
 }
 
 #[test]
-fn keeps_site_wide_cookies_shared_with_subdomains() {
-    let domain_of = |domain: &str| {
-        let cookie = wry::cookie::Cookie::build(("web.id", "v")).domain(domain.to_string());
-        session_cookie(&cookie.build()).domain
-    };
-    assert_eq!(domain_of(".battle.net"), ".battle.net");
-    assert_eq!(domain_of(".blizzard.com"), ".blizzard.com");
-    assert_eq!(domain_of("account.battle.net"), "account.battle.net");
-    assert_eq!(domain_of("oauth.battle.net"), "oauth.battle.net");
-}
-
-#[test]
 fn parses_arguments_and_validates_trusted_hosts() {
     let default = account_args(&[]).expect("default account args");
     assert_eq!(default.url, DEFAULT_URL);
@@ -128,6 +116,50 @@ fn extracts_st_token_from_trusted_and_loopback_grants_only() {
     ] {
         assert_eq!(extract_st_token(&url), None, "must reject {url}");
     }
+}
+
+#[test]
+fn keeps_site_wide_cookies_shared_with_subdomains() {
+    let site_bnet = wry::cookie::Cookie::build(("web.id", "tok-1"))
+        .domain(".battle.net")
+        .path("/")
+        .secure(true)
+        .http_only(true)
+        .build();
+    let site_bliz = wry::cookie::Cookie::build(("blz_pref", "enUS"))
+        .domain(".blizzard.com")
+        .path("/")
+        .secure(true)
+        .build();
+    let host_only = wry::cookie::Cookie::build(("SESSIONID", "sess-1"))
+        .domain("account.battle.net")
+        .path("/")
+        .secure(true)
+        .http_only(true)
+        .build();
+    let oauth_only = wry::cookie::Cookie::build(("oauth.state", "o1"))
+        .domain("oauth.battle.net")
+        .path("/")
+        .secure(true)
+        .build();
+    let regional_only = wry::cookie::Cookie::build(("login.state", "r1"))
+        .domain("us.account.battle.net")
+        .path("/login")
+        .secure(true)
+        .build();
+    let no_domain = wry::cookie::Cookie::build(("XSRF-TOKEN", "xsrf-1"))
+        .path("/")
+        .build();
+
+    assert_eq!(session_cookie(&site_bnet).domain, ".battle.net");
+    assert_eq!(session_cookie(&site_bliz).domain, ".blizzard.com");
+    assert_eq!(session_cookie(&host_only).domain, "account.battle.net");
+    assert_eq!(session_cookie(&oauth_only).domain, "oauth.battle.net");
+    assert_eq!(
+        session_cookie(&regional_only).domain,
+        "us.account.battle.net"
+    );
+    assert_eq!(session_cookie(&no_domain).domain, "account.battle.net");
 }
 
 #[test]

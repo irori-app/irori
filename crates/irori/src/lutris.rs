@@ -117,6 +117,12 @@ impl<'a> ImportCtx<'a> {
         self.summary.warnings.extend(plan.warnings);
         for game in plan.games {
             self.summary.found += 1;
+            if let Some(n) =
+                crate::battlenet_launch::try_adopt_lutris_prefix(self.backend, &game.kind).await
+            {
+                self.summary.imported += n;
+                continue;
+            }
             apply_game(
                 self.backend,
                 self.sideload,

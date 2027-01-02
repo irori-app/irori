@@ -132,6 +132,7 @@ class NixPackagingTests(unittest.TestCase):
         flake = (ROOT / "flake.nix").read_text(encoding="utf-8")
         self.assertRegex(flake, r"bnetGamelogin\s*=")
         self.assertIn("./nix/bnet-gamelogin.nix", flake)
+        self.assertTrue((NIX_DIR / "bnet-gamelogin.nix").is_file())
 
     def test_unwrapped_decouples_macos_plist_and_release_workflow(self):
         text = UNWRAPPED.read_text(encoding="utf-8")
