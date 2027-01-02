@@ -16,7 +16,7 @@ pub(crate) fn isolate_paths() {
 
 #[cfg(unix)]
 mod unix_tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
     use anyhow::{Result, bail};
