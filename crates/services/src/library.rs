@@ -393,25 +393,21 @@ impl Backend {
             self.metadata.queue_scores(false);
         }
         if mark_stores_ready {
-            self.finish_stores_ready(revision);
+            self.last_refresh_rev.store(revision, Ordering::Release);
+            self.bus.emit(Event::LibraryUpdated(revision));
+            self.init_in_progress.store(false, Ordering::SeqCst);
+            self.stores_ready.store(true, Ordering::Release);
+            self.stores_ready_tx.send_replace(true);
+            crate::games::extension_events::emit_ext_event(
+                self,
+                irori_extensions::event_bus::ExtEvent::LibraryLoaded,
+            );
             return;
         }
         if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
             self.last_refresh_rev.store(revision, Ordering::Release);
         }
         self.bus.emit(Event::LibraryUpdated(revision));
-    }
-
-    fn finish_stores_ready(&self, revision: u64) {
-        self.last_refresh_rev.store(revision, Ordering::Release);
-        self.bus.emit(Event::LibraryUpdated(revision));
-        self.init_in_progress.store(false, Ordering::SeqCst);
-        self.stores_ready.store(true, Ordering::Release);
-        self.stores_ready_tx.send_replace(true);
-        crate::games::extension_events::emit_ext_event(
-            self,
-            irori_extensions::event_bus::ExtEvent::LibraryLoaded,
-        );
     }
 
     fn collect_copy_grouping_inputs(

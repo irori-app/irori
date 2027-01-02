@@ -1063,3 +1063,78 @@ fn extension_v2_slot_types_and_dx_submission_contracts_validate() {
     assert!(inspect_catalog_archive(b"not-a-zip", &store).is_err());
     let _ = std::mem::size_of::<irori_extensions::ext_host::development::DevProject>();
 }
+
+#[tokio::test]
+async fn ui_rpc_hook_routes_ui_app_layout_ops_and_enforces_gates() -> Result<()> {
+    let h = TestHarness::new()?;
+    let hook: irori_extensions::UiRpcHook = Arc::new(|ext, method, params, gesture| {
+        Box::pin(async move {
+            Ok(
+                json!({ "ext": ext, "method": method, "gesture": gesture, "msg": params["message"] }),
+            )
+        })
+    });
+    h.ext_host
+        .host_capabilities()
+        .unwrap()
+        .set_ui_rpc_hook(hook);
+
+    let mut perms = ExtensionPermissions {
+        library_read: true,
+        ..Default::default()
+    };
+    perms.ui.notifications = true;
+    perms.ui.desktop = true;
+    perms.ui.layout = true;
+    let m = manifest_with_perms("community.uirpc", "UI RPC", perms);
+    h.install_and_register(
+        m.clone(),
+        r#"
+        irori.registerHook("metadata.resolve", async (p) => {
+            if (p.op === "notify") return await irori.callHost("host.ui.notify", { message: "hi" });
+            if (p.op === "confirm") return await irori.callHost("host.ui.confirm", { message: "ok?" });
+            return await irori.callHost("host.layout.set_grid_policy", { message: "dense" });
+        });
+        "#,
+    )?;
+
+    let notified = h
+        .ext_host
+        .invoke_hook(&m.id, "metadata.resolve", json!({ "op": "notify" }))
+        .await?;
+    assert_eq!(notified["method"], "host.ui.notify");
+    assert_eq!(notified["gesture"], false);
+
+    // Gesture-gated op fails without gesture, succeeds with invoke_hook_with_gesture.
+    let err = h
+        .ext_host
+        .invoke_hook(&m.id, "metadata.resolve", json!({ "op": "confirm" }))
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("gesture"),
+        "unexpected: {err:#}"
+    );
+
+    let confirmed = h
+        .ext_host
+        .invoke_hook_with_gesture(
+            &irori_extensions::WorkerKey::default_slot(&m.id),
+            "metadata.resolve",
+            json!({ "op": "confirm" }),
+            None,
+            None,
+            CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(confirmed["method"], "host.ui.confirm");
+    assert_eq!(confirmed["gesture"], true);
+
+    let layout = h
+        .ext_host
+        .invoke_hook(&m.id, "metadata.resolve", json!({ "op": "layout" }))
+        .await?;
+    assert_eq!(layout["method"], "host.layout.set_grid_policy");
+    h.ext_host.shutdown().await;
+    Ok(())
+}

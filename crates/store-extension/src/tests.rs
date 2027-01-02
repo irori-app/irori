@@ -538,6 +538,8 @@ async fn local_init_loads_disk_caches_with_zero_worker_spawn() {
             platform: InstallPlatform::Linux,
             install_size_bytes: 1234,
             files: BTreeMap::new(),
+            rom_file: None,
+            rom_handle_id: None,
         },
     );
     save_installed(&layout, &installed).expect("save installed");
@@ -763,6 +765,7 @@ async fn strict_budget_blocks_overbudget_inflate_bomb_and_symlink_remove() {
             executable: false,
         }],
         remove: Vec::new(),
+        rom: None,
     };
     let err = execute_download_plan_for_tests(
         DownloadExecution {
@@ -819,6 +822,7 @@ async fn strict_budget_blocks_overbudget_inflate_bomb_and_symlink_remove() {
             executable: false,
         }],
         remove: Vec::new(),
+        rom: None,
     };
     let bomb_err = execute_download_plan_for_tests(
         DownloadExecution {
@@ -854,6 +858,7 @@ async fn strict_budget_blocks_overbudget_inflate_bomb_and_symlink_remove() {
             executable: None,
             files: Vec::new(),
             remove: vec!["linked/important.txt".into()],
+            rom: None,
         };
         let sym_err = execute_download_plan_for_tests(
             DownloadExecution {

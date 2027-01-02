@@ -20,6 +20,38 @@ impl WebDownloadsService {
     pub fn set_sideload_bridge(&self, bridge: Arc<dyn SideloadBridge>) {
         *self.sideload_bridge.write() = Some(bridge);
     }
+
+    /// Register an extension-supplied local executable or folder via the sideload bridge.
+    pub async fn register_extension_local(
+        &self,
+        title: String,
+        path: PathBuf,
+    ) -> Result<irori_core::GameId> {
+        let bridge = self
+            .sideload_bridge
+            .read()
+            .clone()
+            .context("sideload bridge unavailable")?;
+        let cand = if path.is_dir() {
+            let mut c = bridge
+                .scan_extracted(&path)
+                .await
+                .context("no playable game found in folder")?;
+            c.title = title;
+            c
+        } else {
+            super::model::SideloadCandidate {
+                title,
+                executable: path,
+                install_folder: None,
+                platform: irori_core::HostPlatform::current().native(),
+                launcher_args: String::new(),
+                cover_art: None,
+                background_art: None,
+            }
+        };
+        bridge.register_game(cand).await
+    }
 }
 
 /// Pick a non-colliding directory path inside `parent` for `clean_name`.

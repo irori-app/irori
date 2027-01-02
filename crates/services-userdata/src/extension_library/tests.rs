@@ -107,6 +107,7 @@ fn query_hidden_pin_lock_apply_batch_undo_structure_sessions_and_live_achievemen
                 hash: hash_fn,
                 running: &not_running,
                 selected_keys: &["steam:101".into(), "steam:102".into()],
+                files: None,
             },
         )
     };
@@ -225,6 +226,7 @@ fn query_hidden_pin_lock_apply_batch_undo_structure_sessions_and_live_achievemen
                 hash: hash_fn,
                 running: &not_running,
                 selected_keys: &[],
+                files: None,
             },
         )
         .is_err()
@@ -387,4 +389,193 @@ fn query_hidden_pin_lock_apply_batch_undo_structure_sessions_and_live_achievemen
     );
     assert_eq!(view["total"], 0);
     assert!(live_achievements::remove_ext_sets("ext.test").unwrap());
+}
+
+#[test]
+fn set_art_protects_user_art_reverts_owned_add_local_and_find_by_path() {
+    init_test_paths();
+    let bus = irori_core::EventBus::new();
+    let userdata = UserDataService::load(bus);
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let game_dir = home.join("Games").join("Hades");
+    std::fs::create_dir_all(&game_dir).unwrap();
+    let mut g1 = demo("501");
+    g1.is_installed = true;
+    g1.install = Some(irori_core::InstalledInfo {
+        install_path: game_dir.to_string_lossy().into_owned(),
+        ..Default::default()
+    });
+    let mut g2 = demo("502");
+    g2.is_installed = true;
+    g2.install = Some(irori_core::InstalledInfo {
+        install_path: game_dir.to_string_lossy().into_owned(),
+        ..Default::default()
+    });
+    userdata.update(None, |d| {
+        d.hidden.insert("steam:502".into());
+        d.overrides.entry("steam:501".into()).or_default().art_logo = Some("/user/logo.png".into());
+    });
+    let mut lib = LibrarySnapshot::new(
+        1,
+        crate::copies::Grouped {
+            entries: vec![Arc::new(g1), Arc::new(g2)],
+            ..Default::default()
+        },
+        Default::default(),
+    );
+
+    let irori_root = tmp.path().join("irori");
+    let layout = Arc::new(irori_extensions::ExtensionStorageLayout::under(&irori_root));
+    let policy = irori_extensions::ConfinedFsPolicy {
+        irori_roots: vec![
+            layout.config_dir.clone(),
+            layout.data_dir.clone(),
+            layout.cache_dir.clone(),
+        ],
+        extra_blocked_roots: Vec::new(),
+        home_dir: Some(home),
+    };
+    let fs = Arc::new(irori_extensions::ConfinedFsCapability::new(policy.clone()));
+    let files = irori_extensions::FileHandleStore::new(layout, fs, policy);
+    let grant = files
+        .issue_grant(
+            "ext.art",
+            &game_dir,
+            &irori_extensions::FilePickPermission {
+                id: "g".into(),
+                purpose: "g".into(),
+                kind: irori_extensions::FilePickKind::Folder,
+                access: irori_extensions::FileAccess::ReadWrite,
+                grant: irori_extensions::FileGrantTarget::SelfOnly,
+            },
+        )
+        .unwrap();
+
+    // Valid 1x1 PNG bytes via minimal valid PNG
+    let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82";
+    std::fs::write(game_dir.join("cover.png"), png).unwrap();
+    std::fs::write(game_dir.join("bad.png"), b"not-a-png").unwrap();
+    std::fs::write(game_dir.join("hades.exe"), b"MZ").unwrap();
+
+    let scopes = full_scopes();
+    let not_running = |_: &GameId| false;
+    let call = |lib_ref: &LibrarySnapshot, method: &str, params: Value| {
+        execute_scoped(
+            &userdata,
+            lib_ref,
+            ScopedRequest {
+                source: "ext.art",
+                scopes,
+                method,
+                params,
+                hash: irori_extensions::sha256_hex,
+                running: &not_running,
+                selected_keys: &[],
+                files: Some(&files),
+            },
+        )
+    };
+
+    // 1. Set cover succeeds; attempting to overwrite user-owned logo is skipped
+    let Operation::Reply(r1) = call(
+        &lib,
+        "host.library.set_art",
+        json!({"items": [
+            {"key": "steam:501", "kind": "cover", "source": {"handle": grant.id, "rel": "cover.png"}},
+            {"key": "steam:501", "kind": "logo", "source": {"handle": grant.id, "rel": "cover.png"}}
+        ]}),
+    ).unwrap() else { panic!("reply"); };
+    assert_eq!(r1["updated"], 1);
+    assert_eq!(r1["skipped"], 1);
+    assert!(
+        userdata.snapshot().overrides["steam:501"]
+            .art_cover
+            .is_some()
+    );
+    assert_eq!(
+        userdata.snapshot().overrides["steam:501"]
+            .art_logo
+            .as_deref(),
+        Some("/user/logo.png")
+    );
+
+    // 2. Invalid magic bytes rejected
+    assert!(call(&lib, "host.library.set_art", json!({"key": "steam:501", "kind": "hero", "source": {"handle": grant.id, "rel": "bad.png"}})).is_err());
+
+    // 3. Reverting owned cover via null succeeds; reverting user logo is skipped
+    let Operation::Reply(r2) = call(
+        &lib,
+        "host.library.set_art",
+        json!({"key": "steam:501", "kind": "cover", "source": null}),
+    )
+    .unwrap() else {
+        panic!("reply");
+    };
+    assert_eq!(r2["updated"], 1);
+    assert!(
+        userdata.snapshot().overrides["steam:501"]
+            .art_cover
+            .is_none()
+    );
+    let Operation::Reply(r3) = call(
+        &lib,
+        "host.library.set_art",
+        json!({"key": "steam:501", "kind": "logo", "source": null}),
+    )
+    .unwrap() else {
+        panic!("reply");
+    };
+    assert_eq!(r3["skipped"], 1);
+
+    // 4. Undo restores cover
+    let Operation::Reply(u) = call(&lib, "host.library.undo", json!({})).unwrap() else {
+        panic!("reply");
+    };
+    assert_eq!(u["undone"], true);
+    assert!(
+        userdata.snapshot().overrides["steam:501"]
+            .art_cover
+            .is_some()
+    );
+
+    // 5. add_local returns Operation::AddLocal (wired to SideloadBridge in services) + undo returns RemoveLocal
+    let Operation::AddLocal { title, path, label } = call(
+        &lib,
+        "host.library.add_local",
+        json!({"title": "Hades Local", "handle": grant.id, "rel": "hades.exe"}),
+    )
+    .unwrap() else {
+        panic!("expected Operation::AddLocal");
+    };
+    assert_eq!(title, "Hades Local");
+    assert!(path.ends_with("hades.exe"));
+    let _undo_id = record_local_add_undo("ext.art", &label, "sl-hades").unwrap();
+    let Operation::RemoveLocal { app_name, .. } =
+        call(&lib, "host.library.undo", json!({})).unwrap()
+    else {
+        panic!("expected Operation::RemoveLocal");
+    };
+    assert_eq!(app_name, "sl-hades");
+
+    // 6. find_by_path respects PIN-locked hidden games
+    let Operation::Reply(f_open) = call(
+        &lib,
+        "host.library.find_by_path",
+        json!({"handle": grant.id}),
+    )
+    .unwrap() else {
+        panic!("reply");
+    };
+    assert_eq!(f_open["matches"].as_array().unwrap().len(), 2);
+    lib.hidden_locked = true;
+    let Operation::Reply(f_locked) = call(
+        &lib,
+        "host.library.find_by_path",
+        json!({"handle": grant.id}),
+    )
+    .unwrap() else {
+        panic!("reply");
+    };
+    assert_eq!(f_locked["matches"].as_array().unwrap().len(), 1);
 }

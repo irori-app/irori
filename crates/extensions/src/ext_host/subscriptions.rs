@@ -115,7 +115,7 @@ impl ExtHostManager {
             .collect()
     }
 
-    pub(crate) fn subscribers(&self, event: &str) -> Vec<ExtensionManifest> {
+    pub fn subscribers(&self, event: &str) -> Vec<ExtensionManifest> {
         if self.is_suppressed() {
             return Vec::new();
         }

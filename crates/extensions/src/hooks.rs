@@ -6,6 +6,7 @@ pub mod feed;
 pub mod game_events;
 pub mod launch;
 pub mod metadata;
+pub mod metadata_v2;
 pub(crate) mod query;
 
 use std::collections::BTreeMap;

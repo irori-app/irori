@@ -74,6 +74,12 @@ pub(crate) enum UndoKind {
     AchievementsSet {
         before: BTreeMap<String, Option<Vec<ExtAchievementDef>>>,
     },
+    ArtSet {
+        before: Vec<super::art_local::ArtUndoItem>,
+    },
+    LocalGameAdd {
+        app_name: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -379,11 +385,15 @@ pub(crate) fn apply_batch(
     }))
 }
 
-pub(crate) fn undo(userdata: &UserDataService, ext_id: &str, params: Value) -> Result<Value> {
+pub(crate) fn undo(
+    userdata: &UserDataService,
+    ext_id: &str,
+    params: Value,
+) -> Result<super::Operation> {
     let Some(entry) =
         ExtensionUndoLedger::pop(ext_id, params.get("undo_id").and_then(Value::as_str))?
     else {
-        return Ok(json!({ "undone": false }));
+        return Ok(super::Operation::Reply(json!({ "undone": false })));
     };
     let (id, label) = (entry.id, entry.label);
     match entry.kind {
@@ -445,8 +455,18 @@ pub(crate) fn undo(userdata: &UserDataService, ext_id: &str, params: Value) -> R
         UndoKind::AchievementsSet { before } => {
             super::live_achievements::restore_ext_sets(ext_id, before)?
         }
+        UndoKind::ArtSet { before } => super::art_local::restore_art(userdata, before)?,
+        UndoKind::LocalGameAdd { app_name } => {
+            return Ok(super::Operation::RemoveLocal {
+                app_name,
+                undo_id: id,
+                label,
+            });
+        }
     }
-    Ok(json!({ "undone": true, "id": id, "label": label }))
+    Ok(super::Operation::Reply(
+        json!({ "undone": true, "id": id, "label": label }),
+    ))
 }
 
 fn capture_snapshot(d: &UserData, k: &str) -> GameUndoSnapshot {

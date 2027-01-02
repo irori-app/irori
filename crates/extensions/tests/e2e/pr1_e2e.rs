@@ -427,3 +427,243 @@ async fn optional_permission_prompt_grants_and_denies_on_demand() -> Result<()> 
     h.ext_host.shutdown().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn pr2_real_worker_html_files_assets_hardware_images_emulators_and_metadata_v2() -> Result<()>
+{
+    use irori_extensions::hooks::metadata_v2::{
+        IdPattern, MatchBasis, MetadataCallStatus, MetadataFindHit, MetadataFindRequest,
+        MetadataRomHashes, is_unreachable_error, sanitize_description_html, verify_find_hits,
+    };
+    use irori_extensions::{
+        AuthPermissions, BrowserOpenHook, EmulatorsProvider, FileAccess, FileGrantTarget,
+        FileHandleGrant, FilePickKind, FilePickPermission, FilePickerHook, FilesPermissions,
+        HttpBroker, ImagesPermissions, OAuthCallbackHook, SaveAsHook,
+    };
+
+    // 1. Metadata v2 pure contracts: IdPattern, sanitize_description_html, verify_find_hits, unreachable
+    let pat = IdPattern::compile(r"\b(?:SLUS|SCUS)-\d{5}\b", "SLUS-12345")?;
+    assert_eq!(pat.extract_unique("Play SLUS_12345 today"), None);
+    assert_eq!(
+        pat.extract_unique("Game_SLUS-12345_v1"),
+        Some("SLUS-12345".into())
+    );
+    assert_eq!(pat.extract_unique("SLUS-12345 and SCUS-99999"), None);
+    assert!(IdPattern::compile(r"\bA-\d{5}\b", "A-12345").is_err());
+    assert!(IdPattern::compile(r"\bSLUS-.*\b", "SLUS-12345").is_err());
+    assert!(IdPattern::compile(r"\bSLUS-\d{2}\b", "SLUS-12").is_err());
+
+    assert_eq!(
+        sanitize_description_html("<p>Hello <b>World</b><br/></p>")?,
+        "<p>Hello <b>World</b><br/></p>"
+    );
+    assert!(sanitize_description_html("<p onclick=\"x\">bad</p>").is_err());
+    assert!(sanitize_description_html("<script>alert(1)</script>").is_err());
+    assert!(sanitize_description_html("<p>\u{202e}rtl</p>").is_err());
+
+    let mut req = MetadataFindRequest {
+        title: "Doom".into(),
+        year: Some(2016),
+        hashes: Some(MetadataRomHashes {
+            crc32: Some("abcd1234".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    req.ids.insert("steam".into(), "379720".into());
+    let checked = verify_find_hits(
+        &req,
+        vec![
+            MetadataFindHit {
+                id: "1".into(),
+                title: "Doom".into(),
+                year: Some(1993),
+                matched_by: Some(MatchBasis::ExactTitle),
+                matched_value: None,
+            },
+            MetadataFindHit {
+                id: "2".into(),
+                title: "Doom".into(),
+                year: Some(2016),
+                matched_by: Some(MatchBasis::ExactTitle),
+                matched_value: None,
+            },
+            MetadataFindHit {
+                id: "3".into(),
+                title: "Other".into(),
+                year: None,
+                matched_by: Some(MatchBasis::Id),
+                matched_value: Some("999999".into()),
+            },
+            MetadataFindHit {
+                id: "4".into(),
+                title: "Rom".into(),
+                year: None,
+                matched_by: Some(MatchBasis::Hash),
+                matched_value: Some("ABCD1234".into()),
+            },
+        ],
+    );
+    assert_eq!(checked[0].matched_by, Some(MatchBasis::Title));
+    assert_eq!(checked[1].matched_by, Some(MatchBasis::ExactTitle));
+    assert_eq!(checked[2].matched_by, Some(MatchBasis::Title));
+    assert_eq!(checked[3].matched_by, Some(MatchBasis::Hash));
+    assert!(is_unreachable_error("HTTP 503 service unavailable"));
+
+    // 2. Real irori-ext-host worker exercising PR 2 ops end-to-end
+    let h = TestHarness::new()?;
+    let caps = h.ext_host.host_capabilities().context("caps")?;
+    let _broker: &Arc<HttpBroker> = caps.http_broker();
+    let work_dir = h._tmp.path().join("workspace").join("roms");
+    std::fs::create_dir_all(&work_dir)?;
+    let work_dir_c = work_dir.clone();
+    let picker: FilePickerHook = Arc::new(move |_, _| Some(work_dir_c.clone()));
+    let save_out = work_dir.join("saved.txt");
+    let save_c = save_out.clone();
+    let saver: SaveAsHook = Arc::new(move |_, _| Some(save_c.clone()));
+    caps.files().set_picker_hook(picker);
+    caps.files().set_save_as_hook(saver);
+    let browser: BrowserOpenHook = Arc::new(|_| Ok(()));
+    let oauth: OAuthCallbackHook =
+        Arc::new(|_, _, _| Box::pin(async { Ok(json!({ "code": "abc" })) }));
+    let emus: EmulatorsProvider = Arc::new(|| vec![json!({ "id": "snes9x", "name": "Snes9x" })]);
+    caps.set_browser_hook(browser);
+    caps.set_oauth_hook(oauth);
+    caps.set_emulators_provider(emus);
+
+    let ext_id = "community.pr2.all";
+    let m = manifest(
+        ext_id,
+        "1.0.0",
+        &[
+            "command.run",
+            "metadata.find",
+            "metadata.fetch",
+            "metadata.test",
+        ],
+        ExtensionPermissions {
+            hosts: vec!["https://*.example.org".into()],
+            files: FilesPermissions {
+                picks: vec![FilePickPermission {
+                    id: "roms".into(),
+                    purpose: "roms".into(),
+                    kind: FilePickKind::Folder,
+                    access: FileAccess::ReadWrite,
+                    grant: FileGrantTarget::SelfOnly,
+                }],
+                export: true,
+            },
+            auth: AuthPermissions {
+                web_login: false,
+                oauth: true,
+            },
+            system_hardware: true,
+            images: ImagesPermissions {
+                palette: true,
+                render: true,
+            },
+            library_read_scopes: vec![
+                irori_extensions::LibraryReadScope::Games,
+                irori_extensions::LibraryReadScope::Emulators,
+            ],
+            ..Default::default()
+        },
+    );
+    h.install_and_register(
+        m,
+        r#"
+            irori.registerHook("command.run", async () => {
+                const doc = irori.html.parse('<section id="m"><h1 data-id="7">Title &amp; More</h1><li class="x">One</li></section>');
+                const picked = await irori.files.pick({ purpose: "roms" });
+                await irori.files.writeText({ handle: picked.handle, rel: "a.txt", text: "hi" });
+                const rd = await irori.files.readText({ handle: picked.handle, rel: "a.txt" });
+                const hw = await irori.system.hardware();
+                const emus = await irori.emulators.list();
+                const asset = await irori.assets.readText({ path: "hello.txt" });
+                const pal = await irori.images.palette({ asset: "px.png", count: 2 });
+                const oauth = await irori.auth.oauth({ url: "https://auth.example.org/authorize" });
+                return {
+                    h1: doc.text('#m > h1'),
+                    attr: doc.attr('h1[data-id]', 'data-id'),
+                    rd: rd.text,
+                    os: hw.os,
+                    emu: emus.emulators[0].id,
+                    asset: asset.text,
+                    color: pal.colors[0],
+                    code: oauth.code,
+                };
+            });
+            irori.registerHook("metadata.find", () => ({
+                hits: [{ id: "m1", title: "Doom", year: 2016, matched_by: "exact_title" }]
+            }));
+            irori.registerHook("metadata.fetch", () => ({
+                title: "Doom",
+                description_html: "<p>Good <b>game</b></p>"
+            }));
+            irori.registerHook("metadata.test", () => {
+                throw new Error("HTTP 503 service unavailable");
+            });
+        "#,
+    )?;
+    // Seed bundle assets/
+    let bundle_assets = caps.layout().bundle_dir(ext_id).join("assets");
+    std::fs::create_dir_all(&bundle_assets)?;
+    std::fs::write(bundle_assets.join("hello.txt"), "bundled")?;
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        2,
+        2,
+        image::Rgba([0x40, 0x60, 0x80, 0xff]),
+    ))
+    .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+    std::fs::write(bundle_assets.join("px.png"), png)?;
+    caps.files()
+        .register_bundle_dir(ext_id, caps.layout().bundle_dir(ext_id));
+
+    let res = h
+        .ext_host
+        .invoke_hook_with_gesture(
+            &WorkerKey::default_slot(ext_id),
+            "command.run",
+            json!({}),
+            None,
+            Some(5000),
+            CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(res["h1"], "Title & More");
+    assert_eq!(res["attr"], "7");
+    assert_eq!(res["rd"], "hi");
+    assert!(res["os"].is_string());
+    assert_eq!(res["emu"], "snes9x");
+    assert_eq!(res["asset"], "bundled");
+    assert_eq!(res["color"], "#406080");
+    assert_eq!(res["code"], "abc");
+    let grants: Vec<FileHandleGrant> = caps.files().list_grants(ext_id);
+    assert_eq!(grants.len(), 1);
+
+    // Metadata v2 hooks + 503 unreachable does NOT trip kill-switch even after 4 calls
+    let found = h
+        .ext_host
+        .run_metadata_find(ext_id, &req, CancellationToken::new())
+        .await;
+    assert!(matches!(found, MetadataCallStatus::Ok(ref hits) if hits.len() == 1));
+    let fetched = h
+        .ext_host
+        .run_metadata_fetch(ext_id, "m1", CancellationToken::new())
+        .await;
+    assert!(
+        matches!(fetched, MetadataCallStatus::Ok(ref v) if v["description_html"] == "<p>Good <b>game</b></p>")
+    );
+    for _ in 0..4 {
+        let st = h
+            .ext_host
+            .run_metadata_test(ext_id, CancellationToken::new())
+            .await;
+        assert!(matches!(st, MetadataCallStatus::Unreachable(_)));
+    }
+    assert!(!h.ext_host.is_auto_disabled(ext_id));
+
+    h.ext_host.shutdown().await;
+    Ok(())
+}
