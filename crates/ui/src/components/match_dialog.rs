@@ -1,19 +1,21 @@
 //! Non-generic metadata and store-link match dialog shared across IGDB,
 //! Steam, HowLongToBeat, and VNDB match pickers.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use anyhow::Result;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, IntoElement, ObjectFit,
-    ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Subscription, Window,
-    div, rems,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
+    Styled as _, StyledImage as _, Subscription, Task, Window, div, rems,
 };
 
 use crate::BackendTask;
@@ -85,8 +87,15 @@ pub fn open_match_dialog(spec: MatchDialogSpec, window: &mut Window, cx: &mut Ap
     let heading = spec.labels.title.clone();
     let width = clamped_modal_width(spec.width_rems, window);
     let dialog = cx.new(|cx| MatchDialog::new(spec, window, cx));
-    crate::components::open_dialog(window, cx, move |d, _, _| {
-        d.title(heading.clone()).width(width).child(dialog.clone())
+    let focus = Cell::new(true);
+    crate::components::open_dialog(window, cx, move |d, window, cx| {
+        if focus.replace(false) {
+            dialog.update(cx, |m, cx| m.focus(window, cx));
+        }
+        d.title(heading.clone())
+            .width(width)
+            .on_ok(|_, _, _| false)
+            .child(dialog.clone())
     });
 }
 
@@ -96,6 +105,7 @@ struct MatchDialog {
     searching: bool,
     results: Option<Vec<MatchCandidate>>,
     image_cache: Option<Entity<LruImageCache>>,
+    search_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -130,10 +140,15 @@ impl MatchDialog {
             searching: false,
             results: None,
             image_cache,
+            search_task: None,
             _subscriptions: subscriptions,
         };
         this.run_search(window, cx);
         this
+    }
+
+    fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.focus_handle(cx).focus(window, cx);
     }
 
     fn run_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -145,7 +160,7 @@ impl MatchDialog {
         cx.notify();
         let task = (self.spec.on_search)(text, cx);
         let failed_title = self.spec.labels.search_failed_title.clone();
-        cx.spawn_in(window, async move |this, cx| {
+        self.search_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.searching = false;
@@ -158,8 +173,7 @@ impl MatchDialog {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn choose(&mut self, choice: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -353,6 +367,8 @@ impl Render for MatchDialog {
 
         v_flex()
             .gap_3()
+            // Keep Dialog's default `Confirm` (`enter`) from closing the match dialog.
+            .on_action(cx.listener(|_, _: &Confirm, _, _| {}))
             .when_some(self.spec.intro.clone(), |col, (headline, explain)| {
                 col.child(
                     v_flex()
@@ -509,5 +525,111 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(saved.load(Ordering::SeqCst), 1);
+    }
+
+    #[gpui_kit::test]
+    fn match_dialog_enter_in_search_keeps_dialog_open_and_submits_query(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let queries = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+        let queries_cb = Arc::clone(&queries);
+
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(800.), px(600.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| BlankView))
+                .expect("open test window")
+        });
+
+        let draw = |cx: &mut TestAppContext| {
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .expect("draw window");
+            cx.run_until_parked();
+        };
+        let has_dialog = |cx: &mut TestAppContext| {
+            cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+                .expect("check active dialog")
+        };
+
+        cx.update_window(handle, |_, window, cx| {
+            let spec = MatchDialogSpec {
+                id_prefix: "test-hltb",
+                initial_query: "Hollow Knight".into(),
+                width_rems: 32.0,
+                intro: None,
+                labels: MatchDialogLabels {
+                    title: SharedString::new_static("Change HowLongToBeat match"),
+                    search_placeholder: SharedString::new_static("Game name"),
+                    search_button: SharedString::new_static("Search"),
+                    searching: SharedString::new_static("Searching"),
+                    no_results: SharedString::new_static("None"),
+                    search_failed_title: SharedString::new_static("Failed"),
+                    save_failed_title: None,
+                    none_button: SharedString::new_static("Not listed"),
+                    automatic_button: SharedString::new_static("Automatic"),
+                },
+                none_value: "none".into(),
+                has_manual_override: false,
+                show_thumbnails: false,
+                on_search: Rc::new(move |query, _| {
+                    queries_cb.lock().push(query.clone());
+                    BackendTask::ready(Ok(vec![MatchCandidate {
+                        id: "42".into(),
+                        label: SharedString::from(format!("{query} (2025)")),
+                        subtitle: None,
+                        thumbnail_url: None,
+                        selected: false,
+                    }]))
+                }),
+                on_save: Rc::new(|_, _| BackendTask::ready(Ok(()))),
+                on_saved: None,
+            };
+            open_match_dialog(spec, window, cx);
+        })
+        .expect("open match dialog");
+        draw(cx);
+        draw(cx);
+
+        assert!(has_dialog(cx), "match dialog should be open");
+        assert_eq!(queries.lock().as_slice(), &["Hollow Knight".to_string()]);
+
+        let select_all = if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        };
+        cx.simulate_keystrokes(handle, select_all);
+        cx.simulate_input(handle, "Silksong");
+        draw(cx);
+        cx.simulate_keystrokes(handle, "enter");
+        draw(cx);
+        draw(cx);
+
+        assert!(
+            has_dialog(cx),
+            "pressing Enter in the search box must not close the match dialog"
+        );
+        assert_eq!(
+            queries.lock().as_slice(),
+            &["Hollow Knight".to_string(), "Silksong".to_string()]
+        );
+
+        cx.simulate_keystrokes(handle, "escape");
+        draw(cx);
+        assert!(
+            !has_dialog(cx),
+            "Escape should still close the match dialog"
+        );
     }
 }
