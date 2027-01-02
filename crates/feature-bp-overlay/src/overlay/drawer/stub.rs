@@ -9,6 +9,12 @@ pub(crate) fn is_open(_cx: &App) -> bool {
     false
 }
 
+pub(crate) fn window_handle(_cx: &App) -> Option<gpui_kit::AnyWindowHandle> {
+    None
+}
+
+pub(crate) fn refresh_if_open(_cx: &mut App) {}
+
 pub(crate) fn close(_cx: &mut App) {}
 
 pub(crate) fn dispatch_input(_input: GamepadInput, _cx: &mut App) -> bool {

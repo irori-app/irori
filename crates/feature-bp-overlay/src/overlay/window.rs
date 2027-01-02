@@ -16,7 +16,6 @@ use gpui_kit::{
 /// inflates Wayland layer-shell geometry). Opening the overlay view directly
 /// with zero client inset keeps the outer surface fully transparent and
 /// symmetrically sized to the compositor output.
-#[cfg(any(target_os = "linux", windows, test))]
 pub(super) fn open_overlay_window<V: gpui_kit::Render>(
     options: WindowOptions,
     cx: &mut App,
@@ -31,6 +30,20 @@ pub(super) fn open_overlay_window<V: gpui_kit::Render>(
     })?;
     let view = built.ok_or_else(|| anyhow::anyhow!("overlay window builder did not run"))?;
     Ok((handle.into(), view))
+}
+
+/// Open a frameless, transparent, click-through passive HUD window (achievement
+/// toasts and volume indicator). Sets an empty input region so pointer and
+/// touch input passes straight through to the game underneath.
+pub(super) fn open_passive_overlay_window<V: gpui_kit::Render>(
+    options: WindowOptions,
+    cx: &mut App,
+    build: impl FnOnce(&mut gpui_kit::Window, &mut App) -> gpui_kit::Entity<V>,
+) -> anyhow::Result<(AnyWindowHandle, gpui_kit::Entity<V>)> {
+    open_overlay_window(options, cx, |window, cx| {
+        window.set_input_region(Some(&[]));
+        build(window, cx)
+    })
 }
 
 /// Build non-activating, transparent, non-resizable [`WindowOptions`] for

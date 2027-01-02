@@ -36,17 +36,29 @@ fn count_true(flags: &[bool]) -> usize {
 fn achievement_details_changed(app: &AppSettings) -> bool {
     let (a, d) = (&app.achievement_toast, &default_app().achievement_toast);
     (
+        a.mode,
+        a.place,
+        a.sound,
+        a.over_native_overlays,
         a.show_game,
         a.show_description,
         a.show_rarity,
         a.show_progress,
         a.show_points,
+        a.show_group,
+        a.show_kind,
     ) != (
+        d.mode,
+        d.place,
+        d.sound,
+        d.over_native_overlays,
         d.show_game,
         d.show_description,
         d.show_rarity,
         d.show_progress,
         d.show_points,
+        d.show_group,
+        d.show_kind,
     )
 }
 
@@ -129,11 +141,17 @@ pub fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
         "gamescope.iroriEnabled" => app.game.gamescope.enabled = def.game.gamescope.enabled,
         "panel.achievement-details" => {
             let (a, d) = (&mut app.achievement_toast, &def.achievement_toast);
+            a.mode = d.mode;
+            a.place = d.place;
+            a.sound = d.sound;
+            a.over_native_overlays = d.over_native_overlays;
             a.show_game = d.show_game;
             a.show_description = d.show_description;
             a.show_rarity = d.show_rarity;
             a.show_progress = d.show_progress;
             a.show_points = d.show_points;
+            a.show_group = d.show_group;
+            a.show_kind = d.show_kind;
         }
         "panel.default-detail-rows" => app.ui.hidden_detail_rows.clear(),
         "panel.store-sandbox" => app.store_sandbox.clear(),

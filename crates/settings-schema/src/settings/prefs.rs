@@ -201,40 +201,6 @@ pub enum SunshineGames {
     Favourites,
 }
 
-/// How unlocks show while a game runs (`iroriAchievementToast`), with
-/// `iroriAchievementNotices` on: a card in a corner above the game, with
-/// the achievement's name and the lines chosen here.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct AchievementToastPrefs {
-    /// Show the card above the game. Off, or where nothing can show above
-    /// it, unlocks are announced as a notice (on the desktop while Irori is
-    /// in the background).
-    pub over_game: bool,
-    /// The game's title.
-    pub show_game: bool,
-    pub show_description: bool,
-    /// The share of players who have it.
-    pub show_rarity: bool,
-    /// How many of the game's achievements are unlocked now.
-    pub show_progress: bool,
-    /// What it is worth, for stores whose achievements have points.
-    pub show_points: bool,
-}
-
-impl Default for AchievementToastPrefs {
-    fn default() -> Self {
-        Self {
-            over_game: true,
-            show_game: false,
-            show_description: true,
-            show_rarity: true,
-            show_progress: true,
-            show_points: false,
-        }
-    }
-}
-
 /// Single-button action triggered by holding Guide and pressing a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OverlayChordAction {

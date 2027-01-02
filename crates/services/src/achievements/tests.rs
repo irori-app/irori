@@ -179,27 +179,105 @@ fn tracks_beaten_and_mastered_flags() {
 }
 
 #[test]
-fn live_poll_interval_uses_fast_xbox_cadence_with_backoff() {
+fn live_poll_interval_uses_fast_cadence_with_backoff() {
     assert_eq!(
-        live_poll_interval(Runner::Xbox, Source::Store, false),
+        live_poll_interval(Runner::Xbox, Source::Store, 0),
         LIVE_XBOX_OK
     );
     assert_eq!(
-        live_poll_interval(Runner::Xbox, Source::Store, true),
+        live_poll_interval(Runner::Xbox, Source::Store, 1),
         LIVE_XBOX_RETRY
     );
     assert_eq!(
-        live_poll_interval(Runner::Xbox, Source::Files, false),
+        live_poll_interval(Runner::Xbox, Source::Files, 0),
         LIVE_FILES
     );
     assert_eq!(
-        live_poll_interval(Runner::Legendary, Source::Store, false),
-        LIVE_STORE
+        live_poll_interval(Runner::Steam, Source::Store, 0),
+        LIVE_STEAM_AURELIA_OK
     );
     assert_eq!(
-        live_poll_interval(Runner::Legendary, Source::Store, true),
+        live_poll_interval(Runner::Steam, Source::Store, 1),
+        LIVE_STEAM_AURELIA_RETRY
+    );
+    assert_eq!(
+        live_poll_interval(Runner::Legendary, Source::Store, 0),
+        LIVE_EPIC_OK
+    );
+    assert_eq!(
+        live_poll_interval(Runner::Legendary, Source::Store, 1),
+        std::time::Duration::from_secs(60)
+    );
+    assert_eq!(
+        live_poll_interval(Runner::Legendary, Source::Store, 4),
+        LIVE_EPIC_MAX
+    );
+    assert_eq!(
+        live_poll_interval(Runner::GameJolt, Source::Store, 0),
         LIVE_STORE
     );
+}
+
+#[test]
+fn native_unlock_overlay_detection_avoids_duplicate_popups() {
+    let steam_stats =
+        irori_core::AchievementSignal::Files(vec!["/steam/UserGameStats_1_620.bin".into()]);
+    assert!(has_native_unlock_overlay(
+        &Runner::Steam,
+        &steam_stats,
+        false,
+        false
+    ));
+    assert!(!has_native_unlock_overlay(
+        &Runner::Steam,
+        &irori_core::AchievementSignal::None,
+        false,
+        false
+    ));
+    assert!(has_native_unlock_overlay(
+        &Runner::Xbox,
+        &irori_core::AchievementSignal::None,
+        false,
+        true
+    ));
+    assert!(!has_native_unlock_overlay(
+        &Runner::Xbox,
+        &irori_core::AchievementSignal::None,
+        false,
+        false
+    ));
+    assert!(has_native_unlock_overlay(
+        &Runner::Emulation,
+        &irori_core::AchievementSignal::None,
+        false,
+        false
+    ));
+    assert!(!has_native_unlock_overlay(
+        &Runner::Emulation,
+        &irori_core::AchievementSignal::None,
+        true,
+        false
+    ));
+    let rpcs3 = irori_core::AchievementSignal::Files(vec!["/rpcs3/trophy/TROPUSR.DAT".into()]);
+    let xenia = irori_core::AchievementSignal::Files(vec!["/xenia/4D5307E6.gpd".into()]);
+    assert!(has_native_unlock_overlay(
+        &Runner::Emulation,
+        &rpcs3,
+        false,
+        false
+    ));
+    assert!(!has_native_unlock_overlay(
+        &Runner::Emulation,
+        &xenia,
+        false,
+        false
+    ));
+    assert!(!has_native_unlock_overlay(
+        &Runner::Gog,
+        &irori_core::AchievementSignal::Events,
+        false,
+        true
+    ));
 }
 
 #[tokio::test]

@@ -14,7 +14,7 @@ mod render;
 mod rows;
 pub(crate) mod state;
 #[cfg(any(target_os = "linux", test))]
-mod surface;
+pub(super) mod surface;
 mod system_panes;
 #[cfg(test)]
 mod tests;
@@ -143,6 +143,23 @@ pub(crate) fn is_open(cx: &App) -> bool {
         .is_some_and(|g| g.open.is_some())
 }
 
+/// Live GPUI handle of the open overlay drawer window, if any.
+pub(crate) fn window_handle(cx: &App) -> Option<AnyWindowHandle> {
+    cx.try_global::<DrawerGlobal>()
+        .and_then(|g| g.open.as_ref().map(|o| o.window))
+}
+
+/// Notify the open drawer view to repaint (for example when an achievement
+/// toast arrives or advances while the drawer is open).
+pub(crate) fn refresh_if_open(cx: &mut App) {
+    if let Some(view) = cx
+        .try_global::<DrawerGlobal>()
+        .and_then(|g| g.open.as_ref().map(|o| o.view.clone()))
+    {
+        view.update(cx, |_, cx| cx.notify());
+    }
+}
+
 #[cfg(windows)]
 pub(crate) use windows::close;
 
@@ -167,7 +184,12 @@ fn remove_window(handle: AnyWindowHandle, cx: &mut App) {
 }
 
 #[cfg(target_os = "linux")]
-fn notify_gamescope_overlay(game: &GameId, x11_window: Option<u32>, active: bool, cx: &App) {
+pub(crate) fn notify_gamescope_overlay(
+    game: &GameId,
+    x11_window: Option<u32>,
+    active: bool,
+    cx: &App,
+) {
     if x11_window.is_none() || !irori_core::platform::in_gamescope_session() {
         return;
     }

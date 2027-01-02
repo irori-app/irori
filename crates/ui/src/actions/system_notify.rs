@@ -353,8 +353,16 @@ fn finished_downloads_text(finished: &[(GameId, String)]) -> SharedString {
 
 /// Show `notice` on the desktop when Irori is in the background.
 pub(crate) fn notice(notice: &Notice, cx: &mut App) {
+    notice_with_art(notice, None, cx);
+}
+
+/// Show `notice` on the desktop when Irori is in the background, optionally
+/// preferring `art_override` (such as an unlocked achievement badge) over the
+/// game's cover art. Returns `true` when delivered to the OS notification
+/// service.
+pub(crate) fn notice_with_art(notice: &Notice, art_override: Option<String>, cx: &mut App) -> bool {
     if !in_background(cx) {
-        return;
+        return false;
     }
     let (title, message) = notice_text(notice);
     let glyph = look::glyph(notice).filter(|_| emoji_on(cx));
@@ -391,7 +399,9 @@ pub(crate) fn notice(notice: &Notice, cx: &mut App) {
         category: look::category(notice),
         low_priority: look::low_priority(notice),
         sound: look::is_finished_download(notice),
-        art: notice.game.as_ref().and_then(|id| art_url(id, cx)),
+        art: art_override
+            .filter(|s| !s.is_empty())
+            .or_else(|| notice.game.as_ref().and_then(|id| art_url(id, cx))),
     };
     if look::is_finished_download(notice)
         && let Some(id) = notice.game.clone()
@@ -420,6 +430,7 @@ pub(crate) fn notice(notice: &Notice, cx: &mut App) {
         }
     }
     show(post, cx);
+    true
 }
 
 /// The log of a game's launches, in its settings; Steam games have none of

@@ -641,6 +641,15 @@ impl SteamStore {
         } else {
             None
         };
+        let uses_host_steam = resolved.flags.iter().any(|f| f == "--steam" || f == "host");
+        {
+            let mut standalone = self.aurelia_standalone_apps.write();
+            if uses_host_steam {
+                standalone.remove(&game.app_name);
+            } else {
+                standalone.insert(game.app_name.clone());
+            }
+        }
         let command = client.play_command_with_flags(app_id, &resolved.flags, proton.as_deref());
         Ok(Some(LaunchPlan {
             command,

@@ -21,6 +21,7 @@ use x11rb::{
     errors::ConnectionError,
     properties::{WmHints, WmSizeHints},
     protocol::{
+        shape::{self, ConnectionExt as _},
         sync,
         xinput::{self, ConnectionExt as _},
         xproto::{self, ClientMessageEvent, ConnectionExt, TranslateCoordinatesReply},
@@ -2074,6 +2075,54 @@ impl PlatformWindow for X11Window {
             )
             .log_err();
         }
+    }
+
+    fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
+        let scale_factor = self.0.state.borrow().scale_factor;
+        match region {
+            Some(rects) => {
+                let x_rects: Vec<xproto::Rectangle> = rects
+                    .iter()
+                    .map(|rect| {
+                        let scaled = rect.to_device_pixels(scale_factor);
+                        xproto::Rectangle {
+                            x: scaled.origin.x.0.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
+                            y: scaled.origin.y.0.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
+                            width: scaled.size.width.0.clamp(0, u16::MAX as i32) as u16,
+                            height: scaled.size.height.0.clamp(0, u16::MAX as i32) as u16,
+                        }
+                    })
+                    .collect();
+                check_reply(
+                    || "X11 ShapeRectangles for input region failed.",
+                    self.0.xcb.shape_rectangles(
+                        shape::SO::SET,
+                        shape::SK::INPUT,
+                        xproto::ClipOrdering::UNSORTED,
+                        self.0.x_window,
+                        0,
+                        0,
+                        &x_rects,
+                    ),
+                )
+                .log_err();
+            }
+            None => {
+                check_reply(
+                    || "X11 ShapeMask to reset input region failed.",
+                    self.0.xcb.shape_mask(
+                        shape::SO::SET,
+                        shape::SK::INPUT,
+                        self.0.x_window,
+                        0,
+                        0,
+                        x11rb::NONE,
+                    ),
+                )
+                .log_err();
+            }
+        }
+        xcb_flush(&self.0.xcb);
     }
 
     fn request_decorations(&self, mut decorations: gpui::WindowDecorations) {

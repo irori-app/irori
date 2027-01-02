@@ -27,11 +27,13 @@ pub use notice::show_unlocks;
 pub use window::take_foreground;
 
 use std::rc::Rc;
+use std::time::Instant;
 
-use gpui_kit::{App, Global};
+use gpui_kit::{App, DisplayId, Global};
 use irori_core::GameId;
+use irori_settings_schema::AchievementToastPlace;
 
-use model::Toasts;
+use model::{Toast, Toasts};
 
 type ShowIrori = Rc<dyn Fn(&mut App)>;
 
@@ -47,6 +49,9 @@ struct OverlayState {
     notice: Option<notice::Shown>,
     toasts_running: bool,
     toast_turn: u64,
+    toast_started_at: Option<Instant>,
+    toast_game: Option<GameId>,
+    toast_display_id: Option<DisplayId>,
     /// Non-activating live in-game OSK window (Wayland layer-shell / X11 popup).
     live_osk: Option<osk::LiveOsk>,
 }
@@ -133,7 +138,22 @@ pub(crate) fn toasts(cx: &mut App) -> &mut Toasts {
     &mut state(cx).toasts
 }
 
-/// Show queued unlock notices one after another over the game.
+pub(crate) fn active_toast_snapshot(
+    cx: &App,
+) -> Option<(Toast, usize, Instant, AchievementToastPlace, u64)> {
+    let s = cx.try_global::<OverlayState>()?;
+    let toast = s.toasts.current()?.clone();
+    let waiting = s.toasts.waiting();
+    let started_at = s.toast_started_at.unwrap_or_else(Instant::now);
+    let place = cx
+        .try_global::<irori_ui::Models>()
+        .map(|m| m.settings.read(cx).app.achievement_toast.place)
+        .unwrap_or_default();
+    Some((toast, waiting, started_at, place, s.toast_turn))
+}
+
+/// Show queued unlock notices one after another over the game using V2 exact
+/// slot durations (`4200 ms` common, `6000 ms` rare).
 pub(crate) fn start_toasts(cx: &mut App) {
     refresh_toasts(cx);
     let s = state(cx);
@@ -141,10 +161,16 @@ pub(crate) fn start_toasts(cx: &mut App) {
         return;
     }
     s.toasts_running = true;
+    begin_current_toast(cx);
     cx.spawn(async move |cx| {
         loop {
-            let turn = cx.update(|cx| state(cx).toast_turn);
-            cx.background_executor().timer(notice::TOAST_TIME).await;
+            let (turn, is_rare) = cx.update(|cx| {
+                let s = state(cx);
+                (s.toast_turn, s.toasts.current().is_some_and(|t| t.is_rare))
+            });
+            cx.background_executor()
+                .timer(irori_ui_dialogs::achievement_toast_pose::toast_slot_duration(is_rare))
+                .await;
             let more = cx.update(|cx| {
                 if state(cx).toast_turn == turn {
                     advance_toast(cx)
@@ -161,25 +187,51 @@ pub(crate) fn start_toasts(cx: &mut App) {
     .detach();
 }
 
-pub(crate) fn next_toast(cx: &mut App) {
-    cx.defer(|cx| {
-        advance_toast(cx);
-    });
+fn begin_current_toast(cx: &mut App) {
+    let Some(toast) = state(cx).toasts.current().cloned() else {
+        return;
+    };
+    let s = state(cx);
+    s.toast_turn = s.toast_turn.saturating_add(1);
+    let turn = s.toast_turn;
+    s.toast_started_at = Some(Instant::now());
+    let game = s.toast_game.clone();
+    let display_id = s.toast_display_id;
+    let prefs = cx
+        .try_global::<irori_ui::Models>()
+        .map(|m| m.settings.read(cx).app.achievement_toast.clone())
+        .unwrap_or_default();
+    if let Some(game) = game.as_ref()
+        && !notice::ensure_window_for_current(game, prefs.place, display_id, cx)
+    {
+        tracing::debug!("achievement toast overlay window could not be updated");
+    }
+    if !toast.image.is_empty() {
+        notice::prefetch_active_art(toast.image.clone(), turn, cx);
+    }
+    irori_ui_bigpicture::nav_sound::play_achievement(toast.is_rare, prefs.sound, cx);
+    refresh_toasts(cx);
 }
 
 fn advance_toast(cx: &mut App) -> bool {
     let s = state(cx);
-    s.toast_turn += 1;
+    s.toast_turn = s.toast_turn.saturating_add(1);
     let more = s.toasts.advance();
-    if !more && let Some(shown) = s.notice.take() {
-        notice::close(shown, cx);
+    if !more {
+        s.toast_started_at = None;
+        if let Some(shown) = s.notice.take() {
+            notice::close(shown, cx);
+        }
+        refresh_toasts(cx);
+        return false;
     }
-    refresh_toasts(cx);
-    more
+    begin_current_toast(cx);
+    true
 }
 
-fn refresh_toasts(cx: &mut App) {
+pub(super) fn refresh_toasts(cx: &mut App) {
     if let Some(view) = state(cx).notice.as_ref().map(|n| n.view.clone()) {
         view.update(cx, |_, cx| cx.notify());
     }
+    drawer::refresh_if_open(cx);
 }

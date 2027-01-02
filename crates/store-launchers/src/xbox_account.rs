@@ -730,7 +730,7 @@ impl XboxAccount {
 /// An Xbox achievement as Irori shows it.
 fn map_achievement(a: &irori_xbox_api::Achievement) -> Achievement {
     let icon = a.icon().unwrap_or_default();
-    let rarity = a.rarity.as_ref();
+    let rarity: Option<&irori_xbox_api::model::Rarity> = a.rarity.as_ref();
     Achievement {
         id: a.id.clone(),
         key: a.id.clone(),

@@ -107,6 +107,13 @@ pub fn candidate_names(cue: Cue) -> &'static [&'static str] {
             "deck_ui_misc_01.wav",
         ],
         Cue::Launch => &["launch.wav", "deck_ui_launch_game.wav", "confirm.wav"],
+        Cue::Achievement => &["achievement.wav", "deck_ui_achievement_toast.wav"],
+        Cue::AchievementRare => &[
+            "achievement_rare.wav",
+            "achievement-rare.wav",
+            "achievement.wav",
+            "deck_ui_achievement_toast.wav",
+        ],
     }
 }
 

@@ -175,6 +175,7 @@ impl OverlayDrawerView {
                     )
                 })
                 .children(hud_warning)
+                .children(super::super::notice::render_in_drawer(window, cx))
                 .child(body)
                 .children(status)
                 .child(footer);

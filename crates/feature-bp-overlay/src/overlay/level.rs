@@ -53,8 +53,9 @@ struct LevelView {
 }
 
 impl Render for LevelView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        window.set_rem_size(theme.font_size);
         let (icon, text) = if self.volume.muted {
             (IconName::VolumeX, t("bigpicture.overlay.muted"))
         } else {
@@ -67,6 +68,7 @@ impl Render for LevelView {
             .id("irori-volume-level")
             .role(Role::Status)
             .aria_label(t("bigpicture.overlay.system_volume"))
+            .font_family(theme.font_family.clone())
             .size_full()
             .px_4()
             .gap_3()
@@ -131,14 +133,16 @@ fn open(volume: Volume, cx: &mut App) -> Result<(AnyWindowHandle, Entity<LevelVi
             Anchor::TOP,
             (px(TOP), px(0.), px(0.), px(0.)),
         );
-        if let Ok(opened) = gpui_kit::open_window(options(layer, cx), cx, build) {
+        if let Ok(opened) =
+            super::window::open_passive_overlay_window(options(layer, cx), cx, build)
+        {
             return Ok(opened);
         }
         // Without layer-shell a window would take the focus from the game
         // to come above it; the level isn't worth that.
         anyhow::bail!("the volume level needs layer-shell on Wayland");
     }
-    gpui_kit::open_window(options(WindowKind::PopUp, cx), cx, build)
+    super::window::open_passive_overlay_window(options(WindowKind::PopUp, cx), cx, build)
 }
 
 /// Show `volume` over the game (again), for [`SHOWN_FOR`].
