@@ -10,7 +10,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, Img, InteractiveElement as _, IntoElement as _, ObjectFit,
-    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _,
+    ParentElement as _, Rems, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, px, relative, rems,
 };
 use irori_extensions::ui_slot::surface::{
@@ -28,71 +28,65 @@ use irori_ui::surface::hairline_color;
 use serde_json::{Value, json};
 
 use super::{
-    ExtSurfaceEvent as Ev, RenderCtx, emit, hrow, icon_el, on_emit, pill_chip, resolve_game,
-    resolve_image, slot_eid, tone_fg, tone_pill, txt_sm, vcol,
+    ExtSurfaceEvent as Ev, RenderCtx, emit, hrow, icon_el, on_emit, resolve_game, resolve_image,
+    slot_eid, tone_fg, tone_pill, txt_sm, vcol,
 };
 
+pub(super) fn pill_chip(
+    id: String,
+    sel: bool,
+    icon: Option<&str>,
+    label: String,
+    expand: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let t = cx.theme();
+    let (bc, bg, fg) = if sel {
+        (t.primary.opacity(0.5), t.primary.opacity(0.16), t.primary)
+    } else {
+        (hairline_color(cx), t.transparent, t.muted_foreground)
+    };
+    h_flex()
+        .id(slot_eid(id))
+        .when(expand, |e| e.flex_1().w_0().min_w_0().justify_center())
+        .px(rems(0.55))
+        .py(rems(0.28))
+        .rounded_full()
+        .gap(rems(0.3))
+        .items_center()
+        .text_xs()
+        .font_medium()
+        .when(!expand, |e| e.border_1().border_color(bc))
+        .bg(bg)
+        .text_color(fg)
+        .when_some(icon, |r, ic| {
+            r.child(icon_el(surface_icon_name(ic), false, fg))
+        })
+        .child(label)
+}
+
 pub(crate) fn surface_icon_name(name: &str) -> I {
-    match name {
-        "alert" | "alert-circle" => I::CircleAlert,
-        "alert-triangle" => I::TriangleAlert,
-        "archive" | "file" => I::FileArchive,
-        "arrow-left" | "chevron-left" => I::ChevronLeft,
-        "arrow-right" | "chevron-right" => I::ChevronRight,
-        "chevron-down" | "arrow-down" => I::ChevronDown,
-        "chevron-up" | "arrow-up" => I::ChevronUp,
-        "award" | "trophy" => I::Trophy,
-        "check" | "check-circle" => I::Check,
-        "clock" | "calendar" => I::Clock,
-        "cloud" => I::Cloud,
-        "copy" => I::Copy,
-        "database" | "server" => I::Database,
-        "download" => I::Download,
-        "edit" => I::Pencil,
-        "external-link" | "globe" => I::ExternalLink,
-        "eye" => I::Eye,
-        "filter" => I::ListFilter,
-        "folder" | "folder-open" | "folder-plus" => I::FolderOpen,
-        "gamepad" => I::Gamepad2,
-        "grid" => I::LayoutGrid,
-        "hard-drive" => I::HardDrive,
-        "heart" => I::Heart,
-        "help" => I::CircleQuestionMark,
-        "home" => I::House,
-        "image" => I::Image,
-        "info" => I::Info,
-        "layers" => I::Layers,
-        "library" => I::LibraryBig,
-        "link" => I::Link,
-        "list" => I::List,
-        "lock" => I::Lock,
-        "minus" => I::Minus,
-        "monitor" => I::Monitor,
-        "news" | "rss" => I::Newspaper,
-        "palette" => I::Palette,
-        "pause" => I::Pause,
-        "pin" => I::Pin,
-        "play" => I::Play,
-        "plus" => I::Plus,
-        "refresh" | "sync" => I::RefreshCw,
-        "save" => I::Save,
-        "search" => I::Search,
-        "settings" | "cog" | "wrench" => I::Settings,
-        "shield" => I::ShieldAlert,
-        "sliders" => I::SlidersHorizontal,
-        "sparkle" => I::Sparkles,
-        "star" => I::Star,
-        "stop" => I::Square,
-        "tag" => I::Tag,
-        "terminal" | "code" => I::SquareTerminal,
-        "trash" => I::Trash,
-        "undo" => I::Undo2,
-        "upload" => I::Upload,
-        "user" => I::Users,
-        "wifi" => I::Wifi,
-        "x" => I::X,
-        _ => I::Puzzle,
-    }
+    macro_rules! icons { ($($($k:literal)|+ => $v:ident),+ $(,)?) => { match name { $($($k)|+ => I::$v,)+ _ => I::Puzzle } }; }
+    icons!(
+        "alert" | "alert-circle" => CircleAlert, "alert-triangle" => TriangleAlert,
+        "archive" | "file" => FileArchive, "arrow-left" | "chevron-left" => ChevronLeft,
+        "arrow-right" | "chevron-right" => ChevronRight, "chevron-down" | "arrow-down" => ChevronDown,
+        "chevron-up" | "arrow-up" => ChevronUp, "award" | "trophy" => Trophy,
+        "check" | "check-circle" => Check, "clock" | "calendar" => Clock, "cloud" => Cloud,
+        "copy" => Copy, "database" | "server" => Database, "download" => Download, "edit" => Pencil,
+        "external-link" | "globe" => ExternalLink, "eye" => Eye, "filter" => ListFilter,
+        "folder" | "folder-open" | "folder-plus" => FolderOpen, "gamepad" => Gamepad2,
+        "grid" => LayoutGrid, "hard-drive" => HardDrive, "heart" => Heart,
+        "help" => CircleQuestionMark, "home" => House, "image" => Image, "info" => Info,
+        "layers" => Layers, "library" => LibraryBig, "link" => Link, "list" => List, "lock" => Lock,
+        "minus" => Minus, "monitor" => Monitor, "news" | "rss" => Newspaper, "palette" => Palette,
+        "pause" => Pause, "pin" => Pin, "play" => Play, "plus" => Plus,
+        "refresh" | "sync" => RefreshCw, "save" => Save, "search" => Search,
+        "settings" | "cog" | "wrench" => Settings, "shield" => ShieldAlert,
+        "sliders" => SlidersHorizontal, "sparkle" => Sparkles, "star" => Star, "stop" => Square,
+        "tag" => Tag, "terminal" | "code" => SquareTerminal, "trash" => Trash, "undo" => Undo2,
+        "upload" => Upload, "user" => Users, "wifi" => Wifi, "x" => X,
+    )
 }
 
 fn sz(s: SurfaceSize, sm: f32, md: f32, lg: f32) -> Rems {
@@ -132,6 +126,17 @@ fn media_box(h: Rems, ic: I, lbl: String, cx: &App) -> AnyElement {
         .child(muted_xs(lbl, cx))
         .into_any_element()
 }
+fn btn(
+    id: impl Into<SharedString>,
+    v: BtnV,
+    ic: Option<I>,
+    lbl: impl Into<SharedString>,
+    ev: Ev,
+    rctx: &RenderCtx,
+) -> irori_ui::components::CapsuleBtn {
+    cap_btn_xs(slot_eid(id), v, ic, lbl.into(), on_emit(rctx, ev))
+}
+
 fn art_frame(h: Rems, img: Img) -> Div {
     div()
         .w_full()
@@ -166,7 +171,7 @@ pub(super) fn render_leaf(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) ->
             .h(px(1.0))
             .bg(hairline_color(cx))
             .into_any_element(),
-        K::Spacer { size } => div().h(sz(*size, 0.35, 0.75, 1.25)).into_any_element(),
+        K::Spacer(sp) => div().h(sz(sp.size, 0.35, 0.75, 1.25)).into_any_element(),
         K::Text(tx) => {
             let base = match tx.size {
                 SurfaceSize::Sm => div().text_xs(),
@@ -179,7 +184,7 @@ pub(super) fn render_leaf(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) ->
                 .child(tx.text.clone());
             (if tx.bold { el.font_semibold() } else { el }).into_any_element()
         }
-        K::Rich { markdown } => irori_ui_dialogs::rich_text::rich_text_keyed(id.clone(), markdown),
+        K::Rich(r) => irori_ui_dialogs::rich_text::rich_text_keyed(id.clone(), &r.markdown),
         K::Image(m) | K::Video(m) => render_media(m, matches!(node.kind, K::Video(_)), rctx, cx),
         K::Icon(ic) => {
             icon_el(surface_icon_name(&ic.name), true, tone_fg(ic.tone, cx)).into_any_element()
@@ -238,12 +243,13 @@ pub(super) fn render_leaf(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) ->
                 ))
                 .when_some(c.detail.clone(), |el, d| el.child(muted_xs(d, cx)));
             if let (Some(lbl), Some(act)) = (&c.action_label, &c.action) {
-                col = col.child(cap_btn_xs(
-                    slot_eid(format!("empty-{id}")),
+                col = col.child(btn(
+                    format!("empty-{id}"),
                     BtnV::Outline,
                     None,
-                    lbl.clone().into(),
-                    on_emit(rctx, Ev::Action(act.clone(), None)),
+                    lbl.clone(),
+                    Ev::Action(act.clone(), None),
+                    rctx,
                 ));
             }
             col.into_any_element()
@@ -259,19 +265,21 @@ pub(super) fn render_leaf(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) ->
             };
             render_ext_slot_widget(id, &w, None, cx)
         }
-        K::Kv { items } => {
+        K::Kv(k) => {
             let w = ExtSlotWidget::Column {
-                children: items
+                children: k
+                    .items
                     .iter()
                     .map(|p| ExtSlotWidget::metric(p.label.clone(), p.value.clone()))
                     .collect(),
             };
             render_ext_slot_widget(id, &w, None, cx)
         }
-        K::Unsupported { raw_type } => {
-            Pill::tonal(format!("Unsupported: {raw_type}").into(), PillTone::Warning)
-                .into_any_element()
-        }
+        K::Unsupported(u) => Pill::tonal(
+            format!("Unsupported: {}", u.raw_type).into(),
+            PillTone::Warning,
+        )
+        .into_any_element(),
         _ => render_data(node, rctx, cx),
     }
 }
@@ -279,8 +287,8 @@ pub(super) fn render_leaf(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) ->
 fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement {
     let t = cx.theme();
     match &node.kind {
-        K::Diff { items } => shell(cx)
-            .children(items.iter().enumerate().map(|(i, d)| {
+        K::Diff(d) => shell(cx)
+            .children(d.items.iter().enumerate().map(|(i, d)| {
                 let pills = h_flex()
                     .gap(rems(0.35))
                     .items_center()
@@ -296,13 +304,11 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                     .child(pills)
             }))
             .into_any_element(),
-        K::List { items } => render_list(items, rctx, cx),
-        K::Table { columns, rows } => render_table(columns, rows, rctx, cx),
-        K::GameGrid {
-            game_keys,
-            on_select,
-        } => {
-            let cards = game_keys
+        K::List(l) => render_list(&l.items, rctx, cx),
+        K::Table(tb) => render_table(&tb.columns, &tb.rows, rctx, cx),
+        K::GameGrid(g) => {
+            let cards = g
+                .game_keys
                 .iter()
                 .map(|k| {
                     let (ttl, img) =
@@ -313,7 +319,7 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                         None,
                         None,
                         img,
-                        on_select
+                        g.on_select
                             .as_ref()
                             .map(|a| Ev::GameSelected(a.clone(), k.clone())),
                     )
@@ -321,8 +327,9 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                 .collect();
             render_cards_grid(cards, 6.8, 8.5, rctx, cx)
         }
-        K::ExternalGrid { items, on_select } => {
-            let cards = items
+        K::ExternalGrid(e) => {
+            let cards = e
+                .items
                 .iter()
                 .map(|it: &ExternalGridItem| {
                     let img = it.image.as_deref().and_then(|s| resolve_image(s, rctx, cx));
@@ -332,7 +339,7 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                         it.subtitle.clone(),
                         it.badge.clone(),
                         img,
-                        on_select
+                        e.on_select
                             .as_ref()
                             .map(|a| Ev::ExternalSelected(a.clone(), it.id.clone())),
                     )
@@ -340,11 +347,7 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                 .collect();
             render_cards_grid(cards, 7.6, 5.0, rctx, cx)
         }
-        K::Chart {
-            kind,
-            title,
-            series,
-        } => render_chart(&node.id, *kind, title.as_deref(), series, cx),
+        K::Chart(c) => render_chart(&node.id, c.kind, c.title.as_deref(), &c.series, cx),
         _ => render_control(node, rctx, cx),
     }
 }
@@ -586,12 +589,13 @@ fn render_choice(id: &str, c: &ChoiceNode, seg: bool, rctx: &RenderCtx, cx: &App
                 } else {
                     BtnV::Outline
                 };
-                cap_btn_xs(
-                    slot_eid(format!("sel-{id}-{i}")),
+                btn(
+                    format!("sel-{id}-{i}"),
                     v,
                     None,
-                    o.label.clone().into(),
-                    on_emit(rctx, ev(&o.value)),
+                    o.label.clone(),
+                    ev(&o.value),
+                    rctx,
                 )
                 .off(c.disabled)
             }))
@@ -699,22 +703,11 @@ fn render_control(node: &SurfaceNode, rctx: &RenderCtx, cx: &App) -> AnyElement 
         K::FolderPicker(p) | K::FilePicker(p) => {
             let file = matches!(node.kind, K::FilePicker(_));
             let ev = Ev::Pick(p.name.clone(), p.pick_id.clone(), file, p.on_pick.clone());
-            let lbl = p
-                .display
-                .clone()
-                .unwrap_or_else(|| p.pick_id.clone())
-                .into();
+            let lbl = p.display.clone().unwrap_or_else(|| p.pick_id.clone());
             let ic = Some(if file { I::FileArchive } else { I::FolderOpen });
             labeled(
                 p.label.as_deref(),
-                cap_btn_xs(
-                    slot_eid(id.to_owned()),
-                    BtnV::Outline,
-                    ic,
-                    lbl,
-                    on_emit(rctx, ev),
-                )
-                .into_any_element(),
+                btn(id.clone(), BtnV::Outline, ic, lbl, ev, rctx).into_any_element(),
                 cx,
             )
         }
@@ -731,15 +724,9 @@ fn render_control(node: &SurfaceNode, rctx: &RenderCtx, cx: &App) -> AnyElement 
             let mk = |sfx: &str, ic: I, next: f64| {
                 let dbg = format!("{id}-{sfx}");
                 let ev = Ev::Field(n.name.clone(), n.on_change.clone(), json!(next));
-                cap_btn_xs(
-                    slot_eid(dbg.clone()),
-                    BtnV::Outline,
-                    Some(ic),
-                    SharedString::new_static(""),
-                    on_emit(rctx, ev),
-                )
-                .debug(dbg)
-                .off(n.disabled)
+                btn(dbg.clone(), BtnV::Outline, Some(ic), "", ev, rctx)
+                    .debug(dbg)
+                    .off(n.disabled)
             };
             let row = h_flex()
                 .gap(rems(0.35))
@@ -765,12 +752,13 @@ fn render_control(node: &SurfaceNode, rctx: &RenderCtx, cx: &App) -> AnyElement 
                 ButtonVariant::Danger => BtnV::Danger,
             };
             let ev = Ev::Action(b.action.clone(), b.confirm.clone().map(Into::into));
-            cap_btn_xs(
-                slot_eid(id.clone()),
+            btn(
+                id.clone(),
                 v,
                 b.icon.as_deref().map(surface_icon_name),
-                b.label.clone().into(),
-                on_emit(rctx, ev),
+                b.label.clone(),
+                ev,
+                rctx,
             )
             .debug(id.clone())
             .off(b.disabled)
@@ -778,12 +766,13 @@ fn render_control(node: &SurfaceNode, rctx: &RenderCtx, cx: &App) -> AnyElement 
         }
         K::Link(l) if is_safe_https_href(&l.url) => {
             let ic = Some(l.icon.as_deref().map_or(I::ExternalLink, surface_icon_name));
-            cap_btn_xs(
-                slot_eid(id.clone()),
+            btn(
+                id.clone(),
                 BtnV::Ghost,
                 ic,
-                l.label.clone().into(),
-                on_emit(rctx, Ev::Link(l.url.clone())),
+                l.label.clone(),
+                Ev::Link(l.url.clone()),
+                rctx,
             )
             .into_any_element()
         }

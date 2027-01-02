@@ -21,20 +21,17 @@ use super::media_picker::{
 };
 use super::muted_xs;
 
+pub(crate) type OnSetMusic = Rc<dyn Fn(Option<String>, &mut App)>;
+
 /// Shared music capsule with file picker, folder picker, clear button, and
 /// drag-and-drop wiring (used by collection, smart, and category popovers).
 pub(crate) fn music_capsule_with_pickers(
     spec: MusicCapsuleSpec<'_>,
     stop_audition_on_clear: bool,
-    on_set: Rc<dyn Fn(Option<String>, &mut App)>,
+    on_set: OnSetMusic,
     cx: &App,
 ) -> Stateful<Div> {
-    let (s1, s2, s3, s4) = (
-        Rc::clone(&on_set),
-        Rc::clone(&on_set),
-        Rc::clone(&on_set),
-        on_set,
-    );
+    let (s1, s2, s3, s4) = (on_set.clone(), on_set.clone(), on_set.clone(), on_set);
     render_music_capsule(
         spec,
         move |_, _, cx| {
@@ -81,7 +78,7 @@ pub(crate) fn music_capsule_with_pickers(
 
 pub(crate) fn labeled_music_section(
     spec: MusicCapsuleSpec<'_>,
-    on_set: Rc<dyn Fn(Option<String>, &mut App)>,
+    on_set: OnSetMusic,
     cx: &App,
 ) -> Div {
     v_flex()

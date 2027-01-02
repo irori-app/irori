@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_recomp::{RecompExecutableMissing, RecompFilesMissing, RecompStore};
+use irori_recomp::{
+    CatalogSource as RawSource, DetectedSource as RawDetected, FileMode as RawFileMode,
+    RecompExecutableMissing, RecompFilesMissing, RecompStore,
+};
 use irori_ui::store_ports::recomp::{
     AboutInfo, ByodState, Catalog, CatalogBuildOption, CatalogEntry, CatalogSource, CatalogWarning,
     CopyScanQuery, DetectedCopy, DetectedSource, ExternalRecomp, FileMode, GroupedEntry,
@@ -19,44 +22,9 @@ pub(super) fn new(store: Arc<RecompStore>) -> Arc<dyn RecompPort> {
     Arc::new(RecompPortImpl(store))
 }
 
-fn from_source(s: irori_recomp::CatalogSource) -> CatalogSource {
-    match s {
-        irori_recomp::CatalogSource::RecompLauncher => CatalogSource::RecompLauncher,
-        irori_recomp::CatalogSource::Quiver => CatalogSource::Quiver,
-    }
-}
-
-fn to_source(s: CatalogSource) -> irori_recomp::CatalogSource {
-    match s {
-        CatalogSource::RecompLauncher => irori_recomp::CatalogSource::RecompLauncher,
-        CatalogSource::Quiver => irori_recomp::CatalogSource::Quiver,
-    }
-}
-
-macro_rules! clone_fields {
-    ($src:expr => $($dst:ident)::+ { $($f:ident),* $(,)? $(; $($extra:tt)*)? }) => {
-        $($dst)::+ { $($f: $src.$f.clone(),)* $($($extra)*)? }
-    };
-}
-
-macro_rules! move_fields {
-    ($src:expr => $($dst:ident)::+ { $($f:ident),* $(,)? $(; $($extra:tt)*)? }) => {
-        $($dst)::+ { $($f: $src.$f,)* $($($extra)*)? }
-    };
-}
-
-fn from_file_mode(m: irori_recomp::FileMode) -> FileMode {
-    use irori_recomp::FileMode as S;
-    match m {
-        S::None => FileMode::None,
-        S::SelfManaged => FileMode::SelfManaged,
-        S::Folder => FileMode::Folder,
-        S::Flag => FileMode::Flag,
-        S::Env => FileMode::Env,
-        S::Setup => FileMode::Setup,
-        S::Unknown => FileMode::Unknown,
-    }
-}
+bidir_enum!(from_source, to_source, RawSource, CatalogSource, { RecompLauncher, Quiver });
+oneway_enum!(from_file_mode, RawFileMode => FileMode, { None, SelfManaged, Folder, Flag, Env, Setup, Unknown });
+oneway_enum!(from_detected, RawDetected => DetectedSource, { RomFile(ext), RomDump, StoreInstall(r) });
 
 fn from_byod_state(s: irori_recomp::ByodState) -> ByodState {
     match s {
@@ -228,22 +196,7 @@ impl RecompPort for RecompPortImpl {
             .scan_detected_copies(qs, pcs)
             .await
             .into_iter()
-            .map(|(k, v)| {
-                let source = match v.source {
-                    irori_recomp::DetectedSource::RomFile(ext) => DetectedSource::RomFile(ext),
-                    irori_recomp::DetectedSource::RomDump => DetectedSource::RomDump,
-                    irori_recomp::DetectedSource::StoreInstall(r) => {
-                        DetectedSource::StoreInstall(r)
-                    }
-                };
-                (
-                    k,
-                    DetectedCopy {
-                        source,
-                        path: v.path,
-                    },
-                )
-            })
+            .map(|(k, v)| (k, DetectedCopy { source: from_detected(v.source), path: v.path }))
             .collect()
     }
     async fn discover_external_recomps(&self) -> Vec<ExternalRecomp> {

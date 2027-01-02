@@ -42,7 +42,8 @@ use irori_ui::hooks::{AddonsHooks, PackApplyCallbacks};
 
 pub use addon_modal::{open_addon_modal, open_ext_dev_modal};
 pub use i18n::CATALOGS;
-pub use slot_host::quick_dialogs::{ExtAppCallbacks, attach_ui_bridge, ui_bridge};
+use slot_host::quick_dialogs::ui_bridge;
+pub use slot_host::quick_dialogs::{ExtAppCallbacks, attach_ui_bridge};
 pub use view::AddonsView;
 
 /// Register the co-located Addons translations and shared core catalogs.
@@ -62,13 +63,28 @@ pub fn deliver_oauth_callback(ext_id: &str, raw_url: &str) -> bool {
 pub fn bind_host_capabilities(
     ext_host: &Arc<irori_extensions::ExtHostManager>,
     emulators_provider: Option<irori_extensions::EmulatorsProvider>,
-    app_callbacks: ExtAppCallbacks,
+    mut app_callbacks: ExtAppCallbacks,
 ) {
     let bridge = ui_bridge();
-    bridge.set_callbacks(app_callbacks);
     let Some(caps) = ext_host.host_capabilities() else {
+        bridge.set_callbacks(app_callbacks);
         return;
     };
+    if app_callbacks.on_selected.is_none() {
+        let caps_sel = Arc::clone(&caps);
+        app_callbacks.on_selected = Some(Arc::new(move |keys: &[String]| {
+            caps_sel.set_selected_games(keys.to_vec());
+        }));
+    }
+    bridge.set_callbacks(app_callbacks);
+    let b_rpc = Arc::clone(&bridge);
+    caps.set_ui_rpc_hook(Arc::new(move |ext_id, method, params, has_gesture| {
+        let b = Arc::clone(&b_rpc);
+        Box::pin(async move { b.dispatch_ui_rpc(ext_id, method, params, has_gesture).await })
+    }));
+    caps.set_launch_confirm_hook(Arc::new(|_id, action, label| {
+        confirm_extension_launch(action, label)
+    }));
     let host = Arc::clone(ext_host);
     let caps_ref = Arc::clone(&caps);
     caps.set_settings_resolver(Arc::new(move |ext_id| {
@@ -162,7 +178,7 @@ pub fn bind_host_capabilities(
 }
 
 /// Request user confirmation for a gesture-gated extension launch/install/uninstall action.
-pub fn confirm_extension_launch(action: &'static str, game_label: String) -> bool {
+fn confirm_extension_launch(action: &'static str, game_label: String) -> bool {
     ui_bridge()
         .request_sync(|reply| slot_host::quick_dialogs::UiBridgeReq::Confirm {
             title: format!("Confirm extension {action}"),

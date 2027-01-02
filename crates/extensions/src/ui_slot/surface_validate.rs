@@ -255,50 +255,35 @@ impl Validator<'_> {
 
     fn check_surface(&mut self, surface: &mut ExtSurface) -> Result<()> {
         match surface {
-            ExtSurface::Overlay {
-                body, on_dismiss, ..
-            } => {
-                oid("onDismiss", on_dismiss)?;
-                self.list(body, 0)
+            ExtSurface::Overlay(o) => {
+                oid("onDismiss", &o.on_dismiss)?;
+                self.list(&mut o.body, 0)
             }
-            ExtSurface::Dialog {
-                title,
-                body,
-                footer,
-                ..
-            } => {
-                rt("title", title)?;
-                self.list(body, 0)?;
-                self.list(footer, 0)
+            ExtSurface::Dialog(d) => {
+                rt("title", &d.title)?;
+                self.list(&mut d.body, 0)?;
+                self.list(&mut d.footer, 0)
             }
-            ExtSurface::Wizard {
-                title,
-                steps,
-                current_step,
-            } => {
-                vchk!(rt("title", title); cond(!steps.is_empty() && steps.len() <= MAX_WIZARD_STEPS && *current_step < steps.len(), "invalid wizard steps"))?;
-                steps.iter_mut().try_for_each(|s| {
+            ExtSurface::Wizard(w) => {
+                vchk!(rt("title", &w.title); cond(!w.steps.is_empty() && w.steps.len() <= MAX_WIZARD_STEPS && w.current_step < w.steps.len(), "invalid wizard steps"))?;
+                w.steps.iter_mut().try_for_each(|s| {
                     vchk!(id("step.id", &s.id); rt("step.title", &s.title))?;
                     self.list(&mut s.body, 0)?;
                     self.list(&mut s.footer, 0)
                 })
             }
-            ExtSurface::Page {
-                title,
-                max_width,
-                body,
-            } => {
-                vchk!(rt("title", title); cond(max_width.is_none_or(|w| (320..=2560).contains(&w)), "page maxWidth"))?;
-                self.list(body, 0)
+            ExtSurface::Page(p) => {
+                vchk!(rt("title", &p.title); cond(p.max_width.is_none_or(|w| (320..=2560).contains(&w)), "page maxWidth"))?;
+                self.list(&mut p.body, 0)
             }
-            ExtSurface::Sheet { title, body } => {
-                rt("title", title)?;
-                self.list(body, 0)
+            ExtSurface::Sheet(s) => {
+                rt("title", &s.title)?;
+                self.list(&mut s.body, 0)
             }
-            ExtSurface::Widget { body, actions } => {
-                ensure!(actions.len() <= MAX_WIDGET_ACTIONS, "widget actions cap");
-                self.list(body, 0)?;
-                self.list(actions, 0)
+            ExtSurface::Widget(w) => {
+                ensure!(w.actions.len() <= MAX_WIDGET_ACTIONS, "widget actions cap");
+                self.list(&mut w.body, 0)?;
+                self.list(&mut w.actions, 0)
             }
         }
     }
@@ -315,14 +300,10 @@ impl Validator<'_> {
         );
         self.assign_id(&mut node.id)?;
         match &mut node.kind {
-            K::Layout {
-                style,
-                background_image,
-                children,
-            } => {
-                Self::check_layout(style)?;
-                self.check_bg(background_image.as_ref())?;
-                self.list(children, depth + 1)
+            K::Layout(l) => {
+                Self::check_layout(&l.style)?;
+                self.check_bg(l.background_image.as_ref())?;
+                self.list(&mut l.children, depth + 1)
             }
             K::Disclosure(d) => {
                 rt("disclosure.title", &d.title)?;
@@ -333,19 +314,14 @@ impl Validator<'_> {
                 vchk!(rt("section.title", &s.title); otxt("section.desc", &s.description, MAX_SURFACE_TEXT_CHARS, true))?;
                 self.list(&mut s.children, depth + 1)
             }
-            K::Card {
-                title,
-                background_image,
-                children,
-                ..
-            } => {
-                ot("card.title", title)?;
-                self.check_bg(background_image.as_ref())?;
-                self.list(children, depth + 1)
+            K::Card(c) => {
+                ot("card.title", &c.title)?;
+                self.check_bg(c.background_image.as_ref())?;
+                self.list(&mut c.children, depth + 1)
             }
-            K::Tabs { active, tabs } => {
-                vchk!(oid("tabs.active", active); cond((1..=16).contains(&tabs.len()), "tabs cap"))?;
-                tabs.iter_mut().try_for_each(|t| {
+            K::Tabs(tb) => {
+                vchk!(oid("tabs.active", &tb.active); cond((1..=16).contains(&tb.tabs.len()), "tabs cap"))?;
+                tb.tabs.iter_mut().try_for_each(|t| {
                     vchk!(id("tab.id", &t.id); rt("tab.label", &t.label); ic(&t.icon))?;
                     self.list(&mut t.body, depth + 1)
                 })
@@ -356,9 +332,9 @@ impl Validator<'_> {
 
     fn leaf(&self, kind: &K) -> Result<()> {
         match kind {
-            K::Divider | K::Spacer { .. } => Ok(()),
+            K::Divider | K::Spacer(_) => Ok(()),
             K::Text(t) => txt("text", &t.text, MAX_SURFACE_TEXT_CHARS, true, false),
-            K::Rich { markdown } => txt("rich.markdown", markdown, MAX_RICH_CHARS, true, false),
+            K::Rich(r) => txt("rich.markdown", &r.markdown, MAX_RICH_CHARS, true, false),
             K::Image(m) => {
                 vchk!(cond(is_valid_image_src(&m.src, self.hosts), "image src"); ot("image.alt", &m.alt))
             }
@@ -381,52 +357,49 @@ impl Validator<'_> {
             K::Progress(p) => {
                 vchk!(ot("progress.label", &p.label); cond(p.value.is_none_or(unit), "progress"))
             }
-            K::Kv { items } => {
-                ensure!(items.len() <= 64, "kv cap");
-                items.iter().try_for_each(|p| vchk!(rt("kv.label", &p.label); txt("kv.value", &p.value, MAX_SURFACE_TEXT_CHARS, false, false)))
+            K::Kv(k) => {
+                ensure!(k.items.len() <= 64, "kv cap");
+                k.items.iter().try_for_each(|p| vchk!(rt("kv.label", &p.label); txt("kv.value", &p.value, MAX_SURFACE_TEXT_CHARS, false, false)))
             }
-            K::List { items } => {
-                ensure!(items.len() <= 200, "list cap");
-                items.iter().try_for_each(|it| vchk!(id("list.id", &it.id); rt("list.title", &it.title); ot("list.subtitle", &it.subtitle); otxt("list.badge", &it.badge, 48, false); ic(&it.icon); oid("list.action", &it.action)))
+            K::List(l) => {
+                ensure!(l.items.len() <= 200, "list cap");
+                l.items.iter().try_for_each(|it| vchk!(id("list.id", &it.id); rt("list.title", &it.title); ot("list.subtitle", &it.subtitle); otxt("list.badge", &it.badge, 48, false); ic(&it.icon); oid("list.action", &it.action)))
             }
-            K::Table { columns, rows } => {
+            K::Table(t) => {
                 vchk!(cond(
-                    (1..=12).contains(&columns.len()) && rows.len() <= 200,
+                    (1..=12).contains(&t.columns.len()) && t.rows.len() <= 200,
                     "table cap"
                 ))?;
-                columns.iter().try_for_each(
+                t.columns.iter().try_for_each(
                     |c| vchk!(id("table.key", &c.key); rt("table.label", &c.label)),
                 )?;
-                rows.iter().try_for_each(|r| {
+                t.rows.iter().try_for_each(|r| {
                     vchk!(id("table.row.id", &r.id); oid("table.row.action", &r.action))?;
                     r.cells
                         .iter()
                         .try_for_each(|c| txt("table.cell", c, MAX_TITLE_CHARS, false, false))
                 })
             }
-            K::GameGrid {
-                game_keys,
-                on_select,
-            } => {
-                vchk!(cond(game_keys.len() <= 100, "gameGrid cap"); oid("gameGrid.onSelect", on_select))?;
-                game_keys
+            K::GameGrid(g) => {
+                vchk!(cond(g.game_keys.len() <= 100, "gameGrid cap"); oid("gameGrid.onSelect", &g.on_select))?;
+                g.game_keys
                     .iter()
                     .try_for_each(|k| txt("gameGrid.key", k, 256, false, true))
             }
-            K::ExternalGrid { items, on_select } => {
-                vchk!(cond(items.len() <= 100, "eg cap"); oid("eg.onSelect", on_select))?;
-                items.iter().try_for_each(|it| vchk!(id("eg.id", &it.id); rt("eg.title", &it.title); ot("eg.sub", &it.subtitle); otxt("eg.badge", &it.badge, 48, false); cond(it.image.as_deref().is_none_or(|i| is_valid_image_src(i, self.hosts)), "eg image")))
+            K::ExternalGrid(e) => {
+                vchk!(cond(e.items.len() <= 100, "eg cap"); oid("eg.onSelect", &e.on_select))?;
+                e.items.iter().try_for_each(|it| vchk!(id("eg.id", &it.id); rt("eg.title", &it.title); ot("eg.sub", &it.subtitle); otxt("eg.badge", &it.badge, 48, false); cond(it.image.as_deref().is_none_or(|i| is_valid_image_src(i, self.hosts)), "eg image")))
             }
-            K::Chart { title, series, .. } => {
-                vchk!(ot("chart.title", title); cond((1..=8).contains(&series.len()), "chart cap"))?;
-                series.iter().try_for_each(|s| {
+            K::Chart(c) => {
+                vchk!(ot("chart.title", &c.title); cond((1..=8).contains(&c.series.len()), "chart cap"))?;
+                c.series.iter().try_for_each(|s| {
                     vchk!(rt("chart.label", &s.label); cond(s.points.len() <= 120, "chart pts"))?;
                     s.points.iter().try_for_each(|(l, v)| vchk!(txt("chart.pt", l, 64, false, false); cond(v.is_finite(), "non-finite")))
                 })
             }
-            K::Diff { items } => {
-                ensure!(items.len() <= 100, "diff cap");
-                items.iter().try_for_each(|d| vchk!(rt("diff.label", &d.label); txt("diff.b", &d.before, MAX_SURFACE_TEXT_CHARS, false, false); txt("diff.a", &d.after, MAX_SURFACE_TEXT_CHARS, false, false)))
+            K::Diff(d) => {
+                ensure!(d.items.len() <= 100, "diff cap");
+                d.items.iter().try_for_each(|x| vchk!(rt("diff.label", &x.label); txt("diff.b", &x.before, MAX_SURFACE_TEXT_CHARS, false, false); txt("diff.a", &x.after, MAX_SURFACE_TEXT_CHARS, false, false)))
             }
             K::TextInput(f) | K::Search(f) => {
                 let m = if matches!(kind, K::Search(_)) {
@@ -462,7 +435,7 @@ impl Validator<'_> {
                 validate_https_href(&l.url)?;
                 vchk!(rt("link.label", &l.label); ic(&l.icon))
             }
-            K::Unsupported { raw_type } => txt("unsupported.rawType", raw_type, 64, false, false),
+            K::Unsupported(u) => txt("unsupported.rawType", &u.raw_type, 64, false, false),
             _ => Ok(()),
         }
     }

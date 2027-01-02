@@ -54,20 +54,16 @@ impl CatalogTargetFilter {
         }
     }
 
-    /// Return whether `entry` matches this target filter.
     pub fn matches_entry(self, entry: &CatalogPackEntry) -> bool {
+        let pack = entry.kind == AddonKind::Pack;
         match self {
             Self::All => true,
             Self::Extension => entry.kind == AddonKind::Extension,
-            Self::Desktop => {
-                entry.kind == AddonKind::Pack && entry.targets.contains(&PackTarget::Desktop)
-            }
-            Self::BigPicture => {
-                entry.kind == AddonKind::Pack && entry.targets.contains(&PackTarget::Bigpicture)
-            }
-            Self::Icons => entry.kind == AddonKind::Pack && has_icon_tag(&entry.tags),
-            Self::Glyphs => entry.kind == AddonKind::Pack && has_glyph_tag(&entry.tags),
-            Self::Sounds => entry.kind == AddonKind::Pack && has_sound_tag(&entry.tags),
+            Self::Desktop => pack && entry.targets.contains(&PackTarget::Desktop),
+            Self::BigPicture => pack && entry.targets.contains(&PackTarget::Bigpicture),
+            Self::Icons => pack && has_tag_any(&entry.tags, ICON_TAGS),
+            Self::Glyphs => pack && has_tag_any(&entry.tags, GLYPH_TAGS),
+            Self::Sounds => pack && has_tag_any(&entry.tags, SOUND_TAGS),
         }
     }
 }
@@ -83,28 +79,36 @@ pub enum CatalogBadgeKind {
     Extension,
 }
 
-/// Derive ordered target badges for a catalog entry.
+const ICON_TAGS: &str = "icons icon icon-pack icon_pack";
+const GLYPH_TAGS: &str = "glyphs glyph glyph-pack glyph_pack controller-glyphs";
+const SOUND_TAGS: &str = "sounds sound sound-pack sound_pack audio sfx";
+
 pub fn entry_target_badges(entry: &CatalogPackEntry) -> Vec<CatalogBadgeKind> {
     if entry.kind == AddonKind::Extension {
         return vec![CatalogBadgeKind::Extension];
     }
-    let mut badges = Vec::new();
-    if entry.targets.contains(&PackTarget::Desktop) {
-        badges.push(CatalogBadgeKind::Desktop);
-    }
-    if entry.targets.contains(&PackTarget::Bigpicture) {
-        badges.push(CatalogBadgeKind::BigPicture);
-    }
-    if has_icon_tag(&entry.tags) {
-        badges.push(CatalogBadgeKind::Icons);
-    }
-    if has_glyph_tag(&entry.tags) {
-        badges.push(CatalogBadgeKind::Glyphs);
-    }
-    if has_sound_tag(&entry.tags) {
-        badges.push(CatalogBadgeKind::Sounds);
-    }
-    badges
+    [
+        (
+            entry.targets.contains(&PackTarget::Desktop),
+            CatalogBadgeKind::Desktop,
+        ),
+        (
+            entry.targets.contains(&PackTarget::Bigpicture),
+            CatalogBadgeKind::BigPicture,
+        ),
+        (has_tag_any(&entry.tags, ICON_TAGS), CatalogBadgeKind::Icons),
+        (
+            has_tag_any(&entry.tags, GLYPH_TAGS),
+            CatalogBadgeKind::Glyphs,
+        ),
+        (
+            has_tag_any(&entry.tags, SOUND_TAGS),
+            CatalogBadgeKind::Sounds,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(on, b)| on.then_some(b))
+    .collect()
 }
 
 fn has_tag_any(tags: &[String], needles: &str) -> bool {
@@ -114,18 +118,6 @@ fn has_tag_any(tags: &[String], needles: &str) -> bool {
             .split_ascii_whitespace()
             .any(|n| t.eq_ignore_ascii_case(n))
     })
-}
-
-fn has_icon_tag(tags: &[String]) -> bool {
-    has_tag_any(tags, "icons icon icon-pack icon_pack")
-}
-
-fn has_glyph_tag(tags: &[String]) -> bool {
-    has_tag_any(tags, "glyphs glyph glyph-pack glyph_pack controller-glyphs")
-}
-
-fn has_sound_tag(tags: &[String]) -> bool {
-    has_tag_any(tags, "sounds sound sound-pack sound_pack audio sfx")
 }
 
 /// Sort order for community catalog results.

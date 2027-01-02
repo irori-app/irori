@@ -71,14 +71,14 @@ pub(crate) enum UiBridgeReq {
 }
 
 #[derive(Default)]
-pub struct ExtUiBridge {
+pub(crate) struct ExtUiBridge {
     tx: RwLock<Option<mpsc::UnboundedSender<UiBridgeReq>>>,
     pub(crate) callbacks: RwLock<ExtAppCallbacks>,
     oauth: Mutex<HashMap<String, oneshot::Sender<Value>>>,
 }
 
 static UI_BRIDGE: OnceLock<Arc<ExtUiBridge>> = OnceLock::new();
-pub fn ui_bridge() -> Arc<ExtUiBridge> {
+pub(crate) fn ui_bridge() -> Arc<ExtUiBridge> {
     Arc::clone(UI_BRIDGE.get_or_init(|| Arc::new(ExtUiBridge::default())))
 }
 
@@ -386,8 +386,8 @@ pub(crate) fn validate_copy_request(
 ) -> Result<(String, Option<String>)> {
     ensure!(has_gesture, "ui.copy requires a live user gesture");
     Ok((
-        sanitize_clean_text("ui.copy.text", text, MAX_COPY_CHARS, true)?,
-        opt_clean("ui.copy.label", label, MAX_LABEL_CHARS)?,
+        sanitize_clean_text("copy.text", text, MAX_COPY_CHARS, true)?,
+        opt_clean("copy.label", label, MAX_LABEL_CHARS)?,
     ))
 }
 
@@ -399,8 +399,8 @@ pub(crate) fn validate_choose_options(raw: Vec<ChooseOption>) -> Result<Vec<Choo
     let mut seen = HashSet::new();
     raw.into_iter()
         .map(|o| {
-            let id = sanitize_clean_text("ui.choose.id", o.id.trim(), 128, false)?;
-            let label = sanitize_clean_text("ui.choose.label", o.label.trim(), 120, false)?;
+            let id = sanitize_clean_text("choose.id", o.id.trim(), 128, false)?;
+            let label = sanitize_clean_text("choose.label", o.label.trim(), 120, false)?;
             ensure!(
                 !id.is_empty() && !label.is_empty() && seen.insert(id.clone()),
                 "invalid choose item"
@@ -408,7 +408,7 @@ pub(crate) fn validate_choose_options(raw: Vec<ChooseOption>) -> Result<Vec<Choo
             Ok(ChooseOption {
                 id,
                 label,
-                detail: opt_clean("ui.choose.detail", o.detail.as_deref(), 240)?,
+                detail: opt_clean("choose.detail", o.detail.as_deref(), 240)?,
             })
         })
         .collect()
@@ -418,15 +418,10 @@ pub(crate) fn validate_notify_payload(
     raw: NotifyPayload,
     own: &HashSet<String>,
 ) -> Result<NotifyPayload> {
-    let title = opt_clean("ui.notify.title", raw.title.as_deref(), 120)?;
-    let message = sanitize_clean_text(
-        "ui.notify.message",
-        &raw.message,
-        MAX_NOTIFY_BODY_CHARS,
-        true,
-    )?;
+    let title = opt_clean("notify.title", raw.title.as_deref(), 120)?;
+    let message = sanitize_clean_text("notify.message", &raw.message, MAX_NOTIFY_BODY_CHARS, true)?;
     let action_label = opt_clean(
-        "ui.notify.action.label",
+        "notify.action.label",
         raw.action_label.as_deref(),
         MAX_LABEL_CHARS,
     )?;
@@ -468,7 +463,7 @@ fn open_interactive_dialog(
     cx: &mut App,
 ) {
     let title = match sanitize_clean_text(
-        "ui.dialog.title",
+        "dialog.title",
         sf(payload, "title").unwrap_or(ext_name),
         120,
         false,
@@ -489,7 +484,7 @@ fn open_interactive_dialog(
     });
     if op == "ui.confirm" {
         let body = sanitize_clean_text(
-            "ui.confirm.body",
+            "confirm.body",
             sf(payload, "body").unwrap_or(""),
             1000,
             true,
@@ -510,10 +505,10 @@ fn open_interactive_dialog(
         return;
     }
     let (inp, opts, width, scroll) = if op == "ui.prompt" {
-        let ph = opt_clean("ui.prompt.placeholder", sf(payload, "placeholder"), 120)
+        let ph = opt_clean("prompt.placeholder", sf(payload, "placeholder"), 120)
             .ok()
             .flatten();
-        let init = opt_clean("ui.prompt.initial", sf(payload, "initial"), 1000)
+        let init = opt_clean("prompt.initial", sf(payload, "initial"), 1000)
             .ok()
             .flatten();
         let inp = cx.new(|cx| {

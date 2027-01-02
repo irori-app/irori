@@ -85,8 +85,7 @@ pub(crate) fn change_appearance(
 pub(crate) use irori_ui_widgets::palette::parse_seed_hex;
 pub use irori_ui_widgets::palette::{SeedSwatchColors, render_seed_swatch, seed_swatch_colors};
 
-/// Off-thread snapshot of installed packs and discovered folder assets.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PacksSnapshot {
     pub packs: Vec<InstalledPack>,
     pub assets: BTreeMap<String, PackAssetFlags>,
@@ -132,36 +131,30 @@ pub fn default_theme_swatch_colors(cx: &App) -> SeedSwatchColors {
     }
 }
 
-/// Localized label for one [`PackSlotKind`].
-pub fn slot_label(slot: PackSlotKind) -> SharedString {
+fn slot_meta(slot: PackSlotKind) -> (&'static str, IconName) {
     match slot {
-        PackSlotKind::Primary => t("settings.addons.slot.primary"),
-        PackSlotKind::Desktop => t("settings.addons.slot.desktop"),
-        PackSlotKind::BigPicture => t("settings.addons.slot.bigpicture"),
-        PackSlotKind::Icon => t("settings.addons.slot.icon"),
-        PackSlotKind::Glyph => t("settings.addons.slot.glyph"),
-        PackSlotKind::Sound => t("settings.addons.slot.sound"),
-        PackSlotKind::Font => t("settings.field.ui_font_family.label"),
-        PackSlotKind::Artwork => t("addons.scene.block.library.meta_fetch.section_artwork"),
-        PackSlotKind::Structure => t("addons.studio.flow"),
-        PackSlotKind::Motion => t("addons.scene.motion"),
+        PackSlotKind::Primary => ("settings.addons.slot.primary", IconName::Sparkles),
+        PackSlotKind::Desktop => ("settings.addons.slot.desktop", IconName::Monitor),
+        PackSlotKind::BigPicture => ("settings.addons.slot.bigpicture", IconName::Tv),
+        PackSlotKind::Icon => ("settings.addons.slot.icon", IconName::Palette),
+        PackSlotKind::Glyph => ("settings.addons.slot.glyph", IconName::Gamepad2),
+        PackSlotKind::Sound => ("settings.addons.slot.sound", IconName::Volume2),
+        PackSlotKind::Font => ("settings.field.ui_font_family.label", IconName::Layers),
+        PackSlotKind::Artwork => (
+            "addons.scene.block.library.meta_fetch.section_artwork",
+            IconName::Image,
+        ),
+        PackSlotKind::Structure => ("addons.studio.flow", IconName::LayoutGrid),
+        PackSlotKind::Motion => ("addons.scene.motion", IconName::Play),
     }
 }
 
-/// Semantic icon for one [`PackSlotKind`].
+pub fn slot_label(slot: PackSlotKind) -> SharedString {
+    t(slot_meta(slot).0)
+}
+
 pub fn slot_icon(slot: PackSlotKind) -> IconName {
-    match slot {
-        PackSlotKind::Primary => IconName::Sparkles,
-        PackSlotKind::Desktop => IconName::Monitor,
-        PackSlotKind::BigPicture => IconName::Tv,
-        PackSlotKind::Icon => IconName::Palette,
-        PackSlotKind::Glyph => IconName::Gamepad2,
-        PackSlotKind::Sound => IconName::Volume2,
-        PackSlotKind::Font => IconName::Layers,
-        PackSlotKind::Artwork => IconName::Image,
-        PackSlotKind::Structure => IconName::LayoutGrid,
-        PackSlotKind::Motion => IconName::Play,
-    }
+    slot_meta(slot).1
 }
 
 /// Responsive column count for the 6-slot visual picker across narrow
@@ -227,18 +220,10 @@ pub fn load_packs_snapshot(cx: &App) -> irori_ui::BackendTask<Option<PacksSnapsh
                 }
             })
             .await;
-        match res {
-            Ok(snap) => snap,
-            Err(e) => {
-                tracing::warn!("loading installed packs failed: {e}");
-                PacksSnapshot {
-                    scenes: Default::default(),
-                    packs: Vec::new(),
-                    assets: BTreeMap::new(),
-                    preview_mode: PreviewMode::None,
-                }
-            }
-        }
+        res.unwrap_or_else(|e| {
+            tracing::warn!("loading installed packs failed: {e}");
+            PacksSnapshot::default()
+        })
     })
 }
 
@@ -365,63 +350,60 @@ fn render_slot_card(
 
     let candidates = state.eligible_packs_for_slot(slot);
     let mut chips: Vec<AnyElement> = Vec::with_capacity(candidates.len() + 2);
-    let mut choice = |key: &'static str, id: &str, value: Option<&'static str>| {
+    let mut push_chip = |id: &str,
+                         value: Option<String>,
+                         label: SharedString,
+                         swatch: Option<SeedSwatchColors>,
+                         debug: bool| {
         let cb = Rc::clone(&on_change);
         let selector = SharedString::from(format!("slot-{}-{id}", slot.id_str()));
+        let active = explicit == value.as_deref();
+        let mut el =
+            tonal_pill_surface(ElementId::Name(selector.clone()), active, theme.primary, cx)
+                .min_h(rems(2.0))
+                .when(disabled, |el| el.opacity(0.5))
+                .when(!disabled, |el| {
+                    el.on_click(move |_, window, cx| cb(slot, value.clone(), window, cx))
+                });
+        if debug {
+            el = el.debug_selector(move || selector.to_string());
+        }
+        if let Some(sw) = swatch {
+            el = el.child(render_seed_swatch(sw, 0.45, cx));
+        }
         chips.push(
-            tonal_pill_surface(
-                ElementId::Name(selector.clone()),
-                explicit == value,
-                theme.primary,
-                cx,
-            )
-            .debug_selector(move || selector.to_string())
-            .min_h(rems(2.0))
-            .when(disabled, |el| el.opacity(0.5))
-            .when(!disabled, |el| {
-                el.on_click(move |_, window, cx| cb(slot, value.map(String::from), window, cx))
-            })
-            .child(t(key))
-            .into_any_element(),
+            el.child(div().min_w_0().truncate().child(label))
+                .into_any_element(),
         );
     };
     if slot != PackSlotKind::Primary {
-        choice("settings.addons.slots.inherit_option", "inherit", None);
+        push_chip(
+            "inherit",
+            None,
+            t("settings.addons.slots.inherit_option"),
+            None,
+            true,
+        );
     }
-    let builtin = (slot != PackSlotKind::Primary).then_some(PackSlotsPrefs::BUILTIN);
-    let label = if slot == PackSlotKind::Primary {
+    let builtin = (slot != PackSlotKind::Primary).then(|| PackSlotsPrefs::BUILTIN.to_owned());
+    let def_key = if slot == PackSlotKind::Primary {
         "settings.addons.slots.default_option"
     } else {
         "settings.addons.slots.default_active"
     };
-    choice(label, "default", builtin);
-
+    push_chip("default", builtin, t(def_key), None, true);
     for pack in &candidates {
-        let pack_id = pack.manifest.id.clone();
-        let pack_label = SharedString::from(pack.manifest.localized_name(&lang).to_string());
-        let chip_id = ElementId::Name(format!("slot-{}-{pack_id}", slot.id_str()).into());
-        let cb_pack = Rc::clone(&on_change);
-        chips.push(
-            tonal_pill_surface(
-                chip_id,
-                explicit == Some(pack_id.as_str()),
-                theme.primary,
-                cx,
-            )
-            .min_h(rems(2.0))
-            .when(disabled, |el| el.opacity(0.5))
-            .when(!disabled, |el| {
-                el.on_click(move |_, window, cx| cb_pack(slot, Some(pack_id.clone()), window, cx))
-            })
-            .when(pack.manifest.bigpicture_seed().is_some(), |el| {
-                el.child(render_seed_swatch(
-                    slot_swatch_colors(pack, slot, cx),
-                    0.45,
-                    cx,
-                ))
-            })
-            .child(div().min_w_0().truncate().child(pack_label))
-            .into_any_element(),
+        let sw = pack
+            .manifest
+            .bigpicture_seed()
+            .is_some()
+            .then(|| slot_swatch_colors(pack, slot, cx));
+        push_chip(
+            &pack.manifest.id,
+            Some(pack.manifest.id.clone()),
+            SharedString::from(pack.manifest.localized_name(&lang).to_string()),
+            sw,
+            false,
         );
     }
 

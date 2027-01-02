@@ -151,15 +151,24 @@ impl ListingKey {
             .find_exact(self.kind, &self.id, &self.version, &self.digest)
     }
 
-    fn missing(&self, window: &mut Window, cx: &mut App) {
-        irori_ui::toast::notify_info(
-            t_args(
-                "manage.addons.catalog.preview_not_loaded",
-                &[("id", &self.id)],
-            ),
-            window,
-            cx,
-        );
+    fn resolve_or_notify<'a>(
+        &self,
+        catalog: &'a VerifiedCatalog,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> Option<&'a CatalogPackEntry> {
+        let found = self.resolve(catalog);
+        if found.is_none() {
+            irori_ui::toast::notify_info(
+                t_args(
+                    "manage.addons.catalog.preview_not_loaded",
+                    &[("id", &self.id)],
+                ),
+                w,
+                cx,
+            );
+        }
+        found
     }
 }
 
@@ -269,8 +278,7 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
                 .off(cat.is_none())
                 .on_press(move |_, w, cx| {
                     let Some(v) = cat.clone() else { return };
-                    let Some(item) = chosen.resolve(&v).cloned() else {
-                        chosen.missing(w, cx);
+                    let Some(item) = chosen.resolve_or_notify(&v, w, cx).cloned() else {
                         return;
                     };
                     let trusted = trusted.clone();
@@ -291,8 +299,7 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
                     dispatch_action(dlg, w, cx, move |w, cx| route_extension_install(id, w, cx));
                     return;
                 };
-                let Some(item) = key.resolve(&verified) else {
-                    key.missing(w, cx);
+                let Some(item) = key.resolve_or_notify(&verified, w, cx) else {
                     return;
                 };
                 let root = root.clone();
@@ -341,8 +348,7 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         .off(busy || trying || ctx.catalog.is_none())
         .on_press(move |_, w, cx| {
             let Some(v) = ctx.catalog.clone() else { return };
-            let Some(item) = entry_try.resolve(&v).cloned() else {
-                entry_try.missing(w, cx);
+            let Some(item) = entry_try.resolve_or_notify(&v, w, cx).cloned() else {
                 return;
             };
             let root = ctx.trust_root.clone();
@@ -388,35 +394,52 @@ pub(super) fn status_banner_spec(
     s: &CatalogStatus,
 ) -> Option<(&'static str, I, Tone, SharedString)> {
     use CatalogStatus as S;
-    let (id, ic, tn) = match s {
-        S::Offline { .. } => ("catalog-status-offline", I::WifiOff, Tone::Info),
-        S::ClockSkew { .. } => ("catalog-status-clock-skew", I::Clock, Tone::Warning),
-        S::ExpiredSnapshot { .. } => ("catalog-status-expired", I::TriangleAlert, Tone::Warning),
-        S::MissingTrustRoot => ("catalog-status-missing-root", I::ShieldAlert, Tone::Warning),
-        S::VerificationError(_) => (
+    let item = |id, ic, tn, k| Some((id, ic, tn, t(k)));
+    match s {
+        S::Offline { .. } => item(
+            "catalog-status-offline",
+            I::WifiOff,
+            Tone::Info,
+            "manage.addons.catalog.status_offline",
+        ),
+        S::ClockSkew { skew_secs } => {
+            let mins = (((*skew_secs).max(60) + 59) / 60).to_string();
+            Some((
+                "catalog-status-clock-skew",
+                I::Clock,
+                Tone::Warning,
+                t_args(
+                    "manage.addons.catalog.status_clock_skew",
+                    &[("minutes", &mins)],
+                ),
+            ))
+        }
+        S::ExpiredSnapshot { .. } => item(
+            "catalog-status-expired",
+            I::TriangleAlert,
+            Tone::Warning,
+            "manage.addons.catalog.status_expired",
+        ),
+        S::MissingTrustRoot => item(
+            "catalog-status-missing-root",
+            I::ShieldAlert,
+            Tone::Warning,
+            "manage.addons.catalog.status_missing_root",
+        ),
+        S::VerificationError(_) => item(
             "catalog-status-verification-error",
             I::ShieldAlert,
             Tone::Danger,
+            "manage.addons.catalog.status_verification_error",
         ),
-        S::FetchError(_) => ("catalog-status-fetch-error", I::CircleAlert, Tone::Warning),
-        S::Idle | S::Loading | S::Ready => return None,
-    };
-    let msg = match s {
-        S::Offline { .. } => t("manage.addons.catalog.status_offline"),
-        S::ClockSkew { skew_secs } => {
-            let mins = (((*skew_secs).max(60) + 59) / 60).to_string();
-            t_args(
-                "manage.addons.catalog.status_clock_skew",
-                &[("minutes", &mins)],
-            )
-        }
-        S::ExpiredSnapshot { .. } => t("manage.addons.catalog.status_expired"),
-        S::MissingTrustRoot => t("manage.addons.catalog.status_missing_root"),
-        S::VerificationError(_) => t("manage.addons.catalog.status_verification_error"),
-        S::FetchError(_) => t("manage.addons.catalog.status_fetch_error"),
-        S::Idle | S::Loading | S::Ready => return None,
-    };
-    Some((id, ic, tn, msg))
+        S::FetchError(_) => item(
+            "catalog-status-fetch-error",
+            I::CircleAlert,
+            Tone::Warning,
+            "manage.addons.catalog.status_fetch_error",
+        ),
+        S::Idle | S::Loading | S::Ready => None,
+    }
 }
 
 pub(super) fn render_entry_header_strip(entry: &CatalogPackEntry, cx: &App) -> AnyElement {

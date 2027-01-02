@@ -1,25 +1,26 @@
 //! Live app-state mirror, async manifest `contributes` loader,
 //! `PublishedDataStore` sync, and desktop/Big Screen policy helpers.
 
+#[path = "desk_policy_ops.rs"]
+mod ops;
+pub(crate) use ops::*;
+
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use anyhow::{Result, bail, ensure};
 use gpui_kit::assets::IconName as I;
 use gpui_kit::component::{
     Icon,
     menu::{PopupMenu, PopupMenuItem},
 };
 use gpui_kit::{App, BorrowAppContext as _, Global, Window};
-use irori_core::{GameId, Runner, cmd_spec::CancellationToken};
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_extensions::ui_slot::surface::sanitize_clean_text;
-use irori_ui::{backend, i18n, nav, run};
+use irori_ui::{backend, i18n, run};
 use serde_json::{Map, Value, json};
 
 pub const MAX_GAME_FIELDS: usize = 8;
 pub const MAX_SET_VIEW_SEARCH_CHARS: usize = 256;
-const PROTECTED_HIDE: &str = "library nav.library settings nav.settings addons nav.addons search library.search window_controls titlebar.window_controls";
-const REPLACEABLE: &str = "downloads stats wine emulators library.add library.scanFolder library.categories library.statuses library.fields game.overview game.details game.related game.hltb";
 
 type ExtScopeMap = BTreeMap<String, BTreeMap<String, Value>>;
 
@@ -48,7 +49,7 @@ pub(crate) struct ResolvedGameField {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MenuContrib {
+pub(crate) struct MenuContrib {
     pub ext_id: String,
     pub command: String,
     pub label: String,
@@ -92,7 +93,7 @@ pub fn update_live_desktop_state(cx: &mut App, f: impl FnOnce(&mut LiveDesktopSt
 }
 
 #[derive(Default, Clone)]
-pub struct ManifestContributesGlobal {
+pub(crate) struct ManifestContributesGlobal {
     pub rev: u64,
     pub loading_rev: Option<u64>,
     pub library_add_menu: Vec<MenuContrib>,
@@ -129,25 +130,27 @@ fn mk_menu_item(it: MenuContrib, chk: bool, args: Option<Value>) -> PopupMenuIte
         })
 }
 
-pub fn append_library_add_menu(mut menu: PopupMenu, _w: &mut Window, cx: &mut App) -> PopupMenu {
+pub(crate) fn append_library_add_menu(
+    mut menu: PopupMenu,
+    _w: &mut Window,
+    cx: &mut App,
+) -> PopupMenu {
     if super::is_ext_suppressed(cx) || irori_ui::models::viewer_mode(cx) {
         return menu;
     }
     let items = cx
         .try_global::<ManifestContributesGlobal>()
-        .map(|g| g.library_add_menu.clone())
-        .unwrap_or_default();
-    if items.is_empty() {
-        return menu;
-    }
-    menu = menu.separator();
-    for it in items.into_iter().take(6) {
-        menu = menu.item(mk_menu_item(it, false, None));
+        .map_or_else(Vec::new, |g| g.library_add_menu.clone());
+    if !items.is_empty() {
+        menu = menu.separator();
+        for it in items.into_iter().take(6) {
+            menu = menu.item(mk_menu_item(it, false, None));
+        }
     }
     menu
 }
 
-pub fn sync_library_live_state(
+pub(crate) fn sync_library_live_state(
     mode: &str,
     sort: Option<&str>,
     filter: Option<&str>,
@@ -170,20 +173,21 @@ pub fn sync_library_live_state(
         }
         st.selected_count = selected_keys.len();
         let p = st.pending_view_patch.take();
+        let ps = |k| {
+            p.as_ref()
+                .and_then(|m| m.get(k)?.as_str())
+                .map(str::to_owned)
+        };
         out = (
-            p.as_ref()
-                .and_then(|m| m.get("mode")?.as_str())
-                .map(str::to_owned),
-            p.as_ref()
-                .and_then(|m| m.get("search")?.as_str())
-                .map(str::to_owned),
+            ps("mode"),
+            ps("search"),
             st.pending_action.take().as_deref() == Some("library.refresh"),
         );
     });
     out
 }
 
-pub fn append_ext_game_menu(
+pub(crate) fn append_ext_game_menu(
     mut menu: PopupMenu,
     id: &GameId,
     installed: bool,
@@ -343,10 +347,33 @@ type ParsedAll = (
 fn jstr<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v.get(k).and_then(Value::as_str)
 }
+fn jstr2<'a>(v: &'a Value, a: &str, b: &str) -> Option<&'a str> {
+    jstr(v, a).or_else(|| jstr(v, b))
+}
+fn jopt(v: &Value, k: &str) -> Option<String> {
+    jstr(v, k).map(str::to_owned)
+}
 fn jarr<'a>(v: &'a Map<String, Value>, k: &str) -> &'a [Value] {
     v.get(k)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
+}
+fn parse_menus(
+    ext_id: &str,
+    items: &[Value],
+    tr: &dyn Fn(&str) -> String,
+    dst: &mut Vec<MenuContrib>,
+) {
+    dst.extend(items.iter().filter_map(|it| {
+        Some(MenuContrib {
+            ext_id: ext_id.into(),
+            command: jstr(it, "command")?.into(),
+            label: tr(jstr(it, "label")?),
+            submenu: jstr(it, "submenu").map(tr),
+            when: jopt(it, "when"),
+            checked_key: jopt(it, "checked"),
+        })
+    }));
 }
 
 async fn parse_all_contributes(
@@ -371,6 +398,9 @@ async fn parse_all_contributes(
         let Ok(raw) = serde_json::from_slice::<Value>(&bytes) else {
             continue;
         };
+        let Some(c) = raw.get("contributes").and_then(Value::as_object) else {
+            continue;
+        };
         let tmap: BTreeMap<String, BTreeMap<String, String>> = raw
             .get("translations")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -378,112 +408,88 @@ async fn parse_all_contributes(
         let tr = |s: &str| {
             irori_extensions::dx::lint::resolve_manifest_translation(&tmap, &lang, s).to_owned()
         };
-        let Some(c) = raw.get("contributes").and_then(Value::as_object) else {
-            continue;
-        };
-        for f in jarr(c, "game_fields").iter().take(MAX_GAME_FIELDS) {
-            if let (Some(id), Some(lbl), Some(dk)) = (
-                jstr(f, "id"),
-                jstr(f, "label"),
-                jstr(f, "data_key").or_else(|| jstr(f, "dataKey")),
-            ) {
-                fields.push(GameFieldSpec {
-                    ext_id: m.id.clone(),
-                    id: id.into(),
-                    label: tr(lbl),
-                    data_key: dk.into(),
-                    surface: jstr(f, "surface").unwrap_or("details").into(),
-                    format: jstr(f, "format").map(str::to_owned),
-                    tone: jstr(f, "tone").map(str::to_owned),
-                    tooltip_from: jstr(f, "tooltip_from")
-                        .or_else(|| jstr(f, "tooltipFrom"))
-                        .map(str::to_owned),
-                    command: jstr(f, "command").map(str::to_owned),
-                });
-            }
-        }
-        for kb in jarr(c, "keybindings")
-            .iter()
-            .take(super::desk_keys::MAX_EXT_KEYBINDINGS)
-        {
-            if let (Some(cmd), Some(k)) = (
-                jstr(kb, "command"),
-                jstr(kb, "key").or_else(|| jstr(kb, "keys")),
-            ) {
-                keys.push((
-                    m.id.clone(),
-                    cmd.into(),
-                    k.into(),
-                    jstr(kb, "when").map(str::to_owned),
-                    tr(jstr(kb, "label").unwrap_or(cmd)),
-                ));
-            }
-        }
         let own: HashSet<String> = m.commands.iter().map(|x| x.action_id.clone()).collect();
-        for sp in jarr(c, "search") {
-            if let Some(kw) = jstr(sp, "keyword") {
-                search.push(super::search_bridge::ExtSearchProvider {
-                    ext_id: m.id.clone(),
-                    keyword: kw.to_ascii_lowercase(),
-                    label: tr(jstr(sp, "label").unwrap_or(&m.name)),
-                    own_commands: own.clone(),
-                });
-            }
-        }
-        for h in jarr(c, "hide") {
-            if let Some(t) = h.as_str().or_else(|| jstr(h, "target")) {
-                contribs.hidden.insert(t.to_ascii_lowercase());
-            }
-        }
-        for (key, dst) in [
-            ("library_add_menu", &mut contribs.library_add_menu),
-            ("game_menu", &mut contribs.game_menu),
-        ] {
-            for item in jarr(c, key) {
-                if let (Some(cmd), Some(lbl)) = (jstr(item, "command"), jstr(item, "label")) {
-                    dst.push(MenuContrib {
+        fields.extend(
+            jarr(c, "game_fields")
+                .iter()
+                .take(MAX_GAME_FIELDS)
+                .filter_map(|f| {
+                    Some(GameFieldSpec {
                         ext_id: m.id.clone(),
-                        command: cmd.into(),
-                        label: tr(lbl),
-                        submenu: jstr(item, "submenu").map(&tr),
-                        when: jstr(item, "when").map(str::to_owned),
-                        checked_key: jstr(item, "checked").map(str::to_owned),
-                    });
-                }
-            }
-        }
-        for rep in jarr(c, "replaces") {
-            if let Some(t) = rep.as_str().or_else(|| jstr(rep, "target"))
-                && is_authorized_replacement(t)
-            {
-                contribs
-                    .replaces
-                    .entry(t.to_owned())
-                    .or_insert_with(|| m.id.clone());
-            }
-        }
-        for mo in jarr(c, "moments") {
-            if let (Some(on), Some(surface)) = (jstr(mo, "on"), jstr(mo, "surface")) {
-                let modes = mo
-                    .get("modes")
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect()
+                        id: jstr(f, "id")?.into(),
+                        label: tr(jstr(f, "label")?),
+                        data_key: jstr2(f, "data_key", "dataKey")?.into(),
+                        surface: jstr(f, "surface").unwrap_or("details").into(),
+                        format: jopt(f, "format"),
+                        tone: jopt(f, "tone"),
+                        tooltip_from: jstr2(f, "tooltip_from", "tooltipFrom").map(str::to_owned),
+                        command: jopt(f, "command"),
                     })
-                    .unwrap_or_default();
-                contribs.moments.push(MomentCandidate {
-                    ext_id: m.id.clone(),
-                    on: on.into(),
-                    surface: surface.into(),
-                    modes,
-                    when_setting: jstr(mo, "when_setting")
-                        .or_else(|| jstr(mo, "whenSetting"))
-                        .map(str::to_owned),
-                });
-            }
+                }),
+        );
+        keys.extend(
+            jarr(c, "keybindings")
+                .iter()
+                .take(super::desk_keys::MAX_EXT_KEYBINDINGS)
+                .filter_map(|kb| {
+                    let cmd = jstr(kb, "command")?;
+                    Some((
+                        m.id.clone(),
+                        cmd.into(),
+                        jstr2(kb, "key", "keys")?.into(),
+                        jopt(kb, "when"),
+                        tr(jstr(kb, "label").unwrap_or(cmd)),
+                    ))
+                }),
+        );
+        search.extend(jarr(c, "search").iter().filter_map(|sp| {
+            Some(super::search_bridge::ExtSearchProvider {
+                ext_id: m.id.clone(),
+                keyword: jstr(sp, "keyword")?.to_ascii_lowercase(),
+                label: tr(jstr(sp, "label").unwrap_or(&m.name)),
+                own_commands: own.clone(),
+            })
+        }));
+        let targets = |key| {
+            jarr(c, key)
+                .iter()
+                .filter_map(|v| v.as_str().or_else(|| jstr(v, "target")))
+        };
+        contribs
+            .hidden
+            .extend(targets("hide").map(str::to_ascii_lowercase));
+        parse_menus(
+            &m.id,
+            jarr(c, "library_add_menu"),
+            &tr,
+            &mut contribs.library_add_menu,
+        );
+        parse_menus(&m.id, jarr(c, "game_menu"), &tr, &mut contribs.game_menu);
+        for t in targets("replaces").filter(|t| is_authorized_replacement(t)) {
+            contribs
+                .replaces
+                .entry(t.into())
+                .or_insert_with(|| m.id.clone());
         }
+        contribs
+            .moments
+            .extend(jarr(c, "moments").iter().filter_map(|mo| {
+                Some(MomentCandidate {
+                    ext_id: m.id.clone(),
+                    on: jstr(mo, "on")?.into(),
+                    surface: jstr(mo, "surface")?.into(),
+                    modes: mo
+                        .get("modes")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(str::to_owned))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    when_setting: jstr2(mo, "when_setting", "whenSetting").map(str::to_owned),
+                })
+            }));
     }
     (fields, keys, search, contribs)
 }
@@ -498,16 +504,16 @@ pub(crate) fn sync_published_data(cx: &mut App) {
         return;
     }
     let ext_rev = b.ext_host.extension_revision();
-    let needs_manifest = cx
+    let mut mg = cx
         .try_global::<ManifestContributesGlobal>()
-        .is_none_or(|g| g.rev != ext_rev && g.loading_rev != Some(ext_rev));
-    if needs_manifest && !b.ext_host.enabled_manifests().is_empty() {
-        let mut g = cx
-            .try_global::<ManifestContributesGlobal>()
-            .cloned()
-            .unwrap_or_default();
-        g.loading_rev = Some(ext_rev);
-        cx.set_global(g);
+        .cloned()
+        .unwrap_or_default();
+    if mg.rev != ext_rev
+        && mg.loading_rev != Some(ext_rev)
+        && !b.ext_host.enabled_manifests().is_empty()
+    {
+        mg.loading_rev = Some(ext_rev);
+        cx.set_global(mg);
         let (host, lang) = (b.ext_host.clone(), i18n::language());
         let task = run(cx, async move {
             Ok(parse_all_contributes(host, ext_rev, lang).await)
@@ -523,8 +529,8 @@ pub(crate) fn sync_published_data(cx: &mut App) {
                 super::desk_keys::sync_declarative_bindings(keys, cx);
                 super::search_bridge::set_search_providers(search, cx);
                 if let Some(prev) = cx.try_global::<ManifestContributesGlobal>() {
-                    contribs.recovered = prev.recovered.clone();
-                    contribs.moments_fired = prev.moments_fired.clone();
+                    (contribs.recovered, contribs.moments_fired) =
+                        (prev.recovered.clone(), prev.moments_fired.clone());
                 }
                 let mut gf = cx
                     .try_global::<GameFieldsGlobal>()
@@ -545,12 +551,11 @@ pub(crate) fn sync_published_data(cx: &mut App) {
         ext_rev,
         coll_rev,
     );
-    if cx
-        .try_global::<GameFieldsGlobal>()
-        .is_some_and(|g| g.last_ver == ver)
-    {
+    let prev = cx.try_global::<GameFieldsGlobal>();
+    if prev.is_some_and(|g| g.last_ver == ver) {
         return;
     }
+    let specs = prev.map(|g| g.specs.clone()).unwrap_or_default();
     let (mut v2_global, mut game_data) =
         (ExtScopeMap::new(), BTreeMap::<String, ExtScopeMap>::new());
     if let Some(store) = caps.as_ref().map(|c| c.data_store()) {
@@ -571,8 +576,8 @@ pub(crate) fn sync_published_data(cx: &mut App) {
     for c in colls.iter().filter(|c| c.public) {
         if let Some(v) = c
             .value
-            .as_ref()
-            .map(|s| Value::String(s.clone()))
+            .clone()
+            .map(Value::String)
             .or_else(|| c.metric.map(Value::from))
         {
             put_val(&mut v2_global, &c.ext_id, &c.id, v);
@@ -586,12 +591,8 @@ pub(crate) fn sync_published_data(cx: &mut App) {
             );
         }
     }
-    game_data.insert("__global__".to_owned(), v2_global.clone());
+    game_data.insert("__global__".into(), v2_global.clone());
     irori_ui_widgets::v2_runtime::set_ext_data(Arc::new(v2_global), cx);
-    let specs = cx
-        .try_global::<GameFieldsGlobal>()
-        .map(|g| g.specs.clone())
-        .unwrap_or_default();
     cx.set_global(GameFieldsGlobal {
         specs,
         game_data,
@@ -599,7 +600,7 @@ pub(crate) fn sync_published_data(cx: &mut App) {
     });
 }
 
-pub fn eval_game_when(
+pub(crate) fn eval_game_when(
     expr: &str,
     installed: bool,
     favourite: bool,
@@ -623,7 +624,7 @@ pub fn eval_game_when(
         _ => e
             .strip_prefix("ext.")
             .and_then(|r| r.rsplit_once('.'))
-            .map_or(true, |(eid, key)| {
+            .is_none_or(|(eid, key)| {
                 cx.try_global::<GameFieldsGlobal>()
                     .and_then(|g| {
                         g.game_data
@@ -679,261 +680,6 @@ pub fn trigger_moments(trigger: &str, mode: &str, window: &mut Window, cx: &mut 
             cx,
         );
     }
-}
-
-pub(crate) fn navigate_route(route: &str, cx: &mut App) {
-    let r = match route.trim() {
-        "library" => Some(nav::Route::Library),
-        "downloads" => Some(nav::Route::Downloads),
-        "stats" => Some(nav::Route::Stats),
-        "emulators" => Some(nav::Route::Emulators),
-        "wine" => Some(nav::Route::WineManager),
-        "stores" => Some(nav::Route::Stores),
-        "bigpicture" => Some(nav::Route::BigPicture),
-        "addons" => Some(nav::Route::Settings("addons".into())),
-        s if s.starts_with("settings") => Some(nav::Route::Settings(
-            s.strip_prefix("settings/")
-                .unwrap_or("general")
-                .to_owned()
-                .into(),
-        )),
-        s if s.starts_with("game:") => s
-            .strip_prefix("game:")
-            .and_then(|k| k.split_once(':'))
-            .and_then(|(st, app)| Some(nav::Route::Game(GameId::new(Runner::from_id(st)?, app)))),
-        _ => None,
-    };
-    if let Some(route) = r {
-        nav::navigate(route, cx);
-    }
-}
-
-fn own_or_native(caller: &str, val: Option<&str>, owner: Option<&str>) -> Value {
-    match (val, owner) {
-        (Some(v), None) => Value::String(v.to_owned()),
-        (Some(v), Some(o)) if o == caller => Value::String(v.to_owned()),
-        _ => Value::Null,
-    }
-}
-
-pub(crate) fn sanitize_view_for_ext(
-    caller: &str,
-    mode: &str,
-    sort: Option<&str>,
-    sort_owner: Option<&str>,
-    filter: Option<&str>,
-    filter_owner: Option<&str>,
-    selected_count: usize,
-) -> Value {
-    json!({
-        "mode": mode, "sort": own_or_native(caller, sort, sort_owner),
-        "filter": own_or_native(caller, filter, filter_owner), "selectedCount": selected_count,
-    })
-}
-
-pub(crate) fn validate_set_view(req: &Map<String, Value>) -> Result<()> {
-    if let Some(search) = req.get("search") {
-        let s = search
-            .as_str()
-            .ok_or_else(|| anyhow::anyhow!("set_view.search must be a string"))?;
-        sanitize_clean_text("set_view.search", s, MAX_SET_VIEW_SEARCH_CHARS, false)?;
-    }
-    ensure!(
-        !req.contains_key("showHidden") && !req.contains_key("show_hidden"),
-        "set_view cannot toggle showHidden"
-    );
-    Ok(())
-}
-
-pub(crate) fn validate_run_action(action_id: &str) -> Result<()> {
-    let trimmed = action_id.trim();
-    ensure!(!trimmed.is_empty(), "run_action requires action id");
-    if trimmed.starts_with("game.") {
-        bail!("run_action rejects game-specific action `{trimmed}`");
-    }
-    Ok(())
-}
-
-pub(crate) struct AppInfoSnapshot<'a> {
-    pub version: &'a str,
-    pub language: &'a str,
-    pub mode: &'a str,
-    pub scheme: &'a str,
-    pub os: &'a str,
-    pub active_route: &'a str,
-    pub active_ext_route_owner: Option<&'a str>,
-}
-
-pub(crate) fn build_sanitized_app_info(caller: &str, snap: &AppInfoSnapshot<'_>) -> Value {
-    let route = match snap.active_ext_route_owner {
-        Some(o) if o != caller => "extension",
-        _ => snap.active_route,
-    };
-    json!({ "version": snap.version, "language": snap.language, "mode": snap.mode, "scheme": snap.scheme, "os": snap.os, "route": route })
-}
-
-pub(crate) fn may_hide_surface(target: &str, user_recovered: &HashSet<String>) -> bool {
-    let norm = target.trim().to_ascii_lowercase();
-    !norm.is_empty()
-        && !PROTECTED_HIDE.split(' ').any(|p| p == norm)
-        && !user_recovered.contains(&norm)
-}
-
-pub(crate) fn is_authorized_replacement(target: &str) -> bool {
-    REPLACEABLE.split(' ').any(|t| t == target)
-}
-
-pub(crate) fn preflight_moments(
-    candidates: &[MomentCandidate],
-    enabled: &HashSet<String>,
-    settings: &BTreeMap<String, BTreeMap<String, Value>>,
-    trigger: &str,
-    mode: &str,
-    safe_mode: bool,
-) -> Vec<MomentCandidate> {
-    if safe_mode || enabled.is_empty() {
-        return Vec::new();
-    }
-    candidates
-        .iter()
-        .filter(|m| {
-            enabled.contains(&m.ext_id)
-                && m.on == trigger
-                && (m.modes.is_empty() || m.modes.iter().any(|md| md == mode))
-                && m.when_setting.as_deref().is_none_or(|k| {
-                    settings
-                        .get(&m.ext_id)
-                        .and_then(|s| s.get(k))
-                        .is_some_and(is_truthy)
-                })
-        })
-        .cloned()
-        .collect()
-}
-
-pub(crate) fn handle_desk_policy(
-    ext_id: &str,
-    op: &str,
-    payload: &Value,
-    has_gesture: bool,
-    cx: &mut App,
-) -> Result<Value> {
-    let s = |k| payload.get(k).and_then(Value::as_str);
-    let live = cx
-        .try_global::<LiveDesktopState>()
-        .cloned()
-        .unwrap_or_default();
-    fn or_def<'a>(v: &'a str, d: &'a str) -> &'a str {
-        if v.is_empty() { d } else { v }
-    }
-    match op {
-        "ui.view" => Ok(sanitize_view_for_ext(
-            ext_id,
-            or_def(&live.library_mode, "grid"),
-            live.sort.as_deref(),
-            live.sort_owner.as_deref(),
-            live.filter.as_deref(),
-            live.filter_owner.as_deref(),
-            live.selected_count,
-        )),
-        "ui.set_view" => {
-            ensure!(has_gesture, "ui.set_view requires a live user gesture");
-            let obj = payload
-                .as_object()
-                .ok_or_else(|| anyhow::anyhow!("set_view requires an object"))?;
-            validate_set_view(obj)?;
-            update_live_desktop_state(cx, |st| {
-                if let Some(m) = s("mode") {
-                    st.library_mode = m.to_owned();
-                }
-                if let Some(so) = s("sort") {
-                    (st.sort, st.sort_owner) = (Some(so.to_owned()), Some(ext_id.to_owned()));
-                }
-                if let Some(fi) = s("filter") {
-                    (st.filter, st.filter_owner) = (Some(fi.to_owned()), Some(ext_id.to_owned()));
-                }
-                st.pending_view_patch = Some(obj.clone());
-            });
-            cx.refresh_windows();
-            Ok(Value::Bool(true))
-        }
-        "ui.run_action" => {
-            ensure!(has_gesture, "ui.run_action requires a live user gesture");
-            let act = s("action").unwrap_or("");
-            validate_run_action(act)?;
-            update_live_desktop_state(cx, |st| st.pending_action = Some(act.to_owned()));
-            cx.refresh_windows();
-            Ok(Value::Bool(true))
-        }
-        "ui.navigate" => {
-            ensure!(has_gesture, "ui.navigate requires a live user gesture");
-            navigate_route(s("route").unwrap_or(""), cx);
-            Ok(Value::Bool(true))
-        }
-        "ui.capabilities" => Ok(
-            json!({ "surfaces": ["dialog", "wizard", "page", "sheet", "widget", "overlay"], "quickDialogs": ["confirm", "prompt", "choose", "copy", "notify", "open_surface"], "regions": ["toolbar", "footer", "header_actions", "bp_overlay", "game_fields"] }),
-        ),
-        "layout.set_grid_policy" => {
-            ensure!(
-                has_gesture,
-                "layout.set_grid_policy requires a live user gesture"
-            );
-            update_live_desktop_state(cx, |st| st.grid_policy = Some(payload.clone()));
-            cx.refresh_windows();
-            Ok(Value::Bool(true))
-        }
-        "app.info" => {
-            let lang = i18n::language();
-            Ok(build_sanitized_app_info(
-                ext_id,
-                &AppInfoSnapshot {
-                    version: env!("CARGO_PKG_VERSION"),
-                    language: &lang,
-                    mode: or_def(live.mode, "desktop"),
-                    scheme: or_def(live.scheme, "dark"),
-                    os: irori_extensions::current_os_name(),
-                    active_route: or_def(&live.active_route, "library"),
-                    active_ext_route_owner: live.active_ext_route_owner.as_deref(),
-                },
-            ))
-        }
-        "hide.check" => Ok(Value::Bool(may_hide_surface(
-            s("target").unwrap_or(""),
-            cx.try_global::<ManifestContributesGlobal>()
-                .map_or(&HashSet::new(), |g| &g.recovered),
-        ))),
-        "replace.check" => Ok(Value::Bool(is_authorized_replacement(
-            s("target").unwrap_or(""),
-        ))),
-        _ => Ok(Value::Null),
-    }
-}
-
-pub(crate) fn render_hidden_recovery_banner(cx: &App) -> Option<gpui_kit::AnyElement> {
-    use gpui_kit::IntoElement as _;
-    use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, PillTone, status_banner};
-    let g = cx.try_global::<ManifestContributesGlobal>()?;
-    if !g.hidden.iter().any(|t| may_hide_surface(t, &g.recovered)) {
-        return None;
-    }
-    let btn = CapsuleBtn::outline(
-        "addons-restore-hidden",
-        i18n::t("settings.addons.action.reset"),
-    )
-    .on_press(|_, _, cx| {
-        cx.update_global::<ManifestContributesGlobal, _>(|g, _| {
-            g.recovered.extend(g.hidden.iter().cloned())
-        });
-        cx.refresh_windows();
-    });
-    Some(status_banner(
-        "addons-hidden-surfaces-banner".into(),
-        I::Eye,
-        PillTone::Info,
-        i18n::t("settings.addons.packs.reset_done"),
-        Some(btn.into_any_element()),
-        cx,
-    ))
 }
 
 #[cfg(test)]

@@ -63,25 +63,21 @@ pub(crate) fn open_review_modal(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = match mode {
-        ConsentMode::Install => t_args(
+    let (title_key, approve_key) = match mode {
+        ConsentMode::Install => (
             "settings.addons.consent.install_title",
-            &[("name", &report.name)],
+            "settings.addons.consent.approve_install",
         ),
-        ConsentMode::Upgrade => t_args(
+        ConsentMode::Upgrade => (
             "settings.addons.consent.upgrade_title",
-            &[("name", &report.name)],
+            "settings.addons.consent.approve_upgrade",
         ),
-        ConsentMode::DevSession => t_args(
+        ConsentMode::DevSession => (
             "settings.addons.consent.dev_title",
-            &[("name", &report.name)],
+            "settings.addons.consent.approve_dev",
         ),
     };
-    let approve_label = match mode {
-        ConsentMode::Install => t("settings.addons.consent.approve_install"),
-        ConsentMode::Upgrade => t("settings.addons.consent.approve_upgrade"),
-        ConsentMode::DevSession => t("settings.addons.consent.approve_dev"),
-    };
+    let (title, approve_label) = (t_args(title_key, &[("name", &report.name)]), t(approve_key));
     let body_report = report.clone();
     let cancel_cb = on_cancel.clone();
     let approved = Rc::new(std::cell::Cell::new(false));
@@ -271,44 +267,40 @@ pub(crate) fn extra_perm_entries(
     perms: &irori_extensions::ExtensionPermissions,
     include_peers: bool,
 ) -> Vec<(IconName, SharedString)> {
-    let mut out = Vec::new();
-    if include_peers && !perms.peers.is_empty() {
-        out.push((
+    [
+        (
+            include_peers,
+            &perms.peers,
             IconName::ExternalLink,
-            t_args(
-                "settings.addons.perm.peers",
-                &[("peers", &perms.peers.join(", "))],
-            ),
-        ));
-    }
-    if !perms.fs_read_roots.is_empty() {
-        out.push((
+            "settings.addons.perm.peers",
+            "peers",
+        ),
+        (
+            true,
+            &perms.fs_read_roots,
             IconName::FolderOpen,
-            t_args(
-                "settings.addons.perm.fs_roots",
-                &[("roots", &perms.fs_read_roots.join(", "))],
-            ),
-        ));
-    }
-    if !perms.launch_uri_schemes.is_empty() {
-        out.push((
+            "settings.addons.perm.fs_roots",
+            "roots",
+        ),
+        (
+            true,
+            &perms.launch_uri_schemes,
             IconName::ExternalLink,
-            t_args(
-                "settings.addons.perm.uri_schemes",
-                &[("schemes", &perms.launch_uri_schemes.join(", "))],
-            ),
-        ));
-    }
-    if !perms.ui_slots.is_empty() {
-        out.push((
+            "settings.addons.perm.uri_schemes",
+            "schemes",
+        ),
+        (
+            true,
+            &perms.ui_slots,
             IconName::LayoutGrid,
-            t_args(
-                "settings.addons.perm.ui_slots",
-                &[("slots", &perms.ui_slots.join(", "))],
-            ),
-        ));
-    }
-    out
+            "settings.addons.perm.ui_slots",
+            "slots",
+        ),
+    ]
+    .into_iter()
+    .filter(|(on, list, ..)| *on && !list.is_empty())
+    .map(|(_, list, icon, key, arg)| (icon, t_args(key, &[(arg, &list.join(", "))])))
+    .collect()
 }
 
 fn push_extra_perm_rows(

@@ -26,15 +26,9 @@ irori_ui::theme_destinations! {
 
 impl AddonsTab {
     pub const ALL: [AddonsTab; 3] = [AddonsTab::All, AddonsTab::Extensions, AddonsTab::Packs];
-
     pub fn index(self) -> usize {
-        match self {
-            Self::All => 0,
-            Self::Extensions => 1,
-            Self::Packs => 2,
-        }
+        self as usize
     }
-
     pub fn from_index(ix: usize) -> Self {
         Self::ALL.get(ix).copied().unwrap_or(Self::All)
     }
@@ -151,72 +145,42 @@ pub struct CapabilityItem {
     pub elevated: bool,
 }
 
-/// Collect granted/requested boolean capabilities, marking newly escalated ones
-/// when `diff` is present.
 pub fn capability_items(
     perms: &ExtensionPermissions,
     diff: Option<&PermissionDiff>,
 ) -> Vec<CapabilityItem> {
     let is_added = |flag: &str| diff.is_some_and(|d| d.added_flags.iter().any(|f| f == flag));
-    let mut items = Vec::new();
-    macro_rules! capability {
-        ($field:ident, $key:literal, $elevated:literal) => {
-            (stringify!($field), $key, perms.$field, $elevated)
+    macro_rules! caps {
+        ($($f:ident => ($k:literal, $el:literal)),+ $(,)?) => {
+            [$( (stringify!($f), $k, perms.$f, $el) ),+]
         };
     }
-    let specs = [
-        capability!(store_adapter, "settings.addons.perm.store_adapter", true),
-        capability!(multi_account, "settings.addons.perm.multi_account", false),
-        capability!(kv, "settings.addons.perm.kv", false),
-        capability!(secrets, "settings.addons.perm.secrets", true),
-        capability!(library_read, "settings.addons.perm.library_read", false),
-        capability!(metadata_write, "settings.addons.perm.metadata_write", true),
-        capability!(library_write, "settings.addons.perm.library_write", true),
-        capability!(
-            collections_read,
-            "settings.addons.perm.collections_read",
-            true
-        ),
-        capability!(
-            collections_write,
-            "settings.addons.perm.collections_write",
-            true
-        ),
-        capability!(
-            achievements_read,
-            "settings.addons.perm.achievements_read",
-            true
-        ),
-        capability!(
-            achievements_write,
-            "settings.addons.perm.achievements_write",
-            true
-        ),
-        capability!(sessions_read, "settings.addons.perm.sessions_read", true),
-        capability!(sessions_write, "settings.addons.perm.sessions_write", true),
-        capability!(downloads_read, "settings.addons.perm.downloads_read", true),
-        capability!(
-            downloads_control,
-            "settings.addons.perm.downloads_control",
-            true
-        ),
-        capability!(game_events, "settings.addons.perm.game_events", true),
-        capability!(
-            pre_launch_hook,
-            "settings.addons.perm.pre_launch_hook",
-            true
-        ),
-    ];
-    for (flag, key, enabled, elevated) in specs {
-        if enabled {
-            items.push(CapabilityItem {
-                key,
-                is_new: is_added(flag),
-                elevated,
-            });
-        }
-    }
-    items
+    caps!(
+        store_adapter => ("settings.addons.perm.store_adapter", true),
+        multi_account => ("settings.addons.perm.multi_account", false),
+        kv => ("settings.addons.perm.kv", false), secrets => ("settings.addons.perm.secrets", true),
+        library_read => ("settings.addons.perm.library_read", false),
+        metadata_write => ("settings.addons.perm.metadata_write", true),
+        library_write => ("settings.addons.perm.library_write", true),
+        collections_read => ("settings.addons.perm.collections_read", true),
+        collections_write => ("settings.addons.perm.collections_write", true),
+        achievements_read => ("settings.addons.perm.achievements_read", true),
+        achievements_write => ("settings.addons.perm.achievements_write", true),
+        sessions_read => ("settings.addons.perm.sessions_read", true),
+        sessions_write => ("settings.addons.perm.sessions_write", true),
+        downloads_read => ("settings.addons.perm.downloads_read", true),
+        downloads_control => ("settings.addons.perm.downloads_control", true),
+        game_events => ("settings.addons.perm.game_events", true),
+        pre_launch_hook => ("settings.addons.perm.pre_launch_hook", true),
+    )
+    .into_iter()
+    .filter(|(_, _, enabled, _)| *enabled)
+    .map(|(flag, key, _, elevated)| CapabilityItem {
+        key,
+        is_new: is_added(flag),
+        elevated,
+    })
+    .collect()
 }
 
 /// True when a pack targets Desktop.

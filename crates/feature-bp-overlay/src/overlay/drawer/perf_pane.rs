@@ -7,9 +7,7 @@
 use gpui_kit::{App, Context, SharedString};
 use irori_core::Runner;
 use irori_services::gamescope_atoms::{GamescopeLiveUpdate, MAX_SHARPNESS};
-use irori_settings_schema::{
-    GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile,
-};
+use irori_settings_schema::{GameSettings, HudOrientation, HudPosition, MangoHudProfile};
 use irori_ui::i18n::t;
 use irori_ui_dialogs::perf::perf_domain::{
     FrameGenMethod, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, OptiFsr4Mode,
@@ -317,6 +315,20 @@ impl OverlayDrawerView {
         items
     }
 
+    fn with_game_settings<R>(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&PerfScope, &mut Option<GameSettings>, &mut Context<Self>) -> R,
+    ) -> R {
+        let scope = self.perf_scope();
+        let mut holder = Some(self.game_settings.clone());
+        let out = f(&scope, &mut holder, cx);
+        if let Some(updated) = holder {
+            self.game_settings = updated;
+        }
+        out
+    }
+
     fn mutate_drawer_hud(
         &mut self,
         no_display_update: Option<bool>,
@@ -324,20 +336,17 @@ impl OverlayDrawerView {
         mutate: impl FnOnce(&mut MangoHudProfile) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let scope = self.perf_scope();
-        let mut holder = Some(self.game_settings.clone());
-        irori_ui_dialogs::perf::mutate_hud_profile(
-            &scope,
-            &mut holder,
-            false,
-            no_display_update,
-            enable_hud,
-            Box::new(mutate),
-            cx,
-        );
-        if let Some(updated) = holder {
-            self.game_settings = updated;
-        }
+        self.with_game_settings(cx, |scope, holder, cx| {
+            irori_ui_dialogs::perf::mutate_hud_profile(
+                scope,
+                holder,
+                false,
+                no_display_update,
+                enable_hud,
+                Box::new(mutate),
+                cx,
+            );
+        });
         cx.notify();
     }
 
@@ -347,19 +356,16 @@ impl OverlayDrawerView {
         mutate: impl FnOnce(&mut GameSettings) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let scope = self.perf_scope();
-        let mut holder = Some(self.game_settings.clone());
-        let _effects = irori_ui_dialogs::perf::mutate_game_perf(
-            &scope,
-            &mut holder,
-            true,
-            sync_vkbasalt,
-            Box::new(mutate),
-            cx,
-        );
-        if let Some(updated) = holder {
-            self.game_settings = updated;
-        }
+        self.with_game_settings(cx, |scope, holder, cx| {
+            let _effects = irori_ui_dialogs::perf::mutate_game_perf(
+                scope,
+                holder,
+                true,
+                sync_vkbasalt,
+                Box::new(mutate),
+                cx,
+            );
+        });
         self.restart_needed = true;
         cx.notify();
     }
@@ -369,17 +375,9 @@ impl OverlayDrawerView {
         mutate: impl FnOnce(&mut GameSettings) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let scope = self.perf_scope();
-        let mut holder = Some(self.game_settings.clone());
-        let effects = irori_ui_dialogs::perf::mutate_optiscaler_game(
-            &scope,
-            &mut holder,
-            Box::new(mutate),
-            cx,
-        );
-        if let Some(updated) = holder {
-            self.game_settings = updated;
-        }
+        let effects = self.with_game_settings(cx, |scope, holder, cx| {
+            irori_ui_dialogs::perf::mutate_optiscaler_game(scope, holder, Box::new(mutate), cx)
+        });
         if let Some(task) = effects.optiscaler_sync_task {
             cx.spawn(async move |_, _| {
                 if let Err(err) = task.await {
@@ -393,7 +391,7 @@ impl OverlayDrawerView {
     }
 
     fn step_gamescope(&mut self, row: &DrawerRow, step: isize, cx: &mut Context<Self>) -> bool {
-        match row {
+        let upd = match row {
             DrawerRow::GsFpsLimit => {
                 let current = Some(self.gamescope_live.fps_limit).filter(|&fps| fps != 0);
                 let next = step_slice(
@@ -402,52 +400,32 @@ impl OverlayDrawerView {
                     step,
                 )
                 .unwrap_or_default();
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        fps_limit: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
+                GamescopeLiveUpdate {
+                    fps_limit: Some(next),
+                    ..Default::default()
+                }
             }
-            DrawerRow::GsScalingFilter => {
-                let next = self.gamescope_live.scaling_filter.step(step);
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        scaling_filter: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
-            }
+            DrawerRow::GsScalingFilter => GamescopeLiveUpdate {
+                scaling_filter: Some(self.gamescope_live.scaling_filter.step(step)),
+                ..Default::default()
+            },
             DrawerRow::GsSharpness => {
                 let cur = self.gamescope_live.scaling_sharpness as i32;
                 let next =
                     (cur + if step > 0 { 1 } else { -1 }).clamp(0, MAX_SHARPNESS as i32) as u32;
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        scaling_sharpness: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
+                GamescopeLiveUpdate {
+                    scaling_sharpness: Some(next),
+                    ..Default::default()
+                }
             }
-            DrawerRow::GsAllowTearing => {
-                let next = !self.gamescope_live.allow_tearing;
-                self.apply_gamescope_live_update(
-                    GamescopeLiveUpdate {
-                        allow_tearing: Some(next),
-                        ..Default::default()
-                    },
-                    cx,
-                );
-                true
-            }
-            _ => false,
-        }
+            DrawerRow::GsAllowTearing => GamescopeLiveUpdate {
+                allow_tearing: Some(!self.gamescope_live.allow_tearing),
+                ..Default::default()
+            },
+            _ => return false,
+        };
+        self.apply_gamescope_live_update(upd, cx);
+        true
     }
 
     pub(super) fn step_perf_row(
@@ -470,46 +448,37 @@ impl OverlayDrawerView {
         match row {
             DrawerRow::PerfHudToggle => {
                 let enabling = !snap.hud_enabled;
-                let scope = self.perf_scope();
-                let mut holder = Some(self.game_settings.clone());
-                irori_ui_dialogs::perf::mutate_hud_enabled(&scope, &mut holder, enabling, cx);
-                if let Some(updated) = holder {
-                    self.game_settings = updated;
-                }
+                self.with_game_settings(cx, |scope, holder, cx| {
+                    irori_ui_dialogs::perf::mutate_hud_enabled(scope, holder, enabling, cx);
+                });
                 if enabling {
                     self.note_hud_inactive_if_needed(cx);
                 }
                 cx.notify();
-                true
             }
             DrawerRow::PerfHudPreset => {
                 let next = step_hud_preset_all(snap.hud_profile.preset, step);
                 self.mutate_drawer_hud(Some(false), true, move |p| p.apply_preset(next), cx);
                 self.note_hud_inactive_if_needed(cx);
-                true
             }
             DrawerRow::PerfFpsLimit => {
                 let next = step_perf_fps_limit(snap.hud_profile.fps_limit, step);
-                let scope = self.perf_scope();
-                let mut holder = Some(self.game_settings.clone());
-                if snap.hud_enabled {
-                    let global_hud = irori_ui::models(cx).settings.read(cx).app.hud.clone();
-                    if let Some(gs) = holder.as_mut() {
-                        gs.game_hud.ensure_custom_from(&global_hud);
-                        if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
-                            p.no_display = false;
+                self.with_game_settings(cx, |scope, holder, cx| {
+                    if snap.hud_enabled {
+                        let global_hud = irori_ui::models(cx).settings.read(cx).app.hud.clone();
+                        if let Some(gs) = holder.as_mut() {
+                            gs.game_hud.ensure_custom_from(&global_hud);
+                            if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
+                                p.no_display = false;
+                            }
                         }
                     }
-                }
-                irori_ui_dialogs::perf::set_unified_fps_limit(&scope, &mut holder, next, cx);
-                if let Some(updated) = holder {
-                    self.game_settings = updated;
-                }
+                    irori_ui_dialogs::perf::set_unified_fps_limit(scope, holder, next, cx);
+                });
                 if next.is_some() {
                     self.note_hud_inactive_if_needed(cx);
                 }
                 cx.notify();
-                true
             }
             DrawerRow::PerfHudOrientation => {
                 let next = step_hud_orientation(snap.hud_profile.orientation);
@@ -519,7 +488,6 @@ impl OverlayDrawerView {
                     move |p| p.orientation = next,
                     cx,
                 );
-                true
             }
             DrawerRow::PerfHudPosition => {
                 let next = step_hud_position_six(snap.hud_profile.position, step);
@@ -529,7 +497,6 @@ impl OverlayDrawerView {
                     move |p| p.position = next,
                     cx,
                 );
-                true
             }
             DrawerRow::OptiDx12Upscaler => {
                 let next =
@@ -538,7 +505,6 @@ impl OverlayDrawerView {
                     move |g| g.optiscaler.dx12_upscaler = next.to_owned(),
                     cx,
                 );
-                true
             }
             DrawerRow::OptiDx11Upscaler => {
                 let next =
@@ -547,7 +513,6 @@ impl OverlayDrawerView {
                     move |g| g.optiscaler.dx11_upscaler = next.to_owned(),
                     cx,
                 );
-                true
             }
             DrawerRow::OptiFsr4Mode => {
                 let next = active_opti_fsr4(
@@ -560,14 +525,15 @@ impl OverlayDrawerView {
                 let (r4, r23, i8, mode) = apply_opti_fsr4(next);
                 self.mutate_drawer_optiscaler(
                     move |g| {
-                        g.fsr4_upgrade = r4;
-                        g.fsr4_rdna3_upgrade = r23;
-                        g.optiscaler.force_fsr4_i8 = i8;
-                        g.optiscaler.fsr4_gpu_mode = mode;
+                        (
+                            g.fsr4_upgrade,
+                            g.fsr4_rdna3_upgrade,
+                            g.optiscaler.force_fsr4_i8,
+                            g.optiscaler.fsr4_gpu_mode,
+                        ) = (r4, r23, i8, mode);
                     },
                     cx,
                 );
-                true
             }
             DrawerRow::OptiReflex => {
                 let next = if snap.optiscaler.force_reflex == 2 {
@@ -576,7 +542,6 @@ impl OverlayDrawerView {
                     2
                 };
                 self.mutate_drawer_optiscaler(move |g| g.optiscaler.force_reflex = next, cx);
-                true
             }
             DrawerRow::FgMethod => {
                 let cur = active_frame_gen_method(&snap.lsfg, &snap.afmf, false);
@@ -592,17 +557,14 @@ impl OverlayDrawerView {
                     move |g| apply_frame_gen_method(&mut g.lsfg, &mut g.afmf, None, next),
                     cx,
                 );
-                true
             }
             DrawerRow::FgLsfgMultiplier => {
                 let next = step_lsfg_multiplier(snap.lsfg.multiplier, step);
                 self.mutate_drawer_game_perf(false, move |g| g.lsfg.multiplier = next, cx);
-                true
             }
             DrawerRow::VkBasaltToggle => {
                 let next = !snap.vkbasalt.enabled;
                 self.mutate_drawer_game_perf(true, move |g| g.vkbasalt.enabled = next, cx);
-                true
             }
             DrawerRow::VkBasaltCas => {
                 let next = step_percent_clamped(snap.vkbasalt.cas, 10, step);
@@ -616,32 +578,22 @@ impl OverlayDrawerView {
                     },
                     cx,
                 );
-                true
             }
             DrawerRow::VkBasaltFxaa => {
                 let next = if snap.vkbasalt.fxaa > 0 { 0 } else { 75 };
                 self.mutate_drawer_game_perf(true, move |g| g.vkbasalt.fxaa = next, cx);
-                true
             }
             DrawerRow::VkBasaltSmaa => {
                 let next = if snap.vkbasalt.smaa > 0 { 0 } else { 100 };
                 self.mutate_drawer_game_perf(true, move |g| g.vkbasalt.smaa = next, cx);
-                true
             }
-            _ => false,
+            _ => return false,
         }
+        true
     }
 }
 
-pub(super) fn hud_preset_label(preset: HudPreset) -> SharedString {
-    t(match preset {
-        HudPreset::MinimalFps => "bigpicture.quick.hud_minimal",
-        HudPreset::HorizontalCompact => "bigpicture.quick.hud_compact",
-        HudPreset::BalancedGaming => "bigpicture.quick.hud_balanced",
-        HudPreset::FullDiagnostics => "bigpicture.quick.hud_full",
-        HudPreset::Custom | HudPreset::CustomHorizontal => "bigpicture.quick.hud_custom",
-    })
-}
+pub(super) use crate::quick_access::rows::system::hud_preset_label;
 
 pub(super) fn hud_orientation_label(orientation: HudOrientation) -> SharedString {
     t(match orientation {
@@ -671,16 +623,10 @@ pub(super) fn fps_limit_label(cap: Option<u32>) -> SharedString {
 }
 
 pub(super) fn frame_gen_label(snap: &PerfSnapshot) -> SharedString {
-    match active_frame_gen_method(&snap.lsfg, &snap.afmf, false) {
-        FrameGenMethod::Off => t("bigpicture.toggle.off"),
-        FrameGenMethod::LsfgVk => format!("LSFG-VK {}x", snap.lsfg.multiplier.max(2)).into(),
-        FrameGenMethod::Mako if snap.lsfg.adaptive_mode => {
-            format!("MAKO {} FPS", snap.lsfg.target_fps.max(60)).into()
-        }
-        FrameGenMethod::Mako => format!("MAKO {}x", snap.lsfg.multiplier.max(2)).into(),
-        FrameGenMethod::Afmf => SharedString::new_static("AFMF"),
-        FrameGenMethod::SmoothMotion => SharedString::new_static("Smooth Motion"),
-    }
+    crate::quick_access::rows::system::frame_gen_summary(
+        active_frame_gen_method(&snap.lsfg, &snap.afmf, false),
+        &snap.lsfg,
+    )
 }
 
 pub(super) fn opti_fsr4_label(mode: OptiFsr4Mode) -> SharedString {
@@ -690,14 +636,7 @@ pub(super) fn opti_fsr4_label(mode: OptiFsr4Mode) -> SharedString {
 }
 
 pub(super) fn vkbasalt_summary(snap: &PerfSnapshot) -> SharedString {
-    let vk = &snap.vkbasalt;
-    match (vk.enabled, vk.cas > 0, !vk.effects.is_empty()) {
-        (false, _, _) => t("bigpicture.toggle.off"),
-        (true, true, true) => format!("CAS {}% · +{}", vk.cas, vk.effects.len()).into(),
-        (true, true, false) => format!("CAS {}%", vk.cas).into(),
-        (true, false, true) => format!("{} FX", vk.effects.len()).into(),
-        (true, false, false) => t("bigpicture.toggle.on"),
-    }
+    crate::quick_access::rows::system::vkbasalt_summary_of(&snap.vkbasalt)
 }
 
 #[cfg(test)]

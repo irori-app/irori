@@ -34,59 +34,36 @@ impl<T> Load<T> {
     }
 }
 
-/// Display name of a store language code in the interface language
-/// ("de-DE" → "German (de-DE)").
 pub fn language_name(code: &str) -> String {
     let base = code
         .split(['-', '_'])
         .next()
         .unwrap_or(code)
         .to_ascii_lowercase();
-    // English names and aliases some stores use instead of ISO codes.
-    let english = match base.as_str() {
-        "english" => "en",
-        "german" => "de",
-        "french" => "fr",
-        "spanish" => "es",
-        "italian" => "it",
-        "portuguese" => "pt",
-        "polish" => "pl",
-        "russian" => "ru",
-        "jp" => "ja",
-        "nb" => "no",
-        other => other,
-    };
-    let key = match english {
-        "en" => "game.language_name.en",
-        "de" => "game.language_name.de",
-        "fr" => "game.language_name.fr",
-        "es" => "game.language_name.es",
-        "it" => "game.language_name.it",
-        "pt" => "game.language_name.pt",
-        "pl" => "game.language_name.pl",
-        "ru" => "game.language_name.ru",
-        "uk" => "game.language_name.uk",
-        "cs" => "game.language_name.cs",
-        "hu" => "game.language_name.hu",
-        "nl" => "game.language_name.nl",
-        "sv" => "game.language_name.sv",
-        "da" => "game.language_name.da",
-        "fi" => "game.language_name.fi",
-        "no" => "game.language_name.no",
-        "tr" => "game.language_name.tr",
-        "ja" => "game.language_name.ja",
-        "ko" => "game.language_name.ko",
-        "zh" => "game.language_name.zh",
-        "ar" => "game.language_name.ar",
-        "he" => "game.language_name.he",
-        "th" => "game.language_name.th",
-        "el" => "game.language_name.el",
+    macro_rules! lmap {
+        ($($($k:literal)|+ => $v:literal),+ $(,)?) => {
+            match base.as_str() { $($($k)|+ => Some($v),)+ _ => None }
+        };
+    }
+    let Some(key) = lmap!(
+        "en" | "english" => "game.language_name.en", "de" | "german" => "game.language_name.de",
+        "fr" | "french" => "game.language_name.fr", "es" | "spanish" => "game.language_name.es",
+        "it" | "italian" => "game.language_name.it", "pt" | "portuguese" => "game.language_name.pt",
+        "pl" | "polish" => "game.language_name.pl", "ru" | "russian" => "game.language_name.ru",
+        "uk" => "game.language_name.uk", "cs" => "game.language_name.cs",
+        "hu" => "game.language_name.hu", "nl" => "game.language_name.nl",
+        "sv" => "game.language_name.sv", "da" => "game.language_name.da",
+        "fi" => "game.language_name.fi", "no" | "nb" => "game.language_name.no",
+        "tr" => "game.language_name.tr", "ja" | "jp" => "game.language_name.ja",
+        "ko" => "game.language_name.ko", "zh" => "game.language_name.zh",
+        "ar" => "game.language_name.ar", "he" => "game.language_name.he",
+        "th" => "game.language_name.th", "el" => "game.language_name.el",
         "ro" => "game.language_name.ro",
-        _ => return code.to_string(),
+    ) else {
+        return code.to_string();
     };
     let name = t(key);
     if base.len() > 3 {
-        // A full English name ("english") stands for itself.
         name.to_string()
     } else {
         t_args(

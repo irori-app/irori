@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use irori_core::{Paths, Runner};
 use irori_extensions::{
     ConsentStore, DevSessionConsent, ExtensionConsentReport, ExtensionGrant,
@@ -141,34 +141,29 @@ fn verify_dir_matches_reviewed_report(
     expected: &ExtensionConsentReport,
 ) -> Result<(irori_extensions::ExtensionManifest, String)> {
     let (manifest, bundle) = load_extension_dir(dir)?;
-    if manifest.entry != expected.entry
-        || manifest.events != expected.events
-        || manifest.version != expected.version
-        || manifest.name != expected.name
-    {
-        bail!("extension manifest changed on disk after consent review");
-    }
-    if manifest.id != expected.ext_id {
-        bail!(
-            "extension ID changed on disk after consent review (expected `{}`, got `{}`)",
-            expected.ext_id,
-            manifest.id
-        );
-    }
-    let actual_sha = sha256_hex(bundle.as_bytes());
-    if actual_sha != expected.bundle_sha256 {
-        bail!(
-            "extension `{}` changed on disk after consent review (SHA-256 mismatch); re-inspect before approving",
-            expected.ext_id
-        );
-    }
-    let diff = PermissionDiff::compute(&expected.permissions, &manifest.permissions);
-    if !diff.is_empty() {
-        bail!(
-            "extension `{}` permissions changed on disk after consent review; re-inspect before approving",
-            expected.ext_id
-        );
-    }
+    ensure!(
+        manifest.entry == expected.entry
+            && manifest.events == expected.events
+            && manifest.version == expected.version
+            && manifest.name == expected.name,
+        "extension manifest changed on disk after consent review"
+    );
+    ensure!(
+        manifest.id == expected.ext_id,
+        "extension ID changed on disk after consent review (expected `{}`, got `{}`)",
+        expected.ext_id,
+        manifest.id
+    );
+    ensure!(
+        sha256_hex(bundle.as_bytes()) == expected.bundle_sha256,
+        "extension `{}` changed on disk after consent review (SHA-256 mismatch); re-inspect before approving",
+        expected.ext_id
+    );
+    ensure!(
+        PermissionDiff::compute(&expected.permissions, &manifest.permissions).is_empty(),
+        "extension `{}` permissions changed on disk after consent review; re-inspect before approving",
+        expected.ext_id
+    );
     Ok((manifest, bundle))
 }
 

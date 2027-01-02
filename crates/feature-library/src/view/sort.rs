@@ -20,152 +20,78 @@ use super::look::{
 use crate::filter::{Grouping, ViewFilter};
 use crate::filters_panel::FilterModel;
 
-/// Every sort order supported by search and saved views.
-pub(crate) const ALL_SORTS: [LibrarySort; 11] = [
-    LibrarySort::LastPlayed,
-    LibrarySort::Title,
-    LibrarySort::Playtime,
-    LibrarySort::DateAdded,
-    LibrarySort::Score,
-    LibrarySort::InstallSize,
-    LibrarySort::RecentActivity,
-    LibrarySort::TimesPlayed,
-    LibrarySort::Rating,
-    LibrarySort::ReleaseDate,
-    LibrarySort::InstalledFirst,
-];
+macro_rules! sort_list { ($($v:ident),+ $(,)?) => { [$(LibrarySort::$v),+] }; }
+macro_rules! group_list { ($($v:ident),+ $(,)?) => { [$(Grouping::$v),+] }; }
 
-/// Every grouping supported by search and saved views.
-pub(crate) const ALL_GROUPS: [Grouping; 14] = [
-    Grouping::None,
-    Grouping::Status,
-    Grouping::Genre,
-    Grouping::Store,
-    Grouping::System,
-    Grouping::Category,
-    Grouping::Mode,
-    Grouping::Platform,
-    Grouping::Developer,
-    Grouping::Publisher,
-    Grouping::Year,
-    Grouping::Playtime,
-    Grouping::Size,
-    Grouping::Prefix,
-];
+pub(crate) const ALL_SORTS: [LibrarySort; 11] = sort_list!(
+    LastPlayed,
+    Title,
+    Playtime,
+    DateAdded,
+    Score,
+    InstallSize,
+    RecentActivity,
+    TimesPlayed,
+    Rating,
+    ReleaseDate,
+    InstalledFirst,
+);
+pub(crate) const ALL_GROUPS: [Grouping; 14] = group_list!(
+    None, Status, Genre, Store, System, Category, Mode, Platform, Developer, Publisher, Year,
+    Playtime, Size, Prefix,
+);
+const PANEL_SORTS: [LibrarySort; 9] = sort_list!(
+    LastPlayed,
+    Title,
+    Playtime,
+    Score,
+    InstallSize,
+    DateAdded,
+    Rating,
+    ReleaseDate,
+    InstalledFirst,
+);
+const PANEL_GROUPS: [Grouping; 10] = group_list!(
+    None, Status, Store, System, Category, Developer, Year, Playtime, Size, Prefix,
+);
 
-const PANEL_SORTS: [LibrarySort; 9] = [
-    LibrarySort::LastPlayed,
-    LibrarySort::Title,
-    LibrarySort::Playtime,
-    LibrarySort::Score,
-    LibrarySort::InstallSize,
-    LibrarySort::DateAdded,
-    LibrarySort::Rating,
-    LibrarySort::ReleaseDate,
-    LibrarySort::InstalledFirst,
-];
-
-const PANEL_GROUPS: [Grouping; 10] = [
-    Grouping::None,
-    Grouping::Status,
-    Grouping::Store,
-    Grouping::System,
-    Grouping::Category,
-    Grouping::Developer,
-    Grouping::Year,
-    Grouping::Playtime,
-    Grouping::Size,
-    Grouping::Prefix,
-];
-
-fn sort_icon(sort: LibrarySort) -> IconName {
-    match sort {
-        LibrarySort::LastPlayed => IconName::Clock,
-        LibrarySort::Title => IconName::List,
-        LibrarySort::Playtime => IconName::Timer,
-        LibrarySort::DateAdded => IconName::CalendarClock,
-        LibrarySort::Score => IconName::Trophy,
-        LibrarySort::InstallSize => IconName::HardDrive,
-        LibrarySort::RecentActivity => IconName::Flame,
-        LibrarySort::TimesPlayed => IconName::Play,
-        LibrarySort::Rating => IconName::Star,
-        LibrarySort::ReleaseDate => IconName::CalendarDays,
-        LibrarySort::InstalledFirst => IconName::Download,
-    }
+fn sort_style(sort: LibrarySort, cx: &App) -> (IconName, Hsla) {
+    let t = cx.theme();
+    macro_rules! sm { ($($v:ident => ($ic:ident, $c:ident)),+ $(,)?) => { match sort { $(LibrarySort::$v => (IconName::$ic, t.$c)),+ } }; }
+    sm!(
+        LastPlayed => (Clock, info), Title => (List, muted_foreground), Playtime => (Timer, chart_5),
+        DateAdded => (CalendarClock, info), Score => (Trophy, success), InstallSize => (HardDrive, warning),
+        RecentActivity => (Flame, muted_foreground), TimesPlayed => (Play, muted_foreground),
+        Rating => (Star, warning), ReleaseDate => (CalendarDays, muted_foreground), InstalledFirst => (Download, success),
+    )
 }
 
-fn sort_tint(sort: LibrarySort, cx: &App) -> Hsla {
-    let theme = cx.theme();
-    match sort {
-        LibrarySort::Score | LibrarySort::InstalledFirst => theme.success,
-        LibrarySort::InstallSize | LibrarySort::Rating => theme.warning,
-        LibrarySort::DateAdded | LibrarySort::LastPlayed => theme.info,
-        LibrarySort::Playtime => theme.chart_5,
-        _ => theme.muted_foreground,
-    }
+fn group_style(group: Grouping, cx: &App) -> (IconName, Hsla) {
+    let t = cx.theme();
+    macro_rules! gm { ($($v:ident => ($ic:ident, $c:ident)),+ $(,)?) => { match group { $(Grouping::$v => (IconName::$ic, t.$c)),+ } }; }
+    gm!(
+        None => (Ban, muted_foreground), Status => (Flag, success), Genre => (Tag, muted_foreground),
+        Store => (Store, info), System => (Joystick, info), Category => (FolderOpen, chart_5),
+        Mode => (Gamepad2, muted_foreground), Platform => (Monitor, muted_foreground), Developer => (Building2, warning),
+        Publisher => (Bookmark, muted_foreground), Year => (CalendarDays, info), Playtime => (Timer, chart_5),
+        Size => (HardDrive, warning), Prefix => (Wine, primary),
+    )
 }
 
-fn group_icon(group: Grouping) -> IconName {
-    match group {
-        Grouping::None => IconName::Ban,
-        Grouping::Status => IconName::Flag,
-        Grouping::Genre => IconName::Tag,
-        Grouping::Store => IconName::Store,
-        Grouping::System => IconName::Joystick,
-        Grouping::Category => IconName::FolderOpen,
-        Grouping::Mode => IconName::Gamepad2,
-        Grouping::Platform => IconName::Monitor,
-        Grouping::Developer => IconName::Building2,
-        Grouping::Publisher => IconName::Bookmark,
-        Grouping::Year => IconName::CalendarDays,
-        Grouping::Playtime => IconName::Timer,
-        Grouping::Size => IconName::HardDrive,
-        Grouping::Prefix => IconName::Wine,
-    }
-}
-
-fn group_tint(group: Grouping, cx: &App) -> Hsla {
-    let theme = cx.theme();
-    match group {
-        Grouping::Status => theme.success,
-        Grouping::Store | Grouping::System | Grouping::Year => theme.info,
-        Grouping::Category | Grouping::Playtime => theme.chart_5,
-        Grouping::Developer | Grouping::Size => theme.warning,
-        Grouping::Prefix => theme.primary,
-        _ => theme.muted_foreground,
-    }
-}
-
-/// Human-readable direction readout for the direction button tooltip.
 fn direction_readout(sort: LibrarySort, ascending: bool) -> SharedString {
-    match (sort, ascending) {
-        (LibrarySort::Title, true) => "A → Z".into(),
-        (LibrarySort::Title, false) => "Z → A".into(),
-        (LibrarySort::LastPlayed | LibrarySort::RecentActivity, false) => {
-            t("library.sort.dir.recent_first")
-        }
-        (LibrarySort::LastPlayed | LibrarySort::RecentActivity, true) => {
-            t("library.sort.dir.oldest_first")
-        }
-        (LibrarySort::Playtime | LibrarySort::TimesPlayed, false) => {
-            t("library.sort.dir.most_first")
-        }
-        (LibrarySort::Playtime | LibrarySort::TimesPlayed, true) => {
-            t("library.sort.dir.least_first")
-        }
-        (LibrarySort::Score | LibrarySort::Rating, false) => t("library.sort.dir.highest_first"),
-        (LibrarySort::Score | LibrarySort::Rating, true) => t("library.sort.dir.lowest_first"),
-        (LibrarySort::InstallSize, false) => t("library.sort.dir.largest_first"),
-        (LibrarySort::InstallSize, true) => t("library.sort.dir.smallest_first"),
-        (LibrarySort::DateAdded | LibrarySort::ReleaseDate, false) => {
-            t("library.sort.dir.newest_first")
-        }
-        (LibrarySort::DateAdded | LibrarySort::ReleaseDate, true) => {
-            t("library.sort.dir.oldest_first")
-        }
-        (LibrarySort::InstalledFirst, true) => t("library.sort.installed_first"),
-        (LibrarySort::InstalledFirst, false) => t("library.sort.dir.not_installed_first"),
+    use LibrarySort as S;
+    if sort == S::Title {
+        return (if ascending { "A → Z" } else { "Z → A" }).into();
     }
+    macro_rules! dmap { ($($($v:ident)|+ => ($asc:literal, $desc:literal)),+ $(,)?) => { t(match sort { $( $(S::$v)|+ => if ascending { $asc } else { $desc }, )+ S::Title => "" }) }; }
+    dmap!(
+        LastPlayed | RecentActivity => ("library.sort.dir.oldest_first", "library.sort.dir.recent_first"),
+        Playtime | TimesPlayed => ("library.sort.dir.least_first", "library.sort.dir.most_first"),
+        Score | Rating => ("library.sort.dir.lowest_first", "library.sort.dir.highest_first"),
+        InstallSize => ("library.sort.dir.smallest_first", "library.sort.dir.largest_first"),
+        DateAdded | ReleaseDate => ("library.sort.dir.oldest_first", "library.sort.dir.newest_first"),
+        InstalledFirst => ("library.sort.installed_first", "library.sort.dir.not_installed_first"),
+    )
 }
 
 /// Whether `sort`'s natural order (`ViewFilter::descending == false`) runs ascending.
@@ -261,10 +187,11 @@ pub(crate) fn render_organize_section(
         .gap_1p5()
         .children(PANEL_SORTS.into_iter().map(|option| {
             let m = model.clone();
+            let (icon, tint) = sort_style(option, cx);
             primary_toggle_pill(
                 format!("sort-opt-{option:?}"),
-                sort_icon(option),
-                sort_tint(option, cx),
+                icon,
+                tint,
                 match option {
                     LibrarySort::LastPlayed => t("library.sort.last_short"),
                     _ => crate::i18n::sort_label(option).into(),
@@ -336,10 +263,11 @@ pub(crate) fn render_organize_section(
         .gap_1p5()
         .children(PANEL_GROUPS.into_iter().map(|option| {
             let m = model.clone();
+            let (icon, tint) = group_style(option, cx);
             primary_toggle_pill(
                 format!("group-opt-{option:?}"),
-                group_icon(option),
-                group_tint(option, cx),
+                icon,
+                tint,
                 match option {
                     Grouping::None => t("library.sort.group_off"),
                     Grouping::Status => t("library.sort.group_status_short"),

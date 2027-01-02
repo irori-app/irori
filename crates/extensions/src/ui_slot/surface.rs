@@ -1,5 +1,4 @@
-//! Unified 6-surface declarative UI AST (`page`, `widget`, `dialog`, `wizard`,
-//! `sheet`, `overlay`) and 14 host-executed declarative effects.
+//! Unified 6-surface declarative UI AST (`page`, `widget`, `dialog`, `wizard`, `sheet`, `overlay`) and 14 host-executed declarative effects.
 
 macro_rules! camel_struct {
     ($($name:ident { $($f:ident : $t:ty),+ $(,)? })+) => {$(
@@ -125,6 +124,9 @@ fn de_opt_bg<'de, D: Deserializer<'de>>(d: D) -> Result<Option<BackgroundImage>,
         None => None,
         Some(RawBg::Str(src)) => Some(BackgroundImage {
             src,
+            opacity: 0.25,
+            position_x: 0.5,
+            position_y: 0.5,
             ..Default::default()
         }),
         Some(RawBg::Obj(bg)) => Some(bg),
@@ -144,7 +146,7 @@ fn de_gap<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BackgroundImage {
     pub src: String,
@@ -156,19 +158,8 @@ pub struct BackgroundImage {
     #[serde(default = "d_half")]
     pub position_y: f32,
 }
-impl Default for BackgroundImage {
-    fn default() -> Self {
-        Self {
-            src: String::new(),
-            fit: BackgroundFit::Cover,
-            opacity: 0.25,
-            position_x: 0.5,
-            position_y: 0.5,
-        }
-    }
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LayoutStyle {
     pub direction: LayoutDirection,
@@ -187,28 +178,8 @@ pub struct LayoutStyle {
     pub border: bool,
     pub radius: Option<u16>,
 }
-impl Default for LayoutStyle {
-    fn default() -> Self {
-        Self {
-            direction: LayoutDirection::Column,
-            align: LayoutAlign::Stretch,
-            justify: LayoutJustify::Start,
-            wrap: false,
-            min_item_width: None,
-            gap: 12,
-            padding: 0,
-            max_width: None,
-            min_height: None,
-            grow: 0,
-            basis: None,
-            background: LayoutBackground::None,
-            border: false,
-            radius: None,
-        }
-    }
-}
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MediaNode {
     pub src: String,
@@ -223,70 +194,45 @@ pub struct MediaNode {
     pub fit: VideoFit,
     pub on_end: Option<String>,
 }
-impl Default for MediaNode {
-    fn default() -> Self {
-        Self {
-            src: String::new(),
-            alt: None,
-            size: SurfaceSize::Md,
-            autoplay: false,
-            looped: false,
-            muted: false,
-            volume: 1.0,
-            fit: VideoFit::Contain,
-            on_end: None,
-        }
-    }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LayoutNode {
+    #[serde(flatten)]
+    pub style: LayoutStyle,
+    #[serde(default, deserialize_with = "de_opt_bg")]
+    pub background_image: Option<BackgroundImage>,
+    pub children: Vec<SurfaceNode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CardNode {
+    pub title: Option<String>,
+    pub tone: SurfaceTone,
+    #[serde(default, deserialize_with = "de_opt_bg")]
+    pub background_image: Option<BackgroundImage>,
+    pub children: Vec<SurfaceNode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OverlaySurface {
+    pub body: Vec<SurfaceNode>,
+    #[serde(default = "d_true")]
+    pub dismissible: bool,
+    pub on_dismiss: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "lowercase",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ExtSurface {
-    Overlay {
-        #[serde(default)]
-        body: Vec<SurfaceNode>,
-        #[serde(default = "d_true")]
-        dismissible: bool,
-        #[serde(default)]
-        on_dismiss: Option<String>,
-    },
-    Dialog {
-        title: String,
-        #[serde(default)]
-        width: DialogWidth,
-        #[serde(default)]
-        body: Vec<SurfaceNode>,
-        #[serde(default)]
-        footer: Vec<SurfaceNode>,
-    },
-    Wizard {
-        title: String,
-        steps: Vec<WizardStep>,
-        #[serde(default)]
-        current_step: usize,
-    },
-    Page {
-        title: String,
-        #[serde(default)]
-        max_width: Option<u16>,
-        #[serde(default)]
-        body: Vec<SurfaceNode>,
-    },
-    Sheet {
-        title: String,
-        #[serde(default)]
-        body: Vec<SurfaceNode>,
-    },
-    Widget {
-        #[serde(default)]
-        body: Vec<SurfaceNode>,
-        #[serde(default)]
-        actions: Vec<SurfaceNode>,
-    },
+    Overlay(OverlaySurface),
+    Dialog(DialogSurface),
+    Wizard(WizardSurface),
+    Page(PageSurface),
+    Sheet(SheetSurface),
+    Widget(WidgetSurface),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -310,86 +256,34 @@ pub struct SurfaceNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum SurfaceNodeKind {
-    Layout {
-        #[serde(flatten)]
-        style: LayoutStyle,
-        #[serde(default, deserialize_with = "de_opt_bg")]
-        background_image: Option<BackgroundImage>,
-        #[serde(default)]
-        children: Vec<SurfaceNode>,
-    },
+    Layout(LayoutNode),
     Disclosure(DisclosureNode),
     Stack(BoxNode),
     Row(BoxNode),
     Section(SectionNode),
-    Card {
-        #[serde(default)]
-        title: Option<String>,
-        #[serde(default)]
-        tone: SurfaceTone,
-        #[serde(default, deserialize_with = "de_opt_bg")]
-        background_image: Option<BackgroundImage>,
-        #[serde(default)]
-        children: Vec<SurfaceNode>,
-    },
-    Tabs {
-        #[serde(default)]
-        active: Option<String>,
-        tabs: Vec<TabItem>,
-    },
+    Card(CardNode),
+    Tabs(TabsNode),
     Divider,
-    Spacer {
-        #[serde(default)]
-        size: SurfaceSize,
-    },
+    Spacer(SpacerNode),
     Text(TextNode),
-    Rich {
-        markdown: String,
-    },
+    Rich(RichNode),
     Image(MediaNode),
     Video(MediaNode),
     Icon(IconNode),
     Badge(BadgeNode),
-    Kv {
-        items: Vec<KvPair>,
-    },
+    Kv(KvNode),
     Stat(StatNode),
     Banner(CalloutNode),
     Empty(CalloutNode),
     Progress(ProgressNode),
-    List {
-        items: Vec<ListItem>,
-    },
-    Table {
-        columns: Vec<TableColumn>,
-        rows: Vec<TableRow>,
-    },
-    GameGrid {
-        game_keys: Vec<String>,
-        #[serde(default)]
-        on_select: Option<String>,
-    },
-    ExternalGrid {
-        items: Vec<ExternalGridItem>,
-        #[serde(default)]
-        on_select: Option<String>,
-    },
-    Chart {
-        #[serde(default)]
-        kind: ChartKind,
-        #[serde(default)]
-        title: Option<String>,
-        series: Vec<ChartSeries>,
-    },
-    Diff {
-        items: Vec<DiffItem>,
-    },
+    List(ListNode),
+    Table(TableNode),
+    GameGrid(GameGridNode),
+    ExternalGrid(ExternalGridNode),
+    Chart(ChartNode),
+    Diff(DiffNode),
     TextInput(TextFieldNode),
     Search(TextFieldNode),
     Number(NumberNode),
@@ -401,13 +295,27 @@ pub enum SurfaceNodeKind {
     FilePicker(PickerNode),
     Button(ButtonNode),
     Link(LinkNode),
-    Unsupported {
-        raw_type: String,
-    },
+    Unsupported(UnsupportedNode),
 }
 
 camel_struct! {
+    DialogSurface { title: String, width: DialogWidth, body: Vec<SurfaceNode>, footer: Vec<SurfaceNode> }
+    WizardSurface { title: String, steps: Vec<WizardStep>, current_step: usize }
+    PageSurface { title: String, max_width: Option<u16>, body: Vec<SurfaceNode> }
+    SheetSurface { title: String, body: Vec<SurfaceNode> }
+    WidgetSurface { body: Vec<SurfaceNode>, actions: Vec<SurfaceNode> }
     WizardStep { id: String, title: String, body: Vec<SurfaceNode>, footer: Vec<SurfaceNode> }
+    TabsNode { active: Option<String>, tabs: Vec<TabItem> }
+    SpacerNode { size: SurfaceSize }
+    RichNode { markdown: String }
+    KvNode { items: Vec<KvPair> }
+    ListNode { items: Vec<ListItem> }
+    TableNode { columns: Vec<TableColumn>, rows: Vec<TableRow> }
+    GameGridNode { game_keys: Vec<String>, on_select: Option<String> }
+    ExternalGridNode { items: Vec<ExternalGridItem>, on_select: Option<String> }
+    ChartNode { kind: ChartKind, title: Option<String>, series: Vec<ChartSeries> }
+    DiffNode { items: Vec<DiffItem> }
+    UnsupportedNode { raw_type: String }
     TabItem { id: String, label: String, icon: Option<String>, body: Vec<SurfaceNode> }
     KvPair { label: String, value: String, tone: SurfaceTone }
     ListItem { id: String, title: String, subtitle: Option<String>, badge: Option<String>, tone: SurfaceTone, icon: Option<String>, action: Option<String> }
@@ -436,8 +344,7 @@ camel_struct! {
 }
 
 fn snake_to_camel(k: &str) -> String {
-    let mut out = String::with_capacity(k.len());
-    let mut up = false;
+    let (mut out, mut up) = (String::with_capacity(k.len()), false);
     for ch in k.chars() {
         if ch == '_' {
             up = true;

@@ -22,24 +22,7 @@ use irori_ui_bigpicture::types::{EditorRow, InstallChoiceRow};
 use super::super::BigPictureView;
 use super::super::editor::{BACKDROP_KINDS, accent_options};
 
-fn opt(label: SharedString, selected: bool) -> PickerOption {
-    PickerOption {
-        label,
-        selected,
-        ..Default::default()
-    }
-}
-
-fn opt_sub(label: SharedString, subtitle: Option<SharedString>, selected: bool) -> PickerOption {
-    PickerOption {
-        label,
-        subtitle,
-        selected,
-        ..Default::default()
-    }
-}
-
-fn opt_dot(
+fn opt_full(
     label: SharedString,
     dot: Option<gpui_kit::Hsla>,
     subtitle: Option<SharedString>,
@@ -52,6 +35,20 @@ fn opt_dot(
         selected,
         ..Default::default()
     }
+}
+fn opt(label: SharedString, selected: bool) -> PickerOption {
+    opt_full(label, None, None, selected)
+}
+fn opt_sub(label: SharedString, subtitle: Option<SharedString>, selected: bool) -> PickerOption {
+    opt_full(label, None, subtitle, selected)
+}
+fn opt_dot(
+    label: SharedString,
+    dot: Option<gpui_kit::Hsla>,
+    subtitle: Option<SharedString>,
+    selected: bool,
+) -> PickerOption {
+    opt_full(label, dot, subtitle, selected)
 }
 
 fn indexed_opts(
@@ -232,16 +229,13 @@ impl BigPictureView {
             EditorRow::Layout => HomeLayout::VISIBLE
                 .into_iter()
                 .map(|layout| {
-                    let key = match layout {
-                        HomeLayout::Shelves => "bigpicture.editor.layout_shelves_desc",
-                        HomeLayout::Wall => "bigpicture.editor.layout_wall_desc",
-                        HomeLayout::Compact => "bigpicture.editor.layout_compact_desc",
-                        HomeLayout::Showcase => "bigpicture.editor.layout_showcase_desc",
-                        HomeLayout::Dock => "bigpicture.editor.layout_dock_desc",
-                        HomeLayout::Crossbar => "bigpicture.editor.layout_crossbar_desc",
-                        HomeLayout::Tiles => "bigpicture.editor.layout_tiles_desc",
-                        _ => "bigpicture.editor.layout_cinema_desc",
-                    };
+                    macro_rules! ldesc { ($($v:ident => $k:literal),+ $(,)?) => { match layout { $(HomeLayout::$v => $k,)+ _ => "bigpicture.editor.layout_cinema_desc" } }; }
+                    let key = ldesc!(
+                        Shelves => "bigpicture.editor.layout_shelves_desc", Wall => "bigpicture.editor.layout_wall_desc",
+                        Compact => "bigpicture.editor.layout_compact_desc", Showcase => "bigpicture.editor.layout_showcase_desc",
+                        Dock => "bigpicture.editor.layout_dock_desc", Crossbar => "bigpicture.editor.layout_crossbar_desc",
+                        Tiles => "bigpicture.editor.layout_tiles_desc",
+                    );
                     opt_sub(layout.label(), Some(t(key)), layout == editor.layout)
                 })
                 .collect(),

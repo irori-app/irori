@@ -461,7 +461,7 @@
   "crates/ui-desktop/src/text_scale.rs": 2,
   "crates/ui-desktop/src/wallpaper.rs": 1,
   "crates/ui-dialogs/src/engine_problem.rs": 3,
-  "crates/ui-dialogs/src/engine_problem/bios.rs": 4,
+  "crates/ui-dialogs/src/engine_problem/bios.rs": 3,
   "crates/ui-dialogs/src/exe_picker.rs": 4,
   "crates/ui-dialogs/src/game_log/io.rs": 1,
   "crates/ui-dialogs/src/hidden_lock.rs": 2,

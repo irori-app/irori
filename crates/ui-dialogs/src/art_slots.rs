@@ -290,32 +290,25 @@ pub fn is_exe(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
 }
 
+fn slot_meta(slot: ArtSlot) -> (&'static str, &'static str, &'static str) {
+    match slot {
+        ArtSlot::Cover => ("cover", "settings.art.cover", "settings.art.cover_hint"),
+        ArtSlot::Wide => ("wide", "settings.art.wide", "settings.art.wide_hint"),
+        ArtSlot::Background => (
+            "background",
+            "settings.art.background",
+            "settings.art.background_hint",
+        ),
+        ArtSlot::Logo => ("logo", "settings.art.logo", "settings.art.logo_hint"),
+        ArtSlot::Icon => ("icon", "settings.art.icon", "settings.art.icon_hint"),
+    }
+}
 pub fn slot_id(slot: ArtSlot) -> &'static str {
-    match slot {
-        ArtSlot::Cover => "cover",
-        ArtSlot::Wide => "wide",
-        ArtSlot::Background => "background",
-        ArtSlot::Logo => "logo",
-        ArtSlot::Icon => "icon",
-    }
+    slot_meta(slot).0
 }
-
 pub fn slot_label(slot: ArtSlot) -> SharedString {
-    match slot {
-        ArtSlot::Cover => t("settings.art.cover"),
-        ArtSlot::Wide => t("settings.art.wide"),
-        ArtSlot::Background => t("settings.art.background"),
-        ArtSlot::Logo => t("settings.art.logo"),
-        ArtSlot::Icon => t("settings.art.icon"),
-    }
+    t(slot_meta(slot).1)
 }
-
 pub fn slot_hint(slot: ArtSlot) -> SharedString {
-    match slot {
-        ArtSlot::Cover => t("settings.art.cover_hint"),
-        ArtSlot::Wide => t("settings.art.wide_hint"),
-        ArtSlot::Background => t("settings.art.background_hint"),
-        ArtSlot::Logo => t("settings.art.logo_hint"),
-        ArtSlot::Icon => t("settings.art.icon_hint"),
-    }
+    t(slot_meta(slot).2)
 }

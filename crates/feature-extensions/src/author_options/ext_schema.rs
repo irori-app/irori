@@ -2,7 +2,6 @@
 //! secret-only storage (`irori-secrets`) and manifest `[translations.<lang>]`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName as I;
@@ -14,7 +13,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, SharedString, Styled as _, Window, div,
+    Render, SharedString, Styled as _, Window, div,
 };
 use irori_addon_options::{
     Choice, ExtensionControl as C, ExtensionSettingField, ExtensionSettingsSchema,
@@ -144,7 +143,7 @@ fn open_ext_schema_loaded(
                         .into_any_element(),
                     CapsuleBtn::primary("ext-schema-save", t("settings.common.save"))
                         .busy(saving)
-                        .on_press(move |_, w, cx| sv2.update(cx, |ed, cx| ed.save(w, cx)))
+                        .on_press(move |_, w, cx| sv2.update(cx, |ed, cx| ed.commit_schema(w, cx)))
                         .into_any_element(),
                 ],
                 cx,
@@ -156,7 +155,14 @@ fn open_ext_schema_loaded(
 }
 
 impl ExtSchemaEditor {
-    fn save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn set_val(view: &Entity<Self>, fid: String, val: Value, cx: &mut App) {
+        view.update(cx, |ed, cx| {
+            ed.values.insert(fid, val);
+            cx.notify();
+        });
+    }
+
+    fn commit_schema(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
             return;
         }
@@ -222,13 +228,13 @@ impl ExtSchemaEditor {
     fn choice_pills(
         &self,
         ix: usize,
-        fid: &str,
+        f: &ExtensionSettingField,
         choices: &[Choice],
-        multi: bool,
         val: &Value,
         lang: &str,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let multi = matches!(f.control, C::Multiselect { .. });
         let cur: Vec<String> = if multi {
             val.as_array()
                 .into_iter()
@@ -244,7 +250,7 @@ impl ExtSchemaEditor {
             .gap_1()
             .children(choices.iter().enumerate().map(|(ci, ch)| {
                 let (v2, f2, cv, base) =
-                    (view.clone(), fid.to_owned(), ch.value.clone(), cur.clone());
+                    (view.clone(), f.id.clone(), ch.value.clone(), cur.clone());
                 let var = if cur.contains(&ch.value) {
                     CapsuleBtnVariant::Primary
                 } else {
@@ -267,10 +273,7 @@ impl ExtSchemaEditor {
                         } else {
                             Value::String(cv.clone())
                         };
-                        v2.update(cx, |ed, cx| {
-                            ed.values.insert(f2.clone(), next_val);
-                            cx.notify();
-                        });
+                        Self::set_val(&v2, f2.clone(), next_val, cx);
                     },
                 )
             }))
@@ -295,11 +298,7 @@ impl ExtSchemaEditor {
             C::Toggle { .. } => Switch::new(ElementId::Name(format!("es-tog-{ix}").into()))
                 .checked(val.as_bool().unwrap_or(false))
                 .on_change(move |v: &bool, _, cx| {
-                    let (fid, on) = (fid.clone(), *v);
-                    view.update(cx, |ed, cx| {
-                        ed.values.insert(fid, Value::Bool(on));
-                        cx.notify();
-                    });
+                    Self::set_val(&view, fid.clone(), Value::Bool(*v), cx)
                 })
                 .into_any_element(),
             C::Number { min, max, step, .. } => {
@@ -312,11 +311,7 @@ impl ExtSchemaEditor {
                         Some(ic),
                         SharedString::new_static(""),
                         move |_, _, cx| {
-                            v2.update(cx, |ed, cx| {
-                                ed.values
-                                    .insert(f2.clone(), Value::from(next.clamp(lo, hi)));
-                                cx.notify();
-                            });
+                            Self::set_val(&v2, f2.clone(), Value::from(next.clamp(lo, hi)), cx)
                         },
                     )
                 };
@@ -328,15 +323,9 @@ impl ExtSchemaEditor {
                     .child(step_btn("inc", I::Plus, cur + st))
                     .into_any_element()
             }
-            C::Select { choices, .. } | C::Multiselect { choices, .. } => self.choice_pills(
-                ix,
-                &f.id,
-                choices,
-                matches!(f.control, C::Multiselect { .. }),
-                &val,
-                lang,
-                cx,
-            ),
+            C::Select { choices, .. } | C::Multiselect { choices, .. } => {
+                self.choice_pills(ix, f, choices, &val, lang, cx)
+            }
             C::Text { .. }
             | C::LocalOrigin { .. }
             | C::Url { .. }
@@ -362,33 +351,17 @@ impl ExtSchemaEditor {
                     }),
                     shown,
                     move |_, w, cx| {
-                        let rx = cx.prompt_for_paths(PathPromptOptions {
-                            files: is_file,
-                            directories: !is_file,
-                            multiple: false,
-                            prompt: None,
-                        });
+                        let rx = irori_ui::components::dialog_controls::pick_path(
+                            !is_file,
+                            SharedString::new_static(""),
+                            cx,
+                        );
                         let (v3, f3) = (view.clone(), fid.clone());
-                        w.spawn(cx, async move |cx| {
-                            let picked = rx
-                                .await
-                                .ok()
-                                .and_then(Result::ok)
-                                .flatten()
-                                .and_then(|v: Vec<PathBuf>| v.into_iter().next());
-                            if let Some(p) = picked
-                                && let Err(e) = cx.update(|_, cx| {
-                                    v3.update(cx, |ed, cx| {
-                                        ed.values
-                                            .insert(f3, Value::String(p.display().to_string()));
-                                        cx.notify();
-                                    })
-                                })
-                            {
-                                tracing::debug!("settings picker dropped: {e:#}");
+                        crate::view::actions::complete_window(w, cx, rx, move |picked, _, cx| {
+                            if let Some(p) = picked {
+                                Self::set_val(&v3, f3, Value::String(p.display().to_string()), cx);
                             }
-                        })
-                        .detach();
+                        });
                     },
                 )
                 .into_any_element()

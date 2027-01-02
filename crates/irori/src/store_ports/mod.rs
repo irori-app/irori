@@ -1,5 +1,37 @@
 //! Implementations of `irori_ui::store_ports::*` wired to concrete stores.
 
+macro_rules! move_fields {
+    ($src:expr => $($dst:ident)::+ { $($f:ident),* $(,)? $(; $($extra:tt)*)? }) => {
+        $($dst)::+ { $($f: $src.$f,)* $($($extra)*)? }
+    };
+}
+pub(crate) use move_fields;
+
+macro_rules! clone_fields {
+    ($src:expr => $($dst:ident)::+ { $($f:ident),* $(,)? $(; $($extra:tt)*)? }) => {
+        $($dst)::+ { $($f: $src.$f.clone(),)* $($($extra)*)? }
+    };
+}
+
+macro_rules! bidir_enum {
+    ($from:ident, $to:ident, $a:ident, $b:ident, { $($v:ident $( ( $($t:ident),+ ) )? $( { $($f:ident),+ } )?),+ $(,)? }) => {
+        fn $from(x: $a) -> $b {
+            match x { $($a::$v $( ( $($t),+ ) )? $( { $($f),+ } )? => $b::$v $( ( $($t),+ ) )? $( { $($f),+ } )?),+ }
+        }
+        fn $to(x: $b) -> $a {
+            match x { $($b::$v $( ( $($t),+ ) )? $( { $($f),+ } )? => $a::$v $( ( $($t),+ ) )? $( { $($f),+ } )?),+ }
+        }
+    };
+}
+
+macro_rules! oneway_enum {
+    ($fn:ident, $a:ident => $b:ident, { $($v:ident $( ( $($t:ident),+ ) )? $( { $($f:ident),+ } )?),+ $(,)? }) => {
+        fn $fn(x: $a) -> $b {
+            match x { $($a::$v $( ( $($t),+ ) )? $( { $($f),+ } )? => $b::$v $( ( $($t),+ ) )? $( { $($f),+ } )?),+ }
+        }
+    };
+}
+
 macro_rules! wire_ports {
     ($($(#[$c:meta])? $m:ident => ($cell:ident, $set:ident, $get:ident, $e:ident);)*) => {
         $($(#[$c])? mod $m;)*

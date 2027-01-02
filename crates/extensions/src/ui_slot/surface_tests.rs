@@ -44,13 +44,7 @@ fn parses_all_six_surfaces_and_responsive_layout() {
         &[],
     )
     .unwrap();
-    assert!(matches!(
-        page,
-        ExtSurface::Page {
-            max_width: Some(1280),
-            ..
-        }
-    ));
+    assert!(matches!(page, ExtSurface::Page(ref p) if p.max_width == Some(1280)));
 
     for raw in [
         json!({ "kind": "dialog", "title": "Confirm", "width": "narrow", "body": [{ "type": "text", "text": "Proceed?" }], "footer": [{ "type": "button", "label": "Go", "action": "go", "variant": "primary" }] }),
@@ -141,17 +135,17 @@ fn validates_effects_limits_and_gesture_rules() {
     assert!(frame.effects[3].needs_gesture());
 
     assert!(
-        validate_effects(&[SurfaceEffect::Schedule {
+        validate_effects(&[SurfaceEffect::Schedule(effects::ScheduleEffect {
             delay_ms: 50,
-            action: "too_fast".into(),
-        }])
+            action: "too_fast".into()
+        })])
         .is_err()
     );
     assert!(
-        validate_effects(&[SurfaceEffect::Toast {
+        validate_effects(&[SurfaceEffect::Toast(effects::ToastEffect {
             message: "x".repeat(MAX_TOAST_CHARS + 1),
-            tone: SurfaceTone::Neutral,
-        }])
+            tone: SurfaceTone::Neutral
+        })])
         .is_err()
     );
 }

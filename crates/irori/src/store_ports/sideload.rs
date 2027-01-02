@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use irori_core::{GameId, GameInfo, Store as _};
-use irori_sideload::SideloadStore;
+use irori_sideload::{
+    SessionTrack as RawTrack, SideloadPlatform as RawPlatform, SideloadStore,
+};
 use irori_ui::store_ports::sideload::{
     DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, MsStoreApp, PrefixSnapshot,
     SessionTrack, SideloadApp, SideloadPlatform, SideloadPort,
@@ -17,54 +19,27 @@ pub(super) fn new(store: Arc<SideloadStore>) -> Arc<dyn SideloadPort> {
     Arc::new(SideloadPortImpl(store))
 }
 
-macro_rules! bidir_enum {
-    ($from:ident, $to:ident, $a:path, $b:path, { $($v:ident $( { $($f:ident),+ } )?),+ $(,)? }) => {
-        fn $from(x: $a) -> $b {
-            match x { $(<$a>::$v $( { $($f),+ } )? => <$b>::$v $( { $($f),+ } )?),+ }
-        }
-        fn $to(x: $b) -> $a {
-            match x { $(<$b>::$v $( { $($f),+ } )? => <$a>::$v $( { $($f),+ } )?),+ }
-        }
-    };
-}
-
-macro_rules! map_app_fields {
-    ($a:ident, $dst:path, $plat:ident, $track:ident) => {
-        $dst {
-            title: $a.title,
-            executable: $a.executable,
-            platform: $plat($a.platform),
-            browser_url: $a.browser_url,
-            custom_user_agent: $a.custom_user_agent,
-            launch_fullscreen: $a.launch_fullscreen,
-            cover_art: $a.cover_art,
-            background_art: $a.background_art,
-            icon_art: $a.icon_art,
-            install_folder: $a.install_folder,
-            launcher_args: $a.launcher_args,
-            description: $a.description,
-            developer: $a.developer,
-            release_date: $a.release_date,
-            genres: $a.genres,
-            launch_link: $a.launch_link,
-            command: $a.command,
-            flatpak_id: $a.flatpak_id,
-            ms_store_aumid: $a.ms_store_aumid,
-            track: $track($a.track),
-            remote_path_hint: $a.remote_path_hint,
-        }
-    };
-}
-
-bidir_enum!(from_platform, to_platform, irori_sideload::SideloadPlatform, SideloadPlatform, { Windows, Linux, Mac, Browser });
-bidir_enum!(from_track, to_track, irori_sideload::SessionTrack, SessionTrack, { Auto, Process { query }, Folder { folder } });
+bidir_enum!(from_platform, to_platform, RawPlatform, SideloadPlatform, { Windows, Linux, Mac, Browser });
+bidir_enum!(from_track, to_track, RawTrack, SessionTrack, { Auto, Process { query }, Folder { folder } });
 
 fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
-    map_app_fields!(a, SideloadApp, from_platform, from_track)
+    move_fields!(a => SideloadApp {
+        title, executable, browser_url, custom_user_agent, launch_fullscreen, cover_art,
+        background_art, icon_art, install_folder, launcher_args, description, developer,
+        release_date, genres, launch_link, command, flatpak_id, ms_store_aumid, remote_path_hint;
+        platform: from_platform(a.platform),
+        track: from_track(a.track),
+    })
 }
 
 fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
-    map_app_fields!(a, irori_sideload::SideloadApp, to_platform, to_track)
+    move_fields!(a => irori_sideload::SideloadApp {
+        title, executable, browser_url, custom_user_agent, launch_fullscreen, cover_art,
+        background_art, icon_art, install_folder, launcher_args, description, developer,
+        release_date, genres, launch_link, command, flatpak_id, ms_store_aumid, remote_path_hint;
+        platform: to_platform(a.platform),
+        track: to_track(a.track),
+    })
 }
 
 fn from_found(g: irori_sideload::scan::FoundGame) -> FoundGame {
@@ -90,13 +65,7 @@ fn from_found(g: irori_sideload::scan::FoundGame) -> FoundGame {
 }
 
 fn from_candidate(c: irori_sideload::scan::InstalledCandidate) -> InstalledCandidate {
-    InstalledCandidate {
-        executable: c.executable,
-        args: c.args,
-        install_folder: c.install_folder,
-        label: c.label,
-        from_shortcut: c.from_shortcut,
-    }
+    move_fields!(c => InstalledCandidate { executable, args, install_folder, label, from_shortcut })
 }
 
 #[irori_core::async_trait]
@@ -218,20 +187,12 @@ impl SideloadPort for SideloadPortImpl {
     fn list_ms_store_apps(&self) -> Vec<MsStoreApp> {
         irori_sideload::list_ms_store_apps()
             .into_iter()
-            .map(|app| MsStoreApp {
-                aumid: app.aumid,
-                family_name: app.family_name,
-                title: app.title,
-                publisher: app.publisher,
-                version: app.version,
-                install_dir: app.install_dir,
-                executable: app.executable,
-                store_id: app.store_id,
+            .map(|app| move_fields!(app => MsStoreApp {
+                aumid, family_name, title, publisher, version, install_dir, executable, store_id, is_game;
                 icon_path: app.art.icon,
                 square_art: app.art.square,
                 wide_art: app.art.wide,
-                is_game: app.is_game,
-            })
+            }))
             .collect()
     }
 }

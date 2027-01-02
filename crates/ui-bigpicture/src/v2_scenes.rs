@@ -269,6 +269,7 @@ mod tests {
                 },
                 options: input.options.as_deref(),
                 state: None,
+                ext_data: None,
             };
             let when_result = input
                 .prepared

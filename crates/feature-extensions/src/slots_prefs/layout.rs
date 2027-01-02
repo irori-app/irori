@@ -115,83 +115,91 @@ fn layout_fields(
     let follow = prefs.pack_layout;
     let hints = irori_ui::pack_theme::requested_layout(prefs, cx);
     let mut rows = Vec::new();
+    let exp = t("settings.tag.experimental").to_string();
+    let bp_active = prefs.pack_slots.effective_bigpicture_pack().is_some();
     crate::scene_controls::append(&mut rows, prefs, offers, cx);
-    if hints.overlay.is_some() || follow.overlay_style {
-        rows.push(Setting::Overlay.row(
+    let add = |rows: &mut Vec<_>, s: Setting, id: &'static str, lbl: SharedString, val: String| {
+        rows.push(s.row(id, lbl, val, follow));
+    };
+    for (show, s, id, key) in [
+        (
+            hints.overlay.is_some() || follow.overlay_style,
+            Setting::Overlay,
             "pack-overlay",
-            t("bigpicture.options.section.overlay"),
-            t("settings.tag.experimental").to_string(),
-            follow,
-        ));
-    }
-    if hints.transitions.is_some() || follow.transitions {
-        rows.push(Setting::Transitions.row(
+            "bigpicture.options.section.overlay",
+        ),
+        (
+            hints.transitions.is_some() || follow.transitions,
+            Setting::Transitions,
             "pack-transitions",
-            t("addons.overlay.transitions"),
-            t("settings.tag.experimental").to_string(),
-            follow,
-        ));
-    }
-    if hints.game_page.is_some() || follow.game_page {
-        rows.push(Setting::GamePage.row(
+            "addons.overlay.transitions",
+        ),
+        (
+            hints.game_page.is_some() || follow.game_page,
+            Setting::GamePage,
             "pack-game-page",
-            t("settings.group.game_page"),
-            t("settings.tag.experimental").to_string(),
-            follow,
-        ));
-    }
-    if prefs.pack_slots.effective_bigpicture_pack().is_some() || follow.home_regions {
-        rows.push(Setting::Home.row(
+            "settings.group.game_page",
+        ),
+        (
+            bp_active || follow.home_regions,
+            Setting::Home,
             "pack-home",
-            t("bigpicture.editor.home_shelves"),
-            t("settings.tag.experimental").to_string(),
-            follow,
-        ));
+            "bigpicture.editor.home_shelves",
+        ),
+    ] {
+        if show {
+            add(&mut rows, s, id, t(key), exp.clone());
+        }
     }
-    if let Some(width) = hints.sidebar_rem {
-        rows.push(Setting::Sidebar.row(
+    if let Some(w) = hints.sidebar_rem {
+        add(
+            &mut rows,
+            Setting::Sidebar,
             "pack-layout-sidebar",
             t("settings.pair.sidebar"),
-            format!("{:.0}%", width / 13.75 * 100.),
-            follow,
-        ));
+            format!("{:.0}%", w / 13.75 * 100.),
+        );
     }
-    if let Some(density) = hints.density {
-        let label = match density {
-            Density::Comfortable => t("settings.option.density.comfortable"),
-            Density::Spacious => t("settings.option.density.spacious"),
-            Density::Compact => t("settings.option.density.compact"),
-        };
-        rows.push(Setting::Density.row(
+    if let Some(d) = hints.density {
+        let lbl = t(match d {
+            Density::Comfortable => "settings.option.density.comfortable",
+            Density::Spacious => "settings.option.density.spacious",
+            Density::Compact => "settings.option.density.compact",
+        });
+        add(
+            &mut rows,
+            Setting::Density,
             "pack-layout-density",
             t("settings.field.ui_density.label"),
-            label.to_string(),
-            follow,
-        ));
+            lbl.to_string(),
+        );
     }
-    if let Some(radius) = hints.radius {
-        rows.push(Setting::Radius.row(
+    if let Some(r) = hints.radius {
+        add(
+            &mut rows,
+            Setting::Radius,
             "pack-layout-radius",
             t("settings.addons.layout.radius"),
-            format!("{radius} px"),
-            follow,
-        ));
+            format!("{r} px"),
+        );
     }
-    if let Some(lift) = hints.lift {
-        rows.push(Setting::Lift.row(
+    if let Some(l) = hints.lift {
+        add(
+            &mut rows,
+            Setting::Lift,
             "pack-layout-lift",
             t("settings.field.ui_cover_hover.label"),
-            format!("{lift} px"),
-            follow,
-        ));
+            format!("{l} px"),
+        );
     }
     use irori_packs::typeface::Status;
-    let family_names = [false, true]
+    let family_names: Vec<_> = [false, true]
         .into_iter()
         .filter_map(|tv| {
-            let name = match irori_ui::pack_theme::fonts::status(cx, tv)? {
-                Status::Active(name) | Status::Builtin(name) => name,
-                _ => return None,
+            let (Status::Active(name) | Status::Builtin(name)) =
+                irori_ui::pack_theme::fonts::status(cx, tv)?
+            else {
+                return None;
             };
             let surface = slot_label(if tv {
                 PackSlotKind::BigPicture
@@ -200,61 +208,74 @@ fn layout_fields(
             });
             Some(format!("{surface} ({name})"))
         })
-        .collect::<Vec<_>>();
+        .collect();
     if !family_names.is_empty() {
-        rows.push(Setting::Font.row(
+        add(
+            &mut rows,
+            Setting::Font,
             "pack-layout-font",
             t("settings.field.ui_font_family.label"),
             family_names.join(" · "),
-            follow,
-        ));
+        );
     }
     rows.extend(font_messages(cx));
     if let Some(scale) = hints.typography {
-        rows.push(Setting::Typography.row(
+        add(
+            &mut rows,
+            Setting::Typography,
             "pack-layout-size",
             t("settings.field.ui_font_size.label"),
             format!("{:.0}%", 100. * scale),
-            follow,
-        ));
+        );
     }
     if hints.surfaces != Default::default() {
-        let border = t("settings.addons.layout.border");
-        let opacity = t("settings.addons.layout.opacity");
-        let (label, value) = match (hints.surfaces.border, hints.surfaces.opacity) {
+        let (border, opacity) = (
+            t("settings.addons.layout.border"),
+            t("settings.addons.layout.opacity"),
+        );
+        let (lbl, val) = match (hints.surfaces.border, hints.surfaces.opacity) {
             (Some(b), Some(a)) => (border, format!("{b} px · {opacity} {:.0}%", 100. * a)),
             (Some(b), None) => (border, format!("{b} px")),
             (None, Some(a)) => (opacity, format!("{:.0}%", 100. * a)),
             (None, None) => (t("settings.field.ui_translucency.label"), String::new()),
         };
-        rows.push(Setting::Surfaces.row("pack-layout-surfaces", label, value, follow));
+        add(
+            &mut rows,
+            Setting::Surfaces,
+            "pack-layout-surfaces",
+            lbl,
+            val,
+        );
     }
     let (wallpaper, hero) = irori_ui::pack_theme::media::supplied(prefs, cx);
     if wallpaper
         && prefs.library_background == irori_settings_schema::settings::LibraryBackground::GameArt
     {
-        rows.push(Setting::Wallpaper.row(
+        add(
+            &mut rows,
+            Setting::Wallpaper,
             "pack-layout-wallpaper",
             t("settings.art.background"),
             t("settings.addons.target.desktop").to_string(),
-            follow,
-        ));
+        );
     }
     if hero {
-        rows.push(Setting::Hero.row(
+        add(
+            &mut rows,
+            Setting::Hero,
             "pack-layout-hero",
             t("settings.field.ui_hero_banner_strength.label"),
             String::new(),
-            follow,
-        ));
+        );
     }
-    if prefs.pack_slots.effective_bigpicture_pack().is_some() {
-        rows.push(Setting::Tv.row(
+    if bp_active {
+        add(
+            &mut rows,
+            Setting::Tv,
             "pack-layout-tv",
             t("settings.art.background"),
             t("settings.addons.target.bigpicture").to_string(),
-            follow,
-        ));
+        );
     }
     if rows.is_empty() {
         return None;

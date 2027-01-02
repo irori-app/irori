@@ -24,64 +24,33 @@ pub const MAX_EFFECT_HEADERS: usize = 16;
 camel_struct! {
     HttpEffect { request_id: String, method: String, url: String, headers: BTreeMap<String, String>, body: Option<String>, local: bool, redirect: Option<String> }
     MoveDirEffect { move_id: String, src_handle: String, src_rel: String, dest_handle: String, dest_name: String, on_progress: Option<String>, on_done: String }
+    PickEffect { pick_id: String, filters: Vec<String>, on_result: String }
+    ScheduleEffect { delay_ms: u64, action: String }
+    StartJobEffect { job_id: String, handler: String, args: Value }
+    ToastEffect { message: String, tone: SurfaceTone }
+    NavigateEffect { route: String }
+    GameKeyEffect { game_key: String }
+    OpenSurfaceEffect { surface: String, args: Value }
+    AuthWebSignInEffect { login_id: String, on_complete: String }
 }
 
 /// Declarative side-effect executed by the host outside the GPUI UI thread.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "effect",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "effect", rename_all = "camelCase")]
 pub enum SurfaceEffect {
     Http(HttpEffect),
-    PickFolder {
-        pick_id: String,
-        on_result: String,
-    },
-    PickFile {
-        pick_id: String,
-        #[serde(default)]
-        filters: Vec<String>,
-        on_result: String,
-    },
-    Schedule {
-        delay_ms: u64,
-        action: String,
-    },
-    StartJob {
-        job_id: String,
-        handler: String,
-        #[serde(default)]
-        args: Value,
-    },
-    Toast {
-        message: String,
-        #[serde(default)]
-        tone: SurfaceTone,
-    },
+    PickFolder(PickEffect),
+    PickFile(PickEffect),
+    Schedule(ScheduleEffect),
+    StartJob(StartJobEffect),
+    Toast(ToastEffect),
     Close,
-    Navigate {
-        route: String,
-    },
-    OpenMetadataEditor {
-        game_key: String,
-    },
-    OpenCovers {
-        game_key: String,
-    },
-    OpenGameSettings {
-        game_key: String,
-    },
-    OpenSurface {
-        surface: String,
-        #[serde(default)]
-        args: Value,
-    },
-    AuthWebSignIn {
-        login_id: String,
-        on_complete: String,
-    },
+    Navigate(NavigateEffect),
+    OpenMetadataEditor(GameKeyEffect),
+    OpenCovers(GameKeyEffect),
+    OpenGameSettings(GameKeyEffect),
+    OpenSurface(OpenSurfaceEffect),
+    AuthWebSignIn(AuthWebSignInEffect),
     MoveDir(MoveDirEffect),
 }
 
@@ -89,11 +58,7 @@ impl SurfaceEffect {
     pub const fn needs_gesture(&self) -> bool {
         !matches!(
             self,
-            Self::Http(_)
-                | Self::Schedule { .. }
-                | Self::StartJob { .. }
-                | Self::Toast { .. }
-                | Self::Close
+            Self::Http(_) | Self::Schedule(_) | Self::StartJob(_) | Self::Toast(_) | Self::Close
         )
     }
 }
@@ -146,59 +111,49 @@ pub(crate) fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
     for effect in effects {
         match effect {
             SurfaceEffect::Http(h) => check_http(h)?,
-            SurfaceEffect::PickFolder {
-                pick_id: a,
-                on_result: b,
+            SurfaceEffect::PickFolder(p) => {
+                id_ok("pickId", &p.pick_id)?;
+                id_ok("onResult", &p.on_result)?;
             }
-            | SurfaceEffect::AuthWebSignIn {
-                login_id: a,
-                on_complete: b,
-            } => {
-                id_ok("id", a)?;
-                id_ok("callback", b)?;
+            SurfaceEffect::PickFile(p) => {
+                id_ok("pickId", &p.pick_id)?;
+                id_ok("onResult", &p.on_result)?;
+                ensure!(
+                    check_filters(&p.filters),
+                    "effect: invalid pickFile filters"
+                );
             }
-            SurfaceEffect::PickFile {
-                pick_id,
-                filters,
-                on_result,
-            } => {
-                id_ok("pickId", pick_id)?;
-                id_ok("onResult", on_result)?;
-                ensure!(check_filters(filters), "effect: invalid pickFile filters");
+            SurfaceEffect::AuthWebSignIn(a) => {
+                id_ok("loginId", &a.login_id)?;
+                id_ok("onComplete", &a.on_complete)?;
             }
-            SurfaceEffect::Schedule { delay_ms, action } => {
+            SurfaceEffect::Schedule(s) => {
                 sched += 1;
-                id_ok("action", action)?;
+                id_ok("action", &s.action)?;
                 ensure!(
                     sched <= MAX_SCHEDULES
-                        && (MIN_SCHEDULE_MS..=MAX_SCHEDULE_MS).contains(delay_ms),
+                        && (MIN_SCHEDULE_MS..=MAX_SCHEDULE_MS).contains(&s.delay_ms),
                     "effect: invalid schedule"
                 );
             }
-            SurfaceEffect::StartJob {
-                job_id,
-                handler,
-                args,
-            } => {
+            SurfaceEffect::StartJob(j) => {
                 jobs += 1;
                 ensure!(jobs <= MAX_JOBS, "effect: jobs cap");
-                id_ok("jobId", job_id)?;
-                id_ok("handler", handler)?;
-                json_ok("startJob.args", args, MAX_EFFECT_ARGS_BYTES)?;
+                id_ok("jobId", &j.job_id)?;
+                id_ok("handler", &j.handler)?;
+                json_ok("startJob.args", &j.args, MAX_EFFECT_ARGS_BYTES)?;
             }
-            SurfaceEffect::Toast { message, .. } => {
-                non_empty("toast.message", message, MAX_TOAST_CHARS)?
-            }
+            SurfaceEffect::Toast(t) => non_empty("toast.message", &t.message, MAX_TOAST_CHARS)?,
             SurfaceEffect::Close => {}
-            SurfaceEffect::Navigate { route } => {
-                non_empty("navigate.route", route, MAX_ROUTE_CHARS)?
+            SurfaceEffect::Navigate(n) => non_empty("navigate.route", &n.route, MAX_ROUTE_CHARS)?,
+            SurfaceEffect::OpenMetadataEditor(g)
+            | SurfaceEffect::OpenCovers(g)
+            | SurfaceEffect::OpenGameSettings(g) => {
+                non_empty("gameKey", &g.game_key, 256)?;
             }
-            SurfaceEffect::OpenMetadataEditor { game_key }
-            | SurfaceEffect::OpenCovers { game_key }
-            | SurfaceEffect::OpenGameSettings { game_key } => non_empty("gameKey", game_key, 256)?,
-            SurfaceEffect::OpenSurface { surface, args } => {
-                id_ok("surface", surface)?;
-                json_ok("openSurface.args", args, MAX_EFFECT_ARGS_BYTES)?;
+            SurfaceEffect::OpenSurface(o) => {
+                id_ok("surface", &o.surface)?;
+                json_ok("openSurface.args", &o.args, MAX_EFFECT_ARGS_BYTES)?;
             }
             SurfaceEffect::MoveDir(m) => {
                 moves += 1;

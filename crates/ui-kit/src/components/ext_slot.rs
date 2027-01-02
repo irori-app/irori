@@ -269,7 +269,7 @@ pub fn slot_pill_tone(tone: Option<&str>) -> PillTone {
 }
 
 /// Normalize a progress ratio into `[0.0, 1.0]`, clamping non-finite values to `0.0`.
-pub fn normalized_progress(value: f32) -> f32 {
+fn normalized_progress(value: f32) -> f32 {
     if value.is_finite() {
         value.clamp(0.0, 1.0)
     } else {

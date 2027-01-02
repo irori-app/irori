@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use irori_core::cmd_spec::CancellationToken;
-use irori_extensions::dx::{compile_extension_source, handle_ext_check, run_ext_cli};
+use irori_extensions::dx::{handle_ext_check, run_ext_cli};
 use irori_extensions::ui_slot::surface::parse_surface_frame;
 use irori_extensions::{DEFAULT_SLOT_ID, ExtensionManifest, WorkerKey};
 use serde_json::json;
@@ -25,8 +25,9 @@ fn demo_dir(name: &str) -> PathBuf {
 fn load_demo(name: &str) -> Result<(ExtensionManifest, String)> {
     let dir = demo_dir(name);
     let m: ExtensionManifest = serde_json::from_slice(&std::fs::read(dir.join("extension.json"))?)?;
-    let js = compile_extension_source(&m.entry, &std::fs::read_to_string(dir.join(&m.entry))?)?;
-    Ok((m, js))
+    // Pass raw TypeScript source directly so ExtHostManager proves zero-Node TS stripping on spawn.
+    let raw = std::fs::read_to_string(dir.join(&m.entry))?;
+    Ok((m, raw))
 }
 
 #[test]

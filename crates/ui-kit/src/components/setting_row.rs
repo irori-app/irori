@@ -144,15 +144,35 @@ impl SettingRow {
     }
 }
 
+fn row_error(err: Option<SharedString>, danger: gpui_kit::Hsla) -> Option<Div> {
+    err.map(|e| {
+        h_flex()
+            .gap_1()
+            .text_xs()
+            .text_color(danger)
+            .child(Icon::new(IconName::CircleAlert).xsmall().flex_shrink_0())
+            .child(e)
+    })
+}
+
+fn apply_changed(d: Div, changed: bool, warning: gpui_kit::Hsla) -> Div {
+    d.when(changed, |d| {
+        d.bg(warning.opacity(0.08))
+            .border_l_2()
+            .border_color(warning)
+    })
+}
+
 impl RenderOnce for SettingRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let danger = theme.danger;
-        let warning = theme.warning;
-        let primary = theme.primary;
-        let radius = theme.radius;
-
+        let (muted, danger, warning, primary, radius) = (
+            theme.muted_foreground,
+            theme.danger,
+            theme.warning,
+            theme.primary,
+            theme.radius,
+        );
         let show_overridden = self.reset.is_some() && !self.changed_from_default;
         let label = h_flex()
             .gap_2()
@@ -166,7 +186,6 @@ impl RenderOnce for SettingRow {
                     r.child(Pill::tonal(text, PillTone::Info))
                 })
             });
-
         let text = v_flex()
             .gap_0p5()
             .min_w_0()
@@ -196,64 +215,39 @@ impl RenderOnce for SettingRow {
                         .child(reason),
                 )
             });
-
-        let error = self.error.map(|err| {
-            h_flex()
-                .gap_1()
-                .text_xs()
-                .text_color(danger)
-                .child(Icon::new(IconName::CircleAlert).xsmall().flex_shrink_0())
-                .child(err)
-        });
-
         let trailing = h_flex()
             .gap_2()
             .flex_shrink_0()
             .when_some(self.reset, |row, reset| row.child(reset));
-
+        let base = v_flex().w_full().px_4().py_2();
         let row = if self.stacked {
-            v_flex()
-                .w_full()
-                .gap_2()
-                .px_4()
-                .py_2()
+            base.gap_2()
                 .child(h_flex().gap_4().items_start().child(text).child(trailing))
                 .child(self.control)
-                .when_some(error, |col, e| col.child(e))
         } else {
-            v_flex()
-                .w_full()
-                .gap_1()
-                .px_4()
-                .py_2()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_x_4()
-                        .gap_y_2()
-                        .justify_between()
-                        .child(text.min_w(rems(12.)))
-                        .child(trailing.child(div().flex_shrink_0().child(self.control))),
-                )
-                .when_some(error, |col, e| col.child(e))
+            base.gap_1().child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_4()
+                    .gap_y_2()
+                    .justify_between()
+                    .child(text.min_w(rems(12.)))
+                    .child(trailing.child(div().flex_shrink_0().child(self.control))),
+            )
         }
-        .when(self.changed_from_default, |d| {
-            d.bg(warning.opacity(0.08))
-                .border_l_2()
-                .border_color(warning)
-        })
-        .when(self.highlighted, |d| {
-            d.rounded(radius)
-                .bg(primary.opacity(0.14))
-                .border_1()
-                .border_color(primary.opacity(0.45))
-        })
-        .when_some(self.debug_id, |d, sel| {
-            d.debug_selector(move || sel.to_string())
-        });
-
+        .when_some(row_error(self.error, danger), |col, e| col.child(e));
+        let row = apply_changed(row, self.changed_from_default, warning)
+            .when(self.highlighted, |d| {
+                d.rounded(radius)
+                    .bg(primary.opacity(0.14))
+                    .border_1()
+                    .border_color(primary.opacity(0.45))
+            })
+            .when_some(self.debug_id, |d, sel| {
+                d.debug_selector(move || sel.to_string())
+            });
         match self.id {
             Some(id) => row.id(id).into_any_element(),
             None => row.into_any_element(),
@@ -316,36 +310,22 @@ impl RenderOnce for PairedSettingRow {
             })
             .child(labeled(self.second_sublabel, self.second_ctrl));
 
-        let error = self.error.map(|err| {
+        apply_changed(
+            v_flex().w_full().gap_1().px_4().py_2(),
+            self.changed_from_default,
+            warning,
+        )
+        .child(
             h_flex()
-                .gap_1()
-                .text_xs()
-                .text_color(danger)
-                .child(Icon::new(IconName::CircleAlert).xsmall().flex_shrink_0())
-                .child(err)
-        });
-
-        v_flex()
-            .w_full()
-            .gap_1()
-            .px_4()
-            .py_2()
-            .when(self.changed_from_default, |d| {
-                d.bg(warning.opacity(0.08))
-                    .border_l_2()
-                    .border_color(warning)
-            })
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_x_4()
-                    .gap_y_2()
-                    .flex_wrap()
-                    .justify_between()
-                    .child(text)
-                    .child(controls),
-            )
-            .when_some(error, |col, e| col.child(e))
+                .w_full()
+                .gap_x_4()
+                .gap_y_2()
+                .flex_wrap()
+                .justify_between()
+                .child(text)
+                .child(controls),
+        )
+        .when_some(row_error(self.error, danger), |col, e| col.child(e))
     }
 }
 

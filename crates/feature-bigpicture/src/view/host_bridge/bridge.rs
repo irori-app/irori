@@ -168,17 +168,55 @@ pub(super) fn build_host_bridge_cbs(
     include_tuning_in_snapshot: bool,
 ) -> HostBridgeCbs {
     use super::bp_update;
-    HostBridgeCbs {
-        refocus: Rc::new({
-            let (w, b) = (weak.clone(), bridge.clone());
-            move |window: &mut Window, cx: &mut App| {
-                if b.borrow().is_active() {
-                    b.borrow_mut().pending.push(DeferredOp::Refocus);
-                } else {
-                    bp_update(&w, cx, "refocus", |this, cx| this.focus.focus(window, cx));
+    macro_rules! read_cb {
+        ($b:ident => $cached:expr, $e:ident, $cx:ident => $live:expr) => {
+            Rc::new({
+                let (w, b) = (weak.clone(), bridge.clone());
+                move |$cx: &App| {
+                    let $b = b.borrow();
+                    if $b.is_active() {
+                        $cached
+                    } else {
+                        w.upgrade().map(|$e| $live).unwrap_or_default()
+                    }
                 }
-            }
-        }),
+            })
+        };
+        (|$arg:ident| $b:ident => $cached:expr, $e:ident, $cx:ident => $live:expr) => {
+            Rc::new({
+                let (w, b) = (weak.clone(), bridge.clone());
+                move |$arg, $cx: &App| {
+                    let $b = b.borrow();
+                    if $b.is_active() {
+                        $cached
+                    } else {
+                        w.upgrade().map(|$e| $live).unwrap_or_default()
+                    }
+                }
+            })
+        };
+    }
+    macro_rules! win_cb {
+        ($name:literal, || $op:expr, |$this:ident, $win:ident, $cx:ident| $live:expr) => {
+            win_cb!($name, | | $op, |$this, $win, $cx| $live)
+        };
+        ($name:literal, |$($arg:ident),*| $op:expr, |$this:ident, $win:ident, $cx:ident| $live:expr) => {
+            Rc::new({
+                let (w, b) = (weak.clone(), bridge.clone());
+                move |$($arg,)* $win: &mut Window, $cx: &mut App| {
+                    if b.borrow().is_active() {
+                        b.borrow_mut().pending.push($op);
+                    } else {
+                        bp_update(&w, $cx, $name, |$this, $cx| $live);
+                    }
+                }
+            })
+        };
+    }
+    HostBridgeCbs {
+        refocus: win_cb!("refocus", || DeferredOp::Refocus, |this, window, cx| this
+            .focus
+            .focus(window, cx)),
         set_overlay: Rc::new({
             let (w, b) = (weak.clone(), bridge.clone());
             move |overlay: Option<Overlay>, cx: &mut App| {
@@ -194,38 +232,13 @@ pub(super) fn build_host_bridge_cbs(
                 }
             }
         }),
-        current_overlay: Rc::new({
-            let (w, b) = (weak.clone(), bridge.clone());
-            move |cx: &App| {
-                if b.borrow().is_active() {
-                    b.borrow().overlay.clone()
-                } else {
-                    w.upgrade().and_then(|e| e.read(cx).overlay.clone())
-                }
-            }
-        }),
-        focused_game: Rc::new({
-            let (w, b) = (weak.clone(), bridge.clone());
-            move |cx: &App| {
-                if b.borrow().is_active() {
-                    b.borrow().focused_game.clone()
-                } else {
-                    w.upgrade().and_then(|e| e.read(cx).focused_game().cloned())
-                }
-            }
-        }),
-        run_action: Rc::new({
-            let (w, b) = (weak.clone(), bridge.clone());
-            move |action, window: &mut Window, cx: &mut App| {
-                if b.borrow().is_active() {
-                    b.borrow_mut().pending.push(DeferredOp::RunAction(action));
-                } else {
-                    bp_update(&w, cx, "run_action", |this, cx| {
-                        this.handle_host_action(action, Some(window), cx);
-                    });
-                }
-            }
-        }),
+        current_overlay: read_cb!(br => br.overlay.clone(), e, cx => e.read(cx).overlay.clone()),
+        focused_game: read_cb!(br => br.focused_game.clone(), e, cx => e.read(cx).focused_game().cloned()),
+        run_action: win_cb!(
+            "run_action",
+            |action| DeferredOp::RunAction(action),
+            |this, window, cx| this.handle_host_action(action, Some(window), cx)
+        ),
         run_app_action: Rc::new({
             let (w, b) = (weak.clone(), bridge.clone());
             move |action, cx: &mut App| {
@@ -233,71 +246,18 @@ pub(super) fn build_host_bridge_cbs(
                     b.borrow_mut().pending.push(DeferredOp::RunAction(action));
                 } else {
                     bp_update(&w, cx, "run_app_action", |this, cx| {
-                        this.handle_host_action(action, None, cx);
+                        this.handle_host_action(action, None, cx)
                     });
                 }
             }
         }),
-        read_snapshot: Rc::new({
-            let (w, b) = (weak.clone(), bridge.clone());
-            move |cx: &App| {
-                if b.borrow().is_active() {
-                    b.borrow().snapshot.clone()
-                } else {
-                    w.upgrade()
-                        .map(|e| {
-                            e.read(cx)
-                                .build_host_snapshot(include_tuning_in_snapshot, cx)
-                        })
-                        .unwrap_or_default()
-                }
-            }
-        }),
-        editor_choice_options: Rc::new({
-            let (w, b) = (weak.clone(), bridge.clone());
-            move |row, cx: &App| {
-                if b.borrow().is_active() {
-                    b.borrow()
-                        .editor_options
-                        .get(&row)
-                        .cloned()
-                        .unwrap_or_default()
-                } else {
-                    w.upgrade()
-                        .map(|e| e.read(cx).editor_choice_options(row))
-                        .unwrap_or_default()
-                }
-            }
-        }),
-        install_choice_options: Rc::new({
-            let (w, b) = (weak.clone(), bridge.clone());
-            move |row, cx: &App| {
-                if b.borrow().is_active() {
-                    b.borrow()
-                        .install_options
-                        .get(&row)
-                        .cloned()
-                        .unwrap_or_default()
-                } else {
-                    w.upgrade()
-                        .map(|e| e.read(cx).install_choice_options(row))
-                        .unwrap_or_default()
-                }
-            }
-        }),
-        trigger_ludusavi_restore: Rc::new({
-            let (w, b) = (weak, bridge);
-            move |id, backup_ix, window: &mut Window, cx: &mut App| {
-                if b.borrow().is_active() {
-                    b.borrow_mut()
-                        .pending
-                        .push(DeferredOp::TriggerLudusaviRestore(id, backup_ix));
-                } else {
-                    bp_update(&w, cx, "trigger_ludusavi_restore", |this, cx| {
-                        this.confirm_ludusavi_restore(id, backup_ix, window, cx);
-                    });
-                }
-            }
-        }),
+        read_snapshot: read_cb!(br => br.snapshot.clone(), e, cx => e.read(cx).build_host_snapshot(include_tuning_in_snapshot, cx)),
+        editor_choice_options: read_cb!(|row| br => br.editor_options.get(&row).cloned().unwrap_or_default(), e, cx => e.read(cx).editor_choice_options(row)),
+        install_choice_options: read_cb!(|row| br => br.install_options.get(&row).cloned().unwrap_or_default(), e, cx => e.read(cx).install_choice_options(row)),
+        trigger_ludusavi_restore: win_cb!(
+            "trigger_ludusavi_restore",
+            |id, backup_ix| DeferredOp::TriggerLudusaviRestore(id, backup_ix),
+            |this, window, cx| this.confirm_ludusavi_restore(id, backup_ix, window, cx)
+        ),
     }
 }

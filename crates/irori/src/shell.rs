@@ -474,15 +474,18 @@ impl AppShell {
             let is_dark = gpui_kit::component::ActiveTheme::theme(&**cx)
                 .mode
                 .is_dark();
-            irori_extensions_ui::slot_host::desk_policy::update_live_desktop_state(cx, |st| {
-                st.mode = if in_big_picture {
-                    "bigpicture"
-                } else {
-                    "desktop"
-                };
-                st.scheme = if is_dark { "dark" } else { "light" };
-                st.active_route = route_str;
-            });
+            irori_extensions_ui::slot_host::desk_policy::update_live_desktop_state(
+                cx,
+                |st: &mut irori_extensions_ui::slot_host::desk_policy::LiveDesktopState| {
+                    st.mode = if in_big_picture {
+                        "bigpicture"
+                    } else {
+                        "desktop"
+                    };
+                    st.scheme = if is_dark { "dark" } else { "light" };
+                    st.active_route = route_str;
+                },
+            );
             if in_big_picture {
                 irori_extensions_ui::slot_host::desk_policy::trigger_moments(
                     "bigpicture_enter",
