@@ -227,6 +227,9 @@ impl SettingsForm {
         if self.can_disable_legacy_default(spec) {
             return None;
         }
+        if spec.path == "iroriBypassLauncher" && !self.string_value("targetExe").trim().is_empty() {
+            return Some(t("settings.field.bypass_launcher.overridden"));
+        }
         if spec.path.starts_with("iroriAmbientMedia.") && spec.path != "iroriAmbientMedia.scope" {
             if self
                 .value("iroriAmbientMedia.scope")

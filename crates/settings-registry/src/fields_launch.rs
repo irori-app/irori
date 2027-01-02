@@ -136,7 +136,37 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.target_exe.tip")
     .placeholder(Key("settings.field.target_exe.placeholder"))
-    .keywords(&["exe", "executable", "override", "alternative"]),
+    .keywords(&[
+        "exe",
+        "executable",
+        "override",
+        "alternative",
+        "mod",
+        "editor",
+        "map editor",
+        "creation kit",
+        "construction set",
+        "script extender",
+    ]),
+    lnch_only(
+        "iroriBypassLauncher",
+        "settings.field.bypass_launcher.label",
+        G_CMD,
+        Toggle,
+    )
+    .tooltip("settings.field.bypass_launcher.tip")
+    .keywords(&[
+        "bypass",
+        "launcher",
+        "secondary",
+        "skip",
+        "morrowind",
+        "skyrim",
+        "fallout",
+        "oblivion",
+        "direct",
+        "prelauncher",
+    ]),
     lnch_only(
         "iroriWorkingDir",
         "settings.field.working_dir.label",

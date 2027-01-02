@@ -103,3 +103,35 @@ fn same_game_wine_restore_keeps_instance_fields() {
     assert_eq!(kept.0.len(), 3);
     assert!(skipped.is_empty());
 }
+
+#[test]
+fn bypass_launcher_defaults_false_syncs_and_is_game_instance_only() {
+    let parsed: crate::GameSettings = serde_json::from_value(json!({})).unwrap();
+    assert!(!parsed.bypass_launcher);
+    assert!(is_syncable_game_setting_key("iroriBypassLauncher"));
+
+    let overrides: GameSettingsOverrides =
+        serde_json::from_value(json!({ "iroriBypassLauncher": true })).unwrap();
+    let (kept_other, skipped_other) = filter_overrides_for_target(
+        &overrides,
+        SettingTransferTarget {
+            same_game: false,
+            uses_wine: true,
+            is_emulation: false,
+        },
+    );
+    assert!(kept_other.0.is_empty());
+    assert_eq!(skipped_other.len(), 1);
+    assert_eq!(skipped_other[0].reason, SettingSkipReason::OtherGame);
+
+    let (kept_same, skipped_same) = filter_overrides_for_target(
+        &overrides,
+        SettingTransferTarget {
+            same_game: true,
+            uses_wine: false,
+            is_emulation: false,
+        },
+    );
+    assert_eq!(kept_same.0.get("iroriBypassLauncher"), Some(&json!(true)));
+    assert!(skipped_same.is_empty());
+}

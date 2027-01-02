@@ -18,14 +18,13 @@ use serde_json::Value;
 use crate::Backend;
 use crate::inhibit::Inhibitor;
 
-use self::helpers::prepare_game_log_header;
 pub(crate) use self::helpers::running_wine_prefix_from;
+use self::helpers::{LaunchSettingsInputs, prepare_game_log_header};
 use super::log::{append_log, run_script};
 use super::sandbox_spawn::{SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
-    launch_steam_runtime, launch_step, propagate_env_remove, restore_controllers,
-    start_virtual_xbox_pad,
+    launch_step, propagate_env_remove, restore_controllers, start_virtual_xbox_pad,
 };
 
 impl Backend {
@@ -124,27 +123,19 @@ impl Backend {
                 Some(serde_json::to_value(o).unwrap_or(Value::Null)),
             );
         }
-        let mut settings = self.settings.game(id);
-        settings.sandbox =
-            self.effective_launch_sandbox(id, &game, &settings, &app, sandbox_override);
-        settings.steam_runtime = launch_steam_runtime(
-            &id.runner,
-            self.settings.overrides(id).is_overridden("steamRuntime"),
-            settings.steam_runtime.take(),
-        );
-        if verbose {
-            settings.verbose_logs = true;
-        }
-        if let Some(client) = &stream {
-            client.apply(&mut settings, app.sunshine.match_client);
-        }
-        // After the stream, which may turn gamescope on.
-        if let Some(steam) = &steam
-            && let Err(skipped) = steam.apply(&id.runner, &mut settings)
-            && skipped != crate::steam_overlay::Skipped::Off
-        {
-            tracing::info!("{id} starts without Steam's overlay: {skipped:?}");
-        }
+        let (settings, bypass_note) = self
+            .resolve_effective_launch_settings(LaunchSettingsInputs {
+                id,
+                game: &game,
+                app: &app,
+                option: option.as_ref(),
+                irori_managed,
+                verbose,
+                stream: stream.as_ref(),
+                steam: steam.as_ref(),
+                sandbox_override,
+            })
+            .await;
         let ctx = self.op_context(id, cancel.clone());
         let target = Target {
             id,
@@ -260,6 +251,9 @@ impl Backend {
                 .then_some(environment.wine.is_some())
                 .or_else(|| aurelia_direct.then_some(false)),
         )?;
+        if let Some(note) = &bypass_note {
+            append_log(&log_file, note);
+        }
 
         // A script run alongside stops with the session, or as soon as this
         // launch fails (dropped below without `end`).

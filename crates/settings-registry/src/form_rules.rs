@@ -362,6 +362,7 @@ pub fn passes_base_field_visibility(f: &FieldSpec, ctx: &BaseVisibilityCtx<'_>) 
             f.path,
             "panel.launchPresets"
                 | "targetExe"
+                | "iroriBypassLauncher"
                 | "steamRuntime"
                 | "iroriSteamOverlay"
                 | "iroriSteamAppId"
@@ -460,6 +461,132 @@ pub fn toggle_store_sandbox(
 /// Remove per-store sandbox overrides for `runner`.
 pub fn reset_store_sandbox(app: &mut AppSettings, runner: Runner) {
     app.store_sandbox.remove(runner.id());
+}
+
+/// Role hint for formatting a detected executable in the 1-click Executable menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExeMenuRole {
+    DirectGame,
+    ModLoader,
+    Editor,
+    SecondaryLauncher,
+    Other,
+}
+
+/// Format a detected executable candidate label for the 1-click Executable menu.
+pub fn exe_candidate_label(
+    relative: &str,
+    is_store_default: bool,
+    role: ExeMenuRole,
+) -> gpui_kit::SharedString {
+    if is_store_default {
+        return irori_ui::i18n::t_args("settings.exe_menu.store_default", &[("path", relative)]);
+    }
+    match role {
+        ExeMenuRole::DirectGame => {
+            irori_ui::i18n::t_args("settings.exe_menu.direct_game", &[("path", relative)])
+        }
+        ExeMenuRole::ModLoader => {
+            irori_ui::i18n::t_args("settings.exe_menu.mod_loader", &[("path", relative)])
+        }
+        ExeMenuRole::Editor => {
+            irori_ui::i18n::t_args("settings.exe_menu.editor", &[("path", relative)])
+        }
+        ExeMenuRole::SecondaryLauncher => irori_ui::i18n::t_args(
+            "settings.exe_menu.secondary_launcher",
+            &[("path", relative)],
+        ),
+        ExeMenuRole::Other => relative.to_string().into(),
+    }
+}
+
+/// Format live help text for `iroriBypassLauncher` (returns `None` when off and
+/// no secondary launcher was detected to keep zero clutter).
+pub fn bypass_launcher_help(
+    detected_direct: Option<(&str, &str)>,
+    detected_flag: Option<(&str, &str)>,
+    enabled: bool,
+) -> Option<gpui_kit::SharedString> {
+    if let Some((launcher, direct)) = detected_direct {
+        return Some(irori_ui::i18n::t_args(
+            "settings.field.bypass_launcher.detected",
+            &[("launcher", launcher), ("direct", direct)],
+        ));
+    }
+    if let Some((launcher, flag)) = detected_flag {
+        return Some(irori_ui::i18n::t_args(
+            "settings.field.bypass_launcher.detected_flag",
+            &[("launcher", launcher), ("flag", flag)],
+        ));
+    }
+    enabled.then(|| irori_ui::i18n::t("settings.field.bypass_launcher.none_detected"))
+}
+
+/// "(key, label)" pairs for a tool-version picker ("Latest", missing current, tags).
+pub fn tool_version_pairs(current: &str, tags: &[String]) -> Vec<(String, gpui_kit::SharedString)> {
+    let mut out = vec![(
+        String::new(),
+        irori_ui::i18n::t("settings.tool_version.latest"),
+    )];
+    if !current.is_empty() && !tags.iter().any(|t| t == current) {
+        out.push((current.to_string(), current.to_string().into()));
+    }
+    out.extend(tags.iter().map(|t| (t.clone(), t.clone().into())));
+    out
+}
+
+/// "(slot, label)" pairs for the Linux GPU picker ("System choice", adapters, missing slot).
+pub fn gpu_choice_pairs(
+    graphics: Option<&irori_runtime::graphics::HostGraphics>,
+    current: &str,
+) -> Vec<(String, gpui_kit::SharedString)> {
+    let mut out = vec![(
+        String::new(),
+        irori_ui::i18n::t("settings.gpu.system_choice"),
+    )];
+    let cards = graphics.map_or(&[][..], |g| &g.adapters[..]);
+    out.extend(cards.iter().map(|card| {
+        let label = if card.boot_vga {
+            irori_ui::i18n::t_args(
+                "settings.gpu.card_desktop",
+                &[("name", &card.name()), ("slot", &card.slot)],
+            )
+        } else {
+            irori_ui::i18n::t_args(
+                "settings.gpu.card",
+                &[("name", &card.name()), ("slot", &card.slot)],
+            )
+        };
+        (card.slot.clone(), label)
+    }));
+    if !current.is_empty() && !cards.iter().any(|c| c.slot == current) {
+        let label = if graphics.is_some() {
+            irori_ui::i18n::t_args("settings.gpu.card_missing", &[("slot", current)])
+        } else {
+            current.to_string().into()
+        };
+        out.push((current.to_string(), label));
+    }
+    out
+}
+
+/// Display label for one entry in the Wine prefix picker menu.
+pub fn prefix_menu_label(
+    path: &str,
+    name: Option<&str>,
+    games: &[String],
+) -> gpui_kit::SharedString {
+    let display = match name {
+        Some(n) if !n.is_empty() => format!("{n} ({path})"),
+        _ => path.to_string(),
+    };
+    match games {
+        [] => display.into(),
+        list => irori_ui::i18n::t_args(
+            "settings.prefix_menu.used_by",
+            &[("path", &display), ("games", &list.join(", "))],
+        ),
+    }
 }
 
 /// Returns effective `GameSettings` defaults for `runner` with per-store

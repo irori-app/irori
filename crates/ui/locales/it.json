@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "Sincronizza salvataggi cloud automaticamente",
   "ui.settings_transfer.key.battleye_runtime": "Runtime BattlEye",
   "ui.settings_transfer.key.before_launch_script": "Script pre-avvio",
+  "ui.settings_transfer.key.bypass_launcher": "Salta launcher",
   "ui.settings_transfer.key.controller_profile": "Profilo controller",
   "ui.settings_transfer.key.crossover_bottle": "Bottle CrossOver",
   "ui.settings_transfer.key.descriptor_heap": "Descriptor heap VKD3D",

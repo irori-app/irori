@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "クラウドセーブを自動同期",
   "ui.settings_transfer.key.battleye_runtime": "BattlEye ランタイム",
   "ui.settings_transfer.key.before_launch_script": "起動前スクリプト",
+  "ui.settings_transfer.key.bypass_launcher": "ランチャーをスキップ",
   "ui.settings_transfer.key.controller_profile": "コントローラープロファイル",
   "ui.settings_transfer.key.crossover_bottle": "CrossOver ボトル",
   "ui.settings_transfer.key.descriptor_heap": "VKD3D デスクリプターヒープ",

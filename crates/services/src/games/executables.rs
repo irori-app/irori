@@ -4,7 +4,12 @@
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, Runner};
+use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, LaunchOption, Runner};
+use irori_core_io::launcher_bypass::{
+    ExecutableRole, LauncherBypassAction, append_skip_flag, classify_executable_role,
+    resolve_launcher_bypass, resolve_launcher_bypass_from_candidates,
+};
+use irori_settings_schema::GameSettings;
 
 use crate::Backend;
 
@@ -70,6 +75,10 @@ pub struct GameExecutableCandidate {
     pub relative: String,
     /// True when this candidate matches the store's default executable.
     pub is_store_default: bool,
+    /// Detected role of this executable (direct game, mod loader, editor, launcher).
+    pub role: ExecutableRole,
+    /// Known skip-launcher CLI flag when bypassing this launcher has no direct exe.
+    pub bypass_skip_flag: Option<&'static str>,
 }
 
 /// Inputs used to resolve the best starting folder for a game's executable
@@ -162,6 +171,7 @@ fn scan_game_executables(
     install_dir: &Path,
     store_exe: Option<&Path>,
     platform: InstallPlatform,
+    game_title: &str,
 ) -> Vec<GameExecutableCandidate> {
     if !install_dir.is_dir() {
         return Vec::new();
@@ -182,6 +192,8 @@ fn scan_game_executables(
                 absolute: exe.to_path_buf(),
                 relative: rel_str,
                 is_store_default: true,
+                role: ExecutableRole::Other,
+                bypass_skip_flag: None,
             });
         }
     }
@@ -243,6 +255,33 @@ fn scan_game_executables(
         }
     }
 
+    let pairs: Vec<(PathBuf, String)> = found
+        .iter()
+        .map(|c| (c.absolute.clone(), c.relative.clone()))
+        .collect();
+    let (bypass_direct_rel, bypass_flag_match) =
+        match resolve_launcher_bypass_from_candidates(install_dir, store_exe, &pairs, game_title) {
+            Some(LauncherBypassAction::DirectExecutable {
+                direct_relative, ..
+            }) => (Some(direct_relative), None),
+            Some(LauncherBypassAction::SkipFlag {
+                launcher_relative,
+                flag,
+            }) => (None, Some((launcher_relative, flag))),
+            None => (None, None),
+        };
+    for candidate in &mut found {
+        let is_bypass_target = bypass_direct_rel
+            .as_deref()
+            .is_some_and(|rel| rel.eq_ignore_ascii_case(&candidate.relative));
+        candidate.role = classify_executable_role(&candidate.relative, is_bypass_target);
+        if let Some((ref launcher_rel, flag)) = bypass_flag_match
+            && candidate.relative.eq_ignore_ascii_case(launcher_rel)
+        {
+            candidate.bypass_skip_flag = Some(flag);
+        }
+    }
+
     found.sort_by_key(rank_key);
     found.truncate(MAX_CANDIDATES);
     found
@@ -270,6 +309,8 @@ fn push_candidate(
         absolute: path.to_path_buf(),
         relative: rel_str,
         is_store_default,
+        role: ExecutableRole::Other,
+        bypass_skip_flag: None,
     });
 }
 
@@ -331,16 +372,98 @@ fn rank_key(c: &GameExecutableCandidate) -> (u8, usize, String) {
     let lower = c.relative.to_lowercase();
     let filename = lower.rsplit('/').next().unwrap_or(&lower);
     let depth = c.relative.bytes().filter(|&b| b == b'/').count();
-    let tier = if PRIORITY_LOADERS.iter().any(|p| filename.contains(p)) {
+    let tier = if matches!(
+        c.role,
+        ExecutableRole::DirectGame | ExecutableRole::ModLoader
+    ) || PRIORITY_LOADERS.iter().any(|p| filename.contains(p))
+    {
         0
     } else if c.is_store_default {
         1
+    } else if c.role == ExecutableRole::SecondaryLauncher {
+        4
     } else if depth == 0 {
         2
     } else {
         3
     };
     (tier, depth, lower)
+}
+
+pub(crate) fn resolve_bypass_for_game(game: &GameInfo) -> Option<LauncherBypassAction> {
+    if !game.is_installed
+        || game.browser_url.is_some()
+        || game.flatpak_app_id.is_some()
+        || game.ms_store_aumid.is_some()
+    {
+        return None;
+    }
+    let install_dir = game.install_path()?;
+    let platform = game
+        .installed_platform()
+        .unwrap_or(InstallPlatform::Windows);
+    let store_exe = game
+        .install
+        .as_ref()
+        .and_then(|i| resolve_game_exe_path(&i.executable, Some(&install_dir)));
+    resolve_launcher_bypass(&install_dir, store_exe.as_deref(), platform, &game.title)
+}
+
+pub(crate) fn apply_bypass_to_settings(
+    settings: &mut GameSettings,
+    action: &LauncherBypassAction,
+) -> String {
+    match action {
+        LauncherBypassAction::DirectExecutable {
+            launcher_relative,
+            direct_relative,
+            direct_absolute,
+        } => {
+            settings.target_exe = direct_absolute.to_string_lossy().into_owned();
+            format!("Secondary launcher bypassed: {launcher_relative} -> {direct_relative}\n")
+        }
+        LauncherBypassAction::SkipFlag {
+            launcher_relative,
+            flag,
+        } => {
+            settings.launcher_args = append_skip_flag(&settings.launcher_args, flag);
+            format!("Secondary launcher bypassed: appended {flag} for {launcher_relative}\n")
+        }
+    }
+}
+
+pub(crate) async fn maybe_apply_launcher_bypass(
+    backend: &Backend,
+    id: &GameId,
+    game: &GameInfo,
+    option: Option<&LaunchOption>,
+    irori_managed: bool,
+    settings: &mut GameSettings,
+) -> Option<String> {
+    if !settings.bypass_launcher
+        || !settings.target_exe.trim().is_empty()
+        || matches!(option, Some(LaunchOption::AltExe { .. }))
+        || !irori_managed
+        || id.runner == Runner::Emulation
+        || game.browser_url.is_some()
+        || game.flatpak_app_id.is_some()
+        || game.ms_store_aumid.is_some()
+    {
+        return None;
+    }
+    let g = game.clone();
+    match backend
+        .spawn_blocking(move || resolve_bypass_for_game(&g))
+        .await
+        .ok()
+        .flatten()
+    {
+        Some(action) => Some(apply_bypass_to_settings(settings, &action)),
+        None => Some(
+            "Secondary launcher bypass enabled, but no secondary launcher was detected; launching default executable.\n"
+                .to_string(),
+        ),
+    }
 }
 
 fn start_dir_input_for(backend: &Backend, id: &GameId, game: &GameInfo) -> ExeStartDirInput {
@@ -409,8 +532,9 @@ impl Backend {
             .install
             .as_ref()
             .and_then(|i| resolve_game_exe_path(&i.executable, Some(&install_dir)));
+        let title = game.title.clone();
         self.spawn_blocking(move || {
-            scan_game_executables(&install_dir, store_exe.as_deref(), platform)
+            scan_game_executables(&install_dir, store_exe.as_deref(), platform, &title)
         })
         .await
         .unwrap_or_default()
@@ -506,7 +630,7 @@ mod tests {
         // Beyond depth 3.
         std::fs::write(root.join("a/b/c/d/too_deep.exe"), b"MZ").unwrap();
 
-        let found = scan_game_executables(root, Some(&store_exe), InstallPlatform::Windows);
+        let found = scan_game_executables(root, Some(&store_exe), InstallPlatform::Windows, "Game");
         let rels: Vec<&str> = found.iter().map(|c| c.relative.as_str()).collect();
         assert_eq!(
             rels,
@@ -517,7 +641,64 @@ mod tests {
             ]
         );
         assert!(!found[0].is_store_default);
+        assert_eq!(found[0].role, ExecutableRole::ModLoader);
         assert!(!found[1].is_store_default);
+        assert_eq!(found[1].role, ExecutableRole::DirectGame);
         assert!(found[2].is_store_default);
+        assert_eq!(found[2].role, ExecutableRole::SecondaryLauncher);
+    }
+
+    #[test]
+    fn scan_classifies_morrowind_direct_editor_and_launcher_and_bypass_precedence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let launcher = root.join("Morrowind Launcher.exe");
+        let direct = root.join("Morrowind.exe");
+        let editor = root.join("TES Construction Set.exe");
+        std::fs::write(&launcher, b"MZ").unwrap();
+        std::fs::write(&direct, b"MZ").unwrap();
+        std::fs::write(&editor, b"MZ").unwrap();
+
+        let found =
+            scan_game_executables(root, Some(&launcher), InstallPlatform::Windows, "Morrowind");
+        assert_eq!(found[0].relative, "Morrowind.exe");
+        assert_eq!(found[0].role, ExecutableRole::DirectGame);
+        let ed = found
+            .iter()
+            .find(|c| c.relative == "TES Construction Set.exe")
+            .unwrap();
+        assert_eq!(ed.role, ExecutableRole::Editor);
+        let ln = found
+            .iter()
+            .find(|c| c.relative == "Morrowind Launcher.exe")
+            .unwrap();
+        assert_eq!(ln.role, ExecutableRole::SecondaryLauncher);
+
+        // Apply bypass mutates ephemeral settings cleanly and idempotently.
+        let mut s = GameSettings {
+            bypass_launcher: true,
+            ..Default::default()
+        };
+        let action = LauncherBypassAction::DirectExecutable {
+            launcher_relative: "Morrowind Launcher.exe".into(),
+            direct_relative: "Morrowind.exe".into(),
+            direct_absolute: direct.clone(),
+        };
+        let note = apply_bypass_to_settings(&mut s, &action);
+        assert!(note.contains("Morrowind Launcher.exe -> Morrowind.exe"));
+        assert_eq!(s.target_exe, direct.to_string_lossy());
+
+        let mut flag_s = GameSettings {
+            bypass_launcher: true,
+            launcher_args: "-novid".into(),
+            ..Default::default()
+        };
+        let skip = LauncherBypassAction::SkipFlag {
+            launcher_relative: "REDprelauncher.exe".into(),
+            flag: "--launcher-skip",
+        };
+        apply_bypass_to_settings(&mut flag_s, &skip);
+        apply_bypass_to_settings(&mut flag_s, &skip);
+        assert_eq!(flag_s.launcher_args, "-novid --launcher-skip");
     }
 }

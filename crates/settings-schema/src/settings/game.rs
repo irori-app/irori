@@ -217,6 +217,11 @@ pub struct GameSettings {
     #[serde(rename = "iroriVsync", default)]
     pub vsync: crate::hud::HudVsync,
     pub target_exe: String,
+    /// Skip a game's secondary pre-launch window (e.g. Morrowind Launcher,
+    /// SkyrimSELauncher, REDprelauncher) by launching its direct game binary
+    /// or appending its skip flag. Ignored when `targetExe` is set. Irori-only.
+    #[serde(rename = "iroriBypassLauncher", default)]
+    pub bypass_launcher: bool,
     pub use_game_mode: bool,
     /// Steam runtime name (`"soldier"`, `"sniper"`, …) or none. Heroic writes
     /// `false` for none.
@@ -689,6 +694,7 @@ impl Default for GameSettings {
             rtss_max_precision: false,
             vsync: crate::hud::HudVsync::default(),
             target_exe: String::new(),
+            bypass_launcher: false,
             use_game_mode: false,
             steam_runtime: None,
             wine_crossover_bottle: "Heroic".into(),

@@ -139,9 +139,10 @@ pub fn fields_for_form(
     let target_game = game.and_then(|(_, g)| g);
     let is_flatpak = target_game.is_some_and(|g| g.flatpak_app_id.is_some());
     let is_ms_store = target_game.is_some_and(|g| g.ms_store_aumid.is_some());
+    let is_browser = target_game.is_some_and(|g| g.browser_url.is_some());
     let is_packaged = is_flatpak || is_ms_store;
-    let is_trackable = game.is_some_and(|(id, _)| id.runner == irori_core::Runner::Sideload)
-        && target_game.is_none_or(|g| g.browser_url.is_none());
+    let is_trackable =
+        game.is_some_and(|(id, _)| id.runner == irori_core::Runner::Sideload) && !is_browser;
     FIELDS
         .iter()
         .filter(|f| f.supported_on_host())
@@ -153,6 +154,7 @@ pub fn fields_for_form(
                     && ((!f.path.starts_with("iroriSandbox.") && f.path != "panel.windows-sandbox")
                         || (!is_packaged && irori_runtime::sandbox::applies_to(&id.runner)))
                     && (!is_packaged || f.path != "targetExe")
+                    && (!(is_packaged || is_browser) || f.path != "iroriBypassLauncher")
                     && (!is_ms_store || f.path != "launcherArgs")
                     && (f.path != "iroriWorkingDir" || is_flatpak)
                     && (!matches!(

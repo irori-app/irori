@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "Synkronisera molnsparfiler automatiskt",
   "ui.settings_transfer.key.battleye_runtime": "BattlEye-körtid",
   "ui.settings_transfer.key.before_launch_script": "Skript före start",
+  "ui.settings_transfer.key.bypass_launcher": "Hoppa över startare",
   "ui.settings_transfer.key.controller_profile": "Handkontrollsprofil",
   "ui.settings_transfer.key.crossover_bottle": "CrossOver-flaska",
   "ui.settings_transfer.key.descriptor_heap": "VKD3D-deskriptorheap",

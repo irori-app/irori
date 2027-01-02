@@ -102,3 +102,46 @@ fn ms_store_preview_formats_shell_apps_folder_uri() {
         ]
     );
 }
+
+#[test]
+fn preview_bypass_resolves_skyrim_direct_exe_and_respects_target_exe_override() {
+    let tmp = tempfile::tempdir().unwrap();
+    let launcher = tmp.path().join("SkyrimSELauncher.exe");
+    let direct = tmp.path().join("SkyrimSE.exe");
+    std::fs::write(&launcher, b"MZ").unwrap();
+    std::fs::write(&direct, b"MZ").unwrap();
+
+    let game = irori_core::GameInfo {
+        runner: Some(irori_core::Runner::Gog),
+        app_name: "skyrim".into(),
+        title: "Skyrim Special Edition".into(),
+        is_installed: true,
+        install: Some(irori_core::InstalledInfo {
+            install_path: tmp.path().to_string_lossy().into_owned(),
+            executable: "SkyrimSELauncher.exe".into(),
+            platform: InstallPlatform::Windows,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let mut s = irori_settings_schema::GameSettings {
+        bypass_launcher: true,
+        ..Default::default()
+    };
+    apply_preview_bypass(&game, &mut s);
+    assert_eq!(s.target_exe, direct.to_string_lossy());
+    assert_eq!(
+        irori_runtime::without_wine::launch_program(&s, &game),
+        Some(direct)
+    );
+
+    // Explicit custom targetExe wins over bypass_launcher.
+    let mut custom = irori_settings_schema::GameSettings {
+        bypass_launcher: true,
+        target_exe: "skse64_loader.exe".into(),
+        ..Default::default()
+    };
+    apply_preview_bypass(&game, &mut custom);
+    assert_eq!(custom.target_exe, "skse64_loader.exe");
+}

@@ -534,6 +534,7 @@
   "ui.settings_transfer.key.auto_sync_saves": "Automaticky synchronizovat cloudové pozice",
   "ui.settings_transfer.key.battleye_runtime": "Runtime BattlEye",
   "ui.settings_transfer.key.before_launch_script": "Skript před spuštěním",
+  "ui.settings_transfer.key.bypass_launcher": "Přeskočit spouštěč",
   "ui.settings_transfer.key.controller_profile": "Profil ovladače",
   "ui.settings_transfer.key.crossover_bottle": "Láhev CrossOver",
   "ui.settings_transfer.key.descriptor_heap": "Halda deskriptorů VKD3D",

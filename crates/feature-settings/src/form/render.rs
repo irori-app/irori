@@ -82,6 +82,7 @@ impl SettingsForm {
     pub(super) fn field_help(&self, spec: &FieldSpec) -> SharedString {
         let help = self
             .wine_field_help(spec)
+            .or_else(|| self.bypass_field_help(spec))
             .unwrap_or_else(|| spec.help_text());
         let Some(hint) = self
             .displays

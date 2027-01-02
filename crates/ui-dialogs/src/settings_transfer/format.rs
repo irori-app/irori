@@ -16,6 +16,7 @@ pub fn setting_key_label(key: &str) -> String {
         "wineCrossoverBottle" => t("ui.settings_transfer.key.crossover_bottle").into(),
         "iroriPrefixProfile" => t("ui.settings_transfer.key.prefix_profile").into(),
         "targetExe" => t("ui.settings_transfer.key.target_exe").into(),
+        "iroriBypassLauncher" => t("ui.settings_transfer.key.bypass_launcher").into(),
         "launcherArgs" => t("ui.settings_transfer.key.launch_args").into(),
         "enviromentOptions" => t("ui.settings_transfer.key.env_vars").into(),
         "wrapperOptions" => t("ui.settings_transfer.key.wrappers").into(),
