@@ -17,7 +17,11 @@
 //!   offline mode).
 
 pub(crate) mod factory;
+mod options;
 mod pool;
+mod subscriptions;
+mod wire;
+use wire::{build_invoke_params, build_load_params};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,7 +36,7 @@ use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
 use irori_helper_ipc::supervisor::KillSwitch;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use url::Url;
 
 use crate::consent::{ConsentStore, ExtensionGrant};
@@ -172,25 +176,25 @@ pub struct ExtensionPermissions {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionManifest {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "options::parse"
+    )]
+    pub options: Option<Box<irori_addon_options::Schema>>,
     pub manifest_version: u32,
     pub id: String,
     pub name: String,
     pub version: String,
     pub api_version: String,
     pub entry: String,
+    #[serde(
+        default,
+        skip_serializing_if = "irori_helper_ipc::extension_events::ExtensionEvents::is_legacy"
+    )]
+    pub events: irori_helper_ipc::extension_events::ExtensionEvents,
     #[serde(default)]
     pub permissions: ExtensionPermissions,
-}
-
-impl ExtensionManifest {
-    /// True when the extension declares UI slots without store-adapter,
-    /// metadata-write, or pre-launch capabilities (30 s hibernation TTL).
-    pub fn is_ui_only(&self) -> bool {
-        !self.permissions.ui_slots.is_empty()
-            && !self.permissions.store_adapter
-            && !self.permissions.metadata_write
-            && !self.permissions.pre_launch_hook
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,16 +228,21 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+pub mod development;
+
 /// Lazy worker-pool supervisor for `irori-ext-host`.
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
     suppressed: AtomicBool,
     pool: Arc<WorkerPool>,
+    pub(crate) queries: crate::hooks::query::Queries,
+    pub(crate) options_revision: AtomicU64,
     next_invocation_seq: AtomicU64,
     enabled: Mutex<BTreeSet<String>>,
     kill_switches: Mutex<BTreeMap<String, KillSwitch>>,
     auto_disabled: Mutex<BTreeSet<String>>,
     host_capabilities: Mutex<Option<Arc<HostCapabilities>>>,
+    dev_sessions: development::Sessions,
 }
 
 impl Default for ExtHostManager {
@@ -313,12 +322,15 @@ impl ExtHostManager {
         Self {
             binary_override,
             suppressed: AtomicBool::new(false),
+            queries: crate::hooks::query::Queries::new(config.max_active_workers),
+            options_revision: AtomicU64::new(0),
             pool: WorkerPool::new(config, factory),
             next_invocation_seq: AtomicU64::new(1),
             enabled: Mutex::new(BTreeSet::new()),
             kill_switches: Mutex::new(BTreeMap::new()),
             auto_disabled: Mutex::new(BTreeSet::new()),
             host_capabilities: Mutex::new(None),
+            dev_sessions: development::Sessions::default(),
         }
     }
 
@@ -355,35 +367,6 @@ impl ExtHostManager {
         self.pool.consent_store()
     }
 
-    /// Register an ephemeral in-memory session grant for `--ext-dev <dir>`
-    /// (never written to `grants.json`).
-    pub fn set_dev_session_grant(&self, grant: ExtensionGrant) {
-        self.pool.set_dev_session_grant(grant);
-    }
-
-    /// Clear any ephemeral `--ext-dev` session grant for `ext_id`.
-    pub fn clear_dev_session_grant(&self, ext_id: &str) {
-        self.pool.clear_dev_session_grant(ext_id);
-    }
-
-    /// Retrieve an ephemeral `--ext-dev` session grant for `ext_id`, if present.
-    pub fn dev_session_grant(&self, ext_id: &str) -> Option<ExtensionGrant> {
-        self.pool.dev_session_grant(ext_id)
-    }
-
-    /// All active ephemeral `--ext-dev` session extensions paired with their
-    /// registered manifests and in-memory grants.
-    pub fn dev_session_extensions(&self) -> Vec<(ExtensionManifest, ExtensionGrant)> {
-        self.pool
-            .dev_session_grants()
-            .into_iter()
-            .filter_map(|g| {
-                let m = self.pool.manifest_for(&g.ext_id)?;
-                Some((m, g))
-            })
-            .collect()
-    }
-
     /// Return the registered manifest for `key`, if already registered.
     pub fn registered_manifest(&self, key: &WorkerKey) -> Option<ExtensionManifest> {
         self.pool.registered_manifest(key)
@@ -391,7 +374,9 @@ impl ExtHostManager {
 
     /// Suppress helper spawning (used under `--safe-mode` or crash recovery).
     pub fn set_suppressed(&self, suppressed: bool) {
-        self.suppressed.store(suppressed, Ordering::Relaxed);
+        if self.suppressed.swap(suppressed, Ordering::AcqRel) != suppressed {
+            self.queries.invalidate();
+        }
     }
 
     pub fn is_suppressed(&self) -> bool {
@@ -400,13 +385,15 @@ impl ExtHostManager {
 
     /// Record the set of enabled extension IDs tracked by the supervisor.
     pub fn set_enabled_extensions(&self, ids: impl IntoIterator<Item = String>) {
+        let next = ids
+            .into_iter()
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty())
+            .collect::<BTreeSet<_>>();
         let mut enabled = self.enabled.lock();
-        enabled.clear();
-        for id in ids {
-            let trimmed = id.trim();
-            if !trimmed.is_empty() {
-                enabled.insert(trimmed.to_string());
-            }
+        if *enabled != next {
+            *enabled = next;
+            self.queries.invalidate();
         }
     }
 
@@ -493,6 +480,9 @@ impl ExtHostManager {
         self.pool
             .register(WorkerKey::new(ext_id.clone(), slot_id), manifest, source);
         self.enabled.lock().insert(ext_id);
+        if slot_id == DEFAULT_SLOT_ID {
+            self.queries.invalidate();
+        }
     }
 
     /// Validate an extension browser sign-in URL against its registered
@@ -563,6 +553,9 @@ impl ExtHostManager {
         self.pool
             .register(key.clone(), manifest.clone(), source.to_owned());
         self.enabled.lock().insert(manifest.id.clone());
+        if slot_id == DEFAULT_SLOT_ID {
+            self.queries.invalidate();
+        }
 
         let cancel = CancellationToken::new();
         match self.pool.acquire_worker(&key, &cancel).await {
@@ -580,6 +573,7 @@ impl ExtHostManager {
     pub async fn unload_extension(&self, id: &str) -> Result<()> {
         self.enabled.lock().remove(id);
         let handles = self.pool.unregister_ext_all_slots(id);
+        self.queries.invalidate();
         for handle in handles {
             handle.shutdown().await;
         }
@@ -589,7 +583,11 @@ impl ExtHostManager {
     /// Unload a single `(id, slot_id)` worker slot and terminate its process.
     pub async fn unload_extension_slot(&self, slot_id: &str, id: &str) -> Result<()> {
         let key = WorkerKey::new(id, slot_id);
-        if let Some(handle) = self.pool.unregister_and_take(&key) {
+        let removed = self.pool.unregister_and_take(&key);
+        if slot_id == DEFAULT_SLOT_ID {
+            self.queries.invalidate();
+        }
+        if let Some(handle) = removed {
             handle.shutdown().await;
         }
         Ok(())
@@ -645,6 +643,9 @@ impl ExtHostManager {
             bail!("extension `{id}` is auto-disabled");
         }
 
+        if !self.pool.subscribed(key, hook) {
+            return Ok(Value::Null);
+        }
         let acquired = match self.pool.acquire_worker(key, &cancel).await {
             Ok(worker) => worker,
             Err(err) => {
@@ -658,7 +659,11 @@ impl ExtHostManager {
         let inv_seq = self.next_invocation_seq.fetch_add(1, Ordering::Relaxed);
         let invocation_id = format!("inv:{inv_seq}");
         let _inv_budget = acquired.handle.client.begin_invocation(&invocation_id);
-        let params = build_invoke_params(id, hook, payload, ui_slot, timeout_ms, &invocation_id);
+        let mut params =
+            build_invoke_params(id, hook, payload, ui_slot, timeout_ms, &invocation_id);
+        if acquired.handle.observed.get().is_some() {
+            params["report_events"] = Value::Bool(true);
+        }
         let timeout = rpc_timeout_for(timeout_ms);
 
         let call_res = tokio::select! {
@@ -670,7 +675,7 @@ impl ExtHostManager {
         };
 
         match call_res {
-            Ok(value) => Ok(value),
+            Ok(value) => self.pool.decode_hook(&acquired.handle, value),
             Err(rpc_err) => {
                 let (transport_broken, err) = classify_rpc_error(rpc_err);
                 let tripped = self.record_failure(id);
@@ -691,6 +696,7 @@ impl ExtHostManager {
                     );
                     self.enabled.lock().remove(id);
                     let handles = self.pool.unregister_ext_all_slots(id);
+                    self.queries.invalidate();
                     for h in handles {
                         h.shutdown().await;
                     }
@@ -708,6 +714,7 @@ impl ExtHostManager {
 
     /// Cleanly shut down every active `irori-ext-host` worker (no-op when idle).
     pub async fn shutdown(&self) {
+        self.dev_sessions.stop_watches();
         self.pool.shutdown_all().await;
     }
 
@@ -760,32 +767,6 @@ impl ExtHostManager {
 #[cfg(test)]
 fn append_bounded_body(buf: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
     crate::host_api::http::append_bounded_body(buf, chunk, limit)
-}
-
-pub(crate) fn build_load_params(manifest: &ExtensionManifest, bundle: &str) -> Value {
-    json!({ "manifest": manifest, "bundle": bundle })
-}
-
-fn build_invoke_params(
-    id: &str,
-    hook: &str,
-    payload: Value,
-    slot: Option<&str>,
-    timeout_ms: Option<u64>,
-    invocation_id: &str,
-) -> Value {
-    let mut map = serde_json::Map::new();
-    map.insert("id".into(), Value::from(id));
-    map.insert("hook".into(), Value::from(hook));
-    map.insert("payload".into(), payload);
-    map.insert("invocation_id".into(), Value::from(invocation_id));
-    if let Some(slot) = slot {
-        map.insert("slot".into(), Value::from(slot));
-    }
-    if let Some(timeout_ms) = timeout_ms {
-        map.insert("timeout_ms".into(), Value::from(timeout_ms));
-    }
-    Value::Object(map)
 }
 
 fn rpc_timeout_for(timeout_ms: Option<u64>) -> Duration {

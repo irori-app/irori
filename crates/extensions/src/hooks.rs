@@ -10,6 +10,7 @@ pub mod collection;
 pub mod feed;
 pub mod launch;
 pub mod metadata;
+pub(crate) mod query;
 
 use std::collections::BTreeMap;
 
@@ -111,7 +112,7 @@ pub struct FeedItemRecord {
 }
 
 /// Compact game snapshot sent to `collection.filter` extension hooks.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CollectionFilterInput {
     pub runner: String,
     pub app_name: String,
@@ -135,6 +136,9 @@ pub struct ExtensionCollectionResult {
     /// Matched game keys (`"<runner>:<app_name>"`).
     #[serde(default)]
     pub game_keys: Vec<String>,
+    /// Optional desktop sparkline from this provider. Each point is an unsigned count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<u16>,
 }
 
 #[cfg(test)]
@@ -196,6 +200,7 @@ mod tests {
             id: "short".into(),
             name: "Short Games".into(),
             game_keys: vec!["steam:620".into()],
+            series: vec![1, 2],
         };
         let encoded = serde_json::to_string(&col).unwrap();
         let decoded: ExtensionCollectionResult = serde_json::from_str(&encoded).unwrap();

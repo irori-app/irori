@@ -1,0 +1,164 @@
+use super::*;
+use crate::surfaces::Template;
+use serde_json::json;
+
+#[test]
+fn compiles_freeform_zstack_orbit_extension_slot_and_drawer() {
+    let doc: CompositionV2 = serde_json::from_value(json!({
+        "version": 2,
+        "state": {
+            "details_open": { "type": "bool", "default": false },
+            "view_mode": { "type": "enum", "default": "wheel", "variants": ["wheel", "rails"] }
+        },
+        "drawer": {
+            "id": "all-games-drawer",
+            "kind": "virtual_grid",
+            "trigger_label_key": "library.all_games"
+        },
+        "root": {
+            "id": "stage",
+            "kind": "stack",
+            "layers": [
+                {
+                    "id": "hero-bg",
+                    "kind": "artwork",
+                    "source": "selected.hero_or_video",
+                    "blur_rem": 0.25,
+                    "vignette": "bottom_heavy",
+                    "pointer_events": "passthrough"
+                },
+                {
+                    "id": "hud",
+                    "kind": "column",
+                    "anchor": "top_left",
+                    "padding_rem": 2.5,
+                    "max_width_rem": 38.0,
+                    "children": [
+                        { "id": "logo", "kind": "logo", "fallback": "title", "max_height_rem": 5.5 },
+                        {
+                            "id": "meta-row",
+                            "kind": "row",
+                            "gap_rem": 0.75,
+                            "children": [
+                                { "id": "play-actions", "kind": "actions", "primary_only": false },
+                                {
+                                    "id": "hltb",
+                                    "kind": "extension_slot",
+                                    "extension_slot": {
+                                        "provider": "community.hltb",
+                                        "slot": "summary_pills",
+                                        "fallback_text": ""
+                                    },
+                                    "when": "options.show_hltb && game.is_installed"
+                                },
+                                {
+                                    "id": "toggle-details",
+                                    "kind": "button",
+                                    "label": "Details",
+                                    "on_press": { "action": "toggle_state", "key": "details_open" }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "main-wheel",
+                    "kind": "virtual_orbit",
+                    "anchor": "bottom",
+                    "height_rem": 15.0,
+                    "query": { "source": "filtered_library", "sort": "recent_then_title" },
+                    "orbit": { "visible": 9, "follow_selection": true, "curve": "arc" },
+                    "focus_neighbors": { "up": "play-actions" },
+                    "variants": [
+                        { "input_mode": "gamepad", "scale": 1.05 }
+                    ]
+                }
+            ]
+        }
+    }))
+    .unwrap();
+
+    let prepared = doc.compile(Template::Library).unwrap();
+    assert_eq!(prepared.node_count, 9);
+    assert!(prepared.drawer.is_some());
+
+    let mut state = SceneState::from_decls(&prepared.state);
+    assert_eq!(state.get("details_open"), Some(&StateValue::Bool(false)));
+    assert!(state.apply(
+        &prepared.state,
+        &StateAction::ToggleState {
+            key: "details_open".into()
+        }
+    ));
+    assert_eq!(state.get("details_open"), Some(&StateValue::Bool(true)));
+    assert!(state.apply(
+        &prepared.state,
+        &StateAction::ToggleState {
+            key: "view_mode".into()
+        }
+    ));
+    assert_eq!(
+        state.get("view_mode"),
+        Some(&StateValue::Enum("rails".into()))
+    );
+}
+
+#[test]
+fn expr_evaluates_typed_bindings_and_rejects_unknown_paths() {
+    let expr = Expr::parse(
+        "game.is_installed && game.playtime_mins >= 60 && ('RPG' in game.genres) && options.show_badges && state.panel == 'open'",
+    )
+    .unwrap();
+
+    let genres = vec!["Action".into(), "RPG".into()];
+    let game = GameBinding {
+        title: "Chrono",
+        is_installed: true,
+        playtime_mins: 120,
+        genres: &genres,
+        ..Default::default()
+    };
+    let mut opts = BTreeMap::new();
+    opts.insert("show_badges".into(), json!(true));
+    let mut decls = BTreeMap::new();
+    decls.insert(
+        "panel".into(),
+        StateDecl::Enum {
+            default: "open".into(),
+            variants: vec!["open".into(), "closed".into()],
+        },
+    );
+    let state = SceneState::from_decls(&decls);
+
+    let ctx = EvalContext {
+        game: Some(&game),
+        options: Some(&opts),
+        state: Some(&state),
+        ..Default::default()
+    };
+    assert!(expr.eval_bool(&ctx));
+
+    assert!(Expr::parse("game.secret_token == 'x'").is_err());
+    assert!(Expr::parse("window.eval('1')").is_err());
+}
+
+#[test]
+fn enforces_v2_depth_and_layer_caps() {
+    let layers: Vec<serde_json::Value> = (0..=MAX_LAYERS_V2)
+        .map(|i| json!({ "id": format!("layer-{i}"), "kind": "spacer" }))
+        .collect();
+    let too_many_layers: CompositionV2 = serde_json::from_value(json!({
+        "version": 2,
+        "root": { "id": "root", "kind": "stack", "layers": layers }
+    }))
+    .unwrap();
+    assert!(too_many_layers.compile(Template::Library).is_err());
+
+    let mut nested = json!({ "id": "leaf", "kind": "spacer" });
+    for i in 0..=MAX_DEPTH_V2 {
+        nested = json!({ "id": format!("box-{i}"), "kind": "column", "children": [nested] });
+    }
+    let too_deep: CompositionV2 =
+        serde_json::from_value(json!({ "version": 2, "root": nested })).unwrap();
+    assert!(too_deep.compile(Template::Library).is_err());
+}

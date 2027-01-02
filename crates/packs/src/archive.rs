@@ -10,6 +10,7 @@ use irori_core_io::{
     archive_guard::{ensure_no_symlinks, relative_entry_path, zip_entry_path},
     fs_guard,
 };
+use sha2::{Digest as _, Sha256};
 use zip::ZipArchive;
 
 use crate::manifest::{MAX_MANIFEST_BYTES, PackManifest, ValidationProfile};
@@ -75,6 +76,16 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
         .metadata()
         .with_context(|| format!("stat pack archive {}", archive_path.display()))?
         .len();
+    install_reader(file, archive_bytes, packs_root, false, None)
+}
+
+pub(crate) fn install_reader(
+    file: impl std::io::Read + std::io::Seek,
+    archive_bytes: u64,
+    packs_root: &Path,
+    replace: bool,
+    contents: Option<&mut crate::trial::TrialContents>,
+) -> Result<InstalledPack> {
     let mut zip = ZipArchive::new(file).context("read zip archive")?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         bail!(
@@ -91,11 +102,15 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
 
     std::fs::create_dir_all(packs_root)
         .with_context(|| format!("create packs root {}", packs_root.display()))?;
+    anyhow::ensure!(
+        std::fs::symlink_metadata(packs_root)?.is_dir(),
+        "invalid pack root"
+    );
     let staging = packs_root.join(staging_dir_name(&manifest.id));
     std::fs::create_dir(&staging)
         .with_context(|| format!("create staging dir {}", staging.display()))?;
 
-    let result = extract_entries(&mut zip, &staging, archive_bytes).and_then(|()| {
+    let result = extract_entries(&mut zip, &staging, archive_bytes, contents).and_then(|()| {
         validate_pack_dir(&staging, ValidationProfile::HubStrict)
             .into_result()
             .map(|_| ())
@@ -107,7 +122,12 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
     }
 
     let final_dir = packs_root.join(&manifest.id);
-    if std::fs::symlink_metadata(&final_dir).is_ok()
+    if !replace {
+        if let Err(err) = crate::local::check_available(&final_dir) {
+            cleanup_staging(packs_root, &staging);
+            return Err(err);
+        }
+    } else if std::fs::symlink_metadata(&final_dir).is_ok()
         && let Err(err) = remove_confined(packs_root, &final_dir)
     {
         cleanup_staging(packs_root, &staging);
@@ -138,6 +158,14 @@ pub fn validate_pack_zip(
         .metadata()
         .with_context(|| format!("stat pack archive {}", archive_path.display()))?
         .len();
+    validate_reader(file, archive_bytes, profile)
+}
+
+pub(crate) fn validate_reader(
+    file: impl std::io::Read + std::io::Seek,
+    archive_bytes: u64,
+    profile: ValidationProfile,
+) -> Result<ValidationReport> {
     let mut zip = ZipArchive::new(file).context("read zip archive")?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         bail!(
@@ -149,9 +177,9 @@ pub fn validate_pack_zip(
 
     let staging_root =
         std::env::temp_dir().join(format!("irori-pack-check-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&staging_root)
+    std::fs::create_dir(&staging_root)
         .with_context(|| format!("create check staging {}", staging_root.display()))?;
-    let extract_res = extract_entries(&mut zip, &staging_root, archive_bytes);
+    let extract_res = extract_entries(&mut zip, &staging_root, archive_bytes, None);
     let report = match extract_res {
         Ok(()) => Ok(validate_pack_dir(&staging_root, profile)),
         Err(e) => Err(e),
@@ -167,7 +195,53 @@ pub fn validate_pack_zip(
 
 /// Validate `source_dir` under [`ValidationProfile::HubStrict`] and pack all
 /// regular files deterministically into `output_zip`.
+///
+/// When `source_dir` contains `pack.ts`, `pack.mjs`, or `manifest.jsonc`, it is
+/// compiled offline into a purely declarative `manifest.json` first and all
+/// authoring source files (`.ts`, `.js`, `.jsonc`, `tsconfig.json`,
+/// `irori-pack.d.ts`) are omitted from the resulting `.irori-pack.zip`.
 pub fn build_pack_archive(source_dir: &Path, output_zip: &Path) -> Result<PackBuildResult> {
+    let staged_tmp: Option<tempfile::TempDir>;
+    let effective_dir: PathBuf = match irori_pack_scenes::compiler::detect_project_entry(source_dir)
+    {
+        Some(
+            irori_pack_scenes::compiler::ProjectEntry::TypeScript(_)
+            | irori_pack_scenes::compiler::ProjectEntry::JavaScript(_)
+            | irori_pack_scenes::compiler::ProjectEntry::Jsonc(_),
+        ) => {
+            let compiled = irori_pack_scenes::compiler::compile_project_dir(source_dir, None)
+                .with_context(|| {
+                    format!("compile pack source project in {}", source_dir.display())
+                })?;
+            let tmp = tempfile::tempdir().context("create staging dir for compiled pack")?;
+            let mut src_files = Vec::new();
+            collect_pack_files(source_dir, Path::new(""), &mut src_files)?;
+            for rel in src_files {
+                if rel == Path::new("manifest.json")
+                    || irori_pack_scenes::compiler::is_authoring_source_file(&rel)
+                {
+                    continue;
+                }
+                let dst = tmp.path().join(&rel);
+                if let Some(parent) = dst.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::copy(source_dir.join(&rel), &dst)?;
+            }
+            let manifest_bytes = serde_json::to_vec_pretty(&compiled)?;
+            std::fs::write(tmp.path().join("manifest.json"), manifest_bytes)?;
+            let dir = tmp.path().to_path_buf();
+            staged_tmp = Some(tmp);
+            dir
+        }
+        _ => {
+            staged_tmp = None;
+            source_dir.to_path_buf()
+        }
+    };
+    let _keep_staged = staged_tmp;
+    let source_dir = effective_dir.as_path();
+
     let report = validate_pack_dir(source_dir, ValidationProfile::HubStrict);
     report.into_result()?;
 
@@ -335,6 +409,11 @@ fn validate_archive_entries<R: std::io::Read + std::io::Seek>(
                 raw_name.as_deref().unwrap_or("<non-utf8>")
             );
         };
+        // Bound the ancestor index and the depth of later directory walks.
+        anyhow::ensure!(
+            rel.components().count() <= 32 && rel.as_os_str().len() <= 1024,
+            "pack entry path exceeds 32 components or 1024 bytes"
+        );
         let key = normalized_entry_key(&rel);
         let display = rel.display().to_string();
         if let Some(prev) = seen_paths.insert(key.clone(), display.clone()) {
@@ -398,6 +477,7 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
     zip: &mut ZipArchive<R>,
     dest: &Path,
     archive_bytes: u64,
+    mut contents: Option<&mut crate::trial::TrialContents>,
 ) -> Result<()> {
     let archive_ratio_cap = ratio_byte_cap(archive_bytes, MAX_PACK_UNPACKED_BYTES);
     let mut total_bytes: u64 = 0;
@@ -418,6 +498,9 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
         };
         ensure_no_symlinks(dest, &rel)?;
         let out_path = dest.join(&rel);
+        if let Some(index) = contents.as_deref_mut() {
+            index.add_directories(&rel, entry.is_dir())?;
+        }
         if entry.is_dir() {
             std::fs::create_dir_all(&out_path)
                 .with_context(|| format!("create dir {}", out_path.display()))?;
@@ -445,6 +528,7 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
             .with_context(|| format!("create {}", out_path.display()))?;
         let mut buf = [0u8; 16 * 1024];
         let mut entry_bytes: u64 = 0;
+        let mut digest = contents.is_some().then(Sha256::new);
         loop {
             let n = entry.read(&mut buf).context("decompress pack entry")?;
             if n == 0 {
@@ -473,8 +557,14 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
                     "pack archive exceeds safe decompression ratio limit ({MAX_DECOMPRESSION_RATIO}:1)"
                 );
             }
+            if let Some(hash) = &mut digest {
+                hash.update(&buf[..n]);
+            }
             out.write_all(&buf[..n])
                 .with_context(|| format!("write {}", out_path.display()))?;
+        }
+        if let (Some(index), Some(hash)) = (contents.as_deref_mut(), digest) {
+            index.add_file(rel, entry_bytes, hash.finalize().into());
         }
     }
     Ok(())
@@ -551,6 +641,7 @@ mod tests {
         );
         let installed = install_pack_archive(&good_zip, &packs_root).unwrap();
         assert_eq!(installed.manifest.id, "community.ember-dusk");
+        assert!(install_pack_archive(&good_zip, &packs_root).is_err());
         assert!(installed.dir.join("manifest.json").is_file());
 
         // Case collision rejected.

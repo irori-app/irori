@@ -22,7 +22,7 @@ use crate::ext_host::{
 };
 use crate::ui_slot::{
     GamePageSlotPayload, MAX_TEXT_CHARS, UiActionOutcome, UiActionPayload, UiSlotKind, UiSlotNode,
-    validate_action_outcome, validate_slot_tree,
+    validate_action_outcome_with_hosts, validate_slot_tree_with_hosts,
 };
 
 /// Bounded timeout for `game_page_section` `ui.slot` resolution so a cold
@@ -167,12 +167,14 @@ pub fn has_potential_ui_slot_extensions(ext_host: &ExtHostManager, enabled_ids: 
     enabled_ids.iter().any(|id| !id.trim().is_empty()) || !ext_host.enabled_extensions().is_empty()
 }
 
-fn manifest_declares_slot(manifest: &ExtensionManifest, slot: UiSlotKind) -> bool {
-    manifest
-        .permissions
-        .ui_slots
-        .iter()
-        .any(|s| s == slot.as_str())
+fn manifest_declares_slot(manifest: &ExtensionManifest, slot: &UiSlotKind) -> bool {
+    let slot_name = slot.as_str();
+    manifest.events.accepts("ui.slot")
+        && manifest
+            .permissions
+            .ui_slots
+            .iter()
+            .any(|s| s == slot_name.as_ref())
 }
 
 /// Discover enabled, consent-verified extensions declaring `slot` and lazily
@@ -196,9 +198,10 @@ pub fn discover_ui_slot_extensions(
         if ext_host.is_auto_disabled(&ext_id) {
             continue;
         }
+        let slot_name = slot.as_str();
         let key = WorkerKey::default_slot(&ext_id);
-        if let Some(manifest) = ext_host.registered_manifest(&key) {
-            if manifest_declares_slot(&manifest, slot) {
+        if let Some(subscribed) = ext_host.registered_ui_slot(&key, slot_name.as_ref()) {
+            if subscribed && let Some(manifest) = ext_host.registered_manifest(&key) {
                 targets.push(DiscoveredSlotExtension {
                     ext_id,
                     ext_name: manifest.name,
@@ -222,13 +225,13 @@ pub fn discover_ui_slot_extensions(
             .granted_permissions
             .ui_slots
             .iter()
-            .any(|s| s == slot.as_str())
+            .any(|s| s == slot_name.as_ref())
         {
             continue;
         }
         match store.verify_installed_before_spawn(&ext_id) {
             Ok((manifest, bundle, _grant)) => {
-                if manifest_declares_slot(&manifest, slot) {
+                if manifest_declares_slot(&manifest, &slot) {
                     let ext_name = manifest.name.clone();
                     ext_host.register_extension(DEFAULT_SLOT_ID, manifest, bundle);
                     targets.push(DiscoveredSlotExtension { ext_id, ext_name });
@@ -248,7 +251,7 @@ pub fn discover_ui_slot_extensions(
 
 /// Resolve all enabled, consent-verified extension slots of `slot` concurrently
 /// off the UI thread, enforcing consent verification, per-slot timeout,
-/// cancellation, and strict [`validate_slot_tree`] validation.
+/// cancellation, and strict [`crate::ui_slot::validate_slot_tree`] validation.
 pub async fn load_slots_for_kind(
     ext_host: Arc<ExtHostManager>,
     enabled_ids: Vec<String>,
@@ -261,15 +264,16 @@ pub async fn load_slots_for_kind(
     }
 
     let discover_host = Arc::clone(&ext_host);
+    let slot_for_discover = slot.clone();
     let targets = match tokio::task::spawn_blocking(move || {
-        discover_ui_slot_extensions(&discover_host, &enabled_ids, slot)
+        discover_ui_slot_extensions(&discover_host, &enabled_ids, slot_for_discover)
     })
     .await
     {
         Ok(list) => list,
         Err(err) => {
             tracing::warn!(
-                slot = slot.as_str(),
+                slot = %slot.as_str(),
                 "UI slot extension discovery task failed: {err}"
             );
             return Vec::new();
@@ -285,9 +289,10 @@ pub async fn load_slots_for_kind(
         let host = Arc::clone(&ext_host);
         let payload_clone = payload.clone();
         let cancel_clone = cancel.clone();
+        let slot_clone = slot.clone();
         set.spawn(async move {
             let section =
-                invoke_single_slot(&host, &target, slot, payload_clone, cancel_clone).await;
+                invoke_single_slot(&host, &target, &slot_clone, payload_clone, cancel_clone).await;
             (idx, section)
         });
     }
@@ -298,7 +303,7 @@ pub async fn load_slots_for_kind(
             Ok((idx, Some(section))) => indexed.push((idx, section)),
             Ok((_, None)) => {}
             Err(err) => tracing::warn!(
-                slot = slot.as_str(),
+                slot = %slot.as_str(),
                 "UI slot task panicked or aborted: {err}"
             ),
         }
@@ -420,7 +425,7 @@ fn sanitize_single_line_title(raw: &str) -> Option<String> {
 async fn invoke_single_slot(
     ext_host: &ExtHostManager,
     target: &DiscoveredSlotExtension,
-    slot: UiSlotKind,
+    slot: &UiSlotKind,
     payload: Value,
     cancel: CancellationToken,
 ) -> Option<RenderedSlotSection> {
@@ -431,7 +436,7 @@ async fn invoke_single_slot(
             &key,
             "ui.slot",
             payload,
-            Some(slot_name),
+            Some(slot_name.as_ref()),
             Some(GAME_PAGE_SLOT_TIMEOUT_MS),
             cancel,
         )
@@ -442,13 +447,13 @@ async fn invoke_single_slot(
             if CallCancelledError::is_in(&err) {
                 tracing::debug!(
                     ext_id = target.ext_id,
-                    slot = slot_name,
+                    slot = %slot_name,
                     "cancelled ui.slot invocation"
                 );
             } else {
                 tracing::warn!(
                     ext_id = target.ext_id,
-                    slot = slot_name,
+                    slot = %slot_name,
                     "ui.slot invocation failed: {err:#}"
                 );
             }
@@ -476,16 +481,20 @@ async fn invoke_single_slot(
         Err(err) => {
             tracing::warn!(
                 ext_id = target.ext_id,
-                slot = slot_name,
+                slot = %slot_name,
                 "invalid ui.slot JSON node: {err}"
             );
             return None;
         }
     };
-    if let Err(err) = validate_slot_tree(slot, &node) {
+    let allowed_hosts = ext_host
+        .registered_manifest(&key)
+        .map(|m| m.permissions.hosts)
+        .unwrap_or_default();
+    if let Err(err) = validate_slot_tree_with_hosts(slot, &node, &allowed_hosts) {
         tracing::warn!(
             ext_id = target.ext_id,
-            slot = slot_name,
+            slot = %slot_name,
             "rejected unsafe ui.slot tree: {err:#}"
         );
         return None;
@@ -513,13 +522,28 @@ pub async fn invoke_slot_action(
     if ext_host.is_suppressed() {
         bail!("extensions are suppressed in safe mode");
     }
+    let slot_name = slot.as_str();
+    if !slot.is_interactive()
+        || params.get("slot").and_then(Value::as_str) != Some(slot_name.as_ref())
+    {
+        bail!("ui.action requires its original interactive slot");
+    }
+    let id = params
+        .get("action_id")
+        .and_then(Value::as_str)
+        .context("missing ui.action action_id")?;
+    crate::ui_slot::validate_action_id(id)?;
     let key = WorkerKey::default_slot(&ext_id);
+    if !ext_host.can_handle_action(&key, slot_name.as_ref()) {
+        bail!("extension cannot handle actions in this slot");
+    }
+    let revision = ext_host.extension_revision();
     let raw = match ext_host
         .invoke_hook_for_slot(
             &key,
             "ui.action",
             params,
-            Some(slot.as_str()),
+            Some(slot_name.as_ref()),
             Some(UI_ACTION_TIMEOUT_MS),
             cancel,
         )
@@ -528,17 +552,26 @@ pub async fn invoke_slot_action(
         Ok(val) => val,
         Err(err) => {
             if !CallCancelledError::is_in(&err) {
-                tracing::warn!(ext_id, slot = slot.as_str(), "ui.action failed: {err:#}");
+                tracing::warn!(ext_id, slot = %slot_name, "ui.action failed: {err:#}");
             }
             return Err(err);
         }
     };
+    if revision != ext_host.extension_revision()
+        || !ext_host.can_handle_action(&key, slot_name.as_ref())
+    {
+        return Err(CallCancelledError.into());
+    }
     if raw.is_null() {
         return Ok(UiActionOutcome::default());
     }
     let outcome: UiActionOutcome =
         serde_json::from_value(raw).context("parse ui.action outcome")?;
-    validate_action_outcome(slot, &outcome)?;
+    let allowed_hosts = ext_host
+        .registered_manifest(&key)
+        .map(|m| m.permissions.hosts)
+        .unwrap_or_default();
+    validate_action_outcome_with_hosts(&slot, &outcome, &allowed_hosts)?;
     Ok(outcome)
 }
 
@@ -550,7 +583,7 @@ pub async fn invoke_game_page_action(
     payload: UiActionPayload,
     cancel: CancellationToken,
 ) -> Result<UiActionOutcome> {
-    let slot = payload.slot;
+    let slot = payload.slot.clone();
     let params = serde_json::to_value(&payload).context("serialize ui.action payload")?;
     invoke_slot_action(ext_host, ext_id, slot, params, cancel).await
 }

@@ -11,14 +11,13 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::contrast::{
     WCAG_ENHANCED_TEXT_MIN, WCAG_TEXT_MIN, WCAG_UI_MIN, adjust_rgba_for_contrast,
     effective_contrast_ratio, format_hex_rgba, parse_hex_rgba,
 };
 use crate::discovery::{DiscoveredAssets, DiscoveredSummary};
-use crate::font_guard::{MAX_FONT_FILE_BYTES, validate_pack_fonts};
+
 use crate::manifest::{MAX_MANIFEST_BYTES, PackManifest, ValidationProfile, WallpaperSpec};
 use crate::svg_guard::{
     MAX_RASTER_ICON_BYTES, MAX_SVG_BYTES, validate_raster_icon_bytes, validate_svg_bytes,
@@ -214,19 +213,45 @@ pub fn validate_pack_dir_with_options(
         ));
     }
 
-    validate_manifest_colors(&manifest, &mut diagnostics);
-    validate_v1_external_palettes(pack_dir, &manifest, &mut diagnostics);
-    validate_wallpapers(pack_dir, &manifest, &mut diagnostics);
-    validate_discovered_icons_and_glyphs(pack_dir, &discovered, &mut diagnostics);
-    validate_discovered_fonts(pack_dir, &manifest, &discovered, &mut diagnostics);
-    validate_discovered_sounds(pack_dir, &discovered, &mut diagnostics);
-
+    check_contents(pack_dir, &manifest, &discovered, &mut diagnostics);
+    let mut discovered_assets = discovered.summary();
+    discovered_assets.has_preview = crate::preview::path(&manifest, &discovered).is_some()
+        && !diagnostics.iter().any(|d| d.field_path == "assets.preview");
     ValidationReport {
         profile,
         pack_id: Some(manifest.id),
         diagnostics,
-        discovered_assets: discovered.summary(),
+        discovered_assets,
     }
+}
+
+/// Reuse parsed data so live edits cannot swap the manifest between
+/// diagnostics and publication and an asset tree is only discovered once.
+pub(crate) fn check_contents(
+    pack_dir: &Path,
+    manifest: &PackManifest,
+    discovered: &DiscoveredAssets,
+    diagnostics: &mut Vec<PackDiagnostic>,
+) {
+    crate::home::diagnose(manifest, diagnostics);
+    crate::layout::diagnose(manifest, diagnostics);
+    crate::wallpaper::diagnose(manifest, diagnostics);
+    validate_manifest_colors(manifest, diagnostics);
+    validate_v1_external_palettes(pack_dir, manifest, diagnostics);
+    validate_wallpapers(pack_dir, manifest, diagnostics);
+    if let Some(path) = crate::preview::path(manifest, discovered)
+        && let Err(error) = crate::preview::check(pack_dir, path)
+    {
+        let mut diagnostic = error_diag("preview.invalid", "assets.preview", format!("{error:#}"));
+        // A conventional thumbnail may predate preview support. Keep the pack usable.
+        if manifest.assets.preview.is_none() {
+            diagnostic.severity = DiagnosticSeverity::Warning;
+        }
+        diagnostics.push(diagnostic);
+    }
+    validate_discovered_icons_and_glyphs(pack_dir, discovered, diagnostics);
+    validate_discovered_fonts(pack_dir, manifest, discovered, diagnostics);
+    validate_discovered_sounds(pack_dir, discovered, diagnostics);
 }
 
 /// Validate an unpacked pack directory under `profile` without requiring the
@@ -243,39 +268,42 @@ fn validate_manifest_colors(manifest: &PackManifest, diagnostics: &mut Vec<PackD
     let min_text = WCAG_TEXT_MIN + (WCAG_ENHANCED_TEXT_MIN - WCAG_TEXT_MIN) * boost;
     let min_ui = WCAG_UI_MIN + (WCAG_TEXT_MIN - WCAG_UI_MIN) * boost;
 
-    if let Some(seed) = &manifest.seed {
-        check_color_syntax("seed.background", &seed.background, diagnostics);
-        check_color_syntax("seed.surface", &seed.surface, diagnostics);
-        check_color_syntax("seed.foreground", &seed.foreground, diagnostics);
-        check_color_syntax("seed.accent", &seed.accent, diagnostics);
-        if let Some(hl) = &seed.highlight {
-            check_color_syntax("seed.highlight", hl, diagnostics);
+    let mut check_seed = |prefix: &str, seed: &crate::ThemeSeed, text: f64, ui: f64| {
+        for (key, color) in [
+            ("background", &seed.background),
+            ("surface", &seed.surface),
+            ("foreground", &seed.foreground),
+            ("accent", &seed.accent),
+        ] {
+            check_color_syntax(&format!("{prefix}.{key}"), color, diagnostics);
         }
-
+        for base in [&seed.background, &seed.surface] {
+            check_contrast_pair(
+                &format!("{prefix}.foreground"),
+                &seed.foreground,
+                base,
+                text,
+                diagnostics,
+            );
+        }
         check_contrast_pair(
-            "seed.foreground",
-            &seed.foreground,
-            &seed.background,
-            min_text,
-            diagnostics,
-        );
-        check_contrast_pair(
-            "seed.foreground",
-            &seed.foreground,
-            &seed.surface,
-            min_text,
-            diagnostics,
-        );
-        check_contrast_pair(
-            "seed.accent",
+            &format!("{prefix}.accent"),
             &seed.accent,
             &seed.background,
-            min_ui,
+            ui,
             diagnostics,
         );
         if let Some(hl) = &seed.highlight {
-            check_contrast_pair("seed.highlight", hl, &seed.background, min_ui, diagnostics);
+            let key = format!("{prefix}.highlight");
+            check_color_syntax(&key, hl, diagnostics);
+            check_contrast_pair(&key, hl, &seed.background, ui, diagnostics);
         }
+    };
+    if let Some(seed) = &manifest.seed {
+        check_seed("seed", seed, min_text, min_ui);
+    }
+    if let Some(seed) = manifest.bigpicture.as_ref().and_then(|bp| bp.seed.as_ref()) {
+        check_seed("bigpicture.seed", seed, WCAG_TEXT_MIN, WCAG_UI_MIN);
     }
 
     if let Some(desktop) = &manifest.desktop {
@@ -318,7 +346,7 @@ fn validate_manifest_colors(manifest: &PackManifest, diagnostics: &mut Vec<PackD
     if let Some(bp) = &manifest.bigpicture {
         if let Some(accent) = &bp.accent {
             check_color_syntax("bigpicture.accent", accent, diagnostics);
-            if let Some(bg) = manifest.seed.as_ref().map(|s| s.background.as_str()) {
+            if let Some(bg) = manifest.bigpicture_seed().map(|s| s.background.as_str()) {
                 check_contrast_pair("bigpicture.accent", accent, bg, min_ui, diagnostics);
             }
         }
@@ -394,53 +422,47 @@ fn validate_v1_external_palettes(
         let Some(rel) = rel_opt else {
             continue;
         };
-        let Some(clean) = irori_core_io::archive_guard::relative_entry_path(Path::new(rel)) else {
-            diagnostics.push(error_diag(
-                "path.unsafe",
-                field,
-                format!("unsafe palette path `{rel}`"),
-            ));
-            continue;
-        };
-        let path = pack_dir.join(&clean);
-        let raw = match read_bounded_no_symlink(&path, MAX_MANIFEST_BYTES) {
-            Ok(b) => b,
-            Err(e) => {
-                diagnostics.push(error_diag("palette.read", field, format!("{e:#}")));
+        let palette = match crate::composition::external::read(pack_dir, rel) {
+            Err(error) => {
+                diagnostics.push(error_diag("palette.read", field, format!("{error:#}")));
                 continue;
             }
-        };
-        let val: Value = match serde_json::from_slice(&raw) {
-            Ok(v) => v,
-            Err(e) => {
-                diagnostics.push(error_diag("palette.parse", field, format!("{e:#}")));
+            Ok(None) => {
+                let mut diag = error_diag(
+                    "palette.incomplete",
+                    field,
+                    "No usable palette. Provide background or surface and foreground or text."
+                        .into(),
+                );
+                diag.severity = DiagnosticSeverity::Warning;
+                diagnostics.push(diag);
                 continue;
             }
+            Ok(Some(p)) => p,
         };
-        let bg = val
-            .get("background")
-            .or_else(|| val.get("surface"))
-            .and_then(Value::as_str);
-        let fg_key = if val.get("foreground").is_some() {
-            "foreground"
-        } else {
-            "text"
-        };
-        let fg = val.get(fg_key).and_then(Value::as_str);
-        if let (Some(fg), Some(bg)) = (fg, bg) {
+        let seed = &palette.seed;
+        let label = |key: &str| format!("{rel}:{}{key}", palette.prefix);
+        check_contrast_pair(
+            &label(palette.foreground_key),
+            &seed.foreground,
+            &seed.background,
+            WCAG_TEXT_MIN,
+            diagnostics,
+        );
+        if seed.foreground != seed.accent {
             check_contrast_pair(
-                &format!("{rel}:{fg_key}"),
-                fg,
-                bg,
-                WCAG_TEXT_MIN,
+                &label("accent"),
+                &seed.accent,
+                &seed.background,
+                WCAG_UI_MIN,
                 diagnostics,
             );
         }
-        if let (Some(accent), Some(bg)) = (val.get("accent").and_then(Value::as_str), bg) {
+        if let Some(hl) = &seed.highlight {
             check_contrast_pair(
-                &format!("{rel}:accent"),
-                accent,
-                bg,
+                &label("highlight"),
+                hl,
+                &seed.background,
                 WCAG_UI_MIN,
                 diagnostics,
             );
@@ -526,7 +548,15 @@ fn validate_wallpapers(
                     continue;
                 }
                 match std::fs::symlink_metadata(&full) {
-                    Ok(m) if m.file_type().is_file() => {}
+                    Ok(m) if m.file_type().is_file() => {
+                        if let Err(err) = crate::wallpaper::picture(pack_dir, path, 0.) {
+                            diagnostics.push(error_diag(
+                                "wallpaper.invalid",
+                                field,
+                                format!("cannot decode wallpaper: {err}"),
+                            ));
+                        }
+                    }
                     _ => {
                         diagnostics.push(error_diag(
                             "wallpaper.missing",
@@ -582,38 +612,33 @@ fn validate_discovered_fonts(
     discovered: &DiscoveredAssets,
     diagnostics: &mut Vec<PackDiagnostic>,
 ) {
-    let mut font_paths = discovered.fonts.clone();
-    for explicit in &manifest.assets.fonts {
-        let Some(clean) = irori_core_io::archive_guard::relative_entry_path(Path::new(explicit))
-        else {
-            diagnostics.push(error_diag(
-                "path.unsafe",
-                "assets.fonts",
-                format!("unsafe font path `{explicit}`"),
-            ));
-            continue;
-        };
-        if !font_paths.contains(&clean) {
-            font_paths.push(clean);
-        }
-    }
-    if font_paths.is_empty() {
-        return;
-    }
-
-    let mut payloads = Vec::with_capacity(font_paths.len());
-    for rel in &font_paths {
-        let field = rel.to_string_lossy().replace('\\', "/");
-        match read_bounded_no_symlink(&pack_dir.join(rel), MAX_FONT_FILE_BYTES) {
-            Ok(bytes) => payloads.push(bytes),
-            Err(e) => {
-                diagnostics.push(error_diag("font.invalid", &field, format!("{e:#}")));
+    match crate::typeface::inspect(pack_dir, manifest, discovered) {
+        Err(e) => diagnostics.push(error_diag("font.invalid", "assets.fonts", format!("{e:#}"))),
+        Ok(available) => {
+            for (field, found) in ["desktop.font", "bigpicture.font"]
+                .into_iter()
+                .zip(available)
+            {
+                if !found {
+                    let mut issue = error_diag(
+                        "font.missing",
+                        field,
+                        format!(
+                            "{field}: choose a bundled family or file from assets.fonts or fonts/"
+                        ),
+                    );
+                    if !manifest
+                        .extra
+                        .get("requires_features")
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|items| items.iter().any(|item| item == field))
+                    {
+                        issue.severity = DiagnosticSeverity::Warning;
+                    }
+                    diagnostics.push(issue);
+                }
             }
         }
-    }
-    let refs: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
-    if let Err(e) = validate_pack_fonts(&refs) {
-        diagnostics.push(error_diag("font.invalid", "fonts", format!("{e:#}")));
     }
 }
 
@@ -640,7 +665,21 @@ fn validate_discovered_sounds(
     }
 }
 
-fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+/// Resolve a pack-relative asset without accepting linked parent directories.
+pub(crate) fn read_pack_file(root: &Path, path: &str, limit: usize) -> Result<Vec<u8>> {
+    let clean = irori_core_io::archive_guard::relative_entry_path(Path::new(path))
+        .context("invalid pack path")?;
+    let mut full = root.to_path_buf();
+    for part in clean.components() {
+        if !std::fs::symlink_metadata(&full)?.is_dir() {
+            bail!("pack asset has a linked or invalid parent");
+        }
+        full.push(part);
+    }
+    read_bounded_no_symlink(&full, limit)
+}
+
+pub fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
@@ -724,4 +763,27 @@ mod tests {
             recheck.diagnostics
         );
     }
+
+    #[test]
+    fn independent_seed_reports_its_own_field_paths() {
+        let mut m = PackManifest::parse_bytes_with_profile(
+            include_bytes!("../examples/aurora/manifest.json"),
+            ValidationProfile::HubStrict,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut s = m.seed.clone().unwrap();
+        s.foreground = s.background.clone();
+        s.accent = "invalid".into();
+        m.bigpicture.get_or_insert_default().seed = Some(s);
+        let mut diagnostics = Vec::new();
+        validate_manifest_colors(&m, &mut diagnostics);
+        for field in ["bigpicture.seed.foreground", "bigpicture.seed.accent"] {
+            assert!(diagnostics.iter().any(|d| d.field_path == field));
+        }
+    }
 }
+
+mod widget_art;
+pub use widget_art::save_widget_art;

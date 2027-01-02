@@ -41,6 +41,8 @@ fn write_ext_dir(
         version: version.into(),
         api_version: "1".into(),
         entry: "index.js".into(),
+        events: Default::default(),
+        options: None,
         permissions: permissions.clone(),
     };
     std::fs::write(

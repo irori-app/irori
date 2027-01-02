@@ -1,25 +1,26 @@
 //! Manage declarative packs and inspect the local extension supervisor.
 use super::*;
 use gpui_kit::{PathPromptOptions, component::button::ButtonVariants as _};
+use irori_services::settings::{LocalReview, PackInventory, ReviewedPack, review_local_source};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
-use irori_ui::extensions::PackManifest;
 use irori_ui::surface::{hairline, icon_halo, surface};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 enum Operation {
     Read,
     Inspect(PathBuf),
-    Install(PathBuf, Box<PackManifest>),
+    Install(Arc<ReviewedPack>),
     Remove(String),
 }
 
 #[derive(Default)]
 pub(super) struct Addons {
     filter: usize,
-    installed: Vec<PackManifest>,
+    installed: Option<Arc<PackInventory>>,
     busy: bool,
     failed: bool,
-    review: Option<(PathBuf, PackManifest)>,
+    review: Option<(PathBuf, Arc<ReviewedPack>)>,
     removing: Option<String>,
 }
 
@@ -71,25 +72,18 @@ impl Addons {
                 match op {
                     Operation::Read => {}
                     Operation::Inspect(p) => {
-                        let manifest = packs.review_zip(&p)?;
-                        anyhow::ensure!(
-                            !packs.packs_root().join(&manifest.id).try_exists()?,
-                            "already installed"
-                        );
-                        review = Some((p, manifest));
+                        let LocalReview::Pack(candidate) = review_local_source(&p)? else {
+                            anyhow::bail!("expected a valid pack");
+                        };
+                        candidate.ensure_available(&packs)?;
+                        review = Some((p, candidate));
                     }
-                    Operation::Install(p, manifest) => {
-                        packs.install_reviewed(&p, &manifest)?;
+                    Operation::Install(candidate) => {
+                        candidate.install(&packs)?;
                     }
                     Operation::Remove(id) => packs.uninstall(&id)?,
                 }
-                let installed = packs
-                    .list_installed()
-                    .into_iter()
-                    .filter(|p| p.dir == packs.packs_root().join(&p.manifest.id))
-                    .map(|p| p.manifest)
-                    .collect();
-                Ok((installed, review))
+                Ok((packs.inventory(), review))
             })
             .await
         });
@@ -98,7 +92,7 @@ impl Addons {
             if let Err(error) = this.update(cx, |this, cx| {
                 this.busy = false;
                 if let Some(Ok(Ok((installed, review)))) = result {
-                    this.installed = installed;
+                    this.installed = Some(installed);
                     this.review = review;
                 } else {
                     this.failed = true;
@@ -124,7 +118,8 @@ impl Addons {
                 ))
                 .child(t("settings.addons.packs")),
         );
-        if self.installed.is_empty() && !self.busy {
+        let installed = self.installed.as_ref().map_or(&[][..], |i| i.entries());
+        if installed.is_empty() && !self.busy {
             card = card.child(
                 div()
                     .text_sm()
@@ -132,7 +127,8 @@ impl Addons {
                     .child(t("settings.addons.empty")),
             );
         }
-        for (i, m) in self.installed.iter().enumerate() {
+        for (i, pack) in installed.iter().enumerate() {
+            let m = &pack.manifest;
             let id = m.id.clone();
             let mut row = h_flex().gap_2().flex_wrap().child(
                 v_flex().flex_1().min_w_0().child(m.name.clone()).child(
@@ -274,7 +270,8 @@ impl Render for Addons {
                     .child(t("settings.addons.error")),
             );
         }
-        if let Some((path, m)) = &self.review {
+        if let Some((path, candidate)) = &self.review {
+            let m = candidate.manifest();
             page = page.child(
                 surface(cx)
                     .child(format!("{} · {} · {}", m.name, m.version, m.id))
@@ -297,12 +294,8 @@ impl Render for Addons {
                                     .label(t("settings.common.install"))
                                     .disabled(safe)
                                     .on_click(cx.listener(|this, _, w, cx| {
-                                        if let Some((path, m)) = this.review.take() {
-                                            this.perform(
-                                                Operation::Install(path, Box::new(m)),
-                                                w,
-                                                cx,
-                                            );
+                                        if let Some((_, candidate)) = this.review.take() {
+                                            this.perform(Operation::Install(candidate), w, cx);
                                         }
                                     })),
                             ),

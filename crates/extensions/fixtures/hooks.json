@@ -1,0 +1,290 @@
+[
+  {
+    "key": "metadata.resolve",
+    "grant": "library_read",
+    "ms": 5000,
+    "input": {
+      "runner": "steam",
+      "app_name": "42",
+      "title": "Lantern Trail"
+    },
+    "output": {
+      "summary": "Lantern Trail",
+      "genres": [
+        "Puzzle"
+      ]
+    }
+  },
+  {
+    "key": "collection.filter",
+    "grant": "library_read",
+    "ms": 3000,
+    "input": {
+      "games": [
+        {
+          "runner": "steam",
+          "app_name": "42",
+          "title": "Lantern Trail",
+          "key": "steam:42",
+          "is_installed": true,
+          "genres": [
+            "Adventure"
+          ],
+          "tags": [
+            "Puzzle"
+          ],
+          "playtime_mins": 45
+        }
+      ]
+    },
+    "output": [
+      {
+        "id": "puzzles",
+        "name": "Puzzles",
+        "game_keys": [
+          "steam:42"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "artwork.search",
+    "grant": "hosts",
+    "ms": 5000,
+    "input": {
+      "runner": "steam",
+      "app_name": "42",
+      "title": "Lantern Trail",
+      "slot": "cover"
+    },
+    "output": [
+      {
+        "slot": "cover",
+        "url": "https://example.org/lantern.jpg"
+      }
+    ]
+  },
+  {
+    "key": "feed.items",
+    "grant": "hosts",
+    "ms": 5000,
+    "input": {
+      "max_items": 50
+    },
+    "output": [
+      {
+        "id": "news-1",
+        "title": "Lantern Trail",
+        "url": "https://example.org/news"
+      }
+    ]
+  },
+  {
+    "key": "launch.before",
+    "grant": "pre_launch_hook",
+    "ms": 1500,
+    "input": {
+      "runner": "steam",
+      "app_name": "42",
+      "title": "Lantern Trail",
+      "sandboxed": true
+    },
+    "output": {
+      "notice_message": "Ready"
+    }
+  },
+  {
+    "key": "ui.slot",
+    "grant": "ui_slots",
+    "ms": 3000,
+    "input": {
+      "runner": "steam",
+      "app_name": "42",
+      "title": "Lantern Trail",
+      "slot": "game_card_badge",
+      "os": "linux"
+    },
+    "output": {
+      "type": "badge",
+      "label": "Ready"
+    }
+  },
+  {
+    "key": "ui.action",
+    "grant": "ui_slots",
+    "ms": 2000,
+    "input": {
+      "slot": "game_page_section",
+      "game": {
+        "runner": "steam",
+        "app_name": "42",
+        "title": "Lantern Trail",
+        "slot": "game_page_section",
+        "os": "linux"
+      },
+      "action_id": "refresh"
+    },
+    "output": {
+      "notice": "Ready"
+    }
+  },
+  {
+    "key": "store.descriptor",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {},
+    "output": {
+      "display_name": "Lantern",
+      "read_only": true,
+      "manages_installs": false,
+      "has_account": false
+    }
+  },
+  {
+    "key": "store.login_flow",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {},
+    "output": {
+      "kind": "none"
+    }
+  },
+  {
+    "key": "store.login",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "input": "demo:Lantern"
+    },
+    "output": {
+      "account_id": "demo",
+      "display_name": "Lantern"
+    }
+  },
+  {
+    "key": "store.logout",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main"
+    },
+    "output": null
+  },
+  {
+    "key": "store.games",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "full": true
+    },
+    "output": [
+      {
+        "app_name": "lantern",
+        "title": "Lantern Trail",
+        "installable": false
+      }
+    ]
+  },
+  {
+    "key": "store.extra_info",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern"
+    },
+    "output": {
+      "description": "Puzzle game"
+    }
+  },
+  {
+    "key": "store.install_info",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern",
+      "platform": "linux",
+      "branch": null,
+      "build": null,
+      "language": "en"
+    },
+    "output": {
+      "app_name": "lantern",
+      "title": "Lantern Trail",
+      "platform": "linux",
+      "download_size": 4,
+      "disk_size": 4
+    }
+  },
+  {
+    "key": "store.updatable_games",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "installed": {
+        "lantern": "1.0.0"
+      }
+    },
+    "output": [
+      "lantern"
+    ]
+  },
+  {
+    "key": "store.download_plan",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern",
+      "platform": "linux",
+      "mode": "install",
+      "installed_version": null
+    },
+    "output": {
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "notice.txt",
+          "size": 4,
+          "urls": [
+            "https://example.org/notice.txt"
+          ]
+        }
+      ],
+      "remove": []
+    }
+  },
+  {
+    "key": "store.launch_plan",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern",
+      "platform": "linux",
+      "offline": true,
+      "install_path": "/demo/lantern",
+      "extra_args": []
+    },
+    "output": {
+      "kind": "executable",
+      "path": "lantern",
+      "args": []
+    }
+  },
+  {
+    "key": "store.after_exit",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern",
+      "played_secs": 90
+    },
+    "output": null
+  }
+]

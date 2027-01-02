@@ -15,7 +15,9 @@ use crate::ext_host::{
 
 fn manifest_with_perms(id: &str, permissions: ExtensionPermissions) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: format!("Test {id}"),
         version: "1.0.0".into(),
@@ -186,6 +188,57 @@ async fn http_fetch_reverse_rpc_blocks_offline_forbidden_headers_and_sanitizes_e
 }
 
 #[tokio::test]
+async fn store_hooks_never_imply_storage_grants_even_for_legacy_manifests() {
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = Arc::new(ExtensionStorageLayout::under(tmp.path()));
+    let policy = ConfinedFsPolicy::with_roots(None, vec![]);
+    let caps = HostCapabilities::new(Arc::clone(&layout), policy);
+    let store = ExtensionPermissions {
+        store_adapter: true,
+        ..Default::default()
+    };
+    for (flag, granted) in [
+        (
+            "kv",
+            ExtensionPermissions {
+                kv: true,
+                ..store.clone()
+            },
+        ),
+        (
+            "secrets",
+            ExtensionPermissions {
+                secrets: true,
+                ..store.clone()
+            },
+        ),
+    ] {
+        assert!(crate::consent::PermissionDiff::compute(&store, &granted).is_escalation());
+        // Also exercise a downgrade that retains only the other storage permission.
+        let other = ExtensionPermissions {
+            kv: flag == "secrets",
+            secrets: flag == "kv",
+            ..store.clone()
+        };
+        for permissions in [store.clone(), other] {
+            let ctx = ReverseRpcContext {
+                key: WorkerKey::default_slot("demo.store"),
+                manifest: manifest_with_perms("demo.store", permissions),
+            };
+            for op in ["get", "set", "delete", "list"] {
+                let method = format!("host.{flag}.{op}");
+                let err = caps
+                    .dispatch(ctx.clone(), rpc_req(&method, json!({})))
+                    .await
+                    .unwrap_err();
+                assert_eq!(err.code, ERR_PERMISSION_DENIED, "{method}");
+                assert!(err.message.contains(flag));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn kv_and_secrets_isolate_slots_enforce_0700_and_4mib_and_close_on_hibernation() {
     let tmp = tempfile::tempdir().unwrap();
     let layout = Arc::new(ExtensionStorageLayout::under(tmp.path()));
@@ -207,6 +260,8 @@ async fn kv_and_secrets_isolate_slots_enforce_0700_and_4mib_and_close_on_hiberna
         "demo.store",
         ExtensionPermissions {
             store_adapter: true,
+            kv: true,
+            secrets: true,
             ..Default::default()
         },
     );
@@ -635,4 +690,86 @@ fn confined_fs_rejects_symlinks_traversal_sensitive_roots_oversized_file_and_lar
 
     // Sanity check BTreeMap import used by request tests.
     let _empty: BTreeMap<String, String> = BTreeMap::new();
+}
+
+#[tokio::test]
+async fn reference_examples_cover_the_sdk_and_dispatch_against_disposable_storage() {
+    use serde_json::Value;
+    use std::collections::BTreeSet;
+    let dts = crate::dx::irori_d_ts();
+    let names = |start: &str, end: &str| {
+        dts.split_once(start)
+            .unwrap()
+            .1
+            .split_once(end)
+            .unwrap()
+            .0
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .trim_start_matches("| ")
+                    .strip_prefix('"')?
+                    .split('"')
+                    .next()
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    let rows: Vec<Value> = serde_json::from_str(include_str!("../fixtures/host.json")).unwrap();
+    let hooks: Vec<Value> = serde_json::from_str(include_str!("../fixtures/hooks.json")).unwrap();
+    for (examples, expected) in [
+        (&rows, names("interface HostCallMap {", "\n  }")),
+        (&hooks, names("type HookName =", ";")),
+    ] {
+        let advertised = examples
+            .iter()
+            .map(|row| row["key"].as_str().unwrap())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(advertised, expected);
+        assert_eq!(advertised.len(), examples.len());
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = Arc::new(ExtensionStorageLayout::under(tmp.path()));
+    let root = tmp.path().join("demo");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("notice.txt"), "Demo").unwrap();
+    let root = root.canonicalize().unwrap().to_string_lossy().into_owned();
+    let caps = HostCapabilities::new(layout, ConfinedFsPolicy::with_roots(None, vec![]));
+    caps.set_offline(true);
+    for row in &rows {
+        let key = row["key"].as_str().unwrap();
+        let permissions = match row["grant"].as_str().unwrap() {
+            "kv" => ExtensionPermissions {
+                kv: true,
+                ..Default::default()
+            },
+            "secrets" => ExtensionPermissions {
+                secrets: true,
+                ..Default::default()
+            },
+            "fs_read_roots" => ExtensionPermissions {
+                fs_read_roots: vec![root.clone()],
+                ..Default::default()
+            },
+            "hosts" => ExtensionPermissions {
+                hosts: vec!["https://example.org".into()],
+                ..Default::default()
+            },
+            "-" => ExtensionPermissions::default(),
+            other => panic!("unrecognized permission {other}"),
+        };
+        let mut params = row["input"].clone();
+        if let Some(path) = params.get_mut("root") {
+            *path = json!(root);
+        }
+        let ctx = ReverseRpcContext {
+            key: WorkerKey::default_slot("community.lantern"),
+            manifest: manifest_with_perms("community.lantern", permissions),
+        };
+        let result = caps.dispatch(ctx, rpc_req(key, params)).await;
+        if key == "host.http.fetch" {
+            assert!(result.unwrap_err().message.contains("offline"));
+        } else {
+            assert_eq!(result.unwrap(), row["output"], "{key}");
+        }
+    }
 }

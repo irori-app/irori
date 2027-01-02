@@ -1,0 +1,25 @@
+[package]
+name = "irori-pack-scenes"
+description = "Declarative v1/v2 theme scene IR, card templates, Orbit math, typed data-binding expressions, JSONC loader, and offline TS/JS pack compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+image.workspace = true
+irori-addon-options.workspace = true
+irori-core-io.workspace = true
+irori-helper-ipc.workspace = true
+irori-settings-schema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

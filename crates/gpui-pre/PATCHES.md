@@ -177,3 +177,10 @@ Now:
   `stack_grower::maybe_grow(768 * 1024, 2 * 1024 * 1024, ...)`, switching
   512 KiB macOS worker threads onto a 2 MiB stack segment while leaving 1 MiB
   and 2 MiB worker stacks running in place without allocation.
+
+### Scoped paint transform for theme art (`src/scene.rs`, `src/scene/visual.rs`, `src/window.rs`)
+
+Record original primitives and transform boundaries for cached playback.
+Project geometry, local masks and layer order in scaled pixels, keeping the
+external clip and prepaint bounds unchanged. No intermediate render target.
+Recheck nested caches and edge clipping on each renderer upgrade.

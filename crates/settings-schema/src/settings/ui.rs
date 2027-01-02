@@ -7,10 +7,22 @@
 use serde::{Deserialize, Serialize};
 
 mod game_page;
+mod packs;
+mod profiles;
+mod scenes;
 mod subtypes;
 
 pub use game_page::*;
+pub use packs::*;
+pub use profiles::*;
+pub use scenes::*;
 pub use subtypes::*;
+
+fn read_or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(
+    d: D,
+) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
 
 #[cfg(doc)]
 use super::AppSettings;
@@ -89,31 +101,22 @@ pub enum Density {
 }
 
 impl Density {
-    /// Factor on the cover size the user picked.
+    fn scales(self) -> (f32, f32, f32) {
+        // Cover size, spacing and list row height.
+        match self {
+            Self::Compact => (0.85, 0.55, 0.8),
+            Self::Comfortable => (1.0, 1.0, 1.0),
+            Self::Spacious => (1.15, 1.5, 1.2),
+        }
+    }
     pub fn cover_scale(self) -> f32 {
-        match self {
-            Density::Compact => 0.85,
-            Density::Comfortable => 1.0,
-            Density::Spacious => 1.15,
-        }
+        self.scales().0
     }
-
-    /// Factor on the space between covers and the height of list rows' padding.
     pub fn spacing_scale(self) -> f32 {
-        match self {
-            Density::Compact => 0.55,
-            Density::Comfortable => 1.0,
-            Density::Spacious => 1.5,
-        }
+        self.scales().1
     }
-
-    /// Factor on the height of a row in the list layout.
     pub fn row_scale(self) -> f32 {
-        match self {
-            Density::Compact => 0.8,
-            Density::Comfortable => 1.0,
-            Density::Spacious => 1.2,
-        }
+        self.scales().2
     }
 }
 
@@ -248,70 +251,6 @@ pub enum LibraryBackground {
 
 fn default_true() -> bool {
     true
-}
-
-/// Active declarative pack slots (`iroriUi.packSlots`).
-///
-/// Specific surface/asset slots (`desktopPack`, `bigpicturePack`, `iconPack`,
-/// `glyphPack`, `soundPack`) take precedence over `primaryPack`, which in turn
-/// takes precedence over legacy `themeName` / `bigPictureTheme` when set.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct PackSlotsPrefs {
-    pub primary_pack: Option<String>,
-    pub desktop_pack: Option<String>,
-    pub bigpicture_pack: Option<String>,
-    pub icon_pack: Option<String>,
-    pub glyph_pack: Option<String>,
-    pub sound_pack: Option<String>,
-}
-
-impl PackSlotsPrefs {
-    fn non_empty(slot: Option<&str>) -> Option<&str> {
-        slot.map(str::trim).filter(|s| !s.is_empty())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        [
-            self.primary_pack.as_deref(),
-            self.desktop_pack.as_deref(),
-            self.bigpicture_pack.as_deref(),
-            self.icon_pack.as_deref(),
-            self.glyph_pack.as_deref(),
-            self.sound_pack.as_deref(),
-        ]
-        .into_iter()
-        .all(|s| Self::non_empty(s).is_none())
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    pub fn effective_desktop_pack(&self) -> Option<&str> {
-        Self::non_empty(self.desktop_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_bigpicture_pack(&self) -> Option<&str> {
-        Self::non_empty(self.bigpicture_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_icon_pack(&self) -> Option<&str> {
-        Self::non_empty(self.icon_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_glyph_pack(&self) -> Option<&str> {
-        Self::non_empty(self.glyph_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
-
-    pub fn effective_sound_pack(&self) -> Option<&str> {
-        Self::non_empty(self.sound_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
-    }
 }
 
 pub use super::ui_types::AnimatedArtworkMode;
@@ -547,6 +486,41 @@ pub struct UiPrefs {
     /// Active declarative theme/layout/icon/glyph/sound pack slots (`packSlots`).
     #[serde(default)]
     pub pack_slots: PackSlotsPrefs,
+    #[serde(default)]
+    pub pack_layout: PackLayoutPrefs,
+    #[serde(default, skip_serializing_if = "SceneChoices::is_empty")]
+    pub scenes: SceneChoices,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_or_default"
+    )]
+    pub library_arrangement: Option<std::sync::Arc<super::widgets::Arrangement>>,
+    /// Personal dashboard overrides stay on this device, outside theme exports.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_or_default"
+    )]
+    pub library_widgets: Option<std::sync::Arc<super::widgets::Panel>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "profiles::read_profiles"
+    )]
+    pub theme_profiles: Vec<ThemeProfile>,
+    #[serde(
+        default,
+        skip_serializing_if = "ProfilePolicy::is_empty",
+        deserialize_with = "read_or_default"
+    )]
+    pub profile_policy: ProfilePolicy,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_or_default"
+    )]
+    pub previous_look: Option<std::sync::Arc<ThemeProfile>>,
 }
 
 /// Shader cache room games get unless the user changes it, in GiB.
@@ -750,6 +724,13 @@ impl Default for UiPrefs {
             recomps: RecompStorePrefs::default(),
             highlight_changed_settings: false,
             pack_slots: PackSlotsPrefs::default(),
+            pack_layout: PackLayoutPrefs::FOLLOW,
+            scenes: SceneChoices::default(),
+            library_widgets: None,
+            library_arrangement: None,
+            theme_profiles: Vec::new(),
+            profile_policy: ProfilePolicy::default(),
+            previous_look: None,
         }
     }
 }

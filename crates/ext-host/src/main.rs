@@ -16,6 +16,7 @@ use tracing::{Event, Id, Metadata, Subscriber, span};
 #[cfg(test)]
 mod launchfix_tests;
 mod manifest;
+mod pack_compile;
 mod rpc;
 mod sandbox;
 

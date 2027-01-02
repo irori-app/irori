@@ -5,8 +5,28 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use irori_core::cmd_spec::CancellationToken;
-use irori_extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode};
+use irori_core::{GameId, cmd_spec::CancellationToken};
+use irori_extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode, current_os_name};
+use serde_json::{Map, Value};
+
+/// Build the JSON payload passed to `invoke_slot_action` for interactive
+/// declarative buttons in non-game-page slots.
+pub(crate) fn build_slot_action_params(
+    slot: UiSlotKind,
+    action_id: &str,
+    game: Option<(&GameId, &str)>,
+) -> Value {
+    let mut map = Map::new();
+    map.insert("slot".into(), Value::String(slot.as_str().into_owned()));
+    map.insert("action_id".into(), Value::String(action_id.to_owned()));
+    map.insert("os".into(), Value::String(current_os_name().to_owned()));
+    if let Some((id, title)) = game {
+        map.insert("runner".into(), Value::String(id.runner.id().to_owned()));
+        map.insert("app_name".into(), Value::String(id.app_name.to_string()));
+        map.insert("title".into(), Value::String(title.to_owned()));
+    }
+    Value::Object(map)
+}
 
 /// Maximum cached `(slot, scope_key, library_revision)` entries retained in memory.
 pub const MAX_SLOT_CACHE_ENTRIES: usize = 128;
@@ -58,12 +78,12 @@ impl SlotCacheState {
             && let Some((victim_slot, victim_scope)) = self
                 .entries
                 .iter()
-                .flat_map(|(&slot, map)| {
+                .flat_map(|(slot, map)| {
                     map.iter()
                         .map(move |(scope, (_, _, used))| (slot, scope, *used))
                 })
                 .min_by_key(|(_, _, used)| *used)
-                .map(|(slot, scope, _)| (slot, scope.clone()))
+                .map(|(slot, scope, _)| (slot.clone(), scope.clone()))
             && let Some(map) = self.entries.get_mut(&victim_slot)
             && map.remove(&victim_scope).is_some()
         {
@@ -202,7 +222,7 @@ impl SlotCache {
     }
 
     pub fn get_entry(&self, key: &SlotCacheKey) -> Option<Vec<RenderedSlotSection>> {
-        self.get_arc(key.slot, &key.scope_key, key.library_revision)
+        self.get_arc(key.slot.clone(), &key.scope_key, key.library_revision)
             .map(|arc| arc.to_vec())
     }
 

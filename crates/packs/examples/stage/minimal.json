@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "desk": {
+    "stage": {
+      "rail": "compact",
+      "entrance": "native",
+      "presentation": "minimal"
+    },
+    "shelf": {
+      "recipe": "icons",
+      "gap": 4,
+      "radius": 2,
+      "effect": "outline",
+      "economy": true,
+      "titles": false,
+      "playback": "still"
+    }
+  },
+  "rows": 1,
+  "tiles": []
+}

@@ -1,8 +1,10 @@
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
+mod visual;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use visual::Visual;
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
@@ -42,6 +44,8 @@ pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
+    visuals: Vec<Visual>,
+    pub(crate) artwork: Vec<visual::Artwork>,
     pub shadows: Vec<Shadow>,
     pub quads: Vec<Quad>,
     pub paths: Vec<Path<ScaledPixels>>,
@@ -71,6 +75,8 @@ impl Scene {
         } else {
             self.primitive_bounds.clear();
         }
+        self.visuals.clear();
+        self.artwork.clear();
         clear_or_shrink_vec(&mut self.layer_stack);
         clear_or_shrink_vec(&mut self.paths);
         clear_or_shrink_vec(&mut self.shadows);
@@ -87,7 +93,8 @@ impl Scene {
     }
 
     pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
-        let order = self.primitive_bounds.insert(bounds);
+        let projected = self.visuals.iter().rev().fold(bounds, |b, v| v.bounds(b));
+        let order = self.primitive_bounds.insert(projected);
         self.layer_stack.push(order);
         self.paint_operations
             .push(PaintOperation::StartLayer(bounds));
@@ -100,6 +107,16 @@ impl Scene {
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let mut primitive = primitive.into();
+        // A cached child can replay at another position. Record its original
+        // coordinates even when this particular sample is outside the clip.
+        let transformed = !self.visuals.is_empty();
+        if transformed {
+            self.paint_operations
+                .push(PaintOperation::Primitive(primitive.clone()));
+            for visual in self.visuals.iter().rev() {
+                visual.project(&mut primitive);
+            }
+        }
         let clipped_bounds = primitive
             .bounds()
             .intersect(&primitive.content_mask().bounds);
@@ -148,8 +165,10 @@ impl Scene {
                 self.surfaces.push(surface.clone());
             }
         }
-        self.paint_operations
-            .push(PaintOperation::Primitive(primitive));
+        if !transformed {
+            self.paint_operations
+                .push(PaintOperation::Primitive(primitive));
+        }
     }
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
@@ -158,6 +177,8 @@ impl Scene {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::BeginVisual(v) => self.push_visual(*v),
+                PaintOperation::EndVisual => self.pop_visual(),
             }
         }
     }
@@ -229,6 +250,8 @@ pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
+    BeginVisual(Visual),
+    EndVisual,
 }
 
 #[derive(Clone)]

@@ -1,0 +1,23 @@
+{
+  "composition": {
+    "root": {
+      "children": [
+        {
+          "id": "installed",
+          "kind": "installed"
+        },
+        {
+          "id": "collections",
+          "kind": "collections"
+        }
+      ],
+      "id": "root",
+      "kind": "column"
+    },
+    "version": 1
+  },
+  "options": {
+    "intensity": 100,
+    "carousel_depth": 100
+  }
+}

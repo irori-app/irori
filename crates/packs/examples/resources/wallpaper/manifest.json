@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "id": "community.lago",
+  "name": "Lago",
+  "version": "0.1.0",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "targets": [
+    "desktop"
+  ],
+  "desktop": {
+    "wallpaper": {
+      "kind": "gradient",
+      "angle": 105,
+      "stops": [
+        "#352837",
+        "#143145",
+        "#093F36"
+      ]
+    }
+  }
+}

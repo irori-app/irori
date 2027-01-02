@@ -1,0 +1,14 @@
+{
+  "name": "irori-theme-editor-check",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "test": "bun run check.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "vscode-json-languageservice": "4.1.8",
+    "vscode-languageserver-textdocument": "1.0.16"
+  }
+}

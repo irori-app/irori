@@ -4588,6 +4588,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-addon-options"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "hex",
+ "irori-core-io",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-amazon"
 version = "1.7.1"
 dependencies = [
@@ -5174,7 +5187,9 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 6.0.0",
+ "futures",
  "hex",
+ "irori-addon-options",
  "irori-core",
  "irori-core-io",
  "irori-helper-ipc",
@@ -5523,6 +5538,7 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
 ]
@@ -5878,6 +5894,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-pack-scenes"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "image",
+ "irori-addon-options",
+ "irori-core-io",
+ "irori-helper-ipc",
+ "irori-settings-schema",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-packs"
 version = "1.7.1"
 dependencies = [
@@ -5885,15 +5917,19 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "image",
+ "irori-addon-options",
  "irori-core",
  "irori-core-io",
+ "irori-pack-scenes",
  "irori-settings-schema",
  "read-fonts 0.41.0",
  "ring",
  "roxmltree 0.21.3",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "swash",
  "tempfile",
  "tracing",
  "uuid 1.30.0",
@@ -6497,6 +6533,7 @@ dependencies = [
  "irori-core-io",
  "irori-extras",
  "irori-file-achievements",
+ "irori-packs",
  "irori-runtime",
  "irori-service-types",
  "irori-settings-schema",
@@ -6738,6 +6775,7 @@ dependencies = [
  "irori-core-io",
  "irori-depot",
  "irori-extensions",
+ "irori-helper-ipc",
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",

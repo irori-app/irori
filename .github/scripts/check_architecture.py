@@ -89,6 +89,7 @@ DISALLOWED_UI_SPAWN_PATTERNS = (
 )
 
 FORBID_UNSAFE_CRATES = frozenset({
+    "crates/addon-options",
     "crates/battlenet",
     "crates/ext-host",
     "crates/extensions",
@@ -99,6 +100,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/framegen",
     "crates/helper-ipc",
     "crates/media-hls",
+    "crates/pack-scenes",
     "crates/packs",
     "crates/rich-text",
     "crates/service-types",
@@ -148,6 +150,7 @@ LAYER_2_PROTOCOL = frozenset({
     "crates/xbox",
 })
 LAYER_3_DOMAIN = frozenset({
+    "crates/addon-options",
     "crates/app-update",
     "crates/engines",
     "crates/extensions",
@@ -158,6 +161,7 @@ LAYER_3_DOMAIN = frozenset({
     "crates/ludusavi",
     "crates/media-hls",
     "crates/mods",
+    "crates/pack-scenes",
     "crates/packs",
     "crates/platform",
     "crates/reshade",

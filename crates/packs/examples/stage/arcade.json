@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "desk": {
+    "stage": {
+      "rail": "floating",
+      "entrance": "cascade",
+      "follow_orbit": true,
+      "shadow": true,
+      "mask": "cut",
+      "presentation": "arcade"
+    },
+    "images": {
+      "slots": {
+        "orbit": "logo"
+      }
+    }
+  },
+  "rows": 1,
+  "tiles": []
+}

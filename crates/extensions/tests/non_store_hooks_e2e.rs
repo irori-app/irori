@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use irori_core::{Paths, cmd_spec::CancellationToken};
 use irori_extensions::hooks::feed::MAX_FEED_ITEMS_PER_EXTENSION;
 use irori_extensions::hooks::launch::merge_safe_launch_env;
@@ -29,32 +29,10 @@ use irori_settings_schema::settings::UiPrefs;
 use serde_json::json;
 
 fn find_ext_host_binary() -> Result<PathBuf> {
-    let bin_name = if cfg!(windows) {
-        "irori-ext-host.exe"
-    } else {
-        "irori-ext-host"
-    };
-    let current = std::env::current_exe().context("locate test executable")?;
-    // Cargo puts test binaries in `<profile>/deps` or, in newer versions,
-    // `<profile>/build/<crate>/<hash>/out`.
-    for dir in current.ancestors().skip(1).take(5) {
-        let cand = dir.join(bin_name);
-        if cand.is_file() {
-            return Ok(cand);
-        }
-    }
-    if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {
-        for profile in ["ci", "debug", "quick", "release"] {
-            let cand = PathBuf::from(&target_dir).join(profile).join(bin_name);
-            if cand.is_file() {
-                return Ok(cand);
-            }
-        }
-    }
-    bail!(
-        "irori-ext-host binary not found beside test binary ({}); build `-p irori-ext-host` first",
-        current.display()
-    );
+    irori_helper_ipc::bin_locate::find_workspace_binary(
+        "irori-ext-host",
+        option_env!("CARGO_BIN_EXE_irori-ext-host"),
+    )
 }
 
 struct TestHarness {
@@ -113,7 +91,9 @@ fn manifest_with_perms(
     permissions: ExtensionPermissions,
 ) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: name.into(),
         version: "1.0.0".into(),
@@ -936,4 +916,146 @@ irori.registerHook("ui.action", async () => ({ ok: true }));
 
     assert_eq!(h.ext_host.active_worker_count(), 0);
     assert!(!h.ext_host.has_active_workers());
+}
+
+#[tokio::test]
+async fn real_worker_uses_only_declared_options_and_refreshes_after_reset() -> Result<()> {
+    let h = TestHarness::new()?;
+    let mut m = manifest_with_perms(
+        "community.rating",
+        "Rating",
+        ExtensionPermissions {
+            library_read: true,
+            ..Default::default()
+        },
+    );
+    m.options = Some(serde_json::from_value(
+        serde_json::json!({"version":1,"fields":[
+            {"id":"enabled","target":"setting","label":"Show","control":{"type":"toggle","default":true}},
+            {"id":"color","target":"setting","label":"Color","control":{"type":"color","default":"#00ff00"}},
+            {"id":"score","target":"setting","label":"Minimum","control":{"type":"number","min":1,"max":5,"step":1,"default":3}},
+            {"id":"style","target":"setting","label":"Style","control":{"type":"select","default":"full","choices":[{"value":"full","label":"Full"},{"value":"short","label":"Short"}]}}
+        ]}),
+    )?);
+    h.install_and_register(
+        m.clone(),
+        r#"
+        const initial=irori.settings;
+        irori.registerHook("metadata.resolve",()=>({data:initial,frozen:Object.isFrozen(initial)}));
+    "#,
+    )?;
+    let grant = h.consent.layout().grants_path(&m.id);
+    let before = std::fs::read(&grant)?;
+    let hook = || {
+        h.ext_host
+            .invoke_hook(&m.id, "metadata.resolve", serde_json::json!({}))
+    };
+    let base = hook().await?;
+    assert_eq!(
+        base,
+        serde_json::json!({"data":{"enabled":true,"score":3,"style":"full","color":"#00ff00"},"frozen":true})
+    );
+    h.ext_host.save_options(
+        &m,
+        &[
+            ("enabled".into(), Some(serde_json::json!(false))),
+            ("score".into(), Some(serde_json::json!(5))),
+        ]
+        .into(),
+    )?;
+    let chosen = hook().await?;
+    assert_eq!(chosen["data"]["enabled"], false);
+    assert_eq!(chosen["data"]["score"], 5);
+    h.ext_host.save_options(
+        &m,
+        &[("enabled".into(), None), ("score".into(), None)].into(),
+    )?;
+    assert_eq!(hook().await?, base);
+    assert_eq!(std::fs::read(&grant)?, before);
+    h.ext_host.shutdown().await;
+    Ok(())
+}
+
+#[path = "integration/idle.rs"]
+mod idle;
+
+#[test]
+fn invalid_update_never_creates_a_pending_grant() {
+    use irori_extensions::UpgradeOutcome;
+
+    let temp = tempfile::tempdir().unwrap();
+    let paths = Paths::under(temp.path());
+    let store = ConsentStore::new(ExtensionStorageLayout::from_paths(&paths));
+    let result: anyhow::Result<UpgradeOutcome> = store.stage_upgrade(temp.path());
+    assert!(result.is_err());
+    assert!(
+        store
+            .pending_upgrade_report("community.test")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn extension_v2_slot_types_and_dx_submission_contracts_validate() {
+    use irori_extensions::dx::check_submission;
+    use irori_extensions::inventory::inspect_catalog_archive;
+    use irori_extensions::{
+        UiActionOutcome, UiSlotBar, UiSlotChip, UiSlotMetric, UiSlotTab,
+        validate_action_outcome_with_hosts, validate_slot_tree_with_hosts,
+    };
+
+    let named = UiSlotKind::named("summary_pills").unwrap();
+    let tree = UiSlotNode::Column {
+        children: vec![
+            UiSlotNode::BarChart {
+                bars: vec![UiSlotBar {
+                    label: "Main".into(),
+                    value: 10.0,
+                    tone: None,
+                }],
+                height_rem: Some(4.0),
+            },
+            UiSlotNode::StatGrid {
+                columns: 2,
+                items: vec![UiSlotMetric {
+                    label: "Story".into(),
+                    value: "12h".into(),
+                    tone: None,
+                }],
+            },
+            UiSlotNode::ChipList {
+                items: vec![UiSlotChip {
+                    label: "Verified".into(),
+                    tone: Some("success".into()),
+                    icon: None,
+                }],
+            },
+            UiSlotNode::Tabs {
+                active: "a".into(),
+                tabs: vec![UiSlotTab {
+                    id: "a".into(),
+                    label: "A".into(),
+                }],
+                content: Box::new(UiSlotNode::Text {
+                    text: "Body".into(),
+                    muted: false,
+                }),
+            },
+        ],
+    };
+    validate_slot_tree_with_hosts(&named, &tree, &[]).unwrap();
+    let outcome = UiActionOutcome {
+        node: Some(tree),
+        copy_text: None,
+        notice: Some("Updated".into()),
+    };
+    validate_action_outcome_with_hosts(&named, &outcome, &[]).unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::under(tmp.path());
+    let store = ConsentStore::new(ExtensionStorageLayout::from_paths(&paths));
+    assert!(check_submission(b"not-a-zip").is_err());
+    assert!(inspect_catalog_archive(b"not-a-zip", &store).is_err());
+    let _ = std::mem::size_of::<irori_extensions::ext_host::development::DevProject>();
 }
