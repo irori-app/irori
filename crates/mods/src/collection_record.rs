@@ -21,6 +21,10 @@ pub struct InstalledCollection {
     /// The profile that was active when it was installed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// The revision that is installed; unknown for records made before it
+    /// was noted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u32>,
     pub mods: Vec<CollectionMember>,
 }
 
@@ -87,6 +91,7 @@ pub fn record_member(
             slug: slug.to_string(),
             name: name.to_string(),
             profile: profile.map(str::to_string),
+            revision: None,
             mods: Vec::new(),
         });
         all.len() - 1
@@ -97,6 +102,21 @@ pub fn record_member(
     match collection.mods.iter_mut().find(|m| m.id == member.id) {
         Some(known) => known.added |= member.added,
         None => collection.mods.push(member),
+    }
+}
+
+impl InstalledCollection {
+    /// Note that an install of revision `number` ran. One that did not get
+    /// every mod keeps the earlier number, so the update stays on offer.
+    pub fn ran(&mut self, number: u32, complete: bool) {
+        if number > 0 && (complete || self.revision.is_none()) {
+            self.revision = Some(number);
+        }
+    }
+
+    /// Whether `latest` is newer than what is installed.
+    pub fn outdated(&self, latest: u32) -> bool {
+        self.revision.is_some_and(|r| r < latest)
     }
 }
 
@@ -161,14 +181,23 @@ pub fn adopt(
     name: &str,
     required: &[u64],
     file_ids: &[u64],
+    revision: u32,
 ) -> bool {
     let there = |file: &u64| {
         list.mods
             .iter()
             .any(|m| matches!(&m.source, ModSource::Nexus { file_id, .. } if file_id == file))
     };
-    if all.iter().any(|c| c.slug == slug) || required.is_empty() || !required.iter().all(there) {
+    if required.is_empty() || !required.iter().all(there) {
         return false;
+    }
+    // A record without a revision learns it once all of one is there.
+    if let Some(known) = all.iter_mut().find(|c| c.slug == slug) {
+        let learns = known.revision.is_none() && revision > 0;
+        if learns {
+            known.revision = Some(revision);
+        }
+        return learns;
     }
     let mut list = list.clone();
     sync_active_profile(&mut list);
@@ -184,6 +213,9 @@ pub fn adopt(
             };
             record_member(all, slug, name, profile.as_deref(), member);
         }
+    }
+    if let Some(noted) = all.iter_mut().find(|c| c.slug == slug) {
+        noted.ran(revision, true);
     }
     true
 }

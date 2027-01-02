@@ -87,6 +87,13 @@ impl ModsPanel {
                     IconName::Package,
                     ModsPanel::open_collections,
                 ))
+                .when(irori_services_mods::wabbajack::offered(), |menu| {
+                    menu.item(item(
+                        t("game.mods.wj_lists"),
+                        IconName::Package,
+                        ModsPanel::open_modlists,
+                    ))
+                })
             });
         let bulk_select_btn = self.render_bulk_select_button(running || busy, cx);
         let folder_btn = self.view.ready().map(|v| {

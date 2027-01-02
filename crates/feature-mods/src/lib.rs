@@ -20,6 +20,7 @@ pub mod mod_tools_modal;
 mod recomp;
 #[cfg(test)]
 mod ui_tests;
+mod wabbajack;
 
 pub(crate) use irori_ui::manage_common as common;
 

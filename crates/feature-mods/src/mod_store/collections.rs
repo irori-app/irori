@@ -8,13 +8,15 @@ pub(crate) use import_modal::open_import_collection_modal;
 use crate::collection_manage::{activity_mark, collection_buttons};
 use crate::collection_modal::{CollectionModalStart, open_collection_modal};
 use crate::collection_tile::collection_tile;
+use crate::wabbajack::WabbajackView;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    div,
 };
 use irori_core::Event;
 use irori_services_mods::{
@@ -60,6 +62,9 @@ pub(super) struct CollectionsState {
     pub generation: u64,
     /// The selected game's installed collections, by slug.
     pub installed: HashMap<String, InstalledCollectionSummary>,
+    /// The Wabbajack tab is on show.
+    pub show_modlists: bool,
+    pub modlists: Option<Entity<WabbajackView>>,
     /// Follows mod changes, so the marks stay current.
     follow: Option<Task<()>>,
 }
@@ -207,7 +212,7 @@ impl ModStoreSection {
         );
         self.spawn_game_op(
             |b, gid| async move { b.installed_collections(&gid).await },
-            move |this, found, _, cx| {
+            move |this, found, window, cx| {
                 if this.selected_game != wanted {
                     return;
                 }
@@ -215,10 +220,34 @@ impl ModStoreSection {
                     Ok(found) => {
                         let by_slug = found.into_iter().map(|c| (c.slug.clone(), c));
                         this.collections.installed = by_slug.collect();
+                        if !this.collections.installed.is_empty() {
+                            this.check_collection_updates(window, cx);
+                        }
                         cx.notify();
                     }
                     Err(e) => tracing::warn!("reading the installed collections: {e:#}"),
                 }
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Mark the installed collections that have an update.
+    fn check_collection_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.selected_game.clone();
+        self.spawn_game_ok(
+            |b, gid| async move { b.installed_collections_checked(&gid).await },
+            move |this, found, _, cx| {
+                if this.selected_game != wanted {
+                    return;
+                }
+                for checked in found {
+                    if let Some(known) = this.collections.installed.get_mut(&checked.slug) {
+                        known.update = checked.update;
+                    }
+                }
+                cx.notify();
             },
             window,
             cx,
@@ -248,6 +277,20 @@ impl ModStoreSection {
                 }
             }
         }));
+    }
+
+    /// The Wabbajack view of the selected game, made anew when the game
+    /// changed.
+    pub(super) fn ensure_modlists(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game) = self.selected_game.clone() else {
+            self.collections.modlists = None;
+            return;
+        };
+        let current = self.collections.modlists.as_ref();
+        if current.is_none_or(|view| view.read(cx).game != game) {
+            let view = cx.new(|cx| WabbajackView::new(game, true, window, cx));
+            self.collections.modlists = Some(view);
+        }
     }
 
     pub(super) fn render_nexus_subbar(&self, cx: &mut Context<Self>) -> AnyElement {

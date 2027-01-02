@@ -6439,6 +6439,7 @@ dependencies = [
  "futures",
  "irori-core",
  "irori-core-io",
+ "irori-depot",
  "irori-extras",
  "irori-mods",
  "irori-runtime",

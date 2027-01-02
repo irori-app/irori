@@ -29,6 +29,7 @@ pub mod lutris_summary;
 mod missing_files;
 #[cfg(target_os = "linux")]
 pub mod next_hud;
+pub mod pack_page;
 pub mod perf;
 pub mod rich_text;
 mod rosetta_problem;

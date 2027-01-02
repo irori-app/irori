@@ -1,26 +1,11 @@
-use std::sync::Once;
 use std::time::Duration;
 
-use irori_core::{GameId, Paths, Runner};
+use irori_core::{GameId, Runner};
 use irori_mods::nexus::collections::plan::{Origin, PlanMod};
 use irori_services::Backend;
 
 use super::*;
 use crate::ModsServiceExt as _;
-
-/// Keep every file the backend writes in a private temporary directory.
-fn isolate_paths() {
-    static ONCE: Once = Once::new();
-    let root = std::env::temp_dir().join(format!("irori-services-mods-{}", std::process::id()));
-    ONCE.call_once(|| {
-        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
-        Paths::init(Paths::under(&root));
-    });
-    assert!(
-        Paths::get().config.starts_with(&root),
-        "a test used Irori's folders before isolate_paths(); call it first there"
-    );
-}
 
 fn test_game_id() -> GameId {
     GameId::new(Runner::Steam, "489830")
@@ -170,7 +155,7 @@ fn a_download_name_is_the_last_part_of_the_link_and_safe() {
 
 #[tokio::test]
 async fn an_install_that_stopped_half_way_can_be_removed() -> Result<()> {
-    isolate_paths();
+    crate::test_paths::isolate_paths();
     let backend = Backend::start_for_tests(|_, _| Vec::new())?;
     let id = GameId::new(irori_core::Runner::Gog, "collection-removal");
     let lib = ModLibrary::for_game(&id);

@@ -46,6 +46,7 @@ pub mod provider;
 pub mod proxy;
 pub mod recomp;
 pub mod thunderstore;
+pub mod wabbajack;
 pub mod workshop;
 
 pub use config_editor::{

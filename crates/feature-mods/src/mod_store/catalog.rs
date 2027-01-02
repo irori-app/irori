@@ -6,6 +6,7 @@ mod bulk_runner;
 
 use irori_services_mods::ModsServiceExt as _;
 mod card;
+mod source;
 pub(super) use card::is_loader_card;
 
 use gpui_kit::assets::IconName;
@@ -22,7 +23,7 @@ use irori_services_mods::{ModProgress, StoreInstallOutcome};
 use irori_services_mods::{
     ModStoreAction, ModStoreCard, StoreModProviderKind, StoreModSort, StoreModSource,
 };
-use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, StoreLogo};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
 use irori_ui::surface::surface;
 use irori_ui::theme::UiColors;
@@ -45,16 +46,6 @@ fn sort_icon(sort: StoreModSort) -> IconName {
         StoreModSort::Downloads => IconName::Download,
         StoreModSort::Updated => IconName::Clock,
         StoreModSort::Endorsements => IconName::Heart,
-    }
-}
-
-fn source_icon(source: StoreModProviderKind) -> Icon {
-    match source {
-        StoreModProviderKind::All => Icon::new(IconName::Layers),
-        StoreModProviderKind::Thunderstore => StoreLogo::Thunderstore.icon(),
-        StoreModProviderKind::GameBanana => StoreLogo::GameBanana.icon(),
-        StoreModProviderKind::Nexus => StoreLogo::NexusMods.icon(),
-        StoreModProviderKind::SteamWorkshop => StoreLogo::Steam.icon(),
     }
 }
 
@@ -356,76 +347,6 @@ impl ModStoreSection {
                                 cx.notify();
                             }) {
                                 tracing::debug!(?err, "Mods view closed before action");
-                            }
-                        }),
-                );
-            }
-            menu
-        })
-        .into_any_element()
-    }
-
-    fn select_provider(
-        &mut self,
-        prov: StoreModProviderKind,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.provider != prov {
-            self.provider = prov;
-            if prov == StoreModProviderKind::SteamWorkshop {
-                self.workshop_scope = WorkshopScope::Browse;
-            }
-            self.selected_category = None;
-            if super::collections::is_collections_view(self) {
-                self.load_collections(0, false, w, cx);
-            } else {
-                self.load_catalog(1, false, w, cx);
-            }
-        }
-    }
-
-    fn render_provider_group(&self, is_steam_game: bool, cx: &mut Context<Self>) -> AnyElement {
-        let mut providers: Vec<StoreModProviderKind> = StoreModProviderKind::FILTERS.to_vec();
-        if is_steam_game {
-            providers.push(StoreModProviderKind::SteamWorkshop);
-        }
-        let label_for = |prov: StoreModProviderKind| {
-            if prov == StoreModProviderKind::All {
-                t("manage.mod_store.picker.all")
-            } else if prov == StoreModProviderKind::SteamWorkshop {
-                t("manage.mod_store.tab.workshop")
-            } else {
-                SharedString::from(prov.label())
-            }
-        };
-        let active = self.provider;
-        let section = cx.entity().downgrade();
-        tonal_secondary_btn(
-            "mod-store-source",
-            IconName::Store,
-            label_for(active),
-            0.75,
-            cx,
-        )
-        .icon(source_icon(active))
-        .dropdown_caret(true)
-        .dropdown_menu(move |mut menu, window, _| {
-            menu = menu
-                .min_w(window.rem_size() * 15.)
-                .check_side(Side::Right)
-                .label(t("manage.mod_store.picker.source"));
-            for &prov in &providers {
-                let section = section.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(label_for(prov))
-                        .icon(source_icon(prov))
-                        .checked(active == prov)
-                        .on_click(move |_, w, cx| {
-                            if let Err(err) =
-                                section.update(cx, |this, cx| this.select_provider(prov, w, cx))
-                            {
-                                tracing::debug!(?err, "store closed before source selection");
                             }
                         }),
                 );

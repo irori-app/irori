@@ -34,7 +34,6 @@ use crate::mod_store::nexus_connect::{self, NexusConnected};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShellSpec, PillTone, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::theme::UiColors;
 
 /// Where [`open_collection_modal`] should begin.
 #[derive(Debug, Clone)]
@@ -123,6 +122,7 @@ pub fn render_active_collection_pill(
 fn adopt_earlier_install(game: GameId, preview: &CollectionPreview, cx: &App) {
     let summary = &preview.revision.summary;
     let (slug, name) = (summary.slug.clone(), summary.name.clone());
+    let revision = preview.revision.number;
     let (mut required, mut file_ids) = (Vec::new(), Vec::new());
     for m in &preview.plan.mods {
         if let CollectionOrigin::Nexus { file_id, .. } = &m.origin {
@@ -134,7 +134,7 @@ fn adopt_earlier_install(game: GameId, preview: &CollectionPreview, cx: &App) {
     }
     let b = backend(cx);
     irori_ui::run(cx, async move {
-        b.adopt_collection(&game, slug, name, required, file_ids)
+        b.adopt_collection(&game, slug, name, required, file_ids, revision)
             .await;
         anyhow::Ok(())
     })
@@ -463,19 +463,7 @@ impl Render for CollectionModal {
     }
 }
 
-pub(super) fn muted_sm(text: SharedString, cx: &App) -> gpui_kit::Div {
-    div()
-        .text_sm()
-        .text_color(UiColors::of(cx).muted)
-        .child(text)
-}
-
-pub(super) fn muted_xs(text: impl Into<SharedString>, cx: &App) -> gpui_kit::Div {
-    div()
-        .text_xs()
-        .text_color(UiColors::of(cx).muted)
-        .child(text.into())
-}
+use crate::game_mods::{muted_sm, muted_xs};
 
 pub(super) fn btn_ghost(id: impl Into<gpui_kit::ElementId>, label: SharedString) -> Button {
     Button::new(id)

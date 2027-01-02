@@ -222,6 +222,12 @@ pub(crate) fn lock_for(id: &GameId) -> Arc<tokio::sync::Mutex<()>> {
     LOCKS.lock().entry(id.clone()).or_default().clone()
 }
 
+/// The saved Nexus Mods API key. Reads the keyring, so it blocks.
+pub(crate) fn nexus_api_key() -> Result<Option<irori_mods::nexus::ApiKey>> {
+    let saved = irori_secrets::read_json::<SavedNexus>(&nexus_key_file())?;
+    Ok(saved.map(|s| s.key))
+}
+
 pub(crate) fn nexus_key_file() -> PathBuf {
     Paths::get().config.join("nexus").join("key.json")
 }

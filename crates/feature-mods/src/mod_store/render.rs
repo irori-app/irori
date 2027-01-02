@@ -111,6 +111,9 @@ impl Render for ModStoreSection {
             self.render_detail_page(window, cx)
         } else {
             match self.sub_view {
+                ModStoreSubView::Catalog if self.collections.show_modlists => {
+                    self.render_modlists_catalog(window, cx)
+                }
                 ModStoreSubView::Catalog => self.render_catalog(window, cx),
                 ModStoreSubView::Installed if self.editor.side => self.installed_editor(window, cx),
                 ModStoreSubView::Installed => self.render_installed(window, cx),

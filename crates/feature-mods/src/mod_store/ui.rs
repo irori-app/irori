@@ -73,7 +73,7 @@ pub(super) fn window_rem_width(window: &Window) -> f32 {
     vis_w_px / rem_px.max(1.0)
 }
 
-pub(super) fn grid_cols_for_pane(window: &Window, min_card_rem: f32, max_cols: usize) -> usize {
+pub(crate) fn grid_cols_for_pane(window: &Window, min_card_rem: f32, max_cols: usize) -> usize {
     let avail_rem = (window_rem_width(window) - 8.75).max(16.0);
     ((avail_rem / min_card_rem).floor() as usize).clamp(1, max_cols)
 }

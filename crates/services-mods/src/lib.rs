@@ -30,7 +30,13 @@ pub mod mod_store;
 mod mod_store_detail;
 pub mod mods;
 mod nexus_download_watch;
+#[cfg(test)]
+mod test_paths;
+mod updates;
+pub mod wabbajack;
 pub mod workshop;
+
+use wabbajack::{InstalledList, ListFile, Modlist, WabbajackRun};
 
 pub use irori_mods::fomod as mod_fomod;
 pub use irori_mods::profiles::preview_profile_json;
@@ -424,11 +430,66 @@ pub trait ModsServiceExt {
         path: PathBuf,
     ) -> bool;
     fn deliver_collection_companion_done(&self, domain: &str, mod_id: u64) -> bool;
+    /// The gallery's Wabbajack lists for the game.
+    fn wabbajack_lists(&self, id: &GameId) -> impl Future<Output = Result<Vec<Modlist>>> + Send;
+    /// What a list downloads.
+    fn wabbajack_contents(&self, list: &str) -> impl Future<Output = Result<Vec<ListFile>>> + Send;
+    fn start_wabbajack(
+        &self,
+        game: GameId,
+        list: Modlist,
+        parent: PathBuf,
+    ) -> impl Future<Output = Result<Arc<WabbajackRun>>> + Send;
+    fn wabbajack_installed(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<Vec<InstalledList>>> + Send;
+    fn add_wabbajack_folder(
+        &self,
+        id: &GameId,
+        title: Option<String>,
+        folder: PathBuf,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Forget a modlist; its files stay.
+    fn forget_wabbajack(
+        &self,
+        id: &GameId,
+        folder: PathBuf,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Delete a modlist with its folder.
+    fn delete_wabbajack(
+        &self,
+        id: &GameId,
+        folder: PathBuf,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Start a list's Mod Organizer; returns the files copied to the game.
+    fn launch_wabbajack(
+        &self,
+        id: &GameId,
+        folder: PathBuf,
+    ) -> impl Future<Output = Result<usize>> + Send;
     /// The game's installed collections that still have mods.
     fn installed_collections(
         &self,
         id: &GameId,
     ) -> impl Future<Output = Result<Vec<InstalledCollectionSummary>>> + Send;
+    /// The installed collections, marking those with a newer revision.
+    fn installed_collections_checked(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<Vec<InstalledCollectionSummary>>> + Send;
+    /// The installed modlists with a newer version in the gallery.
+    fn wabbajack_updates(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<Vec<(InstalledList, Modlist)>>> + Send;
+    /// Install a newer version of a list into its folder.
+    fn update_wabbajack(
+        &self,
+        game: GameId,
+        list: Modlist,
+        folder: PathBuf,
+    ) -> impl Future<Output = Result<Arc<WabbajackRun>>> + Send;
     /// What removing the collection `slug` would touch.
     fn collection_removal(
         &self,
@@ -475,6 +536,7 @@ pub trait ModsServiceExt {
         name: String,
         required: Vec<u64>,
         file_ids: Vec<u64>,
+        revision: u32,
     ) -> impl Future<Output = ()> + Send;
     fn install_collection(
         &self,
