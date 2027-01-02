@@ -53,8 +53,8 @@ pub struct CategoryLook {
     /// shown without a colour.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub colour: Option<String>,
-    /// One of [`ICONS`]; a name this version doesn't know is kept and
-    /// falls back to the category kind's default icon.
+    /// One of [`ICONS`] or a `"console:<system_id>"` slug; a name this version
+    /// doesn't know is kept and falls back to the category kind's default icon.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// Local audio file or folder played while browsing this collection (never synced).
@@ -176,6 +176,21 @@ pub const ICONS: [&str; 64] = [
     "circle-check",
     "flag",
 ];
+
+/// Prefix for console collection icon slugs stored in [`CategoryLook::icon`],
+/// preventing collisions with Lucide icon slugs in [`ICONS`].
+pub const CONSOLE_ICON_PREFIX: &str = "console:";
+
+/// Format the stored collection icon slug for emulated console `system_id`.
+pub fn console_icon_slug(system_id: &str) -> String {
+    format!("{CONSOLE_ICON_PREFIX}{system_id}")
+}
+
+/// Extract the console `system_id` from a stored `"console:<system_id>"` slug.
+pub fn console_icon_system(slug: &str) -> Option<&str> {
+    slug.strip_prefix(CONSOLE_ICON_PREFIX)
+        .filter(|id| !id.is_empty())
+}
 
 /// Whether a game must pass every rule or one of them.
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -97,24 +97,25 @@ impl ModStoreSection {
     }
 
     pub(super) fn render_scope_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (scope_label, scope_icon): (SharedString, IconName) = match &self.scope {
-            GameScope::InstalledOnly => (
-                t("manage.mod_store.installed_games_only"),
-                IconName::HardDrive,
-            ),
-            GameScope::AllGames => (t("manage.mod_store.all_games"), IconName::Gamepad2),
-            GameScope::Collection(cat) => {
-                let lib = models(cx).library.read(cx);
-                let name = lib
-                    .user
-                    .category_name(cat)
-                    .map(SharedString::from)
-                    .unwrap_or_else(|| t("manage.mod_store.collections"));
-                let look = lib.user.category_look(cat);
-                let icon = irori_ui::categories::icon_for(cat, look.icon.as_deref());
-                (name, icon)
-            }
-        };
+        let (scope_label, scope_icon): (SharedString, irori_ui::categories::CategoryIcon) =
+            match &self.scope {
+                GameScope::InstalledOnly => (
+                    t("manage.mod_store.installed_games_only"),
+                    IconName::HardDrive.into(),
+                ),
+                GameScope::AllGames => (t("manage.mod_store.all_games"), IconName::Gamepad2.into()),
+                GameScope::Collection(cat) => {
+                    let lib = models(cx).library.read(cx);
+                    let name = lib
+                        .user
+                        .category_name(cat)
+                        .map(SharedString::from)
+                        .unwrap_or_else(|| t("manage.mod_store.collections"));
+                    let look = lib.user.category_look(cat);
+                    let icon = irori_ui::categories::icon_for(cat, look.icon.as_deref());
+                    (name, icon)
+                }
+            };
 
         let scope_label = SharedString::from(format!("{scope_label} ({})", self.games.len()));
         let sec = cx.entity().downgrade();
@@ -127,11 +128,12 @@ impl ModStoreSection {
             .child(
                 tonal_secondary_btn(
                     "mod-store-scope-collections",
-                    scope_icon,
+                    IconName::Tag,
                     scope_label,
                     1.0,
                     cx,
                 )
+                .icon(scope_icon)
                 .w_full()
                 .h_auto()
                 .px_3()

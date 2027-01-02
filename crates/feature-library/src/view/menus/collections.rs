@@ -8,7 +8,7 @@ pub(super) fn toggle_collection_item(
     game: Arc<GameInfo>,
     is_member: bool,
     as_quick_remove: bool,
-    icon: Option<IconName>,
+    icon: Option<irori_ui::categories::CategoryIcon>,
 ) -> PopupMenuItem {
     let label = if as_quick_remove {
         t_args(
@@ -94,7 +94,7 @@ pub(super) fn smart_categories_of(id: &GameId, cx: &App) -> Vec<(String, String)
 struct SmartMenuEntry {
     id: String,
     name: String,
-    icon: IconName,
+    icon: irori_ui::categories::CategoryIcon,
     member: bool,
 }
 

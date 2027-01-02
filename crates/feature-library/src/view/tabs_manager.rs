@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 use gpui_kit::{div, rems};
 use irori_services::CategoryRef;
+use irori_ui::categories::CategoryIcon;
 use irori_ui::components::context_game::menu_banner;
 use irori_ui::i18n::t;
 use irori_ui::models;
@@ -28,7 +29,7 @@ use crate::views::{self, TabKey};
 #[derive(Clone)]
 pub struct DraggedTab {
     pub(super) key: TabKey,
-    pub(super) icon: IconName,
+    pub(super) icon: CategoryIcon,
     pub(super) tint: Option<Hsla>,
     pub(super) label: SharedString,
 }
@@ -80,9 +81,9 @@ pub(super) fn preset_for_tab(key: &TabKey) -> Option<PresetChip> {
 fn tab_icon_and_label(
     key: &TabKey,
     user: &irori_services::UserData,
-) -> Option<(IconName, SharedString)> {
+) -> Option<(CategoryIcon, SharedString)> {
     if let Some(preset) = preset_for_tab(key) {
-        return Some((preset.icon(), preset.label()));
+        return Some((CategoryIcon::Lucide(preset.icon()), preset.label()));
     }
     match key {
         TabKey::Collection(id) => {
@@ -132,7 +133,7 @@ pub(super) fn append_tab_management_items(
     let saved = views::saved_views(cx).read(cx).views().clone();
     let user = models(cx).library.read(cx).user.clone();
     let col_tabs = views::all_collection_tabs(&user);
-    let hidden: Vec<(TabKey, IconName, SharedString)> = hidden_tab_keys(&saved, &col_tabs)
+    let hidden: Vec<(TabKey, CategoryIcon, SharedString)> = hidden_tab_keys(&saved, &col_tabs)
         .into_iter()
         .filter_map(|k| tab_icon_and_label(&k, &user).map(|(icon, label)| (k, icon, label)))
         .collect();
@@ -485,7 +486,7 @@ mod tests {
     fn dragged_tab_sidebar_pin_resolves_presets_and_collections() {
         let dragged = |key: TabKey| DraggedTab {
             key,
-            icon: IconName::Folder,
+            icon: CategoryIcon::Lucide(IconName::Folder),
             tint: None,
             label: "Tab".into(),
         };

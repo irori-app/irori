@@ -14,6 +14,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::{GameInfo, StatusKind};
+use irori_ui::categories::CategoryIcon;
 use irori_ui::components::{GameCover, Pill, PillTone, StoreLogo, pill_div};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -54,8 +55,8 @@ pub(crate) fn tone_for_row(row: &Row, cx: &App) -> Hsla {
 }
 
 /// Circular tinted icon halo used across rows, preview headers, and empty state.
-pub(crate) fn icon_halo(icon: IconName, tone: Hsla, size_rem: f32, cx: &App) -> AnyElement {
-    irori_ui::surface::icon_halo(icon, tone, rems(size_rem), cx)
+pub(crate) fn icon_halo(icon: CategoryIcon, tone: Hsla, size_rem: f32, cx: &App) -> AnyElement {
+    irori_ui::surface::icon_halo_for(icon.into_icon(), tone, rems(size_rem), cx)
         .border_1()
         .border_color(tone.opacity(0.28))
         .into_any_element()
@@ -387,7 +388,12 @@ pub(super) fn empty_state(
         .gap_3()
         .items_center()
         .justify_center()
-        .child(icon_halo(IconName::SearchX, muted, 2.6, cx))
+        .child(icon_halo(
+            CategoryIcon::Lucide(IconName::SearchX),
+            muted,
+            2.6,
+            cx,
+        ))
         .child(
             div()
                 .text_sm()

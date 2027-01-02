@@ -197,9 +197,45 @@ pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// A resolved collection or system shelf icon: either a Lucide glyph or one of
+/// the 67 bundled 24x24 monochrome console icons (`icons/consoles/<id>.svg`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CategoryIcon {
+    Lucide(IconName),
+    System(&'static str),
+}
+
+impl CategoryIcon {
+    /// Convert into a renderable GPUI [`Icon`] that honors `.xsmall()`,
+    /// `.small()`, `.size(...)`, and `.text_color(...)`.
+    pub fn into_icon(self) -> Icon {
+        match self {
+            Self::Lucide(name) => Icon::new(name),
+            Self::System(id) => Icon::empty().path(format!("icons/consoles/{id}.svg")),
+        }
+    }
+}
+
+impl From<CategoryIcon> for Icon {
+    fn from(value: CategoryIcon) -> Self {
+        value.into_icon()
+    }
+}
+
+impl From<IconName> for CategoryIcon {
+    fn from(value: IconName) -> Self {
+        Self::Lucide(value)
+    }
+}
+
 /// Circular colored icon halo (`tone.opacity(0.16)` circle + contrast-checked icon)
 /// shared by toasts, tour balloons, popovers, and status banners.
 pub fn icon_halo(icon: IconName, tone: Hsla, diameter: Rems, cx: &App) -> Div {
+    icon_halo_for(Icon::new(icon), tone, diameter, cx)
+}
+
+/// Circular colored icon halo accepting any [`Icon`] (Lucide, store mark, or console icon).
+pub fn icon_halo_for(icon: Icon, tone: Hsla, diameter: Rems, cx: &App) -> Div {
     let theme = cx.theme();
     let fg = legible(tone, &[theme.popover, theme.secondary], ICON_CONTRAST, cx);
     let icon_size = diameter * 0.52;
@@ -211,7 +247,7 @@ pub fn icon_halo(icon: IconName, tone: Hsla, diameter: Rems, cx: &App) -> Div {
         .size(diameter)
         .rounded_full()
         .bg(tone.opacity(0.16))
-        .child(Icon::new(icon).size(icon_size).text_color(fg))
+        .child(icon.size(icon_size).text_color(fg))
 }
 
 /// Compact rounded squircle icon button with a translucent hover wash.

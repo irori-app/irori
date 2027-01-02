@@ -107,6 +107,17 @@ fn irori_assets_loads_bundled_lucide_store_system_and_brand_icons() {
         );
     }
 
+    let console_ids = console_icons::all_ids();
+    assert_eq!(console_ids.len(), 67);
+    for id in console_ids {
+        let path = format!("icons/consoles/{id}.svg");
+        let loaded = assets.load(&path).expect("console load");
+        assert!(
+            loaded.is_some_and(|b| !b.is_empty()),
+            "missing embedded console icon {id}"
+        );
+    }
+
     for brand in [
         "icons/brand/mark.svg",
         "icons/brand/wordmark.svg",
@@ -124,6 +135,7 @@ fn icon_overlay_store_overrides_all_categories_and_falls_back_cleanly_while_tray
     let lucide_path = IconName::Play.path();
     let store_path = "icons/stores/steam.svg";
     let system_path = "icons/systems/snes.svg";
+    let console_path = "icons/consoles/snes.svg";
     let brand_paths = [
         "icons/brand/mark.svg",
         "icons/brand/wordmark.svg",
@@ -137,6 +149,7 @@ fn icon_overlay_store_overrides_all_categories_and_falls_back_cleanly_while_tray
         .into_owned();
     let orig_store = assets.load(store_path).unwrap().unwrap().into_owned();
     let orig_system = assets.load(system_path).unwrap().unwrap().into_owned();
+    let orig_console = assets.load(console_path).unwrap().unwrap().into_owned();
     let orig_brand: Vec<Vec<u8>> = brand_paths
         .iter()
         .map(|p| assets.load(p).unwrap().unwrap().into_owned())
@@ -151,6 +164,7 @@ fn icon_overlay_store_overrides_all_categories_and_falls_back_cleanly_while_tray
         ("icons/stores/steam.svg", CUSTOM_SVG),
         ("icons/stores/epic.svg", CUSTOM_SVG),
         ("icons/systems/snes.svg", CUSTOM_SVG),
+        ("icons/consoles/snes.svg", CUSTOM_SVG),
         ("icons/brand/mark.svg", CUSTOM_SVG),
         ("icons/brand/wordmark.svg", CUSTOM_SVG),
         ("icons/brand/protondb.svg", CUSTOM_SVG),
@@ -186,6 +200,10 @@ fn icon_overlay_store_overrides_all_categories_and_falls_back_cleanly_while_tray
         assets.load(system_path).unwrap().as_deref(),
         Some(CUSTOM_SVG)
     );
+    assert_eq!(
+        assets.load(console_path).unwrap().as_deref(),
+        Some(CUSTOM_SVG)
+    );
     for p in brand_paths {
         assert_eq!(assets.load(p).unwrap().as_deref(), Some(CUSTOM_SVG));
     }
@@ -206,6 +224,10 @@ fn icon_overlay_store_overrides_all_categories_and_falls_back_cleanly_while_tray
     assert_eq!(
         assets.load(store_path).unwrap().as_deref(),
         Some(orig_store.as_slice())
+    );
+    assert_eq!(
+        assets.load(console_path).unwrap().as_deref(),
+        Some(orig_console.as_slice())
     );
     assert_eq!(
         assets.load(system_path).unwrap().as_deref(),

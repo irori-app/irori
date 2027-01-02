@@ -73,6 +73,7 @@ pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
     segmented_track, select_row, switch_row, tonal_pill_surface,
 };
+pub use irori_engines::console_icons;
 pub use irori_ui_kit::components::controller_hint_bar::{
     ControllerHintItem, controller_hint_bar, desktop_hint_bar,
 };

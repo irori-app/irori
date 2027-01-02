@@ -21,6 +21,7 @@ use gpui_kit::{
     Window, canvas, div, point, px, rems, transparent_black,
 };
 use irori_services::CategoryRef;
+use irori_ui::categories::CategoryIcon;
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -47,7 +48,7 @@ struct ViewTabSpec {
     debug_id: Option<SharedString>,
     tab_key: TabKey,
     label: SharedString,
-    icon: IconName,
+    icon: CategoryIcon,
     tint: Option<Hsla>,
     selected: bool,
     selected_bg_alpha: f32,
@@ -410,7 +411,7 @@ impl LibraryView {
                             menu: simple_menu(tab_key.clone()),
                             tab_key,
                             label: preset.label(),
-                            icon: preset.icon(),
+                            icon: CategoryIcon::Lucide(preset.icon()),
                             tint: None,
                             selected,
                             selected_bg_alpha: 0.16,

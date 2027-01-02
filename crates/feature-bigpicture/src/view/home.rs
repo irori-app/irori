@@ -126,7 +126,7 @@ impl BigPictureView {
 
     /// Shelf title row (icon, bold name, muted `· count`) shared by Shelves and Wall.
     pub(super) fn shelf_heading(
-        icon: IconName,
+        icon: irori_ui::categories::CategoryIcon,
         tint: Option<Hsla>,
         title: SharedString,
         count: usize,
