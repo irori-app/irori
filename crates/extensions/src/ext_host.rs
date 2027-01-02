@@ -621,8 +621,9 @@ impl ExtHostManager {
             "inv:{}",
             self.next_invocation_seq.fetch_add(1, Ordering::Relaxed)
         );
+        let caps_opt = self.host_capabilities();
         let _gesture = with_gesture
-            .then(|| self.host_capabilities())
+            .then_some(caps_opt.as_ref())
             .flatten()
             .map(|c| c.gestures().grant(id, &inv_id));
         let _budget = acquired.handle.client.begin_invocation(&inv_id);
@@ -632,14 +633,24 @@ impl ExtHostManager {
         }
         let call_res = tokio::select! {
             biased;
-            () = cancel.cancelled() => return Err(CallCancelledError.into()),
+            () = cancel.cancelled() => {
+                if let Some(c) = &caps_opt {
+                    c.http_broker().clear_invocation(&inv_id);
+                }
+                return Err(CallCancelledError.into());
+            }
             res = acquired.handle.client.call("hook.invoke", params, rpc_timeout_for(timeout_ms)) => res,
         };
+        if let Some(c) = &caps_opt {
+            c.http_broker().clear_invocation(&inv_id);
+        }
         match call_res {
             Ok(v) => self.pool.decode_hook(&acquired.handle, v),
             Err(rpc_err) => {
                 let (broken, err) = classify_rpc_error(rpc_err);
-                let tripped = self.record_failure(id);
+                let unreachable =
+                    !broken && crate::hooks::metadata_v2::is_unreachable_error(&format!("{err:#}"));
+                let tripped = !unreachable && self.record_failure(id);
                 if broken {
                     tracing::warn!(
                         ext_id = id,

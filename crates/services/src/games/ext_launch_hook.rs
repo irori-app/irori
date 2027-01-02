@@ -20,15 +20,9 @@ impl LaunchHook for ExtensionLaunchHook {
         g: &GameInfo,
         env: &mut BTreeMap<String, String>,
     ) {
+        let sb = b.sandbox_of(id).is_enabled();
         self.0
-            .apply_wine(
-                &b.ext_host,
-                &b.bus,
-                id,
-                &g.title,
-                b.sandbox_of(id).is_enabled(),
-                env,
-            )
+            .apply_wine(&b.ext_host, &b.bus, id, &g.title, sb, env)
             .await;
     }
     async fn before_spawn(&self, b: &Backend, id: &GameId, t: &str, _: &App, _: &Gs, sb: bool) {
@@ -38,11 +32,9 @@ impl LaunchHook for ExtensionLaunchHook {
         self.0.take_veto(id)
     }
     async fn on_session_finished(&self, b: &Backend, id: &GameId, title: &str, _: &Gs, _: bool) {
+        let req = LaunchAfterRequest::from_game(id, title);
         b.ext_host
-            .run_launch_after(
-                &LaunchAfterRequest::from_game(id, title),
-                irori_core::CancellationToken::new(),
-            )
+            .run_launch_after(&req, irori_core::CancellationToken::new())
             .await;
     }
 }

@@ -29,6 +29,7 @@ pub fn run_scoped_call(
         "data access revoked"
     );
     let (rb, wb) = permission_scope_bits(&ctx.manifest.permissions);
+    let caps = ext_host.host_capabilities();
     super::execute_scoped(
         userdata,
         lib,
@@ -40,6 +41,7 @@ pub fn run_scoped_call(
             hash: irori_extensions::sha256_hex,
             running,
             selected_keys: selected,
+            files: caps.as_ref().map(|c| c.files().as_ref()),
         },
     )
 }

@@ -526,6 +526,14 @@ async fn set_timeout_turn_budget_irori_on_and_text_date_helpers_work() {
                         for (let i = 0; i < 40; i++) setTimeout(() => {}, 1000);
                         return { ok: true };
                     }
+                    if (p.mode === "html") {
+                        const doc = irori.html.parse('<div id="c"><h2 data-x="ok">Hi &amp; Bye</h2><ul><li class="r">A</li><li class="r">B</li></ul></div>');
+                        return {
+                            h: doc.text('#c > h2'),
+                            attr: doc.attr('h2[data-x]', 'data-x'),
+                            rows: doc.all('li.r').map((el) => el.text()),
+                        };
+                    }
                     return {
                         clean: irori.text.cleanTitle("Hades™ [Fit] (2020)"),
                         facet: irori.text.facetKey("Pokémon: Scarlet™"),
@@ -568,6 +576,15 @@ async fn set_timeout_turn_budget_irori_on_and_text_date_helpers_work() {
             assert_eq!(helpers["d2"]["iso"], "2022-10-07");
             assert_eq!(helpers["d3"], Value::Null);
             assert_eq!(helpers["d4"], Value::Null);
+
+            // Read-only HTML/XML parser inside ext-host
+            let html = reg
+                .invoke_hook("community.sdk", "metadata.resolve", &json!({"mode": "html"}), None, Some(2000), None)
+                .await
+                .unwrap();
+            assert_eq!(html["h"], "Hi & Bye");
+            assert_eq!(html["attr"], "ok");
+            assert_eq!(html["rows"], json!(["A", "B"]));
 
             // setTimeout clamps delay < 100ms up to >= 100ms
             let timer = reg

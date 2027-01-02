@@ -53,10 +53,12 @@ pub use hooks::{
     LaunchBeforeRequest, MetadataResolveRequest,
 };
 pub use host_api::{
-    ConfinedFsCapability, ConfinedFsPolicy, ExtensionStorageLayout, FsDirEntry, FsReadResult,
-    FsStatResult, HostCapabilities, KV_PAGE_SIZE, KvStore, LaunchConfirmHook, MAX_FS_LIST_ENTRIES,
-    MAX_FS_READ_BYTES, MAX_KV_DB_BYTES, MediatedHttpRequest, MediatedHttpResponse,
-    OptionalPermissionPrompt, SecretsStore, SettingsResolver, UninstallSummary,
+    BrowserOpenHook, ConfinedFsCapability, ConfinedFsPolicy, EmulatorsProvider,
+    ExtensionStorageLayout, FileHandleGrant, FileHandleStore, FilePickerHook, FsDirEntry,
+    FsReadResult, FsStatResult, HostCapabilities, HttpBroker, KV_PAGE_SIZE, KvStore,
+    LaunchConfirmHook, MAX_FS_LIST_ENTRIES, MAX_FS_READ_BYTES, MAX_KV_DB_BYTES,
+    MediatedHttpRequest, MediatedHttpResponse, OAuthCallbackHook, OptionalPermissionPrompt,
+    SaveAsHook, SecretsStore, SettingsResolver, UiRpcHook, UninstallSummary,
     build_mediated_http_client, mediated_fetch, sanitize_error_message,
 };
 pub use inventory::{

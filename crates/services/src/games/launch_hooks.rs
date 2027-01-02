@@ -13,87 +13,73 @@ use crate::extensions::SessionHandle;
 
 impl Backend {
     pub(super) async fn run_before_prepare_hooks(&self, id: &GameId) {
-        for hook in self.extensions.launch_hooks() {
-            hook.before_prepare(self, id).await;
+        for h in self.extensions.launch_hooks() {
+            h.before_prepare(self, id).await;
         }
     }
-
     pub(super) async fn run_apply_wine_env_hooks(
         &self,
         id: &GameId,
-        game: &GameInfo,
+        g: &GameInfo,
         env: &mut BTreeMap<String, String>,
     ) {
-        for hook in self.extensions.launch_hooks() {
-            hook.apply_wine_env(self, id, game, env).await;
+        for h in self.extensions.launch_hooks() {
+            h.apply_wine_env(self, id, g, env).await;
         }
     }
-
     pub(super) async fn run_deploy_before_launch_hooks(
         &self,
         id: &GameId,
-        game: &GameInfo,
-        log_file: &Path,
+        g: &GameInfo,
+        log: &Path,
     ) -> Result<bool> {
         let mut mods = false;
-        for hook in self.extensions.launch_hooks() {
-            if hook.deploy_before_launch(self, id, game, log_file).await? {
-                mods = true;
-            }
+        for h in self.extensions.launch_hooks() {
+            mods |= h.deploy_before_launch(self, id, g, log).await?;
         }
         Ok(mods)
     }
-
     pub(super) async fn run_restore_after_launch_hooks(&self, id: &GameId, title: &str) {
-        for hook in self.extensions.launch_hooks() {
-            hook.restore_after_launch(self, id, title).await;
+        for h in self.extensions.launch_hooks() {
+            h.restore_after_launch(self, id, title).await;
         }
     }
-
     pub(super) async fn run_before_spawn_hooks(
         &self,
         id: &GameId,
         title: &str,
         app: &AppSettings,
-        settings: &GameSettings,
-        sandbox: Option<SandboxSettings>,
+        s: &GameSettings,
+        sb: Option<SandboxSettings>,
     ) {
-        let sandboxed = super::sandbox_spawn::uses_sandbox_account(sandbox);
-        for hook in self.extensions.launch_hooks() {
-            hook.before_spawn(self, id, title, app, settings, sandboxed)
-                .await;
+        let sb_on = super::sandbox_spawn::uses_sandbox_account(sb);
+        for h in self.extensions.launch_hooks() {
+            h.before_spawn(self, id, title, app, s, sb_on).await;
         }
     }
-
     pub(super) async fn run_before_spawn_or_veto(
         &self,
         id: &GameId,
         store: &crate::DynStore,
         title: &str,
-        (app, settings, sandbox, mods): (
-            &AppSettings,
-            &GameSettings,
-            Option<SandboxSettings>,
-            bool,
-        ),
+        (app, s, sb, mods): (&AppSettings, &GameSettings, Option<SandboxSettings>, bool),
     ) -> Result<()> {
-        self.run_before_spawn_hooks(id, title, app, settings, sandbox)
-            .await;
-        if let Some((ext_id, reason)) = self
+        self.run_before_spawn_hooks(id, title, app, s, sb).await;
+        let Some((ext_id, reason)) = self
             .extensions
             .launch_hooks()
             .into_iter()
             .find_map(|h| h.take_launch_veto(id))
-        {
-            if mods {
-                self.run_restore_after_launch_hooks(id, title).await;
-            }
-            if let Err(ae) = store.after_exit(&id.app_name, 0).await {
-                tracing::warn!("after vetoed {id}: {ae:#}");
-            }
-            anyhow::bail!("Launch cancelled by extension '{ext_id}': {reason}");
+        else {
+            return Ok(());
+        };
+        if mods {
+            self.run_restore_after_launch_hooks(id, title).await;
         }
-        Ok(())
+        if let Err(ae) = store.after_exit(&id.app_name, 0).await {
+            tracing::warn!("after vetoed {id}: {ae:#}");
+        }
+        anyhow::bail!("Launch cancelled by extension '{ext_id}': {reason}")
     }
 
     pub(super) async fn run_spawn_failed_hooks(&self, id: &GameId) {

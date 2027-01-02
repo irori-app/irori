@@ -55,6 +55,16 @@ fn built(
     client
 }
 
+/// Shared `rustls` crypto provider (`ring`) for workspace TLS configurations.
+pub fn default_tls_crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    // Keep ring until an intentional migration to aws-lc-rs is planned.
+    #[allow(
+        deprecated,
+        reason = "upstream API retained until next major dependency bump"
+    )]
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 /// Build a `rustls` client configuration backed by the operating system's
 /// native certificate verifier (Windows CryptoAPI, macOS Security.framework,
 /// Linux native roots + webpki) using the `ring` crypto provider.
@@ -67,12 +77,7 @@ fn platform_tls_config() -> Option<rustls::ClientConfig> {
     static CONFIG: std::sync::OnceLock<Option<rustls::ClientConfig>> = std::sync::OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            // Keep ring until an intentional migration to aws-lc-rs is planned.
-            #[allow(
-                deprecated,
-                reason = "upstream API retained until next major dependency bump"
-            )]
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let provider = default_tls_crypto_provider();
             match rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
                 .and_then(|b| b.with_platform_verifier())

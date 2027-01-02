@@ -14,17 +14,30 @@ fn tracker(b: &Backend) -> std::sync::Arc<Mutex<ExtensionDownloadTracker>> {
     b.get_or_init_extension(Mutex::<ExtensionDownloadTracker>::default)
 }
 
-pub(crate) fn release_extension_pause(b: &Backend, ext_id: &str) {
-    if !tracker(b).lock().release_pause(ext_id) || !b.is_online() {
-        return;
-    }
+fn apply_pause(b: &Backend, pause: bool) {
     let mut q = b.downloads.lock();
-    if q.paused && !q.active.is_empty() {
+    if pause {
+        q.pause_running();
+    } else {
         q.paused = false;
-        q.save();
-        drop(q);
-        b.emit_queue_changed();
+    }
+    q.save();
+    drop(q);
+    b.emit_queue_changed();
+    if !pause {
         b.downloads_wake.notify_one();
+    }
+}
+
+pub(crate) fn release_extension_pause(b: &Backend, ext_id: &str) {
+    if tracker(b).lock().release_pause(ext_id) && b.is_online() {
+        let should = {
+            let q = b.downloads.lock();
+            q.paused && !q.active.is_empty()
+        };
+        if should {
+            apply_pause(b, false);
+        }
     }
 }
 
@@ -54,35 +67,27 @@ pub(super) async fn dispatch(
         DownloadRoute::Control { pause } => {
             let (ext, b2) = (ctx.key.ext_id, b.clone());
             b.spawn_blocking(move || {
-                let mut q = b2.downloads.lock();
-                let ok = q
-                    .active
-                    .iter()
-                    .all(|i| !b2.is_extension_download_held(&i.id.runner))
-                    && q.running
-                        .as_ref()
-                        .is_none_or(|r| !matches!(r.stop, Some(StopReason::Cancel { .. })));
-                let st = tracker(&b2);
-                let mut tr = st.lock();
-                let (reply, next) = bridge::evaluate_download_control(
-                    &mut tr,
-                    (ext.as_str(), pause, b2.is_online(), q.paused, ok),
-                    &q.active,
-                    &b2.library(),
-                    &b2.userdata.snapshot(),
-                )?;
+                let (reply, next) = {
+                    let q = b2.downloads.lock();
+                    let ok = q
+                        .active
+                        .iter()
+                        .all(|i| !b2.is_extension_download_held(&i.id.runner))
+                        && q.running
+                            .as_ref()
+                            .is_none_or(|r| !matches!(r.stop, Some(StopReason::Cancel { .. })));
+                    let st = tracker(&b2);
+                    let mut tr = st.lock();
+                    bridge::evaluate_download_control(
+                        &mut tr,
+                        (ext.as_str(), pause, b2.is_online(), q.paused, ok),
+                        &q.active,
+                        &b2.library(),
+                        &b2.userdata.snapshot(),
+                    )?
+                };
                 if let Some(p) = next {
-                    if p {
-                        q.pause_running();
-                    } else {
-                        q.paused = false;
-                    }
-                    q.save();
-                    drop((tr, q));
-                    b2.emit_queue_changed();
-                    if !p {
-                        b2.downloads_wake.notify_one();
-                    }
+                    apply_pause(&b2, p);
                 }
                 Ok(reply)
             })

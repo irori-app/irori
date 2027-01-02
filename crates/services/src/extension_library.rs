@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, ensure};
-use irori_core::Event;
+use irori_core::{Event, RemoveArgs, Runner};
 use irori_extensions::ReverseRpcContext;
 use irori_services_userdata::extension_library::{
     self as data, Operation,
@@ -30,14 +30,11 @@ pub(super) fn bind(b: &Backend) {
             }
         }
     });
-    bridge::bind_host_callbacks(
-        &b.ext_host,
-        on_sig,
-        Arc::new(move |ctx, m, p| {
-            let b = w.upgrade().map(Backend);
-            Box::pin(async move { dispatch(b.context("library closed")?, ctx, m, p).await })
-        }),
-    );
+    let on_lib: irori_extensions::host_api::library::LibraryHandler = Arc::new(move |ctx, m, p| {
+        let b = w.upgrade().map(Backend);
+        Box::pin(async move { dispatch(b.context("library closed")?, ctx, m, p).await })
+    });
+    bridge::bind_host_callbacks(&b.ext_host, on_sig, on_lib);
 }
 
 async fn dispatch(b: Backend, ctx: ReverseRpcContext, m: String, p: Value) -> Result<Value> {
@@ -49,7 +46,40 @@ async fn dispatch(b: Backend, ctx: ReverseRpcContext, m: String, p: Value) -> Re
         return crate::extension_downloads::dispatch(b, ctx, &m, p).await;
     }
     if m.starts_with("host.launch.") {
-        return dispatch_launch(b, ctx, &m, p).await;
+        let action = {
+            let r = b.running.lock();
+            let sess = r.iter().map(|(id, s)| (id, s.started.elapsed().as_secs()));
+            bridge::prepare_launch_action(
+                &ctx,
+                &m,
+                &p,
+                sess,
+                &b.library(),
+                &b.userdata.snapshot(),
+                b.ext_host
+                    .host_capabilities()
+                    .and_then(|c| c.launch_confirm_hook()),
+            )?
+        };
+        return match action {
+            LaunchAction::Reply(v) => Ok(v),
+            LaunchAction::Start { id, key } => {
+                ensure!(!b.is_running(&id), "game is already running");
+                let _game = b.installed_game(&id)?;
+                let b2 = b.clone();
+                b.spawn(async move {
+                    if let Err(e) = b2.launch(&id, None, Vec::new()).await {
+                        tracing::warn!("launch.start {id}: {e:#}");
+                    }
+                });
+                Ok(json!({ "started": true, "key": key }))
+            }
+            LaunchAction::Stop { id, key } => {
+                ensure!(b.is_running(&id), "game is not running");
+                b.stop(&id).await?;
+                Ok(json!({ "stopped": true, "key": key }))
+            }
+        };
     }
     let (b2, ext_id, op_m) = (b.clone(), ctx.key.ext_id.clone(), m.clone());
     let op = b
@@ -118,44 +148,20 @@ async fn finish_op(b: &Backend, ext_id: &str, op_m: &str, op: Operation) -> Resu
             }
             Ok(reply)
         }
-    }
-}
-
-async fn dispatch_launch(b: Backend, ctx: ReverseRpcContext, m: &str, p: Value) -> Result<Value> {
-    let action = {
-        let r = b.running.lock();
-        let sess = r.iter().map(|(id, s)| (id, s.started.elapsed().as_secs()));
-        let confirm = b
-            .ext_host
-            .host_capabilities()
-            .and_then(|c| c.launch_confirm_hook());
-        bridge::prepare_launch_action(
-            &ctx,
-            m,
-            &p,
-            sess,
-            &b.library(),
-            &b.userdata.snapshot(),
-            confirm,
-        )?
-    };
-    match action {
-        LaunchAction::Reply(v) => Ok(v),
-        LaunchAction::Start { id, key } => {
-            ensure!(!b.is_running(&id), "game is already running");
-            let _game = b.installed_game(&id)?;
-            let b2 = b.clone();
-            b.spawn(async move {
-                if let Err(e) = b2.launch(&id, None, Vec::new()).await {
-                    tracing::warn!("launch.start {id}: {e:#}");
-                }
-            });
-            Ok(json!({ "started": true, "key": key }))
+        Operation::AddLocal { title, path, label } => {
+            let id = b.web.register_extension_local(title.clone(), path).await?;
+            let undo_id = data::record_local_add_undo(ext_id, &label, &id.app_name)?;
+            Ok(json!({ "id": id.app_name, "key": id.key(), "title": title, "undo_id": undo_id }))
         }
-        LaunchAction::Stop { id, key } => {
-            ensure!(b.is_running(&id), "game is not running");
-            b.stop(&id).await?;
-            Ok(json!({ "stopped": true, "key": key }))
+        Operation::RemoveLocal {
+            app_name,
+            undo_id,
+            label,
+        } => {
+            if let Some(st) = b.store(&Runner::Sideload) {
+                st.uninstall(&app_name, RemoveArgs::default()).await?;
+            }
+            Ok(json!({ "undone": true, "id": undo_id, "label": label }))
         }
     }
 }

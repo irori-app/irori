@@ -115,6 +115,7 @@
         applyBatch: 'apply_batch',
         undo: 'undo',
         undoList: 'undo_list',
+        setArt: 'set_art',
         findByPath: 'find_by_path',
         addLocal: 'add_local',
         removeGame: 'remove_game',
@@ -253,6 +254,194 @@
         }),
         text: Object.freeze({ cleanTitle, facetKey, sanitizeFilename }),
         date: Object.freeze({ parse: parseDate }),
+        html: Object.freeze({
+            parse(raw) {
+                if (typeof raw !== 'string') throw new TypeError('html.parse requires a string');
+                if (raw.length > 4 * 1024 * 1024) throw new RangeError('HTML document exceeds 4 MiB');
+                const VOID = { area:1, base:1, br:1, col:1, embed:1, hr:1, img:1, input:1, link:1, meta:1, param:1, source:1, track:1, wbr:1 };
+                const ENT = { amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", nbsp:' ', copy:'\u00a9', reg:'\u00ae', trade:'\u2122', ndash:'\u2013', mdash:'\u2014' };
+                const dec = (s) => s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (m, g) => {
+                    if (g[0] === '#') {
+                        const n = g[1] === 'x' || g[1] === 'X' ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10);
+                        return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+                    }
+                    return ENT[g.toLowerCase()] || m;
+                });
+                const root = { tag: '#root', attrs: Object.create(null), children: [], parent: null, text: '' };
+                const stack = [root];
+                let nodes = 0, i = 0, n = raw.length;
+                const pushText = (t) => {
+                    if (!t) return;
+                    const p = stack[stack.length - 1];
+                    p.children.push({ tag: '#text', attrs: Object.create(null), children: [], parent: p, text: dec(t) });
+                };
+                while (i < n) {
+                    const lt = raw.indexOf('<', i);
+                    if (lt < 0) { pushText(raw.slice(i)); break; }
+                    if (lt > i) pushText(raw.slice(i, lt));
+                    if (raw.startsWith('<!--', lt)) {
+                        const e = raw.indexOf('-->', lt + 4);
+                        i = e < 0 ? n : e + 3; continue;
+                    }
+                    if (raw.startsWith('<![CDATA[', lt)) {
+                        const e = raw.indexOf(']]>', lt + 9);
+                        pushText(raw.slice(lt + 9, e < 0 ? n : e));
+                        i = e < 0 ? n : e + 3; continue;
+                    }
+                    if (raw[lt + 1] === '!' || raw[lt + 1] === '?') {
+                        const e = raw.indexOf('>', lt + 2);
+                        i = e < 0 ? n : e + 1; continue;
+                    }
+                    let gt = lt + 1, q = '';
+                    while (gt < n && (q || raw[gt] !== '>')) {
+                        const ch = raw[gt++];
+                        if (q) { if (ch === q) q = ''; } else if (ch === '"' || ch === "'") q = ch;
+                    }
+                    const inner = raw.slice(lt + 1, gt).trim();
+                    i = gt < n ? gt + 1 : n;
+                    if (!inner) continue;
+                    if (inner[0] === '/') {
+                        const closing = inner.slice(1).trim().toLowerCase();
+                        for (let k = stack.length - 1; k > 0; k--) {
+                            if (stack[k].tag === closing) { stack.length = k; break; }
+                        }
+                        continue;
+                    }
+                    const selfClose = inner.endsWith('/');
+                    const body = selfClose ? inner.slice(0, -1).trim() : inner;
+                    const tm = /^([A-Za-z][A-Za-z0-9:_-]*)/.exec(body);
+                    if (!tm) continue;
+                    const tag = tm[1].toLowerCase();
+                    if (++nodes > 65536) throw new RangeError('HTML node cap exceeded');
+                    const attrs = Object.create(null);
+                    const ar = /([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+                    ar.lastIndex = tm[0].length;
+                    let am;
+                    while ((am = ar.exec(body)) !== null) {
+                        const val = am[2] !== undefined ? am[2] : am[3] !== undefined ? am[3] : am[4] !== undefined ? am[4] : '';
+                        attrs[am[1].toLowerCase()] = dec(val);
+                    }
+                    if (tag === 'script' || tag === 'style') {
+                        if (!selfClose) {
+                            const closeRe = new RegExp('</' + tag + '\\s*>', 'i');
+                            const cm = closeRe.exec(raw.slice(i));
+                            i = cm ? i + cm.index + cm[0].length : n;
+                        }
+                        continue;
+                    }
+                    const p = stack[stack.length - 1];
+                    const el = { tag, attrs, children: [], parent: p, text: '' };
+                    p.children.push(el);
+                    if (!selfClose && !VOID[tag] && stack.length < 128) stack.push(el);
+                }
+                const textOf = (el) => {
+                    if (el.tag === '#text') return el.text;
+                    let out = '';
+                    const walk = (x) => { for (const c of x.children) { if (c.tag === '#text') out += c.text; else walk(c); } };
+                    walk(el);
+                    return out.replace(/\s+/g, ' ').trim();
+                };
+                const matchSimple = (el, s) => {
+                    if (el.tag === '#root' || el.tag === '#text') return false;
+                    let rest = s.trim();
+                    if (!rest) return false;
+                    const attrs = [];
+                    rest = rest.replace(/\[([^\]]+)\]/g, (_, expr) => {
+                        const m = /^([A-Za-z0-9_.:-]+)(?:\s*([|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?$/.exec(expr.trim());
+                        if (m) attrs.push([m[1].toLowerCase(), m[2] || '', m[3] ?? m[4] ?? m[5] ?? '']);
+                        return '';
+                    });
+                    const classes = [];
+                    let id = null;
+                    rest = rest.replace(/#([A-Za-z0-9_-]+)/g, (_, v) => { id = v; return ''; });
+                    rest = rest.replace(/\.([A-Za-z0-9_-]+)/g, (_, v) => { classes.push(v); return ''; });
+                    const tag = rest.trim().toLowerCase();
+                    if (tag && tag !== '*' && el.tag !== tag) return false;
+                    if (id !== null && el.attrs.id !== id) return false;
+                    if (classes.length) {
+                        const have = String(el.attrs.class || '').split(/\s+/);
+                        for (const c of classes) if (have.indexOf(c) < 0) return false;
+                    }
+                    for (const [k, op, val] of attrs) {
+                        if (!Object.prototype.hasOwnProperty.call(el.attrs, k)) return false;
+                        const actual = el.attrs[k];
+                        if (op === '=' && actual !== val) return false;
+                        if (op === '^=' && !actual.startsWith(val)) return false;
+                        if (op === '$=' && !actual.endsWith(val)) return false;
+                        if (op === '*=' && !actual.includes(val)) return false;
+                    }
+                    return true;
+                };
+                const parseChain = (sel) => {
+                    const tokens = sel.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/).filter(Boolean);
+                    const chain = [];
+                    let direct = false;
+                    for (const t of tokens) {
+                        if (t === '>') { direct = true; continue; }
+                        chain.push([t, direct]); direct = false;
+                    }
+                    return chain;
+                };
+                const matchChain = (el, chain) => {
+                    if (!chain.length || !matchSimple(el, chain[chain.length - 1][0])) return false;
+                    let cur = el;
+                    for (let k = chain.length - 2; k >= 0; k--) {
+                        const [part, _] = chain[k];
+                        const needDirect = chain[k + 1][1];
+                        if (needDirect) {
+                            cur = cur.parent;
+                            if (!cur || !matchSimple(cur, part)) return false;
+                        } else {
+                            let found = null, p = cur.parent;
+                            while (p && p.tag !== '#root') { if (matchSimple(p, part)) { found = p; break; } p = p.parent; }
+                            if (!found) return false;
+                            cur = found;
+                        }
+                    }
+                    return true;
+                };
+                const queryAll = (base, selector) => {
+                    const chains = String(selector || '').split(',').map(parseChain).filter((c) => c.length);
+                    if (!chains.length) return [];
+                    const out = [];
+                    const visit = (x) => {
+                        for (const c of x.children) {
+                            if (c.tag === '#text') continue;
+                            if (chains.some((ch) => matchChain(c, ch))) {
+                                out.push(c);
+                                if (out.length >= 10000) return;
+                            }
+                            visit(c);
+                            if (out.length >= 10000) return;
+                        }
+                    };
+                    visit(base);
+                    return out;
+                };
+                const wrap = (node) => Object.freeze({
+                    tag: node.tag,
+                    attrs: Object.freeze(Object.assign(Object.create(null), node.attrs)),
+                    text(sel) {
+                        if (sel === undefined) return textOf(node);
+                        const hit = queryAll(node, sel)[0];
+                        return hit ? textOf(hit) : null;
+                    },
+                    attr(nameOrSel, attrName) {
+                        if (attrName !== undefined) {
+                            const hit = queryAll(node, nameOrSel)[0];
+                            const k = String(attrName).toLowerCase();
+                            return hit && Object.prototype.hasOwnProperty.call(hit.attrs, k) ? hit.attrs[k] : null;
+                        }
+                        const k = String(nameOrSel || '').toLowerCase();
+                        return Object.prototype.hasOwnProperty.call(node.attrs, k) ? node.attrs[k] : null;
+                    },
+                    all(sel) { return queryAll(node, sel).map(wrap); },
+                    select(sel) { return queryAll(node, sel).map(wrap); },
+                    selectOne(sel) { const h = queryAll(node, sel)[0]; return h ? wrap(h) : null; },
+                });
+                return wrap(root);
+            },
+        }),
     });
 
     return async function(hook, payloadJson) {

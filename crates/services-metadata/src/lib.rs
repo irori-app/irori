@@ -8,6 +8,7 @@
 pub mod animated_art;
 pub mod art_cache;
 pub mod artwork_fill;
+pub mod ext_metadata_v2;
 pub mod facts;
 pub mod gamedb;
 pub mod igdb;

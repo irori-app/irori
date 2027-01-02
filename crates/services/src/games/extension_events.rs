@@ -36,10 +36,12 @@ pub(crate) async fn emit_shutdown(b: &Backend) {
 }
 
 pub(crate) fn emit_downloads_changed(b: &Backend, progress_only: bool) {
-    let q = b.downloads.lock();
-    let lp = |id: &GameId| b.statuses.get(id).and_then(|s| s.progress);
-    let ev = bridge::downloads_event(&q.active, q.paused, progress_only, &lp);
-    drop(q);
+    let ev = {
+        let q = b.downloads.lock();
+        bridge::downloads_event(&q.active, q.paused, progress_only, &|id| {
+            b.statuses.get(id).and_then(|s| s.progress)
+        })
+    };
     emit_ext_event(b, ev);
 }
 
@@ -51,8 +53,13 @@ pub(crate) fn emit(b: &Backend, id: &GameId, change: Change) {
             shareable(gid, &b.library(), &b.userdata.snapshot())
         })
     };
-    let inbox = || b.get_or_init_extension(Mutex::<Inbox>::default);
-    if let Some(t) = enqueue(&b.ext_host, id, change, inbox, vis) {
+    if let Some(t) = enqueue(
+        &b.ext_host,
+        id,
+        change,
+        || b.get_or_init_extension(Mutex::<Inbox>::default),
+        vis,
+    ) {
         b.spawn(t);
     }
     let ok = shareable(id, &b.library(), &b.userdata.snapshot());

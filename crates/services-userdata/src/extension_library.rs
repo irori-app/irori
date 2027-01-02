@@ -7,6 +7,7 @@ use irori_file_achievements::index::Unlock;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+pub(crate) mod art_local;
 pub(crate) mod batch_undo;
 pub mod bridge;
 mod collections;
@@ -38,6 +39,8 @@ pub(crate) const W_ACH: u16 = 128;
 pub(crate) const W_UNLOCKS: u16 = 256;
 pub(crate) const W_PLAYTIME: u16 = 512;
 pub(crate) const W_HIDDEN: u16 = 1024;
+pub(crate) const W_ART: u16 = 2048;
+pub(crate) const W_CREATE_LOCAL: u16 = 4096;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ExtensionScopes {
@@ -82,6 +85,26 @@ pub enum Operation {
         Vec<irori_core::Achievement>,
         bool,
     ),
+    AddLocal {
+        title: String,
+        path: std::path::PathBuf,
+        label: String,
+    },
+    RemoveLocal {
+        app_name: String,
+        undo_id: String,
+        label: String,
+    },
+}
+
+pub fn record_local_add_undo(ext_id: &str, label: &str, app_name: &str) -> Result<String> {
+    batch_undo::ExtensionUndoLedger::push(
+        ext_id,
+        label,
+        batch_undo::UndoKind::LocalGameAdd {
+            app_name: app_name.to_owned(),
+        },
+    )
 }
 
 pub(crate) struct ScopedRequest<'a> {
@@ -92,6 +115,7 @@ pub(crate) struct ScopedRequest<'a> {
     pub hash: fn(&[u8]) -> String,
     pub running: &'a dyn Fn(&GameId) -> bool,
     pub selected_keys: &'a [String],
+    pub files: Option<&'a irori_extensions::FileHandleStore>,
 }
 
 pub fn execute(
@@ -116,6 +140,7 @@ pub fn execute(
             hash,
             running: &check,
             selected_keys: &[],
+            files: None,
         },
     )
 }
@@ -133,6 +158,7 @@ pub(crate) fn execute_scoped(
         hash,
         running,
         selected_keys,
+        files,
     } = req;
     let user = ud.snapshot();
     let reply = |v: Value| Ok(Operation::Reply(v));
@@ -167,10 +193,29 @@ pub(crate) fn execute_scoped(
         "host.library.stats_period" => {
             return reply(query::stats_period(lib, &user, scopes, params)?);
         }
+        "host.library.set_art" => {
+            ensure!(scopes.has_w(W_ART), "missing library.write.art");
+            return reply(art_local::set_art(
+                ud, lib, source, scopes, files, params, hash,
+            )?);
+        }
+        "host.library.add_local" => {
+            ensure!(
+                scopes.has_w(W_CREATE_LOCAL),
+                "missing library.write.create_local"
+            );
+            let (title, path, label) = art_local::prepare_add_local(source, files, params)?;
+            return Ok(Operation::AddLocal { title, path, label });
+        }
+        "host.library.find_by_path" => {
+            return reply(art_local::find_by_path(
+                lib, &user, source, scopes, files, params,
+            )?);
+        }
         "host.library.apply_batch" => {
             return reply(batch_undo::apply_batch(ud, lib, source, scopes, params)?);
         }
-        "host.library.undo" => return reply(batch_undo::undo(ud, source, params)?),
+        "host.library.undo" => return batch_undo::undo(ud, source, params),
         "host.library.undo_list" => {
             return reply(json!({ "entries": batch_undo::ExtensionUndoLedger::list(source)? }));
         }
@@ -219,8 +264,40 @@ pub(crate) fn execute_scoped(
         }
         _ => {}
     }
+    execute_game_scoped(
+        ud,
+        lib,
+        &user,
+        ScopedRequest {
+            source,
+            scopes,
+            method,
+            params,
+            hash,
+            running,
+            selected_keys,
+            files,
+        },
+    )
+}
+
+fn execute_game_scoped(
+    ud: &UserDataService,
+    lib: &LibrarySnapshot,
+    user: &UserData,
+    req: ScopedRequest<'_>,
+) -> Result<Operation> {
+    let ScopedRequest {
+        source,
+        scopes,
+        method,
+        params,
+        hash,
+        running,
+        ..
+    } = req;
     let key = params["key"].as_str().context("game required")?;
-    let (id, game) = query::resolve_visible_game(lib, &user, key, scopes)?;
+    let (id, game) = query::resolve_visible_game(lib, user, key, scopes)?;
     let val = match method {
         "host.library.get" => {
             ensure!(
@@ -228,9 +305,9 @@ pub(crate) fn execute_scoped(
                 "unexpected parameter"
             );
             if scopes.r & (R_ACTIVITY | R_ART | R_NOTES | R_PATHS | R_HIDDEN) != 0 {
-                query::project_scoped(game, &user, scopes, lib.hidden_locked)
+                query::project_scoped(game, user, scopes, lib.hidden_locked)
             } else {
-                project(game, &user)
+                project(game, user)
             }
         }
         "host.library.update" => {
@@ -239,7 +316,7 @@ pub(crate) fn execute_scoped(
             e.commit(ud, &id)?
         }
         "host.collections.list" | "host.categories.list" => {
-            collections::list(&user, key, params.clone())?
+            collections::list(user, key, params.clone())?
         }
         "host.collections.update" | "host.categories.update" => {
             collections::update(ud, &id, params)?
