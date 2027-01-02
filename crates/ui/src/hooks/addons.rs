@@ -65,6 +65,33 @@ pub(crate) type SwapIconOverlayFn = Arc<dyn Fn(Option<IconOverlayStore>, &mut Ap
 pub(crate) type ArmTrialSentinelFn = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
 pub(crate) type ExtensionsManageTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
 pub(crate) type GameCardBadgesFn = Arc<dyn Fn(&GameId, &App) -> Vec<AnyElement>>;
+pub(crate) type LibraryAddMenuFn = Arc<
+    dyn Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut App,
+    ) -> gpui_kit::component::menu::PopupMenu,
+>;
+pub(crate) type LibrarySyncFn = Arc<
+    dyn Fn(
+        &str,
+        Option<&str>,
+        Option<&str>,
+        &[String],
+        &mut App,
+    ) -> (Option<String>, Option<String>, bool),
+>;
+pub(crate) type TriggerMomentFn = Arc<dyn Fn(&str, &str, &mut Window, &mut App)>;
+pub(crate) type ExtGameMenuFn = Arc<
+    dyn Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &GameId,
+        bool,
+        bool,
+        &mut Window,
+        &mut gpui_kit::Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu,
+>;
 
 /// Shell-owned side effects invoked when applying, swapping, or discarding a
 /// declarative pack or trial session.
@@ -124,6 +151,10 @@ pub struct AddonsHooks {
     pub bp_packs_panel: Option<BpPacksPanelFn>,
     pub ensure_ext_collections: Option<EnsureExtCollectionsFn>,
     pub ext_collections_with_rev: Option<ExtCollectionsWithRevFn>,
+    pub library_add_menu: Option<LibraryAddMenuFn>,
+    pub library_sync: Option<LibrarySyncFn>,
+    pub trigger_moment: Option<TriggerMomentFn>,
+    pub ext_game_menu: Option<ExtGameMenuFn>,
     pub pack_apply: PackApplyCallbacks,
 }
 

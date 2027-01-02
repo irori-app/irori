@@ -292,12 +292,95 @@ declare namespace irori {
     "host.fs.stat": { params: { root: string; path: string }; result: FsStatResult };
   }
 
-  export interface HostDataCallMap {
+  export interface HostExtendedCallMap {
     "host.data.set": { params: { key: string; value: unknown }; result: { ok: boolean } };
     "host.data.set_game": { params: { key: string; game_key: string; value: unknown }; result: { ok: boolean } };
     "host.data.set_many": { params: { key: string; values: Record<string, unknown>; replace?: boolean }; result: { ok: boolean } };
     "host.data.publish_list": { params: { key: string; items: unknown[] }; result: { ok: boolean } };
     "host.data.read": { params: { extension: string; key: string; game_key?: string; game_keys?: string[] }; result: unknown };
+    "host.library.query": { params: Record<string, unknown>; result: { total: number; items: VisibleGame[] } };
+    "host.library.selected": { params: Record<string, never>; result: { keys: string[] } };
+    "host.library.stats_period": { params: { days?: number; from?: string; to?: string }; result: Record<string, unknown> };
+    "host.library.apply_batch": { params: { label?: string; updates: Array<Record<string, unknown>> }; result: { undo_id?: string; applied: number } };
+    "host.library.undo": { params: { undo_id?: string }; result: { undone: boolean; label?: string } };
+    "host.library.undo_list": { params: Record<string, never>; result: { entries: Array<{ id: string; label: string; at: string }> } };
+    "host.library.set_art": { params: { key: string; slot: string; handle_id: string; rel_path?: string }; result: { ok: boolean } };
+    "host.library.add_local": { params: { title: string; handle_id: string; rel_path: string; runner?: string }; result: { key: string } };
+    "host.library.find_by_path": { params: { path: string }; result: { keys: string[] } };
+    "host.categories.list": { params: GameWindow; result: { items: string[] } };
+    "host.categories.update": { params: { key: string; category: string; member: boolean }; result: { changed: boolean } };
+    "host.categories.create": { params: { name: string }; result: { created: boolean } };
+    "host.categories.rename": { params: { from: string; to: string }; result: { renamed: boolean } };
+    "host.categories.delete": { params: { name: string }; result: { deleted: boolean } };
+    "host.smart_categories.list": { params: Record<string, never>; result: { items: Array<Record<string, unknown>> } };
+    "host.smart_categories.create": { params: { name: string; rules: Record<string, unknown> }; result: { id: string } };
+    "host.smart_categories.delete": { params: { id: string }; result: { deleted: boolean } };
+    "host.statuses.list": { params: Record<string, never>; result: { items: Array<Record<string, unknown>> } };
+    "host.statuses.create": { params: { id: string; label: string; color?: string }; result: { created: boolean } };
+    "host.sessions.add_batch": { params: { label?: string; sessions: Array<{ key: string; id: string; started: string; seconds: number }> }; result: { added: number; undo_id?: string } };
+    "host.achievements.get_set": { params: { key: string; source?: string }; result: { items: Array<Record<string, unknown>> } };
+    "host.achievements.set_set": { params: { key: string; achievements: Array<Record<string, unknown>> }; result: { count: number } };
+    "host.achievements.update_live": { params: { key: string; updates: Array<Record<string, unknown>> }; result: { updated: number; announced: number } };
+    "host.launch.running": { params: Record<string, never>; result: { games: string[] } };
+    "host.launch.start": { params: { key: string }; result: { started: boolean } };
+    "host.launch.stop": { params: { key: string }; result: { stopped: boolean } };
+    "host.launch.install": { params: { key: string }; result: { started: boolean } };
+    "host.launch.uninstall": { params: { key: string }; result: { started: boolean } };
+    "host.storage.game.get": { params: { game: string; key: string }; result: { value: string | null } };
+    "host.storage.game.set": { params: { game: string; key: string; value: string }; result: { ok: boolean } };
+    "host.storage.game.delete": { params: { game: string; key: string }; result: { deleted: boolean } };
+    "host.storage.game.list": { params: { game: string; prefix?: string }; result: { keys: string[] } };
+    "host.ids.get": { params: { game: string }; result: { id: string | null } };
+    "host.ids.set": { params: { game: string; id: string }; result: { ok: boolean } };
+    "host.ids.delete": { params: { game: string }; result: { deleted: boolean } };
+    "host.ids.find": { params: { id: string }; result: { game: string | null } };
+    "host.ids.list": { params: Record<string, never>; result: { entries: Record<string, string> } };
+    "host.secrets.has": { params: { key: string }; result: { has: boolean } };
+    "host.settings.get": { params: { key: string }; result: { value: unknown } };
+    "host.settings.all": { params: Record<string, never>; result: { values: Record<string, unknown> } };
+    "host.settings.get_secret": { params: { key: string }; result: { value: string | null } };
+    "host.files.pick": { params: { id: string; filters?: string[] }; result: { handle_id: string; name: string } | null };
+    "host.files.save_as": { params: { name: string; content: string; encoding?: "utf8" | "base64" }; result: { saved: boolean } };
+    "host.files.read_text": { params: { handle_id: string; rel_path?: string }; result: { content: string } };
+    "host.files.read_bytes": { params: { handle_id: string; rel_path?: string; offset?: number; length?: number }; result: { data: string; eof: boolean } };
+    "host.files.read_json": { params: { handle_id: string; rel_path?: string }; result: { value: unknown } };
+    "host.files.write_text": { params: { handle_id: string; rel_path?: string; content: string }; result: { bytes: number } };
+    "host.files.mkdir": { params: { handle_id: string; rel_path: string }; result: { ok: boolean } };
+    "host.files.space": { params: { handle_id: string }; result: { available_bytes: number; total_bytes: number } };
+    "host.files.find_programs": { params: { handle_id: string }; result: { items: string[] } };
+    "host.files.trash": { params: { handle_id: string; rel_path?: string }; result: { trashed: boolean } };
+    "host.files.move_dir": { params: { src_handle: string; src_rel?: string; dest_handle: string; dest_name: string }; result: { moved: boolean } };
+    "host.assets.list": { params: Record<string, never>; result: { files: string[] } };
+    "host.assets.read_text": { params: { path: string }; result: { content: string } };
+    "host.assets.read_bytes": { params: { path: string }; result: { data: string } };
+    "host.http.local": { params: HttpFetchRequest & { origin_setting?: string }; result: HttpFetchResponse };
+    "host.auth.web_login": { params: { url: string; session_for?: string }; result: { ok: boolean } };
+    "host.auth.oauth": { params: { url: string; redirect_uri?: string }; result: { url: string; code?: string; state: string; code_verifier: string } };
+    "host.auth.open_browser": { params: { url: string }; result: { opened: boolean } };
+    "host.system.hardware": { params: Record<string, never>; result: { os: string; cpu_threads: number; total_memory_mb: number; gpus: Array<Record<string, unknown>> } };
+    "host.images.palette": { params: { handle_id: string; rel_path?: string }; result: { colors: string[] } };
+    "host.images.render": { params: { width: number; height: number; layers: Array<Record<string, unknown>> }; result: { png_base64: string } };
+    "host.emulators.list": { params: Record<string, never>; result: { items: Array<{ id: string; name: string; systems: string[]; installed: boolean }> } };
+    "host.ext.capabilities": { params: { extension: string }; result: { version: string; data: string[]; commands: string[] } };
+    "host.ext.run": { params: { extension: string; command: string; args?: unknown }; result: unknown };
+    "host.ext.emit": { params: { topic: string; payload: unknown }; result: { delivered: number } };
+    "host.ui.confirm": { params: { title?: string; body?: string; danger?: boolean }; result: { confirmed: boolean } | null };
+    "host.ui.prompt": { params: { title?: string; placeholder?: string; initial?: string }; result: { value: string } | null };
+    "host.ui.choose": { params: { title?: string; items: Array<{ id: string; label: string; detail?: string }> }; result: { id: string } | null };
+    "host.ui.copy": { params: { text: string; label?: string }; result: boolean };
+    "host.ui.notify": { params: { title?: string; message: string; system?: boolean; action?: { label: string; command: string; args?: unknown } }; result: boolean };
+    "host.ui.open_surface": { params: SurfaceFrame & { surfaceId?: string }; result: boolean };
+    "host.ui.view": { params: Record<string, never>; result: { mode: string; sort: string | null; filter: string | null; selectedCount: number } };
+    "host.ui.set_view": { params: { mode?: string; sort?: string; filter?: string; search?: string }; result: boolean };
+    "host.ui.run_action": { params: { action: string }; result: boolean };
+    "host.ui.navigate": { params: { route: string }; result: boolean };
+    "host.ui.capabilities": { params: Record<string, never>; result: Record<string, unknown> };
+    "host.app.info": { params: Record<string, never>; result: { version: string; language: string; mode: string; scheme: string; os: string; route: string } };
+    "host.app.open_metadata_editor": { params: { game_key: string }; result: boolean };
+    "host.app.open_covers": { params: { game_key: string }; result: boolean };
+    "host.app.open_game_settings": { params: { game_key: string }; result: boolean };
+    "host.app.fetch_metadata": { params: { game_key: string }; result: boolean };
+    "host.layout.set_grid_policy": { params: Record<string, unknown>; result: boolean };
   }
 
   export interface StoreDescriptorPayload {
@@ -431,10 +514,10 @@ declare namespace irori {
     handler: (payload: TParams) => TResult | Promise<TResult>,
   ): void;
 
-  export function callHost<M extends keyof (HostCallMap & HostDataCallMap)>(
+  export function callHost<M extends keyof (HostCallMap & HostExtendedCallMap)>(
     method: M,
-    params: (HostCallMap & HostDataCallMap)[M]["params"],
-  ): Promise<(HostCallMap & HostDataCallMap)[M]["result"]>;
+    params: (HostCallMap & HostExtendedCallMap)[M]["params"],
+  ): Promise<(HostCallMap & HostExtendedCallMap)[M]["result"]>;
 
   export function callHost<TResult = unknown>(
     method: string,
@@ -496,12 +579,74 @@ declare namespace irori {
 
   export function on(event: LifecycleEventName, handler: (payload: unknown) => void | Promise<void>): void;
 
+  export namespace library {
+    function list(p?: GameWindow): Promise<{ total: number; items: VisibleGame[] }>;
+    function query(p?: Record<string, unknown>): Promise<{ total: number; items: VisibleGame[] }>;
+    function get(p: { key: string }): Promise<VisibleGame>;
+    function selected(): Promise<{ keys: string[] }>;
+    function statsPeriod(p?: { days?: number; from?: string; to?: string }): Promise<Record<string, unknown>>;
+    function update(p: { key: string; favourite?: boolean; rating?: number }): Promise<{ changed: boolean }>;
+    function applyBatch(p: { label?: string; updates: Array<Record<string, unknown>> }): Promise<{ undo_id?: string; applied: number }>;
+    function undo(p?: { undo_id?: string }): Promise<{ undone: boolean; label?: string }>;
+    function undoList(): Promise<{ entries: Array<{ id: string; label: string; at: string }> }>;
+    function setArt(p: { key: string; slot: string; handle_id: string; rel_path?: string }): Promise<{ ok: boolean }>;
+    function findByPath(p: { path: string }): Promise<{ keys: string[] }>;
+    function addLocal(p: { title: string; handle_id: string; rel_path: string; runner?: string }): Promise<{ key: string }>;
+  }
+  export const games: typeof library;
+  export namespace categories {
+    function list(p?: GameWindow): Promise<{ items: string[] }>;
+    function create(p: { name: string }): Promise<{ created: boolean }>;
+    function rename(p: { from: string; to: string }): Promise<{ renamed: boolean }>;
+    function del(p: { name: string }): Promise<{ deleted: boolean }>;
+    function update(p: { key: string; category: string; member: boolean }): Promise<{ changed: boolean }>;
+  }
+  export namespace smartCategories {
+    function list(): Promise<{ items: Array<Record<string, unknown>> }>;
+    function create(p: { name: string; rules: Record<string, unknown> }): Promise<{ id: string }>;
+  }
+  export namespace achievements {
+    function list(p: GameWindow & { key: string }): Promise<{ total: number; items: LocalUnlock[] }>;
+    function getSet(p: { key: string; source?: string }): Promise<{ items: Array<Record<string, unknown>> }>;
+    function setSet(p: { key: string; achievements: Array<Record<string, unknown>> }): Promise<{ count: number }>;
+    function updateLive(p: { key: string; updates: Array<Record<string, unknown>> }): Promise<{ updated: number; announced: number }>;
+  }
+  export namespace downloads {
+    function list(): Promise<{ paused: boolean; items: DownloadRow[]; truncated: boolean }>;
+    function pause(): Promise<{ paused: boolean; changed: boolean }>;
+    function resume(): Promise<{ paused: boolean; changed: boolean }>;
+  }
+  export namespace files {
+    function pick(p: { id: string; filters?: string[] }): Promise<{ handle_id: string; name: string } | null>;
+    function saveAs(p: { name: string; content: string; encoding?: "utf8" | "base64" }): Promise<{ saved: boolean }>;
+    function readText(p: { handle_id: string; rel_path?: string }): Promise<{ content: string }>;
+    function readBytes(p: { handle_id: string; rel_path?: string; offset?: number; length?: number }): Promise<{ data: string; eof: boolean }>;
+    function readJson(p: { handle_id: string; rel_path?: string }): Promise<{ value: unknown }>;
+    function writeText(p: { handle_id: string; rel_path?: string; content: string }): Promise<{ bytes: number }>;
+    function mkdir(p: { handle_id: string; rel_path: string }): Promise<{ ok: boolean }>;
+    function space(p: { handle_id: string }): Promise<{ available_bytes: number; total_bytes: number }>;
+    function findPrograms(p: { handle_id: string }): Promise<{ items: string[] }>;
+    function trash(p: { handle_id: string; rel_path?: string }): Promise<{ trashed: boolean }>;
+    function moveDir(p: { src_handle: string; src_rel?: string; dest_handle: string; dest_name: string }): Promise<{ moved: boolean }>;
+  }
+  export namespace emulators {
+    function list(): Promise<{ items: Array<{ id: string; name: string; systems: string[]; installed: boolean }> }>;
+  }
+  export namespace http {
+    function fetch(p: HttpFetchRequest): Promise<HttpFetchResponse>;
+    function local(p: HttpFetchRequest & { origin_setting?: string }): Promise<HttpFetchResponse>;
+  }
+  export namespace auth {
+    function webLogin(p: { url: string; session_for?: string }): Promise<{ ok: boolean }>;
+    function oauth(p: { url: string; redirect_uri?: string }): Promise<{ url: string; code?: string; state: string; code_verifier: string }>;
+    function openBrowser(p: { url: string }): Promise<{ opened: boolean }>;
+  }
   export namespace data {
-    function set(key: string, value: unknown): Promise<void>;
-    function setGame(gameKey: string, key: string, value: unknown): Promise<void>;
-    function setMany(entries: Record<string, Record<string, unknown>>, replace?: boolean): Promise<void>;
-    function publishList(key: string, gameKeys: string[]): Promise<void>;
-    function read(extension: string, key: string, gameKeys?: string[]): Promise<unknown>;
+    function set(p: { key: string; value: unknown }): Promise<{ ok: boolean }>;
+    function setGame(p: { key: string; game_key: string; value: unknown }): Promise<{ ok: boolean }>;
+    function setMany(p: { key: string; values: Record<string, unknown>; replace?: boolean }): Promise<{ ok: boolean }>;
+    function publishList(p: { key: string; items: unknown[] }): Promise<{ ok: boolean }>;
+    function read(p: { extension: string; key: string; game_key?: string; game_keys?: string[] }): Promise<unknown>;
   }
 
   export namespace ui {

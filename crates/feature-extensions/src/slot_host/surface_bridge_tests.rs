@@ -62,7 +62,7 @@ fn renders_wizard_surface_controls_charts_and_dispatches_events(cx: &mut gpui_ki
     assert_eq!(
         *events.borrow(),
         vec![
-            ExtSurfaceEvent::Number("limit".into(), Some("set_limit".into()), 15.0),
+            ExtSurfaceEvent::Field("limit".into(), Some("set_limit".into()), json!(15.0)),
             ExtSurfaceEvent::Action("apply".into(), None),
         ]
     );

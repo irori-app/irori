@@ -9,7 +9,8 @@
   "events": [
     "launch.before",
     "game.started",
-    "game.exited"
+    "game.exited",
+    "background.tick"
   ],
   "options": {
     "version": 1,
@@ -25,15 +26,36 @@
           "type": "toggle",
           "default": true
         }
+      },
+      {
+        "id": "veto_when_downloading",
+        "label": {
+          "en": "Block launch while downloads run",
+          "pt_BR": "Bloquear inicio com downloads ativos"
+        },
+        "target": "setting",
+        "control": {
+          "type": "toggle",
+          "default": false
+        }
       }
     ]
   },
   "permissions": {
     "library_read": true,
     "pre_launch_hook": true,
+    "launch": {
+      "observe": true,
+      "hook": true,
+      "veto": true
+    },
+    "background": {
+      "every_secs": 900
+    },
     "game_events": true,
     "downloads_read": true,
     "downloads_control": true,
+    "kv": true,
     "data": [
       {
         "key": "guard_active",

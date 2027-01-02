@@ -352,6 +352,43 @@ fn mock(
         {
             Ok(json!({"ok":true}))
         }
+        "host.data.read" => Ok(if scenario == "empty" {
+            Value::Null
+        } else {
+            json!(75)
+        }),
+        "host.kv.get" | "host.settings.get" | "host.settings.get_secret" => {
+            Ok(json!({"value":null}))
+        }
+        "host.kv.set" | "host.kv.delete" => Ok(json!({"ok":true})),
+        "host.kv.list" => Ok(json!({"keys":[]})),
+        "host.secrets.has" => Ok(json!({"has":false})),
+        "host.settings.all" => Ok(json!({"values":{}})),
+        "host.achievements.get_set" => Ok(json!({"items":[]})),
+        "host.achievements.set_set" => Ok(json!({"count":3})),
+        "host.achievements.update_live" => Ok(json!({"updated":1,"announced":1})),
+        "host.library.query" => {
+            let items = if scenario == "empty" {
+                json!([])
+            } else {
+                json!([{"key":"steam:440","title":"TF2","playtime_mins":15,"is_installed":true}])
+            };
+            Ok(json!({"total":items.as_array().map_or(0, Vec::len),"items":items}))
+        }
+        "host.library.apply_batch" => Ok(json!({"applied":1,"undo_id":"u-mock"})),
+        "host.library.undo" => Ok(json!({"undone":true,"label":"mock"})),
+        "host.library.undo_list" => Ok(json!({"entries":[]})),
+        "host.smart_categories.create" => Ok(json!({"id":"smart-mock"})),
+        "host.emulators.list" => Ok(
+            json!({"items":[{"id":"snes9x","name":"Snes9x","systems":["snes"],"installed":true}]}),
+        ),
+        "host.ext.capabilities" => {
+            Ok(json!({"version":"1.0.0","data":["momentum"],"commands":["refresh"]}))
+        }
+        "host.ext.run" => Ok(json!({"ok":true})),
+        "host.http.local" => {
+            Ok(json!({"status":200,"headers":{"content-type":"text/html"},"body":""}))
+        }
         method if crate::host_api::library::authorized(&ctx.manifest.permissions, method) => {
             crate::host_api::library::fixture(method, &req.params, scenario)
         }

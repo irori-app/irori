@@ -17,90 +17,54 @@ pub(super) fn new(store: Arc<SideloadStore>) -> Arc<dyn SideloadPort> {
     Arc::new(SideloadPortImpl(store))
 }
 
-fn from_platform(p: irori_sideload::SideloadPlatform) -> SideloadPlatform {
-    match p {
-        irori_sideload::SideloadPlatform::Windows => SideloadPlatform::Windows,
-        irori_sideload::SideloadPlatform::Linux => SideloadPlatform::Linux,
-        irori_sideload::SideloadPlatform::Mac => SideloadPlatform::Mac,
-        irori_sideload::SideloadPlatform::Browser => SideloadPlatform::Browser,
-    }
+macro_rules! bidir_enum {
+    ($from:ident, $to:ident, $a:path, $b:path, { $($v:ident $( { $($f:ident),+ } )?),+ $(,)? }) => {
+        fn $from(x: $a) -> $b {
+            match x { $(<$a>::$v $( { $($f),+ } )? => <$b>::$v $( { $($f),+ } )?),+ }
+        }
+        fn $to(x: $b) -> $a {
+            match x { $(<$b>::$v $( { $($f),+ } )? => <$a>::$v $( { $($f),+ } )?),+ }
+        }
+    };
 }
 
-fn to_platform(p: SideloadPlatform) -> irori_sideload::SideloadPlatform {
-    match p {
-        SideloadPlatform::Windows => irori_sideload::SideloadPlatform::Windows,
-        SideloadPlatform::Linux => irori_sideload::SideloadPlatform::Linux,
-        SideloadPlatform::Mac => irori_sideload::SideloadPlatform::Mac,
-        SideloadPlatform::Browser => irori_sideload::SideloadPlatform::Browser,
-    }
+macro_rules! map_app_fields {
+    ($a:ident, $dst:path, $plat:ident, $track:ident) => {
+        $dst {
+            title: $a.title,
+            executable: $a.executable,
+            platform: $plat($a.platform),
+            browser_url: $a.browser_url,
+            custom_user_agent: $a.custom_user_agent,
+            launch_fullscreen: $a.launch_fullscreen,
+            cover_art: $a.cover_art,
+            background_art: $a.background_art,
+            icon_art: $a.icon_art,
+            install_folder: $a.install_folder,
+            launcher_args: $a.launcher_args,
+            description: $a.description,
+            developer: $a.developer,
+            release_date: $a.release_date,
+            genres: $a.genres,
+            launch_link: $a.launch_link,
+            command: $a.command,
+            flatpak_id: $a.flatpak_id,
+            ms_store_aumid: $a.ms_store_aumid,
+            track: $track($a.track),
+            remote_path_hint: $a.remote_path_hint,
+        }
+    };
 }
 
-fn from_track(t: irori_sideload::SessionTrack) -> SessionTrack {
-    match t {
-        irori_sideload::SessionTrack::Auto => SessionTrack::Auto,
-        irori_sideload::SessionTrack::Process { query } => SessionTrack::Process { query },
-        irori_sideload::SessionTrack::Folder { folder } => SessionTrack::Folder { folder },
-    }
-}
-
-fn to_track(t: SessionTrack) -> irori_sideload::SessionTrack {
-    match t {
-        SessionTrack::Auto => irori_sideload::SessionTrack::Auto,
-        SessionTrack::Process { query } => irori_sideload::SessionTrack::Process { query },
-        SessionTrack::Folder { folder } => irori_sideload::SessionTrack::Folder { folder },
-    }
-}
+bidir_enum!(from_platform, to_platform, irori_sideload::SideloadPlatform, SideloadPlatform, { Windows, Linux, Mac, Browser });
+bidir_enum!(from_track, to_track, irori_sideload::SessionTrack, SessionTrack, { Auto, Process { query }, Folder { folder } });
 
 fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
-    SideloadApp {
-        title: a.title,
-        executable: a.executable,
-        platform: from_platform(a.platform),
-        browser_url: a.browser_url,
-        custom_user_agent: a.custom_user_agent,
-        launch_fullscreen: a.launch_fullscreen,
-        cover_art: a.cover_art,
-        background_art: a.background_art,
-        icon_art: a.icon_art,
-        install_folder: a.install_folder,
-        launcher_args: a.launcher_args,
-        description: a.description,
-        developer: a.developer,
-        release_date: a.release_date,
-        genres: a.genres,
-        launch_link: a.launch_link,
-        command: a.command,
-        flatpak_id: a.flatpak_id,
-        ms_store_aumid: a.ms_store_aumid,
-        track: from_track(a.track),
-        remote_path_hint: a.remote_path_hint,
-    }
+    map_app_fields!(a, SideloadApp, from_platform, from_track)
 }
 
 fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
-    irori_sideload::SideloadApp {
-        title: a.title,
-        executable: a.executable,
-        platform: to_platform(a.platform),
-        browser_url: a.browser_url,
-        custom_user_agent: a.custom_user_agent,
-        launch_fullscreen: a.launch_fullscreen,
-        cover_art: a.cover_art,
-        background_art: a.background_art,
-        icon_art: a.icon_art,
-        install_folder: a.install_folder,
-        launcher_args: a.launcher_args,
-        description: a.description,
-        developer: a.developer,
-        release_date: a.release_date,
-        genres: a.genres,
-        launch_link: a.launch_link,
-        command: a.command,
-        flatpak_id: a.flatpak_id,
-        ms_store_aumid: a.ms_store_aumid,
-        track: to_track(a.track),
-        remote_path_hint: a.remote_path_hint,
-    }
+    map_app_fields!(a, irori_sideload::SideloadApp, to_platform, to_track)
 }
 
 fn from_found(g: irori_sideload::scan::FoundGame) -> FoundGame {

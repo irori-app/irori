@@ -9,10 +9,16 @@ macro_rules! camel_struct {
     )+};
 }
 
+macro_rules! surface_enum {
+    ($($name:ident: $def:ident $(, $v:ident)+);+ $(;)?) => {$(
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum $name { #[default] $def, $($v),+ }
+    )+};
+}
+
 #[path = "surface_effects.rs"]
 mod effects;
-#[path = "surface_nodes.rs"]
-mod nodes;
 #[path = "surface_validate.rs"]
 mod validate;
 
@@ -24,10 +30,6 @@ pub use self::effects::{
     MAX_EFFECT_ARGS_BYTES, MAX_EFFECT_BODY_BYTES, MAX_EFFECT_HEADERS, MAX_EFFECTS, MAX_JOBS,
     MAX_MOVES, MAX_ROUTE_CHARS, MAX_SCHEDULE_MS, MAX_SCHEDULES, MAX_TOAST_CHARS, MIN_SCHEDULE_MS,
     SurfaceEffect,
-};
-pub use self::nodes::{
-    BoxNode, CalloutNode, ChoiceNode, MediaNode, PickerNode, SurfaceNode, SurfaceNodeKind,
-    TextFieldNode, ToggleNode,
 };
 pub(crate) use self::validate::{bad_char, check_filters, id_ok};
 pub use self::validate::{parse_surface_frame, sanitize_clean_text};
@@ -57,38 +59,17 @@ diff textInput search number switch select segmented checkbox folderPicker fileP
 unsupported";
 
 pub(crate) fn is_allowed_surface_icon(name: &str) -> bool {
-    ALLOWED_ICONS.split_ascii_whitespace().any(|k| k == name)
+    ALLOWED_ICONS.split(' ').any(|k| k == name)
 }
 
 pub(crate) fn surface_capabilities() -> Value {
     json!({
         "surfaces": ["dialog", "wizard", "page", "sheet", "widget", "overlay"],
-        "nodes": KNOWN_NODE_TYPES.split_ascii_whitespace().filter(|k| *k != "unsupported").collect::<Vec<_>>(),
-        "effects": [
-            "http", "pickFolder", "pickFile", "schedule", "startJob", "toast", "close", "navigate",
-            "openMetadataEditor", "openCovers", "openGameSettings", "openSurface", "authWebSignIn",
-            "moveDir"
-        ],
-        "features": [
-            "layout", "disclosure", "page.maxWidth", "card.backgroundImage",
-            "layout.backgroundImage", "image.game-hero", "chart.sparkline", "widget.bp_overlay"
-        ],
-        "limits": {
-            "depth": MAX_SURFACE_DEPTH, "nodes": MAX_SURFACE_NODES,
-            "stateBytes": MAX_SURFACE_STATE_BYTES, "wizardSteps": MAX_WIZARD_STEPS,
-            "widgetActions": MAX_WIDGET_ACTIONS, "effects": MAX_EFFECTS,
-            "titleChars": MAX_TITLE_CHARS, "textChars": MAX_SURFACE_TEXT_CHARS,
-            "richChars": MAX_RICH_CHARS
-        }
+        "nodes": KNOWN_NODE_TYPES.split(' ').filter(|k| *k != "unsupported").collect::<Vec<_>>(),
+        "effects": ["http", "pickFolder", "pickFile", "schedule", "startJob", "toast", "close", "navigate", "openMetadataEditor", "openCovers", "openGameSettings", "openSurface", "authWebSignIn", "moveDir"],
+        "features": ["layout", "disclosure", "page.maxWidth", "card.backgroundImage", "layout.backgroundImage", "image.game-hero", "chart.sparkline", "widget.bp_overlay"],
+        "limits": { "depth": MAX_SURFACE_DEPTH, "nodes": MAX_SURFACE_NODES, "stateBytes": MAX_SURFACE_STATE_BYTES, "wizardSteps": MAX_WIZARD_STEPS, "widgetActions": MAX_WIDGET_ACTIONS, "effects": MAX_EFFECTS, "titleChars": MAX_TITLE_CHARS, "textChars": MAX_SURFACE_TEXT_CHARS, "richChars": MAX_RICH_CHARS }
     })
-}
-
-macro_rules! surface_enum {
-    ($($name:ident: $def:ident $(, $v:ident)+);+ $(;)?) => {$(
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-        #[serde(rename_all = "lowercase")]
-        pub enum $name { #[default] $def, $($v),+ }
-    )+};
 }
 
 surface_enum!(
@@ -120,10 +101,20 @@ impl SurfaceGap {
 fn d_true() -> bool {
     true
 }
+fn d_half() -> f32 {
+    0.5
+}
+fn d_op() -> f32 {
+    0.25
+}
+fn d_one() -> f32 {
+    1.0
+}
+fn d_gap() -> u16 {
+    12
+}
 
-pub(super) fn de_opt_bg<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<BackgroundImage>, D::Error> {
+fn de_opt_bg<'de, D: Deserializer<'de>>(d: D) -> Result<Option<BackgroundImage>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum RawBg {
@@ -158,11 +149,13 @@ fn de_gap<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
 pub struct BackgroundImage {
     pub src: String,
     pub fit: BackgroundFit,
+    #[serde(default = "d_op")]
     pub opacity: f32,
+    #[serde(default = "d_half")]
     pub position_x: f32,
+    #[serde(default = "d_half")]
     pub position_y: f32,
 }
-
 impl Default for BackgroundImage {
     fn default() -> Self {
         Self {
@@ -183,7 +176,7 @@ pub struct LayoutStyle {
     pub justify: LayoutJustify,
     pub wrap: bool,
     pub min_item_width: Option<u16>,
-    #[serde(deserialize_with = "de_gap")]
+    #[serde(default = "d_gap", deserialize_with = "de_gap")]
     pub gap: u16,
     pub padding: u16,
     pub max_width: Option<u16>,
@@ -194,7 +187,6 @@ pub struct LayoutStyle {
     pub border: bool,
     pub radius: Option<u16>,
 }
-
 impl Default for LayoutStyle {
     fn default() -> Self {
         Self {
@@ -203,7 +195,7 @@ impl Default for LayoutStyle {
             justify: LayoutJustify::Start,
             wrap: false,
             min_item_width: None,
-            gap: SurfaceGap::Normal.pixels(),
+            gap: 12,
             padding: 0,
             max_width: None,
             min_height: None,
@@ -212,6 +204,37 @@ impl Default for LayoutStyle {
             background: LayoutBackground::None,
             border: false,
             radius: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaNode {
+    pub src: String,
+    pub alt: Option<String>,
+    pub size: SurfaceSize,
+    pub autoplay: bool,
+    #[serde(alias = "loop")]
+    pub looped: bool,
+    pub muted: bool,
+    #[serde(default = "d_one")]
+    pub volume: f32,
+    pub fit: VideoFit,
+    pub on_end: Option<String>,
+}
+impl Default for MediaNode {
+    fn default() -> Self {
+        Self {
+            src: String::new(),
+            alt: None,
+            size: SurfaceSize::Md,
+            autoplay: false,
+            looped: false,
+            muted: false,
+            volume: 1.0,
+            fit: VideoFit::Contain,
+            on_end: None,
         }
     }
 }
@@ -277,6 +300,112 @@ pub struct SurfaceFrame {
     pub effects: Vec<SurfaceEffect>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceNode {
+    #[serde(default)]
+    pub id: String,
+    #[serde(flatten)]
+    pub kind: SurfaceNodeKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SurfaceNodeKind {
+    Layout {
+        #[serde(flatten)]
+        style: LayoutStyle,
+        #[serde(default, deserialize_with = "de_opt_bg")]
+        background_image: Option<BackgroundImage>,
+        #[serde(default)]
+        children: Vec<SurfaceNode>,
+    },
+    Disclosure(DisclosureNode),
+    Stack(BoxNode),
+    Row(BoxNode),
+    Section(SectionNode),
+    Card {
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        tone: SurfaceTone,
+        #[serde(default, deserialize_with = "de_opt_bg")]
+        background_image: Option<BackgroundImage>,
+        #[serde(default)]
+        children: Vec<SurfaceNode>,
+    },
+    Tabs {
+        #[serde(default)]
+        active: Option<String>,
+        tabs: Vec<TabItem>,
+    },
+    Divider,
+    Spacer {
+        #[serde(default)]
+        size: SurfaceSize,
+    },
+    Text(TextNode),
+    Rich {
+        markdown: String,
+    },
+    Image(MediaNode),
+    Video(MediaNode),
+    Icon(IconNode),
+    Badge(BadgeNode),
+    Kv {
+        items: Vec<KvPair>,
+    },
+    Stat(StatNode),
+    Banner(CalloutNode),
+    Empty(CalloutNode),
+    Progress(ProgressNode),
+    List {
+        items: Vec<ListItem>,
+    },
+    Table {
+        columns: Vec<TableColumn>,
+        rows: Vec<TableRow>,
+    },
+    GameGrid {
+        game_keys: Vec<String>,
+        #[serde(default)]
+        on_select: Option<String>,
+    },
+    ExternalGrid {
+        items: Vec<ExternalGridItem>,
+        #[serde(default)]
+        on_select: Option<String>,
+    },
+    Chart {
+        #[serde(default)]
+        kind: ChartKind,
+        #[serde(default)]
+        title: Option<String>,
+        series: Vec<ChartSeries>,
+    },
+    Diff {
+        items: Vec<DiffItem>,
+    },
+    TextInput(TextFieldNode),
+    Search(TextFieldNode),
+    Number(NumberNode),
+    Switch(ToggleNode),
+    Select(ChoiceNode),
+    Segmented(ChoiceNode),
+    Checkbox(ToggleNode),
+    FolderPicker(PickerNode),
+    FilePicker(PickerNode),
+    Button(ButtonNode),
+    Link(LinkNode),
+    Unsupported {
+        raw_type: String,
+    },
+}
+
 camel_struct! {
     WizardStep { id: String, title: String, body: Vec<SurfaceNode>, footer: Vec<SurfaceNode> }
     TabItem { id: String, label: String, icon: Option<String>, body: Vec<SurfaceNode> }
@@ -288,6 +417,22 @@ camel_struct! {
     ChartSeries { label: String, points: Vec<(String, f64)>, tone: SurfaceTone }
     DiffItem { label: String, before: String, after: String }
     SelectOption { value: String, label: String, icon: Option<String>, tone: SurfaceTone }
+    BoxNode { gap: SurfaceGap, wrap: bool, children: Vec<SurfaceNode> }
+    CalloutNode { title: Option<String>, text: String, detail: Option<String>, tone: SurfaceTone, icon: Option<String>, action_label: Option<String>, action: Option<String> }
+    TextFieldNode { name: String, label: Option<String>, value: String, placeholder: Option<String>, disabled: bool, on_change: Option<String>, on_submit: Option<String> }
+    ToggleNode { name: String, label: String, checked: bool, disabled: bool, on_change: Option<String> }
+    ChoiceNode { variant: SegmentVariant, name: String, label: Option<String>, value: Option<String>, options: Vec<SelectOption>, disabled: bool, on_change: Option<String> }
+    PickerNode { name: String, label: Option<String>, pick_id: String, handle_id: Option<String>, display: Option<String>, filters: Vec<String>, on_pick: Option<String> }
+    DisclosureNode { title: String, open: bool, children: Vec<SurfaceNode> }
+    SectionNode { title: String, description: Option<String>, children: Vec<SurfaceNode> }
+    TextNode { text: String, tone: SurfaceTone, size: SurfaceSize, bold: bool }
+    IconNode { name: String, tone: SurfaceTone, size: SurfaceSize }
+    BadgeNode { size: SurfaceSize, preview_for: Option<String>, text: String, tone: SurfaceTone, icon: Option<String> }
+    StatNode { label: String, value: String, detail: Option<String>, tone: SurfaceTone }
+    ProgressNode { label: Option<String>, value: Option<f64>, indeterminate: bool }
+    NumberNode { name: String, label: Option<String>, value: f64, min: Option<f64>, max: Option<f64>, step: Option<f64>, disabled: bool, on_change: Option<String> }
+    ButtonNode { label: String, variant: ButtonVariant, icon: Option<String>, disabled: bool, action: String, confirm: Option<String> }
+    LinkNode { label: String, url: String, icon: Option<String> }
 }
 
 fn snake_to_camel(k: &str) -> String {
@@ -331,10 +476,7 @@ pub(super) fn normalize_json(v: &mut Value, depth: usize) {
                 } else {
                     ty.clone()
                 };
-                if KNOWN_NODE_TYPES
-                    .split_ascii_whitespace()
-                    .any(|k| k == mapped)
-                {
+                if KNOWN_NODE_TYPES.split(' ').any(|k| k == mapped) {
                     if mapped != ty {
                         map.insert("type".into(), Value::String(mapped.clone()));
                     }

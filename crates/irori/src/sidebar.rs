@@ -402,6 +402,10 @@ fn nav_row(
 /// A destination row. The active one carries a translucent capsule fill;
 /// the others stay quiet until pointed at.
 pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
+    #[cfg(feature = "feature-extensions")]
+    if irori_extensions_ui::slot_host::desk_policy::is_surface_hidden(item.route.section(), cx) {
+        return div().into_any_element();
+    }
     let shortcut = route_shortcut(&item.route);
     let route = item.route;
     nav_row(

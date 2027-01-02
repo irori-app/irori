@@ -311,7 +311,50 @@ fn manage_hooks(_backend: &irori_services::Backend) -> Hooks {
 
 #[cfg(feature = "feature-extensions")]
 fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHooks {
-    irori_extensions_ui::bind_host_capabilities(&backend.ext_host);
+    let emu_b = backend.clone();
+    let emulators_provider: irori_extensions::EmulatorsProvider = Arc::new(move || {
+        tokio::runtime::Handle::try_current()
+            .ok()
+            .map(|h| tokio::task::block_in_place(|| h.block_on(emu_b.engine_statuses())))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.is_installed())
+            .map(|s| {
+                serde_json::json!({
+                    "id": s.manifest.id, "name": s.manifest.name,
+                    "systems": s.manifest.systems, "installed": true,
+                })
+            })
+            .collect()
+    });
+    let app_cbs = irori_extensions_ui::ExtAppCallbacks {
+        on_game_action: Some(Arc::new(|which, id, w, cx| match which {
+            "metadata" => irori_library::open_edit_game_dialog_tab(
+                &id,
+                irori_library::EditTab::Details,
+                w,
+                cx,
+            ),
+            "covers" => irori_library::open_edit_game_dialog_tab(
+                &id,
+                irori_library::EditTab::Artwork,
+                w,
+                cx,
+            ),
+            "fetch_metadata" => irori_ui::import_dialogs::open_metadata_fetch_dialog(&id, w, cx),
+            "settings" => irori_ui::nav::navigate(
+                irori_ui::nav::Route::GameSettings(id, "general".into()),
+                cx,
+            ),
+            _ => {}
+        })),
+        on_selected: None,
+    };
+    irori_extensions_ui::bind_host_capabilities(
+        &backend.ext_host,
+        Some(emulators_provider),
+        app_cbs,
+    );
     let arm_b = backend.clone();
     let clear_b = backend.clone();
     #[cfg(feature = "services-media-tuning")]

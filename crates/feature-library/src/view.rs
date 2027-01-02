@@ -997,12 +997,57 @@ impl LibraryView {
     }
 }
 
+impl LibraryView {
+    fn sync_ext_live_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sync_fn) = irori_ui::hooks::addons::hook(cx, |a| a.library_sync.clone()) else {
+            return;
+        };
+        let mode = match self.layout {
+            LibraryLayout::Grid => "grid",
+            LibraryLayout::List => "list",
+            LibraryLayout::Focus => "focus",
+        };
+        let mut sel: Vec<String> = self
+            .selection
+            .games(&self.frame.games)
+            .into_iter()
+            .map(|g| g.id().key())
+            .collect();
+        if sel.is_empty()
+            && let Some(fid) = &self.focused
+        {
+            sel.push(fid.key());
+        }
+        let flt = self.filter(cx);
+        let sort_name = format!("{:?}", flt.sort);
+        let q = (!flt.query.is_empty()).then_some(flt.query.as_str());
+        let (next_mode, next_search, refresh) = sync_fn(mode, Some(&sort_name), q, &sel, cx);
+        if let Some(l) = next_mode.as_deref().and_then(|m| match m {
+            "list" => Some(LibraryLayout::List),
+            "focus" => Some(LibraryLayout::Focus),
+            "grid" => Some(LibraryLayout::Grid),
+            _ => None,
+        }) && l != self.layout
+        {
+            self.on_show_layout(l, window, cx);
+        }
+        if let Some(s) = next_search {
+            self.search.update(cx, |i, cx| i.set_value(s, window, cx));
+        }
+        if refresh {
+            let b = irori_ui::backend(cx);
+            irori_ui::state::run_infallible(cx, async move { b.refresh_all(true).await }).detach();
+        }
+    }
+}
+
 impl Render for LibraryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.language.changed() {
             self.search_placeholder_applied = None;
         }
         self.prepare_frame(window, cx);
+        self.sync_ext_live_view(window, cx);
         self.ensure_grid_selection(window, cx);
         self.sync_panel(window, cx);
         self.maybe_push_artwork_fill_toast(window, cx);

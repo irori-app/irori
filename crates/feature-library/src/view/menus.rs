@@ -430,6 +430,9 @@ pub(super) fn game_menu(
     );
 
     menu = irori_ui::components::append_extension_commands(menu, &id, cx);
+    if let Some(ext_gm) = irori_ui::hooks::addons::hook(cx, |a| a.ext_game_menu.clone()) {
+        menu = ext_gm(menu, &id, game.is_installed, state.favourite, window, cx);
+    }
 
     // 4. Selection + Destructive footer (kept compact without extra slices).
     let is_selecting = view

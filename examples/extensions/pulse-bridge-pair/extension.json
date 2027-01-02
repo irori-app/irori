@@ -3,19 +3,39 @@
   "manifest_version": 1,
   "api_version": "1",
   "id": "community.pulse-bridge-pair",
-  "name": "Pulse Bridge Pair",
+  "name": "Pulse Bridge Provider",
   "version": "1.0.0",
   "entry": "index.ts",
   "events": [
     "collection.filter",
     "ui.slot",
-    "ui.action"
+    "ui.action",
+    "search.query"
   ],
+  "commands": [
+    {
+      "target": "palette",
+      "action_id": "refresh",
+      "label": "Refresh Pulse Metrics"
+    }
+  ],
+  "contributes": {
+    "search": [
+      {
+        "keyword": "pulse",
+        "label": "Pulse Momentum"
+      }
+    ]
+  },
   "permissions": {
     "library_read": true,
+    "exposed_commands": [
+      "refresh"
+    ],
     "ui_slots": [
       "game_page_section",
-      "slot:pulse_score"
+      "slot:pulse_score",
+      "sidebar_page"
     ],
     "data": [
       {

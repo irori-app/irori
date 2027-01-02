@@ -298,15 +298,10 @@ pub(super) fn dispatch(
                         if let Some(raw_op) =
                             notice.as_deref().and_then(|n| n.strip_prefix("__irori_ui__:"))
                         {
-                            let own = HashSet::new();
-                            let ui_ctx = super::quick_dialogs::UiOpCtx {
-                                ext_id: &ext_id,
-                                ext_name: &ext_id,
-                                own_commands: &own,
-                                has_gesture: true,
-                            };
                             if let Err(err) = super::quick_dialogs::dispatch_ui_op(
-                                &ui_ctx,
+                                &ext_id,
+                                &HashSet::new(),
+                                true,
                                 raw_op,
                                 &Value::Null,
                                 w,

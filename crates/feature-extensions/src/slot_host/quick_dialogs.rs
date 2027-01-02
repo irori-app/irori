@@ -1,12 +1,15 @@
-//! Quick extension dialogs (`ui.confirm`, `ui.prompt`, `ui.choose`), guarded
-//! clipboard copy (`ui.copy`), and rate-limited notifications (`ui.notify`).
+//! Live event-driven GPUI UI bridge (`ExtUiBridge`), quick extension dialogs
+//! (`ui.confirm`, `ui.prompt`, `ui.choose`, `ui.copy`, `ui.notify`,
+//! `ui.open_surface`), OAuth callback registry, and shell game-action hook.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     WindowExt as _,
@@ -14,10 +17,11 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, BorrowAppContext as _, ClipboardItem, ElementId, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window,
+    App, AppContext as _, BorrowAppContext as _, ClipboardItem, ElementId, IntoElement,
+    ParentElement as _, PathPromptOptions, Styled as _, Window,
 };
-use irori_core::cmd_spec::CancellationToken;
+use irori_addon_options::{FilePickKind, FilePickPermission};
+use irori_core::{GameId, Runner, cmd_spec::CancellationToken};
 use irori_extensions::ui_slot::surface::{parse_surface_frame, sanitize_clean_text};
 use irori_ui::components::action_button::{CapsuleBtnVariant, cap_btn};
 use irori_ui::components::{
@@ -25,14 +29,276 @@ use irori_ui::components::{
     modal_footer, muted_xs, open_confirm_modal, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::toast;
-use serde_json::Value;
+use irori_ui::{backend, nav, toast};
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
 
 pub const MAX_COPY_CHARS: usize = 100_000;
 pub const MAX_LABEL_CHARS: usize = 40;
 pub const MAX_CHOOSE_ITEMS: usize = 50;
 pub const MAX_NOTIFY_BODY_CHARS: usize = 500;
 pub const MAX_ACTION_ARGS_BYTES: usize = 2 * 1024;
+
+type GameActionCb = Arc<dyn Fn(&str, GameId, &mut Window, &mut App) + Send + Sync>;
+type SelectedCb = Arc<dyn Fn(&[String]) + Send + Sync>;
+
+#[derive(Clone, Default)]
+pub struct ExtAppCallbacks {
+    pub on_game_action: Option<GameActionCb>,
+    pub on_selected: Option<SelectedCb>,
+}
+
+pub(crate) enum UiBridgeReq {
+    PickPath {
+        perm: Option<FilePickPermission>,
+        save_as: Option<String>,
+        reply: oneshot::Sender<Option<PathBuf>>,
+    },
+    Confirm {
+        title: String,
+        body: String,
+        danger: bool,
+        reply: oneshot::Sender<bool>,
+    },
+    OpenUrl(String),
+    UiRpc {
+        ext_id: String,
+        method: String,
+        params: Value,
+        has_gesture: bool,
+        reply: oneshot::Sender<Result<Value>>,
+    },
+}
+
+#[derive(Default)]
+pub struct ExtUiBridge {
+    tx: RwLock<Option<mpsc::UnboundedSender<UiBridgeReq>>>,
+    pub(crate) callbacks: RwLock<ExtAppCallbacks>,
+    oauth: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+}
+
+static UI_BRIDGE: OnceLock<Arc<ExtUiBridge>> = OnceLock::new();
+pub fn ui_bridge() -> Arc<ExtUiBridge> {
+    Arc::clone(UI_BRIDGE.get_or_init(|| Arc::new(ExtUiBridge::default())))
+}
+
+impl ExtUiBridge {
+    pub fn set_callbacks(&self, cbs: ExtAppCallbacks) {
+        if let Ok(mut g) = self.callbacks.write() {
+            *g = cbs;
+        }
+    }
+    pub(crate) fn send(&self, req: UiBridgeReq) -> bool {
+        self.tx
+            .read()
+            .ok()
+            .and_then(|g| g.as_ref().map(|tx| tx.send(req).is_ok()))
+            .unwrap_or(false)
+    }
+    pub fn register_oauth(&self, ext_id: &str) -> oneshot::Receiver<Value> {
+        let (tx, rx) = oneshot::channel();
+        if let Ok(mut g) = self.oauth.lock() {
+            g.insert(ext_id.to_owned(), tx);
+        }
+        rx
+    }
+    pub fn deliver_oauth_callback(&self, ext_id: &str, raw_url: &str) -> bool {
+        let Some(tx) = self.oauth.lock().ok().and_then(|mut g| g.remove(ext_id)) else {
+            return false;
+        };
+        let mut out =
+            serde_json::Map::from_iter([("url".into(), Value::String(raw_url.to_owned()))]);
+        if let Some((_, q)) = raw_url.split_once('?') {
+            for (k, v) in q.split('&').filter_map(|p| p.split_once('=')) {
+                out.insert(k.to_owned(), Value::String(v.to_owned()));
+            }
+        }
+        tx.send(Value::Object(out)).is_ok()
+    }
+    pub(crate) fn request_sync<T: Send + 'static>(
+        &self,
+        make: impl FnOnce(oneshot::Sender<T>) -> UiBridgeReq,
+    ) -> Option<T> {
+        let (tx, rx) = oneshot::channel();
+        self.send(make(tx))
+            .then(|| rx.blocking_recv().ok())
+            .flatten()
+    }
+    pub async fn dispatch_ui_rpc(
+        &self,
+        ext_id: String,
+        method: String,
+        params: Value,
+        has_gesture: bool,
+    ) -> Result<Value> {
+        let (tx, rx) = oneshot::channel();
+        ensure!(
+            self.send(UiBridgeReq::UiRpc {
+                ext_id,
+                method,
+                params,
+                has_gesture,
+                reply: tx
+            }),
+            "active window unavailable"
+        );
+        rx.await.context("UI RPC window closed")?
+    }
+}
+
+pub fn attach_ui_bridge(window: &mut Window, cx: &mut App) {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    if let Ok(mut g) = ui_bridge().tx.write() {
+        *g = Some(tx);
+    }
+    window
+        .spawn(cx, async move |cx| {
+            while let Some(req) = rx.recv().await {
+                if let Err(e) = cx.update(|w, cx| handle_bridge_req(req, w, cx)) {
+                    tracing::debug!("ext UI bridge closed: {e:#}");
+                    break;
+                }
+            }
+        })
+        .detach();
+}
+
+pub(crate) fn run_game_cb(game_key: &str, which: &str, window: &mut Window, cx: &mut App) {
+    let Some((store, app)) = game_key.split_once(':') else {
+        return;
+    };
+    let Some(runner) = Runner::from_id(store) else {
+        return;
+    };
+    let id = GameId::new(runner, app);
+    if let Some(cb) = ui_bridge()
+        .callbacks
+        .read()
+        .ok()
+        .and_then(|g| g.on_game_action.clone())
+    {
+        cb(which, id, window, cx);
+    } else if which == "settings" {
+        nav::navigate(nav::Route::GameSettings(id, "general".into()), cx);
+    }
+}
+
+fn show_confirm(
+    title: String,
+    body: String,
+    danger: bool,
+    on_ok: impl Fn(&mut Window, &mut App) + 'static,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    let ic = if danger {
+        IconName::TriangleAlert
+    } else {
+        IconName::CircleQuestionMark
+    };
+    let spec = ConfirmModalSpec::new(
+        "ext-confirm",
+        ic,
+        title.into(),
+        body.into(),
+        t("settings.addons.action.cancel"),
+        t("settings.addons.ext.confirm"),
+    )
+    .danger(danger);
+    open_confirm_modal(spec, Rc::new(on_ok), w, cx);
+}
+
+fn send_reply<T>(tx: oneshot::Sender<T>, val: T) {
+    if tx.send(val).is_err() {
+        tracing::debug!("ext UI bridge reply dropped");
+    }
+}
+
+fn handle_bridge_req(req: UiBridgeReq, w: &mut Window, cx: &mut App) {
+    match req {
+        UiBridgeReq::OpenUrl(url) => cx.open_url(&url),
+        UiBridgeReq::PickPath {
+            perm,
+            save_as,
+            reply,
+        } => {
+            if let Some(name) = save_as {
+                let rx = cx.prompt_for_new_path(Path::new("."), Some(&name));
+                w.spawn(cx, async move |_| {
+                    send_reply(reply, rx.await.ok().and_then(Result::ok).flatten())
+                })
+                .detach();
+            } else if let Some(perm) = perm {
+                let rx = cx.prompt_for_paths(PathPromptOptions {
+                    files: perm.kind == FilePickKind::File,
+                    directories: perm.kind == FilePickKind::Folder,
+                    multiple: false,
+                    prompt: (!perm.purpose.is_empty()).then(|| perm.purpose.into()),
+                });
+                w.spawn(cx, async move |_| {
+                    send_reply(
+                        reply,
+                        rx.await
+                            .ok()
+                            .and_then(Result::ok)
+                            .flatten()
+                            .and_then(|v| v.into_iter().next()),
+                    )
+                })
+                .detach();
+            }
+        }
+        UiBridgeReq::Confirm {
+            title,
+            body,
+            danger,
+            reply,
+        } => {
+            let slot = Rc::new(RefCell::new(Some(reply)));
+            show_confirm(
+                title,
+                body,
+                danger,
+                move |_, _| {
+                    if let Some(tx) = slot.borrow_mut().take() {
+                        send_reply(tx, true);
+                    }
+                },
+                w,
+                cx,
+            );
+        }
+        UiBridgeReq::UiRpc {
+            ext_id,
+            method,
+            params,
+            has_gesture,
+            reply,
+        } => {
+            let op = method.strip_prefix("host.").unwrap_or(&method);
+            let m = backend(cx)
+                .ext_host
+                .registered_manifest(&irori_extensions::WorkerKey::default_slot(&ext_id));
+            let ext_name = m
+                .as_ref()
+                .map_or_else(|| ext_id.clone(), |x| x.name.clone());
+            let own: HashSet<String> = m
+                .map(|x| x.commands.into_iter().map(|c| c.action_id).collect())
+                .unwrap_or_default();
+            if matches!(op, "ui.confirm" | "ui.prompt" | "ui.choose") {
+                if let Err(e) = with_quick(cx, |g| g.gate.acquire(&ext_id)) {
+                    send_reply(reply, Err(e));
+                    return;
+                }
+                open_interactive_dialog(&ext_id, &ext_name, op, &params, reply, w, cx);
+            } else {
+                let res = dispatch_ui_op(&ext_id, &own, has_gesture, op, &params, w, cx)
+                    .map(|o| o.unwrap_or(Value::Null));
+                send_reply(reply, res);
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ChooseOption {
@@ -53,12 +319,12 @@ pub(crate) struct NotifyPayload {
 
 #[derive(Default)]
 pub(crate) struct QuickDialogGate(HashMap<String, CancellationToken>);
-
 impl QuickDialogGate {
     pub fn acquire(&mut self, ext_id: &str) -> Result<CancellationToken> {
-        if self.0.contains_key(ext_id) {
-            bail!("extension `{ext_id}` already has an open dialog");
-        }
+        ensure!(
+            !self.0.contains_key(ext_id),
+            "extension `{ext_id}` already has an open dialog"
+        );
         let tok = CancellationToken::new();
         self.0.insert(ext_id.to_owned(), tok.clone());
         Ok(tok)
@@ -67,8 +333,8 @@ impl QuickDialogGate {
         self.0.remove(ext_id);
     }
     pub fn cancel_for_extension(&mut self, ext_id: &str) {
-        if let Some(tok) = self.0.remove(ext_id) {
-            tok.cancel();
+        if let Some(t) = self.0.remove(ext_id) {
+            t.cancel();
         }
     }
     #[cfg(test)]
@@ -79,27 +345,26 @@ impl QuickDialogGate {
 
 #[derive(Default)]
 pub(crate) struct NotifyLimiter(HashMap<String, (f64, Instant, Option<Instant>)>);
-
 impl NotifyLimiter {
     pub fn check_in_app(&mut self, ext_id: &str, now: Instant) -> bool {
-        let (tokens, last, _) = self.0.entry(ext_id.to_owned()).or_insert((5.0, now, None));
-        *tokens = (*tokens + now.saturating_duration_since(*last).as_secs_f64() * 0.5).min(5.0);
+        let (tok, last, _) = self.0.entry(ext_id.to_owned()).or_insert((5.0, now, None));
+        *tok = (*tok + now.saturating_duration_since(*last).as_secs_f64() * 0.5).min(5.0);
         *last = now;
-        let ok = *tokens >= 1.0;
+        let ok = *tok >= 1.0;
         if ok {
-            *tokens -= 1.0;
+            *tok -= 1.0;
         }
         ok
     }
-    pub fn check_system(&mut self, ext_id: &str, window_focused: bool, now: Instant) -> bool {
-        if window_focused {
+    pub fn check_system(&mut self, ext_id: &str, focused: bool, now: Instant) -> bool {
+        if focused {
             return false;
         }
-        let (_, _, last_sys) = self.0.entry(ext_id.to_owned()).or_insert((5.0, now, None));
-        if last_sys.is_some_and(|p| now.saturating_duration_since(p) < Duration::from_secs(30)) {
+        let (_, _, last) = self.0.entry(ext_id.to_owned()).or_insert((5.0, now, None));
+        if last.is_some_and(|p| now.saturating_duration_since(p) < Duration::from_secs(30)) {
             return false;
         }
-        *last_sys = Some(now);
+        *last = Some(now);
         true
     }
 }
@@ -151,7 +416,7 @@ pub(crate) fn validate_choose_options(raw: Vec<ChooseOption>) -> Result<Vec<Choo
 
 pub(crate) fn validate_notify_payload(
     raw: NotifyPayload,
-    own_commands: &HashSet<String>,
+    own: &HashSet<String>,
 ) -> Result<NotifyPayload> {
     let title = opt_clean("ui.notify.title", raw.title.as_deref(), 120)?;
     let message = sanitize_clean_text(
@@ -165,17 +430,13 @@ pub(crate) fn validate_notify_payload(
         raw.action_label.as_deref(),
         MAX_LABEL_CHARS,
     )?;
-    ensure!(
-        !message.trim().is_empty()
-            && raw
-                .action_command
-                .as_ref()
-                .is_none_or(|c| own_commands.contains(c))
-            && raw.action_args.as_ref().is_none_or(
-                |a| serde_json::to_vec(a).is_ok_and(|b| b.len() <= MAX_ACTION_ARGS_BYTES)
-            ),
-        "invalid ui.notify payload"
-    );
+    let ok = !message.trim().is_empty()
+        && raw.action_command.as_ref().is_none_or(|c| own.contains(c))
+        && raw
+            .action_args
+            .as_ref()
+            .is_none_or(|a| serde_json::to_vec(a).is_ok_and(|b| b.len() <= MAX_ACTION_ARGS_BYTES));
+    ensure!(ok, "invalid ui.notify payload");
     Ok(NotifyPayload {
         title,
         message,
@@ -190,7 +451,6 @@ struct QuickUiGlobal {
     limiter: NotifyLimiter,
 }
 impl gpui_kit::Global for QuickUiGlobal {}
-
 fn with_quick<R>(cx: &mut App, f: impl FnOnce(&mut QuickUiGlobal) -> R) -> R {
     if cx.try_global::<QuickUiGlobal>().is_none() {
         cx.set_global(QuickUiGlobal::default());
@@ -198,101 +458,64 @@ fn with_quick<R>(cx: &mut App, f: impl FnOnce(&mut QuickUiGlobal) -> R) -> R {
     cx.update_global::<QuickUiGlobal, _>(|g, _| f(g))
 }
 
-pub(crate) struct UiOpCtx<'a> {
-    pub(crate) ext_id: &'a str,
-    pub(crate) ext_name: &'a str,
-    pub(crate) own_commands: &'a HashSet<String>,
-    pub(crate) has_gesture: bool,
-}
-
-fn render_quick_body(
-    op: &str,
-    done: Rc<Cell<bool>>,
-    rel: Rc<dyn Fn(&mut App)>,
-    inp: Option<gpui_kit::Entity<InputState>>,
-    opts: &[ChooseOption],
-    cx: &mut App,
-) -> AnyElement {
-    if op == "ui.prompt"
-        && let Some(inp) = inp
-    {
-        return Input::new(&inp).into_any_element();
-    }
-    v_flex()
-        .w_full()
-        .gap_2()
-        .children(opts.iter().enumerate().map(|(i, o)| {
-            let (fl, r) = (Rc::clone(&done), Rc::clone(&rel));
-            v_flex()
-                .w_full()
-                .gap_0p5()
-                .child(cap_btn(
-                    ElementId::Name(format!("ext-choose-opt-{i}").into()),
-                    CapsuleBtnVariant::Outline,
-                    None,
-                    o.label.clone().into(),
-                    move |_, w, cx| {
-                        fl.set(true);
-                        w.close_dialog(cx);
-                        r(cx);
-                    },
-                ))
-                .children(o.detail.as_ref().map(|d| muted_xs(d.clone(), cx)))
-        }))
-        .into_any_element()
-}
-
-fn open_quick_dialog(
+fn open_interactive_dialog(
     ext_id: &str,
     ext_name: &str,
     op: &str,
     payload: &Value,
+    reply: oneshot::Sender<Result<Value>>,
     w: &mut Window,
     cx: &mut App,
-) -> Result<()> {
-    let title = sanitize_clean_text(
+) {
+    let title = match sanitize_clean_text(
         "ui.dialog.title",
         sf(payload, "title").unwrap_or(ext_name),
         120,
         false,
-    )?;
-    let full_title: SharedString = format!("{ext_name} · {title}").into();
-    let eid = ext_id.to_owned();
+    ) {
+        Ok(t) => format!("{ext_name} · {t}"),
+        Err(e) => {
+            with_quick(cx, |g| g.gate.release(ext_id));
+            send_reply(reply, Err(e));
+            return;
+        }
+    };
+    let (eid, slot) = (ext_id.to_owned(), Rc::new(RefCell::new(Some(reply))));
+    let finish = Rc::new(move |val: Value, cx: &mut App| {
+        with_quick(cx, |g| g.gate.release(&eid));
+        if let Some(tx) = slot.borrow_mut().take() {
+            send_reply(tx, Ok(val));
+        }
+    });
     if op == "ui.confirm" {
         let body = sanitize_clean_text(
             "ui.confirm.body",
             sf(payload, "body").unwrap_or(""),
             1000,
             true,
-        )?;
+        )
+        .unwrap_or_default();
         let danger = payload
             .get("danger")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let spec = ConfirmModalSpec::new(
-            "ext-quick-confirm",
-            if danger {
-                IconName::TriangleAlert
-            } else {
-                IconName::CircleQuestionMark
-            },
-            full_title,
-            body.into(),
-            t("settings.addons.action.cancel"),
-            t("settings.addons.ext.confirm"),
-        )
-        .danger(danger);
-        open_confirm_modal(
-            spec,
-            Rc::new(move |_, cx| with_quick(cx, |g| g.gate.release(&eid))),
+        show_confirm(
+            title,
+            body,
+            danger,
+            move |_, cx| finish(json!({ "confirmed": true }), cx),
             w,
             cx,
         );
-        return Ok(());
+        return;
     }
     let (inp, opts, width, scroll) = if op == "ui.prompt" {
-        let ph = opt_clean("ui.prompt.placeholder", sf(payload, "placeholder"), 120)?;
-        let init = opt_clean("ui.prompt.initial", sf(payload, "initial"), 1000)?;
+        let ph = opt_clean("ui.prompt.placeholder", sf(payload, "placeholder"), 120)
+            .ok()
+            .flatten();
+        let init = opt_clean("ui.prompt.initial", sf(payload, "initial"), 1000)
+            .ok()
+            .flatten();
         let inp = cx.new(|cx| {
             let mut st = InputState::new(w, cx);
             if let Some(p) = ph {
@@ -305,7 +528,7 @@ fn open_quick_dialog(
         });
         (Some(inp), Vec::new(), 32.0, None)
     } else {
-        let items = payload
+        let raw = payload
             .get("items")
             .and_then(Value::as_array)
             .into_iter()
@@ -316,64 +539,62 @@ fn open_quick_dialog(
                 detail: sf(it, "detail").map(str::to_owned),
             })
             .collect();
-        (
-            None,
-            validate_choose_options(items)?,
-            34.0,
-            Some(("ext-choose-scroll".into(), 26.0)),
-        )
+        match validate_choose_options(raw) {
+            Ok(o) => (None, o, 34.0, Some(("ext-choose-scroll".into(), 26.0))),
+            Err(e) => {
+                finish(json!({ "error": format!("{e:#}") }), cx);
+                return;
+            }
+        }
     };
-    let done = Rc::new(Cell::new(false));
-    let rel: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| with_quick(cx, |g| g.gate.release(&eid)));
-    let (dc, rc, db, rb, op_owned, inp_b, inp_f) = (
-        Rc::clone(&done),
-        Rc::clone(&rel),
-        Rc::clone(&done),
-        Rc::clone(&rel),
-        op.to_owned(),
-        inp.clone(),
-        inp,
-    );
+    let (fc, fb, ff, inp_b) = (Rc::clone(&finish), Rc::clone(&finish), finish, inp.clone());
     open_modal_shell(
         ModalShellSpec {
-            title: full_title,
+            title: title.into(),
             width_rems: width,
             scroll,
-            on_close: Some(Rc::new(move |_, cx| {
-                if !dc.get() {
-                    rc(cx);
-                }
-            })),
+            on_close: Some(Rc::new(move |_, cx| fc(Value::Null, cx))),
             ..Default::default()
         },
         Rc::new(move |_, cx| {
-            render_quick_body(
-                &op_owned,
-                Rc::clone(&db),
-                Rc::clone(&rb),
-                inp_b.clone(),
-                &opts,
-                cx,
-            )
+            if let Some(i) = &inp_b {
+                return Input::new(i).into_any_element();
+            }
+            v_flex()
+                .w_full()
+                .gap_2()
+                .children(opts.iter().enumerate().map(|(i, o)| {
+                    let (fin, oid) = (Rc::clone(&fb), o.id.clone());
+                    v_flex()
+                        .w_full()
+                        .gap_0p5()
+                        .child(cap_btn(
+                            ElementId::Name(format!("ext-choose-opt-{i}").into()),
+                            CapsuleBtnVariant::Outline,
+                            None,
+                            o.label.clone().into(),
+                            move |_, w, cx| {
+                                fin(json!({ "id": oid }), cx);
+                                w.close_dialog(cx);
+                            },
+                        ))
+                        .children(o.detail.as_ref().map(|d| muted_xs(d.clone(), cx)))
+                }))
+                .into_any_element()
         }),
         Some(Rc::new(move |_, cx| {
             let mut btns = vec![close_modal_button(
                 "ext-quick-cancel",
                 t("settings.addons.action.cancel"),
             )];
-            if let Some(i) = &inp_f {
-                let (fl, r, i) = (Rc::clone(&done), Rc::clone(&rel), i.clone());
+            if let Some(i) = &inp {
+                let (fin, i) = (Rc::clone(&ff), i.clone());
                 btns.push(
                     CapsuleBtn::primary("ext-prompt-ok", t("settings.addons.ext.confirm"))
                         .debug("ext-prompt-ok")
                         .on_press(move |_, w, cx| {
-                            fl.set(true);
-                            tracing::debug!(
-                                len = i.read(cx).value().len(),
-                                "extension prompt submitted"
-                            );
+                            fin(json!({ "value": i.read(cx).value().to_string() }), cx);
                             w.close_dialog(cx);
-                            r(cx);
                         })
                         .into_any_element(),
                 );
@@ -383,17 +604,17 @@ fn open_quick_dialog(
         w,
         cx,
     );
-    Ok(())
 }
 
 pub(crate) fn dispatch_ui_op(
-    ctx: &UiOpCtx<'_>,
+    ext_id: &str,
+    own: &HashSet<String>,
+    has_gesture: bool,
     op: &str,
     payload: &Value,
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Option<Value>> {
-    let (ext_id, ext_name) = (ctx.ext_id, ctx.ext_name);
     match op {
         "ext.disabled" => {
             with_quick(cx, |g| g.gate.cancel_for_extension(ext_id));
@@ -403,14 +624,14 @@ pub(crate) fn dispatch_ui_op(
             let (clean, lbl) = validate_copy_request(
                 sf(payload, "text").unwrap_or(""),
                 sf(payload, "label"),
-                ctx.has_gesture,
+                has_gesture,
             )?;
             cx.write_to_clipboard(ClipboardItem::new_string(clean));
             toast::notify_success(
-                match lbl {
-                    Some(l) => t_args("settings.addons.ext.copied_named", &[("label", &l)]),
-                    None => t("settings.addons.ext.copied"),
-                },
+                lbl.map_or_else(
+                    || t("settings.addons.ext.copied"),
+                    |l| t_args("settings.addons.ext.copied_named", &[("label", &l)]),
+                ),
                 window,
                 cx,
             );
@@ -435,10 +656,9 @@ pub(crate) fn dispatch_ui_op(
                     action_command: p("/action/command"),
                     action_args: payload.pointer("/action/args").cloned(),
                 },
-                ctx.own_commands,
+                own,
             )?;
-            let now = Instant::now();
-            let active = window.is_window_active();
+            let (now, active) = (Instant::now(), window.is_window_active());
             let ok = with_quick(cx, |g| {
                 if clean.system {
                     g.limiter.check_system(ext_id, active, now)
@@ -451,34 +671,38 @@ pub(crate) fn dispatch_ui_op(
             }
             Ok(Some(Value::Bool(ok)))
         }
-        "ui.confirm" | "ui.prompt" | "ui.choose" => {
-            let _tok = with_quick(cx, |g| g.gate.acquire(ext_id))?;
-            let res = open_quick_dialog(ext_id, ext_name, op, payload, window, cx);
-            if res.is_err() {
-                with_quick(cx, |g| g.gate.release(ext_id));
-            }
-            res?;
-            Ok(Some(Value::Bool(true)))
-        }
         "ui.open_surface" => {
-            let frame = parse_surface_frame(
+            let sid = sf(payload, "surfaceId").unwrap_or("main");
+            let frame = parse_surface_frame(ext_id, sid, payload.clone(), &[])?;
+            super::surface_bridge::open_surface_modal_for(
                 ext_id,
-                sf(payload, "surfaceId").unwrap_or("main"),
-                payload.clone(),
-                &[],
-            )?;
-            super::surface_bridge::open_surface_modal(frame, HashMap::new(), None, window, cx);
+                sid,
+                frame,
+                HashMap::new(),
+                None,
+                window,
+                cx,
+            );
             Ok(Some(Value::Bool(true)))
         }
-        "desk.register_keys" => {
-            super::desk_keys::sync_declarative_bindings(Vec::new(), cx);
-            Ok(None)
+        "app.open_metadata_editor"
+        | "app.open_covers"
+        | "app.open_game_settings"
+        | "app.fetch_metadata" => {
+            ensure!(has_gesture, "{op} requires a live user gesture");
+            let gk = sf(payload, "game_key")
+                .or_else(|| sf(payload, "key"))
+                .context("missing game_key")?;
+            let which = match op {
+                "app.open_metadata_editor" => "metadata",
+                "app.open_covers" => "covers",
+                "app.fetch_metadata" => "fetch_metadata",
+                _ => "settings",
+            };
+            run_game_cb(gk, which, window, cx);
+            Ok(Some(Value::Bool(true)))
         }
-        "desk.set_search_providers" => {
-            super::search_bridge::set_search_providers(Vec::new(), cx);
-            Ok(None)
-        }
-        _ => super::desk_policy::handle_desk_policy(ext_id, op, payload, cx).map(Some),
+        _ => super::desk_policy::handle_desk_policy(ext_id, op, payload, has_gesture, cx).map(Some),
     }
 }
 

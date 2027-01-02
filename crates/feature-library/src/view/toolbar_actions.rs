@@ -172,7 +172,7 @@ impl LibraryView {
                     .tooltip(t("library.header.add_game"))
             })
             .map(|b| bar::sized(b, layout, Key::Add))
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
                 use gpui_kit::AppContext as _;
                 let count = cx.new(|cx| {
                     let b = irori_ui::backend(cx);
@@ -242,10 +242,18 @@ impl LibraryView {
                         }),
                     );
                 }
-                menu.separator()
-                    .item(PopupMenuItem::element(move |_, _| count.clone()).on_click(
-                        |_, window, cx| dialogs::duplicates::open_duplicates_dialog(window, cx),
-                    ))
+                let menu = menu.separator().item(
+                    PopupMenuItem::element(move |_, _| count.clone()).on_click(|_, window, cx| {
+                        dialogs::duplicates::open_duplicates_dialog(window, cx)
+                    }),
+                );
+                if let Some(add_ext) =
+                    irori_ui::hooks::addons::hook(cx, |a| a.library_add_menu.clone())
+                {
+                    add_ext(menu, window, cx)
+                } else {
+                    menu
+                }
             })
             .on_open_change(move |open, _, cx| {
                 menu_view

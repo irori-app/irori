@@ -47,49 +47,6 @@ pub(crate) fn match_palette_search<'a>(
     Some((provider, clean))
 }
 
-fn parse_item(
-    ext_id: &str,
-    item: &Value,
-    own_commands: &HashSet<String>,
-    seen: &mut HashSet<String>,
-) -> Option<ValidatedSearchItem> {
-    let obj = item.as_object()?;
-    let id = sanitize_clean_text("search.id", obj.get("id")?.as_str()?.trim(), 128, false).ok()?;
-    let title = sanitize_clean_text(
-        "search.title",
-        obj.get("title")?.as_str()?.trim(),
-        120,
-        false,
-    )
-    .ok()?;
-    let cmd = obj.get("command")?.as_str()?;
-    if id.is_empty() || title.is_empty() || !own_commands.contains(cmd) || !seen.insert(id.clone())
-    {
-        return None;
-    }
-    let subtitle = match obj.get("subtitle") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) if s.trim().is_empty() => None,
-        Some(Value::String(s)) => {
-            Some(sanitize_clean_text("search.subtitle", s.trim(), 240, false).ok()?)
-        }
-        Some(_) => return None,
-    };
-    let args = match obj.get("args") {
-        None | Some(Value::Null) => None,
-        Some(v) if serde_json::to_vec(v).ok()?.len() <= MAX_SEARCH_ARGS_BYTES => Some(v.clone()),
-        Some(_) => return None,
-    };
-    Some(ValidatedSearchItem {
-        ext_id: ext_id.to_owned(),
-        id,
-        title,
-        subtitle,
-        command: cmd.to_owned(),
-        args,
-    })
-}
-
 pub(crate) fn validate_search_items(
     ext_id: &str,
     raw: &Value,
@@ -100,7 +57,49 @@ pub(crate) fn validate_search_items(
     };
     let mut seen = HashSet::new();
     arr.iter()
-        .filter_map(|it| parse_item(ext_id, it, own_commands, &mut seen))
+        .filter_map(|item| {
+            let obj = item.as_object()?;
+            let id = sanitize_clean_text("search.id", obj.get("id")?.as_str()?.trim(), 128, false)
+                .ok()?;
+            let title = sanitize_clean_text(
+                "search.title",
+                obj.get("title")?.as_str()?.trim(),
+                120,
+                false,
+            )
+            .ok()?;
+            let cmd = obj.get("command")?.as_str()?;
+            if id.is_empty()
+                || title.is_empty()
+                || !own_commands.contains(cmd)
+                || !seen.insert(id.clone())
+            {
+                return None;
+            }
+            let subtitle = match obj.get("subtitle") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if s.trim().is_empty() => None,
+                Some(Value::String(s)) => {
+                    Some(sanitize_clean_text("search.subtitle", s.trim(), 240, false).ok()?)
+                }
+                Some(_) => return None,
+            };
+            let args = match obj.get("args") {
+                None | Some(Value::Null) => None,
+                Some(v) if serde_json::to_vec(v).ok()?.len() <= MAX_SEARCH_ARGS_BYTES => {
+                    Some(v.clone())
+                }
+                Some(_) => return None,
+            };
+            Some(ValidatedSearchItem {
+                ext_id: ext_id.to_owned(),
+                id,
+                title,
+                subtitle,
+                command: cmd.to_owned(),
+                args,
+            })
+        })
         .take(MAX_SEARCH_ITEMS)
         .collect()
 }
@@ -132,9 +131,8 @@ pub(crate) fn match_registered_search(
     if super::is_ext_suppressed(cx) || irori_ui::models::viewer_mode(cx) {
         return None;
     }
-    let (provider, query) =
-        match_palette_search(raw_input, &cx.try_global::<ExtSearchGlobal>()?.providers)?;
-    Some((provider.clone(), query))
+    let (p, q) = match_palette_search(raw_input, &cx.try_global::<ExtSearchGlobal>()?.providers)?;
+    Some((p.clone(), q))
 }
 
 pub(crate) async fn query_provider(

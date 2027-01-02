@@ -1,7 +1,7 @@
 /// <reference path="../../../crates/extensions/src/irori.d.ts" />
-// Pulse Bridge Pair: publishes global + per-game metrics via host.data.* for
-// Theme Studio v2 expressions (`ext.community.pulse-bridge-pair.momentum`),
-// named slots (`slot:pulse_score`), and peer extension consumers.
+// Pulse Bridge Provider: publishes global + per-game metrics via `host.data.*`
+// for Theme Studio v2 (`ext.community.pulse-bridge-pair.momentum`), exposes
+// command `refresh` for `host.ext.run` consumers, and serves live `search.query`.
 
 interface PulseGame {
   key: string;
@@ -46,6 +46,15 @@ irori.registerHook("collection.filter", async ({ games }: { games: PulseGame[] }
   };
 });
 
+irori.registerHook("search.query", async ({ query }: { keyword: string; query: string }) => [
+  {
+    id: `pulse-${(query ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-") || "all"}`,
+    title: `Pulse score for "${query ?? "all"}"`,
+    subtitle: "Refresh momentum metrics",
+    command: "refresh",
+  },
+]);
+
 irori.registerHook("ui.slot", async (payload: { slot: string; title?: string }) => ({
   type: "card",
   title: `Pulse · ${payload.title ?? "Pulse Metrics"}`,
@@ -56,6 +65,11 @@ irori.registerHook("ui.slot", async (payload: { slot: string; title?: string }) 
   ],
 }));
 
-irori.registerHook("ui.action", async () => ({
-  notice: "Pulse metrics synchronized",
-}));
+irori.registerHook("ui.action", async () => {
+  try {
+    await irori.callHost("host.data.set", { key: "momentum", value: 84 });
+  } catch {
+    // Offline fallback.
+  }
+  return { notice: "Pulse metrics synchronized", momentum: 84 };
+});

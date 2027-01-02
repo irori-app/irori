@@ -1,0 +1,43 @@
+{
+  "$schema": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "manifest_version": 1,
+  "api_version": "1",
+  "id": "community.pulse-bridge-consumer",
+  "name": "Pulse Bridge Consumer",
+  "version": "1.0.0",
+  "entry": "index.ts",
+  "events": [
+    "peer.data_changed",
+    "search.query",
+    "ui.slot",
+    "ui.action"
+  ],
+  "commands": [
+    {
+      "target": "palette",
+      "action_id": "sync_from_provider",
+      "label": "Sync from Pulse Provider"
+    }
+  ],
+  "contributes": {
+    "search": [
+      {
+        "keyword": "momentum",
+        "label": "Pulse Bridge Consumer"
+      }
+    ]
+  },
+  "permissions": {
+    "ui_slots": [
+      "sidebar_page"
+    ],
+    "extensions": {
+      "read": [
+        "community.pulse-bridge-pair@^1.0"
+      ],
+      "run": [
+        "community.pulse-bridge-pair@^1.0"
+      ]
+    }
+  }
+}

@@ -402,6 +402,29 @@ pub(super) fn open_missing_bios(
     });
 }
 
+fn finish_bios_fix(
+    id: GameId,
+    params: LaunchParams,
+    fix: Entity<PendingFix>,
+    task: irori_ui::BackendTask<anyhow::Result<()>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            drop(fix);
+            let _ = cx.update(|window, cx| match result {
+                Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
+                Err(e) => window.push_notification(
+                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
+                    cx,
+                ),
+            });
+        })
+        .detach();
+}
+
 fn import_bios_files_then_play(
     id: GameId,
     system_id: String,
@@ -421,19 +444,7 @@ fn import_bios_files_then_play(
             .await
             .map(|_| ())
     });
-    window
-        .spawn(cx, async move |cx| {
-            let result = task.await;
-            drop(fix);
-            let _ = cx.update(|window, cx| match result {
-                Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
-                Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
-                    cx,
-                ),
-            });
-        })
-        .detach();
+    finish_bios_fix(id, params, fix, task, window, cx);
 }
 
 fn apply_bios_folder_then_play(
@@ -451,19 +462,7 @@ fn apply_bios_folder_then_play(
             .await
             .map(|_| ())
     });
-    window
-        .spawn(cx, async move |cx| {
-            let result = task.await;
-            drop(fix);
-            let _ = cx.update(|window, cx| match result {
-                Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
-                Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
-                    cx,
-                ),
-            });
-        })
-        .detach();
+    finish_bios_fix(id, params, fix, task, window, cx);
 }
 
 fn choose_bios_files_then_play(
@@ -480,35 +479,14 @@ fn choose_bios_files_then_play(
         multiple: true,
         prompt: Some(t("ui.engine.choose_bios_file")),
     });
-    let b = backend(cx);
     window
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(paths))) = paths.await else {
                 drop(fix);
                 return;
             };
-            if paths.is_empty() {
-                drop(fix);
-                return;
-            }
-            let Ok(task) = cx.update(|_, cx| {
-                run(cx, async move {
-                    b.import_system_bios_files(system_id, paths)
-                        .await
-                        .map(|_| ())
-                })
-            }) else {
-                drop(fix);
-                return;
-            };
-            let result = task.await;
-            drop(fix);
-            let _ = cx.update(|window, cx| match result {
-                Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
-                Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
-                    cx,
-                ),
+            let _ = cx.update(|w, cx| {
+                import_bios_files_then_play(id, system_id, paths, params, fix, w, cx);
             });
         })
         .detach();
@@ -528,35 +506,20 @@ fn choose_bios_then_play(
         multiple: false,
         prompt: Some(t("ui.engine.choose_bios")),
     });
-    let b = backend(cx);
     window
         .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
+            let Some(folder) = paths
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .and_then(|v| v.into_iter().next())
+            else {
                 drop(fix);
                 return;
             };
-            let Some(folder) = paths.into_iter().next() else {
-                drop(fix);
-                return;
-            };
-            let Ok(task) = cx.update(|_, cx| {
-                run(cx, async move {
-                    b.set_system_bios_folder(system_id, folder)
-                        .await
-                        .map(|_| ())
-                })
-            }) else {
-                drop(fix);
-                return;
-            };
-            let result = task.await;
-            drop(fix);
-            let _ = cx.update(|window, cx| match result {
-                Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
-                Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
-                    cx,
-                ),
+            let _ = cx.update(|w, cx| {
+                apply_bios_folder_then_play(id, system_id, folder, params, fix, w, cx);
             });
         })
         .detach();

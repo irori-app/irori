@@ -31,62 +31,18 @@ pub(super) fn new(store: Arc<EmulationStore>) -> Arc<dyn EmulationPort> {
     Arc::new(EmulationPortImpl(store))
 }
 
-fn from_rom_entry(e: irori_emulation::RomEntry) -> RomEntry {
-    RomEntry {
-        app_name: e.app_name,
-        system: e.system,
-        title: e.title,
-        tags: e.tags,
-        path: e.path,
-        discs: e.discs,
-        size: e.size,
-        stem: e.stem,
-        root: e.root,
-    }
+macro_rules! map_struct {
+    ($fn:ident, $src:path => $dst:path, { $($f:ident),+ $(,)? } $(, extra { $($ef:ident : $ev:expr),+ $(,)? })?) => {
+        fn $fn(s: $src) -> $dst {
+            $dst { $($f: s.$f,)+ $($( $ef: $ev, )+)? }
+        }
+    };
 }
 
-fn to_rom_entry(e: RomEntry) -> irori_emulation::RomEntry {
-    irori_emulation::RomEntry {
-        app_name: e.app_name,
-        system: e.system,
-        title: e.title,
-        tags: e.tags,
-        path: e.path,
-        discs: e.discs,
-        size: e.size,
-        stem: e.stem,
-        root: e.root,
-        exo: None,
-        romm: None,
-        scummvm: None,
-    }
-}
-
-fn from_platform_cfg(p: irori_emulation::RommPlatformConfig) -> RommPlatformConfig {
-    RommPlatformConfig {
-        platform_id: p.platform_id,
-        slug: p.slug,
-        name: p.name,
-        rom_count: p.rom_count,
-        enabled: p.enabled,
-        system_id: p.system_id,
-        download_folder: p.download_folder,
-        auto_extract: p.auto_extract,
-    }
-}
-
-fn to_platform_cfg(p: RommPlatformConfig) -> irori_emulation::RommPlatformConfig {
-    irori_emulation::RommPlatformConfig {
-        platform_id: p.platform_id,
-        slug: p.slug,
-        name: p.name,
-        rom_count: p.rom_count,
-        enabled: p.enabled,
-        system_id: p.system_id,
-        download_folder: p.download_folder,
-        auto_extract: p.auto_extract,
-    }
-}
+map_struct!(from_rom_entry, irori_emulation::RomEntry => RomEntry, { app_name, system, title, tags, path, discs, size, stem, root });
+map_struct!(to_rom_entry, RomEntry => irori_emulation::RomEntry, { app_name, system, title, tags, path, discs, size, stem, root }, extra { exo: None, romm: None, scummvm: None });
+map_struct!(from_platform_cfg, irori_emulation::RommPlatformConfig => RommPlatformConfig, { platform_id, slug, name, rom_count, enabled, system_id, download_folder, auto_extract });
+map_struct!(to_platform_cfg, RommPlatformConfig => irori_emulation::RommPlatformConfig, { platform_id, slug, name, rom_count, enabled, system_id, download_folder, auto_extract });
 
 fn from_romm_status(s: irori_emulation::RommStatusSnapshot) -> RommStatusSnapshot {
     RommStatusSnapshot {
@@ -123,17 +79,7 @@ fn map_romm_error(err: anyhow::Error) -> anyhow::Error {
                 irori_emulation::RommError::InsecureRemoteUrl => Some(RommError::InsecureRemoteUrl),
                 irori_emulation::RommError::Unauthorized => Some(RommError::Unauthorized),
                 irori_emulation::RommError::Forbidden => Some(RommError::Forbidden),
-                irori_emulation::RommError::InvalidUrl(_)
-                | irori_emulation::RommError::InvalidConfig(_)
-                | irori_emulation::RommError::NotFound
-                | irori_emulation::RommError::Http { .. }
-                | irori_emulation::RommError::Network(_)
-                | irori_emulation::RommError::Decode(_)
-                | irori_emulation::RommError::CoverTooLarge { .. }
-                | irori_emulation::RommError::ResponseTooLarge { .. }
-                | irori_emulation::RommError::PaginationLimitExceeded { .. }
-                | irori_emulation::RommError::Cancelled
-                | irori_emulation::RommError::Io(_) => None,
+                _ => None,
             };
             if let Some(m) = mapped {
                 return anyhow::Error::new(m);

@@ -8,9 +8,69 @@
   "entry": "index.ts",
   "events": [
     "store.descriptor",
-    "store.games"
+    "store.games",
+    "store.download_plan",
+    "store.launch_plan"
   ],
   "permissions": {
-    "store_adapter": true
+    "store_adapter": true,
+    "secrets": true,
+    "library_read_scopes": [
+      "emulators"
+    ],
+    "network": {
+      "local_origins_from": [
+        "vault_url"
+      ]
+    },
+    "files": {
+      "picks": [
+        {
+          "id": "rom_dir",
+          "kind": "folder",
+          "access": "read-write",
+          "purpose": "Store downloaded ROM files"
+        }
+      ]
+    },
+    "settings_schema": {
+      "version": 1,
+      "fields": [
+        {
+          "id": "vault_url",
+          "label": {
+            "en": "LAN / Tailscale Vault URL",
+            "pt_BR": "URL do Vault LAN / Tailscale"
+          },
+          "control": {
+            "type": "local_origin",
+            "default": "http://127.0.0.1:8080",
+            "placeholder": "http://192.168.1.50:8080"
+          }
+        },
+        {
+          "id": "api_token",
+          "label": {
+            "en": "Vault API Token",
+            "pt_BR": "Token da API do Vault"
+          },
+          "control": {
+            "type": "secret",
+            "placeholder": "Bearer token"
+          }
+        },
+        {
+          "id": "rom_dir",
+          "label": {
+            "en": "ROM destination folder",
+            "pt_BR": "Pasta de destino de ROMs"
+          },
+          "control": {
+            "type": "folder",
+            "pick_id": "rom_dir"
+          }
+        }
+      ]
+    }
   }
 }

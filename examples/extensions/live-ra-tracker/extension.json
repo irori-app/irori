@@ -8,9 +8,21 @@
   "entry": "index.ts",
   "events": [
     "game.started",
+    "background.playing",
     "ui.slot",
     "ui.surface"
   ],
+  "contributes": {
+    "game_fields": [
+      {
+        "id": "ra_mastery",
+        "label": "RA Progress",
+        "data_key": "ra_progress",
+        "surface": "both",
+        "tone": "accent"
+      }
+    ]
+  },
   "options": {
     "version": 1,
     "fields": [
@@ -32,7 +44,14 @@
     "library_read": true,
     "achievements_read": true,
     "achievements_write": true,
+    "library_write_scopes": [
+      "achievements",
+      "unlocks"
+    ],
     "game_events": true,
+    "background": {
+      "playing_secs": 60
+    },
     "ui_slots": [
       "game_page_section",
       "slot:bp_overlay"

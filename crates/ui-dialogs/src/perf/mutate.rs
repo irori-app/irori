@@ -23,6 +23,46 @@ pub struct PerfMutationEffects {
     pub optiscaler_sync_task: Option<BackendTask<Result<bool>>>,
 }
 
+fn mutate_game_fps_setting(
+    scope: &PerfScope,
+    game_cache: &mut Option<GameSettings>,
+    live_fps: Option<Option<u32>>,
+    global_fn: Box<dyn FnOnce(&mut MangoHudProfile) + Send>,
+    game_fn: impl FnOnce(&mut GameSettings),
+    profile_fn: impl FnOnce(&mut MangoHudProfile),
+    cx: &App,
+) {
+    let Some(id) = scope.game_id().cloned() else {
+        mutate_hud_profile(scope, game_cache, true, None, false, global_fn, cx);
+        return;
+    };
+    let b = backend(cx);
+    let global_hud = models(cx).settings.read(cx).app.hud.clone();
+    let gs = game_cache.get_or_insert_with(|| b.settings.game(&id));
+    game_fn(gs);
+    let hud_disabled = gs.game_hud.mode == GameHudMode::Disabled;
+    if hud_disabled {
+        profile_fn(gs.game_hud.custom_mangohud.get_or_insert_default());
+    } else {
+        gs.game_hud.ensure_custom_from(&global_hud);
+        gs.game_hud.mode = GameHudMode::Custom;
+        if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
+            global_hud.hydrate_profile(p);
+            profile_fn(p);
+        }
+    }
+    let effective = gs.clone();
+    let profile = effective
+        .game_hud
+        .custom_mangohud
+        .clone()
+        .unwrap_or_else(|| global_hud.mangohud.clone());
+    enqueue(cx, async move {
+        b.settings.set_game(&id, &effective);
+        b.schedule_game_mangohud_live(id, profile, live_fps, hud_disabled.then_some(true));
+    });
+}
+
 /// Set the unified FPS limit (`None` = Uncapped) across both Desktop's
 /// unified limiter (`enable_dxvk_fps_limit` / `dxvk_fps_cap`) and MangoHud's
 /// live profile (`fps_limit`), keeping HUD hidden when `GameHudMode::Disabled`.
@@ -32,57 +72,24 @@ pub fn set_unified_fps_limit(
     cap: Option<u32>,
     cx: &App,
 ) {
-    match scope.game_id().cloned() {
-        None => {
-            mutate_hud_profile(
-                scope,
-                game_cache,
-                true,
-                None,
-                false,
-                Box::new(move |p| p.fps_limit = cap),
-                cx,
-            );
-        }
-        Some(id) => {
-            let b = backend(cx);
-            let global_hud = models(cx).settings.read(cx).app.hud.clone();
-            let gs = game_cache.get_or_insert_with(|| b.settings.game(&id));
-            match cap {
-                Some(fps) if fps > 0 => {
-                    gs.enable_dxvk_fps_limit = true;
-                    gs.dxvk_fps_cap = fps.to_string();
-                }
-                _ => {
-                    gs.enable_dxvk_fps_limit = false;
-                    gs.dxvk_fps_cap.clear();
-                }
+    mutate_game_fps_setting(
+        scope,
+        game_cache,
+        Some(cap),
+        Box::new(move |p| p.fps_limit = cap),
+        |gs| match cap {
+            Some(fps) if fps > 0 => {
+                gs.enable_dxvk_fps_limit = true;
+                gs.dxvk_fps_cap = fps.to_string();
             }
-            let hud_disabled = gs.game_hud.mode == GameHudMode::Disabled;
-            if hud_disabled {
-                let profile = gs.game_hud.custom_mangohud.get_or_insert_default();
-                profile.fps_limit = cap;
-            } else {
-                gs.game_hud.ensure_custom_from(&global_hud);
-                gs.game_hud.mode = GameHudMode::Custom;
-                if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
-                    global_hud.hydrate_profile(p);
-                    p.fps_limit = cap;
-                }
+            _ => {
+                gs.enable_dxvk_fps_limit = false;
+                gs.dxvk_fps_cap.clear();
             }
-            let effective = gs.clone();
-            let profile = effective
-                .game_hud
-                .custom_mangohud
-                .clone()
-                .unwrap_or_else(|| global_hud.mangohud.clone());
-            let no_display = hud_disabled.then_some(true);
-            enqueue(cx, async move {
-                b.settings.set_game(&id, &effective);
-                b.schedule_game_mangohud_live(id, profile, Some(cap), no_display);
-            });
-        }
-    }
+        },
+        |p| p.fps_limit = cap,
+        cx,
+    );
 }
 
 /// Set the unified FPS limit method (`Early` vs `Late`) across global or
@@ -93,48 +100,15 @@ pub fn set_unified_fps_limit_method(
     method: FpsLimitMethod,
     cx: &App,
 ) {
-    match scope.game_id().cloned() {
-        None => {
-            mutate_hud_profile(
-                scope,
-                game_cache,
-                true,
-                None,
-                false,
-                Box::new(move |p| p.fps_limit_method = method),
-                cx,
-            );
-        }
-        Some(id) => {
-            let b = backend(cx);
-            let global_hud = models(cx).settings.read(cx).app.hud.clone();
-            let gs = game_cache.get_or_insert_with(|| b.settings.game(&id));
-            gs.fps_limit_method = method;
-            let hud_disabled = gs.game_hud.mode == GameHudMode::Disabled;
-            if hud_disabled {
-                let profile = gs.game_hud.custom_mangohud.get_or_insert_default();
-                profile.fps_limit_method = method;
-            } else {
-                gs.game_hud.ensure_custom_from(&global_hud);
-                gs.game_hud.mode = GameHudMode::Custom;
-                if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
-                    global_hud.hydrate_profile(p);
-                    p.fps_limit_method = method;
-                }
-            }
-            let effective = gs.clone();
-            let profile = effective
-                .game_hud
-                .custom_mangohud
-                .clone()
-                .unwrap_or_else(|| global_hud.mangohud.clone());
-            let no_display = hud_disabled.then_some(true);
-            enqueue(cx, async move {
-                b.settings.set_game(&id, &effective);
-                b.schedule_game_mangohud_live(id, profile, None, no_display);
-            });
-        }
-    }
+    mutate_game_fps_setting(
+        scope,
+        game_cache,
+        None,
+        Box::new(move |p| p.fps_limit_method = method),
+        |gs| gs.fps_limit_method = method,
+        |p| p.fps_limit_method = method,
+        cx,
+    );
 }
 
 /// Toggle HUD on or off for `scope` and schedule live MangoHud sync.

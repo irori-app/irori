@@ -22,6 +22,22 @@ mod suggestions;
 pub mod surface_bridge;
 pub use commands::{SidebarCommand, palette_commands, run_palette_command};
 
+pub(crate) fn run_palette_command_by_id(
+    ext_id: String,
+    action_id: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    commands::dispatch(
+        ext_id,
+        action_id,
+        None,
+        CancellationToken::new(),
+        window,
+        cx,
+    );
+}
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;

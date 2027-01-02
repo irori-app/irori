@@ -1,27 +1,34 @@
 //! Static linter and manifest contribution validator for `irori ext check`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail, ensure};
 use serde_json::{Map, Value};
 
-use super::validate::{ExtDiagnostic, ExtDiagnosticSeverity};
+use super::validate::{ExtDiagnostic, ExtDiagnosticSeverity as Sev};
 use crate::ui_slot::surface::bad_char;
 
 pub(crate) const MAX_KEYBINDINGS: usize = 16;
 pub(crate) const MAX_SEARCH_PROVIDERS: usize = 8;
-const MAX_TRANSLATION_LANGS: usize = 16;
-const MAX_TRANSLATION_ENTRIES: usize = 400;
-const MAX_LIBRARY_VIEWS: usize = 16;
-const MAX_GAME_FIELDS: usize = 8;
-
 const RESERVED_SHORTCUTS: &str = "ctrl+a ctrl+c ctrl+f ctrl+k ctrl+n ctrl+q ctrl+r ctrl+v ctrl+w ctrl+x ctrl+y ctrl+z ctrl+shift+z ctrl+shift+p alt+f4 ctrl+,";
 const RESERVED_KEYWORDS: &str = "play install uninstall settings downloads library stats stores addons extensions themes studio bigpicture emulators wine help jogar instalar desinstalar configuracoes biblioteca estatisticas lojas temas emuladores ajuda";
 
+macro_rules! diag {
+    ($out:expr, $sev:ident, $p:expr, $code:expr, $msg:expr) => {
+        $out.push(ExtDiagnostic {
+            severity: Sev::$sev,
+            field_path: ($p).into(),
+            file: "extension.json".into(),
+            code: $code.into(),
+            message: ($msg).into(),
+            suggestion: "Check extension.json manifest limits and declarations.".into(),
+        })
+    };
+}
+
 /// Normalize and validate a declarative keybinding (`ctrl+alt+shift+<key>`).
 pub fn normalize_keybinding(raw: &str) -> Result<String> {
-    let (mut ctrl, mut alt, mut shift) = (false, false, false);
-    let mut key: Option<String> = None;
+    let (mut ctrl, mut alt, mut shift, mut key) = (false, false, false, None::<String>);
     for part in raw.split('+').map(|s| s.trim().to_ascii_lowercase()) {
         ensure!(!part.is_empty(), "empty keybinding segment in `{raw}`");
         let flag = match part.as_str() {
@@ -35,16 +42,15 @@ pub fn normalize_keybinding(raw: &str) -> Result<String> {
             *f = true;
         } else {
             ensure!(key.is_none(), "multiple main keys in `{raw}`");
-            let ok = (part.len() == 1
+            let single = part.len() == 1
                 && part
-                    .as_bytes()
-                    .first()
-                    .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
-                || part
-                    .strip_prefix('f')
-                    .and_then(|n| n.parse::<u8>().ok())
-                    .is_some_and(|n| (1..=12).contains(&n));
-            ensure!(ok, "unsupported key `{part}` (allowed: a-z, 0-9, f1-f12)");
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+            let fkey = part
+                .strip_prefix('f')
+                .and_then(|n| n.parse::<u8>().ok())
+                .is_some_and(|n| (1..=12).contains(&n));
+            ensure!(single || fkey, "unsupported key `{part}`");
             key = Some(part);
         }
     }
@@ -59,39 +65,26 @@ pub fn normalize_keybinding(raw: &str) -> Result<String> {
         .collect();
     parts.push(&main_key);
     let norm = parts.join("+");
-    if RESERVED_SHORTCUTS
-        .split_ascii_whitespace()
-        .any(|r| r == norm)
-    {
+    if RESERVED_SHORTCUTS.split(' ').any(|r| r == norm) {
         bail!("keybinding `{norm}` is reserved by Irori or text editing");
     }
     Ok(norm)
 }
 
-pub(crate) fn validate_search_keyword(keyword: &str) -> Result<()> {
-    ensure!(
-        (2..=16).contains(&keyword.len())
-            && keyword
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_lowercase)
-            && keyword
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            && !RESERVED_KEYWORDS
-                .split_ascii_whitespace()
-                .any(|r| r == keyword),
-        "invalid or reserved search keyword `{keyword}`"
-    );
+pub(crate) fn validate_search_keyword(kw: &str) -> Result<()> {
+    let ok = (2..=16).contains(&kw.len())
+        && kw.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && kw
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !RESERVED_KEYWORDS.split(' ').any(|r| r == kw);
+    ensure!(ok, "invalid or reserved search keyword `{kw}`");
     Ok(())
 }
 
-#[cfg(test)]
-pub(crate) fn resolve_manifest_translation<'a>(
-    translations: &'a std::collections::BTreeMap<
-        String,
-        std::collections::BTreeMap<String, String>,
-    >,
+/// Resolve a manifest translation key for `locale` with base-language fallback.
+pub fn resolve_manifest_translation<'a>(
+    translations: &'a BTreeMap<String, BTreeMap<String, String>>,
     locale: &str,
     key: &'a str,
 ) -> &'a str {
@@ -113,32 +106,6 @@ pub(crate) fn validate_global_when_expr(field_path: &str, expr: &str) -> Result<
     Ok(())
 }
 
-struct Sink<'a>(&'a mut Vec<ExtDiagnostic>);
-impl Sink<'_> {
-    fn add(
-        &mut self,
-        severity: ExtDiagnosticSeverity,
-        p: impl Into<String>,
-        code: &str,
-        msg: impl Into<String>,
-    ) {
-        self.0.push(ExtDiagnostic {
-            severity,
-            field_path: p.into(),
-            file: "extension.json".into(),
-            code: code.into(),
-            message: msg.into(),
-            suggestion: "Check extension.json manifest limits and declarations.".into(),
-        });
-    }
-    fn e(&mut self, p: impl Into<String>, code: &str, msg: impl Into<String>) {
-        self.add(ExtDiagnosticSeverity::Error, p, code, msg);
-    }
-    fn w(&mut self, p: impl Into<String>, code: &str, msg: impl Into<String>) {
-        self.add(ExtDiagnosticSeverity::Warning, p, code, msg);
-    }
-}
-
 fn arr<'a>(c: &'a Map<String, Value>, k: &str) -> &'a [Value] {
     c.get(k)
         .and_then(Value::as_array)
@@ -148,40 +115,39 @@ fn arr<'a>(c: &'a Map<String, Value>, k: &str) -> &'a [Value] {
 pub(super) fn lint_manifest_and_bundle(
     raw: &Value,
     bundle_src: Option<&str>,
-    diagnostics: &mut Vec<ExtDiagnostic>,
+    out: &mut Vec<ExtDiagnostic>,
 ) {
-    let mut out = Sink(diagnostics);
     if let Some(c) = raw.get("contributes").and_then(Value::as_object) {
-        lint_contributes(c, raw, &mut out);
+        lint_contributes(c, raw, out);
     }
     if let Some(t) = raw.get("translations") {
-        lint_translations(t, raw, &mut out);
+        lint_translations(t, raw, out);
     }
     if let Some(src) = bundle_src {
-        lint_bundle_usage(raw, src, &mut out);
+        lint_bundle_usage(raw, src, out);
     }
 }
 
-fn lint_contributes(c: &Map<String, Value>, raw: &Value, out: &mut Sink<'_>) {
-    for (key, cap, code) in [
+fn lint_contributes(c: &Map<String, Value>, raw: &Value, out: &mut Vec<ExtDiagnostic>) {
+    for (k, cap, code) in [
         ("keybindings", MAX_KEYBINDINGS, "too_many_keybindings"),
         ("search", MAX_SEARCH_PROVIDERS, "too_many_search_providers"),
-        ("collections", MAX_LIBRARY_VIEWS, "too_many_library_views"),
-        ("filters", MAX_LIBRARY_VIEWS, "too_many_library_views"),
-        ("sorts", MAX_LIBRARY_VIEWS, "too_many_library_views"),
-        ("game_fields", MAX_GAME_FIELDS, "too_many_game_fields"),
+        ("collections", 16, "too_many_library_views"),
+        ("filters", 16, "too_many_library_views"),
+        ("sorts", 16, "too_many_library_views"),
+        ("game_fields", 8, "too_many_game_fields"),
     ] {
-        let len = arr(c, key).len();
-        if len > cap {
-            out.e(
-                format!("contributes.{key}"),
+        if arr(c, k).len() > cap {
+            diag!(
+                out,
+                Error,
+                format!("contributes.{k}"),
                 code,
-                format!("{key} has {len} items, max {cap}"),
+                format!("{k} exceeds {cap}")
             );
         }
     }
-    let (mut seen_keys, mut seen_kw, mut seen_m) =
-        (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let (mut keys, mut kws, mut moments) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for (i, item) in arr(c, "keybindings").iter().enumerate() {
         let p = format!("contributes.keybindings[{i}]");
         if let Some(k) = item
@@ -190,23 +156,31 @@ fn lint_contributes(c: &Map<String, Value>, raw: &Value, out: &mut Sink<'_>) {
             .and_then(Value::as_str)
         {
             match normalize_keybinding(k) {
-                Ok(n) if !seen_keys.insert(n.clone()) => {
-                    out.e(&p, "duplicate_keybinding", format!("duplicate `{n}`"))
-                }
+                Ok(n) if !keys.insert(n.clone()) => diag!(
+                    out,
+                    Error,
+                    p,
+                    "duplicate_keybinding",
+                    format!("duplicate `{n}`")
+                ),
+                Err(e) => diag!(out, Error, p, "invalid_keybinding", format!("{e:#}")),
                 Ok(_) => {}
-                Err(e) => out.e(&p, "invalid_keybinding", format!("{e:#}")),
             }
         }
     }
     for (i, item) in arr(c, "search").iter().enumerate() {
         let p = format!("contributes.search[{i}]");
         match item.get("keyword").and_then(Value::as_str) {
-            None => out.e(&p, "missing_search_keyword", "missing `keyword`"),
+            None => diag!(out, Error, p, "missing_search_keyword", "missing `keyword`"),
             Some(kw) => match validate_search_keyword(kw) {
-                Err(e) => out.e(&p, "invalid_search_keyword", format!("{e:#}")),
-                Ok(()) if !seen_kw.insert(kw.to_owned()) => {
-                    out.e(&p, "duplicate_search_keyword", format!("duplicate `{kw}`"))
-                }
+                Err(e) => diag!(out, Error, p, "invalid_search_keyword", format!("{e:#}")),
+                Ok(()) if !kws.insert(kw.to_owned()) => diag!(
+                    out,
+                    Error,
+                    p,
+                    "duplicate_search_keyword",
+                    format!("duplicate `{kw}`")
+                ),
                 Ok(()) => {}
             },
         }
@@ -219,13 +193,17 @@ fn lint_contributes(c: &Map<String, Value>, raw: &Value, out: &mut Sink<'_>) {
         .filter_map(|x| x.get("id")?.as_str())
         .collect();
     for (i, m) in arr(c, "moments").iter().enumerate() {
-        let p = format!("contributes.moments[{i}]");
-        let on = m.get("on").and_then(Value::as_str).unwrap_or("");
+        let (p, on) = (
+            format!("contributes.moments[{i}]"),
+            m.get("on").and_then(Value::as_str).unwrap_or(""),
+        );
         if !matches!(on, "boot" | "bigpicture_enter") {
-            out.e(
+            diag!(
+                out,
+                Error,
                 &p,
                 "invalid_moment_trigger",
-                format!("invalid `on`: `{on}`"),
+                format!("invalid `on`: `{on}`")
             );
         }
         let modes: Vec<&str> = m
@@ -234,8 +212,14 @@ fn lint_contributes(c: &Map<String, Value>, raw: &Value, out: &mut Sink<'_>) {
             .map(|a| a.iter().filter_map(Value::as_str).collect())
             .unwrap_or_else(|| vec!["desktop"]);
         for mode in modes {
-            if !seen_m.insert((on.to_owned(), mode.to_owned())) {
-                out.e(&p, "duplicate_moment", format!("duplicate ({on}, {mode})"));
+            if !moments.insert((on.to_owned(), mode.to_owned())) {
+                diag!(
+                    out,
+                    Error,
+                    &p,
+                    "duplicate_moment",
+                    format!("duplicate ({on}, {mode})")
+                );
             }
         }
         if let Some(st) = m
@@ -244,7 +228,13 @@ fn lint_contributes(c: &Map<String, Value>, raw: &Value, out: &mut Sink<'_>) {
             .and_then(Value::as_str)
             && !opts.contains(st)
         {
-            out.e(&p, "unknown_moment_setting", format!("unknown `{st}`"));
+            diag!(
+                out,
+                Error,
+                &p,
+                "unknown_moment_setting",
+                format!("unknown `{st}`")
+            );
         }
     }
     for key in [
@@ -259,23 +249,31 @@ fn lint_contributes(c: &Map<String, Value>, raw: &Value, out: &mut Sink<'_>) {
             if let Some(w) = item.get("when").and_then(Value::as_str) {
                 let p = format!("contributes.{key}[{i}].when");
                 if let Err(e) = validate_global_when_expr(&p, w) {
-                    out.e(p, "invalid_global_when", format!("{e:#}"));
+                    diag!(out, Error, p, "invalid_global_when", format!("{e:#}"));
                 }
             }
         }
     }
 }
 
-fn lint_translations(val: &Value, raw: &Value, out: &mut Sink<'_>) {
+fn lint_translations(val: &Value, raw: &Value, out: &mut Vec<ExtDiagnostic>) {
     let Some(langs) = val.as_object() else {
-        out.e("translations", "invalid_translations", "must be an object");
+        diag!(
+            out,
+            Error,
+            "translations",
+            "invalid_translations",
+            "must be an object"
+        );
         return;
     };
-    if langs.len() > MAX_TRANSLATION_LANGS {
-        out.e(
+    if langs.len() > 16 {
+        diag!(
+            out,
+            Error,
             "translations",
             "too_many_translation_langs",
-            format!("{} exceeds {MAX_TRANSLATION_LANGS}", langs.len()),
+            "exceeds 16 languages"
         );
     }
     let mut cloned = raw.clone();
@@ -284,11 +282,13 @@ fn lint_translations(val: &Value, raw: &Value, out: &mut Sink<'_>) {
     }
     let body = serde_json::to_string(&cloned).unwrap_or_default();
     for (lang, entries) in langs.iter().filter_map(|(l, v)| Some((l, v.as_object()?))) {
-        if entries.len() > MAX_TRANSLATION_ENTRIES {
-            out.e(
+        if entries.len() > 400 {
+            diag!(
+                out,
+                Error,
                 format!("translations.{lang}"),
                 "too_many_translation_entries",
-                format!("{} exceeds {MAX_TRANSLATION_ENTRIES}", entries.len()),
+                "exceeds 400 entries"
             );
         }
         for (k, v) in entries {
@@ -296,16 +296,28 @@ fn lint_translations(val: &Value, raw: &Value, out: &mut Sink<'_>) {
             if v.as_str()
                 .is_some_and(|s| s.chars().count() > 240 || s.chars().any(bad_char))
             {
-                out.e(&p, "invalid_translation_value", "too long or control/bidi");
+                diag!(
+                    out,
+                    Error,
+                    &p,
+                    "invalid_translation_value",
+                    "too long or control/bidi"
+                );
             }
             if !body.contains(&format!("\"{k}\"")) {
-                out.w(p, "unused_translation_key", format!("unused key `{k}`"));
+                diag!(
+                    out,
+                    Warning,
+                    p,
+                    "unused_translation_key",
+                    format!("unused key `{k}`")
+                );
             }
         }
     }
 }
 
-fn lint_bundle_usage(raw: &Value, src: &str, out: &mut Sink<'_>) {
+fn lint_bundle_usage(raw: &Value, src: &str, out: &mut Vec<ExtDiagnostic>) {
     for ev in raw
         .get("events")
         .and_then(Value::as_array)
@@ -318,7 +330,13 @@ fn lint_bundle_usage(raw: &Value, src: &str, out: &mut Sink<'_>) {
             || (ev == "ui.surface" && src.contains("onSurface"))
             || (ev == "ui.action" && src.contains("onCommand")))
         {
-            out.w("events", "missing_handler", format!("missing `{ev}`"));
+            diag!(
+                out,
+                Warning,
+                "events",
+                "missing_handler",
+                format!("missing `{ev}`")
+            );
         }
     }
     let Some(perms) = raw.get("permissions").and_then(Value::as_object) else {
@@ -337,10 +355,12 @@ fn lint_bundle_usage(raw: &Value, src: &str, out: &mut Sink<'_>) {
             v.as_bool() == Some(true) || v.as_array().is_some_and(|a| !a.is_empty())
         });
         if active && !markers.iter().any(|m| src.contains(m)) {
-            out.w(
+            diag!(
+                out,
+                Warning,
                 format!("permissions.{perm}"),
                 "unused_permission",
-                format!("unused `{perm}`"),
+                format!("unused `{perm}`")
             );
         }
     }

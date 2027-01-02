@@ -12,12 +12,58 @@
     "ui.action",
     "ui.surface"
   ],
+  "contributes": {
+    "filters": [
+      {
+        "id": "quick_sessions",
+        "label": "Quick Sessions",
+        "data_key": "curated_tier",
+        "type": "enum"
+      }
+    ],
+    "sorts": [
+      {
+        "id": "curator_rank",
+        "label": "Curator Score",
+        "data_key": "curator_score",
+        "type": "number"
+      }
+    ]
+  },
   "permissions": {
     "library_read": true,
+    "library_write": true,
     "collections_read": true,
     "collections_write": true,
+    "library_write_scopes": [
+      "status",
+      "categories",
+      "structure",
+      "notes",
+      "metadata"
+    ],
     "ui_slots": [
       "sidebar_page"
+    ],
+    "data": [
+      {
+        "key": "curated_tier",
+        "scope": "game",
+        "type": "string",
+        "expose": true
+      },
+      {
+        "key": "curator_score",
+        "scope": "game",
+        "type": "number",
+        "expose": true
+      },
+      {
+        "key": "quick_sessions",
+        "scope": "global",
+        "type": "list",
+        "expose": true
+      }
     ]
   }
 }
