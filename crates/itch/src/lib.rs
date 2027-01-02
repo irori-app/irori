@@ -20,8 +20,8 @@ use regex::Regex;
 
 pub use api::{API_BASE, ApiError, Client};
 pub use model::{
-    Build, CreateGameSessionRequest, Game, GameSessionSummary, Os, OwnedKey, Platforms, Upload,
-    User, best_upload, is_installable,
+    Build, CreateGameSessionRequest, Game, GameSessionSummary, Os, OwnedKey, Platforms, Sale,
+    Upload, User, best_upload, is_installable,
 };
 
 /// Where the user creates and views API keys.

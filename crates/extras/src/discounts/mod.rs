@@ -41,7 +41,7 @@ pub use regions::{
 };
 pub use search::{
     gog_search, parse_steam_featured, parse_steam_query_discounts, parse_steam_search,
-    search_global, steam_discounts, steam_search, steam_user_wishlist,
+    steam_discounts, steam_search, steam_user_wishlist,
 };
 pub use wishlist_hydrate::{
     HydratedSteamApp, hydrate_steam_wishlist_apps, hydrated_steam_to_catalog,
@@ -65,6 +65,7 @@ pub enum DealStore {
     Gog,
     Steam,
     Epic,
+    Itch,
     Gmg,
     Fanatical,
     Humble,
@@ -153,6 +154,8 @@ pub struct CatalogProduct {
     pub historical_low_cents: Option<u64>,
     /// Whether the current offer matches or beats the official historical low.
     pub is_historical_low: bool,
+    pub itch_game_id: Option<u64>,
+    pub is_free: bool,
 }
 
 fn string_or_number<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -502,6 +505,7 @@ fn normalize_feed(feed: Feed, store: DealStore) -> Vec<CatalogProduct> {
         DealStore::Gog
         | DealStore::Steam
         | DealStore::Epic
+        | DealStore::Itch
         | DealStore::Fanatical
         | DealStore::Other => "",
     };

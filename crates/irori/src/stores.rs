@@ -178,7 +178,7 @@ declare_stores! {
         #[cfg(feature = "store-amazon")] AMAZON: irori_amazon::AmazonStore => some;
         // Optional stores stay registered so toggling them in Stores Hub works immediately.
         #[cfg(feature = "store-zoom")] ZOOM: irori_zoom::ZoomStore => some;
-        #[cfg(feature = "store-itch")] ITCH: irori_itch::ItchStore => none;
+        #[cfg(feature = "store-itch")] ITCH: irori_itch::ItchStore => some;
         #[cfg(feature = "store-gamejolt")] GAMEJOLT: irori_gamejolt::GameJoltStore => none;
         #[cfg(feature = "store-battlenet")] BATTLENET: irori_battlenet::BattleNetStore => some;
     ],

@@ -3,6 +3,7 @@
 //! history chart, unified Wishlist toggle, and inline Price Alert editor.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -12,11 +13,12 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Div, ElementId, Hsla, InteractiveElement as _,
+    AnyElement, App, ClipboardItem, Context, Div, ElementId, Entity, Hsla, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Window, div, rems,
 };
 use irori_extras::discounts::{self, CatalogProduct, DealsRegion, format_money};
+use irori_services_discover::OwnedLibraryIndex;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ModalBodyFn, ModalFooterFn, ModalShellSpec, Pill, PillTone,
     close_modal_button, modal_footer, open_modal_shell, pill_div,
@@ -30,11 +32,14 @@ use crate::common::{
     cap_btn, capsule_input, muted_xs, notify_info, row_between, tonal_pill_surface, wrapped_tooltip,
 };
 
+use super::actions::{
+    alt_offer_trailing_icon, deal_action_for, execute_deal_action, render_primary_offer_actions,
+};
 use super::comparison_chart::render_price_history_chart;
 use super::sections::{cover_art_el, mono_xs, render_steam_review_badge};
 use super::{
-    DealsSection, display_money, is_deal_owned, open_deal_url, open_external_url,
-    product_cover_url, store_label, wishlist_entry_for_product,
+    DealsSection, display_money, is_deal_owned, open_external_url, product_cover_url, store_label,
+    wishlist_entry_for_product,
 };
 
 fn render_coupon_pill(
@@ -115,29 +120,24 @@ fn store_identity(o: &CatalogProduct, cx: &App) -> Div {
 fn render_offer_row(
     o: &CatalogProduct,
     eff_steam_id: Option<&str>,
+    owned: &OwnedLibraryIndex,
+    pending_itch: Entity<HashSet<u64>>,
     alt_ix: Option<usize>,
     cx: &App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
-    let price = display_money(o.price.final_money.as_ref(), &o.price.r#final);
-    let (store, url) = (o.store, o.store_link.clone());
-    let sid = o
-        .steam_app_id
-        .clone()
-        .or_else(|| eff_steam_id.map(str::to_string));
+    let price = if o.is_free {
+        t("manage.deals.free_price").to_string()
+    } else {
+        display_money(o.price.final_money.as_ref(), &o.price.r#final)
+    };
+    let action = deal_action_for(o, eff_steam_id, owned, cx);
     let base = row_between().gap_2().px_3();
 
     match alt_ix {
         None => {
             let primary_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
-            let mut buy = cap_btn(
-                "deals-buy-best",
-                CapsuleBtnVariant::Primary,
-                Some(IconName::ExternalLink),
-                t("manage.deals.buy_btn"),
-                move |_, w, cx| open_deal_url(store, &url, sid.as_deref(), w, cx),
-            );
-            buy.debug_id = Some("deals-buy-best".into());
+            let buy = render_primary_offer_actions(action, o.store_link.clone(), pending_itch, cx);
             let price = div()
                 .text_lg()
                 .font_bold()
@@ -170,13 +170,16 @@ fn render_offer_row(
         }
         Some(ix) => {
             let hover = hover_wash(cx);
+            let trailing = alt_offer_trailing_icon(&action, cx);
             base.id(ElementId::Name(format!("deals-alt-offer-{ix}").into()))
                 .debug_selector(move || format!("deals-alt-offer-{ix}"))
                 .py_1p5()
                 .rounded_full()
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .on_click(move |_, w, cx| open_deal_url(store, &url, sid.as_deref(), w, cx))
+                .on_click(move |_, w, cx| {
+                    execute_deal_action(action.clone(), pending_itch.clone(), w, cx);
+                })
                 .child(store_identity(o, cx))
                 .child(
                     h_flex()
@@ -193,11 +196,7 @@ fn render_offer_row(
                             ))
                         })
                         .child(mono_xs(price, cx).font_bold())
-                        .child(
-                            Icon::new(IconName::ExternalLink)
-                                .xsmall()
-                                .text_color(c.muted),
-                        ),
+                        .child(trailing),
                 )
                 .into_any_element()
         }
@@ -392,8 +391,8 @@ impl DealsSection {
             .filter(|cur| !cur.is_empty())
             .unwrap_or(region.currency_code);
 
-        let is_owned = is_deal_owned(p, &self.owned);
         let (eff_steam_id, proton_badge) = self.deal_proton_info(p, cx);
+        let is_owned = is_deal_owned(p, &self.owned, eff_steam_id.as_deref());
         let chart_el = {
             let cache = self.cache.read(cx);
             let history = p
@@ -467,7 +466,14 @@ impl DealsSection {
                     );
                 })),
             );
-        let best = render_offer_row(best_offer, eff_steam_id.as_deref(), None, cx);
+        let best = render_offer_row(
+            best_offer,
+            eff_steam_id.as_deref(),
+            &self.owned,
+            self.pending_itch.clone(),
+            None,
+            cx,
+        );
         let alternatives = v_flex()
             .p_1()
             .rounded(cx.theme().radius_lg)
@@ -486,12 +492,16 @@ impl DealsSection {
                     .child(t("manage.deals.stores_official_title"))
                     .child(Pill::neutral(secondary_offers.len().to_string().into())),
             )
-            .children(
-                secondary_offers
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, o)| render_offer_row(o, eff_steam_id.as_deref(), Some(ix), cx)),
-            );
+            .children(secondary_offers.iter().enumerate().map(|(ix, o)| {
+                render_offer_row(
+                    o,
+                    eff_steam_id.as_deref(),
+                    &self.owned,
+                    self.pending_itch.clone(),
+                    Some(ix),
+                    cx,
+                )
+            }));
         let history_el = chart_el.unwrap_or_else(|| {
             surface_inset(cx)
                 .id("deals-itad-history-fallback")

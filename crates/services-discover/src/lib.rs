@@ -9,18 +9,26 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use irori_core::{GameId, GameInfo, async_trait};
-use irori_extras::discounts::{CatalogProduct, DealsRegion};
+use irori_extras::discounts::{CatalogProduct, DealsRegion, FreeGame};
 use irori_services::Backend;
 use irori_services::extensions::KeyringUnlockHook;
 use irori_services::smart_categories::CategoryIndex;
 
+pub mod deals_search;
 pub mod deals_wishlist;
 mod itad;
+mod itad_search;
+pub mod itch_discover;
+mod itch_rss;
 pub mod news;
 pub mod news_feeds;
 pub mod news_progressive;
 pub mod news_state;
 
+pub use deals_search::{
+    CANONICAL_DEAL_STORES, DealAction, OwnedLibraryIndex, deal_store_key, store_display_for_key,
+    store_label, store_short_label,
+};
 pub use deals_wishlist::{PriceAlert, TriggeredPriceAlert, WishlistEntry, WishlistSyncReport};
 pub use irori_extras::news_feeds::{
     ArticleContent, CustomFeed, FeedArticle, FeedFetchResult, NewsFeedsConfig, PRESET_FEEDS,
@@ -30,6 +38,8 @@ pub use irori_steam_api::news::classify_badge as classify_news_badge;
 pub use irori_steam_api::{
     NewsBadge, NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
 };
+pub use itch_discover::{ItchDiscoverPort, register_itch_port};
+pub use itch_rss::itch_search_url;
 pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};
 pub use news_feeds::ReleasesSnapshot;
 pub use news_state::{NewsState, PressPreferences};
@@ -65,6 +75,20 @@ pub trait DiscoverServiceExt {
     fn itad_api_key(&self) -> impl Future<Output = Option<String>> + Send;
     fn itad_key_saved(&self) -> impl Future<Output = bool> + Send;
     fn set_itad_api_key(&self, key: Option<String>) -> impl Future<Output = Result<()>> + Send;
+
+    fn itch_discover_signed_in(&self) -> bool;
+    fn itch_deals_feed(&self) -> impl Future<Output = Result<Vec<CatalogProduct>>> + Send;
+    fn search_deals_global(
+        &self,
+        query: &str,
+        region: &DealsRegion,
+        cached_feeds: &[CatalogProduct],
+        cached_free: &[FreeGame],
+    ) -> impl Future<Output = (Vec<CatalogProduct>, Vec<&'static str>)> + Send;
+    fn prepare_free_itch_install(
+        &self,
+        game_id: u64,
+    ) -> impl Future<Output = Result<GameId>> + Send;
 
     fn is_news_followed(&self, game: &GameInfo) -> bool;
     fn follow_news(&self, id: &GameId, on: bool);
@@ -159,6 +183,26 @@ impl DiscoverServiceExt for Backend {
     }
     async fn set_itad_api_key(&self, key: Option<String>) -> Result<()> {
         Svc(self).set_itad_api_key(key).await
+    }
+    fn itch_discover_signed_in(&self) -> bool {
+        Svc(self).itch_discover_signed_in()
+    }
+    async fn itch_deals_feed(&self) -> Result<Vec<CatalogProduct>> {
+        itch_rss::itch_deals_feed().await
+    }
+    async fn search_deals_global(
+        &self,
+        query: &str,
+        region: &DealsRegion,
+        cached_feeds: &[CatalogProduct],
+        cached_free: &[FreeGame],
+    ) -> (Vec<CatalogProduct>, Vec<&'static str>) {
+        Svc(self)
+            .search_deals_global(query, region, cached_feeds, cached_free)
+            .await
+    }
+    async fn prepare_free_itch_install(&self, game_id: u64) -> Result<GameId> {
+        Svc(self).prepare_free_itch_install(game_id).await
     }
     fn is_news_followed(&self, game: &GameInfo) -> bool {
         Svc(self).is_news_followed(game)
@@ -269,5 +313,6 @@ impl KeyringUnlockHook for DiscoverKeyringHook {
 pub fn register(backend: &Backend) {
     backend.get_or_init_extension(itad::ItadState::default);
     backend.get_or_init_extension(deals_wishlist::DealsWishlistState::default);
+    backend.get_or_init_extension(itch_discover::ItchDiscoverSlot::default);
     backend.register_keyring_unlock_hook(Arc::new(DiscoverKeyringHook));
 }

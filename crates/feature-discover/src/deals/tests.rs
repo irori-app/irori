@@ -1,8 +1,27 @@
+use std::sync::Arc;
+
 use super::*;
-use irori_core::sort_key;
+use irori_core::{GameInfo, Runner};
 use irori_extras::discounts::{CatalogPrice, DEALS_REGIONS};
 use irori_extras::wiki::ProtonDbTier;
 use irori_services_discover::deals_wishlist::WishlistEntry;
+
+fn owned_from_titles(titles: &[&str]) -> OwnedLibraryIndex {
+    let games: Vec<Arc<GameInfo>> = titles
+        .iter()
+        .enumerate()
+        .map(|(i, title)| {
+            Arc::new(GameInfo {
+                runner: Some(Runner::Steam),
+                app_name: format!("app-{i}"),
+                title: (*title).into(),
+                installable: true,
+                ..Default::default()
+            })
+        })
+        .collect();
+    OwnedLibraryIndex::from_games(&games)
+}
 
 fn deal(title: &str, store: DealStore, discount: &str, final_amt: &str) -> CatalogProduct {
     CatalogProduct {
@@ -42,7 +61,7 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
     let pricey = deal("Witchery", DealStore::Gog, "-10%", "29.00");
 
     let products = vec![dlc, hades, humble, pricey];
-    let owned: HashSet<String> = ["Hades"].into_iter().map(sort_key).collect();
+    let owned = owned_from_titles(&["Hades"]);
     let resolved = HashMap::new();
     let protondb: HashMap<String, ProtonDbTier> = [
         ("1145360".into(), ProtonDbTier::Platinum),
@@ -222,25 +241,69 @@ fn price_slider_steps_scale_proportionally_per_currency() {
 
 #[test]
 fn is_deal_owned_matches_normalized_library_titles() {
-    let owned: HashSet<String> = ["The Witcher 3: Wild Hunt", "Hades"]
-        .into_iter()
-        .map(sort_key)
-        .collect();
+    let owned = owned_from_titles(&["The Witcher 3: Wild Hunt", "Hades"]);
 
     assert!(is_deal_owned(
         &deal("Hades", DealStore::Steam, "-50%", "12.49"),
-        &owned
+        &owned,
+        None,
     ));
     assert!(is_deal_owned(
         &deal("the witcher 3: wild hunt", DealStore::Gog, "-80%", "7.99"),
-        &owned
+        &owned,
+        None,
     ));
     assert!(!is_deal_owned(
         &deal("Hades II", DealStore::Steam, "-20%", "23.99"),
-        &owned
+        &owned,
+        None,
     ));
     assert!(!is_deal_owned(
         &deal("Celeste", DealStore::Epic, "-75%", "4.99"),
-        &owned
+        &owned,
+        None,
     ));
+}
+
+#[test]
+fn canonical_stores_include_itch_and_counts_hidden_owned_search_matches() {
+    assert!(
+        CANONICAL_DEAL_STORES
+            .iter()
+            .any(|&(k, l)| k == "itch" && l == "itch.io")
+    );
+    assert_eq!(deal_store_key(DealStore::Itch, None), "itch");
+    assert_eq!(store_short_label(DealStore::Itch, None), "itch.io");
+
+    let owned = owned_from_titles(&["Celeste"]);
+    let products = vec![
+        deal("Celeste", DealStore::Itch, "", "0.00"),
+        deal("Hollow Knight", DealStore::Steam, "-50%", "7.49"),
+    ];
+    let hidden = Vec::new();
+    let selected = HashSet::new();
+    let wishlist = Vec::new();
+    let resolved = HashMap::new();
+    let protondb = HashMap::new();
+    let us = discounts::resolve_region("US", None);
+
+    let q = DealQuery {
+        scope_tab: DealsScopeTab::Sales,
+        selected_stores: &selected,
+        hidden_stores: &hidden,
+        sort: DealSort::Featured,
+        query: "Celeste",
+        global_search_active: true,
+        hide_owned: true,
+        base_only: true,
+        historical_lows_only: false,
+        proton_only: false,
+        max_price_major: None,
+        region: us,
+        owned: &owned,
+        wishlist: &wishlist,
+        resolved_steam_ids: &resolved,
+        protondb: &protondb,
+    };
+    assert_eq!(count_hidden_owned_matches(&products, &q), 1);
 }

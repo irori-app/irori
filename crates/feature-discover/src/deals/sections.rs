@@ -4,45 +4,43 @@
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ObjectFit, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, WeakEntity, Window, black, div, rems, white,
+    AnyElement, App, Context, Div, ElementId, Entity, Hsla, InteractiveElement as _,
+    IntoElement as _, ObjectFit, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, black, div,
+    rems, white,
 };
-use irori_core::{sort_key, util::parse_rfc3339};
+use irori_core::util::parse_rfc3339;
 use irori_extras::discounts::{self, CatalogProduct, DealBundle, DealsRegion, FreeGame, FreeStore};
 use irori_extras::wiki::ProtonDbTier;
+use irori_services_discover::OwnedLibraryIndex;
 use irori_services_discover::deals_wishlist::WishlistSource;
 use irori_ui::components::{
     CapsuleBtnVariant, Pill, StoreLogo, art_img, physical_width, protondb_icon, protondb_tier_fg,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
 use crate::common::{cap_btn, card, muted_xs, row_between, title_sm, wrapped_tooltip};
 
+use super::actions::{
+    deal_action_for, render_card_action_pill, render_price_group, tonal_link_button,
+};
+pub(super) use super::actions::{execute_deal_action, free_action_for, render_free_action_button};
 use super::{
-    DealsScopeTab, DealsSection, discount_percent, display_money, has_divergent_currency,
-    is_deal_owned, open_external_url, open_free_url, product_cover_url, store_short_label,
+    DealsScopeTab, DealsSection, discount_percent, has_divergent_currency, is_deal_owned,
+    open_external_url, product_cover_url, store_short_label,
 };
 
 const PREVIEW_GAMES: usize = 4;
 
-pub(super) fn owned_titles(cx: &App) -> HashSet<String> {
-    models(cx)
-        .library
-        .read(cx)
-        .snapshot
-        .games
-        .iter()
-        .map(|g| sort_key(&g.title))
-        .collect()
+pub(super) fn owned_library_index(cx: &App) -> OwnedLibraryIndex {
+    OwnedLibraryIndex::from_games(&models(cx).library.read(cx).snapshot.games)
 }
 
 pub(super) fn mono_xs(label: impl Into<SharedString>, cx: &App) -> Div {
@@ -142,60 +140,6 @@ fn art_overlay_pill(border: Hsla, fg: Hsla, bold: bool) -> Div {
     } else {
         p.font_semibold()
     }
-}
-
-fn tonal_link_button(
-    id: ElementId,
-    tone: Hsla,
-    label: SharedString,
-    small: bool,
-    cx: &App,
-) -> Button {
-    let t = cx.theme();
-    let fg = legible(
-        tone,
-        &[t.background, t.secondary, t.popover],
-        TEXT_CONTRAST,
-        cx,
-    );
-    let v = ButtonCustomVariant::new(cx)
-        .color(tone.opacity(0.16))
-        .foreground(fg)
-        .hover(tone.opacity(0.24))
-        .active(tone.opacity(0.30))
-        .shadow(false);
-    let b = Button::new(id)
-        .rounded_full()
-        .custom(v)
-        .border_1()
-        .border_color(tone.opacity(if small { 0.55 } else { 0.45 }))
-        .icon(IconName::ExternalLink)
-        .label(label);
-    if small { b.small() } else { b.xsmall() }
-}
-
-fn render_price_group(p: &CatalogProduct, div_cur: Option<String>, cx: &App) -> Div {
-    let c = UiColors::of(cx);
-    let mono = cx.theme().mono_font_family.clone();
-    let final_txt = display_money(p.price.final_money.as_ref(), &p.price.r#final);
-    let base_txt = (!p.price.base.is_empty() || p.price.base_money.is_some())
-        .then(|| display_money(p.price.base_money.as_ref(), &p.price.base))
-        .filter(|s| !s.is_empty());
-    h_flex()
-        .gap_1p5()
-        .items_baseline()
-        .flex_shrink_0()
-        .when_some(base_txt, |r, b| {
-            r.child(mono_xs(b, cx).line_through().text_color(c.muted))
-        })
-        .child(
-            div()
-                .font_family(mono)
-                .text_sm()
-                .font_bold()
-                .child(final_txt),
-        )
-        .when_some(div_cur, |r, cur| r.child(Pill::neutral(cur.into())))
 }
 
 fn format_free_ends(raw: &str) -> (SharedString, bool) {
@@ -349,9 +293,11 @@ impl DealsSection {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let percent = discount_percent(p);
-        let is_owned = is_deal_owned(p, &self.owned);
         let selected = self.selected_deal_id.as_deref() == Some(p.id.as_str());
         let (eff_steam_id, proton_badge) = self.deal_proton_info(p, cx);
+        let is_owned = is_deal_owned(p, &self.owned, eff_steam_id.as_deref());
+        let action = deal_action_for(p, eff_steam_id.as_deref(), &self.owned, cx);
+        let action_pill = render_card_action_pill(&p.id, action, self.pending_itch.clone(), cx);
         // Leave room for two rows on shorter desktops, even with the hub toolbar.
         let cover_height = (irori_ui::style::visible_size(window).height / window.rem_size()
             * 0.16)
@@ -452,7 +398,7 @@ impl DealsSection {
             })
             .into_any_element();
         let footer = card_divider_footer(cx)
-            .items_baseline()
+            .items_center()
             .child(
                 div()
                     .text_xs()
@@ -462,9 +408,16 @@ impl DealsSection {
                     .text_color(if selected { c.warning } else { c.muted })
                     .children(note),
             )
-            .when(!p.price.r#final.trim().is_empty(), |row| {
-                row.child(render_price_group(p, has_divergent_currency(p, region), cx))
-            });
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .items_center()
+                    .flex_shrink_0()
+                    .when(p.is_free || !p.price.r#final.trim().is_empty(), |row| {
+                        row.child(render_price_group(p, has_divergent_currency(p, region), cx))
+                    })
+                    .children(action_pill),
+            );
 
         media_card(
             ElementId::Name(format!("deal-grid-{}", p.id).into()),
@@ -473,6 +426,7 @@ impl DealsSection {
             footer,
             cx,
         )
+        .keyboard_focusable(cx)
         .debug_selector(move || art_sel.clone())
         .h(rems(cover_height + 6.3))
         .when(selected, |el| el.border_color(c.warning.opacity(0.75)))
@@ -509,7 +463,13 @@ fn card_rows(cards: Vec<AnyElement>, cols: usize) -> AnyElement {
     v_flex().w_full().gap_3().children(rows).into_any_element()
 }
 
-fn render_free_card(g: &FreeGame, window: &Window, cx: &mut App) -> AnyElement {
+fn render_free_card(
+    g: &FreeGame,
+    owned: &OwnedLibraryIndex,
+    pending_itch: Entity<HashSet<u64>>,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
     let c = UiColors::of(cx);
     let is_prime = g.store == FreeStore::Prime;
     let accent = if is_prime {
@@ -518,9 +478,9 @@ fn render_free_card(g: &FreeGame, window: &Window, cx: &mut App) -> AnyElement {
         c.success
     };
     let ends_info = g.ends_at.as_deref().map(format_free_ends);
-    let (card_url, claim_url) = (g.claim_url.clone(), g.claim_url.clone());
-    let (card_sid, claim_sid) = (g.steam_app_id.clone(), g.steam_app_id.clone());
-    let (store, claim_sel) = (g.store, format!("free-claim-{}", g.id));
+    let action = free_action_for(g, owned, cx);
+    let card_action = action.clone();
+    let card_pending = pending_itch.clone();
 
     let cover = card_cover_stage(
         g.image_url.as_deref(),
@@ -553,18 +513,7 @@ fn render_free_card(g: &FreeGame, window: &Window, cx: &mut App) -> AnyElement {
             )
         })
         .when_some(ends_info, |r, info| r.child(ends_badge(info, &c, cx)));
-    let claim_btn = tonal_link_button(
-        ElementId::Name(format!("free-claim-{}", g.id).into()),
-        accent,
-        t("manage.deals.free.claim"),
-        true,
-        cx,
-    )
-    .debug_selector(move || claim_sel.clone())
-    .on_click(move |_, w, cx| {
-        cx.stop_propagation();
-        open_free_url(store, &claim_url, claim_sid.as_deref(), w, cx);
-    });
+    let claim_btn = render_free_action_button(g, action, accent, pending_itch, cx);
     media_card(
         ElementId::Name(format!("free-{}", g.id).into()),
         cover,
@@ -572,17 +521,20 @@ fn render_free_card(g: &FreeGame, window: &Window, cx: &mut App) -> AnyElement {
         card_divider_footer(cx).child(meta).child(claim_btn),
         cx,
     )
+    .keyboard_focusable(cx)
     .flex_1()
     .min_w_0()
     .border_color(accent.opacity(0.38))
     .hover(move |s| s.border_color(accent.opacity(0.72)))
-    .on_click(move |_, w, cx| open_free_url(store, &card_url, card_sid.as_deref(), w, cx))
+    .on_click(move |_, w, cx| execute_deal_action(card_action.clone(), card_pending.clone(), w, cx))
     .into_any_element()
 }
 
 pub(super) fn render_free_grid(
     free_games: &[FreeGame],
     cols: usize,
+    owned: &OwnedLibraryIndex,
+    pending_itch: Entity<HashSet<u64>>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -591,7 +543,7 @@ pub(super) fn render_free_grid(
     }
     let cards = free_games
         .iter()
-        .map(|g| render_free_card(g, window, cx))
+        .map(|g| render_free_card(g, owned, pending_itch.clone(), window, cx))
         .collect();
     card_rows(cards, cols)
 }

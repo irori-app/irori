@@ -4,31 +4,17 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 
-use gpui_kit::{App, Window};
+use gpui_kit::App;
 use irori_core::sort_key;
-use irori_extras::discounts::{self, CatalogProduct, DealStore, DealsRegion, FreeStore};
+use irori_extras::discounts::{self, CatalogProduct, DealStore, DealsRegion};
 use irori_extras::wiki::ProtonDbTier;
+pub(crate) use irori_services_discover::deals_search::{
+    CANONICAL_DEAL_STORES, OwnedLibraryIndex, deal_store_key, store_display_for_key, store_label,
+    store_short_label,
+};
 use irori_services_discover::deals_wishlist::{WishlistEntry, wishlist_matches_product};
 
 use super::{DealSort, DealsScopeTab};
-
-pub(super) const CANONICAL_DEAL_STORES: &[(&str, &str)] = &[
-    ("steam", "Steam"),
-    ("gog", "GOG"),
-    ("epic", "Epic"),
-    ("nuuvem", "Nuuvem"),
-    ("gmg", "GMG"),
-    ("fanatical", "Fanatical"),
-    ("humble", "Humble"),
-    ("gamesplanet", "Gamesplanet"),
-    ("gamersgate", "GamersGate"),
-    ("gamebillet", "GameBillet"),
-    ("ubisoft", "Ubisoft Store"),
-    ("indiegala", "IndieGala"),
-    ("dreamgame", "DreamGame"),
-    ("wingamestore", "WinGameStore"),
-    ("allyouplay", "AllYouPlay"),
-];
 
 pub(super) fn product_cover_url(p: &CatalogProduct) -> Option<&str> {
     p.cover_horizontal
@@ -78,29 +64,6 @@ pub(crate) fn has_divergent_currency(
     (!cur.eq_ignore_ascii_case(region.currency_code)).then(|| cur.to_uppercase())
 }
 
-pub(crate) fn deal_store_key(store: DealStore, custom_name: Option<&str>) -> String {
-    match store {
-        DealStore::Steam => "steam".into(),
-        DealStore::Gog => "gog".into(),
-        DealStore::Epic => "epic".into(),
-        DealStore::Gmg => "gmg".into(),
-        DealStore::Fanatical => "fanatical".into(),
-        DealStore::Humble => "humble".into(),
-        DealStore::Other => match custom_name
-            .map(|n| n.trim().to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("uplay" | "ubisoft" | "ubisoft store") => "ubisoft".into(),
-            Some("epic" | "epic games" | "epic games store") => "epic".into(),
-            Some("greenmangaming" | "green man gaming" | "gmg") => "gmg".into(),
-            Some("humble" | "humble bundle" | "humble store") => "humble".into(),
-            Some("nuuvem") => "nuuvem".into(),
-            Some(s) if !s.is_empty() => s.to_string(),
-            _ => "other".into(),
-        },
-    }
-}
-
 pub(super) fn store_key_hidden(hidden: &[String], key: &str) -> bool {
     hidden.iter().any(|h| h.trim().eq_ignore_ascii_case(key))
 }
@@ -133,8 +96,12 @@ fn bayesian_review_score(pct: Option<u8>, count: Option<u32>) -> f64 {
     ratio - (ratio - 0.5) * 2.0_f64.powf(-(total + 1.0).log10())
 }
 
-pub(crate) fn is_deal_owned(p: &CatalogProduct, owned: &HashSet<String>) -> bool {
-    owned.contains(&sort_key(&p.title))
+pub(crate) fn is_deal_owned(
+    p: &CatalogProduct,
+    owned: &OwnedLibraryIndex,
+    resolved_steam_id: Option<&str>,
+) -> bool {
+    owned.is_owned(p, resolved_steam_id)
 }
 
 pub(crate) struct DealQuery<'a> {
@@ -150,19 +117,25 @@ pub(crate) struct DealQuery<'a> {
     pub proton_only: bool,
     pub max_price_major: Option<u64>,
     pub region: &'static DealsRegion,
-    pub owned: &'a HashSet<String>,
+    pub owned: &'a OwnedLibraryIndex,
     pub wishlist: &'a [WishlistEntry],
     pub resolved_steam_ids: &'a HashMap<String, String>,
     pub protondb: &'a HashMap<String, ProtonDbTier>,
 }
 
 impl DealQuery<'_> {
-    fn matches(&self, p: &CatalogProduct, q: &str) -> bool {
+    fn matches_with_owned_policy(
+        &self,
+        p: &CatalogProduct,
+        q: &str,
+        enforce_hide_owned: bool,
+    ) -> bool {
         let store_key = deal_store_key(p.store, p.store_name.as_deref());
+        let eff = deal_effective_steam_id(p, self.resolved_steam_ids);
         if (!self.hidden_stores.is_empty() && store_key_hidden(self.hidden_stores, &store_key))
             || (!self.selected_stores.is_empty() && !self.selected_stores.contains(&store_key))
             || (self.historical_lows_only && !p.is_historical_low)
-            || (self.hide_owned && is_deal_owned(p, self.owned))
+            || (enforce_hide_owned && self.hide_owned && is_deal_owned(p, self.owned, eff))
             || (self.base_only
                 && (p.is_dlc
                     || p.product_type.eq_ignore_ascii_case("dlc")
@@ -170,7 +143,6 @@ impl DealQuery<'_> {
         {
             return false;
         }
-        let eff = deal_effective_steam_id(p, self.resolved_steam_ids);
         if self.scope_tab == DealsScopeTab::Wishlist
             && !self
                 .wishlist
@@ -203,6 +175,32 @@ impl DealQuery<'_> {
             has_divergent_currency(p, self.region).is_none() && final_amount(p) <= cap as f64
         })
     }
+
+    fn matches(&self, p: &CatalogProduct, q: &str) -> bool {
+        self.matches_with_owned_policy(p, q, true)
+    }
+}
+
+/// Count how many products match every active filter except `hide_owned` during
+/// a live search so the UI can offer a 1-click "Show owned" banner.
+pub(crate) fn count_hidden_owned_matches(
+    products: &[CatalogProduct],
+    filter: &DealQuery<'_>,
+) -> usize {
+    if !filter.hide_owned || !filter.global_search_active {
+        return 0;
+    }
+    let q = filter.query.trim().to_lowercase();
+    let mut seen_titles = HashSet::new();
+    products
+        .iter()
+        .filter(|p| {
+            let eff = deal_effective_steam_id(p, filter.resolved_steam_ids);
+            is_deal_owned(p, filter.owned, eff)
+                && filter.matches_with_owned_policy(p, &q, false)
+                && seen_titles.insert(sort_key(&p.title))
+        })
+        .count()
 }
 
 pub(crate) fn filter_and_sort_deals(
@@ -321,33 +319,6 @@ pub(super) fn dedupe_cross_store(
     (kept, offers_by_id)
 }
 
-pub(super) fn store_label(store: DealStore, custom_name: Option<&str>) -> String {
-    match store {
-        DealStore::Epic => "Epic Games".into(),
-        DealStore::Gmg => "GreenManGaming".into(),
-        _ => store_short_label(store, custom_name),
-    }
-}
-
-pub(super) fn store_short_label(store: DealStore, custom_name: Option<&str>) -> String {
-    match store {
-        DealStore::Steam => "Steam".into(),
-        DealStore::Gog => "GOG".into(),
-        DealStore::Epic => "Epic".into(),
-        DealStore::Gmg => "GMG".into(),
-        DealStore::Fanatical => "Fanatical".into(),
-        DealStore::Humble => "Humble".into(),
-        DealStore::Other => custom_name.unwrap_or("Store").to_string(),
-    }
-}
-
-pub(super) fn store_display_for_key(key: &str) -> String {
-    CANONICAL_DEAL_STORES
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map_or_else(|| key.to_string(), |(_, l)| (*l).to_string())
-}
-
 #[cfg(test)]
 pub(crate) fn is_at_historical_low(
     current_cents: Option<u64>,
@@ -360,26 +331,4 @@ pub(super) fn open_external_url(url: &str, cx: &mut App) {
     if let Some(valid) = irori_ui::web_url(url) {
         cx.open_url(&valid);
     }
-}
-
-/// Open a deal URL in the host OS default browser.
-pub(super) fn open_deal_url(
-    _store: DealStore,
-    url: &str,
-    _steam_app_id: Option<&str>,
-    _window: &mut Window,
-    cx: &mut App,
-) {
-    open_external_url(url, cx);
-}
-
-/// Open a free-game claim URL in the host OS default browser.
-pub(super) fn open_free_url(
-    _store: FreeStore,
-    url: &str,
-    _steam_app_id: Option<&str>,
-    _window: &mut Window,
-    cx: &mut App,
-) {
-    open_external_url(url, cx);
 }
