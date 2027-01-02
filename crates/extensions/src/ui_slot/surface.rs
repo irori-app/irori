@@ -8,21 +8,18 @@ mod nodes;
 #[path = "surface_validate.rs"]
 mod validate;
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
+pub(crate) use self::effects::validate_effects;
 pub use self::effects::{
     MAX_EFFECT_ARGS_BYTES, MAX_EFFECT_BODY_BYTES, MAX_EFFECT_HEADERS, MAX_EFFECTS, MAX_JOBS,
     MAX_MOVES, MAX_ROUTE_CHARS, MAX_SCHEDULE_MS, MAX_SCHEDULES, MAX_TOAST_CHARS, MIN_SCHEDULE_MS,
-    SurfaceEffect, validate_effects,
+    SurfaceEffect,
 };
 pub use self::nodes::SurfaceNode;
-pub use self::validate::{
-    has_forbidden_format_char, is_valid_image_src, is_valid_video_src, parse_surface,
-    parse_surface_frame, sanitize_clean_text, validate_state_size,
-};
+pub(crate) use self::validate::has_forbidden_format_char;
+pub use self::validate::{parse_surface_frame, sanitize_clean_text};
 
 pub const SURFACE_VERSION: u32 = 1;
 pub const MAX_SURFACE_DEPTH: usize = 24;
@@ -44,12 +41,12 @@ package palette pause pin play plus puzzle refresh rss save search server settin
 sliders sparkle star stop sync tag terminal trash trophy undo unlock upload user wifi wrench x";
 
 /// Returns `true` when `name` is in the allowlisted declarative surface icon set.
-pub fn is_allowed_surface_icon(name: &str) -> bool {
+pub(crate) fn is_allowed_surface_icon(name: &str) -> bool {
     ALLOWED_ICONS.split_ascii_whitespace().any(|k| k == name)
 }
 
 /// Feature capability descriptor returned in `irori ext capabilities` and `app.capabilities`.
-pub fn surface_capabilities() -> Value {
+pub(crate) fn surface_capabilities() -> Value {
     json!({
         "surfaces": ["dialog", "wizard", "page", "sheet", "widget", "overlay"],
         "nodes": [
@@ -264,21 +261,6 @@ pub struct SurfaceFrame {
     pub state: Value,
     #[serde(default)]
     pub effects: Vec<SurfaceEffect>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SurfaceTurnPayload {
-    pub surface: String,
-    pub phase: String,
-    #[serde(default)]
-    pub props: Value,
-    #[serde(default)]
-    pub state: Value,
-    #[serde(default)]
-    pub msg: Option<Value>,
-    #[serde(default)]
-    pub values: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

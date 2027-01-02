@@ -23,18 +23,19 @@ use gpui_kit::{
 use irori_core::{GameId, Runner};
 use irori_extensions::ui_slot::surface::{
     BackgroundFit, BackgroundImage, DialogWidth, ExtSurface, LayoutAlign, LayoutBackground,
-    LayoutDirection, LayoutJustify, LayoutStyle, SurfaceFrame, SurfaceNode, SurfaceTone,
+    LayoutDirection, LayoutJustify, LayoutStyle, SurfaceEffect, SurfaceFrame, SurfaceNode,
+    SurfaceTone, WizardStep,
 };
 use irori_ui::components::layout::{heading_xs, muted_xs, row_between};
 use irori_ui::components::{ModalShellSpec, PillTone, art_img, art_img_path, open_modal_shell};
 use irori_ui::models;
 use irori_ui::surface::hairline_color;
 
-pub use controls::surface_icon_name;
+pub(crate) use controls::surface_icon_name;
 
 /// User interaction emitted by a rendered unified declarative surface.
 #[derive(Clone, Debug, PartialEq)]
-pub enum ExtSurfaceEvent {
+pub(crate) enum ExtSurfaceEvent {
     Action {
         action: String,
         confirm: Option<SharedString>,
@@ -84,7 +85,7 @@ pub enum ExtSurfaceEvent {
     DismissOverlay(Option<String>),
 }
 
-pub type ExtSurfaceActionFn = Rc<dyn Fn(ExtSurfaceEvent, &mut Window, &mut App)>;
+pub(crate) type ExtSurfaceActionFn = Rc<dyn Fn(ExtSurfaceEvent, &mut Window, &mut App)>;
 
 #[derive(Clone, Default)]
 pub(super) struct RenderCtx {
@@ -250,7 +251,7 @@ pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut Ap
             current_step,
             ..
         } => {
-            let step = steps.get(*current_step).or_else(|| steps.first());
+            let step: Option<&WizardStep> = steps.get(*current_step).or_else(|| steps.first());
             let dots = h_flex()
                 .gap(rems(0.3))
                 .items_center()
@@ -622,7 +623,7 @@ fn render_tabs(
 }
 
 /// Stateful GPUI view hosting a live validated [`SurfaceFrame`].
-pub struct ExtSurfaceView {
+pub(crate) struct ExtSurfaceView {
     pub frame: SurfaceFrame,
     assets: Rc<HashMap<String, PathBuf>>,
     toggled_disclosures: BTreeSet<String>,
@@ -645,9 +646,13 @@ impl ExtSurfaceView {
         }
     }
 
-    pub fn update_frame(&mut self, next: SurfaceFrame, cx: &mut Context<Self>) {
+    pub(crate) fn update_frame(&mut self, next: SurfaceFrame, cx: &mut Context<Self>) {
         self.frame = next;
         cx.notify();
+    }
+
+    pub(crate) fn pending_effects(&self) -> &[SurfaceEffect] {
+        &self.frame.effects
     }
 }
 
@@ -698,7 +703,7 @@ impl Render for ExtSurfaceView {
 
 /// Mount a validated `dialog`, `wizard`, `sheet`, or `overlay` surface inside
 /// Irori's standard scrollable [`open_modal_shell`].
-pub fn open_surface_modal(
+pub(crate) fn open_surface_modal(
     frame: SurfaceFrame,
     resolved_assets: HashMap<String, PathBuf>,
     on_event: Option<ExtSurfaceActionFn>,

@@ -1,5 +1,6 @@
 use serde_json::json;
 
+use super::validate::parse_surface;
 use super::*;
 
 #[test]

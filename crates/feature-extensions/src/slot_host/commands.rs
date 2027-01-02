@@ -294,9 +294,31 @@ pub(super) fn dispatch(
                 }
                 match res {
                     Ok(out) => {
+                        let mut notice = out.notice;
+                        if let Some(raw_op) =
+                            notice.as_deref().and_then(|n| n.strip_prefix("__irori_ui__:"))
+                        {
+                            let own = HashSet::new();
+                            let ui_ctx = super::quick_dialogs::UiOpCtx {
+                                ext_id: &ext_id,
+                                ext_name: &ext_id,
+                                own_commands: &own,
+                                has_gesture: true,
+                            };
+                            if let Err(err) = super::quick_dialogs::dispatch_ui_op(
+                                &ui_ctx,
+                                raw_op,
+                                &Value::Null,
+                                w,
+                                cx,
+                            ) {
+                                tracing::warn!(ext_id = %ext_id, error = %err, "extension ui op failed");
+                            }
+                            notice = None;
+                        }
                         apply_ext_slot_feedback(
                             out.copy_text,
-                            out.notice,
+                            notice,
                             t("manage.addons.slot.copied"),
                             w,
                             cx,
@@ -333,45 +355,5 @@ pub(super) fn dispatch(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sidebar_search_accepts_single_line_unicode() {
-        assert!(valid_query(&"界".repeat(256)));
-        for input in [" ", "one\ntwo", "bad\0", &"界".repeat(257)] {
-            assert!(!valid_query(input));
-        }
-    }
-
-    #[test]
-    fn palette_snapshot_expires_on_reinstall_or_relabel() {
-        let original = SidebarCommand {
-            label: "Compass · Reset".into(),
-            ext: "example.compass".into(),
-            id: "reset".into(),
-            revision: 1,
-            query: None,
-        };
-        let query = SidebarCommand {
-            id: "search_wiki".into(),
-            ..original.clone()
-        };
-        assert_eq!(
-            query.for_query("wiki orbital").unwrap().query.as_deref(),
-            Some("orbital")
-        );
-        assert!(query.for_query("wiki ").is_none());
-        assert!(query.for_query("news orbital").is_none());
-        assert!(original.for_query("reset orbital").is_none());
-        let cached = [original.clone()];
-        let mut stale = original.clone();
-        stale.revision += 1;
-        assert!(!cached.contains(&stale));
-        let renamed = SidebarCommand {
-            label: "Other".into(),
-            ..original
-        };
-        assert!(!cached.contains(&renamed));
-    }
-}
+#[path = "commands_tests.rs"]
+mod tests;

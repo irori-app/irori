@@ -193,7 +193,7 @@ fn check_http(
 }
 
 /// Validate every effect returned by a single surface frame.
-pub fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
+pub(crate) fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
     ensure!(
         effects.len() <= MAX_EFFECTS,
         "effect: frame exceeds limit of {MAX_EFFECTS}"

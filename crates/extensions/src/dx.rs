@@ -229,7 +229,7 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
 }
 
 /// Scaffold a new extension directory with either `index.js` or zero-Node TypeScript `index.ts`.
-pub fn handle_ext_new_with_ts(
+pub(crate) fn handle_ext_new_with_ts(
     dir: &Path,
     kind: ExtensionKind,
     typescript: bool,

@@ -9,7 +9,7 @@ use crate::ui_slot::surface::surface_capabilities;
 
 /// Infer minimal suggested manifest permissions and starter events from `kind`
 /// and a plain-language `goal` description.
-pub fn infer_minimal_manifest(kind: ExtensionKind, goal: &str) -> Value {
+pub(crate) fn infer_minimal_manifest(kind: ExtensionKind, goal: &str) -> Value {
     let lower = goal.to_ascii_lowercase();
     let mut perms = serde_json::Map::new();
     let mut events: Vec<&str> = Vec::new();
@@ -65,7 +65,7 @@ pub fn infer_minimal_manifest(kind: ExtensionKind, goal: &str) -> Value {
     if lower.contains("http") || lower.contains("api") || lower.contains("web") {
         perms
             .entry("hosts")
-            .or_insert_with(|| json!(["https://api.example.org"]));
+            .or_insert_with(|| json!(["https://example.org"]));
     }
     if lower.contains("save") || lower.contains("cache") || lower.contains("state") {
         perms.insert("kv".into(), json!(true));
@@ -85,7 +85,7 @@ pub fn infer_minimal_manifest(kind: ExtensionKind, goal: &str) -> Value {
 }
 
 /// Generate a closed-loop AI authoring context packet (`--kind`, `--goal`, `--json`).
-pub fn build_ai_context(kind: ExtensionKind, goal: &str) -> Value {
+pub(crate) fn build_ai_context(kind: ExtensionKind, goal: &str) -> Value {
     let manifest = infer_minimal_manifest(kind, goal);
     json!({
         "schema": "irori.ext.ai_context.v1",

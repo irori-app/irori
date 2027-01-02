@@ -21,7 +21,7 @@ pub const MAX_SEARCH_ARGS_BYTES: usize = 2 * 1024;
 
 /// Registered search keyword owned by an enabled extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExtSearchProvider {
+pub(crate) struct ExtSearchProvider {
     pub ext_id: String,
     pub keyword: String,
     pub label: String,
@@ -41,7 +41,7 @@ pub struct ValidatedSearchItem {
 
 /// Match a raw Command Palette input string against registered `<keyword> <query>`
 /// providers, returning `(provider, sanitized_query)` when a provider matches.
-pub fn match_palette_search<'a>(
+pub(crate) fn match_palette_search<'a>(
     raw_input: &str,
     providers: &'a [ExtSearchProvider],
 ) -> Option<(&'a ExtSearchProvider, String)> {
@@ -61,7 +61,7 @@ pub fn match_palette_search<'a>(
 
 /// Validate a raw JSON array returned by an extension's `search` hook,
 /// dropping invalid or duplicate items individually and capping at 20 items.
-pub fn validate_search_items(
+pub(crate) fn validate_search_items(
     ext_id: &str,
     raw: &Value,
     own_commands: &HashSet<String>,
@@ -138,7 +138,7 @@ pub fn validate_search_items(
 }
 
 /// Build an index of unique keywords from active providers (first registered wins).
-pub fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearchProvider> {
+pub(crate) fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearchProvider> {
     let mut seen: HashMap<String, ()> = HashMap::new();
     providers
         .into_iter()
@@ -148,16 +148,22 @@ pub fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearchProvid
 
 /// Global registry of active extension Command Palette search providers.
 #[derive(Default, Clone)]
-pub struct ExtSearchGlobal {
+pub(crate) struct ExtSearchGlobal {
     pub providers: Vec<ExtSearchProvider>,
 }
 
 impl gpui_kit::Global for ExtSearchGlobal {}
 
+pub(crate) fn set_search_providers(providers: Vec<ExtSearchProvider>, cx: &mut gpui_kit::App) {
+    cx.set_global(ExtSearchGlobal {
+        providers: index_providers(providers),
+    });
+}
+
 /// Match `raw_input` against currently registered search providers without
 /// waking any worker. Returns `None` in safe mode, viewer mode, or when no
 /// `<keyword> <query>` matches.
-pub fn match_registered_search(
+pub(crate) fn match_registered_search(
     raw_input: &str,
     cx: &gpui_kit::App,
 ) -> Option<(ExtSearchProvider, String)> {
@@ -174,7 +180,7 @@ pub fn match_registered_search(
 
 /// Debounce 250ms off-UI-thread, invoke the extension's `search.query` hook
 /// with a 5s timeout and cancellation support, and return <= 20 validated items.
-pub async fn query_provider(
+pub(crate) async fn query_provider(
     host: std::sync::Arc<irori_extensions::ExtHostManager>,
     provider: ExtSearchProvider,
     query: String,
@@ -235,7 +241,7 @@ pub struct PaletteExtSearch {
 }
 
 impl PaletteExtSearch {
-    pub fn sync<V: 'static>(
+    pub fn update_query<V: 'static>(
         &mut self,
         raw_query: &str,
         cx: &mut gpui_kit::Context<V>,
@@ -270,7 +276,7 @@ impl PaletteExtSearch {
         }));
     }
 
-    pub fn finish(&mut self, key: &str, items: Vec<ValidatedSearchItem>) -> bool {
+    pub fn apply_results(&mut self, key: &str, items: Vec<ValidatedSearchItem>) -> bool {
         if self.query != key {
             return false;
         }

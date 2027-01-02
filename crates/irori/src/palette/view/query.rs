@@ -141,8 +141,8 @@ impl PaletteView {
 
         #[cfg(feature = "feature-extensions")]
         self.ext_search
-            .sync(&raw_query, cx, |this, key, items, cx| {
-                if this.ext_search.finish(key, items) {
+            .update_query(&raw_query, cx, |this, key, items, cx| {
+                if this.ext_search.apply_results(key, items) {
                     this.rebuild(cx);
                 }
             });

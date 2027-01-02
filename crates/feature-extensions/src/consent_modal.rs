@@ -568,6 +568,10 @@ impl Render for PermissionsModalView {
             cap_rows,
             cx,
         ))
+        .children(crate::slot_host::desk_keys::render_declarative_keybindings(
+            &self.info.manifest.id,
+            cx,
+        ))
     }
 }
 

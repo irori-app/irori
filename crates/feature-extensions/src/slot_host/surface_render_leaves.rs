@@ -10,8 +10,8 @@ use gpui_kit::{
     StyledImage as _, div, px, relative, rems,
 };
 use irori_extensions::ui_slot::surface::{
-    ChartKind, ChartSeries, ExternalGridItem, ListItem, SurfaceNode, SurfaceSize, SurfaceTone,
-    TableColumn, TableRow,
+    ChartKind, ChartSeries, DiffItem, ExternalGridItem, KvPair, ListItem, SurfaceNode, SurfaceSize,
+    SurfaceTone, TableColumn, TableRow,
 };
 use irori_ui::components::action_button::{CapsuleBtnVariant, cap_btn_xs};
 use irori_ui::components::ext_slot::normalized_progress;
@@ -315,7 +315,7 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
         SurfaceNode::Kv { items, .. } => v_flex()
             .w_full()
             .gap(rems(0.3))
-            .children(items.iter().map(|p| {
+            .children(items.iter().map(|p: &KvPair| {
                 row_between()
                     .gap(rems(0.5))
                     .child(muted_xs(p.label.clone(), cx))
@@ -329,7 +329,7 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
             }))
             .into_any_element(),
         SurfaceNode::Diff { items, .. } => shell(cx)
-            .children(items.iter().enumerate().map(|(i, d)| {
+            .children(items.iter().enumerate().map(|(i, d): (usize, &DiffItem)| {
                 let mut r = row_between()
                     .px(rems(0.55))
                     .py(rems(0.35))

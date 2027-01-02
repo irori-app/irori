@@ -51,7 +51,11 @@ pub(super) fn render_bp_overlay_cards(game: Option<&Arc<GameInfo>>, cx: &App) ->
 /// Render a bounded persistent shell region (`"toolbar"` or `"footer"`)
 /// contributed via `slot:region_<region>`. Returns `None` with zero worker
 /// spawns when suppressed or no enabled extension subscribes.
-pub fn render_shell_region(region: &str, max_height_px: f32, cx: &App) -> Option<AnyElement> {
+pub(crate) fn render_shell_region(
+    region: &str,
+    max_height_px: f32,
+    cx: &App,
+) -> Option<AnyElement> {
     if is_ext_suppressed(cx) || cx.try_global::<AppState>().is_none() {
         return None;
     }

@@ -14,7 +14,7 @@ use super::{
 use crate::ui_slot::{image_url_allowed, validate_https_href};
 
 /// Returns `true` for invisible Unicode format/bidi control characters.
-pub fn has_forbidden_format_char(c: char) -> bool {
+pub(crate) fn has_forbidden_format_char(c: char) -> bool {
     matches!(
         c,
         '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
@@ -40,7 +40,7 @@ pub fn sanitize_clean_text(field: &str, raw: &str, max: usize, nl: bool) -> Resu
 }
 
 /// Validate that serialized surface `state` stays within [`MAX_SURFACE_STATE_BYTES`].
-pub fn validate_state_size(state: &Value) -> Result<()> {
+pub(crate) fn validate_state_size(state: &Value) -> Result<()> {
     ensure!(
         serde_json::to_vec(state)?.len() <= MAX_SURFACE_STATE_BYTES,
         "surface state exceeds limit"
@@ -60,7 +60,7 @@ fn safe_rel(rel: &str) -> bool {
 }
 
 /// Check whether `src` is permitted for an `image` node or `backgroundImage`.
-pub fn is_valid_image_src(src: &str, hosts: &[String]) -> bool {
+pub(crate) fn is_valid_image_src(src: &str, hosts: &[String]) -> bool {
     if src.is_empty()
         || src.chars().count() > 2048
         || src
@@ -91,7 +91,7 @@ pub fn is_valid_image_src(src: &str, hosts: &[String]) -> bool {
 }
 
 /// Check whether `src` is permitted for a `video` node (`ext-asset:` or `handle:` only).
-pub fn is_valid_video_src(src: &str) -> bool {
+pub(crate) fn is_valid_video_src(src: &str) -> bool {
     if let Some(rel) = src.strip_prefix("ext-asset:") {
         let low = rel.to_ascii_lowercase();
         return safe_rel(rel) && [".mp4", ".webm", ".mkv"].iter().any(|e| low.ends_with(e));
@@ -186,7 +186,7 @@ pub fn parse_surface_frame(
 }
 
 /// Parse and strictly validate an [`ExtSurface`] JSON object off the UI thread.
-pub fn parse_surface(
+pub(crate) fn parse_surface(
     ext_id: &str,
     surface_id: &str,
     mut value: Value,

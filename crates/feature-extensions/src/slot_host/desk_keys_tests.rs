@@ -38,6 +38,6 @@ fn enforces_reserved_keys_toggle_and_global_when() {
             .map(|b| b.command.as_str()),
         Some("sync")
     );
-    reg.set_enabled("community.a", "sync", false);
+    reg.toggle_binding("community.a", "sync", false);
     assert!(reg.resolve_keypress("ctrl+shift+y", &data).is_none());
 }

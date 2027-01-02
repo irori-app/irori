@@ -23,8 +23,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, ElementId, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window,
+    App, AppContext as _, BorrowAppContext as _, ClipboardItem, ElementId, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window,
 };
 use irori_core::cmd_spec::CancellationToken;
 use irori_extensions::ui_slot::surface::sanitize_clean_text;
@@ -43,7 +43,7 @@ pub const MAX_ACTION_ARGS_BYTES: usize = 2 * 1024;
 
 /// Validated choice entry for `ui.choose`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChooseOption {
+pub(crate) struct ChooseOption {
     pub id: String,
     pub label: String,
     pub detail: Option<String>,
@@ -51,7 +51,7 @@ pub struct ChooseOption {
 
 /// Validated `ui.notify` payload ready for toast / unfocused system delivery.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NotifyPayload {
+pub(crate) struct NotifyPayload {
     pub title: Option<String>,
     pub message: String,
     pub system: bool,
@@ -63,7 +63,7 @@ pub struct NotifyPayload {
 /// Per-extension gate guaranteeing at most one open interactive question
 /// (`confirm` / `prompt` / `choose`) and clean cancellation on disable.
 #[derive(Default)]
-pub struct QuickDialogGate {
+pub(crate) struct QuickDialogGate {
     open: HashMap<String, CancellationToken>,
 }
 
@@ -96,7 +96,7 @@ impl QuickDialogGate {
 /// Per-extension token bucket for `ui.notify`: burst 5, 0.5/s steady rate, and
 /// at most 1 OS/system notification every 30s (only when the app is unfocused).
 #[derive(Default)]
-pub struct NotifyLimiter {
+pub(crate) struct NotifyLimiter {
     buckets: HashMap<String, Bucket>,
 }
 
@@ -144,7 +144,7 @@ impl NotifyLimiter {
 }
 
 /// Validate a `ui.copy` request before writing to the system clipboard.
-pub fn validate_copy_request(
+pub(crate) fn validate_copy_request(
     text: &str,
     label: Option<&str>,
     has_gesture: bool,
@@ -164,7 +164,7 @@ pub fn validate_copy_request(
 }
 
 /// Execute a validated `ui.copy` request on the UI thread with toast feedback.
-pub fn run_ext_copy(
+pub(crate) fn run_ext_copy(
     text: &str,
     label: Option<&str>,
     has_gesture: bool,
@@ -182,7 +182,7 @@ pub fn run_ext_copy(
 }
 
 /// Validate `ui.choose` options (1..=50 unique non-empty ids, clean text).
-pub fn validate_choose_options(raw: Vec<ChooseOption>) -> Result<Vec<ChooseOption>> {
+pub(crate) fn validate_choose_options(raw: Vec<ChooseOption>) -> Result<Vec<ChooseOption>> {
     ensure!(
         !raw.is_empty() && raw.len() <= MAX_CHOOSE_ITEMS,
         "ui.choose requires 1..={MAX_CHOOSE_ITEMS} items"
@@ -210,7 +210,7 @@ pub fn validate_choose_options(raw: Vec<ChooseOption>) -> Result<Vec<ChooseOptio
 
 /// Validate a `ui.notify` payload against text bounds and the extension's own
 /// `contributes.commands` allowlist.
-pub fn validate_notify_payload(
+pub(crate) fn validate_notify_payload(
     raw: NotifyPayload,
     own_commands: &HashSet<String>,
 ) -> Result<NotifyPayload> {
@@ -260,13 +260,13 @@ pub fn validate_notify_payload(
 }
 
 /// Callback invoked with the user's boolean answer from `ui.confirm`.
-pub type ConfirmCallback = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+pub(crate) type ConfirmCallback = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// Callback invoked with the user's selected/entered string from `ui.prompt` or `ui.choose`.
-pub type PromptCallback = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
+pub(crate) type PromptCallback = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
 
 /// Open a native `ui.confirm` dialog resolving to `true` (confirmed) or `false`.
-pub fn open_ext_confirm(
+pub(crate) fn open_ext_confirm(
     ext_name: &str,
     title: &str,
     body: &str,
@@ -301,7 +301,7 @@ pub fn open_ext_confirm(
 }
 
 /// Open a native `ui.prompt` modal returning `Some(text)` or `None` on cancel.
-pub fn open_ext_prompt(
+pub(crate) fn open_ext_prompt(
     ext_name: &str,
     title: &str,
     placeholder: Option<&str>,
@@ -372,7 +372,7 @@ pub fn open_ext_prompt(
 }
 
 /// Open a native `ui.choose` option picker returning `Some(option_id)` or `None`.
-pub fn open_ext_choose(
+pub(crate) fn open_ext_choose(
     ext_name: &str,
     title: &str,
     options: Vec<ChooseOption>,
@@ -438,6 +438,193 @@ pub fn open_ext_choose(
         cx,
     );
     Ok(())
+}
+
+#[derive(Default)]
+struct QuickDialogGateGlobal(QuickDialogGate);
+impl gpui_kit::Global for QuickDialogGateGlobal {}
+
+#[derive(Default)]
+struct NotifyLimiterGlobal(NotifyLimiter);
+impl gpui_kit::Global for NotifyLimiterGlobal {}
+
+pub(crate) struct UiOpCtx<'a> {
+    pub(crate) ext_id: &'a str,
+    pub(crate) ext_name: &'a str,
+    pub(crate) own_commands: &'a HashSet<String>,
+    pub(crate) has_gesture: bool,
+}
+
+/// Unified UI-thread dispatcher for extension dialogs, clipboard copy,
+/// rate-limited notifications, declarative surfaces, and desktop policy checks.
+pub(crate) fn dispatch_ui_op(
+    ctx: &UiOpCtx<'_>,
+    op: &str,
+    payload: &serde_json::Value,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<Option<serde_json::Value>> {
+    let (ext_id, ext_name, own_commands, has_gesture) =
+        (ctx.ext_id, ctx.ext_name, ctx.own_commands, ctx.has_gesture);
+    if cx.try_global::<QuickDialogGateGlobal>().is_none() {
+        cx.set_global(QuickDialogGateGlobal::default());
+    }
+    if cx.try_global::<NotifyLimiterGlobal>().is_none() {
+        cx.set_global(NotifyLimiterGlobal::default());
+    }
+    match op {
+        "ext.disabled" => {
+            cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.cancel_for_extension(ext_id));
+            Ok(None)
+        }
+        "ui.copy" => {
+            let text = payload.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let label = payload.get("label").and_then(|v| v.as_str());
+            run_ext_copy(text, label, has_gesture, window, cx)?;
+            Ok(Some(serde_json::Value::Bool(true)))
+        }
+        "ui.notify" => {
+            let raw = NotifyPayload {
+                title: payload
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
+                message: payload
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned(),
+                system: payload
+                    .get("system")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                action_label: payload
+                    .pointer("/action/label")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
+                action_command: payload
+                    .pointer("/action/command")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
+                action_args: payload.pointer("/action/args").cloned(),
+            };
+            let clean = validate_notify_payload(raw, own_commands)?;
+            let now = Instant::now();
+            let allowed = cx.update_global::<NotifyLimiterGlobal, _>(|l, _| {
+                if clean.system {
+                    l.0.check_system(ext_id, window.is_window_active(), now)
+                } else {
+                    l.0.check_in_app(ext_id, now)
+                }
+            });
+            if allowed {
+                toast::notify_info(clean.message, window, cx);
+            }
+            Ok(Some(serde_json::Value::Bool(allowed)))
+        }
+        "ui.confirm" | "ui.prompt" | "ui.choose" => {
+            let busy = cx.global::<QuickDialogGateGlobal>().0.is_open(ext_id);
+            ensure!(!busy, "extension `{ext_id}` already has an open dialog");
+            let _tok = cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.acquire(ext_id))?;
+            let eid = ext_id.to_owned();
+            let title = payload
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or(ext_name);
+            let res = match op {
+                "ui.confirm" => open_ext_confirm(
+                    ext_name,
+                    title,
+                    payload.get("body").and_then(|v| v.as_str()).unwrap_or(""),
+                    payload
+                        .get("danger")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    Rc::new(move |_, _, cx| {
+                        cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.release(&eid));
+                    }),
+                    window,
+                    cx,
+                ),
+                "ui.prompt" => open_ext_prompt(
+                    ext_name,
+                    title,
+                    payload.get("placeholder").and_then(|v| v.as_str()),
+                    payload.get("initial").and_then(|v| v.as_str()),
+                    Rc::new(move |_, _, cx| {
+                        cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.release(&eid));
+                    }),
+                    window,
+                    cx,
+                ),
+                _ => {
+                    let opts: Vec<ChooseOption> = payload
+                        .get("items")
+                        .and_then(|v| v.as_array())
+                        .into_iter()
+                        .flatten()
+                        .map(|it| ChooseOption {
+                            id: it
+                                .get("id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_owned(),
+                            label: it
+                                .get("label")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_owned(),
+                            detail: it.get("detail").and_then(|v| v.as_str()).map(str::to_owned),
+                        })
+                        .collect();
+                    open_ext_choose(
+                        ext_name,
+                        title,
+                        opts,
+                        Rc::new(move |_, _, cx| {
+                            cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.release(&eid));
+                        }),
+                        window,
+                        cx,
+                    )
+                }
+            };
+            if res.is_err() {
+                cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.release(ext_id));
+            }
+            res?;
+            Ok(Some(serde_json::Value::Bool(true)))
+        }
+        "ui.open_surface" => {
+            let sid = payload
+                .get("surfaceId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("main");
+            let frame = irori_extensions::ui_slot::surface::parse_surface_frame(
+                ext_id,
+                sid,
+                payload.clone(),
+                &[],
+            )?;
+            let next = frame.clone();
+            let view =
+                super::surface_bridge::open_surface_modal(frame, HashMap::new(), None, window, cx);
+            let effects_count = view.read(cx).pending_effects().len();
+            if effects_count > 0 {
+                view.update(cx, |v, cx| v.update_frame(next, cx));
+            }
+            Ok(Some(serde_json::Value::Bool(true)))
+        }
+        "desk.register_keys" => {
+            super::desk_keys::sync_declarative_bindings(Vec::new(), cx);
+            Ok(None)
+        }
+        "desk.set_search_providers" => {
+            super::search_bridge::set_search_providers(Vec::new(), cx);
+            Ok(None)
+        }
+        _ => super::desk_policy::handle_desk_policy(ext_id, op, payload, cx).map(Some),
+    }
 }
 
 #[cfg(test)]

@@ -205,7 +205,7 @@ pub const MAX_EXT_KEYBINDINGS: usize = 16;
 
 /// Validated declarative extension keybinding entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeclarativeKeybinding {
+pub(crate) struct DeclarativeKeybinding {
     pub ext_id: String,
     pub command: String,
     pub normalized_key: String,
@@ -218,7 +218,7 @@ pub struct DeclarativeKeybinding {
 /// evaluating global `when` keys against published global data, and supporting
 /// per-binding user enable/disable toggles.
 #[derive(Debug, Default, Clone)]
-pub struct DeclarativeKeyRegistry {
+pub(crate) struct DeclarativeKeyRegistry {
     bindings: Vec<DeclarativeKeybinding>,
     disabled: HashSet<(String, String)>,
 }
@@ -256,7 +256,7 @@ impl DeclarativeKeyRegistry {
         Ok(())
     }
 
-    pub fn set_enabled(&mut self, ext_id: &str, command: &str, enabled: bool) {
+    pub fn toggle_binding(&mut self, ext_id: &str, command: &str, enabled: bool) {
         let key = (ext_id.to_owned(), command.to_owned());
         if enabled {
             self.disabled.remove(&key);
@@ -267,6 +267,12 @@ impl DeclarativeKeyRegistry {
 
     pub fn bindings(&self) -> &[DeclarativeKeybinding] {
         &self.bindings
+    }
+
+    pub fn is_enabled(&self, ext_id: &str, command: &str) -> bool {
+        !self
+            .disabled
+            .contains(&(ext_id.to_owned(), command.to_owned()))
     }
 
     /// Match a raw runtime keystroke (e.g. `"Ctrl+Shift+R"`), re-validating
@@ -346,6 +352,76 @@ pub fn invoke_declarative_key(ks: &gpui_kit::Keystroke, window: &mut Window, cx:
     };
     run_palette_command(cmd, window, cx);
     true
+}
+
+pub(crate) fn sync_declarative_bindings(
+    entries: Vec<(String, String, String, Option<String>, String)>,
+    cx: &mut App,
+) {
+    let mut reg = cx
+        .try_global::<DeclarativeKeyRegistry>()
+        .cloned()
+        .unwrap_or_default();
+    reg.bindings.clear();
+    for (ext_id, command, raw_key, when_key, label) in entries {
+        if let Err(err) = reg.register(&ext_id, &command, &raw_key, when_key, label) {
+            tracing::warn!(ext_id = %ext_id, error = %err, "ignoring invalid extension keybinding");
+        }
+    }
+    cx.set_global(reg);
+}
+
+pub(crate) fn render_declarative_keybindings(ext_id: &str, cx: &App) -> Option<AnyElement> {
+    let reg = cx.try_global::<DeclarativeKeyRegistry>()?;
+    let rows: Vec<_> = reg
+        .bindings()
+        .iter()
+        .filter(|b| b.ext_id == ext_id)
+        .cloned()
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let items: Vec<AnyElement> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let enabled = reg.is_enabled(&b.ext_id, &b.command);
+            let (eid, cmd) = (b.ext_id.clone(), b.command.clone());
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .child(format!("{} ({})", b.label, b.normalized_key)),
+                )
+                .child(
+                    gpui_kit::component::switch::Switch::new(ElementId::Name(
+                        format!("ext-decl-key-{i}").into(),
+                    ))
+                    .checked(enabled)
+                    .on_click(move |checked: &bool, _, cx| {
+                        use gpui_kit::BorrowAppContext as _;
+                        let on = *checked;
+                        let (eid, cmd) = (eid.clone(), cmd.clone());
+                        cx.update_global::<DeclarativeKeyRegistry, _>(|r, _| {
+                            r.toggle_binding(&eid, &cmd, on);
+                        });
+                    }),
+                )
+                .into_any_element()
+        })
+        .collect();
+    Some(
+        v_flex()
+            .w_full()
+            .gap_1p5()
+            .children(items)
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]

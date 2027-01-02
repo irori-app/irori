@@ -4,7 +4,7 @@
 //! startup/Big Screen moments, global `when` expressions, and cross-checks
 //! declared hooks/permissions against the JS/TS bundle.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use anyhow::{Result, bail, ensure};
 use serde_json::Value;
@@ -131,7 +131,7 @@ pub fn normalize_keybinding(raw: &str) -> Result<String> {
 }
 
 /// Validate a palette search provider keyword (`2..=16` chars `[a-z][a-z0-9-]*`).
-pub fn validate_search_keyword(keyword: &str) -> Result<()> {
+pub(crate) fn validate_search_keyword(keyword: &str) -> Result<()> {
     ensure!(
         (2..=16).contains(&keyword.len()),
         "search keyword `{keyword}` must be 2..=16 characters"
@@ -155,8 +155,12 @@ pub fn validate_search_keyword(keyword: &str) -> Result<()> {
 
 /// Resolve a translation key from a manifest's `translations` table with
 /// exact-locale -> base-language (`pt-BR` -> `pt`) -> fallback resolution.
-pub fn resolve_manifest_translation<'a>(
-    translations: &'a BTreeMap<String, BTreeMap<String, String>>,
+#[cfg(test)]
+pub(crate) fn resolve_manifest_translation<'a>(
+    translations: &'a std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, String>,
+    >,
     locale: &str,
     key: &'a str,
 ) -> &'a str {
@@ -177,7 +181,7 @@ pub fn resolve_manifest_translation<'a>(
 }
 
 /// Check that a global `when` expression never references `game.*` or `selected.*`.
-pub fn validate_global_when_expr(field_path: &str, expr: &str) -> Result<()> {
+pub(crate) fn validate_global_when_expr(field_path: &str, expr: &str) -> Result<()> {
     ensure!(
         !expr
             .chars()

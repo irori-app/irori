@@ -64,7 +64,7 @@ const REJECTED_GAME_ACTIONS: &[&str] = &[
 
 /// Declarative `contributes.game_fields` entry resolved purely from published data.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GameFieldSpec {
+pub(crate) struct GameFieldSpec {
     pub ext_id: String,
     pub id: String,
     pub label: String,
@@ -78,7 +78,7 @@ pub struct GameFieldSpec {
 
 /// Pure resolved game field rendered in `quick_facts` or `details` with zero JS.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedGameField {
+pub(crate) struct ResolvedGameField {
     pub ext_id: String,
     pub id: String,
     pub label: String,
@@ -108,7 +108,7 @@ fn format_grouped_i64(n: i64) -> String {
 
 /// Resolve up to [`MAX_GAME_FIELDS`] game fields directly from `ext_data` without
 /// ever waking a JS worker during layout.
-pub fn resolve_game_fields(
+pub(crate) fn resolve_game_fields(
     specs: &[GameFieldSpec],
     ext_data: &BTreeMap<String, BTreeMap<String, Value>>,
     surface_filter: &str,
@@ -205,7 +205,7 @@ pub(super) fn render_game_field_rows(
 /// Global cache holding active `contributes.game_fields` declarations and
 /// published per-game data snapshots (populated off-thread by `PublishedDataStore`).
 #[derive(Default, Clone)]
-pub struct GameFieldsGlobal {
+pub(crate) struct GameFieldsGlobal {
     pub specs: Vec<GameFieldSpec>,
     pub game_data: BTreeMap<String, BTreeMap<String, BTreeMap<String, Value>>>,
 }
@@ -218,7 +218,7 @@ impl gpui_kit::Global for GameFieldsGlobal {}
 /// - Never expose `search` text, `showHidden`, or custom column names.
 /// - Never expose another extension's active sort/filter ID (`sort: null` when
 ///   an extension sort owned by a different extension is active).
-pub fn sanitize_view_for_ext(
+pub(crate) fn sanitize_view_for_ext(
     caller_ext_id: &str,
     view_mode: &str,
     active_sort: Option<&str>,
@@ -247,7 +247,7 @@ pub fn sanitize_view_for_ext(
 
 /// Validate a `ui.set_view` / `app.set_view` mutation request.
 /// `search` is write-only (`<= 256` chars, no control/bidi characters).
-pub fn validate_set_view(req: &Map<String, Value>) -> Result<()> {
+pub(crate) fn validate_set_view(req: &Map<String, Value>) -> Result<()> {
     if let Some(search) = req.get("search") {
         let s = search
             .as_str()
@@ -261,7 +261,7 @@ pub fn validate_set_view(req: &Map<String, Value>) -> Result<()> {
 }
 
 /// Validate a `ui.run_action` / `app.run_action` target (rejecting game-specific actions).
-pub fn validate_run_action(action_id: &str) -> Result<()> {
+pub(crate) fn validate_run_action(action_id: &str) -> Result<()> {
     let trimmed = action_id.trim();
     ensure!(
         !trimmed.is_empty(),
@@ -274,7 +274,7 @@ pub fn validate_run_action(action_id: &str) -> Result<()> {
 }
 
 /// Sanitized host metadata snapshot passed to [`build_sanitized_app_info`].
-pub struct AppInfoSnapshot<'a> {
+pub(crate) struct AppInfoSnapshot<'a> {
     pub version: &'a str,
     pub language: &'a str,
     pub mode: &'a str,
@@ -286,7 +286,7 @@ pub struct AppInfoSnapshot<'a> {
 
 /// Build the privacy-safe `app.info` payload for `caller_ext_id`.
 /// Masks other extensions' active routes as `"extension"` and never leaks host/user names.
-pub fn build_sanitized_app_info(caller_ext_id: &str, snap: &AppInfoSnapshot<'_>) -> Value {
+pub(crate) fn build_sanitized_app_info(caller_ext_id: &str, snap: &AppInfoSnapshot<'_>) -> Value {
     let safe_route = match snap.active_ext_route_owner {
         Some(owner) if owner != caller_ext_id => "extension",
         _ => snap.active_route,
@@ -303,7 +303,7 @@ pub fn build_sanitized_app_info(caller_ext_id: &str, snap: &AppInfoSnapshot<'_>)
 
 /// Check whether `target` may be hidden by `contributes.hide`.
 /// Returns `false` for protected native surfaces or targets explicitly recovered by the user.
-pub fn may_hide_surface(target: &str, user_recovered: &HashSet<String>) -> bool {
+pub(crate) fn may_hide_surface(target: &str, user_recovered: &HashSet<String>) -> bool {
     let norm = target.trim().to_ascii_lowercase();
     if norm.is_empty() || PROTECTED_HIDE_TARGETS.contains(&norm.as_str()) {
         return false;
@@ -312,7 +312,7 @@ pub fn may_hide_surface(target: &str, user_recovered: &HashSet<String>) -> bool 
 }
 
 /// Check whether `target` is an authorized replacement target in `replaces`.
-pub fn is_authorized_replacement(target: &str) -> bool {
+pub(crate) fn is_authorized_replacement(target: &str) -> bool {
     REPLACEABLE_ROUTES.contains(&target)
         || REPLACEABLE_WORKFLOWS.contains(&target)
         || REPLACEABLE_GAME_PANELS.contains(&target)
@@ -321,7 +321,7 @@ pub fn is_authorized_replacement(target: &str) -> bool {
 /// Zero-cost `contributes.moments` preflight entry evaluated purely from manifest
 /// + install state + `settings.json` BEFORE spawning any `irori-ext-host` worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MomentCandidate {
+pub(crate) struct MomentCandidate {
     pub ext_id: String,
     pub on: String,
     pub surface: String,
@@ -332,7 +332,7 @@ pub struct MomentCandidate {
 /// Evaluate which moment extensions should wake for `(trigger, current_mode)`.
 /// Returns empty (0 workers) when `safe_mode` is active, when no extension is enabled,
 /// or when `when_setting` evaluates falsy in `ext_settings`.
-pub fn preflight_moments(
+pub(crate) fn preflight_moments(
     candidates: &[MomentCandidate],
     enabled_extensions: &HashSet<String>,
     ext_settings: &BTreeMap<String, BTreeMap<String, Value>>,
@@ -367,6 +367,105 @@ pub fn preflight_moments(
         })
         .cloned()
         .collect()
+}
+
+pub(crate) fn handle_desk_policy(
+    ext_id: &str,
+    op: &str,
+    payload: &Value,
+    cx: &gpui_kit::App,
+) -> Result<Value> {
+    match op {
+        "ui.view" => Ok(sanitize_view_for_ext(
+            ext_id,
+            payload
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("grid"),
+            payload.get("sort").and_then(Value::as_str),
+            payload.get("sortOwner").and_then(Value::as_str),
+            payload.get("filter").and_then(Value::as_str),
+            payload.get("filterOwner").and_then(Value::as_str),
+            payload
+                .get("selectedCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+        )),
+        "ui.set_view" => {
+            let map = payload
+                .as_object()
+                .ok_or_else(|| anyhow::anyhow!("set_view requires an object"))?;
+            validate_set_view(map)?;
+            Ok(Value::Bool(true))
+        }
+        "ui.run_action" => {
+            validate_run_action(payload.get("action").and_then(Value::as_str).unwrap_or(""))?;
+            Ok(Value::Bool(true))
+        }
+        "app.info" => {
+            let lang = irori_ui::i18n::language();
+            let snap = AppInfoSnapshot {
+                version: env!("CARGO_PKG_VERSION"),
+                language: &lang,
+                mode: payload
+                    .get("mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or("desktop"),
+                scheme: payload
+                    .get("scheme")
+                    .and_then(Value::as_str)
+                    .unwrap_or("dark"),
+                os: irori_extensions::current_os_name(),
+                active_route: payload
+                    .get("route")
+                    .and_then(Value::as_str)
+                    .unwrap_or("library"),
+                active_ext_route_owner: payload.get("routeOwner").and_then(Value::as_str),
+            };
+            Ok(build_sanitized_app_info(ext_id, &snap))
+        }
+        "hide.check" => {
+            let target = payload.get("target").and_then(Value::as_str).unwrap_or("");
+            Ok(Value::Bool(may_hide_surface(target, &HashSet::new())))
+        }
+        "replace.check" => {
+            let target = payload.get("target").and_then(Value::as_str).unwrap_or("");
+            Ok(Value::Bool(is_authorized_replacement(target)))
+        }
+        "moments.preflight" => {
+            let safe = irori_ui::backend(cx).ext_host.is_suppressed();
+            let enabled: HashSet<String> = irori_ui::backend(cx)
+                .settings
+                .app()
+                .enabled_extensions
+                .iter()
+                .cloned()
+                .collect();
+            let cand = MomentCandidate {
+                ext_id: ext_id.to_owned(),
+                on: payload
+                    .get("on")
+                    .and_then(Value::as_str)
+                    .unwrap_or("boot")
+                    .to_owned(),
+                surface: payload
+                    .get("surface")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                modes: Vec::new(),
+                when_setting: payload
+                    .get("whenSetting")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            };
+            let ok =
+                !preflight_moments(&[cand], &enabled, &BTreeMap::new(), "boot", "desktop", safe)
+                    .is_empty();
+            Ok(Value::Bool(ok))
+        }
+        _ => Ok(Value::Null),
+    }
 }
 
 #[cfg(test)]

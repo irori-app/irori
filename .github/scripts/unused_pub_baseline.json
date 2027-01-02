@@ -2463,7 +2463,6 @@
   "crates/ui-dialogs/src/tour.rs::card_origin": 1,
   "crates/ui-dialogs/src/trailer.rs::on_screen": 1,
   "crates/ui-kit/src/components/ext_slot.rs::ExtSlotInteraction": 1,
-  "crates/ui-kit/src/components/ext_slot.rs::normalized_progress": 1,
   "crates/ui-kit/src/components/gdrive_sync.rs::BringBackItemFn": 1,
   "crates/ui-kit/src/components/media_card.rs::MediaClickCallback": 1,
   "crates/ui-kit/src/components/sync_widgets.rs::RemoteSelectFn": 1,

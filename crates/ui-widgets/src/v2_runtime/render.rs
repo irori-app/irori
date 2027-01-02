@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_pack_scenes::v2::{
-    Anchor, CompiledNodeV2, EvalContext, GridTrack, Inset, KindV2, LibraryBinding,
+    Anchor, CompiledNodeV2, EvalContext, ExtDataMap, GridTrack, Inset, KindV2, LibraryBinding,
     MAX_WALK_STEPS_V2, NodeV2, PointerEvents, SessionBinding, StateAction, VariantFacts,
 };
 use irori_ui::i18n::t;
@@ -26,6 +26,10 @@ use super::{
     V2RuntimeState, V2SceneInput, build_game_binding, evaluate_node_style, resolve_focused_game,
     scene_exposes_full_collection,
 };
+
+#[derive(Default)]
+pub(crate) struct ExtDataGlobal(pub Arc<ExtDataMap>);
+impl gpui_kit::Global for ExtDataGlobal {}
 
 pub(super) struct RenderCtx<'a> {
     pub(super) input: &'a V2SceneInput,
@@ -88,6 +92,7 @@ pub fn render_scene(input: V2SceneInput, window: &mut Window, cx: &mut App) -> A
         .as_ref()
         .map(|g| build_game_binding(g, user_data.as_deref(), running, None));
 
+    let ext_data = cx.try_global::<ExtDataGlobal>().map(|g| Arc::clone(&g.0));
     let eval_ctx = EvalContext {
         game: game_binding.as_ref(),
         library: LibraryBinding {
@@ -103,7 +108,7 @@ pub fn render_scene(input: V2SceneInput, window: &mut Window, cx: &mut App) -> A
         },
         options: input.options.as_deref(),
         state: Some(&scene_state_snap),
-        ext_data: None,
+        ext_data: ext_data.as_deref(),
     };
 
     let base_facts = VariantFacts {

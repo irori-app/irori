@@ -20,7 +20,7 @@ use irori_ui::surface::hairline_color;
 use super::{ExtSurfaceEvent, RenderCtx, emit};
 
 /// Map a validated declarative icon name onto a native [`IconName`].
-pub fn surface_icon_name(name: &str) -> IconName {
+pub(crate) fn surface_icon_name(name: &str) -> IconName {
     match name {
         "alert" | "alert-circle" => IconName::CircleAlert,
         "alert-triangle" => IconName::TriangleAlert,
