@@ -114,7 +114,6 @@
   "crates/feature-emulators/src/recomps/mod.rs": 3,
   "crates/feature-emulators/src/recomps/popovers.rs": 2,
   "crates/feature-emulators/src/recomps/toolbar.rs": 1,
-  "crates/feature-game/src/detail_rows.rs": 1,
   "crates/feature-game/src/import_installers.rs": 2,
   "crates/feature-game/src/install.rs": 1,
   "crates/feature-game/src/install/fetch.rs": 8,

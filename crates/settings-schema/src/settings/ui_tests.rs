@@ -434,3 +434,83 @@ fn emulated_physical_media_defaults_off_and_round_trips() {
         serde_json::from_str(r#"{"iroriUi":{"emulatedPhysicalMedia":true}}"#).unwrap();
     assert!(app.ui.emulated_physical_media);
 }
+
+#[test]
+fn drawer_hidden_sections_defaults_none_round_trips_and_resolves_synced_vs_custom() {
+    use crate::settings::{DetailRow, DrawerSection, toggled_drawer_sections};
+
+    let mut ids: Vec<&str> = DrawerSection::ALL.iter().map(|s| s.id()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), DrawerSection::ALL.len());
+
+    // Default is None (synced) and omitted from JSON.
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.drawer_hidden_sections, None);
+    let default_json = serde_json::to_value(&ui).unwrap();
+    assert!(
+        default_json.get("drawerHiddenSections").is_none(),
+        "default None must be omitted from JSON"
+    );
+
+    // Synced mode inherits show_game_page_compat_badges and effective DetailRow hides.
+    let synced_ui = UiPrefs {
+        show_game_page_compat_badges: false,
+        hidden_detail_rows: vec![
+            DetailRow::HowLongToBeat.id().into(),
+            DetailRow::Links.id().into(),
+        ],
+        drawer_hidden_sections: None,
+        ..UiPrefs::default()
+    };
+    assert!(
+        !synced_ui.drawer_section_shown(DrawerSection::CompatBadges, &synced_ui.hidden_detail_rows)
+    );
+    assert!(
+        !synced_ui
+            .drawer_section_shown(DrawerSection::HowLongToBeat, &synced_ui.hidden_detail_rows)
+    );
+    assert!(!synced_ui.drawer_section_shown(DrawerSection::Links, &synced_ui.hidden_detail_rows));
+    assert!(synced_ui.drawer_section_shown(DrawerSection::Stats, &synced_ui.hidden_detail_rows));
+    assert!(
+        synced_ui.drawer_section_shown(DrawerSection::Achievements, &synced_ui.hidden_detail_rows)
+    );
+    // Per-game empty override shows HLTB in synced drawer even when global hides it.
+    assert!(synced_ui.drawer_section_shown(DrawerSection::HowLongToBeat, &[]));
+
+    // Snapshotting synced state preserves OS compat default and existing Game Page hides.
+    let snap = DrawerSection::snapshot_hidden(&synced_ui, &synced_ui.hidden_detail_rows);
+    assert!(snap.contains(&"compat_badges".to_string()));
+    assert!(snap.contains(&"hltb".to_string()));
+    assert!(snap.contains(&"links".to_string()));
+    assert!(!snap.contains(&"screenshots".to_string()));
+
+    // Unknown future ids survive toggling untouched.
+    let mut custom = vec!["future_drawer_widget_v9".to_string()];
+    custom = toggled_drawer_sections(&custom, DrawerSection::Screenshots, false);
+    assert!(!DrawerSection::Screenshots.shown_in(&custom));
+    assert!(custom.contains(&"future_drawer_widget_v9".to_string()));
+    custom = toggled_drawer_sections(&custom, DrawerSection::Screenshots, true);
+    assert_eq!(custom, vec!["future_drawer_widget_v9".to_string()]);
+
+    // Explicit empty custom override `Some(vec![])` keeps everything visible in Drawer
+    // even when Game Page hides HLTB and compat badges, and round-trips distinctly from None.
+    let custom_all_on = UiPrefs {
+        show_game_page_compat_badges: false,
+        hidden_detail_rows: vec!["hltb".into()],
+        drawer_hidden_sections: Some(Vec::new()),
+        ..UiPrefs::default()
+    };
+    assert!(custom_all_on.drawer_section_shown(
+        DrawerSection::HowLongToBeat,
+        &custom_all_on.hidden_detail_rows
+    ));
+    assert!(custom_all_on.drawer_section_shown(
+        DrawerSection::CompatBadges,
+        &custom_all_on.hidden_detail_rows
+    ));
+    let json = serde_json::to_value(&custom_all_on).unwrap();
+    assert_eq!(json["drawerHiddenSections"], serde_json::json!([]));
+    let back: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(back.drawer_hidden_sections, Some(Vec::new()));
+}

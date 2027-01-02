@@ -602,7 +602,6 @@
   "crates/feature-extensions/src/state/manager_state.rs::summarize_report": 1,
   "crates/feature-extensions/src/trial_bar_runtime.rs::CatalogSourceConfig": 1,
   "crates/feature-extensions/src/view.rs::AddonsView": 1,
-  "crates/feature-game/src/detail_rows.rs::open_detail_rows_dialog": 1,
   "crates/feature-game/src/hltb_match.rs::OnChosen": 1,
   "crates/feature-game/src/hltb_match.rs::open_hltb_match_dialog": 1,
   "crates/feature-game/src/install.rs::InstallMode": 1,

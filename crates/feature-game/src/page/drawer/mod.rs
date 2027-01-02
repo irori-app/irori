@@ -30,6 +30,7 @@ use super::focus_body::ach_pct_pill;
 use super::kpi::{hltb_kpi_body, hltb_status_text};
 use super::ui::{art_cover_tile, between_row, fill_layer, trunc_sm, trunc_xs, xs};
 use super::{GamePage, InfoTab};
+use crate::detail_rows::DrawerSection;
 use crate::i18n::playtime_label;
 use crate::load::{Load, format_day};
 use crate::state::{PrimaryAction, completion_percent};
@@ -47,26 +48,49 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = models(cx).settings.read(cx).app.ui.clone();
+        let hidden = self.install_display.hidden_detail_rows.clone();
+        let shows = |section: DrawerSection| ui.drawer_section_shown(section, &hidden);
         let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let hero = self.render_drawer_hero(game, cx);
+        let hero = self.render_drawer_hero(game, &ui, &hidden, cx);
         let primary = self.render_primary(action, game, true, cx);
         let status = self.render_status_line(game, cx);
         let tools = self.render_tools(game, cx);
-        let tiles = self.render_drawer_tiles(cx);
-        let achievements = self.render_drawer_achievements(cx);
-        let hltb = self.render_drawer_hltb(cx);
-        let left_off = self.render_left_off(game, cx);
-        let shots = self.render_drawer_shots(cx);
-        let overview = self.render_drawer_overview(game);
-        let news = self.render_focus_news_card(window, cx);
-        let related = self.render_drawer_related(game, cx);
-        let links = self.render_drawer_links(game, cx);
+        let tiles = shows(DrawerSection::Stats).then(|| self.render_drawer_tiles(cx));
+        let achievements = shows(DrawerSection::Achievements)
+            .then(|| self.render_drawer_achievements(cx))
+            .flatten();
+        let hltb = shows(DrawerSection::HowLongToBeat)
+            .then(|| self.render_drawer_hltb(cx))
+            .flatten();
+        let left_off = shows(DrawerSection::Notes).then(|| {
+            div()
+                .debug_selector(|| "drawer-left-off".into())
+                .w_full()
+                .child(self.render_left_off(game, cx))
+        });
+        let shots = shows(DrawerSection::Screenshots)
+            .then(|| self.render_drawer_shots(cx))
+            .flatten();
+        let overview = shows(DrawerSection::Overview)
+            .then(|| self.render_drawer_overview(game, ui.about_section_size.clamp_rem()))
+            .flatten();
+        let news = shows(DrawerSection::News)
+            .then(|| self.render_focus_news_card(window, cx))
+            .flatten();
+        let related = shows(DrawerSection::Related)
+            .then(|| self.render_drawer_related(game, cx))
+            .flatten();
+        let links = shows(DrawerSection::Links)
+            .then(|| self.render_drawer_links(game, cx))
+            .flatten();
         let footer = self.render_drawer_footer(game, cx);
         let viewer = self.render_viewer(window, cx);
 
         let has_seam = game.hero_art().is_some()
+            && ui.hero_banner_strength > 0
             && !irori_ui::theme::reduce_transparency(cx)
-            && !models(cx).settings.read(cx).app.ui.library_info_panel_solid;
+            && !ui.library_info_panel_solid;
         let seam_fade = has_seam.then(|| hero_seam_fade(3.5, cx.theme().background));
 
         v_flex()
@@ -99,10 +123,10 @@ impl GamePage {
                                         })
                                         .children(status)
                                         .child(h_flex().w_full().justify_center().child(tools))
-                                        .child(tiles)
+                                        .children(tiles)
                                         .children(achievements)
                                         .children(hltb)
-                                        .child(left_off)
+                                        .children(left_off)
                                         .children(shots)
                                         .children(overview)
                                         .children(news)
@@ -204,6 +228,7 @@ impl GamePage {
         Some(
             super::panel(self.ink.panel, cx)
                 .id("drawer-hltb-card")
+                .debug_selector(|| "drawer-hltb-card".into())
                 .p_3()
                 .gap_2()
                 .child(
@@ -270,6 +295,8 @@ impl GamePage {
                 .child(trunc_sm(value, text_fg).font_semibold())
         };
         h_flex()
+            .id("drawer-tiles-row")
+            .debug_selector(|| "drawer-tiles-row".into())
             .w_full()
             .gap_2()
             .child(tile(t("game.info.playtime"), played))
@@ -346,6 +373,8 @@ impl GamePage {
         }
         Some(
             v_flex()
+                .id("drawer-shots-section")
+                .debug_selector(|| "drawer-shots-section".into())
                 .w_full()
                 .gap_2()
                 .child(super::section_title(t("game.info.tab_screenshots"), c.fg))
@@ -354,12 +383,17 @@ impl GamePage {
         )
     }
 
-    /// The store's description, cut to a few paragraphs; the full page has
-    /// the rest.
-    fn render_drawer_overview(&self, game: &GameInfo) -> Option<AnyElement> {
+    /// The store's description, clamped according to `aboutSectionSize`.
+    fn render_drawer_overview(
+        &self,
+        game: &GameInfo,
+        clamp_rem: Option<f32>,
+    ) -> Option<AnyElement> {
         let text = self.description_text(game, true)?;
         Some(
             v_flex()
+                .id("drawer-overview-section")
+                .debug_selector(|| "drawer-overview-section".into())
                 .w_full()
                 .gap_2()
                 .child(super::section_title(
@@ -368,9 +402,10 @@ impl GamePage {
                 ))
                 .child(
                     div()
+                        .id("drawer-overview-body")
+                        .debug_selector(|| "drawer-overview-body".into())
                         .w_full()
-                        .max_h(rems(16.))
-                        .overflow_hidden()
+                        .when_some(clamp_rem, |d, max_h| d.max_h(rems(max_h)).overflow_hidden())
                         .text_sm()
                         .child(irori_ui_dialogs::rich_text::rich_text(
                             "drawer-description",

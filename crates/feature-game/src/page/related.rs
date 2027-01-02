@@ -253,6 +253,7 @@ impl GamePage {
         Some(
             v_flex()
                 .id("drawer-related-section")
+                .debug_selector(|| "drawer-related-section".into())
                 .w_full()
                 .gap_2()
                 .child(self.related_header(arrows))

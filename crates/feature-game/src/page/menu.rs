@@ -438,6 +438,19 @@ fn append_open_and_edit_submenus(
                 false,
                 crate::detail_rows::open_game_detail_rows_dialog,
             ));
+    } else if ctx
+        .page
+        .as_ref()
+        .and_then(|p| p.upgrade())
+        .is_some_and(|p| p.read(cx).panel == Some(irori_ui::hooks::GamePanel::Drawer))
+    {
+        menu = menu.item(
+            PopupMenuItem::new(t("game.menu.customize_drawer"))
+                .icon(IconName::SlidersHorizontal)
+                .on_click(|_, window, cx| {
+                    crate::detail_rows::open_drawer_sections_dialog(window, cx)
+                }),
+        );
     }
     let pinned = {
         let lib = irori_ui::models(cx).library.read(cx);

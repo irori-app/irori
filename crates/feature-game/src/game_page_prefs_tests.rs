@@ -691,3 +691,265 @@ fn install_display_cache_refreshes_on_game_override_and_prefix_rename(cx: &mut T
         );
     }
 }
+
+#[gpui_kit::test]
+fn drawer_syncs_game_page_toggles_and_supports_custom_override_and_one_click_sync(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    cx.executor().allow_parking();
+    let mut game_a = (*make_game("drawer-sync-a", "Drawer Sync Quest A")).clone();
+    game_a.store_url = Some("https://www.gog.com/en/game/drawer_sync_a".into());
+    let game_a = Arc::new(game_a);
+    let game_b = make_game("drawer-sync-b", "Drawer Sync Quest B");
+    let (id_a, id_b) = (game_a.id(), game_b.id());
+
+    let paragraph = "An atmospheric exploration adventure with branching regions and deep lore. ";
+    let long_description = (0..12)
+        .map(|i| format!("Part {}: {}", i + 1, paragraph.repeat(4)))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let b = start_backend(vec![game_a, game_b], long_description);
+    b.settings
+        .set_game_value(&id_a, HIDDEN_DETAIL_ROWS_KEY, None);
+    b.settings
+        .set_game_value(&id_b, HIDDEN_DETAIL_ROWS_KEY, None);
+    b.settings.update_app(|s| {
+        s.ui.hidden_detail_rows.clear();
+        s.ui.drawer_hidden_sections = None;
+        s.ui.show_game_page_compat_badges = true;
+        s.ui.about_section_size = AboutSize::Compact;
+        s.ui.hero_banner_strength = 70;
+    });
+
+    let compat = CompatibilityInfo {
+        protondb_tier: Some("gold".into()),
+        how_long_to_beat: Some(HowLongToBeat {
+            main: Some(14.0),
+            main_extra: Some(22.0),
+            completionist: Some(36.0),
+            url: Some("https://howlongtobeat.com/game/12345".into()),
+        }),
+        anticheat: Some(AnticheatReport::new(AnticheatStatus::Supported)),
+        ..CompatibilityInfo::default()
+    };
+
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            GameHooks::new().with_compatibility(Arc::new(move |_, _| {
+                irori_ui::BackendTask::ready(Ok(compat.clone()))
+            })),
+            cx,
+        );
+    });
+
+    let (page_handle, page) = cx.update(|cx| {
+        gpui_kit::open_window(window_options_1440(), cx, |window, cx| {
+            cx.new(|cx| GamePage::new(id_a.clone(), window, cx))
+        })
+        .expect("open full page")
+    });
+    let (drawer_a_handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(window_options_1440(), cx, |window, cx| {
+            cx.new(|cx| {
+                GamePage::embedded(id_a.clone(), irori_ui::hooks::GamePanel::Drawer, window, cx)
+            })
+        })
+        .expect("open drawer A")
+    });
+    let (drawer_b_handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(window_options_1440(), cx, |window, cx| {
+            cx.new(|cx| {
+                GamePage::embedded(id_b.clone(), irori_ui::hooks::GamePanel::Drawer, window, cx)
+            })
+        })
+        .expect("open drawer B")
+    });
+    settle();
+    cx.run_until_parked();
+
+    let mut pvcx = VisualTestContext::from_window(page_handle, cx);
+    let mut dvcx_a = VisualTestContext::from_window(drawer_a_handle, cx);
+    let mut dvcx_b = VisualTestContext::from_window(drawer_b_handle, cx);
+    for _ in 0..20 {
+        let _ = pvcx.refresh();
+        let _ = dvcx_a.refresh();
+        let _ = dvcx_b.refresh();
+        pvcx.run_until_parked();
+        dvcx_a.run_until_parked();
+        dvcx_b.run_until_parked();
+        if dvcx_a.debug_bounds("drawer-hltb-card").is_some()
+            && dvcx_a.debug_bounds("drawer-overview-body").is_some()
+        {
+            break;
+        }
+        settle();
+    }
+
+    // 1. Default synced mode: HLTB, Links, Stats, Notes, and Overview all render in Drawer.
+    assert!(dvcx_a.debug_bounds("drawer-hltb-card").is_some());
+    assert!(dvcx_a.debug_bounds("drawer-links-row").is_some());
+    assert!(dvcx_a.debug_bounds("drawer-tiles-row").is_some());
+    assert!(dvcx_a.debug_bounds("drawer-left-off").is_some());
+    assert!(dvcx_a.debug_bounds("drawer-customize-btn").is_some());
+
+    // Overview respects about_section_size in Drawer (Compact < Tall < Full).
+    let compact_h = dvcx_a
+        .debug_bounds("drawer-overview-body")
+        .expect("compact drawer overview")
+        .size
+        .height;
+    b.settings
+        .update_app(|s| s.ui.about_section_size = AboutSize::Tall);
+    settle();
+    dvcx_a.run_until_parked();
+    let tall_h = dvcx_a
+        .debug_bounds("drawer-overview-body")
+        .expect("tall drawer overview")
+        .size
+        .height;
+    assert!(
+        tall_h > compact_h,
+        "Drawer Overview Tall ({tall_h:?}) must exceed Compact ({compact_h:?})"
+    );
+    b.settings
+        .update_app(|s| s.ui.about_section_size = AboutSize::Full);
+    settle();
+    dvcx_a.run_until_parked();
+    let full_h = dvcx_a
+        .debug_bounds("drawer-overview-body")
+        .expect("full drawer overview")
+        .size
+        .height;
+    assert!(
+        full_h > tall_h,
+        "Drawer Overview Full ({full_h:?}) must exceed Tall ({tall_h:?})"
+    );
+
+    // 2. Global hide of HLTB + Links hides them in Drawer AND Compatibility tab.
+    b.settings.update_app(|s| {
+        s.ui.hidden_detail_rows = vec![
+            DetailRow::HowLongToBeat.id().into(),
+            DetailRow::Links.id().into(),
+        ];
+    });
+    settle();
+    dvcx_a.run_until_parked();
+    dvcx_b.run_until_parked();
+    pvcx.update_window(page_handle, |_, window, cx| {
+        page.update(cx, |p, cx| p.select_tab(InfoTab::Compatibility, window, cx));
+    })
+    .expect("select compat tab");
+    pvcx.run_until_parked();
+
+    assert!(
+        dvcx_a.debug_bounds("drawer-hltb-card").is_none(),
+        "Synced Drawer must hide HLTB when hidden globally"
+    );
+    assert!(
+        dvcx_a.debug_bounds("drawer-links-row").is_none(),
+        "Synced Drawer must hide Links when hidden globally"
+    );
+    assert!(
+        pvcx.debug_bounds("compat-hltb").is_none(),
+        "Compatibility tab must hide HLTB row when HLTB is hidden"
+    );
+
+    // 3. Per-game override on Game A re-enables HLTB in Game A's synced Drawer only.
+    b.settings.set_game_value(
+        &id_a,
+        HIDDEN_DETAIL_ROWS_KEY,
+        Some(serde_json::Value::Array(Vec::new())),
+    );
+    settle();
+    dvcx_a.run_until_parked();
+    dvcx_b.run_until_parked();
+    assert!(
+        dvcx_a.debug_bounds("drawer-hltb-card").is_some(),
+        "Synced Drawer A must honor per-game HLTB override"
+    );
+    assert!(
+        dvcx_b.debug_bounds("drawer-hltb-card").is_none(),
+        "Synced Drawer B must still inherit global HLTB hide"
+    );
+
+    // 4. Switch Full Page back to About, clear hides, then open in-drawer Customize modal
+    // and diverge Drawer from Full Game Page!
+    b.settings
+        .set_game_value(&id_a, HIDDEN_DETAIL_ROWS_KEY, None);
+    b.settings.update_app(|s| s.ui.hidden_detail_rows.clear());
+    settle();
+    pvcx.update_window(page_handle, |_, window, cx| {
+        page.update(cx, |p, cx| p.select_tab(InfoTab::About, window, cx));
+    })
+    .expect("select about tab");
+    pvcx.run_until_parked();
+    dvcx_a.run_until_parked();
+    assert!(pvcx.debug_bounds("focus-bento-hltb").is_some());
+    assert!(dvcx_a.debug_bounds("drawer-hltb-card").is_some());
+
+    let customize_btn = dvcx_a
+        .debug_bounds("drawer-customize-btn")
+        .expect("drawer-customize-btn");
+    dvcx_a.simulate_click(customize_btn.center(), gpui_kit::Modifiers::default());
+    let _ = dvcx_a.refresh();
+    dvcx_a.run_until_parked();
+
+    let hltb_chip = dvcx_a
+        .debug_bounds("drawer-section-hltb")
+        .expect("drawer-section-hltb chip in modal");
+    dvcx_a.simulate_click(hltb_chip.center(), gpui_kit::Modifiers::default());
+    for _ in 0..40 {
+        if b.settings.app().ui.drawer_hidden_sections.is_some() {
+            break;
+        }
+        settle();
+        dvcx_a.run_until_parked();
+    }
+    let _ = dvcx_a.refresh();
+    dvcx_a.run_until_parked();
+    let _ = pvcx.refresh();
+    pvcx.run_until_parked();
+
+    assert!(
+        dvcx_a.debug_bounds("drawer-hltb-card").is_none(),
+        "Custom Drawer must hide HLTB"
+    );
+    assert!(
+        pvcx.debug_bounds("focus-bento-hltb").is_some(),
+        "Full Game Page must keep HLTB visible when only Drawer hides it"
+    );
+
+    // 5. 1-click Sync with Game page restores None and re-shows HLTB in Drawer.
+    let sync_btn = dvcx_a
+        .debug_bounds("drawer-sections-sync")
+        .expect("drawer-sections-sync button in modal");
+    dvcx_a.simulate_click(sync_btn.center(), gpui_kit::Modifiers::default());
+    for _ in 0..40 {
+        if b.settings.app().ui.drawer_hidden_sections.is_none() {
+            break;
+        }
+        settle();
+        dvcx_a.run_until_parked();
+    }
+    let _ = dvcx_a.refresh();
+    dvcx_a.run_until_parked();
+    assert_eq!(b.settings.app().ui.drawer_hidden_sections, None);
+    assert!(
+        dvcx_a.debug_bounds("drawer-hltb-card").is_some(),
+        "Re-syncing Drawer with Game Page restores HLTB card"
+    );
+
+    // Cleanup global test prefs.
+    b.settings.update_app(|s| {
+        s.ui.hidden_detail_rows.clear();
+        s.ui.drawer_hidden_sections = None;
+        s.ui.about_section_size = AboutSize::Default;
+        s.ui.show_game_page_compat_badges = cfg!(target_os = "linux");
+    });
+}

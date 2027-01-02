@@ -536,6 +536,7 @@ fn appearance_game_page_tab_renders_1068_controls_and_theme_tab_does_not(cx: &mu
         "row-iroriUi.aboutSectionSize",
         "row-iroriUi.showGamePageCompatBadges",
         "panel-default-detail-rows",
+        "panel-drawer-sections",
     ];
     for sel in controls_1068 {
         assert!(
@@ -551,10 +552,62 @@ fn appearance_game_page_tab_renders_1068_controls_and_theme_tab_does_not(cx: &mu
         "row-iroriUi.aboutSectionSize",
         "row-iroriUi.showGamePageCompatBadges",
         "panel-default-detail-rows",
+        "panel-drawer-sections",
     ] {
         assert!(
             vcx.debug_bounds(sel).is_some(),
             "{sel} must render in Appearance -> Game page tab (look_tab == 3)"
         );
     }
+
+    // Default synced mode shows zero extra drawer checkboxes until Custom is selected.
+    assert!(
+        vcx.debug_bounds("settings-drawer-section-hltb").is_none(),
+        "drawer section chips must stay hidden while synced with Game page"
+    );
+    click(&mut vcx, "drawer-sections-mode-custom");
+    for _ in 0..30 {
+        if vcx.read(|cx| {
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .ui
+                .drawer_hidden_sections
+                .is_some()
+        }) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        redraw(&mut vcx);
+    }
+    redraw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("settings-drawer-section-hltb").is_some(),
+        "Custom mode must reveal the Grid drawer section chips"
+    );
+    assert!(
+        vcx.debug_bounds("settings-drawer-sections-sync").is_some(),
+        "Custom mode must offer 1-click Sync with Game page"
+    );
+
+    click(&mut vcx, "settings-drawer-sections-sync");
+    for _ in 0..30 {
+        if vcx.read(|cx| {
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .ui
+                .drawer_hidden_sections
+                .is_none()
+        }) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        redraw(&mut vcx);
+    }
+    redraw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("settings-drawer-section-hltb").is_none(),
+        "Sync with Game page must reset drawerHiddenSections to None and collapse chips"
+    );
 }

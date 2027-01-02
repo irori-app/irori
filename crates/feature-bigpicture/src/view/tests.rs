@@ -5798,3 +5798,77 @@ fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestA
         );
     }
 }
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn big_picture_game_page_honors_compat_badges_and_hltb_toggles(cx: &mut TestAppContext) {
+    let (window, view) = open(cx);
+    let mut visual = gpui_kit::VisualTestContext::from_window(window, cx);
+    let id = GameId::new(Runner::Gog, "a");
+
+    visual.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.ui.show_game_page_compat_badges = true;
+            s.ui.hidden_detail_rows.clear();
+        });
+    });
+    view.update(cx, |v, cx| v.open_page(id.clone(), cx));
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    view.update(cx, |v, cx| {
+        if let Some(page) = &mut v.page {
+            page._load_task = None;
+            page.extras.compat = Some(super::page::CachedCompat {
+                protondb: Some("Gold"),
+                steam_deck: Some("Verified"),
+            });
+            page.extras.hltb = super::page::HltbSummary::from_hours(12, 20, 35);
+        }
+        cx.notify();
+    });
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+
+    assert!(
+        visual.debug_bounds("bp-hero-protondb").is_some(),
+        "Big Picture Hero ProtonDB pill should show when enabled"
+    );
+    assert!(
+        visual.debug_bounds("bp-hero-deck").is_some(),
+        "Big Picture Hero Steam Deck pill should show when enabled"
+    );
+    assert!(
+        visual.debug_bounds("bp-hero-hltb").is_some(),
+        "Big Picture Overview HLTB card should show when enabled"
+    );
+
+    visual.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.ui.show_game_page_compat_badges = false;
+            s.ui.hidden_detail_rows = vec!["hltb".into()];
+        });
+    });
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+
+    assert!(
+        visual.debug_bounds("bp-hero-protondb").is_none(),
+        "Big Picture Hero ProtonDB pill must hide when showGamePageCompatBadges is false"
+    );
+    assert!(
+        visual.debug_bounds("bp-hero-deck").is_none(),
+        "Big Picture Hero Steam Deck pill must hide when showGamePageCompatBadges is false"
+    );
+    assert!(
+        visual.debug_bounds("bp-hero-hltb").is_none(),
+        "Big Picture Overview HLTB card must hide when DetailRow::HowLongToBeat is hidden"
+    );
+
+    visual.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.ui.show_game_page_compat_badges = cfg!(target_os = "linux");
+            s.ui.hidden_detail_rows.clear();
+        });
+    });
+}

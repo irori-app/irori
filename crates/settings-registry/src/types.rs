@@ -127,6 +127,8 @@ pub enum PanelKind {
     LibraryLookShortcut,
     /// Toggle chips controlling global default Details rows on game pages.
     DefaultDetailRows,
+    /// Segmented sync/custom toggle and section chips for the Library Grid drawer.
+    DrawerSections,
     /// Toggle chips controlling which extra details appear on achievement unlock cards.
     AchievementDetails,
     /// Windows sandbox status badge and 1-click setup or removal controls.
@@ -161,6 +163,7 @@ impl PanelKind {
             | Self::Artwork => PanelLayoutMode::FullBleed,
             Self::LibraryLookShortcut
             | Self::DefaultDetailRows
+            | Self::DrawerSections
             | Self::LibraryFolders
             | Self::RemovedGames
             | Self::QuickLaunch

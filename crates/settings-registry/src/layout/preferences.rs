@@ -102,6 +102,7 @@ mod tests {
             "iroriUi.aboutSectionSize",
             "iroriUi.showGamePageCompatBadges",
             "panel.default-detail-rows",
+            "panel.drawer-sections",
             "iroriUi.heroBannerStrength",
             "iroriUi.showHeroLogos",
         ] {

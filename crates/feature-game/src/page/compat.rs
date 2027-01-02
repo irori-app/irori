@@ -660,18 +660,27 @@ impl GamePage {
                 rows.push(div().text_xs().child(l).into_any_element());
             }
         }
-        if let Some(h) = &info.how_long_to_beat {
+        if crate::detail_rows::DetailRow::HowLongToBeat
+            .shown_in(&self.install_display.hidden_detail_rows)
+            && let Some(h) = &info.how_long_to_beat
+        {
             let text = format!(
                 "{} · {} · {}",
                 hours(h.main),
                 hours(h.main_extra),
                 hours(h.completionist)
             );
-            rows.push(row(
-                t("game.compat.hltb"),
-                opt_link("compat-hltb", h.url.as_deref(), text),
-                cx,
-            ));
+            rows.push(
+                div()
+                    .debug_selector(|| "compat-hltb".into())
+                    .w_full()
+                    .child(row(
+                        t("game.compat.hltb"),
+                        opt_link("compat-hltb", h.url.as_deref(), text),
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
             rows.push(xs(t("game.compat.hltb_legend"), c.muted).into_any_element());
         }
         if !info.scores.is_empty() {

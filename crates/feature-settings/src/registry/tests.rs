@@ -782,9 +782,17 @@ fn game_page_appearance_controls_are_registered_cross_platform_and_searchable() 
     assert!(details.supported_on_host());
     assert_eq!(details.kind, FieldKind::Panel(PanelKind::DefaultDetailRows));
 
+    let drawer = find("panel.drawer-sections").expect("panel.drawer-sections");
+    assert_eq!(drawer.section, FieldSection::Appearance);
+    assert_eq!(drawer.scope, Scope::App);
+    assert!(drawer.supported_on_host());
+    assert_eq!(drawer.kind, FieldKind::Panel(PanelKind::DrawerSections));
+
     assert!(search("about height").any(|f| f.path == "iroriUi.aboutSectionSize"));
     assert!(search("protondb").any(|f| f.path == "iroriUi.showGamePageCompatBadges"));
     assert!(search("default details rows").any(|f| f.path == "panel.default-detail-rows"));
+    assert!(search("grid drawer").any(|f| f.path == "panel.drawer-sections"));
+    assert!(search("card view").any(|f| f.path == "panel.drawer-sections"));
 }
 
 #[test]
