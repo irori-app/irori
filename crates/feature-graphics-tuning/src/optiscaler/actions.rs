@@ -11,12 +11,38 @@ use irori_ui::components::{ConfirmModalSpec, open_confirm_for_entity};
 
 impl OptiscalerPanel {
     pub(super) fn ask_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_install_with_archive(None, window, cx);
+    }
+
+    pub(super) fn import_local_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        crate::graphics_mods::pick_single_file(
+            t("settings.optiscaler.import_archive_prompt"),
+            window,
+            cx,
+            |this, archive, w, cx| {
+                this.ask_install_with_archive(Some(archive), w, cx);
+            },
+        );
+    }
+
+    fn ask_install_with_archive(
+        &mut self,
+        local_archive: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let anticheat = self
             .status()
             .map(|s| s.anticheat.join(", "))
             .unwrap_or_default();
+        let agility_conflict = self
+            .status()
+            .is_some_and(|s| s.agility_conflict(self.config.proxy_dll));
         let installed = self.status().is_some_and(|s| s.manifest.is_some());
-        if installed {
+        if installed && local_archive.is_none() && !agility_conflict {
             self.install(window, cx);
             return;
         }
@@ -30,14 +56,26 @@ impl OptiscalerPanel {
         let exe = target_parts(status, self.chosen_exe.as_deref())
             .map(|(program, _, _)| SharedString::from(program))
             .unwrap_or_else(|| t("settings.optiscaler.target.auto"));
+        let source_label = match &local_archive {
+            Some(path) => SharedString::from(
+                path.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| t("settings.optiscaler.local_badge").to_string()),
+            ),
+            None => channel_label(self.config.channel),
+        };
         let mut description = t_args(
             "settings.optiscaler.install_summary",
             &[
                 ("exe", exe.as_ref()),
-                ("channel", channel_label(self.config.channel).as_ref()),
+                ("channel", source_label.as_ref()),
                 ("dll", self.config.proxy_dll.file_name()),
             ],
         );
+        if agility_conflict {
+            let warn = t("settings.optiscaler.agility.warning");
+            description = format!("{description}\n\n{warn}").into();
+        }
         if !anticheat.is_empty() {
             let warning = t_args(
                 "settings.optiscaler.anticheat.description",
@@ -45,27 +83,30 @@ impl OptiscalerPanel {
             );
             description = format!("{description}\n\n{warning}").into();
         }
+        let risky = !anticheat.is_empty() || agility_conflict;
         open_confirm_for_entity(
             ConfirmModalSpec::new(
                 "optiscaler-anticheat",
-                if anticheat.is_empty() {
-                    IconName::Package
-                } else {
+                if risky {
                     IconName::TriangleAlert
+                } else {
+                    IconName::Package
                 },
                 t_args("settings.optiscaler.anticheat.title", &[("title", &title)]),
                 description,
                 t("settings.common.cancel"),
-                if anticheat.is_empty() {
-                    t("settings.optiscaler.install")
-                } else {
+                if risky {
                     t("settings.optiscaler.anticheat.confirm")
+                } else {
+                    t("settings.optiscaler.install")
                 },
             )
-            .danger(!anticheat.is_empty()),
+            .danger(risky),
             window,
             cx,
-            Self::install,
+            move |this, window, cx| {
+                this.run_change_with_archive(true, false, None, local_archive.clone(), window, cx)
+            },
         );
     }
 
@@ -160,6 +201,7 @@ impl OptiscalerPanel {
         file: String,
         kind: ExistingDllKind,
         update_version: bool,
+        local_archive: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -183,7 +225,16 @@ impl OptiscalerPanel {
             .danger(true),
             window,
             cx,
-            move |this, window, cx| this.run_change(update_version, true, None, window, cx),
+            move |this, window, cx| {
+                this.run_change_with_archive(
+                    update_version,
+                    true,
+                    None,
+                    local_archive.clone(),
+                    window,
+                    cx,
+                )
+            },
         );
     }
 
@@ -192,6 +243,18 @@ impl OptiscalerPanel {
         update_version: bool,
         overwrite_proxy: bool,
         switch: Option<crate::frame_gen::Method>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_change_with_archive(update_version, overwrite_proxy, switch, None, window, cx);
+    }
+
+    pub(super) fn run_change_with_archive(
+        &mut self,
+        update_version: bool,
+        overwrite_proxy: bool,
+        switch: Option<crate::frame_gen::Method>,
+        local_archive: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -213,11 +276,13 @@ impl OptiscalerPanel {
         let (step, progress, mut rx) = progress_channel();
         let b = backend(cx);
         let id = self.id.clone();
+        let archive_for_retry = local_archive.clone();
         let req = OptiscalerChangeRequest {
             params: OptiscalerInstallParams {
                 config,
                 chosen_exe: self.chosen_exe.clone(),
                 overwrite_proxy,
+                local_archive,
             },
             update_version,
             detect_conflict: switch.is_none(),
@@ -271,7 +336,14 @@ impl OptiscalerPanel {
                         );
                     }
                     Ok(OptiscalerInstallOutcome::ProxyConflict { file, kind }) => {
-                        this.confirm_overwrite_proxy(file, kind, update_version, window, cx);
+                        this.confirm_overwrite_proxy(
+                            file,
+                            kind,
+                            update_version,
+                            archive_for_retry,
+                            window,
+                            cx,
+                        );
                         return;
                     }
                     Ok(OptiscalerInstallOutcome::Failed(e)) | Err(e)

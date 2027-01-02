@@ -595,6 +595,7 @@ pub enum PerfRow {
     OptiInstall,
     OptiChannel,
     OptiProxyDll,
+    DlssSwap,
     OptiPatcher,
     OptiDx12Upscaler,
     OptiDx11Upscaler,

@@ -233,6 +233,9 @@ impl BpTuningView {
                     PerfRow::OptiReflex,
                     PerfRow::OptiLatencyFlex,
                 ]);
+                if super::dlss::dlss_row_visible(st) {
+                    rows.push(PerfRow::DlssSwap);
+                }
                 rows
             }
             PerfTab::System => {
@@ -333,6 +336,9 @@ impl BpTuningView {
                         PerfRow::OptiChannel,
                         PerfRow::OptiProxyDll,
                     ]);
+                    if super::dlss::dlss_row_visible(st) {
+                        rows.push(PerfRow::DlssSwap);
+                    }
                     if opti_installed {
                         rows.extend([
                             PerfRow::OptiPatcher,
@@ -575,6 +581,9 @@ impl BpTuningView {
                 } else {
                     self.install_perf_optiscaler(false, cx);
                 }
+            }
+            PerfRow::DlssSwap => {
+                self.open_picker(crate::picker::PickerKind::DlssSwap, cx);
             }
             PerfRow::ShaderPack(pack) => {
                 let installed = self

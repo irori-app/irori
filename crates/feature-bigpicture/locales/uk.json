@@ -536,6 +536,7 @@
   "bigpicture.perf.conflict.lsfg_dll": "Lossless.dll не знайдено. Встановіть Lossless Scaling у Steam для використання LSFG-VK.",
   "bigpicture.perf.conflict.mako_missing": "Шар генерації кадрів MAKO не встановлено в цій системі.",
   "bigpicture.perf.customize_hud_desc": "Оберіть макет, метрики та живий попередній перегляд",
+  "bigpicture.perf.dlss_desc": "Вмикайте, перемикайте або відновлюйте імпортовані локальні DLL DLSS / NGX.",
   "bigpicture.perf.flow_scale": "Масштаб потоку",
   "bigpicture.perf.font_size": "Розмір шрифту",
   "bigpicture.perf.fps_gamescope_desc": "Увімкнено Gamescope: застосується при наступному запуску через DXVK/VKD3D (вимкніть Gamescope для змін на льоту)",

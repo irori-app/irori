@@ -462,6 +462,7 @@ impl BpTuningController for BpTuningHandle {
         let busy = match row {
             PerfRow::ShaderPack(pack) => st.busy_pack == Some(*pack),
             PerfRow::OptiInstall => st.opti_busy,
+            PerfRow::DlssSwap => st.dlss_busy,
             PerfRow::FgInstall(kind) => st.busy_fg == Some(*kind),
             PerfRow::RtssStatus | PerfRow::SteamApply => st.busy_label.is_some(),
             _ => false,

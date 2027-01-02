@@ -9,6 +9,7 @@ use irori_test_server::{Resp, TestServer};
 use sha2::{Digest as _, Sha256};
 
 use super::*;
+use crate::Api;
 use crate::pe::tests::build_pe;
 
 fn sha(bytes: &[u8]) -> String {

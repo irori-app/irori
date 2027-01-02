@@ -703,6 +703,7 @@ pub async fn install(
         addon: false,
         source,
         optiscaler: None,
+        backups: Vec::new(),
     };
     let journal = req.journal.clone();
     irori_core::task::spawn_blocking(move || {

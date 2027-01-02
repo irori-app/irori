@@ -536,6 +536,7 @@
   "bigpicture.perf.conflict.lsfg_dll": "Lossless.dll bulunamadı. LSFG-VK için Steam üzerinden Lossless Scaling kurun.",
   "bigpicture.perf.conflict.mako_missing": "MAKO kare oluşturma katmanı bu sistemde kurulu değil.",
   "bigpicture.perf.customize_hud_desc": "Düzen ve metrikleri seçip canlı önizle",
+  "bigpicture.perf.dlss_desc": "İçe aktarılan yerel DLSS / NGX DLL’lerini açın, değiştirin veya geri yükleyin.",
   "bigpicture.perf.flow_scale": "Akış ölçeği",
   "bigpicture.perf.font_size": "Yazı boyutu",
   "bigpicture.perf.fps_gamescope_desc": "Gamescope etkin: sonraki açılışta DXVK/VKD3D ile uygulanır (canlı değişiklik için Gamescope'u kapatın)",

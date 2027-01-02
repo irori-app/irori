@@ -536,6 +536,7 @@
   "bigpicture.perf.conflict.lsfg_dll": "Lossless.dll non trovato. Installa Lossless Scaling tramite Steam per usare LSFG-VK.",
   "bigpicture.perf.conflict.mako_missing": "Il livello di generazione fotogrammi MAKO non è installato su questo sistema.",
   "bigpicture.perf.customize_hud_desc": "Scegli layout, metriche e anteprima dal vivo",
+  "bigpicture.perf.dlss_desc": "Attiva, cambia o ripristina le DLL locali DLSS / NGX importate.",
   "bigpicture.perf.flow_scale": "Scala flusso",
   "bigpicture.perf.font_size": "Dimensione testo",
   "bigpicture.perf.fps_gamescope_desc": "Gamescope attivo: applicato al prossimo avvio via DXVK/VKD3D (disattiva Gamescope per modifiche dal vivo)",

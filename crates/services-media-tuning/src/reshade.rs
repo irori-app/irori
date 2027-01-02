@@ -595,6 +595,7 @@ mod tests {
             addon: false,
             source: None,
             optiscaler: None,
+            backups: Vec::new(),
         }
     }
 

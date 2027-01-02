@@ -6,6 +6,7 @@
 pub mod actions;
 pub(crate) mod apply;
 pub(crate) mod descriptors;
+pub(crate) mod dlss;
 mod generators;
 pub mod hud_customizer;
 pub(crate) mod preview;
@@ -63,6 +64,14 @@ pub struct PerfStudioState {
     pub optiscaler_unmanaged: Option<irori_services_media_tuning::ExistingDllKind>,
     /// True while installing, toggling, or removing OptiScaler for the scoped game.
     pub opti_busy: bool,
+    /// True when the scoped game uses the DirectX 12 Agility SDK.
+    pub optiscaler_agility_sdk: bool,
+    /// Cached anti-cheat products listed for the scoped game.
+    pub optiscaler_anticheat: Vec<String>,
+    /// Local DLSS / NGX status for the scoped game.
+    pub dlss_status: Option<irori_services_media_tuning::DlssGameStatus>,
+    /// True while applying, toggling, or restoring DLSS / NGX DLLs.
+    pub dlss_busy: bool,
     /// Cached real per-game Steam Launch Options extras (DLL overrides, OptiScaler env, GPU).
     pub steam_extras: SteamGameLaunchExtras,
     /// Cached Steam `localconfig.vdf` probe for the scoped Steam game.
@@ -118,6 +127,10 @@ impl PerfStudioState {
             optiscaler_anr_fg: false,
             optiscaler_unmanaged: None,
             opti_busy: false,
+            optiscaler_agility_sdk: false,
+            optiscaler_anticheat: Vec::new(),
+            dlss_status: None,
+            dlss_busy: false,
             steam_extras: SteamGameLaunchExtras::default(),
             steam_probe: None,
             steam_sync: steam_sync::SteamSyncStatus::NotSteam,

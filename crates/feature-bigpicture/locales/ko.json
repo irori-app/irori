@@ -536,6 +536,7 @@
   "bigpicture.perf.conflict.lsfg_dll": "Lossless.dll을 찾을 수 없습니다. LSFG-VK를 사용하려면 Steam에서 Lossless Scaling을 설치하세요.",
   "bigpicture.perf.conflict.mako_missing": "이 시스템에 MAKO 프레임 생성 레이어가 설치되어 있지 않습니다.",
   "bigpicture.perf.customize_hud_desc": "레이아웃과 지표를 실시간 미리보기로 설정",
+  "bigpicture.perf.dlss_desc": "가져온 로컬 DLSS / NGX DLL을 켜고 끄거나 교체 및 복원합니다.",
   "bigpicture.perf.flow_scale": "플로우 배율",
   "bigpicture.perf.font_size": "글꼴 크기",
   "bigpicture.perf.fps_gamescope_desc": "Gamescope 사용 중: 다음 실행 시 DXVK/VKD3D로 적용(실시간 변경은 Gamescope 끄기)",

@@ -44,6 +44,7 @@ fn sample_optiscaler_manifest(config: OptiscalerConfig, enabled: bool) -> Manife
         addon: false,
         source: None,
         optiscaler: Some(config),
+        backups: Vec::new(),
     }
 }
 
@@ -149,6 +150,73 @@ fn optiscaler_panel_renders_lanes_switches_on_click_and_shows_save_bar(cx: &mut 
         panel.update(cx, |p, cx| p.clear_busy_for_test(cx));
     });
     draw_twice(&mut vcx);
+
+    // Agility SDK conflict banner and expanded DLSS / NGX DLLs section fit cleanly in viewport.
+    let agility_cfg = OptiscalerConfig {
+        proxy_dll: irori_reshade::ProxyDll::D3d12,
+        ..Default::default()
+    };
+    let agility_status = OptiscalerStatus {
+        manifest: Some(sample_optiscaler_manifest(agility_cfg, true)),
+        agility_sdk: irori_reshade::AgilitySdkInfo {
+            detected: true,
+            core_dll: Some(PathBuf::from(
+                "/tmp/irori-opti/Binaries/Win64/D3D12/D3D12Core.dll",
+            )),
+            sdk_version: Some("1.614.1.0".into()),
+            exe_exports_sdk: false,
+        },
+        safe_proxy: irori_reshade::ProxyDll::Dxgi,
+        ..Default::default()
+    };
+    let dlss_status = irori_services_media_tuning::DlssGameStatus {
+        slots: vec![irori_reshade::GameNgxSlot {
+            rel_path: PathBuf::from("nvngx_dlss.dll"),
+            kind: irori_reshade::NgxDllKind::Dlss,
+            file_name: "nvngx_dlss.dll".into(),
+            original_version: Some("3.5.10.0".into()),
+            original_sha256: Some("a".repeat(64)),
+            active_library_id: None,
+            added_only: false,
+            enabled: false,
+        }],
+        library: irori_reshade::DlssLibraryIndex {
+            version: 1,
+            entries: vec![
+                irori_reshade::DlssLibraryEntry {
+                    id: "b".repeat(64),
+                    kind: irori_reshade::NgxDllKind::Dlss,
+                    file_name: "nvngx_dlss.dll".into(),
+                    version: Some("5.0.1.0".into()),
+                    size: 1024,
+                    imported_at_unix: 0,
+                    source_label: "Local file".into(),
+                },
+                irori_reshade::DlssLibraryEntry {
+                    id: "c".repeat(64),
+                    kind: irori_reshade::NgxDllKind::DlssNr,
+                    file_name: "nvngx_dlssnr.dll".into(),
+                    version: Some("5.0.2.0".into()),
+                    size: 2048,
+                    imported_at_unix: 0,
+                    source_label: "Local file".into(),
+                },
+            ],
+        },
+        anticheat: vec!["Easy Anti-Cheat".into()],
+        ..Default::default()
+    };
+    vcx.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            p.set_status_for_test(agility_status, window, cx);
+            p.set_dlss_status_for_test(dlss_status, true, cx);
+        });
+    });
+    draw_twice(&mut vcx);
+    let dlss_hdr = vcx
+        .debug_bounds("optiscaler-dlss-disclosure")
+        .expect("optiscaler-dlss-disclosure should render");
+    assert_bounds_in_viewport("optiscaler-dlss-disclosure", dlss_hdr, 1280., 800.);
 
     // Enabling ANR FG surfaces its max-multiplier controls and keeps the save bar visible.
     if !cfg!(target_os = "macos") {

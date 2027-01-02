@@ -26,13 +26,13 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::ReshadeError;
 use crate::compat::CompatList;
 use crate::detect::{self, Detection};
 use crate::install::Step;
 use crate::journal::{self, Existing, Manifest, ModSource, StagedFile, sha256_file_with_size};
 use crate::layer::GraphicsMod;
 use crate::pe::{self, Machine};
-use crate::{Api, ReshadeError};
 
 /// Official GitHub API endpoint for the latest stable OptiScaler release.
 pub const STABLE_RELEASE_URL: &str =
@@ -1189,11 +1189,8 @@ fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> R
 
 mod anr_fg;
 mod ini;
-use anr_fg::{
-    AnrFgStageCtx, DownloadedCompanions, download_install_companions, is_tracked_unmodified_file,
-    patch_kept_anr_fg_ini, reconfigure_anr_fg_companion, stage_anr_fg_for_install,
-    stage_fakenvapi_for_install,
-};
+mod local_archive;
+use anr_fg::{DownloadedCompanions, download_install_companions, reconfigure_anr_fg_companion};
 pub use anr_fg::{
     anr_fg_ini_rel_path, patch_anr_fg_ini, patch_flat_ini, resolve_custom_providers_rel,
 };
@@ -1202,6 +1199,9 @@ pub use ini::{
     patch_optiscaler_ini,
 };
 use ini::{PatchOptions, has_asi_plugins, patch_optiscaler_ini_with_options, read_ini_value};
+pub use local_archive::{
+    LocalOptiscalerArchiveRequest, MAX_LOCAL_ARCHIVE_BYTES, install_local_archive,
+};
 
 /// Detect the 64-bit game executable and install folder for OptiScaler.
 /// Blocking.
@@ -1422,206 +1422,29 @@ pub async fn install(
     let pruned_optipatcher = optipatcher_rel.is_some();
     let pruned_anr_fg = anr_fg_rel.is_some();
     let manifest = irori_core::task::spawn_blocking(move || -> Result<Manifest> {
-        let staging = StagingDir::new(&cache)?;
-        let opti_stage = staging.path().join("optiscaler");
-        extract_7z(&optiscaler_archive, &opti_stage, &cancel_bg)?;
-        let opti_root = unwrap_single_root(&opti_stage);
-        let opti_files = collect_files(&opti_root)?;
-
-        let mut optiscaler_dll: Option<PathBuf> = None;
-        let mut optiscaler_ini: Option<PathBuf> = None;
-        let mut bundled_fakenvapi_dll: Option<(String, PathBuf)> = None;
-        let mut bundled_fakenvapi_ini: Option<PathBuf> = None;
-        let mut extra_files: Vec<(PathBuf, PathBuf)> = Vec::new();
-
-        for (rel, full) in opti_files {
-            let file_name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            if rel.components().count() == 1 && file_name.eq_ignore_ascii_case("optiscaler.dll") {
-                optiscaler_dll = Some(full);
-            } else if rel.components().count() == 1
-                && file_name.eq_ignore_ascii_case("optiscaler.ini")
-            {
-                optiscaler_ini = Some(full);
-            } else if rel.components().count() == 1
-                && (file_name.eq_ignore_ascii_case("nvapi64.dll")
-                    || file_name.eq_ignore_ascii_case("fakenvapi.dll"))
-            {
-                bundled_fakenvapi_dll = Some((file_name.to_ascii_lowercase(), full));
-            } else if rel.components().count() == 1
-                && file_name.eq_ignore_ascii_case("fakenvapi.ini")
-            {
-                bundled_fakenvapi_ini = Some(full);
-            } else if is_setup_script(&rel) {
-                continue;
-            } else {
-                extra_files.push((rel, full));
-            }
-        }
-
-        let dll_src =
-            optiscaler_dll.context("The OptiScaler archive does not contain OptiScaler.dll")?;
-        verify_x64_pe(&dll_src, "OptiScaler.dll")?;
-
-        // Stage the archive's OptiScaler.ini template so unmodified installs
-        // receive the new template on update, while user-modified or
-        // pre-existing OptiScaler.ini files on disk are kept untouched by
-        // update_staged / apply_staged and only surgically patched for
-        // Irori-managed keys ([Plugins] and [fakenvapi]).
-        let existing_ini_path = found.dir.join("OptiScaler.ini");
-        let existing_ini_was_modified_or_untracked = existing_ini_path.is_file()
-            && !is_tracked_unmodified_file(
-                &existing_ini_path,
-                Path::new("OptiScaler.ini"),
-                previous_in_dir.as_ref(),
-            );
-        let template_ini = match optiscaler_ini {
-            Some(path) => read_small_text(&path)?,
-            None => String::new(),
+        let source = ModSource {
+            id: config.channel.id().to_string(),
+            title: format!("OptiScaler ({})", config.channel.label()),
         };
-        let patched_template_ini = patch_optiscaler_ini_with_options(
-            &template_ini,
-            &config,
-            PatchOptions {
-                previous: None,
-                default_shortcut_key: default_shortcut_key.as_deref(),
-                keep_asi_plugins: true,
+        let result_manifest = local_archive::stage_and_apply_archive(
+            local_archive::StageArchiveInput {
+                optiscaler_archive,
+                found,
+                version,
+                source,
+                config,
+                previous_in_dir,
+                overwrite_proxy,
+                default_shortcut_key,
+                journal_path: journal_path.clone(),
+                cache: cache.clone(),
+                fakenvapi_archive,
+                optipatcher_file,
+                anr_fg_archive,
+                stage_bundled_fakenvapi: false,
             },
-        );
-
-        let proxy_existing = if overwrite_proxy {
-            Existing::Overwrite
-        } else {
-            Existing::Refuse
-        };
-        let mut staged = vec![
-            StagedFile::from_file(config.proxy_dll.file_name(), dll_src, proxy_existing),
-            StagedFile::from_bytes(
-                "OptiScaler.ini",
-                patched_template_ini.into_bytes(),
-                Existing::Keep,
-            ),
-        ];
-
-        let staged_has_optiscaler_dir = extra_files.iter().any(|(rel, _)| {
-            rel.components()
-                .next()
-                .is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("OptiScaler"))
-        });
-        for (rel, full) in extra_files {
-            staged.push(StagedFile::from_file(rel, full, Existing::Keep));
-        }
-
-        let installed_nvapi64 = if let Some(fake_archive) = fakenvapi_archive {
-            stage_fakenvapi_for_install(
-                &fake_archive,
-                staging.path(),
-                bundled_fakenvapi_dll,
-                bundled_fakenvapi_ini.as_deref(),
-                &config,
-                &cancel_bg,
-                &mut staged,
-            )?
-        } else {
-            false
-        };
-
-        if let Some(asi_src) = optipatcher_file {
-            verify_x64_pe(&asi_src, "OptiPatcher.asi")?;
-            staged.push(StagedFile::from_file(
-                OPTIPATCHER_REL_PATH,
-                asi_src,
-                Existing::Keep,
-            ));
-        }
-
-        let anr_ini_state = if let Some(anr_archive) = anr_fg_archive {
-            stage_anr_fg_for_install(
-                &anr_archive,
-                AnrFgStageCtx {
-                    game_dir: &found.dir,
-                    existing_ini_path: &existing_ini_path,
-                    template_ini: &template_ini,
-                    staged_has_optiscaler_dir,
-                    previous_in_dir: previous_in_dir.as_ref(),
-                    config: &config,
-                    staging_root: staging.path(),
-                    cancel: &cancel_bg,
-                },
-                &mut staged,
-            )?
-        } else {
-            None
-        };
-
-        let mut overrides = Vec::new();
-        if let Some(stem) = config.proxy_dll.override_stem() {
-            overrides.push(stem.to_string());
-        }
-        if installed_nvapi64 {
-            overrides.push("nvapi64".to_string());
-        }
-
-        let patch_config = config.clone();
-        let base = Manifest {
-            kind: GraphicsMod::Optiscaler,
-            version,
-            exe: found.exe,
-            machine: found.machine,
-            api: found.api.unwrap_or(Api::Dxgi),
-            dll: config.proxy_dll.file_name().to_string(),
-            dir: found.dir.clone(),
-            enabled: true,
-            complete: false,
-            overrides,
-            files: Vec::new(),
-            created_dirs: Vec::new(),
-            addon: false,
-            source: Some(ModSource {
-                id: config.channel.id().to_string(),
-                title: format!("OptiScaler ({})", config.channel.label()),
-            }),
-            optiscaler: Some(config),
-        };
-
-        let result_manifest = if let Some(prev) = &previous_in_dir {
-            journal::update_staged(&journal_path, prev, base, staged, &|| {
-                cancel_bg.is_cancelled()
-            })?
-        } else {
-            journal::apply_staged(&journal_path, base, staged, &|| cancel_bg.is_cancelled())?
-        };
-
-        // If OptiScaler.ini was user-modified or pre-existing (kept untouched
-        // by update_staged / apply_staged) and Irori-managed keys changed,
-        // write only the surgically patched text atomically without claiming
-        // ownership in manifest.files.
-        if existing_ini_was_modified_or_untracked && existing_ini_path.is_file() {
-            let current_text = read_small_text(&existing_ini_path)?;
-            let prev_cfg = previous_in_dir.as_ref().and_then(|p| p.optiscaler.as_ref());
-            let keep_asi_plugins = has_asi_plugins(&found.dir, &current_text);
-            let surgically_patched = patch_optiscaler_ini_with_options(
-                &current_text,
-                &patch_config,
-                PatchOptions {
-                    previous: prev_cfg,
-                    default_shortcut_key: default_shortcut_key.as_deref(),
-                    keep_asi_plugins,
-                },
-            );
-            if surgically_patched != current_text {
-                json_store::write_bytes(&existing_ini_path, surgically_patched.as_bytes())
-                    .with_context(|| format!("Could not save {}", existing_ini_path.display()))?;
-            }
-        }
-
-        if let Some((ini_rel, true)) = anr_ini_state {
-            patch_kept_anr_fg_ini(
-                &found.dir.join(ini_rel),
-                previous_in_dir.as_ref().and_then(|p| p.optiscaler.as_ref()),
-                &patch_config,
-            )?;
-        }
-
+            &cancel_bg,
+        )?;
         prune_cache_assets(
             &cache,
             &journal_path,

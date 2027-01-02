@@ -335,6 +335,7 @@ pub(crate) fn error_text(e: &anyhow::Error, kind: GraphicsMod) -> SharedString {
         Some(ReshadeError::UnsupportedArch) => match kind {
             GraphicsMod::Reshade | GraphicsMod::Renodx => t("settings.reshade.error.arch"),
             GraphicsMod::Optiscaler => t("settings.optiscaler.error.arch"),
+            GraphicsMod::Dlss => t("settings.dlss.error.arch"),
         },
         Some(ReshadeError::DllTaken { name }) => match kind {
             GraphicsMod::Reshade => t_args("settings.reshade.error.dll_taken", &[("file", name)]),
@@ -342,6 +343,7 @@ pub(crate) fn error_text(e: &anyhow::Error, kind: GraphicsMod) -> SharedString {
             GraphicsMod::Optiscaler => {
                 t_args("settings.optiscaler.error.dll_taken", &[("file", name)])
             }
+            GraphicsMod::Dlss => t_args("settings.dlss.error.file_taken", &[("file", name)]),
         },
         Some(ReshadeError::ManualInstall { name }) => {
             t_args("settings.reshade.error.manual", &[("file", name)])
@@ -352,6 +354,23 @@ pub(crate) fn error_text(e: &anyhow::Error, kind: GraphicsMod) -> SharedString {
         Some(ReshadeError::NoAddonBuild) => t("settings.renodx.error.no_build"),
         Some(ReshadeError::AddonTaken { name }) => {
             t_args("settings.renodx.error.addon_taken", &[("file", name)])
+        }
+        Some(ReshadeError::NotNgxDll) => t("settings.dlss.error.not_ngx"),
+        Some(ReshadeError::NgxArch) => t("settings.dlss.error.arch"),
+        Some(ReshadeError::InvalidOptiscalerArchive { reason }) => t_args(
+            "settings.optiscaler.error.invalid_archive",
+            &[("reason", reason)],
+        ),
+        Some(ReshadeError::DlssInUse { games }) => {
+            let count = games.to_string();
+            if *games == 1 {
+                t("settings.dlss.error.in_use_one")
+            } else {
+                t_args(
+                    "settings.dlss.error.in_use_other",
+                    &[("count", count.as_str())],
+                )
+            }
         }
         None => format!("{e:#}").into(),
     }

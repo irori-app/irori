@@ -8,16 +8,20 @@ use anyhow::Result;
 use irori_core::{GameId, cmd_spec::CancellationToken, install::ProgressSink};
 use irori_framegen::{FrameGenInstallKind, FrameGenToolStatus};
 use irori_reshade::optiscaler::OptiscalerChannel;
-use irori_reshade::{GraphicsMod, Manifest, RemoveReport, ReshadeConfig, ReshadeConfigPatch, Step};
+use irori_reshade::{
+    DlssLibraryEntry, DlssLibraryIndex, DlssSlotSelection, GraphicsMod, Manifest, RemoveReport,
+    ReshadeConfig, ReshadeConfigPatch, Step,
+};
 use irori_rtss::RtssStatusSnapshot;
 use irori_rtss::hardware_windows::WindowsHudEnv;
 use irori_services::Backend;
 use irori_settings_schema::{OptiscalerDefaults, RtssLimiterOptions};
 
 use crate::{
-    ExistingDllKind, OptiscalerInstallParams, OptiscalerStatus, QuickLaunchShortcut, Recorder,
-    RecorderInfo, RenodxChoice, RenodxStatus, ReplayInfo, ReshadeStatus, ShaderPackId,
-    ShortcutState, SunshineLogin, SunshineReport, SunshineStatus, Svc, VkBasaltStatus, hex_patch,
+    DlssGameStatus, ExistingDllKind, OptiscalerInstallParams, OptiscalerStatus,
+    QuickLaunchShortcut, Recorder, RecorderInfo, RenodxChoice, RenodxStatus, ReplayInfo,
+    ReshadeStatus, ScannedGameDll, ShaderPackId, ShortcutState, SunshineLogin, SunshineReport,
+    SunshineStatus, Svc, VkBasaltStatus, hex_patch,
 };
 
 /// Extension methods adding graphics tuning, RTSS, Sunshine, hex patches,
@@ -118,6 +122,31 @@ pub trait MediaTuningServiceExt {
         enabled: bool,
     ) -> impl Future<Output = Result<()>> + Send;
     fn remove_optiscaler(&self, id: &GameId) -> impl Future<Output = Result<RemoveReport>> + Send;
+
+    fn dlss_library(&self) -> impl Future<Output = Result<DlssLibraryIndex>> + Send;
+    fn import_dlss_dll(
+        &self,
+        src: PathBuf,
+        source_label: String,
+    ) -> impl Future<Output = Result<DlssLibraryEntry>> + Send;
+    fn remove_dlss_library_entry(&self, sha256: String) -> impl Future<Output = Result<()>> + Send;
+    fn scan_installed_games_for_dlss(
+        &self,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = Result<Vec<ScannedGameDll>>> + Send;
+    fn dlss_game_status(&self, id: &GameId) -> impl Future<Output = Result<DlssGameStatus>> + Send;
+    fn apply_dlss_swap(
+        &self,
+        id: &GameId,
+        selections: Vec<DlssSlotSelection>,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = Result<Option<Manifest>>> + Send;
+    fn set_dlss_enabled(
+        &self,
+        id: &GameId,
+        enabled: bool,
+    ) -> impl Future<Output = Result<Vec<PathBuf>>> + Send;
+    fn remove_dlss(&self, id: &GameId) -> impl Future<Output = Result<RemoveReport>> + Send;
 
     fn renodx_status(&self, id: &GameId) -> impl Future<Output = Result<RenodxStatus>> + Send;
     fn install_renodx(
@@ -384,6 +413,46 @@ impl MediaTuningServiceExt for Backend {
     }
     async fn remove_optiscaler(&self, id: &GameId) -> Result<RemoveReport> {
         Svc(self.clone()).remove_optiscaler(id).await
+    }
+    async fn dlss_library(&self) -> Result<DlssLibraryIndex> {
+        Svc(self.clone()).dlss_library().await
+    }
+    async fn import_dlss_dll(
+        &self,
+        src: PathBuf,
+        source_label: String,
+    ) -> Result<DlssLibraryEntry> {
+        Svc(self.clone()).import_dlss_dll(src, source_label).await
+    }
+    async fn remove_dlss_library_entry(&self, sha256: String) -> Result<()> {
+        Svc(self.clone()).remove_dlss_library_entry(sha256).await
+    }
+    async fn scan_installed_games_for_dlss(
+        &self,
+        cancel: CancellationToken,
+    ) -> Result<Vec<ScannedGameDll>> {
+        Svc(self.clone())
+            .scan_installed_games_for_dlss(cancel)
+            .await
+    }
+    async fn dlss_game_status(&self, id: &GameId) -> Result<DlssGameStatus> {
+        Svc(self.clone()).dlss_game_status(id).await
+    }
+    async fn apply_dlss_swap(
+        &self,
+        id: &GameId,
+        selections: Vec<DlssSlotSelection>,
+        cancel: CancellationToken,
+    ) -> Result<Option<Manifest>> {
+        Svc(self.clone())
+            .apply_dlss_swap(id, selections, cancel)
+            .await
+    }
+    async fn set_dlss_enabled(&self, id: &GameId, enabled: bool) -> Result<Vec<PathBuf>> {
+        Svc(self.clone()).set_dlss_enabled(id, enabled).await
+    }
+    async fn remove_dlss(&self, id: &GameId) -> Result<RemoveReport> {
+        Svc(self.clone()).remove_dlss(id).await
     }
     async fn renodx_status(&self, id: &GameId) -> Result<RenodxStatus> {
         Svc(self.clone()).renodx_status(id).await

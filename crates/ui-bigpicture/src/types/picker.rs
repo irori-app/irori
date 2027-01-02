@@ -329,6 +329,12 @@ pub enum PickerKind {
         file: String,
         kind: ExistingDllKind,
     },
+    DlssSwap,
+    DlssAntiCheatConfirm {
+        game_title: String,
+        anticheat: String,
+        action: DlssPickerAction,
+    },
     EndSession {
         id: GameId,
         started: std::time::Instant,
@@ -386,6 +392,16 @@ impl GeneratorSettings {
             (_, false) => super::frame_gen_method_label(method),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DlssPickerAction {
+    ToggleEnabled(bool),
+    ApplySlot {
+        rel_path: std::path::PathBuf,
+        library_id: Option<String>,
+    },
+    RestoreOriginal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

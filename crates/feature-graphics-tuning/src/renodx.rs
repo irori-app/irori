@@ -347,6 +347,7 @@ mod tests {
             addon,
             source: None,
             optiscaler: None,
+            backups: Vec::new(),
         }
     }
 

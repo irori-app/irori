@@ -55,15 +55,15 @@ impl OptiscalerPanel {
             card.actions.push(cancel.into_any_element());
         } else if let Some(manifest) = &status.manifest {
             card.icon = IconName::Layers;
-            let channel = status
-                .installed_config()
-                .map_or(status.channel, |cfg| cfg.channel);
-            card.title = format!(
-                "{} · {}",
-                t("settings.optiscaler.label"),
+            let source_label = if status.is_local_archive() {
+                t("settings.optiscaler.local_badge")
+            } else {
+                let channel = status
+                    .installed_config()
+                    .map_or(status.channel, |cfg| cfg.channel);
                 channel_label(channel)
-            )
-            .into();
+            };
+            card.title = format!("{} · {}", t("settings.optiscaler.label"), source_label).into();
             let key = status
                 .installed_config()
                 .and_then(|cfg| cfg.shortcut_key.as_deref())
@@ -158,6 +158,7 @@ impl OptiscalerPanel {
             .disabled(busy)
             .dropdown_menu(move |menu, _, _| {
                 let refresh = panel.clone();
+                let import_local = panel.clone();
                 let remove = panel.clone();
                 let target = folder.clone();
                 menu.label(version.clone())
@@ -170,6 +171,16 @@ impl OptiscalerPanel {
                             )
                             .on_click(move |_, w, cx| {
                                 drop(refresh.update(cx, |p, cx| p.refresh(w, cx)));
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t("settings.optiscaler.import_archive"))
+                            .icon(IconName::Package)
+                            .disabled(busy)
+                            .on_click(move |_, w, cx| {
+                                drop(
+                                    import_local.update(cx, |p, cx| p.import_local_archive(w, cx)),
+                                );
                             }),
                     )
                     .item(
@@ -304,6 +315,36 @@ impl OptiscalerPanel {
                 "optiscaler-helper-exe-badge",
                 t("settings.optiscaler.target.helper_tip"),
                 Some(choose.into_any_element()),
+            ));
+        }
+        if status.agility_conflict(self.config.proxy_dll) {
+            let safe = status.safe_proxy;
+            let safe_name = safe.file_name();
+            let mut fix_btn = CapsuleBtn::outline(
+                "optiscaler-agility-safe-proxy",
+                t_args(
+                    "settings.optiscaler.agility.use_safe",
+                    &[("dll", safe_name)],
+                ),
+            );
+            fix_btn.disabled = busy;
+            fix_btn.on_click = Some(Box::new(cx.listener(move |p, _, w, cx| {
+                p.config.proxy_dll = safe;
+                p.config_initialized = true;
+                p.sync_selects(w, cx);
+                cx.notify();
+            })));
+            let msg = match status.agility_sdk.sdk_version.as_deref() {
+                Some(ver) => t_args(
+                    "settings.optiscaler.agility.warning_version",
+                    &[("version", ver)],
+                ),
+                None => t("settings.optiscaler.agility.warning"),
+            };
+            alerts.push(banner(
+                "optiscaler-agility-warning",
+                msg,
+                Some(fix_btn.into_any_element()),
             ));
         }
         alerts.extend(self.generation_warnings(cx));

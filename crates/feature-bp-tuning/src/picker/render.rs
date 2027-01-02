@@ -131,6 +131,27 @@ impl BpTuningView {
                     Some(t_args(key, &[("file", file.as_str())])),
                 )
             }
+            PickerKind::DlssSwap => (
+                SharedString::new_static("DLSS / NGX"),
+                Some(t("bigpicture.perf.dlss_desc")),
+            ),
+            PickerKind::DlssAntiCheatConfirm {
+                game_title,
+                anticheat,
+                ..
+            } => (
+                t_args(
+                    "bigpicture.perf.dlss_anticheat_title",
+                    &[("title", game_title.as_str())],
+                ),
+                Some(t_args(
+                    "bigpicture.perf.dlss_anticheat_desc",
+                    &[
+                        ("title", game_title.as_str()),
+                        ("anticheat", anticheat.as_str()),
+                    ],
+                )),
+            ),
             PickerKind::EndSession { id, restart, .. } => (
                 format!(
                     "{} · {}",
