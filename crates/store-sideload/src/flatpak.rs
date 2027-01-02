@@ -19,7 +19,9 @@ use irori_core_io::{
 /// Injects `--cwd=...`, MangoHud mounts, `--unset-env`, and `--env` flags
 /// immediately after `run` and strictly before `<app-id>`, appends `args` after
 /// `<app-id>`, applies non-MangoHud wrappers, and wraps through
-/// `flatpak-spawn --host` when Irori itself runs inside a Flatpak.
+/// `flatpak-spawn --host` when Irori itself runs inside a Flatpak (merging into
+/// an existing `flatpak-spawn --host` wrapper such as host Gamescope instead of
+/// double-wrapping).
 pub(crate) fn flatpak_plan(
     app_id: &str,
     args: Vec<String>,
@@ -198,5 +200,111 @@ mod tests {
         assert_eq!(args[fp_idx + 1], "run");
         assert!(args.contains(&"com.hypixel.Hytale".to_string()));
         assert_eq!(args.last().map(String::as_str), Some("--fullscreen"));
+    }
+
+    #[test]
+    fn flatpak_plan_avoids_double_flatpak_spawn_with_host_gamescope() {
+        let mut env = LaunchEnvironment::default();
+        env.env
+            .insert("MANGOHUD_CONFIGFILE".into(), "/tmp/mh/game.conf".into());
+        env.env.insert("DXVK_ENABLE_NVAPI".into(), "1".into());
+        env.env_remove.push("MANGOHUD".into());
+        env.wrappers = vec![
+            vec![
+                "flatpak-spawn".into(),
+                "--host".into(),
+                "--watch-bus".into(),
+                "--unset-env=MANGOHUD".into(),
+                "--env=DXVK_ENABLE_NVAPI=1".into(),
+                "--env=MANGOHUD_CONFIGFILE=/tmp/mh/game.conf".into(),
+                "/usr/bin/gamescope".into(),
+                "-f".into(),
+                "--mangoapp".into(),
+                "--".into(),
+            ],
+            vec!["/usr/bin/gamemoderun".into()],
+        ];
+        let plan = flatpak_plan(
+            "com.hypixel.HytaleLauncher",
+            vec!["--fullscreen".into()],
+            Some(Path::new("/home/jorgec")),
+            &env,
+            None,
+            true,
+        );
+        assert_eq!(plan.command.program, PathBuf::from("flatpak-spawn"));
+        assert!(plan.command.cwd.is_none());
+        let args: Vec<String> = plan
+            .command
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(!args.iter().any(|a| a.contains("flatpak-spawn")));
+        let gs_idx = args.iter().position(|a| a == "/usr/bin/gamescope").unwrap();
+        let spawn_opts = &args[..gs_idx];
+        assert_eq!(spawn_opts.iter().filter(|a| *a == "--host").count(), 1);
+        assert_eq!(spawn_opts.iter().filter(|a| *a == "--watch-bus").count(), 1);
+        assert!(spawn_opts.contains(&"--directory=/home/jorgec".to_string()));
+        assert!(spawn_opts.contains(&"--unset-env=MANGOHUD".to_string()));
+        assert!(spawn_opts.contains(&"--env=DXVK_ENABLE_NVAPI=1".to_string()));
+        assert!(spawn_opts.contains(&"--env=MANGOHUD_CONFIGFILE=/tmp/mh/game.conf".to_string()));
+        let gm_idx = args
+            .iter()
+            .position(|a| a == "/usr/bin/gamemoderun")
+            .unwrap();
+        let fp_idx = args.iter().position(|a| a == "flatpak").unwrap();
+        let app_idx = args
+            .iter()
+            .position(|a| a == "com.hypixel.HytaleLauncher")
+            .unwrap();
+        assert!(gs_idx < gm_idx && gm_idx < fp_idx && fp_idx < app_idx);
+        assert_eq!(args[fp_idx + 1], "run");
+        let run_opts = &args[fp_idx + 2..app_idx];
+        assert!(run_opts.contains(&"--filesystem=/tmp/mh:ro".to_string()));
+        assert!(run_opts.contains(&"--env=DXVK_ENABLE_NVAPI=1".to_string()));
+        assert!(run_opts.contains(&"--cwd=/home/jorgec".to_string()));
+        assert_eq!(args.last().map(String::as_str), Some("--fullscreen"));
+    }
+
+    #[test]
+    fn flatpak_plan_drops_watch_bus_for_watched_host_gamescope_launch() {
+        let env = LaunchEnvironment {
+            wrappers: vec![vec![
+                "flatpak-spawn".into(),
+                "--host".into(),
+                "--watch-bus".into(),
+                "--env=FOO=1".into(),
+                "/usr/bin/gamescope".into(),
+                "-f".into(),
+                "--".into(),
+            ]],
+            ..Default::default()
+        };
+        let watch: Arc<dyn GameWatch> =
+            Arc::new(crate::watch::SessionWatch::process("HytaleClient"));
+        let plan = flatpak_plan(
+            "com.hypixel.HytaleLauncher",
+            vec![],
+            Some(Path::new("/home/jorgec")),
+            &env,
+            Some(watch),
+            true,
+        );
+        assert_eq!(plan.command.program, PathBuf::from("flatpak-spawn"));
+        assert!(plan.command.cwd.is_none());
+        let args: Vec<String> = plan
+            .command
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(!args.iter().any(|a| a.contains("flatpak-spawn")));
+        let gs_idx = args.iter().position(|a| a == "/usr/bin/gamescope").unwrap();
+        let spawn_opts = &args[..gs_idx];
+        assert_eq!(spawn_opts.iter().filter(|a| *a == "--host").count(), 1);
+        assert!(!spawn_opts.contains(&"--watch-bus".to_string()));
+        assert!(spawn_opts.contains(&"--directory=/home/jorgec".to_string()));
+        assert!(spawn_opts.contains(&"--env=FOO=1".to_string()));
     }
 }
