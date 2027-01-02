@@ -15,11 +15,15 @@ use irori_file_achievements::watch::{Read, Session};
 use super::{GameAchievements, LIVE_PER_GAME, new_unlocks, unlock_notice};
 use crate::Backend;
 
-/// How often achievements are read while playing: game files (local),
-/// Xbox Live (fast live-toast cadence with failure backoff, matching Nexus
-/// Launcher), and other store APIs (one request per game, kept polite).
+/// How often achievements are read while playing: game files (local fallback),
+/// Xbox Live, standalone Aurelia (without the Steam client), Epic Games (with
+/// exponential backoff on errors), and other store APIs.
 pub(super) const LIVE_FILES: Duration = Duration::from_secs(60);
-pub(super) const LIVE_STORE: Duration = Duration::from_secs(3 * 60);
+pub(super) const LIVE_STORE: Duration = Duration::from_secs(60);
+pub(super) const LIVE_EPIC_OK: Duration = Duration::from_secs(30);
+pub(super) const LIVE_EPIC_MAX: Duration = Duration::from_secs(300);
+pub(super) const LIVE_STEAM_AURELIA_OK: Duration = Duration::from_secs(25);
+pub(super) const LIVE_STEAM_AURELIA_RETRY: Duration = Duration::from_secs(60);
 pub(super) const LIVE_XBOX_OK: Duration = Duration::from_secs(22);
 pub(super) const LIVE_XBOX_RETRY: Duration = Duration::from_secs(50);
 /// How long after a store's signal it is asked, so its writes settle.
@@ -61,8 +65,9 @@ pub(super) enum Source {
 enum Announce {
     /// Not at all: the answer is what later ones are compared with.
     Quietly,
-    /// To the UI, which shows them over the running game.
-    OverGame,
+    /// To the UI, which shows them over the running game unless suppressed by a
+    /// native store/emulator overlay.
+    OverGame { native_overlay: bool },
     /// As a notice (after the session) plus a UI refresh event.
     Notice { compare: bool },
 }
@@ -203,7 +208,7 @@ impl Backend {
                 request: self.file_game(&id),
                 signal: AchievementSignal::None,
                 store_baseline: false,
-                store_failed: false,
+                store_fail_streak: 0,
                 local_baseline: false,
                 local_identity: None,
             };
@@ -250,7 +255,7 @@ impl Backend {
             Some(previous)
                 if matches!(
                     announce,
-                    Announce::OverGame | Announce::Notice { compare: true }
+                    Announce::OverGame { .. } | Announce::Notice { compare: true }
                 ) =>
             {
                 new_unlocks(&previous, list)
@@ -263,9 +268,10 @@ impl Backend {
             }
             return;
         }
-        let notices_on = self.settings.app().achievement_notices;
-        if announce == Announce::OverGame {
-            if notices_on {
+        let app = self.settings.app();
+        let notices_on = app.achievement_notices;
+        if let Announce::OverGame { native_overlay } = announce {
+            if notices_on && (app.achievement_toast.over_native_overlays || !native_overlay) {
                 let mut waiting = self.achievement_store.live.lock();
                 let queue = waiting.entry(id.key()).or_default();
                 queue.extend(oldest_first(&fresh).into_iter().cloned());
@@ -291,19 +297,67 @@ pub(super) fn oldest_first<'a>(fresh: &[&'a Achievement]) -> Vec<&'a Achievement
     out
 }
 
-pub(super) fn live_poll_interval(runner: Runner, source: Source, last_failed: bool) -> Duration {
+pub(super) fn live_poll_interval(runner: Runner, source: Source, fail_streak: u32) -> Duration {
     if source == Source::Files {
         return LIVE_FILES;
     }
     match runner {
         Runner::Xbox => {
-            if last_failed {
+            if fail_streak > 0 {
                 LIVE_XBOX_RETRY
             } else {
                 LIVE_XBOX_OK
             }
         }
+        Runner::Steam => {
+            if fail_streak > 0 {
+                LIVE_STEAM_AURELIA_RETRY
+            } else {
+                LIVE_STEAM_AURELIA_OK
+            }
+        }
+        Runner::Legendary => {
+            let mult = 1u64 << fail_streak.min(4);
+            Duration::from_secs(
+                LIVE_EPIC_OK
+                    .as_secs()
+                    .saturating_mul(mult)
+                    .min(LIVE_EPIC_MAX.as_secs()),
+            )
+        }
         _ => LIVE_STORE,
+    }
+}
+
+/// Whether the game's store client or emulator already renders its own native
+/// unlock toast on screen, so Irori skips showing a duplicate popup by default.
+pub(super) fn has_native_unlock_overlay(
+    runner: &Runner,
+    signal: &AchievementSignal,
+    suppress_ra_osd: bool,
+    is_windows: bool,
+) -> bool {
+    match runner {
+        // Official Steam client writes `UserGameStats_*.bin` and drives Steam Overlay;
+        // standalone Aurelia sessions use `AchievementSignal::None`.
+        Runner::Steam => matches!(signal, AchievementSignal::Files(_)),
+        // Windows Xbox Game Bar shows native Xbox achievement popups.
+        Runner::Xbox | Runner::Launchers => is_windows,
+        Runner::Emulation => match signal {
+            // RPCS3 and shadPS4 draw native PS3/PS4 trophy popups; Xenia `.gpd` does not.
+            AchievementSignal::Files(paths) => paths.iter().any(|p| {
+                let lower = p.to_string_lossy().to_ascii_lowercase();
+                !lower.ends_with(".gpd")
+                    && (lower.contains("tropusr")
+                        || lower.contains("trophy")
+                        || lower.contains("rpcs3")
+                        || lower.contains("shadps4"))
+            }),
+            // Online RetroAchievements: emulators draw their own OSD unless suppressed.
+            AchievementSignal::None => !suppress_ra_osd,
+            AchievementSignal::Events => false,
+        },
+        _ => false,
     }
 }
 
@@ -315,7 +369,7 @@ struct Live<'a> {
     request: Option<GameFiles>,
     signal: AchievementSignal,
     store_baseline: bool,
-    store_failed: bool,
+    store_fail_streak: u32,
     local_baseline: bool,
     local_identity: Option<String>,
 }
@@ -333,11 +387,21 @@ impl Live<'_> {
             _ = stop.cancelled() => return,
             answer = self.backend.store_answer(self.id, &self.language) => answer,
         };
-        self.store_failed = answer.is_err();
+        if answer.is_err() {
+            self.store_fail_streak = self.store_fail_streak.saturating_add(1);
+        } else {
+            self.store_fail_streak = 0;
+        }
         match answer {
             Ok(answer) => {
                 let announce = if self.store_baseline {
-                    Announce::OverGame
+                    let native_overlay = has_native_unlock_overlay(
+                        &self.id.runner,
+                        &self.signal,
+                        self.backend.settings.app().suppress_emulator_ra_osd,
+                        cfg!(windows),
+                    );
+                    Announce::OverGame { native_overlay }
                 } else {
                     Announce::Quietly
                 };
@@ -360,7 +424,9 @@ impl Live<'_> {
     async fn publish_local(&mut self, answer: Answer, waiting_for_save: bool) {
         let same = self.local_identity.is_none() || self.local_identity == answer.identity;
         let announce = if self.local_baseline && same {
-            Announce::OverGame
+            Announce::OverGame {
+                native_overlay: false,
+            }
         } else {
             Announce::Quietly
         };
@@ -528,8 +594,12 @@ impl Live<'_> {
                     && notices
                     && b.is_online()
                     && self.signal == AchievementSignal::None
-                    && (self.store_baseline || self.store_failed),
-                live_poll_interval(self.id.runner.clone(), Source::Store, self.store_failed),
+                    && (self.store_baseline || self.store_fail_streak > 0),
+                live_poll_interval(
+                    self.id.runner.clone(),
+                    Source::Store,
+                    self.store_fail_streak,
+                ),
             );
             tokio::select! {
                 biased;

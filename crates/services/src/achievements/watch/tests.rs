@@ -129,7 +129,7 @@ fn check_first_save(local: FileSession, save: std::path::PathBuf, app: &str) {
             request: None,
             signal: AchievementSignal::None,
             store_baseline: false,
-            store_failed: false,
+            store_fail_streak: 0,
             local_baseline: false,
             local_identity: None,
         };
@@ -202,8 +202,18 @@ fn progress_only_is_shared_once_without_a_notice_or_a_new_index_version() {
     let index = backend.cached_achievement_index();
     let mut events = backend.subscribe();
     let latest = answer(0.5);
-    publish(&latest, Announce::OverGame);
-    publish(&latest, Announce::OverGame);
+    publish(
+        &latest,
+        Announce::OverGame {
+            native_overlay: false,
+        },
+    );
+    publish(
+        &latest,
+        Announce::OverGame {
+            native_overlay: false,
+        },
+    );
     let mut changed = 0;
     while let Ok(event) = events.try_recv() {
         match event {
@@ -257,7 +267,7 @@ fn changing_the_app_id_publishes_a_silent_baseline_and_releases_a_lost_source() 
         request: None,
         signal,
         store_baseline: false,
-        store_failed: false,
+        store_fail_streak: 0,
         local_baseline: true,
         local_identity: None,
     };
@@ -364,7 +374,7 @@ fn deleted_or_invalid_config_releases_stale_identity_and_falls_back_to_store() {
             request: None,
             signal,
             store_baseline: false,
-            store_failed: false,
+            store_fail_streak: 0,
             local_baseline: false,
             local_identity: None,
         };
@@ -427,4 +437,104 @@ fn deleted_or_invalid_config_releases_stale_identity_and_falls_back_to_store() {
                 .any(|a| a.id == "LOCAL")
         );
     }
+}
+
+#[test]
+fn native_overlay_suppresses_live_toast_by_default_while_updating_index() {
+    crate::tests::isolate_paths();
+    let backend = Backend::start_headless(|_, _| Vec::new()).unwrap();
+    backend.settings.update_app(|s| {
+        s.achievement_notices = true;
+        s.achievement_toast.over_native_overlays = false;
+    });
+    let id = GameId::new(Runner::Steam, "native-overlay-dedupe");
+    let rt = backend.runtime();
+
+    let baseline = Answer {
+        list: std::sync::Arc::new(vec![Achievement {
+            id: "A1".into(),
+            name: "First".into(),
+            ..Default::default()
+        }]),
+        identity: None,
+        partial: false,
+    };
+    rt.block_on(backend.publish_unlocks(
+        &id,
+        "Portal 2",
+        "en",
+        &baseline,
+        Announce::Quietly,
+        false,
+    ));
+
+    let mut events = backend.subscribe();
+    let unlocked_first = Answer {
+        list: std::sync::Arc::new(vec![Achievement {
+            id: "A1".into(),
+            name: "First".into(),
+            unlocked_at: Some("2026-07-01T12:00:00Z".into()),
+            ..Default::default()
+        }]),
+        identity: None,
+        partial: false,
+    };
+    rt.block_on(backend.publish_unlocks(
+        &id,
+        "Portal 2",
+        "en",
+        &unlocked_first,
+        Announce::OverGame {
+            native_overlay: true,
+        },
+        false,
+    ));
+
+    let mut saw_unlock = false;
+    while let Ok(event) = events.try_recv() {
+        if matches!(event, Event::AchievementsUnlocked(ref game) if *game == id) {
+            saw_unlock = true;
+        }
+    }
+    assert!(saw_unlock);
+    assert!(backend.take_live_unlocks(&id).is_empty());
+    assert_eq!(
+        backend.cached_achievement_index().games[&id.key()].unlocked,
+        1
+    );
+
+    backend
+        .settings
+        .update_app(|s| s.achievement_toast.over_native_overlays = true);
+    let unlocked_second = Answer {
+        list: std::sync::Arc::new(vec![
+            Achievement {
+                id: "A1".into(),
+                name: "First".into(),
+                unlocked_at: Some("2026-07-01T12:00:00Z".into()),
+                ..Default::default()
+            },
+            Achievement {
+                id: "A2".into(),
+                name: "Second".into(),
+                unlocked_at: Some("2026-07-01T12:05:00Z".into()),
+                ..Default::default()
+            },
+        ]),
+        identity: None,
+        partial: false,
+    };
+    rt.block_on(backend.publish_unlocks(
+        &id,
+        "Portal 2",
+        "en",
+        &unlocked_second,
+        Announce::OverGame {
+            native_overlay: true,
+        },
+        false,
+    ));
+    let queued = backend.take_live_unlocks(&id);
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].id, "A2");
 }

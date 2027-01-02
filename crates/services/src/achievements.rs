@@ -253,7 +253,9 @@ mod watch;
 
 #[cfg(test)]
 use watch::{
-    LIVE_FILES, LIVE_STORE, LIVE_XBOX_OK, LIVE_XBOX_RETRY, Source, live_poll_interval, oldest_first,
+    LIVE_EPIC_MAX, LIVE_EPIC_OK, LIVE_FILES, LIVE_STEAM_AURELIA_OK, LIVE_STEAM_AURELIA_RETRY,
+    LIVE_STORE, LIVE_XBOX_OK, LIVE_XBOX_RETRY, Source, has_native_unlock_overlay,
+    live_poll_interval, oldest_first,
 };
 
 #[cfg(test)]

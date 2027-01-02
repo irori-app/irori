@@ -8,6 +8,11 @@
 
 use gpui_kit::App;
 
+pub mod achievement_toast;
+mod achievement_toast_assets;
+mod achievement_toast_card;
+pub use irori_ui_kit::achievement_toast_pose;
+pub mod achievement_toast_settings;
 pub mod art_slots;
 pub mod aurelia_auth_problem;
 pub mod controller_ui;

@@ -2206,3 +2206,65 @@ fn aurelia_libraries_reject_relative_parent_dir_and_symlink_escapes_and_canonica
         "prune_and_save must preserve newly recorded custom library"
     );
 }
+
+#[tokio::test]
+async fn standalone_aurelia_clears_steam_file_signal_until_after_exit() {
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("steam");
+    let steamapps = steam_dir.join("steamapps");
+    std::fs::create_dir_all(steamapps.join("common/Portal 2")).unwrap();
+    std::fs::create_dir_all(steam_dir.join("appcache/stats")).unwrap();
+    std::fs::write(
+        steam_dir.join("appcache/stats/UserGameStats_123456_620.bin"),
+        b"",
+    )
+    .unwrap();
+    std::fs::write(
+        steamapps.join("appmanifest_620.acf"),
+        "\"AppState\"\n{\n\"appid\" \"620\"\n\"name\" \"Portal 2\"\n\"installdir\" \"Portal 2\"\n\"StateFlags\" \"4\"\n\"SizeOnDisk\" \"1024\"\n}\n",
+    )
+    .unwrap();
+
+    let settings_state = Arc::new(parking_lot::RwLock::new(AppSettings::default()));
+    let settings_ref = settings_state.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings_ref.read().clone())),
+        steam_dir,
+        &dir.path().join("data"),
+        Endpoints {
+            api: "http://127.0.0.1:1".into(),
+            store: "http://127.0.0.1:1".into(),
+            login: "http://127.0.0.1:1".into(),
+            assets: "http://127.0.0.1:1".into(),
+        },
+    );
+    store.init().await.unwrap();
+
+    // Official Steam client mode watches Steam's local stats files.
+    assert!(
+        matches!(
+            store.achievement_signal("620").await,
+            irori_core::AchievementSignal::Files(_)
+        ),
+        "expected Files signal before standalone Aurelia launch"
+    );
+
+    // Standalone Aurelia mode must return None so live watcher polls Steam Web API
+    // and knows Steam's native overlay is absent.
+    store.aurelia_standalone_apps.write().insert("620".into());
+    assert_eq!(
+        store.achievement_signal("620").await,
+        irori_core::AchievementSignal::None
+    );
+
+    // Exiting the game clears the standalone session flag and restores Files.
+    let _ = store.after_exit("620", 120).await;
+    assert!(
+        matches!(
+            store.achievement_signal("620").await,
+            irori_core::AchievementSignal::Files(_)
+        ),
+        "expected Files signal restored after game exit"
+    );
+}

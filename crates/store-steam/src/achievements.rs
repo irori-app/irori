@@ -106,6 +106,21 @@ impl SteamStore {
     /// The stats file Steam writes when `app_name` unlocks an achievement:
     /// the signed-in account's, else the latest one written for the app.
     /// Empty when Steam has none and no account names it yet.
+    pub(crate) async fn achievement_signal_for(
+        &self,
+        app_name: &str,
+    ) -> irori_core::AchievementSignal {
+        if self.aurelia_standalone_apps.read().contains(app_name) {
+            return irori_core::AchievementSignal::None;
+        }
+        let files = self.achievement_files(app_name).await;
+        if files.is_empty() {
+            irori_core::AchievementSignal::None
+        } else {
+            irori_core::AchievementSignal::Files(files)
+        }
+    }
+
     pub(crate) async fn achievement_files(&self, app_name: &str) -> Vec<std::path::PathBuf> {
         if app_name.parse::<u32>().is_err() {
             return Vec::new();

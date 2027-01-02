@@ -558,9 +558,15 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
                     // desktop while Irori is in the background.
                     let title = b.game(&id).map(|g| g.title.clone()).unwrap_or_default();
                     let fresh: Vec<&irori_core::Achievement> = unlocks.iter().collect();
+                    let badge_art = (unlocks.len() == 1)
+                        .then(|| unlocks.first().map(|a| a.image_unlocked.clone()))
+                        .flatten()
+                        .filter(|s| !s.is_empty());
                     if let Some(n) = irori_services::unlock_notice(&id, &title, &fresh) {
-                        crate::system_notify::notice(&n, cx);
-                        m.notices.update(cx, |model, cx| model.push(n, cx));
+                        let delivered = crate::system_notify::notice_with_art(&n, badge_art, cx);
+                        if !delivered {
+                            m.notices.update(cx, |model, cx| model.push(n, cx));
+                        }
                     }
                 }
             }

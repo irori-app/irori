@@ -6,6 +6,7 @@
 
 use gpui_kit::{App, Global};
 
+pub mod achievement_toast_pose;
 pub mod components;
 pub mod controller_hint;
 pub mod ext_collections;

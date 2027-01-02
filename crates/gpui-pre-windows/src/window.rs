@@ -91,6 +91,7 @@ pub struct WindowsWindowState {
     fullscreen: Cell<Option<StyleAndBounds>>,
     initial_placement: Cell<Option<WindowOpenStatus>>,
     pub(crate) in_initial_placement: Cell<bool>,
+    pub(crate) click_through: Cell<bool>,
     hwnd: HWND,
     pub(crate) a11y: RefCell<Option<A11yState>>,
 }
@@ -193,6 +194,7 @@ impl WindowsWindowState {
             fullscreen: Cell::new(fullscreen),
             initial_placement: Cell::new(initial_placement),
             in_initial_placement: Cell::new(false),
+            click_through: Cell::new(false),
             hwnd,
             invalidate_devices,
             draw_coordinator,
@@ -1158,6 +1160,41 @@ impl PlatformWindow for WindowsWindow {
 
     fn a11y_update_window_bounds(&self) {
         // Windows UIA handles window bounds tracking automatically.
+    }
+
+    fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
+        let pass_through = matches!(region, Some([]));
+        self.state.click_through.set(pass_through);
+        let hwnd = self.0.hwnd;
+        unsafe {
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let direct_comp = (ex_style & (WS_EX_NOREDIRECTIONBITMAP.0 as isize)) != 0;
+            let click_through = if direct_comp {
+                (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE).0 as isize
+            } else {
+                (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE).0 as isize
+            };
+            let next_style = if pass_through {
+                ex_style | click_through
+            } else {
+                ex_style & !((WS_EX_TRANSPARENT | WS_EX_NOACTIVATE).0 as isize)
+            };
+            if next_style != ex_style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_style);
+                if pass_through && !direct_comp {
+                    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+                }
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
     }
 }
 

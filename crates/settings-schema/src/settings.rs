@@ -10,6 +10,7 @@
 use serde::{Deserialize, Deserializer, Serializer};
 use serde_json::Value;
 
+mod achievement_toast;
 mod afmf;
 mod ambient_media;
 mod app;
@@ -29,6 +30,7 @@ mod web_downloads;
 #[cfg(test)]
 mod tests;
 
+pub use achievement_toast::*;
 pub use afmf::*;
 pub use ambient_media::*;
 pub use app::*;

@@ -1,144 +1,395 @@
-//! Unlock notices over the running game, with `iroriAchievementNotices` and
-//! `iroriAchievementToast.overGame` on: a card in the top right corner, one
-//! unlock after another, with the lines the user chose. It shares its queue
-//! with the overlay's panel ([`super::toasts`]): while the panel is open it
-//! shows them in its own corner, and each unlock shows once.
+//! V2 unlock notices over the running game, with `iroriAchievementNotices` and
+//! `iroriAchievementToast.overGame` on: a frameless, transparent, click-through
+//! V2 HUD card anchored in any of 6 screen positions, queued in FIFO order,
+//! with non-blocking asynchronous art loading (discarding late results if the
+//! card changed), rare glint + 19 embers, V2 harmonic audio, and 0% idle CPU
+//! during the resting phase.
 //!
-//! The card's surface never takes the keyboard or the focus from the game
-//! and exists only while a card shows:
-//!
-//! - Wayland with wlr layer-shell: a layer surface on the overlay layer,
-//!   anchored to the top right, without keyboard interactivity. Without
-//!   layer-shell (GNOME) only a window that takes the focus could come above
-//!   the game, so nothing opens and the unlock becomes a notice.
-//! - X11, macOS and Windows: GPUI's pop-up window (an override-redirect
-//!   notification window, a non-activating panel, a topmost tool window),
-//!   shown without activating. Windows can't cover a game in exclusive
-//!   fullscreen; the unlock becomes a notice then.
-//!
-//! While Irori's own window is active the unlock is a notice in it instead.
+//! Surface strategy:
+//! - Wayland with `wlr-layer-shell`: overlay-layer surface with
+//!   `KeyboardInteractivity::None` and empty input region (`set_input_region(Some(&[]))`).
+//! - X11 / `gamescope -e`: frameless transparent `WindowKind::PopUp` with X11
+//!   SHAPE empty input region and `STEAM_OVERLAY`/`GAMESCOPE_EXTERNAL_OVERLAY`
+//!   tagging when under `gamescope -e`.
+//! - Windows & macOS: non-activating topmost `WindowKind::PopUp` with
+//!   click-through input region; falls back cleanly to desktop notifications
+//!   under exclusive D3D fullscreen.
 
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, WindowKind, div, point, px, rems, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, DisplayId, Entity, IntoElement,
+    ParentElement as _, Pixels, Render, Size, Styled as _, Task, Window, WindowKind, WindowOptions,
+    div, point, px, size, transparent_black,
 };
 use irori_core::{Achievement, GameId};
+use irori_settings_schema::AchievementToastPlace;
 use irori_ui::art::LruImageCache;
-use irori_ui::components::art_img;
-use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui_dialogs::achievement_toast::{
+    Toast, ToastRenderOpts, WINDOW_PAD_X_PX, WINDOW_PAD_Y_PX, is_preview_game,
+    render_achievement_toast_card, window_size_px,
+};
+use irori_ui_dialogs::achievement_toast_pose::{Pose, moving, pose_at, sleep_until_exit_ms};
 
-use super::model::{Toast, ToastLine};
-use super::window::passive_window_options;
+use super::window::{open_passive_overlay_window, passive_window_options};
 
-/// How long one notice shows.
-pub(super) const TOAST_TIME: Duration = Duration::from_secs(5);
-const WIDTH: f32 = 380.;
-const MARGIN: f32 = 24.;
-const ICON_REM: f32 = 3.;
+/// Maximum network wait for asynchronous art warming (never blocks the queue).
+const ART_PREFETCH_TIMEOUT: Duration = Duration::from_secs(4);
+/// Visual inset from the screen edge to the visible card's outer border (logical px).
+const CARD_EDGE_PX: f32 = 24.0;
 
-/// The card's window while it shows.
+/// Live overlay window hosting the currently displayed achievement toast.
 pub(super) struct Shown {
     pub window: AnyWindowHandle,
     pub view: Entity<NoticeView>,
+    pub size_px: (f32, f32),
+    pub place: AchievementToastPlace,
+    pub display_id: Option<DisplayId>,
+    #[cfg(target_os = "linux")]
+    pub x11_window: Option<u32>,
+    #[cfg(target_os = "linux")]
+    pub game_id: GameId,
 }
 
-fn allowed(cx: &App) -> bool {
+fn allowed(preview: bool, cx: &App) -> bool {
     let Some(models) = cx.try_global::<irori_ui::Models>() else {
         return false;
     };
     let app = &models.settings.read(cx).app;
-    app.achievement_notices
-        && app.achievement_toast.over_game
-        && super::support::Support::current().available
-        && !super::window::covered_by_exclusive_fullscreen()
-}
-
-/// Show `unlocks` of the running game `game` over it. Returns false when
-/// they can't show there (see the module docs), so they become a notice.
-pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bool {
-    if !allowed(cx) || cx.active_window().is_some() {
+    if !(preview || (app.achievement_notices && app.achievement_toast.over_game)) {
         return false;
     }
-    let backend = irori_ui::backend(cx);
-    let title = backend
-        .game(&game)
-        .map(|g| g.title.clone())
-        .unwrap_or_default();
-    let progress = backend.achievement_progress(&game);
-    let prefs = models(cx).settings.read(cx).app.achievement_toast.clone();
-    if super::state(cx).notice.is_none() {
-        match open(lines_shown(&prefs), cx) {
-            Ok(shown) => super::state(cx).notice = Some(shown),
-            Err(e) => {
-                tracing::info!("unlocks can't show over the game: {e:#}");
-                return false;
-            }
-        }
+    if !super::support::Support::current().available {
+        return false;
     }
-    super::toasts(cx).offer_unlocks(&game.key(), &unlocks, |a| {
-        Toast::new(a, &title, progress, &prefs)
-    });
+    if !preview && super::window::covered_by_exclusive_fullscreen() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    if !super::drawer::surface::can_open_drawer_in_compositor(
+        cx.compositor_name(),
+        irori_core::platform::in_gamescope_session(),
+        super::drawer::surface::current_session_has_gamescope_integration(),
+    ) {
+        return false;
+    }
+    true
+}
+
+fn active_non_drawer_window(cx: &App) -> bool {
+    let Some(active) = cx.active_window() else {
+        return false;
+    };
+    Some(active) != super::drawer::window_handle(cx)
+}
+
+/// Show `unlocks` of the running game `game` over it (or over Settings when
+/// `game` is the reserved preview id). Enqueues immediately without blocking
+/// on network art fetches. Returns `false` when the overlay cannot show so the
+/// caller falls back to a desktop/in-app notification.
+pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bool {
+    if unlocks.is_empty() {
+        return false;
+    }
+    let preview = is_preview_game(&game);
+    if !allowed(preview, cx) {
+        return false;
+    }
+    if !preview && active_non_drawer_window(cx) {
+        return false;
+    }
+
+    let backend = irori_ui::backend(cx);
+    let title = if preview {
+        "Irori".to_string()
+    } else {
+        backend
+            .game(&game)
+            .map(|g| g.title.clone())
+            .unwrap_or_default()
+    };
+    let progress = if preview {
+        Some((12, 40))
+    } else {
+        backend.achievement_progress(&game)
+    };
+    let prefs = models(cx).settings.read(cx).app.achievement_toast.clone();
+    let display_id = target_display_id(preview, cx);
+
+    let added =
+        super::toasts(cx).offer_unlocks(&game.key(), &unlocks, preview, &prefs, progress, |a| {
+            Toast::new(a, &title, progress, &prefs)
+        });
+    if added == 0 {
+        return true;
+    }
+
+    super::state(cx).toast_game = Some(game.clone());
+    super::state(cx).toast_display_id = display_id;
+
+    if !ensure_window_for_current(&game, prefs.place, display_id, cx) {
+        let drained = super::toasts(cx).drain_all();
+        fallback_to_desktop_notice(&game, &title, &drained, cx);
+        return false;
+    }
     super::start_toasts(cx);
     true
 }
 
-fn lines_shown(prefs: &irori_settings_schema::AchievementToastPrefs) -> usize {
-    [
-        prefs.show_game,
-        prefs.show_description,
-        prefs.show_rarity,
-        prefs.show_progress,
-        prefs.show_points,
-    ]
-    .into_iter()
-    .filter(|on| *on)
-    .count()
+/// Warm artwork for the active toast at `expected_turn` in the background.
+/// Never blocks the queue; discards late completions if the active toast has
+/// already moved on to a different turn.
+pub(super) fn prefetch_active_art(url: String, expected_turn: u64, cx: &mut App) {
+    if url.is_empty() {
+        return;
+    }
+    irori_ui::art::prefetch_thumb(&url, 148, true, cx);
+    if !cx.has_global::<irori_ui::Models>() {
+        return;
+    }
+    let b = irori_ui::backend(cx);
+    cx.spawn(async move |cx| {
+        if let Err(err) = b
+            .spawn(async move {
+                if tokio::time::timeout(
+                    ART_PREFETCH_TIMEOUT,
+                    irori_services::art_cache::notify::resolve_notification_thumb(
+                        &url,
+                        148,
+                        None,
+                        || async { Ok::<_, anyhow::Error>(()) },
+                    ),
+                )
+                .await
+                .is_err()
+                {
+                    tracing::debug!("achievement art background prefetch timed out");
+                }
+            })
+            .await
+        {
+            tracing::debug!("achievement art prefetch task exited: {err}");
+            return;
+        }
+        cx.update(|cx| {
+            // Discard late results if the card has already changed.
+            if super::state(cx).toast_turn == expected_turn {
+                super::refresh_toasts(cx);
+            }
+        });
+    })
+    .detach();
 }
 
-fn height(lines: usize) -> f32 {
-    (18. + 22. + 18. * lines as f32).max(48.) + 26.
+/// Ensure a live overlay window exists matching the current toast's logical
+/// pixel dimensions, corner anchor, and target display. When the overlay
+/// drawer is open, the drawer itself renders the toast so no separate popup is
+/// created.
+pub(super) fn ensure_window_for_current(
+    game: &GameId,
+    place: AchievementToastPlace,
+    display_id: Option<DisplayId>,
+    cx: &mut App,
+) -> bool {
+    if super::drawer::is_open(cx) {
+        if let Some(shown) = super::state(cx).notice.take() {
+            close(shown, cx);
+        }
+        return true;
+    }
+    let Some(toast) = super::toasts(cx).current().cloned() else {
+        return true;
+    };
+    let viewport_w = display_id
+        .and_then(|id| cx.find_display(id))
+        .or_else(|| cx.primary_display())
+        .map(|d| f32::from(d.visible_bounds().size.width));
+    let wanted_size = window_size_px(&toast, viewport_w);
+    let reuse = super::state(cx).notice.as_ref().is_some_and(|s| {
+        s.place == place
+            && s.display_id == display_id
+            && (s.size_px.0 - wanted_size.0).abs() < 1.0
+            && (s.size_px.1 - wanted_size.1).abs() < 1.0
+    });
+    if reuse {
+        return true;
+    }
+    if let Some(old) = super::state(cx).notice.take() {
+        close(old, cx);
+    }
+    match open(game, wanted_size, place, display_id, cx) {
+        Ok(shown) => {
+            super::state(cx).notice = Some(shown);
+            true
+        }
+        Err(e) => {
+            tracing::info!("unlocks can't show over the game: {e:#}");
+            false
+        }
+    }
 }
 
-fn open(lines: usize, cx: &mut App) -> anyhow::Result<Shown> {
-    let card = size(px(WIDTH), px(height(lines)));
-    let build = |_: &mut Window, cx: &mut App| cx.new(NoticeView::new);
+fn fallback_to_desktop_notice(game: &GameId, title: &str, toasts: &[Toast], cx: &mut App) {
+    if toasts.is_empty() || is_preview_game(game) {
+        return;
+    }
+    let achievements: Vec<Achievement> = toasts
+        .iter()
+        .map(|t| Achievement {
+            name: t.name.clone(),
+            description: t.description.clone(),
+            image_unlocked: t.image.clone(),
+            ..Default::default()
+        })
+        .collect();
+    let refs: Vec<&Achievement> = achievements.iter().collect();
+    if let Some(notice) = irori_services::unlock_notice(game, title, &refs) {
+        let notices = models(cx).notices.clone();
+        notices.update(cx, |model, cx| model.push(notice, cx));
+    }
+}
+
+fn target_display_id(preview: bool, cx: &mut App) -> Option<DisplayId> {
+    if preview
+        && let Some(active) = cx.active_window()
+        && let Ok(Some(display)) = active.update(cx, |_, window, cx| window.display(cx))
+    {
+        return Some(display.id());
+    }
+    cx.primary_display().map(|d| d.id())
+}
+
+/// Compute screen placement bounds for an overlay window of `win_size` on
+/// `screen` at `place`, inset by `edge` pixels from the outer edges.
+pub(crate) fn placement_bounds(
+    screen: Bounds<Pixels>,
+    win_size: Size<Pixels>,
+    place: AchievementToastPlace,
+    edge: Pixels,
+) -> Bounds<Pixels> {
+    let width = win_size.width.min(screen.size.width);
+    let height = win_size.height.min(screen.size.height);
+    let x = if place.is_centered() {
+        screen.origin.x + (screen.size.width - width) * 0.5
+    } else if place.is_left() {
+        screen.origin.x + edge
+    } else {
+        screen.origin.x + screen.size.width - width - edge
+    };
+    let y = if place.is_top() {
+        screen.origin.y + edge
+    } else {
+        screen.origin.y + screen.size.height - height - edge
+    };
+    Bounds::new(point(x, y), size(width, height))
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_anchor_and_margin(
+    place: AchievementToastPlace,
+    edge: Pixels,
+) -> (
+    gpui_kit::layer_shell::Anchor,
+    (Pixels, Pixels, Pixels, Pixels),
+) {
+    use gpui_kit::layer_shell::Anchor;
+    let zero = px(0.0);
+    match place {
+        AchievementToastPlace::TopLeft => (Anchor::TOP | Anchor::LEFT, (edge, zero, zero, edge)),
+        AchievementToastPlace::TopCenter => (Anchor::TOP, (edge, zero, zero, zero)),
+        AchievementToastPlace::TopRight => (Anchor::TOP | Anchor::RIGHT, (edge, edge, zero, zero)),
+        AchievementToastPlace::BottomLeft => {
+            (Anchor::BOTTOM | Anchor::LEFT, (zero, zero, edge, edge))
+        }
+        AchievementToastPlace::BottomCenter => (Anchor::BOTTOM, (zero, zero, edge, zero)),
+        AchievementToastPlace::BottomRight => {
+            (Anchor::BOTTOM | Anchor::RIGHT, (zero, edge, edge, zero))
+        }
+    }
+}
+
+fn open(
+    game: &GameId,
+    size_px: (f32, f32),
+    place: AchievementToastPlace,
+    display_id: Option<DisplayId>,
+    cx: &mut App,
+) -> anyhow::Result<Shown> {
+    let win_size = size(px(size_px.0), px(size_px.1));
+    let edge = px((CARD_EDGE_PX - WINDOW_PAD_X_PX).max(0.0));
+
     #[cfg(target_os = "linux")]
     if cx.compositor_name() == "Wayland" {
-        use gpui_kit::layer_shell::Anchor;
-        let kind = super::window::wayland_overlay_layer(
-            "irori-notice",
-            Anchor::TOP | Anchor::RIGHT,
-            (px(MARGIN), px(MARGIN), px(0.), px(0.)),
-        );
-        let bounds = Bounds::new(point(px(0.), px(0.)), card);
+        let (anchor, margin) = wayland_anchor_and_margin(place, edge);
+        let kind = super::window::wayland_overlay_layer("irori-notice", anchor, margin);
+        let bounds = Bounds::new(point(px(0.0), px(0.0)), win_size);
+        let options = WindowOptions {
+            display_id,
+            ..passive_window_options(kind, bounds)
+        };
         let (window, view) =
-            gpui_kit::open_window(passive_window_options(kind, bounds), cx, build)?;
-        return Ok(Shown { window, view });
+            open_passive_overlay_window(options, cx, |_, cx| cx.new(NoticeView::new))?;
+        return Ok(Shown {
+            window,
+            view,
+            size_px,
+            place,
+            display_id,
+            x11_window: None,
+            game_id: game.clone(),
+        });
     }
-    let screen = cx
-        .primary_display()
+
+    let screen = display_id
+        .and_then(|id| cx.find_display(id))
+        .or_else(|| cx.primary_display())
         .map(|d| d.visible_bounds())
-        .unwrap_or_else(|| Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(720.))));
-    let origin = point(
-        screen.origin.x + screen.size.width - card.width - px(MARGIN),
-        screen.origin.y + px(MARGIN),
-    );
-    let (window, view) = gpui_kit::open_window(
-        passive_window_options(WindowKind::PopUp, Bounds::new(origin, card)),
-        cx,
-        build,
-    )?;
-    Ok(Shown { window, view })
+        .unwrap_or_else(|| Bounds::new(point(px(0.0), px(0.0)), size(px(1280.0), px(720.0))));
+    let bounds = placement_bounds(screen, win_size, place, edge);
+    #[cfg(not(target_os = "linux"))]
+    let options = WindowOptions {
+        display_id,
+        ..passive_window_options(WindowKind::PopUp, bounds)
+    };
+    #[cfg(target_os = "linux")]
+    let options = passive_window_options(WindowKind::PopUp, bounds);
+
+    #[cfg(target_os = "linux")]
+    let mut x11_window = None;
+    let (window, view) = open_passive_overlay_window(options, cx, |window, cx| {
+        #[cfg(target_os = "linux")]
+        {
+            x11_window = super::drawer::surface::x11_window_id(window);
+        }
+        #[cfg(not(target_os = "linux"))]
+        drop(window);
+        cx.new(NoticeView::new)
+    })?;
+    #[cfg(target_os = "linux")]
+    if !is_preview_game(game) {
+        super::drawer::notify_gamescope_overlay(game, x11_window, true, cx);
+    }
+
+    Ok(Shown {
+        window,
+        view,
+        size_px,
+        place,
+        display_id,
+        #[cfg(target_os = "linux")]
+        x11_window,
+        #[cfg(target_os = "linux")]
+        game_id: game.clone(),
+    })
 }
 
 pub(super) fn close(shown: Shown, cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    if !is_preview_game(&shown.game_id) {
+        super::drawer::notify_gamescope_overlay(&shown.game_id, shown.x11_window, false, cx);
+    }
     let _ = shown
         .window
         .update(cx, |_, window, _| window.remove_window());
@@ -146,6 +397,8 @@ pub(super) fn close(shown: Shown, cx: &mut App) {
 
 pub(super) struct NoticeView {
     image_cache: Entity<LruImageCache>,
+    wake_turn: u64,
+    _wake_task: Option<Task<()>>,
 }
 
 impl NoticeView {
@@ -153,143 +406,178 @@ impl NoticeView {
         crate::i18n::register();
         Self {
             image_cache: LruImageCache::new(4, cx),
+            wake_turn: 0,
+            _wake_task: None,
         }
     }
 }
 
 impl Render for NoticeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let toasts = super::toasts(cx);
-        let (toast, waiting) = (toasts.current().cloned(), toasts.waiting());
+        let (font_size, font_family) = {
+            let theme = cx.theme();
+            (theme.font_size, theme.font_family.clone())
+        };
+        window.set_rem_size(font_size);
+
+        let snapshot = super::active_toast_snapshot(cx);
+        let has_models = cx.has_global::<irori_ui::Models>();
+        let reduce_motion = has_models && irori_ui::style::reduce_motion(cx);
+        let reduce_transparency = has_models && irori_ui::theme::reduce_transparency(cx);
+        let viewport_w = window
+            .display(cx)
+            .map(|d| f32::from(d.visible_bounds().size.width));
+
+        let content = snapshot.map(|(toast, waiting, started_at, place, turn)| {
+            let elapsed_ms = started_at.elapsed().as_millis() as u64;
+            let pose = pose_at(elapsed_ms, toast.is_rare, reduce_motion);
+            if moving(elapsed_ms, toast.is_rare, reduce_motion) {
+                window.request_animation_frame();
+            } else if let Some(sleep_ms) =
+                sleep_until_exit_ms(elapsed_ms, toast.is_rare, reduce_motion)
+                && self.wake_turn != turn
+            {
+                self.wake_turn = turn;
+                let delay = Duration::from_millis(sleep_ms.max(1));
+                self._wake_task = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    if let Err(err) = this.update(cx, |_, cx| cx.notify()) {
+                        tracing::debug!("achievement toast exit wake skipped: {err}");
+                    }
+                }));
+            }
+            render_achievement_toast_card(
+                &toast,
+                ToastRenderOpts {
+                    id: "irori-unlock-notice",
+                    waiting,
+                    pose,
+                    place,
+                    reduce_transparency,
+                    preview_frame: false,
+                    viewport_width_px: viewport_w,
+                },
+                window,
+                cx,
+            )
+        });
+
         div()
             .image_cache(self.image_cache.clone())
             .size_full()
-            .children(toast.map(|toast| {
-                card("irori-unlock-notice", &toast, waiting, window, cx)
-                    .size_full()
-                    .cursor_pointer()
-                    .on_click(|_, _, cx| super::next_toast(cx))
-            }))
+            .bg(transparent_black())
+            .font_family(font_family)
+            .px(px(WINDOW_PAD_X_PX))
+            .py(px(WINDOW_PAD_Y_PX))
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(content)
     }
 }
 
-/// One unlock notice: picture, "Achievement unlocked", name, chosen lines, and queue count.
-pub(super) fn card<V: 'static>(
-    id: &'static str,
-    toast: &Toast,
-    waiting: usize,
+/// Snapshot helper used by `OverlayDrawerView` to render any active toast in
+/// its corner while the drawer is open.
+pub(crate) fn render_in_drawer<V: 'static>(
     window: &mut Window,
     cx: &mut Context<V>,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let px_wide = irori_ui::components::physical_width(rems(ICON_REM), window);
-    let image = (!toast.image.is_empty())
-        .then(|| art_img(&toast.image, px_wide, true, cx))
-        .flatten();
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let muted_line = |text: SharedString| div().text_xs().text_color(muted).truncate().child(text);
-    let lines: Vec<AnyElement> = toast
-        .lines
-        .iter()
-        .map(|line| muted_line(line_text(line)).into_any_element())
-        .collect();
-    h_flex()
-        .id(id)
-        .role(Role::Status)
-        .aria_label(SharedString::from(format!(
-            "{}: {}",
-            t("bigpicture.overlay.unlocked"),
-            toast.name
-        )))
-        .px_4()
-        .py_3()
-        .gap_3()
-        .items_center()
-        .rounded(rems(0.95))
-        .overflow_hidden()
-        .border_1()
-        .border_color(irori_ui::surface::hairline_strong(cx))
-        .bg(theme.popover)
-        .text_color(theme.popover_foreground)
-        .shadow(irori_ui::surface::elevation_shadow(cx))
-        .child(
-            irori_ui_bigpicture::row_helpers::bp_art_box(
-                image,
-                IconName::Trophy,
-                theme.popover_foreground,
-                theme.muted,
-                theme.radius,
-            )
-            .size(rems(ICON_REM)),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(muted_line(t("bigpicture.overlay.unlocked")))
-                .child(div().font_semibold().truncate().child(toast.name.clone()))
-                .children(lines)
-                .when(waiting > 0, |d| {
-                    d.child(muted_line(if waiting == 1 {
-                        t("bigpicture.overlay.more_unlocks_one")
-                    } else {
-                        t_args(
-                            "bigpicture.overlay.more_unlocks_other",
-                            &[("count", waiting.to_string().as_str())],
-                        )
-                    }))
-                }),
-        )
-}
-
-fn line_text(line: &ToastLine) -> SharedString {
-    match line {
-        ToastLine::Game(title) => title.clone().into(),
-        ToastLine::Description(text) => text.clone().into(),
-        ToastLine::Rarity { percent, label } => {
-            let share = t_args(
-                "bigpicture.overlay.notice.rarity",
-                &[("percent", &format!("{percent:.1}"))],
-            );
-            match (label.is_empty(), *percent > 0.) {
-                (false, true) => format!("{label} · {share}").into(),
-                (false, false) => label.clone().into(),
-                _ => share,
-            }
-        }
-        ToastLine::Progress { unlocked, total } => t_args(
-            "bigpicture.overlay.achievements_progress",
-            &[
-                ("unlocked", unlocked.to_string().as_str()),
-                ("total", total.to_string().as_str()),
-            ],
-        ),
-        ToastLine::Points(points) => t_args(
-            if *points == 1 {
-                "bigpicture.overlay.notice.points_one"
-            } else {
-                "bigpicture.overlay.notice.points_other"
-            },
-            &[("points", points.to_string().as_str())],
-        ),
+) -> Option<gpui_kit::AnyElement> {
+    let (toast, waiting, started_at, place, _) = super::active_toast_snapshot(cx)?;
+    let has_models = cx.has_global::<irori_ui::Models>();
+    let reduce_motion = has_models && irori_ui::style::reduce_motion(cx);
+    let reduce_transparency = has_models && irori_ui::theme::reduce_transparency(cx);
+    let elapsed_ms = started_at.elapsed().as_millis() as u64;
+    let pose = pose_at(elapsed_ms, toast.is_rare, reduce_motion);
+    if moving(elapsed_ms, toast.is_rare, reduce_motion) {
+        window.request_animation_frame();
     }
+    Some(
+        render_achievement_toast_card(
+            &toast,
+            ToastRenderOpts {
+                id: "irori-drawer-unlock-notice",
+                waiting,
+                pose: Pose {
+                    shift_x_px: 0.0,
+                    ..pose
+                },
+                place,
+                reduce_transparency,
+                preview_frame: true,
+                viewport_width_px: Some(f32::from(irori_ui::style::visible_size(window).width)),
+            },
+            window,
+            cx,
+        )
+        .into_any_element(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::TestAppContext;
 
     #[test]
-    fn the_card_grows_with_its_lines() {
-        let none = irori_settings_schema::AchievementToastPrefs {
-            show_description: false,
-            show_rarity: false,
-            show_progress: false,
-            ..Default::default()
-        };
-        assert_eq!(lines_shown(&none), 0);
-        assert_eq!(lines_shown(&Default::default()), 3);
-        assert!(height(0) >= 48. + 24.);
-        assert!(height(5) > height(3));
+    fn placement_bounds_positions_all_six_anchors_on_primary_and_secondary_monitors() {
+        let secondary = Bounds::new(point(px(1920.0), px(120.0)), size(px(2560.0), px(1440.0)));
+        let win = size(px(512.0), px(220.0));
+        let edge = px(0.0);
+
+        let tl = placement_bounds(secondary, win, AchievementToastPlace::TopLeft, edge);
+        assert_eq!(tl.origin, point(px(1920.0), px(120.0)));
+
+        let tc = placement_bounds(secondary, win, AchievementToastPlace::TopCenter, edge);
+        assert_eq!(
+            tc.origin,
+            point(px(1920.0 + (2560.0 - 512.0) * 0.5), px(120.0))
+        );
+
+        let tr = placement_bounds(secondary, win, AchievementToastPlace::TopRight, edge);
+        assert_eq!(tr.origin, point(px(1920.0 + 2560.0 - 512.0), px(120.0)));
+
+        let bl = placement_bounds(secondary, win, AchievementToastPlace::BottomLeft, edge);
+        assert_eq!(bl.origin, point(px(1920.0), px(120.0 + 1440.0 - 220.0)));
+
+        let bc = placement_bounds(secondary, win, AchievementToastPlace::BottomCenter, edge);
+        assert_eq!(
+            bc.origin,
+            point(
+                px(1920.0 + (2560.0 - 512.0) * 0.5),
+                px(120.0 + 1440.0 - 220.0)
+            )
+        );
+
+        let br = placement_bounds(secondary, win, AchievementToastPlace::BottomRight, edge);
+        assert_eq!(
+            br.origin,
+            point(px(1920.0 + 2560.0 - 512.0), px(120.0 + 1440.0 - 220.0))
+        );
+    }
+
+    #[gpui_kit::test]
+    fn open_passive_overlay_mounts_notice_view_directly_with_zero_client_inset(
+        cx: &mut TestAppContext,
+    ) {
+        let shown = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                let bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(512.0), px(220.0)));
+                let options = passive_window_options(WindowKind::PopUp, bounds);
+                open_passive_overlay_window(options, cx, |_, cx| cx.new(NoticeView::new))
+            })
+            .expect("passive overlay opens");
+        let (handle, view) = shown;
+        let inset = cx.update(|cx| {
+            assert!(
+                handle.downcast::<NoticeView>().is_some(),
+                "NoticeView must mount directly without gpui_kit::base::Root"
+            );
+            let _ = view;
+            handle
+                .update(cx, |_, window, _| window.client_inset())
+                .expect("read client inset")
+        });
+        assert_eq!(inset, Some(px(0.0)));
     }
 }

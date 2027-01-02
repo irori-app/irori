@@ -24,6 +24,7 @@ use irori_core::Paths;
 use irori_core_io::json_store;
 #[cfg(windows)]
 use irori_services::audio::{CueGroup, begin_cue, stop_cues};
+use irori_settings_schema::AchievementToastSound;
 use irori_settings_schema::big_picture_prefs::{BigPicturePrefs, NavSounds, StartupIntroMode};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -60,11 +61,15 @@ pub enum Cue {
     Toggle,
     /// Launching a game.
     Launch,
+    /// Common achievement unlocked toast chime (iiSU Bubble Marimba).
+    Achievement,
+    /// Rare (< 10%) achievement unlocked toast chime (iiSU Bubble Marimba fanfare).
+    AchievementRare,
 }
 
 impl Cue {
     #[cfg(test)]
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Move,
         Self::Bump,
         Self::Confirm,
@@ -77,6 +82,8 @@ impl Cue {
         Self::KeyboardBackspace,
         Self::Toggle,
         Self::Launch,
+        Self::Achievement,
+        Self::AchievementRare,
     ];
 
     pub(crate) fn id(self) -> &'static str {
@@ -93,6 +100,8 @@ impl Cue {
             Cue::KeyboardBackspace => "kb-back",
             Cue::Toggle => "toggle",
             Cue::Launch => "launch",
+            Cue::Achievement => "achievement",
+            Cue::AchievementRare => "achievement-rare",
         }
     }
 }
@@ -156,7 +165,7 @@ fn file(style: NavSounds, cue: Cue, volume: u32) -> PathBuf {
     Paths::get()
         .cache
         .join("bigpicture-sounds")
-        .join(format!("nav5-{style}-{}-{volume}.wav", cue.id()))
+        .join(format!("nav7-{style}-{}-{volume}.wav", cue.id()))
 }
 
 /// Write the tone's file unless it is there.
@@ -231,6 +240,87 @@ pub fn play(cue: Cue, cx: &App) {
     play_with(&prefs, cue, cx);
 }
 
+/// Play the V2 achievement unlock chime (`comum.wav` / `rara.wav` harmonic
+/// synthesis, or the active sound pack's `achievement.wav` /
+/// `achievement_rare.wav` when `sound` is
+/// [`AchievementToastSound::PackOrChime`]). Plays on Desktop and Big Picture
+/// alike regardless of `big_picture.sounds`.
+pub fn play_achievement(rare: bool, sound: AchievementToastSound, cx: &App) {
+    if crate::is_test_mode() || sound == AchievementToastSound::Off {
+        return;
+    }
+    let Some(bp) = cx
+        .try_global::<irori_ui::Models>()
+        .map(|m| m.settings.read(cx).app.big_picture.clone())
+    else {
+        return;
+    };
+    let cue = if rare {
+        Cue::AchievementRare
+    } else {
+        Cue::Achievement
+    };
+    let volume = bp.sound_volume.clamp(1, 100);
+    let gain = intro_gain(volume);
+    let allow_pack = sound == AchievementToastSound::PackOrChime;
+    let custom_pack = allow_pack
+        .then(|| {
+            bp.custom_sound_pack
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|p| crate::nav_sound_pack::PackSoundSource::CustomFolder(PathBuf::from(p)))
+                .or_else(crate::nav_sound_pack::active_sound_pack)
+        })
+        .flatten();
+    let style = match bp.sounds {
+        NavSounds::Classic => NavSounds::Classic,
+        _ => NavSounds::Soft,
+    };
+    let backend = irori_ui::backend(cx);
+    let blocking = backend.clone();
+    #[cfg(windows)]
+    let request = begin_cue(CueGroup::Navigation);
+    backend.spawn(async move {
+        let resolved = blocking
+            .spawn_blocking(move || -> anyhow::Result<PathBuf> {
+                if let Some(source) = custom_pack.as_ref() {
+                    match crate::nav_sound_pack::resolve_scaled_pack_cue(
+                        &Paths::get().cache,
+                        source,
+                        cue,
+                        volume,
+                    ) {
+                        Ok(Some(scaled)) => return Ok(scaled),
+                        Ok(None) => {}
+                        Err(e) => {
+                            tracing::warn!("ignoring invalid achievement pack cue {cue:?}: {e:#}")
+                        }
+                    }
+                }
+                let path = file(style, cue, volume);
+                ensure(&path, style, cue, gain)?;
+                Ok(path)
+            })
+            .await;
+        match resolved {
+            #[cfg(not(windows))]
+            Ok(Ok(path)) => sound_file(&path).await,
+            #[cfg(windows)]
+            Ok(Ok(path)) => {
+                if let Err(e) = blocking
+                    .spawn_blocking(move || request.play_file(&path))
+                    .await
+                {
+                    tracing::debug!("achievement sound: {e}");
+                }
+            }
+            Ok(Err(e)) => tracing::debug!("achievement sound: {e:#}"),
+            Err(e) => tracing::debug!("achievement sound: {e}"),
+        }
+    });
+}
+
 /// Immediately stop any active Big Picture navigation or intro sound playback
 /// so Windows file handles are released before trial discard or pack uninstall.
 pub fn stop_active_playback_immediate() {
@@ -293,7 +383,7 @@ fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
             .await;
         match resolved {
             #[cfg(not(windows))]
-            Ok(Ok(path)) => sound(&path).await,
+            Ok(Ok(path)) => sound_file(&path).await,
             #[cfg(windows)]
             Ok(Ok(path)) => {
                 if let Err(e) = blocking
@@ -327,7 +417,7 @@ fn player() -> Option<&'static Path> {
 }
 
 #[cfg(not(windows))]
-async fn sound(path: &Path) {
+async fn sound_file(path: &Path) {
     use irori_core::cmd_spec::CommandSpec;
     use irori_core_io::process::{self, RunOptions};
     let Some(program) = player() else {
@@ -558,10 +648,10 @@ mod tests {
             for cue in Cue::ALL {
                 let s = samples(style, cue, 1.0);
                 assert!(!s.is_empty());
-                let max_samples = if cue == Cue::Launch {
-                    (RATE as usize * 45) / 100
-                } else {
-                    RATE as usize / 5
+                let max_samples = match cue {
+                    Cue::Launch => (RATE as usize * 45) / 100,
+                    Cue::Achievement | Cue::AchievementRare => (RATE as usize * 18) / 10,
+                    _ => RATE as usize / 5,
                 };
                 assert!(
                     s.len() < max_samples,
@@ -569,7 +659,12 @@ mod tests {
                     s.len()
                 );
                 let peak = s.iter().map(|v| v.unsigned_abs()).max().unwrap();
-                assert!(peak < i16::MAX as u16 / 2, "{style:?} {cue:?}: {peak}");
+                let max_peak = if matches!(cue, Cue::Achievement | Cue::AchievementRare) {
+                    ((u32::from(i16::MAX as u16) * 3) / 4) as u16
+                } else {
+                    i16::MAX as u16 / 2
+                };
+                assert!(peak < max_peak, "{style:?} {cue:?}: {peak}");
                 assert!(s[0].unsigned_abs() < 200 && s[s.len() - 1].unsigned_abs() < 200);
             }
         }
@@ -654,5 +749,44 @@ mod tests {
 
         // Malformed or short buffers must return an error cleanly without panicking.
         assert!(decode_delta_planes_to_wav(b"not a wav", 0.5).is_err());
+    }
+
+    #[test]
+    fn v2_achievement_chimes_match_duration_and_rare_has_longer_harmonic_tail() {
+        let common = samples(NavSounds::Soft, Cue::Achievement, 1.0);
+        let rare = samples(NavSounds::Soft, Cue::AchievementRare, 1.0);
+        assert_eq!(common.len(), (RATE as usize * 1750) / 1000);
+        assert_eq!(rare.len(), (RATE as usize * 1750) / 1000);
+
+        let peak = |s: &[i16]| {
+            s.iter()
+                .map(|v| u32::from(v.unsigned_abs()))
+                .max()
+                .unwrap_or(0)
+        };
+        let p_common = peak(&common);
+        let p_rare = peak(&rare);
+        assert!(p_common > 2_000, "common chime must be audible: {p_common}");
+        assert!(
+            p_rare > p_common,
+            "rare chime must peak above common (v2.js 5 partials vs 3): rare={p_rare} common={p_common}"
+        );
+
+        // Compare sustained tail energy between 0.7 s and 1.4 s (rare decays over 1.6 s vs 0.8 s).
+        let tail_start = (RATE as usize * 700) / 1000;
+        let tail_end = (RATE as usize * 1400) / 1000;
+        let tail_rms = |s: &[i16]| -> f64 {
+            let sum: f64 = s[tail_start..tail_end]
+                .iter()
+                .map(|&v| f64::from(v) * f64::from(v))
+                .sum();
+            (sum / (tail_end - tail_start) as f64).sqrt()
+        };
+        assert!(
+            tail_rms(&rare) > tail_rms(&common) * 4.0,
+            "rare chime must sustain much longer than common: rare={} common={}",
+            tail_rms(&rare),
+            tail_rms(&common)
+        );
     }
 }

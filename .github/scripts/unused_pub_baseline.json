@@ -451,8 +451,6 @@
   "crates/feature-bp-overlay/src/overlay/drawer/state.rs::DrawerTab": 1,
   "crates/feature-bp-overlay/src/overlay/drawer/state.rs::OskPurpose": 1,
   "crates/feature-bp-overlay/src/overlay/drawer/state.rs::SectionHeader": 1,
-  "crates/feature-bp-overlay/src/overlay/model/mod.rs::ToastLine": 1,
-  "crates/feature-bp-overlay/src/overlay/model/mod.rs::Toasts": 1,
   "crates/feature-bp-store/src/media_activity/data.rs::NoteViewEntry": 1,
   "crates/feature-bp-store/src/media_activity/mod.rs::MediaActivityState": 1,
   "crates/feature-bp-store/src/mod_store/mod.rs::UniformScrollCompat": 1,

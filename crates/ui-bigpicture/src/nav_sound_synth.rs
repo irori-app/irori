@@ -17,10 +17,16 @@ pub(crate) fn synth_samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
         Cue::KeyboardKey => 0.78,
         Cue::KeyboardBackspace => 0.74,
         Cue::Launch => 1.03,
+        Cue::Achievement => 1.0,
+        Cue::AchievementRare => 1.0,
         _ => 1.0,
     };
-    let peak = (0.34 * cue_trim * gain.clamp(0.0, 1.0) * f32::from(i16::MAX))
-        .min(0.45 * f32::from(i16::MAX));
+    let peak_cap = if matches!(cue, Cue::Achievement | Cue::AchievementRare) {
+        0.55 * f32::from(i16::MAX)
+    } else {
+        0.45 * f32::from(i16::MAX)
+    };
+    let peak = (0.34 * cue_trim * gain.clamp(0.0, 1.0) * f32::from(i16::MAX)).min(peak_cap);
 
     let (soft_ms, classic_ms): (usize, usize) = match cue {
         Cue::Move => (38, 30),
@@ -35,6 +41,8 @@ pub(crate) fn synth_samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
         Cue::KeyboardBackspace => (36, 32),
         Cue::Toggle => (52, 48),
         Cue::Launch => (390, 390),
+        Cue::Achievement => (1750, 1750),
+        Cue::AchievementRare => (1750, 1750),
     };
     let total_ms = match style {
         NavSounds::Soft => soft_ms,
@@ -155,6 +163,8 @@ fn synth_soft(buf: &mut [f32], cue: Cue) {
             add_bell(buf, env(16, 36, 0.012, 0.0014, 0.68), 1318.51, 0.26);
         }
         Cue::Launch => synth_sword_draw(buf),
+        Cue::Achievement => synth_v2_achievement(buf, false),
+        Cue::AchievementRare => synth_v2_achievement(buf, true),
     }
 }
 
@@ -163,6 +173,10 @@ type ClassicNote = (usize, usize, f32, f32, f32, f32, f32, f32);
 fn synth_classic(buf: &mut [f32], cue: Cue) {
     if cue == Cue::Launch {
         synth_sword_draw(buf);
+        return;
+    }
+    if matches!(cue, Cue::Achievement | Cue::AchievementRare) {
+        synth_v2_achievement(buf, cue == Cue::AchievementRare);
         return;
     }
     // (start_ms, len_ms, freq, ratio, index, decay_s, attack_s, amp)
@@ -201,7 +215,7 @@ fn synth_classic(buf: &mut [f32], cue: Cue) {
             (0, 20, 987.77, 2.0, 0.65, 0.006, 0.001, 0.54),
             (14, 32, 1318.51, 2.0, 0.60, 0.010, 0.0012, 0.68),
         ],
-        Cue::Launch => &[],
+        Cue::Launch | Cue::Achievement | Cue::AchievementRare => &[],
     };
     for &(start_ms, len_ms, freq, ratio, index, decay_s, attack_s, amp) in notes {
         let mod_decay = decay_s * 0.45;
@@ -352,6 +366,57 @@ fn synth_sword_draw(buf: &mut [f32]) {
     for i in 0..fade_out {
         let k = (fade_out - 1 - i) as f32 / fade_out.max(1) as f32;
         buf[n - fade_out + i] *= k.powf(1.6);
+    }
+}
+
+/// V2 harmonic achievement unlock chime (`1750 ms` at 48 kHz, matching
+/// `fonte/v2.js` and `assets/{comum,rara}.wav`):
+/// - Common: sine partials `[640, 1290, 2015]` Hz, 0.8 s exponential decay
+/// - Rare: sine partials `[510, 1023, 1586, 2525, 3227]` Hz, 1.6 s exponential decay
+/// - Per-partial stagger `14 ms`, `9 ms` linear attack from `1e-4` to `0.058 / (i + 1)`,
+///   exponential ramp to `1e-5`, stopping at `start + 1.7 s`.
+fn synth_v2_achievement(buf: &mut [f32], rare: bool) {
+    let n = buf.len();
+    if n == 0 {
+        return;
+    }
+    let notes: &[f32] = if rare {
+        &[510.0, 1023.0, 1586.0, 2525.0, 3227.0]
+    } else {
+        &[640.0, 1290.0, 2015.0]
+    };
+    let decay_s = if rare { 1.6_f32 } else { 0.8_f32 };
+    let sr = RATE as f32;
+    let tau = std::f32::consts::TAU;
+    const ATTACK_S: f32 = 0.009;
+    const FLOOR_GAIN: f32 = 0.00001;
+    const STOP_S: f32 = 1.7;
+    // Scale raw `v2.js` sum (~0.0805 common, ~0.0969 rare) into unit headroom
+    // while preserving the exact common-to-rare loudness ratio (0.83 : 1.00).
+    const HEADROOM_SCALE: f32 = 10.0;
+
+    for (idx, &hz) in notes.iter().enumerate() {
+        let start_s = idx as f32 * 0.014;
+        let start_i = (start_s * sr).round() as usize;
+        let stop_i = ((start_s + STOP_S) * sr).round() as usize;
+        let end_i = stop_i.min(n);
+        let peak_i = 0.058 / (idx as f32 + 1.0);
+        let ramp_span = (decay_s - ATTACK_S).max(0.001);
+        let ratio = FLOOR_GAIN / peak_i;
+
+        for (offset, slot) in buf.iter_mut().enumerate().take(end_i).skip(start_i) {
+            let t = (offset - start_i) as f32 / sr;
+            let env = if t < ATTACK_S {
+                0.0001 + (peak_i - 0.0001) * (t / ATTACK_S)
+            } else if t < decay_s {
+                peak_i * ratio.powf((t - ATTACK_S) / ramp_span)
+            } else {
+                // Smoothly taper the tiny 1e-5 floor down to zero before stop.
+                let tail = ((STOP_S - t) / (STOP_S - decay_s).max(0.05)).clamp(0.0, 1.0);
+                FLOOR_GAIN * tail
+            };
+            *slot += (tau * hz * t).sin() * env * HEADROOM_SCALE;
+        }
     }
 }
 

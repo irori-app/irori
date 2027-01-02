@@ -197,6 +197,10 @@ pub struct SteamStore {
     aurelia_session: RwLock<aurelia::AureliaSessionState>,
     /// Persisted custom Aurelia library roots outside Steam's `libraryfolders.vdf`.
     aurelia_libraries: Arc<aurelia::libraries::AureliaLibraries>,
+    /// Steam app IDs currently launched via Aurelia without the official Steam
+    /// client (`steam_mode != "host"`), so achievement watching polls Steam
+    /// online instead of waiting on an untouched `UserGameStats_*.bin`.
+    aurelia_standalone_apps: RwLock<HashSet<String>>,
 }
 
 impl SteamStore {
@@ -288,6 +292,7 @@ impl SteamStore {
             aurelia_binary: RwLock::new(None),
             aurelia_session: RwLock::new(aurelia::AureliaSessionState::Unknown),
             aurelia_libraries: Arc::new(aurelia::libraries::AureliaLibraries::new()),
+            aurelia_standalone_apps: RwLock::new(HashSet::new()),
         })
     }
 
@@ -1650,6 +1655,7 @@ impl Store<irori_settings_schema::GameSettings> for SteamStore {
         if let Some(plan) = self.try_aurelia_launch(&game, request, &ctx).await? {
             return Ok(plan);
         }
+        self.aurelia_standalone_apps.write().remove(app_name);
         let (manifest, windows_build, in_bottle) = {
             let library = self.library.read();
             (
@@ -1752,14 +1758,13 @@ impl Store<irori_settings_schema::GameSettings> for SteamStore {
         self.achievement_cache.forget(app_name).await
     }
 
-    /// Steam writes the game's stats file on every unlock.
+    async fn after_exit(&self, app_name: &str, _played_secs: u64) -> Result<()> {
+        self.aurelia_standalone_apps.write().remove(app_name);
+        Ok(())
+    }
+
     async fn achievement_signal(&self, app_name: &str) -> irori_core::AchievementSignal {
-        let files = self.achievement_files(app_name).await;
-        if files.is_empty() {
-            irori_core::AchievementSignal::None
-        } else {
-            irori_core::AchievementSignal::Files(files)
-        }
+        self.achievement_signal_for(app_name).await
     }
 
     async fn remote_playtime(&self) -> Result<HashMap<String, u64>> {
