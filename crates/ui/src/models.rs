@@ -641,9 +641,13 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
     }
     if settings || changed_game.is_some() {
         let app = b.settings.app();
-        let prev_lang = crate::i18n::language();
-        crate::i18n::set_language(&app.ui_language);
-        let lang_changed = crate::i18n::language() != prev_lang;
+        let lang_changed = if m.settings.read(cx).app.ui_language != app.ui_language {
+            let prev_lang = crate::i18n::language();
+            crate::i18n::set_language(&app.ui_language);
+            crate::i18n::language() != prev_lang
+        } else {
+            false
+        };
         m.settings.update(cx, |s, cx| {
             s.app = app;
             if changed_game.is_some() {
