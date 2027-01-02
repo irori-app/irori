@@ -9,13 +9,34 @@ mod bridge;
 mod cache;
 mod commands;
 pub mod desk_keys;
+pub mod desk_policy;
 mod desktop;
 pub(crate) use desktop::bars;
+pub use desktop::{render_header_actions, wrap_shell_regions};
 mod named_action;
 pub mod placement;
+pub mod quick_dialogs;
+pub mod search_bridge;
 mod sidebar_view;
 mod suggestions;
+pub mod surface_bridge;
 pub use commands::{SidebarCommand, palette_commands, run_palette_command};
+
+pub(crate) fn run_palette_command_by_id(
+    ext_id: String,
+    action_id: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    commands::dispatch(
+        ext_id,
+        action_id,
+        None,
+        CancellationToken::new(),
+        window,
+        cx,
+    );
+}
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -194,6 +215,24 @@ impl SlotHostModel {
         }
     }
 
+    fn sync_ext_state(
+        &mut self,
+        next_ext: ExtStateSnapshot,
+        mask: u8,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = force || self.last_ext_state != next_ext;
+        self.potential_mask = mask;
+        if changed {
+            self.last_ext_state = next_ext;
+            self.cancel_named_actions();
+            self.cache.invalidate_on_extension_toggle();
+            self.bump(cx);
+            cx.refresh_windows();
+        }
+    }
+
     fn has_potential_slot(&self, slot: impl std::borrow::Borrow<UiSlotKind>) -> bool {
         (self.potential_mask & slot_bit(slot.borrow())) != 0
     }
@@ -310,22 +349,12 @@ pub fn has_potential_slot_extension(slot: UiSlotKind, cx: &App) -> bool {
 /// `TrialRuntime` state transitions).
 pub fn refresh_potential_slots(cx: &mut App) {
     desk_keys::restore_keys(cx);
+    desk_policy::sync_published_data(cx);
     let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) else {
         return;
     };
-    let next_ext = current_ext_state(cx);
-    let mask = compute_potential_slot_mask(cx);
-    model.update(cx, |m, cx| {
-        let ext_changed = m.last_ext_state != next_ext;
-        m.potential_mask = mask;
-        if ext_changed {
-            m.last_ext_state = next_ext;
-            m.cancel_named_actions();
-            m.cache.invalidate_on_extension_toggle();
-            m.bump(cx);
-            cx.refresh_windows();
-        }
-    });
+    let (next_ext, mask) = (current_ext_state(cx), compute_potential_slot_mask(cx));
+    model.update(cx, |m, cx| m.sync_ext_state(next_ext, mask, false, cx));
 }
 
 /// Ensure the per-app [`SlotCache`] and reactive invalidation observers
@@ -366,21 +395,12 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
         }));
         let (set_e, m_set) = (models(cx).settings.clone(), model.clone());
         subs.push(cx.observe(&set_e, move |_, cx| {
-            let ext = current_ext_state(cx);
-            let mask = compute_potential_slot_mask(cx);
-            m_set.update(cx, |m, cx| {
-                m.potential_mask = mask;
-                if m.last_ext_state != ext {
-                    m.last_ext_state = ext;
-                    m.cancel_named_actions();
-                    m.cache.invalidate_on_extension_toggle();
-                    m.bump(cx);
-                    cx.refresh_windows();
-                }
-            });
+            let (ext, mask) = (current_ext_state(cx), compute_potential_slot_mask(cx));
+            m_set.update(cx, |m, cx| m.sync_ext_state(ext, mask, false, cx));
         }));
     }
     desk_keys::restore_keys(cx);
+    desk_policy::sync_published_data(cx);
     cx.set_global(SlotHostGlobal {
         model: model.clone(),
         _subscriptions: subs,
@@ -390,17 +410,10 @@ pub fn install_slot_host(cx: &mut App) -> Entity<SlotHostModel> {
 
 /// Explicitly invalidate all cached declarative slots after an extension toggle.
 pub fn invalidate_slots(cx: &mut App) {
+    desk_policy::sync_published_data(cx);
     let model = install_slot_host(cx);
-    let next_ext = current_ext_state(cx);
-    let mask = compute_potential_slot_mask(cx);
-    model.update(cx, |m, cx| {
-        m.last_ext_state = next_ext;
-        m.potential_mask = mask;
-        m.cancel_named_actions();
-        m.cache.invalidate_on_extension_toggle();
-        m.bump(cx);
-        cx.refresh_windows();
-    });
+    let (next_ext, mask) = (current_ext_state(cx), compute_potential_slot_mask(cx));
+    model.update(cx, |m, cx| m.sync_ext_state(next_ext, mask, true, cx));
 }
 
 /// Drop cached declarative UI slot outputs without notifying or tearing down
@@ -566,18 +579,17 @@ pub fn ensure_game_card_badges(id: &GameId, title: &str, cx: &mut App) {
 
 /// Prefetch `sidebar_page` slot data off-thread.
 pub fn ensure_sidebar_pages(cx: &mut App) {
-    let req = SlotFetchRequest {
-        slot: UiSlotKind::SidebarPage,
-        game: None,
-        title: None,
-    };
-    request_slot_fetch(req, String::new(), current_library_revision(cx), cx);
+    ensure_global_slot(UiSlotKind::SidebarPage, cx);
 }
 
 /// Prefetch `bigpicture_shelf` slot data off-thread.
 pub fn ensure_bp_extension_shelves(cx: &mut App) {
+    ensure_global_slot(UiSlotKind::BigpictureShelf, cx);
+}
+
+fn ensure_global_slot(slot: UiSlotKind, cx: &mut App) {
     let req = SlotFetchRequest {
-        slot: UiSlotKind::BigpictureShelf,
+        slot,
         game: None,
         title: None,
     };
@@ -641,6 +653,9 @@ pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
 pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
     if is_ext_suppressed(cx) {
         return Vec::new();
+    }
+    if let Some(surface) = name.strip_prefix("__game_fields__:") {
+        return desk_policy::render_game_field_rows(id, surface, cx);
     }
     if let Some((source, key)) = name.split_once(':') {
         let (_, data) = crate::ext_collections::current_with_rev(cx);
@@ -744,6 +759,9 @@ pub fn named_slot(
     };
     if is_ext_suppressed(cx) || cx.try_global::<AppState>().is_none() {
         return fallback();
+    }
+    if provider == "__bp_overlay__" {
+        return desktop::render_bp_overlay_cards(game.as_ref(), cx);
     }
     let slot = UiSlotKind::Named {
         slot_id: slot_id.to_owned(),

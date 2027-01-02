@@ -16,7 +16,8 @@ use gpui_kit::{App, Context, WeakEntity, Window};
 use irori_core::GameId;
 use irori_settings_schema::GameSettings;
 use irori_ui_bigpicture::hooks::{
-    BpHost, BpHostSnapshot, EditorThemeChoice, PageBackupInfo, SystemHubSnapshot, SystemSheet,
+    BpHost, BpHostSnapshot, BpStoreController, BpTuningController, EditorThemeChoice,
+    PageBackupInfo, SystemHubSnapshot, SystemSheet,
 };
 use irori_ui_bigpicture::nav_sound::Cue;
 use irori_ui_bigpicture::quick_types::QuickTab;
@@ -37,10 +38,9 @@ fn bp_update<F: FnOnce(&mut BigPictureView, &mut Context<BigPictureView>)>(
 }
 
 macro_rules! host_cb {
-    ($weak:expr, $bridge:expr, $name:literal, |$($arg:ident),+| $op:expr, |$this:ident, $cx:ident| $body:expr) => {
+    ($w:expr, $b:expr, $name:expr, |$($arg:ident),+| $op:expr, |$this:ident, $cx:ident| $body:expr) => {
         Rc::new({
-            let w = $weak.clone();
-            let b = $bridge.clone();
+            let (w, b) = ($w.clone(), $b.clone());
             move |$($arg),+, cx: &mut App| {
                 if b.borrow().is_active() {
                     b.borrow_mut().pending.push($op);
@@ -50,10 +50,9 @@ macro_rules! host_cb {
             }
         })
     };
-    ($weak:expr, $bridge:expr, $name:literal, $op:expr, |$this:ident, $cx:ident| $body:expr) => {
+    ($w:expr, $b:expr, $name:expr, $op:expr, |$this:ident, $cx:ident| $body:expr) => {
         Rc::new({
-            let w = $weak.clone();
-            let b = $bridge.clone();
+            let (w, b) = ($w.clone(), $b.clone());
             move |cx: &mut App| {
                 if b.borrow().is_active() {
                     b.borrow_mut().pending.push($op);
@@ -63,12 +62,18 @@ macro_rules! host_cb {
             }
         })
     };
+    ($w:expr, $b:expr, $op:ident($($arg:ident),+) => $method:ident) => {
+        host_cb!($w, $b, stringify!($method), |$($arg),+| DeferredOp::$op($($arg),+), |this, cx| this.$method($($arg),+, cx))
+    };
+    ($w:expr, $b:expr, $op:ident => $method:ident) => {
+        host_cb!($w, $b, stringify!($method), DeferredOp::$op, |this, cx| this.$method(cx))
+    };
 }
 
 pub(super) struct MountedSatellites {
     pub(super) quick_access: Option<Box<dyn irori_ui_bigpicture::hooks::QuickAccessController>>,
-    pub(super) tuning: Option<Box<dyn irori_ui_bigpicture::hooks::BpTuningController>>,
-    pub(super) store: Option<Box<dyn irori_ui_bigpicture::hooks::BpStoreController>>,
+    pub(super) tuning: Option<Box<dyn BpTuningController>>,
+    pub(super) store: Option<Box<dyn BpStoreController>>,
     pub(super) bridge: Rc<RefCell<BpBridge>>,
 }
 
@@ -106,92 +111,23 @@ impl BigPictureView {
         let cbs =
             bridge::build_host_bridge_cbs(weak.clone(), bridge.clone(), include_tuning_in_snapshot);
         BpHost {
-            emit_cue: host_cb!(
-                w,
-                b,
-                "emit_cue",
-                |cue| DeferredOp::EmitCue(cue),
-                |this, cx| this.emit_cue(cue, cx)
-            ),
+            emit_cue: host_cb!(w, b, EmitCue(cue) => emit_cue),
             refocus: cbs.refocus,
             notify: host_cb!(w, b, "notify", DeferredOp::Notify, |_this, cx| cx.notify()),
             set_overlay: cbs.set_overlay,
             current_overlay: cbs.current_overlay,
             focused_game: cbs.focused_game,
-            set_tab: host_cb!(
-                w,
-                b,
-                "set_tab",
-                |tab| DeferredOp::SetTab(tab),
-                |this, cx| this.set_tab(tab, cx)
-            ),
-            open_game_page: host_cb!(
-                w,
-                b,
-                "open_game_page",
-                |id| DeferredOp::OpenGamePage(id),
-                |this, cx| this.open_page(id, cx)
-            ),
-            open_quick_access: host_cb!(
-                w,
-                b,
-                "open_quick_access",
-                |tab| DeferredOp::OpenQuickAccess(tab),
-                |this, cx| this.open_quick_access(tab, cx)
-            ),
-            open_picker: host_cb!(
-                w,
-                b,
-                "open_picker",
-                |kind| DeferredOp::OpenPicker(kind),
-                |this, cx| this.open_picker(kind, cx)
-            ),
-            open_perf_studio: host_cb!(
-                w,
-                b,
-                "open_perf_studio",
-                |tab, game| DeferredOp::OpenPerfStudio(tab, game),
-                |this, cx| {
-                    this.open_perf_studio_with_game(tab, game, cx);
-                }
-            ),
-            open_hud_customizer: host_cb!(
-                w,
-                b,
-                "open_hud_customizer",
-                DeferredOp::OpenHudCustomizer,
-                |this, cx| this.open_hud_customizer(cx)
-            ),
-            open_mod_store: host_cb!(
-                w,
-                b,
-                "open_mod_store",
-                |game_id| DeferredOp::OpenModStore(game_id),
-                |this, cx| this.open_mod_store(game_id, cx)
-            ),
-            open_media_activity: host_cb!(
-                w,
-                b,
-                "open_media_activity",
-                DeferredOp::OpenMediaActivity,
-                |this, cx| this.open_media_activity(cx)
-            ),
-            open_power_menu: host_cb!(
-                w,
-                b,
-                "open_power_menu",
-                DeferredOp::OpenPowerMenu,
-                |this, cx| this.open_power_menu(cx)
-            ),
-            open_editor: host_cb!(w, b, "open_editor", DeferredOp::OpenEditor, |this, cx| this
-                .open_editor(cx)),
-            open_system_sheet: host_cb!(
-                w,
-                b,
-                "open_system_sheet",
-                |sheet| DeferredOp::OpenSystemSheet(sheet),
-                |this, cx| this.open_system_sheet(sheet, cx)
-            ),
+            set_tab: host_cb!(w, b, SetTab(tab) => set_tab),
+            open_game_page: host_cb!(w, b, OpenGamePage(id) => open_page),
+            open_quick_access: host_cb!(w, b, OpenQuickAccess(tab) => open_quick_access),
+            open_picker: host_cb!(w, b, OpenPicker(kind) => open_picker),
+            open_perf_studio: host_cb!(w, b, OpenPerfStudio(tab, game) => open_perf_studio_with_game),
+            open_hud_customizer: host_cb!(w, b, OpenHudCustomizer => open_hud_customizer),
+            open_mod_store: host_cb!(w, b, OpenModStore(game_id) => open_mod_store),
+            open_media_activity: host_cb!(w, b, OpenMediaActivity => open_media_activity),
+            open_power_menu: host_cb!(w, b, OpenPowerMenu => open_power_menu),
+            open_editor: host_cb!(w, b, OpenEditor => open_editor),
+            open_system_sheet: host_cb!(w, b, OpenSystemSheet(sheet) => open_system_sheet),
             open_file_picker: host_cb!(
                 w,
                 b,
@@ -202,15 +138,13 @@ impl BigPictureView {
                     initial,
                     title
                 },
-                |this, cx| {
-                    this.open_file_picker_with_mode(
-                        title,
-                        initial.unwrap_or_default(),
-                        target,
-                        mode,
-                        cx,
-                    );
-                }
+                |this, cx| this.open_file_picker_with_mode(
+                    title,
+                    initial.unwrap_or_default(),
+                    target,
+                    mode,
+                    cx
+                )
             ),
             run_action: cbs.run_action,
             run_app_action: cbs.run_app_action,
@@ -227,13 +161,7 @@ impl BigPictureView {
                     cx.notify();
                 }
             ),
-            restart_running_game: host_cb!(
-                w,
-                b,
-                "restart_running_game",
-                |id| DeferredOp::RestartRunningGame(id),
-                |this, cx| this.restart_running_game(id, cx)
-            ),
+            restart_running_game: host_cb!(w, b, RestartRunningGame(id) => restart_running_game),
             exit_page_options_to_hero: host_cb!(
                 w,
                 b,
@@ -246,34 +174,10 @@ impl BigPictureView {
                     cx.notify();
                 }
             ),
-            apply_editor_choice: host_cb!(
-                w,
-                b,
-                "apply_editor_choice",
-                |row, ix| DeferredOp::ApplyEditorChoice(row, ix),
-                |this, cx| this.editor_apply_choice(row, ix, cx)
-            ),
-            apply_install_choice: host_cb!(
-                w,
-                b,
-                "apply_install_choice",
-                |row, ix| DeferredOp::ApplyInstallChoice(row, ix),
-                |this, cx| this.apply_install_choice(row, ix, cx)
-            ),
-            set_home_layout: host_cb!(
-                w,
-                b,
-                "set_home_layout",
-                |layout| DeferredOp::SetHomeLayout(layout),
-                |this, cx| this.set_home_layout(layout, cx)
-            ),
-            refresh_outputs: host_cb!(
-                w,
-                b,
-                "refresh_outputs",
-                DeferredOp::RefreshOutputs,
-                |this, cx| this.refresh_outputs(cx)
-            ),
+            apply_editor_choice: host_cb!(w, b, ApplyEditorChoice(row, ix) => editor_apply_choice),
+            apply_install_choice: host_cb!(w, b, ApplyInstallChoice(row, ix) => apply_install_choice),
+            set_home_layout: host_cb!(w, b, SetHomeLayout(layout) => set_home_layout),
+            refresh_outputs: host_cb!(w, b, RefreshOutputs => refresh_outputs),
             trigger_ludusavi_restore: cbs.trigger_ludusavi_restore,
         }
     }
@@ -295,6 +199,63 @@ impl BigPictureView {
             self.drain_bridge(window, cx);
         }
         out
+    }
+
+    pub(super) fn with_tuning(
+        &mut self,
+        window: Option<&mut Window>,
+        notify: bool,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&dyn BpTuningController, &mut Context<Self>),
+    ) {
+        self.with_bridge(window, cx, |this, _, cx| {
+            if let Some(tuning) = this.tuning.as_deref() {
+                f(tuning, cx);
+            }
+        });
+        if notify {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn with_tuning_win(
+        &mut self,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&dyn BpTuningController, &mut Window, &mut Context<Self>),
+    ) {
+        self.with_bridge(window, cx, |this, w, cx| {
+            if let (Some(tuning), Some(w)) = (this.tuning.as_deref(), w.as_deref_mut()) {
+                f(tuning, w, cx);
+            }
+        });
+    }
+
+    fn with_store(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&dyn BpStoreController, &mut Context<Self>),
+    ) {
+        self.with_bridge(None, cx, |this, _, cx| {
+            if let Some(store) = this.store.as_deref() {
+                f(store, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn with_store_win(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&dyn BpStoreController, &mut Window, &mut Context<Self>),
+    ) {
+        self.with_bridge(Some(window), cx, |this, w, cx| {
+            if let (Some(store), Some(w)) = (this.store.as_deref(), w.as_deref_mut()) {
+                f(store, w, cx);
+            }
+        });
+        cx.notify();
     }
 
     pub(super) fn build_host_snapshot(&self, include_tuning: bool, cx: &App) -> BpHostSnapshot {
@@ -477,166 +438,85 @@ impl BigPictureView {
     }
 
     pub(crate) fn open_picker(&mut self, kind: PickerKind, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.open_picker(kind, cx);
-            }
-        });
-        cx.notify();
+        self.with_tuning(None, true, cx, |t, cx| t.open_picker(kind, cx));
     }
-
     pub(crate) fn close_picker(&mut self, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.close_picker(cx);
-            }
-        });
-        cx.notify();
+        self.with_tuning(None, true, cx, |t, cx| t.close_picker(cx));
     }
-
     #[cfg(test)]
     pub(crate) fn open_perf_studio(&mut self, tab: PerfTab, cx: &mut Context<Self>) {
         self.open_perf_studio_with_game(tab, None, cx);
     }
-
     pub(crate) fn open_perf_studio_with_game(
         &mut self,
         tab: PerfTab,
         explicit_game: Option<(GameId, String)>,
         cx: &mut Context<Self>,
     ) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.open_perf_studio(tab, explicit_game, cx);
-            }
+        self.with_tuning(None, true, cx, |t, cx| {
+            t.open_perf_studio(tab, explicit_game, cx)
         });
-        cx.notify();
     }
-
     pub(crate) fn open_hud_customizer(&mut self, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.open_hud_customizer(cx);
-            }
-        });
-        cx.notify();
+        self.with_tuning(None, true, cx, |t, cx| t.open_hud_customizer(cx));
     }
-
     pub(crate) fn open_system_sheet(&mut self, sheet: SystemSheet, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.open_system_sheet(sheet, cx);
-            }
-        });
-        cx.notify();
+        self.with_tuning(None, true, cx, |t, cx| t.open_system_sheet(sheet, cx));
     }
-
     pub(crate) fn open_game_osk_modal(&mut self, cx: &mut Context<Self>) {
         self.open_system_sheet(SystemSheet::GameOsk, cx);
     }
-
     pub(crate) fn refresh_system_hub(&mut self, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.refresh_system_hub(cx);
-            }
-        });
+        self.with_tuning(None, false, cx, |t, cx| t.refresh_system_hub(cx));
     }
-
     pub(crate) fn refresh_open_windows(&mut self, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.refresh_open_windows(cx);
-            }
-        });
+        self.with_tuning(None, false, cx, |t, cx| t.refresh_open_windows(cx));
     }
-
     pub(crate) fn open_mod_store(&mut self, initial_game: Option<GameId>, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(store) = this.store.as_ref() {
-                store.open_mod_store(initial_game, cx);
-            }
-        });
-        cx.notify();
+        self.with_store(cx, |s, cx| s.open_mod_store(initial_game, cx));
     }
-
     pub(crate) fn open_media_activity(&mut self, cx: &mut Context<Self>) {
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(store) = this.store.as_ref() {
-                store.open_media_activity(cx);
-            }
-        });
-        cx.notify();
+        self.with_store(cx, |s, cx| s.open_media_activity(cx));
     }
-
     pub(crate) fn open_bp_copy_settings(
         &mut self,
         id: GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.with_bridge(Some(window), cx, |this, w, cx| {
-            if let (Some(store), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
-                store.open_copy_settings(id, w, cx);
-            }
-        });
-        cx.notify();
+        self.with_store_win(window, cx, |s, w, cx| s.open_copy_settings(id, w, cx));
     }
-
     pub(crate) fn open_bp_export_settings(
         &mut self,
         id: GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.with_bridge(Some(window), cx, |this, w, cx| {
-            if let (Some(store), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
-                store.open_export_settings(id, w, cx);
-            }
-        });
-        cx.notify();
+        self.with_store_win(window, cx, |s, w, cx| s.open_export_settings(id, w, cx));
     }
-
     pub(crate) fn open_bp_import_settings(
         &mut self,
         id: GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.with_bridge(Some(window), cx, |this, w, cx| {
-            if let (Some(store), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
-                store.open_import_settings(id, w, cx);
-            }
-        });
-        cx.notify();
+        self.with_store_win(window, cx, |s, w, cx| s.open_import_settings(id, w, cx));
     }
-
     pub(crate) fn open_bp_backup_prefix(
         &mut self,
         id: GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.with_bridge(Some(window), cx, |this, w, cx| {
-            if let (Some(store), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
-                store.open_prefix_backup(id, w, cx);
-            }
-        });
-        cx.notify();
+        self.with_store_win(window, cx, |s, w, cx| s.open_prefix_backup(id, w, cx));
     }
-
     pub(crate) fn open_bp_restore_prefix_picker(
         &mut self,
         id: GameId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.with_bridge(Some(window), cx, |this, w, cx| {
-            if let (Some(store), Some(w)) = (this.store.as_ref(), w.as_deref_mut()) {
-                store.open_prefix_restore(id, w, cx);
-            }
-        });
-        cx.notify();
+        self.with_store_win(window, cx, |s, w, cx| s.open_prefix_restore(id, w, cx));
     }
 
     pub(crate) fn effective_game_settings(&self, id: &GameId, cx: &App) -> GameSettings {
@@ -664,10 +544,8 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let mut effective = self.effective_game_settings(&id, cx);
         f(&mut effective);
-        self.with_bridge(None, cx, |this, _, cx| {
-            if let Some(tuning) = this.tuning.as_ref() {
-                tuning.sync_mutated_game_settings(&id, &effective, cx);
-            }
+        self.with_tuning(None, false, cx, |t, cx| {
+            t.sync_mutated_game_settings(&id, &effective, cx)
         });
         let save_id = id;
         irori_ui::run(cx, async move {

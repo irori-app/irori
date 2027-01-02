@@ -1,6 +1,7 @@
 //! Open only after reading and validating the profile on a backend worker.
 //! All steps, including a color drag, remain local until explicit Save.
 mod controls;
+pub(crate) mod ext_schema;
 pub(crate) mod wheel;
 
 use anyhow::{Context as _, Result, ensure};
@@ -101,6 +102,10 @@ pub(crate) fn extension(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if let Some(schema) = manifest.permissions.settings_schema.as_deref().cloned() {
+        ext_schema::open_ext_schema(manifest, schema, window, cx);
+        return;
+    }
     load(
         manifest.id.clone(),
         Source::Extension(manifest.into()),
@@ -165,23 +170,16 @@ fn load(
         })
         .await?
     });
-    window
-        .spawn(cx, async move |cx| {
-            let result = task.await;
-            if let Err(e) = cx.update(|w, cx| match result {
-                Ok((subject, saved)) if !w.has_active_dialog(cx) => {
-                    open_options(subject, saved, w, cx);
-                }
-                Ok(_) => (),
-                Err(err) => {
-                    tracing::warn!("opening author options: {err:#}");
-                    notify_error(t(error_key), &err, w, cx);
-                }
-            }) {
-                tracing::debug!("options window closed: {e:#}");
-            }
-        })
-        .detach();
+    crate::view::actions::complete_window(window, cx, task, move |result, w, cx| match result {
+        Ok((subject, saved)) if !w.has_active_dialog(cx) => {
+            open_options(subject, saved, w, cx);
+        }
+        Ok(_) => (),
+        Err(err) => {
+            tracing::warn!("opening author options: {err:#}");
+            notify_error(t(error_key), &err, w, cx);
+        }
+    });
 }
 
 struct Editor {
@@ -303,33 +301,27 @@ impl Editor {
                 .await?
         });
         let editor = cx.weak_entity();
-        w.spawn(cx, async move |cx| {
-            let result = task.await;
-            if let Err(e) = cx.update(|w, cx| match result {
-                Ok(()) => {
-                    if let Some(editor) = editor.upgrade()
-                        && editor.read(cx).focus.contains_focused(w, cx)
-                    {
-                        w.close_dialog(cx);
-                    }
-                    subject.reload_options(w, cx);
+        crate::view::actions::complete_window(w, cx, task, move |result, w, cx| match result {
+            Ok(()) => {
+                if let Some(editor) = editor.upgrade()
+                    && editor.read(cx).focus.contains_focused(w, cx)
+                {
+                    w.close_dialog(cx);
                 }
-                Err(e) => {
-                    tracing::warn!("saving author options: {e:#}");
-                    if let Some(editor) = editor.upgrade() {
-                        editor.update(cx, |ed, cx| {
-                            ed.saving = false;
-                            cx.notify();
-                        });
-                        w.refresh();
-                    }
-                    notify_error(t("settings.error.save_setting"), &e, w, cx);
-                }
-            }) {
-                tracing::debug!("options window closed: {e:#}");
+                subject.reload_options(w, cx);
             }
-        })
-        .detach();
+            Err(e) => {
+                tracing::warn!("saving author options: {e:#}");
+                if let Some(editor) = editor.upgrade() {
+                    editor.update(cx, |ed, cx| {
+                        ed.saving = false;
+                        cx.notify();
+                    });
+                    w.refresh();
+                }
+                notify_error(t("settings.error.save_setting"), &e, w, cx);
+            }
+        });
     }
 }
 

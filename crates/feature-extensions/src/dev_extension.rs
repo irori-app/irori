@@ -29,7 +29,8 @@ pub(super) struct Edit {
 
 impl Edit {
     fn from_disk(previous: Arc<DevProject>, grant: ExtensionGrant) -> Result<Option<Self>> {
-        let (manifest, source) = load_extension_dir(&previous.dir)?;
+        let (manifest, raw_source) = load_extension_dir(&previous.dir)?;
+        let source = irori_extensions::dx::compile_extension_source(&manifest.entry, &raw_source)?;
         ensure!(
             manifest.id == previous.manifest.id && manifest.id == grant.ext_id,
             "extension.json id: restart --ext-dev to change IDs"
@@ -92,7 +93,9 @@ impl Edit {
         if self.report.requires_consent {
             let checked = self.candidate.clone();
             b.spawn_blocking(move || -> Result<()> {
-                let (manifest, source) = load_extension_dir(&checked.dir)?;
+                let (manifest, raw_source) = load_extension_dir(&checked.dir)?;
+                let source =
+                    irori_extensions::dx::compile_extension_source(&manifest.entry, &raw_source)?;
                 ensure!(
                     manifest == checked.manifest && source == checked.source,
                     "extension changed on disk after consent review. Save again to review the new version"

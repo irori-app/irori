@@ -142,6 +142,7 @@ fn pack_scenes_v2_and_scene_public_contracts_round_trip() {
         session: SessionBinding::default(),
         options: None,
         state: Some(&state),
+        ext_data: None,
     };
     let expr = Expr::Cmp(
         CmpOp::Eq,

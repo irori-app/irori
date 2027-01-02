@@ -305,8 +305,12 @@ impl AppShell {
         }
         #[cfg(feature = "feature-extensions")]
         {
+            irori_extensions_ui::attach_ui_bridge(window, cx);
             let slot_host = irori_extensions_ui::slot_host::install_slot_host(cx);
             subs.push(cx.observe(&slot_host, |_, _, cx| cx.notify()));
+            irori_extensions_ui::slot_host::desk_policy::trigger_moments(
+                "boot", "desktop", window, cx,
+            );
         }
         #[cfg(feature = "feature-extensions")]
         subs.push(Self::watch_profile_displays(window, cx));
@@ -464,7 +468,33 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         #[cfg(feature = "feature-extensions")]
-        self.profiles.observe(in_big_picture, window, cx);
+        {
+            self.profiles.observe(in_big_picture, window, cx);
+            let route_str = navigator(cx).read(cx).current().section().to_owned();
+            let is_dark = gpui_kit::component::ActiveTheme::theme(&**cx)
+                .mode
+                .is_dark();
+            irori_extensions_ui::slot_host::desk_policy::update_live_desktop_state(
+                cx,
+                |st: &mut irori_extensions_ui::slot_host::desk_policy::LiveDesktopState| {
+                    st.mode = if in_big_picture {
+                        "bigpicture"
+                    } else {
+                        "desktop"
+                    };
+                    st.scheme = if is_dark { "dark" } else { "light" };
+                    st.active_route = route_str;
+                },
+            );
+            if in_big_picture {
+                irori_extensions_ui::slot_host::desk_policy::trigger_moments(
+                    "bigpicture_enter",
+                    "bigpicture",
+                    window,
+                    cx,
+                );
+            }
+        }
         sidebar::clear_active_addon_page(cx);
         self.sync_glass(window, cx);
         anim_art::evict_active_slots_in(window, cx);

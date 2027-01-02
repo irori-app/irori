@@ -8,8 +8,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
-    Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, WeakEntity, Window,
+    App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, WeakEntity, Window,
 };
 use gpui_kit::{div, rems};
 use irori_services::CategoryRef;
@@ -200,6 +200,57 @@ pub(super) fn append_tab_management_items(
     )
 }
 
+pub(super) fn pin_toggle_item(
+    pinned: bool,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+) -> PopupMenuItem {
+    PopupMenuItem::new(t(if pinned {
+        "library.categories.unpin"
+    } else {
+        "library.categories.pin"
+    }))
+    .icon(Icon::new(if pinned {
+        IconName::PinOff
+    } else {
+        IconName::Pin
+    }))
+    .on_click(on_click)
+}
+
+pub(super) fn scrape_category_item(cat: CategoryRef) -> PopupMenuItem {
+    PopupMenuItem::new(t("library.scrape.button"))
+        .icon(Icon::new(IconName::Download))
+        .on_click(move |_, window, cx| {
+            crate::dialogs::scrape::download_media_for_category(&cat, window, cx)
+        })
+}
+
+pub(super) fn append_smart_edit_items(mut menu: PopupMenu, id: &str, is_simple: bool) -> PopupMenu {
+    if is_simple {
+        let edit_id = id.to_owned();
+        menu = menu.item(
+            PopupMenuItem::new(t("library.collection.edit"))
+                .icon(Icon::new(IconName::Pencil))
+                .on_click(move |_, window, cx| {
+                    open_collection_dialog(Some(edit_id.clone()), window, cx)
+                }),
+        );
+    }
+    let rules_id = id.to_owned();
+    menu.item(
+        PopupMenuItem::new(t("library.categories.edit_rules"))
+            .icon(Icon::new(IconName::Settings2))
+            .on_click(move |_, window, cx| {
+                crate::dialogs::smart::open_smart_category_editor(
+                    Some(rules_id.clone()),
+                    None,
+                    window,
+                    cx,
+                )
+            }),
+    )
+}
+
 fn hide_tab_item(key: TabKey, view: WeakEntity<LibraryView>) -> PopupMenuItem {
     PopupMenuItem::new(t("library.tabs.hide"))
         .icon(Icon::new(IconName::EyeOff))
@@ -280,43 +331,10 @@ pub(super) fn collection_tab_menu(
     let hide_key = TabKey::Collection(id.clone());
     let pin_cat = CategoryRef::Smart(id.clone());
 
-    if is_simple {
-        let edit_id = id.clone();
-        menu = menu.item(
-            PopupMenuItem::new(t("library.collection.edit"))
-                .icon(Icon::new(IconName::Pencil))
-                .on_click(move |_, window, cx| {
-                    open_collection_dialog(Some(edit_id.clone()), window, cx)
-                }),
-        );
-    }
-    let rules_id = id.clone();
-    menu = menu
-        .item(
-            PopupMenuItem::new(t("library.categories.edit_rules"))
-                .icon(Icon::new(IconName::Settings2))
-                .on_click(move |_, window, cx| {
-                    crate::dialogs::smart::open_smart_category_editor(
-                        Some(rules_id.clone()),
-                        None,
-                        window,
-                        cx,
-                    )
-                }),
-        )
-        .item(
-            PopupMenuItem::new(t(if pinned {
-                "library.categories.unpin"
-            } else {
-                "library.categories.pin"
-            }))
-            .icon(Icon::new(if pinned {
-                IconName::PinOff
-            } else {
-                IconName::Pin
-            }))
-            .on_click(move |_, _, cx| crate::set_category_pinned(&pin_cat, !pinned, cx)),
-        );
+    menu = append_smart_edit_items(menu, &id, is_simple)
+        .item(pin_toggle_item(pinned, move |_, _, cx| {
+            crate::set_category_pinned(&pin_cat, !pinned, cx)
+        }));
     if !cat.is_unreadable() {
         menu = menu.item(
             PopupMenuItem::new(t("library.collection.duplicate"))
@@ -344,14 +362,7 @@ pub(super) fn collection_tab_menu(
                 }),
         );
     }
-    let scrape_cat = CategoryRef::Smart(id.clone());
-    menu = menu.item(
-        PopupMenuItem::new(t("library.scrape.button"))
-            .icon(Icon::new(IconName::Download))
-            .on_click(move |_, window, cx| {
-                crate::dialogs::scrape::download_media_for_category(&scrape_cat, window, cx)
-            }),
-    );
+    menu = menu.item(scrape_category_item(CategoryRef::Smart(id.clone())));
     if can_hide {
         menu = menu.item(hide_tab_item(hide_key, view.clone()));
     }
@@ -420,30 +431,13 @@ pub(super) fn simple_tab_menu(
     let mut has_prior = false;
     if let Some(pin) = crate::SidebarPin::from_tab_key(&key) {
         let pinned = crate::is_sidebar_pinned(&pin, cx);
-        menu = menu.item(
-            PopupMenuItem::new(t(if pinned {
-                "library.categories.unpin"
-            } else {
-                "library.categories.pin"
-            }))
-            .icon(Icon::new(if pinned {
-                IconName::PinOff
-            } else {
-                IconName::Pin
-            }))
-            .on_click(move |_, _, cx| crate::set_sidebar_pinned(&pin, !pinned, cx)),
-        );
+        menu = menu.item(pin_toggle_item(pinned, move |_, _, cx| {
+            crate::set_sidebar_pinned(&pin, !pinned, cx)
+        }));
         has_prior = true;
     }
     if let TabKey::ManualCollection(ref name) = key {
-        let scrape_cat = CategoryRef::Manual(name.clone());
-        menu = menu.item(
-            PopupMenuItem::new(t("library.scrape.button"))
-                .icon(Icon::new(IconName::Download))
-                .on_click(move |_, window, cx| {
-                    crate::dialogs::scrape::download_media_for_category(&scrape_cat, window, cx)
-                }),
-        );
+        menu = menu.item(scrape_category_item(CategoryRef::Manual(name.clone())));
         has_prior = true;
     }
     if can_hide {

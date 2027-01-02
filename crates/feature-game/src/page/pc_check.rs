@@ -48,7 +48,6 @@ pub(crate) async fn this_pc() -> ThisPc {
     }
 }
 
-/// Verdict translation key.
 fn verdict_key(verdict: Verdict) -> &'static str {
     match verdict {
         Verdict::Recommended => "game.pc_check.verdict.recommended",
@@ -58,7 +57,6 @@ fn verdict_key(verdict: Verdict) -> &'static str {
     }
 }
 
-/// The verdict's text and colour.
 pub(super) fn verdict_tag(verdict: Verdict) -> Tag {
     let tag = match verdict {
         Verdict::Recommended => Tag::success(),
@@ -69,15 +67,33 @@ pub(super) fn verdict_tag(verdict: Verdict) -> Tag {
     tag_pill(tag, t(verdict_key(verdict)))
 }
 
-/// Explicit verdict label for pre-download badges and disclosures (`None`
-/// when nothing could be compared).
 pub(crate) fn verdict_badge_label(verdict: Verdict) -> Option<SharedString> {
-    match verdict {
-        Verdict::Recommended => Some(t("game.pc_check.verdict.recommended")),
-        Verdict::Minimum => Some(t("game.pc_check.verdict.minimum")),
-        Verdict::Below => Some(t("game.pc_check.verdict.below")),
-        Verdict::Unknown => None,
+    (verdict != Verdict::Unknown).then(|| t(verdict_key(verdict)))
+}
+
+fn fit_accent_and_icon(part: &PartCheck, c: &UiColors) -> (Hsla, IconName) {
+    match (part.at_minimum, part.at_recommended) {
+        (Fit::Short, _) => (c.danger, IconName::CircleX),
+        (_, Fit::Meets) => (c.success, IconName::CircleCheck),
+        (Fit::Meets, _) => (c.warning, IconName::CircleCheck),
+        _ => (c.muted, IconName::CircleQuestionMark),
     }
+}
+
+fn part_meta(kind: PartKind) -> (&'static str, IconName) {
+    match kind {
+        PartKind::Memory => ("game.pc_check.part.memory", IconName::MemoryStick),
+        PartKind::Graphics => ("game.pc_check.part.graphics", IconName::Gpu),
+        PartKind::Processor => ("game.pc_check.part.processor", IconName::Cpu),
+    }
+}
+
+fn part_label(kind: PartKind) -> SharedString {
+    t(part_meta(kind).0)
+}
+
+fn part_icon(kind: PartKind) -> IconName {
+    part_meta(kind).1
 }
 
 /// Compact single-row hardware comparison strip for the Install Modal's
@@ -99,12 +115,7 @@ pub(crate) fn render_compact_pc_strip(check: &PcCheck, cx: &App) -> AnyElement {
                 Some(target) => format!("{fit} · {target}").into(),
                 None => fit,
             };
-            let (accent, status_icon) = match (part.at_minimum, part.at_recommended) {
-                (Fit::Short, _) => (c.danger, IconName::CircleX),
-                (_, Fit::Meets) => (c.success, IconName::CircleCheck),
-                (Fit::Meets, _) => (c.warning, IconName::CircleCheck),
-                _ => (c.muted, IconName::CircleQuestionMark),
-            };
+            let (accent, status_icon) = fit_accent_and_icon(part, &c);
             let known = part.have.is_some();
             let have = part
                 .have
@@ -189,22 +200,6 @@ fn verdict_visual(verdict: Verdict, cx: &App) -> (IconName, Hsla) {
         Verdict::Minimum => (IconName::CircleCheck, theme.warning),
         Verdict::Below => (IconName::TriangleAlert, theme.danger),
         Verdict::Unknown => (IconName::CircleQuestionMark, theme.muted_foreground),
-    }
-}
-
-fn part_label(kind: PartKind) -> SharedString {
-    t(match kind {
-        PartKind::Memory => "game.pc_check.part.memory",
-        PartKind::Graphics => "game.pc_check.part.graphics",
-        PartKind::Processor => "game.pc_check.part.processor",
-    })
-}
-
-fn part_icon(kind: PartKind) -> IconName {
-    match kind {
-        PartKind::Memory => IconName::MemoryStick,
-        PartKind::Graphics => IconName::Gpu,
-        PartKind::Processor => IconName::Cpu,
     }
 }
 
@@ -343,12 +338,7 @@ fn part_tile(part: &PartCheck, overall: Verdict, c: &UiColors, cx: &App) -> AnyE
     let theme = cx.theme();
     let dark = theme.mode.is_dark();
     let (fit, icon) = fit_text(part);
-    let accent = match (part.at_minimum, part.at_recommended) {
-        (Fit::Short, _) => c.danger,
-        (_, Fit::Meets) => c.success,
-        (Fit::Meets, _) => c.warning,
-        _ => c.muted,
-    };
+    let accent = fit_accent_and_icon(part, c).0;
     let matches_recommended = overall == Verdict::Recommended
         && part.at_minimum != Fit::Short
         && part.at_recommended == Fit::Meets;

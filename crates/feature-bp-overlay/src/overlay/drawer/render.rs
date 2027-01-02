@@ -61,7 +61,7 @@ impl OverlayDrawerView {
         let identity = pane.is_root().then(|| self.render_identity(compact, c, cx));
         let tab_rail = pane.is_root().then(|| self.render_tab_rail(kind, c, cx));
         let hud_warning = self.render_hud_warning(pane, c);
-        let body = self.render_pane_body(pane, &items, focused_ix, c, cx);
+        let body = self.render_pane_body(pane, &items, focused_ix, c, window, cx);
         let status = self.render_status_banner(c);
         let footer = self.render_footer(pane, kind, c, cx);
 
@@ -261,6 +261,7 @@ impl OverlayDrawerView {
         items: &[DrawerItem],
         focused_ix: usize,
         c: Colors,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let DrawerPane::Keyboard(purpose) = pane {
@@ -273,43 +274,47 @@ impl OverlayDrawerView {
         }
         // Keep one direct child per `DrawerItem` on the scroll container so
         // `self.scroll.scroll_to_item(self.stack.focused_row())` maps 1:1.
-        let row_els = items.iter().enumerate().map(|(ix, item)| {
-            let row_el = self.render_row(ix, &item.row, ix == focused_ix, c, cx);
-            let row_el = if ix == focused_ix
-                && pane == DrawerPane::Root(DrawerTab::Performance)
-                && matches!(item.row, DrawerRow::SessionFps | DrawerRow::GsFpsLimit)
-            {
-                v_flex()
-                    .flex_shrink_0()
-                    .rounded(rems(0.82))
-                    .border_2()
-                    .border_color(c.primary)
-                    .bg(bp_tint(c.primary, c, 0.18, 0.14))
-                    .child(row_el)
-                    .child(self.render_cap_choices(&item.row, c, cx))
-                    .into_any_element()
-            } else {
-                row_el
-            };
-            match item.section {
-                Some(section) => v_flex()
-                    .flex_shrink_0()
-                    .gap_2p5()
-                    .when(ix > 0, |d| d.pt_3())
-                    .child(
-                        div()
-                            .px_2()
-                            .text_size(rems(0.8125))
-                            .font_bold()
-                            .text_color(c.primary)
-                            .truncate()
-                            .child(section.label().to_uppercase()),
-                    )
-                    .child(row_el)
-                    .into_any_element(),
-                None => row_el,
-            }
-        });
+        let row_els: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(ix, item)| {
+                let row_el = self.render_row(ix, &item.row, ix == focused_ix, c, cx);
+                let row_el = if ix == focused_ix
+                    && pane == DrawerPane::Root(DrawerTab::Performance)
+                    && matches!(item.row, DrawerRow::SessionFps | DrawerRow::GsFpsLimit)
+                {
+                    v_flex()
+                        .flex_shrink_0()
+                        .rounded(rems(0.82))
+                        .border_2()
+                        .border_color(c.primary)
+                        .bg(bp_tint(c.primary, c, 0.18, 0.14))
+                        .child(row_el)
+                        .child(self.render_cap_choices(&item.row, c, cx))
+                        .into_any_element()
+                } else {
+                    row_el
+                };
+                match item.section {
+                    Some(section) => v_flex()
+                        .flex_shrink_0()
+                        .gap_2p5()
+                        .when(ix > 0, |d| d.pt_3())
+                        .child(
+                            div()
+                                .px_2()
+                                .text_size(rems(0.8125))
+                                .font_bold()
+                                .text_color(c.primary)
+                                .truncate()
+                                .child(section.label().to_uppercase()),
+                        )
+                        .child(row_el)
+                        .into_any_element(),
+                    None => row_el,
+                }
+            })
+            .collect();
         let extra = match pane {
             DrawerPane::Microphone | DrawerPane::AudioOutputs if items.is_empty() => {
                 Some(bp_muted_xs(t("bigpicture.overlay.output_unavailable"), c).into_any_element())
@@ -317,6 +322,22 @@ impl OverlayDrawerView {
             DrawerPane::Achievements => Some(self.render_achievements_body(c)),
             DrawerPane::Notes => Some(self.render_notes_list(c)),
             DrawerPane::Captures => Some(self.render_captures_list(c)),
+            DrawerPane::Root(DrawerTab::Menu) => {
+                let game = irori_ui::models(cx)
+                    .library
+                    .read(cx)
+                    .snapshot
+                    .get(&self.game_id)
+                    .cloned();
+                irori_ui::hooks::addons::named_slot(
+                    "__bp_overlay__",
+                    "cards",
+                    game,
+                    None,
+                    window,
+                    cx,
+                )
+            }
             _ => None,
         };
         let list = v_flex()

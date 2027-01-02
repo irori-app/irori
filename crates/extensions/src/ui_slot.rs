@@ -225,6 +225,7 @@ pub struct GamePageSlotPayload {
 }
 
 mod desktop;
+pub mod surface;
 
 /// Context payload passed to `ui.action` hooks when a user clicks a declarative button.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

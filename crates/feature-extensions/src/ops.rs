@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use irori_core::{Paths, Runner};
 use irori_extensions::{
     ConsentStore, DevSessionConsent, ExtensionConsentReport, ExtensionGrant,
@@ -141,34 +141,29 @@ fn verify_dir_matches_reviewed_report(
     expected: &ExtensionConsentReport,
 ) -> Result<(irori_extensions::ExtensionManifest, String)> {
     let (manifest, bundle) = load_extension_dir(dir)?;
-    if manifest.entry != expected.entry
-        || manifest.events != expected.events
-        || manifest.version != expected.version
-        || manifest.name != expected.name
-    {
-        bail!("extension manifest changed on disk after consent review");
-    }
-    if manifest.id != expected.ext_id {
-        bail!(
-            "extension ID changed on disk after consent review (expected `{}`, got `{}`)",
-            expected.ext_id,
-            manifest.id
-        );
-    }
-    let actual_sha = sha256_hex(bundle.as_bytes());
-    if actual_sha != expected.bundle_sha256 {
-        bail!(
-            "extension `{}` changed on disk after consent review (SHA-256 mismatch); re-inspect before approving",
-            expected.ext_id
-        );
-    }
-    let diff = PermissionDiff::compute(&expected.permissions, &manifest.permissions);
-    if !diff.is_empty() {
-        bail!(
-            "extension `{}` permissions changed on disk after consent review; re-inspect before approving",
-            expected.ext_id
-        );
-    }
+    ensure!(
+        manifest.entry == expected.entry
+            && manifest.events == expected.events
+            && manifest.version == expected.version
+            && manifest.name == expected.name,
+        "extension manifest changed on disk after consent review"
+    );
+    ensure!(
+        manifest.id == expected.ext_id,
+        "extension ID changed on disk after consent review (expected `{}`, got `{}`)",
+        expected.ext_id,
+        manifest.id
+    );
+    ensure!(
+        sha256_hex(bundle.as_bytes()) == expected.bundle_sha256,
+        "extension `{}` changed on disk after consent review (SHA-256 mismatch); re-inspect before approving",
+        expected.ext_id
+    );
+    ensure!(
+        PermissionDiff::compute(&expected.permissions, &manifest.permissions).is_empty(),
+        "extension `{}` permissions changed on disk after consent review; re-inspect before approving",
+        expected.ext_id
+    );
     Ok((manifest, bundle))
 }
 
@@ -225,6 +220,42 @@ pub(crate) async fn install_candidate(
     Ok(grant)
 }
 
+async fn activate_installed(
+    ext_id: &str,
+    is_store_adapter: bool,
+    backend: &Backend,
+    port: Option<ExtensionStoreBuilder>,
+) -> Result<()> {
+    let manifest = verified_manifest(ext_id, backend).await?;
+    backend.ext_host.reset_kill_switch(ext_id);
+    if is_store_adapter && !backend.ext_host.is_suppressed() {
+        register_installed_store(ext_id, backend, port).await?;
+    }
+    enable_in_settings(backend, ext_id, true);
+    backend.ext_host.index_installed_subscriptions(manifest);
+    Ok(())
+}
+
+async fn unregister_store_if_idle(
+    ext_id: &str,
+    is_store_adapter: bool,
+    backend: &Backend,
+) -> Result<Option<Vec<String>>> {
+    if is_store_adapter
+        && let Some(runner) = Runner::extension(ext_id)
+        && let UnregisterStoreResult::DeferredRunningGames(running) =
+            backend.stores_registry().unregister_store(&runner).await?
+    {
+        return Ok(Some(
+            running
+                .into_iter()
+                .map(|g| g.app_name.to_string())
+                .collect(),
+        ));
+    }
+    Ok(None)
+}
+
 /// Enable or disable an installed extension live.
 pub async fn toggle_extension(
     ext_id: String,
@@ -235,24 +266,10 @@ pub async fn toggle_extension(
 ) -> Result<ToggleOutcome> {
     let _edit = backend.ext_host.dev_edit().await;
     if enable {
-        let manifest = verified_manifest(&ext_id, &backend).await?;
-        backend.ext_host.reset_kill_switch(&ext_id);
-        if is_store_adapter && !backend.ext_host.is_suppressed() {
-            register_installed_store(&ext_id, &backend, port).await?;
-        }
-        enable_in_settings(&backend, &ext_id, true);
-        backend.ext_host.index_installed_subscriptions(manifest);
+        activate_installed(&ext_id, is_store_adapter, &backend, port).await?;
         Ok(ToggleOutcome::Enabled)
     } else {
-        if is_store_adapter
-            && let Some(runner) = Runner::extension(&ext_id)
-            && let UnregisterStoreResult::DeferredRunningGames(running) =
-                backend.stores_registry().unregister_store(&runner).await?
-        {
-            let names = running
-                .into_iter()
-                .map(|g| g.app_name.to_string())
-                .collect();
+        if let Some(names) = unregister_store_if_idle(&ext_id, is_store_adapter, &backend).await? {
             return Ok(ToggleOutcome::DeferredRunningGames(names));
         }
         enable_in_settings(&backend, &ext_id, false);
@@ -404,14 +421,7 @@ pub async fn reset_kill_switch(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<()> {
-    let manifest = verified_manifest(&ext_id, &backend).await?;
-    backend.ext_host.reset_kill_switch(&ext_id);
-    if is_store_adapter && !backend.ext_host.is_suppressed() {
-        register_installed_store(&ext_id, &backend, port).await?;
-    }
-    enable_in_settings(&backend, &ext_id, true);
-    backend.ext_host.index_installed_subscriptions(manifest);
-    Ok(())
+    activate_installed(&ext_id, is_store_adapter, &backend, port).await
 }
 
 /// Uninstall an extension cleanly via [`HostCapabilities::uninstall_extension`],
@@ -423,15 +433,7 @@ pub async fn uninstall_extension(
     backend: Backend,
 ) -> Result<ToggleOutcome> {
     let _edit = backend.ext_host.dev_edit().await;
-    if is_store_adapter
-        && let Some(runner) = Runner::extension(&ext_id)
-        && let UnregisterStoreResult::DeferredRunningGames(running) =
-            backend.stores_registry().unregister_store(&runner).await?
-    {
-        let names = running
-            .into_iter()
-            .map(|g| g.app_name.to_string())
-            .collect();
+    if let Some(names) = unregister_store_if_idle(&ext_id, is_store_adapter, &backend).await? {
         return Ok(ToggleOutcome::DeferredRunningGames(names));
     }
     let was_dev_session = backend.ext_host.dev_session_grant(&ext_id).is_some();

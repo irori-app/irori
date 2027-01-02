@@ -1,0 +1,68 @@
+{
+  "$schema": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "manifest_version": 1,
+  "api_version": "1",
+  "id": "community.play-guard-automator",
+  "name": "Play Guard Automator",
+  "version": "1.0.0",
+  "entry": "index.ts",
+  "events": [
+    "launch.before",
+    "game.started",
+    "game.exited",
+    "background.tick"
+  ],
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "pause_downloads",
+        "label": {
+          "en": "Pause downloads while playing",
+          "pt_BR": "Pausar downloads ao jogar"
+        },
+        "target": "setting",
+        "control": {
+          "type": "toggle",
+          "default": true
+        }
+      },
+      {
+        "id": "veto_when_downloading",
+        "label": {
+          "en": "Block launch while downloads run",
+          "pt_BR": "Bloquear inicio com downloads ativos"
+        },
+        "target": "setting",
+        "control": {
+          "type": "toggle",
+          "default": false
+        }
+      }
+    ]
+  },
+  "permissions": {
+    "library_read": true,
+    "pre_launch_hook": true,
+    "launch": {
+      "observe": true,
+      "hook": true,
+      "veto": true
+    },
+    "background": {
+      "every_secs": 900
+    },
+    "game_events": true,
+    "downloads_read": true,
+    "downloads_control": true,
+    "kv": true,
+    "data": [
+      {
+        "key": "guard_active",
+        "scope": "global",
+        "type": "bool",
+        "expose": true
+      }
+    ]
+  }
+}

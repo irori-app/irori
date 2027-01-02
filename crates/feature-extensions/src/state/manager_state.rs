@@ -61,11 +61,7 @@ pub struct AutoFixPlan {
 
 /// Count diagnostics in `report` carrying a [`DiagnosticFix::ReplaceColor`] auto-fix.
 pub fn fixable_diagnostic_count(report: &ValidationReport) -> usize {
-    report
-        .diagnostics
-        .iter()
-        .filter(|d| matches!(d.fix, Some(DiagnosticFix::ReplaceColor { .. })))
-        .count()
+    count_auto_fixes(&report.diagnostics)
 }
 
 /// Parse `--pack-dev <dir>` (or `--pack-dev=<dir>`) from CLI arguments.

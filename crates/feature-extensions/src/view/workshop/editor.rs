@@ -121,19 +121,21 @@ impl Studio {
         let r = &self.recipe;
         let d = r.design.clone().unwrap_or_default();
         let c = UiColors::of(cx);
-        let chip = |key: &'static str, on: bool, edit: fn(&mut Recipe)| {
-            let b = Button::new(key)
+        let chip = |id: &'static str, key: &'static str, on: bool, off: bool| {
+            let b = Button::new(id)
                 .small()
                 .rounded(CAPSULE_RADIUS)
                 .tab_stop(true)
-                .disabled(self.busy)
+                .disabled(self.busy || off)
                 .label(t(key));
-            let b = if on {
+            if on {
                 b.outline().icon(IconName::Check)
             } else {
                 b.ghost()
-            };
-            b.on_click(cx.listener(move |s, _, _, cx| s.revise(edit, cx)))
+            }
+        };
+        let act = |key: &'static str, on: bool, edit: fn(&mut Recipe)| {
+            chip(key, key, on, false).on_click(cx.listener(move |s, _, _, cx| s.revise(edit, cx)))
         };
         let row = |key: &'static str| {
             h_flex()
@@ -146,26 +148,20 @@ impl Studio {
             .w_full()
             .child(
                 row("addons.canvas.preset")
-                    .child(chip("settings.addons.workshop.first", false, |r| {
+                    .child(act("settings.addons.workshop.first", false, |r| {
                         r.preset(false)
                     }))
                     .child(
-                        Button::new("time-preset")
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .tab_stop(true)
-                            .ghost()
-                            .disabled(self.busy)
-                            .label(t("addons.canvas.hours"))
+                        chip("time-preset", "addons.canvas.hours", false, false)
                             .on_click(cx.listener(|s, _, _, cx| s.revise(|r| r.preset(true), cx))),
                     ),
             )
             .child(
                 row("addons.canvas.filters")
-                    .child(chip("addons.canvas.all", !d.any, |r| {
+                    .child(act("addons.canvas.all", !d.any, |r| {
                         r.design_mut().any = false
                     }))
-                    .child(chip("addons.canvas.any", d.any, |r| {
+                    .child(act("addons.canvas.any", d.any, |r| {
                         r.design_mut().any = true
                     })),
             )
@@ -173,29 +169,29 @@ impl Studio {
                 h_flex()
                     .flex_wrap()
                     .gap_1()
-                    .child(chip(
+                    .child(act(
                         "settings.addons.workshop.installed",
                         r.installed,
                         |r| r.installed = !r.installed,
                     ))
-                    .child(chip("library.group.playtime.never", r.unplayed, |r| {
+                    .child(act("library.group.playtime.never", r.unplayed, |r| {
                         r.unplayed = !r.unplayed;
                         r.design_mut().time = Time::Any;
                     }))
-                    .child(chip("addons.canvas.short", d.time == Time::Short, |r| {
+                    .child(act("addons.canvas.short", d.time == Time::Short, |r| {
                         toggle_time(r, Time::Short)
                     }))
-                    .child(chip("addons.canvas.long", d.time == Time::Long, |r| {
+                    .child(act("addons.canvas.long", d.time == Time::Long, |r| {
                         toggle_time(r, Time::Long)
                     })),
             )
             .child(
                 row("addons.canvas.order")
-                    .child(chip("library.sort.title", r.alphabetical, |r| {
+                    .child(act("library.sort.title", r.alphabetical, |r| {
                         r.alphabetical = !r.alphabetical;
                         r.design_mut().most_played = false;
                     }))
-                    .child(chip("addons.canvas.most", d.most_played, |r| {
+                    .child(act("addons.canvas.most", d.most_played, |r| {
                         r.alphabetical = false;
                         let d = r.design_mut();
                         d.most_played = !d.most_played;
@@ -203,13 +199,13 @@ impl Studio {
             )
             .child(
                 row("addons.canvas.chart")
-                    .child(chip("addons.canvas.none", d.chart == Chart::Off, |r| {
+                    .child(act("addons.canvas.none", d.chart == Chart::Off, |r| {
                         set_chart(r, Chart::Off)
                     }))
-                    .child(chip("addons.canvas.hours", d.chart == Chart::Hours, |r| {
+                    .child(act("addons.canvas.hours", d.chart == Chart::Hours, |r| {
                         set_chart(r, Chart::Hours)
                     }))
-                    .child(chip(
+                    .child(act(
                         "addons.canvas.install_chart",
                         d.chart == Chart::Installed,
                         |r| set_chart(r, Chart::Installed),
@@ -222,21 +218,10 @@ impl Studio {
                 (Block::Covers, "addons.canvas.covers"),
                 (Block::Hero, "addons.canvas.hero"),
             ] {
-                let button = Button::new(key)
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .tab_stop(true)
-                    .label(t(key));
                 let enabled = d.blocks.contains(&b);
-                let button = if enabled {
-                    button.outline().icon(IconName::Check)
-                } else {
-                    button.ghost()
-                };
                 blocks = blocks.child(
-                    button
-                        .disabled(self.busy || enabled && d.blocks.len() == 1)
-                        .on_click(cx.listener(move |s, _, _, cx| {
+                    chip(key, key, enabled, enabled && d.blocks.len() == 1).on_click(cx.listener(
+                        move |s, _, _, cx| {
                             s.revise(
                                 |r| {
                                     let d = r.design_mut();
@@ -247,7 +232,8 @@ impl Studio {
                                 },
                                 cx,
                             )
-                        })),
+                        },
+                    )),
                 );
             }
             form = form.child(blocks);
@@ -257,11 +243,11 @@ impl Studio {
                 h_flex()
                     .gap_1()
                     .flex_wrap()
-                    .child(chip("addons.canvas.shelf", d.shelf, |r| {
+                    .child(act("addons.canvas.shelf", d.shelf, |r| {
                         let d = r.design_mut();
                         d.shelf = !d.shelf;
                     }))
-                    .child(chip("settings.addons.workshop.public", r.public, |r| {
+                    .child(act("settings.addons.workshop.public", r.public, |r| {
                         r.public = !r.public
                     })),
             )

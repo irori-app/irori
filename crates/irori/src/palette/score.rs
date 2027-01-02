@@ -19,48 +19,39 @@ pub(super) enum EntryKind {
     Command,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum GroupKind {
-    Live,
-    CurrentGame,
-    Recent,
-    Pages,
-    Settings,
-    Games,
-    Collections,
-    SavedViews,
-    Commands,
-    QuickActions,
-}
-
-impl GroupKind {
-    /// Translation key for this group's heading.
-    pub(super) fn heading_key(self) -> &'static str {
-        match self {
-            GroupKind::Live => "shell.palette.group.live",
-            GroupKind::CurrentGame => "shell.palette.group.current_game",
-            GroupKind::Recent => "shell.palette.group.recent",
-            GroupKind::Pages => "shell.palette.group.pages",
-            GroupKind::Settings => "shell.palette.group.settings",
-            GroupKind::Games => "shell.palette.group.games",
-            GroupKind::Collections => "shell.palette.group.collections",
-            GroupKind::SavedViews => "shell.palette.group.saved_views",
-            GroupKind::Commands => "shell.palette.group.commands",
-            GroupKind::QuickActions => "shell.palette.group.quick_actions",
+macro_rules! define_groups {
+    ($( $v:ident => $key:literal ),* $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub(super) enum GroupKind { $( $v, )* }
+        impl GroupKind {
+            pub(super) fn heading_key(self) -> &'static str {
+                match self { $( Self::$v => $key, )* }
+            }
+            pub(super) fn from_entry_kind(kind: EntryKind) -> Self {
+                match kind {
+                    EntryKind::Live => Self::Live,
+                    EntryKind::CurrentGame => Self::CurrentGame,
+                    EntryKind::Page => Self::Pages,
+                    EntryKind::Setting => Self::Settings,
+                    EntryKind::Game => Self::Games,
+                    EntryKind::Command => Self::Commands,
+                }
+            }
         }
-    }
-
-    pub(super) fn from_entry_kind(kind: EntryKind) -> Self {
-        match kind {
-            EntryKind::Live => GroupKind::Live,
-            EntryKind::CurrentGame => GroupKind::CurrentGame,
-            EntryKind::Page => GroupKind::Pages,
-            EntryKind::Setting => GroupKind::Settings,
-            EntryKind::Game => GroupKind::Games,
-            EntryKind::Command => GroupKind::Commands,
-        }
-    }
+    };
 }
+define_groups!(
+    Live => "shell.palette.group.live",
+    CurrentGame => "shell.palette.group.current_game",
+    Recent => "shell.palette.group.recent",
+    Pages => "shell.palette.group.pages",
+    Settings => "shell.palette.group.settings",
+    Games => "shell.palette.group.games",
+    Collections => "shell.palette.group.collections",
+    SavedViews => "shell.palette.group.saved_views",
+    Commands => "shell.palette.group.commands",
+    QuickActions => "shell.palette.group.quick_actions",
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScopeFilter {

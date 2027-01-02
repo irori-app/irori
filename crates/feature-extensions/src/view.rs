@@ -1,7 +1,7 @@
 //! Unified Addons Settings screen combining declarative Theme & Layout Packs
 //! and Functional Extensions / Custom Store Adapters.
 
-mod actions;
+pub(crate) mod actions;
 pub(crate) mod gallery;
 mod rows;
 pub(crate) mod runtime;
@@ -217,35 +217,31 @@ impl AddonsView {
         )
     }
     fn filter_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let ext_count = self.snapshot.extensions.len();
-        let pack_count = self.snapshot.packs.len();
-        let total_count = self.snapshot.total_count();
-
+        let tabs = [
+            (
+                t("settings.addons.tab.all"),
+                IconName::Layers,
+                self.snapshot.total_count(),
+            ),
+            (
+                t("settings.addons.tab.extensions"),
+                IconName::Puzzle,
+                self.snapshot.extensions.len(),
+            ),
+            (
+                t("settings.addons.tab.packs"),
+                IconName::Palette,
+                self.snapshot.packs.len(),
+            ),
+        ]
+        .map(|(lbl, ic, n)| {
+            CapsuleTab::new(lbl)
+                .icon(ic)
+                .opt_suffix((n > 0).then(|| Pill::neutral(n.to_string().into()).into_any_element()))
+        });
         CapsuleTabs::new("addons-filter-tabs")
             .selected_index(self.tab.index())
-            .children([
-                CapsuleTab::new(t("settings.addons.tab.all"))
-                    .icon(IconName::Layers)
-                    .opt_suffix(
-                        (total_count > 0).then(|| {
-                            Pill::neutral(total_count.to_string().into()).into_any_element()
-                        }),
-                    ),
-                CapsuleTab::new(t("settings.addons.tab.extensions"))
-                    .icon(IconName::Puzzle)
-                    .opt_suffix(
-                        (ext_count > 0).then(|| {
-                            Pill::neutral(ext_count.to_string().into()).into_any_element()
-                        }),
-                    ),
-                CapsuleTab::new(t("settings.addons.tab.packs"))
-                    .icon(IconName::Palette)
-                    .opt_suffix(
-                        (pack_count > 0).then(|| {
-                            Pill::neutral(pack_count.to_string().into()).into_any_element()
-                        }),
-                    ),
-            ])
+            .children(tabs)
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.set_tab(AddonsTab::from_index(*ix), cx);
             }))
@@ -360,6 +356,7 @@ impl Render for AddonsView {
             ));
         }
 
+        body = body.children(crate::slot_host::desk_policy::render_hidden_recovery_banner(cx));
         let wide = crate::slots_prefs::viewport_width_rems(window) >= 67.;
         let show = !self.loading && !self.snapshot.suppressed && self.tab != AddonsTab::Packs;
         let picks = if show {

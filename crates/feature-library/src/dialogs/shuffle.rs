@@ -190,9 +190,11 @@ pub(crate) fn build_reel(
     out
 }
 
-pub(crate) fn matching_theme_keys(game: &GameInfo, extra: Option<&ExtraInfo>) -> Vec<&'static str> {
-    let terms: Vec<String> = game
-        .store_tags
+fn game_terms<'a>(
+    game: &'a GameInfo,
+    extra: Option<&'a ExtraInfo>,
+) -> impl Iterator<Item = &'a str> {
+    game.store_tags
         .iter()
         .map(Arc::as_ref)
         .chain(game.genres.iter().map(String::as_str))
@@ -201,6 +203,10 @@ pub(crate) fn matching_theme_keys(game: &GameInfo, extra: Option<&ExtraInfo>) ->
                 .into_iter()
                 .flat_map(|e| e.genres.iter().map(String::as_str)),
         )
+}
+
+pub(crate) fn matching_theme_keys(game: &GameInfo, extra: Option<&ExtraInfo>) -> Vec<&'static str> {
+    let terms: Vec<String> = game_terms(game, extra)
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty())
         .collect();
@@ -265,17 +271,7 @@ pub(crate) fn extract_year(date: &str) -> Option<String> {
 pub(crate) fn collect_tag_pills(game: &GameInfo, extra: Option<&ExtraInfo>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(MAX_TAG_PILLS);
-    for raw in game
-        .store_tags
-        .iter()
-        .map(Arc::as_ref)
-        .chain(game.genres.iter().map(String::as_str))
-        .chain(
-            extra
-                .into_iter()
-                .flat_map(|e| e.genres.iter().map(String::as_str)),
-        )
-    {
+    for raw in game_terms(game, extra) {
         let label = raw.trim();
         if !label.is_empty() && seen.insert(label.to_lowercase()) {
             out.push(label.to_owned());
@@ -328,34 +324,15 @@ fn wiki_hltb_hours(wiki: &WikiInfo) -> Option<u32> {
 
 fn wiki_hltb_tooltip(wiki: &WikiInfo) -> Option<SharedString> {
     let h = wiki.howlongtobeat.as_ref()?;
-    let mut parts = Vec::new();
-    if h.main_story > 0 {
-        parts.push(
-            t_args(
-                "library.shuffle.hltb_main",
-                &[("hours", &h.main_story.to_string())],
-            )
-            .to_string(),
-        );
-    }
-    if h.main_extra > 0 {
-        parts.push(
-            t_args(
-                "library.shuffle.hltb_extra",
-                &[("hours", &h.main_extra.to_string())],
-            )
-            .to_string(),
-        );
-    }
-    if h.completionist > 0 {
-        parts.push(
-            t_args(
-                "library.shuffle.hltb_complete",
-                &[("hours", &h.completionist.to_string())],
-            )
-            .to_string(),
-        );
-    }
+    let parts: Vec<String> = [
+        (h.main_story, "library.shuffle.hltb_main"),
+        (h.main_extra, "library.shuffle.hltb_extra"),
+        (h.completionist, "library.shuffle.hltb_complete"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, key)| t_args(key, &[("hours", &n.to_string())]).to_string())
+    .collect();
     (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")))
 }
 

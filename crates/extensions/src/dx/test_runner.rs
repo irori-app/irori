@@ -35,9 +35,22 @@ const CLOCK: &str = r#"(() => {
 })();
 "#;
 
+fn make_test_host() -> ExtHostManager {
+    match irori_helper_ipc::bin_locate::find_workspace_binary(
+        "irori-ext-host",
+        option_env!("CARGO_BIN_EXE_irori-ext-host"),
+    ) {
+        Ok(path) => ExtHostManager::with_binary_path(path),
+        Err(_) => ExtHostManager::new(),
+    }
+}
+
 pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
     let json = args.iter().any(|arg| arg == "--json");
-    let result = execute(args, ExtHostManager::new());
+    if args.iter().any(|arg| arg == "--matrix") {
+        return run_matrix(args, json);
+    }
+    let result = execute(args, make_test_host());
     let (exit_code, report) = match result {
         Ok(report) => (0, report),
         Err(err) => (1, json!({"ok":false,"error":format!("{err:#}")})),
@@ -68,6 +81,54 @@ pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
         exit_code,
         stdout,
         stderr,
+    })
+}
+
+fn run_matrix(args: &[String], json_mode: bool) -> Result<ExtCliOutput> {
+    let base: Vec<String> = args
+        .iter()
+        .filter(|a| !matches!(a.as_str(), "--matrix" | "--json"))
+        .cloned()
+        .collect();
+    let started = std::time::Instant::now();
+    let (mut scenarios, mut all_ok) = (serde_json::Map::new(), true);
+    for mode in ["normal", "empty", "unavailable", "denied"] {
+        let mut run_args = base.clone();
+        run_args.extend(["--scenario".into(), mode.into()]);
+        let entry = match execute(&run_args, make_test_host()) {
+            Ok(report) => report,
+            Err(err) => {
+                all_ok = false;
+                json!({ "ok": false, "error": format!("{err:#}") })
+            }
+        };
+        scenarios.insert(mode.into(), entry);
+    }
+    let report = json!({
+        "ok": all_ok,
+        "matrix": true,
+        "elapsed_ms": started.elapsed().as_millis(),
+        "scenarios": scenarios
+    });
+    let stdout = if json_mode {
+        format!("{}\n", serde_json::to_string_pretty(&report)?)
+    } else {
+        let lines = report["scenarios"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| format!("  {k}: {}\n", if v["ok"] == true { "ok" } else { "fail" }))
+            .collect::<String>();
+        format!(
+            "Matrix test ({} ms): {}\n{lines}",
+            report["elapsed_ms"],
+            if all_ok { "PASS" } else { "FAIL" }
+        )
+    };
+    Ok(ExtCliOutput {
+        exit_code: i32::from(!all_ok),
+        stdout,
+        stderr: String::new(),
     })
 }
 
@@ -193,12 +254,13 @@ fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
         Box::pin(async move { result })
     }));
     // Use indirect eval to preserve the bundle's own directive prologue.
-    let visual = super::visual::generated(&bundle);
+    let compiled_bundle = super::compile_extension_source(&manifest.entry, &bundle)?;
+    let visual = super::visual::generated(&compiled_bundle);
     let empty = scenario == "empty";
     let source = format!(
         "{}(0,eval)({});",
         CLOCK.replace("__TIME__", &now.to_string()),
-        serde_json::to_string(&bundle)?
+        serde_json::to_string(&compiled_bundle)?
     );
     host.register_extension(DEFAULT_SLOT_ID, manifest.clone(), source);
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -282,6 +344,51 @@ fn mock(
             }
             Ok(json!({"state":"unavailable"}))
         }
+        "host.data.set"
+        | "host.data.set_game"
+        | "host.data.set_many"
+        | "host.data.publish_list"
+            if !ctx.manifest.permissions.data.is_empty() =>
+        {
+            Ok(json!({"ok":true}))
+        }
+        "host.data.read" => Ok(if scenario == "empty" {
+            Value::Null
+        } else {
+            json!(75)
+        }),
+        "host.kv.get" | "host.settings.get" | "host.settings.get_secret" => {
+            Ok(json!({"value":null}))
+        }
+        "host.kv.set" | "host.kv.delete" => Ok(json!({"ok":true})),
+        "host.kv.list" => Ok(json!({"keys":[]})),
+        "host.secrets.has" => Ok(json!({"has":false})),
+        "host.settings.all" => Ok(json!({"values":{}})),
+        "host.achievements.get_set" => Ok(json!({"items":[]})),
+        "host.achievements.set_set" => Ok(json!({"count":3})),
+        "host.achievements.update_live" => Ok(json!({"updated":1,"announced":1})),
+        "host.library.query" => {
+            let items = if scenario == "empty" {
+                json!([])
+            } else {
+                json!([{"key":"steam:440","title":"TF2","playtime_mins":15,"is_installed":true}])
+            };
+            Ok(json!({"total":items.as_array().map_or(0, Vec::len),"items":items}))
+        }
+        "host.library.apply_batch" => Ok(json!({"applied":1,"undo_id":"u-mock"})),
+        "host.library.undo" => Ok(json!({"undone":true,"label":"mock"})),
+        "host.library.undo_list" => Ok(json!({"entries":[]})),
+        "host.smart_categories.create" => Ok(json!({"id":"smart-mock"})),
+        "host.emulators.list" => Ok(
+            json!({"items":[{"id":"snes9x","name":"Snes9x","systems":["snes"],"installed":true}]}),
+        ),
+        "host.ext.capabilities" => {
+            Ok(json!({"version":"1.0.0","data":["momentum"],"commands":["refresh"]}))
+        }
+        "host.ext.run" => Ok(json!({"ok":true})),
+        "host.http.local" => {
+            Ok(json!({"status":200,"headers":{"content-type":"text/html"},"body":""}))
+        }
         method if crate::host_api::library::authorized(&ctx.manifest.permissions, method) => {
             crate::host_api::library::fixture(method, &req.params, scenario)
         }
@@ -358,6 +465,14 @@ async fn exercise(
         let started = std::time::Instant::now();
         let value = host.invoke_hook_for_slot(&key,event,payload,slot_str.as_deref(),Some(timeout),CancellationToken::new())
             .await.with_context(||format!("{} {event}: check registerHook, fixture data and the installed irori-ext-host helper",manifest.entry))?;
+        if event == "ui.surface" && !value.is_null() {
+            crate::ui_slot::surface::parse_surface_frame(
+                &manifest.id,
+                "test",
+                value.clone(),
+                &manifest.permissions.hosts,
+            )?;
+        }
         if let Some(slot) = slot
             && !value.is_null()
         {

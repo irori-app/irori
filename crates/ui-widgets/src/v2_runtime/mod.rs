@@ -18,7 +18,7 @@ use irori_pack_scenes::v2::{
 use irori_ui::models::UserData;
 
 pub use irori_ui::hooks::v2_scene::V2SceneInput;
-pub use render::render_scene;
+pub use render::{render_scene, set_ext_data};
 
 /// Resolved visual properties for a v2 node after matching `VariantRule`s.
 #[derive(Clone, Copy, Debug, PartialEq)]

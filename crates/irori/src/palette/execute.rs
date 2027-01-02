@@ -12,39 +12,48 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         return;
     }
     use PaletteTarget as P;
-    match target {
+    macro_rules! exec_lib {
+        ($($pat:pat => $fn:ident($arg:expr)),+ $(,)?) => {
+            match target {
+                $($pat => { show_library_after(cx, |cx| irori_library::$fn($arg, cx)); return; })+
+                other => other,
+            }
+        };
+    }
+    let target = exec_lib!(
+        P::GroupByStatus(on) => set_groups_by_status(on),
+        P::Install(i) => set_install_filter(i),
+        P::FavouritesOnly(on) => set_favourites_only(on),
+        P::GroupByMode(on) => set_groups_by_mode(on),
+        P::GroupByGenre(on) => set_groups_by_genre(on),
+        P::GroupByCategory(on) => set_groups_by_category(on),
+        P::GroupBy(group) => set_grouping(group),
+        P::LibraryView(l) => set_library_layout(l),
+    );
+    macro_rules! exec_main {
+        ($($(#[$attr:meta])* $pat:pat => $e:expr),+ $(,)?) => {
+            match target { $($(#[$attr])* $pat => { $e; })+ }
+        };
+    }
+    exec_main!(
         P::Open(id) => navigate_clear_addon(Route::Game(id), cx),
         P::OpenGameSettings(id) => navigate_clear_addon(Route::GameSettings(id, "".into()), cx),
-        P::OpenSetting(path) => {
-            let current = irori_ui::nav::navigator(cx).read(cx).current().clone();
-            let route = match current {
-                Route::GameSettings(id, _) if path == "panel.launchPresets" => {
-                    Route::GameSettings(id, "launch".into())
-                }
-                _ => Route::Settings(format!("field:{path}").into()),
-            };
-            navigate_clear_addon(route, cx)
-        }
-        P::ToggleSidebar => window.defer(cx, |w, cx| {
-            w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);
-        }),
+        P::OpenSetting(path) => navigate_clear_addon(match irori_ui::nav::navigator(cx).read(cx).current().clone() {
+            Route::GameSettings(id, _) if path == "panel.launchPresets" => Route::GameSettings(id, "launch".into()),
+            _ => Route::Settings(format!("field:{path}").into()),
+        }, cx),
+        P::ToggleSidebar => window.defer(cx, |w, cx| w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx)),
         P::ToggleFullscreen => window.toggle_fullscreen(),
         P::AddGame => window.defer(cx, |w, cx| {
             #[cfg(feature = "feature-extensions")]
-            irori_extensions_ui::slot_host::placement::add_game(
-                irori_import_dialogs::open_add_game_dialog,
-                w,
-                cx,
-            );
+            irori_extensions_ui::slot_host::placement::add_game(irori_import_dialogs::open_add_game_dialog, w, cx);
             #[cfg(not(feature = "feature-extensions"))]
             irori_import_dialogs::open_add_game_dialog(w, cx);
         }),
         #[cfg(feature = "feature-wine")]
         P::NewWinePrefix => window.defer(cx, irori_wine::open_new_prefix_modal),
         P::ImportGogInstallers => window.defer(cx, irori_game::open_import_installers_dialog),
-        P::ManageCategories => window.defer(cx, |w, cx| {
-            irori_library::open_categories_dialog(None, w, cx)
-        }),
+        P::ManageCategories => window.defer(cx, |w, cx| irori_library::open_categories_dialog(None, w, cx)),
         P::ManageViews => window.defer(cx, irori_library::open_manage_views_dialog),
         P::Route(r) => navigate_clear_addon(r, cx),
         P::StoresTab(tab) => open_stores_tab(tab, cx),
@@ -56,11 +65,9 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::AddEmulator => irori_emulators::open_custom_engine_dialog(None, window, cx),
         #[cfg(feature = "feature-emulators")]
         P::OpenEngine(id, name) => irori_emulators::open_engine(id, name, window, cx),
-        P::OpenLauncher(launcher) => irori_manage::open_launcher(launcher, window, cx),
-        P::LauncherShortcut(launcher) => {
-            irori_manage::launcher_shortcut(launcher, true, window, cx)
-        }
-        P::LauncherWine(launcher) => irori_manage::open_launcher_wine_dialog(launcher, window, cx),
+        P::OpenLauncher(l) => irori_manage::open_launcher(l, window, cx),
+        P::LauncherShortcut(l) => irori_manage::launcher_shortcut(l, true, window, cx),
+        P::LauncherWine(l) => irori_manage::open_launcher_wine_dialog(l, window, cx),
         P::Duplicates => irori_library::open_duplicates_dialog(window, cx),
         P::GettingStarted => irori_onboarding::open_getting_started(window, cx),
         P::Tour => irori_ui_dialogs::tour::start(window, cx),
@@ -74,32 +81,18 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::WorkOffline(offline) => irori_ui::models::set_working_offline(offline, cx),
         P::ViewerMode(on) => irori_ui::models::set_viewer_mode(on, cx),
         #[cfg(feature = "feature-discover")]
-        P::XboxFriends => {
-            irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx);
-        }
+        P::XboxFriends => irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx),
         P::OpenStore(runner) => irori_manage::open_store_in_browser(runner, cx),
         P::LutrisScript => irori_import_dialogs::open_lutris_installer(None, window, cx),
         P::SteamClientLibrary => irori_manage::open_steam_library_dialog(window, cx),
         P::ImportSteamCollections => irori_manage::import_steam_collections(window, cx),
-        P::SteamSilentLaunch(on) => {
-            let b = irori_ui::backend(cx);
-            let setter = b.clone();
-            drop(b.spawn_blocking(move || {
-                setter.settings.update_app(|a| a.steam_silent_launch = on)
-            }));
-        }
+        P::SteamSilentLaunch(on) => { let b = irori_ui::backend(cx); let s = b.clone(); drop(b.spawn_blocking(move || s.settings.update_app(|a| a.steam_silent_launch = on))); },
         P::LaunchBox => irori_library::download_launchbox(window, cx),
-        P::GameActions(_) | P::Back | P::RandomFrom(_) => {}
-        P::View(id) => {
-            crate::sidebar::clear_active_addon_page(cx);
-            irori_library::apply_view(id, cx);
-        }
+        P::GameActions(_) | P::Back | P::RandomFrom(_) => {},
+        P::View(id) => { crate::sidebar::clear_active_addon_page(cx); irori_library::apply_view(id, cx); },
         P::AddFolder => irori_import_dialogs::open_add_folder_dialog(window, cx),
         P::ManageFields => window.defer(cx, irori_library::open_fields_dialog),
-        P::SaveView => {
-            navigate_clear_addon(Route::Library, cx);
-            window.defer(cx, irori_library::open_save_view_dialog);
-        }
+        P::SaveView => { navigate_clear_addon(Route::Library, cx); window.defer(cx, irori_library::open_save_view_dialog); },
         P::RemovePicked => window.defer(cx, irori_library::remove_picked_from_library),
         P::FindPickedArtwork => irori_library::find_picked_artwork(window, cx),
         P::FindLibraryArtwork => irori_library::find_library_artwork(window, cx),
@@ -107,132 +100,86 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::EditPickedMetadata => window.defer(cx, irori_library::edit_picked_metadata),
         P::LinkPickedToSteam => irori_library::link_picked_to_steam(window, cx),
         P::SaveClip => crate::save_clip(&irori_ui::backend(cx)),
-        P::Downloads(command) => irori_downloads::run_download_command(command, window, cx),
+        P::Downloads(cmd) => irori_downloads::run_download_command(cmd, window, cx),
         P::InterfaceSize(step) => irori_ui::theme::change_interface_size(step, cx),
         P::Feedback(way) => irori_settings::feedback::open(way, window, cx).detach(),
-        P::LatestCrashReport(path) => window.defer(cx, move |w, cx| {
-            irori_settings::open_crash_report_sheet(path, w, cx)
-        }),
-        P::AppUpdate { ready: true } => {
-            irori_ui::app_update::restart_into_update(window, cx).detach()
-        }
-        P::AppUpdate { ready: false } => {
-            irori_ui::app_update::install_update(cx);
-            navigate_clear_addon(Route::Downloads, cx);
-        }
+        P::LatestCrashReport(p) => window.defer(cx, move |w, cx| irori_settings::open_crash_report_sheet(p, w, cx)),
+        P::AppUpdate { ready: true } => irori_ui::app_update::restart_into_update(window, cx).detach(),
+        P::AppUpdate { ready: false } => { irori_ui::app_update::install_update(cx); navigate_clear_addon(Route::Downloads, cx); },
         P::AppUpdateTerminal => irori_ui::app_update::run_update_in_terminal(window, cx),
         #[cfg(feature = "feature-extensions")]
-        P::ExtensionCommand(action) => {
-            irori_extensions_ui::slot_host::run_palette_command(action, window, cx)
-        }
+        P::ExtensionCommand(a) => irori_extensions_ui::slot_host::run_palette_command(a, window, cx),
         #[cfg(feature = "feature-extensions")]
-        P::ExtensionCollection(preset) => {
-            if !irori_ui::models::viewer_mode(cx) {
-                show_library_after(cx, |cx| {
-                    super::collection_presets::toggle_collection_preset(preset, cx)
-                });
-            }
-        }
-        P::OpenAddons => {
-            irori_manage::request_stores_tab("addons", cx);
-            navigate_clear_addon(Route::Stores, cx);
-        }
+        P::ExtensionSearchItem(it) => irori_extensions_ui::slot_host::search_bridge::run_search_item_command(it, window, cx),
+        #[cfg(feature = "feature-extensions")]
+        P::ExtensionCollection(preset) => if !irori_ui::models::viewer_mode(cx) { show_library_after(cx, |cx| super::collection_presets::toggle_collection_preset(preset, cx)); },
+        P::OpenAddons => open_stores_tab("addons", cx),
         #[cfg(feature = "feature-extensions")]
         P::ToggleTrialCompare => run_trial_compare(window, cx),
         #[cfg(feature = "feature-extensions")]
-        P::DiscardTrial => {
-            let apply = irori_ui::hooks::pack_apply_callbacks(cx);
-            irori_extensions_ui::trial_bar::trigger_discard_trial(apply, window, cx);
-        }
-        P::GroupByStatus(on) => {
-            show_library_after(cx, |cx| irori_library::set_groups_by_status(on, cx))
-        }
-        P::Install(install) => {
-            show_library_after(cx, |cx| irori_library::set_install_filter(install, cx))
-        }
-        P::FavouritesOnly(on) => {
-            show_library_after(cx, |cx| irori_library::set_favourites_only(on, cx))
-        }
-        P::Hidden(mode) => {
-            navigate_clear_addon(Route::Library, cx);
-            window.defer(cx, move |w, cx| irori_library::set_hidden_mode(mode, w, cx));
-        }
+        P::DiscardTrial => irori_extensions_ui::trial_bar::trigger_discard_trial(irori_ui::hooks::pack_apply_callbacks(cx), window, cx),
+        P::Hidden(mode) => { navigate_clear_addon(Route::Library, cx); window.defer(cx, move |w, cx| irori_library::set_hidden_mode(mode, w, cx)); },
         P::LockHidden => irori_ui_dialogs::hidden_lock::lock(cx),
         P::HiddenPin => irori_ui_dialogs::hidden_lock::open_pin_dialog(window, cx),
-        P::GroupByMode(on) => {
-            show_library_after(cx, |cx| irori_library::set_groups_by_mode(on, cx))
-        }
-        P::GroupByGenre(on) => {
-            show_library_after(cx, |cx| irori_library::set_groups_by_genre(on, cx))
-        }
-        P::GroupByCategory(on) => {
-            show_library_after(cx, |cx| irori_library::set_groups_by_category(on, cx))
-        }
-        P::GroupBy(group) => show_library_after(cx, |cx| irori_library::set_grouping(group, cx)),
         P::Category(category) => irori_library::show_category(category, cx),
-        P::NewSmartCategory => {
-            navigate_clear_addon(Route::Library, cx);
-            window.defer(cx, |w, cx| {
-                irori_library::open_collection_dialog(None, w, cx)
-            });
-        }
-        P::LibraryView(layout) => {
-            show_library_after(cx, |cx| irori_library::set_library_layout(layout, cx))
-        }
+        P::NewSmartCategory => { navigate_clear_addon(Route::Library, cx); window.defer(cx, |w, cx| irori_library::open_collection_dialog(None, w, cx)); },
         P::LibraryLook => window.defer(cx, |_, cx| irori_library::open_look(cx)),
         #[cfg(feature = "services-backups")]
         P::BackUp => run_backup_or_sync(false, window, cx),
         #[cfg(feature = "services-backups")]
         P::Sync => run_backup_or_sync(true, window, cx),
         game_target => run_game_target(game_target, window, cx),
-    }
+    );
 }
 
 fn run_game_target(target: PaletteTarget, window: &mut Window, cx: &mut App) {
     use PaletteTarget as P;
     use irori_ui::prefix_backup as pb;
-    let d = |id, f: fn(irori_core::GameId, &mut Window, &mut App), w: &mut Window, cx: &mut App| {
-        w.defer(cx, move |w, cx| f(id, w, cx));
-    };
-    match target {
-        P::Play(id) => crate::shell::launch_game(id, window, cx),
-        P::CancelLaunch(id) => drop(irori_ui::backend(cx).cancel_launch(&id)),
-        P::BackToGame(id) => irori_ui::game_window::back_to_game(id, window, cx),
-        P::Stop(id) => irori_game::ops::stop(&id, window, cx).detach(),
-        P::StorePage(r, url) => irori_ui::hooks::open_store_page(r, url, window, cx),
-        P::Favourite(id, on) => irori_game::ops::set_favourite(&id, on, cx),
-        P::Hide(id, on) => irori_game::ops::set_hidden(&id, on, cx),
-        P::OpenFolder(id) => irori_game::ops::open_install_folder(&id, window, cx),
-        P::CapturesFolder(id) => irori_game::ops::open_captures_folder(&id, window, cx),
-        P::PlayStatus(id, s) => irori_ui::play_status::set(&id, s, cx),
-        P::SyncSaves(id) => irori_game::sync_saves_now(&id, window, cx),
-        P::Trailer(id) => irori_ui_dialogs::trailer::toggle_trailer(&id, cx),
-        P::EditMetadata(id) => window.defer(cx, move |w, cx| {
-            irori_library::open_edit_game_dialog_tab(&id, irori_library::EditTab::Details, w, cx)
-        }),
-        P::BackUpSaves(id) => irori_ui::save_backups::back_up_now(&id, window, cx),
-        P::SaveBackups(id) => irori_ui::save_backups::open_save_backups_sheet(id, window, cx),
-        P::Troubleshoot(id) => irori_game::open_diagnostics(id, window, cx),
-        P::GraphicsMods(id) => irori_game::ops::open_settings(&id, "reshade", cx),
-        P::Optiscaler(id) => irori_game::ops::open_settings(&id, "optiscaler", cx),
-        P::UserAction(id, i) => irori_ui::user_actions::run(id, i, window, cx),
-        P::EditActions(id) => irori_ui::user_actions::edit(&id, cx),
-        P::SteamLink(id) => d(id, irori_game::open_steam_link_dialog, window, cx),
-        P::GameLinks(id) => d(id, irori_game::open_links_dialog, window, cx),
-        P::DetailRows(id) => d(id, irori_game::open_game_detail_rows_dialog, window, cx),
-        P::PinGame(id, on) => set_game_pinned(id, on, cx),
-        P::ManageMods(id) => open_game_mods_sheet(id, window, cx),
-        P::BrowseMods(id) => irori_ui::hooks::open_mod_store(id, window, cx),
-        P::MoveToPrefix(id) => d(id, irori_ui::hooks::open_move_to_prefix, window, cx),
-        P::BackupPrefix(id) => d(id, pb::open_backup_game_prefix_dialog, window, cx),
-        P::PrefixSnapshots(id) => d(id, pb::open_game_prefix_snapshots_dialog, window, cx),
-        P::EditPlaytime(id) => d(id, irori_game::open_playtime_dialog, window, cx),
-        P::InstallCopy(id) => window.defer(cx, move |w, cx| irori_game::ops::install(&id, w, cx)),
-        P::PlayAsPcGame(id) => irori_import_dialogs::open_play_as_pc_game_dialog(&id, window, cx),
-        P::AddToSteam(id) => irori_game::ops::add_shortcuts(&id, true, window, cx).detach(),
-        P::RemoveFromSteam(id) => irori_game::ops::remove_from_steam(&id, window, cx).detach(),
-        _ => {}
+    macro_rules! gexec {
+        ($($pat:pat => $kind:ident($($arg:tt)*)),+ $(,)?) => {
+            match target { $($pat => { gexec!(@a $kind; $($arg)*); })+ _ => {} }
+        };
+        (@a def; $id:expr, $f:path) => { window.defer(cx, move |w, cx| $f($id, w, cx)) };
+        (@a raw; $e:expr) => { $e };
     }
+    gexec!(
+        P::Play(id) => raw(crate::shell::launch_game(id, window, cx)),
+        P::CancelLaunch(id) => raw({
+            irori_ui::backend(cx).cancel_launch(&id);
+        }),
+        P::BackToGame(id) => raw(irori_ui::game_window::back_to_game(id, window, cx)),
+        P::Stop(id) => raw(irori_game::ops::stop(&id, window, cx).detach()),
+        P::StorePage(r, u) => raw(irori_ui::hooks::open_store_page(r, u, window, cx)),
+        P::Favourite(id, on) => raw(irori_game::ops::set_favourite(&id, on, cx)),
+        P::Hide(id, on) => raw(irori_game::ops::set_hidden(&id, on, cx)),
+        P::OpenFolder(id) => raw(irori_game::ops::open_install_folder(&id, window, cx)),
+        P::CapturesFolder(id) => raw(irori_game::ops::open_captures_folder(&id, window, cx)),
+        P::PlayStatus(id, s) => raw(irori_ui::play_status::set(&id, s, cx)),
+        P::SyncSaves(id) => raw(irori_game::sync_saves_now(&id, window, cx)),
+        P::Trailer(id) => raw(irori_ui_dialogs::trailer::toggle_trailer(&id, cx)),
+        P::EditMetadata(id) => raw(window.defer(cx, move |w, cx| irori_library::open_edit_game_dialog_tab(&id, irori_library::EditTab::Details, w, cx))),
+        P::BackUpSaves(id) => raw(irori_ui::save_backups::back_up_now(&id, window, cx)),
+        P::SaveBackups(id) => raw(irori_ui::save_backups::open_save_backups_sheet(id, window, cx)),
+        P::Troubleshoot(id) => raw(irori_game::open_diagnostics(id, window, cx)),
+        P::GraphicsMods(id) => raw(irori_game::ops::open_settings(&id, "reshade", cx)),
+        P::Optiscaler(id) => raw(irori_game::ops::open_settings(&id, "optiscaler", cx)),
+        P::UserAction(id, i) => raw(irori_ui::user_actions::run(id, i, window, cx)),
+        P::EditActions(id) => raw(irori_ui::user_actions::edit(&id, cx)),
+        P::SteamLink(id) => def(id, irori_game::open_steam_link_dialog),
+        P::GameLinks(id) => def(id, irori_game::open_links_dialog),
+        P::DetailRows(id) => def(id, irori_game::open_game_detail_rows_dialog),
+        P::PinGame(id, on) => raw(set_game_pinned(id, on, cx)),
+        P::ManageMods(id) => raw(open_game_mods_sheet(id, window, cx)),
+        P::BrowseMods(id) => raw(irori_ui::hooks::open_mod_store(id, window, cx)),
+        P::MoveToPrefix(id) => def(id, irori_ui::hooks::open_move_to_prefix),
+        P::BackupPrefix(id) => def(id, pb::open_backup_game_prefix_dialog),
+        P::PrefixSnapshots(id) => def(id, pb::open_game_prefix_snapshots_dialog),
+        P::EditPlaytime(id) => def(id, irori_game::open_playtime_dialog),
+        P::InstallCopy(id) => raw(window.defer(cx, move |w, cx| irori_game::ops::install(&id, w, cx))),
+        P::PlayAsPcGame(id) => raw(irori_import_dialogs::open_play_as_pc_game_dialog(&id, window, cx)),
+        P::AddToSteam(id) => raw(irori_game::ops::add_shortcuts(&id, true, window, cx).detach()),
+        P::RemoveFromSteam(id) => raw(irori_game::ops::remove_from_steam(&id, window, cx).detach()),
+    );
 }
 
 #[cfg(feature = "services-backups")]

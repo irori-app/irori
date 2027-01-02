@@ -119,15 +119,17 @@ pub(crate) fn resolve(
                 .text_xs()
                 .children(INSTALL_COMMANDS.map(|c| div().child(c)))
         });
-        let settings_id = id.clone();
-        let setup_id = id.clone();
-        let setup_params = params.clone();
-        let unsandboxed_id = id.clone();
-        let unsandboxed_params = LaunchParams {
-            sandbox: Some(SandboxSettings::default()),
-            ..params.clone()
+        let settings_btn = |primary: bool| {
+            let sid = id.clone();
+            let b = Button::new("sandbox-problem-settings")
+                .debug_selector(|| "sandbox-problem-settings".into())
+                .label(t("ui.sandbox.settings"))
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    navigate(Route::GameSettings(sid.clone(), "launch".into()), cx);
+                });
+            if primary { b.primary() } else { b.outline() }
         };
-        let unsandboxed_title = title.clone();
         let mut footer = DialogFooter::new().child(
             Button::new("sandbox-problem-close")
                 .ghost()
@@ -135,83 +137,41 @@ pub(crate) fn resolve(
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         );
         if is_external_launcher {
-            footer = footer
-                .child(
-                    Button::new("sandbox-problem-settings")
-                        .debug_selector(|| "sandbox-problem-settings".into())
-                        .outline()
-                        .label(t("ui.sandbox.settings"))
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            navigate(
-                                Route::GameSettings(settings_id.clone(), "launch".into()),
-                                cx,
-                            );
-                        }),
-                )
-                .child(
-                    Button::new("sandbox-problem-run-unsandboxed")
-                        .debug_selector(|| "sandbox-problem-run-unsandboxed".into())
-                        .primary()
-                        .label(t("ui.sandbox.run_without_sandbox"))
-                        .on_click(move |_, window, cx| {
-                            let id = unsandboxed_id.clone();
-                            let params = unsandboxed_params.clone();
-                            let title = unsandboxed_title.clone();
-                            let handle = window.window_handle();
-                            window.close_dialog(cx);
-                            cx.defer(move |cx| {
-                                let _ = handle.update(cx, |_, window, cx| {
-                                    crate::save_conflict::play_again(
-                                        id, params, &title, window, cx,
-                                    );
-                                });
-                            });
-                        }),
-                );
-        } else if can_setup_windows {
-            footer = footer
-                .child(
-                    Button::new("sandbox-problem-settings")
-                        .outline()
-                        .label(t("ui.sandbox.settings"))
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            navigate(
-                                Route::GameSettings(settings_id.clone(), "launch".into()),
-                                cx,
-                            );
-                        }),
-                )
-                .child(
-                    Button::new("sandbox-problem-setup")
-                        .debug_selector(|| "sandbox-problem-setup".into())
-                        .primary()
-                        .label(t("ui.sandbox.setup_action"))
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            setup_windows_then_play(
-                                setup_id.clone(),
-                                setup_params.clone(),
-                                window,
-                                cx,
-                            );
-                        }),
-                );
-        } else {
-            footer = footer.child(
-                Button::new("sandbox-problem-settings")
-                    .debug_selector(|| "sandbox-problem-settings".into())
+            let (uid, utitle) = (id.clone(), title.clone());
+            let uparams = LaunchParams {
+                sandbox: Some(SandboxSettings::default()),
+                ..params.clone()
+            };
+            footer = footer.child(settings_btn(false)).child(
+                Button::new("sandbox-problem-run-unsandboxed")
+                    .debug_selector(|| "sandbox-problem-run-unsandboxed".into())
                     .primary()
-                    .label(t("ui.sandbox.settings"))
+                    .label(t("ui.sandbox.run_without_sandbox"))
                     .on_click(move |_, window, cx| {
+                        let (id, params, title) = (uid.clone(), uparams.clone(), utitle.clone());
+                        let handle = window.window_handle();
                         window.close_dialog(cx);
-                        navigate(
-                            Route::GameSettings(settings_id.clone(), "launch".into()),
-                            cx,
-                        );
+                        cx.defer(move |cx| {
+                            let _ = handle.update(cx, |_, window, cx| {
+                                crate::save_conflict::play_again(id, params, &title, window, cx);
+                            });
+                        });
                     }),
             );
+        } else if can_setup_windows {
+            let (sid, sparams) = (id.clone(), params.clone());
+            footer = footer.child(settings_btn(false)).child(
+                Button::new("sandbox-problem-setup")
+                    .debug_selector(|| "sandbox-problem-setup".into())
+                    .primary()
+                    .label(t("ui.sandbox.setup_action"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        setup_windows_then_play(sid.clone(), sparams.clone(), window, cx);
+                    }),
+            );
+        } else {
+            footer = footer.child(settings_btn(true));
         }
         let detail_view = detail.map(|d| {
             if is_external_launcher {

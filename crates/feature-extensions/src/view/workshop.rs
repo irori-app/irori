@@ -198,14 +198,14 @@ pub(super) fn open_studio(
         },
         Rc::new(move |_, _| view.clone().into_any_element()),
         Some(Rc::new(|_, cx| {
-            let close = CapsuleBtn::outline("studio-close", t("settings.addons.action.close"))
-                .debug("studio-close")
-                .on_press(|_, w, cx| w.close_dialog(cx));
             modal_footer(
                 None,
                 vec![
                     crate::help::button(crate::help::Topic::Badge),
-                    close.into_any_element(),
+                    irori_ui::components::close_modal_button(
+                        "studio-close",
+                        t("settings.addons.action.close"),
+                    ),
                 ],
                 cx,
             )
@@ -227,17 +227,11 @@ impl Studio {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.spawn_blocking(job).await? });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = task.await;
-            if let Err(e) = this.update(cx, move |s, cx| {
-                s.busy = false;
-                s.result = Some(result);
-                cx.notify();
-            }) {
-                tracing::debug!("extension studio closed: {e:#}");
-            }
-        })
-        .detach();
+        irori_ui::state::complete_in(w, cx, task, |s, result, _, cx| {
+            s.busy = false;
+            s.result = Some(result);
+            cx.notify();
+        });
     }
     fn load_project(
         &mut self,
@@ -276,18 +270,13 @@ impl Studio {
             t("settings.addons.picker.folder_prompt"),
             cx,
         );
-        cx.spawn_in(w, async move |this, cx| {
-            if let Some(path) = rx.await
-                && let Err(e) = this.update_in(cx, move |s, w, cx| {
-                    if !s.busy {
-                        s.load_project(move || Project::read(path, None), w, cx);
-                    }
-                })
+        irori_ui::state::complete_in(w, cx, rx, |s, path, w, cx| {
+            if let Some(path) = path
+                && !s.busy
             {
-                tracing::debug!("Project window closed: {e:#}");
+                s.load_project(move || Project::read(path, None), w, cx);
             }
-        })
-        .detach();
+        });
     }
     fn choose_path(&mut self, pack: bool, w: &mut Window, cx: &mut Context<Self>) {
         let kind = self.kind;
@@ -303,37 +292,32 @@ impl Studio {
                 .map_or("community.lantern", |v| v.2)
         };
         let rx = cx.prompt_for_new_path(Path::new("."), Some(name));
-        cx.spawn_in(w, async move |this, cx| {
-            let Ok(Ok(Some(path))) = rx.await else { return };
-            if let Err(e) = this.update_in(cx, move |s, w, cx| {
-                if s.busy {
-                    return;
-                }
-                if pack {
-                    if let Some(p) = s.active_project() {
-                        let dir = p.path.clone();
-                        let lab = s.lab.clone();
-                        s.work(move || lab.pack(&dir, &path), w, cx);
-                    }
-                } else {
-                    s.load_project(
-                        move || {
-                            if let Some(recipe) = recipe {
-                                recipe.save_as(&path)?;
-                            } else {
-                                dx::projects::create_project(&path, kind)?;
-                            }
-                            Project::read(path, None)
-                        },
-                        w,
-                        cx,
-                    );
-                }
-            }) {
-                tracing::debug!("Studio closed: {e:#}");
+        irori_ui::state::complete_in(w, cx, rx, move |s, res, w, cx| {
+            let Ok(Ok(Some(path))) = res else { return };
+            if s.busy {
+                return;
             }
-        })
-        .detach();
+            if pack {
+                if let Some(p) = s.active_project() {
+                    let dir = p.path.clone();
+                    let lab = s.lab.clone();
+                    s.work(move || lab.pack(&dir, &path), w, cx);
+                }
+            } else {
+                s.load_project(
+                    move || {
+                        if let Some(recipe) = recipe {
+                            recipe.save_as(&path)?;
+                        } else {
+                            dx::projects::create_project(&path, kind)?;
+                        }
+                        Project::read(path, None)
+                    },
+                    w,
+                    cx,
+                );
+            }
+        });
     }
     fn active_project(&self) -> Option<&Project> {
         self.project.as_ref().filter(|p| {
@@ -405,11 +389,38 @@ impl Render for Studio {
                 cx.notify();
             })));
         }
-        toolbar = toolbar.child(
-            CapsuleBtn::ghost("project-open", t("settings.addons.workshop.open"))
-                .off(self.busy)
-                .on_press(cx.listener(|s, _, w, cx| s.open_project(w, cx))),
-        );
+        toolbar = toolbar
+            .child(
+                CapsuleBtn::ghost("project-open", t("settings.addons.workshop.open"))
+                    .off(self.busy)
+                    .on_press(cx.listener(|s, _, w, cx| s.open_project(w, cx))),
+            )
+            .child(
+                CapsuleBtn::ghost("project-ai-ctx", t("settings.addons.workshop.ai_context"))
+                    .btn_icon(IconName::Sparkles)
+                    .debug("project-ai-ctx")
+                    .off(self.busy)
+                    .on_press(cx.listener(|s, _, w, cx| {
+                        let kind = match s.kind {
+                            Kind::UiSlot => "ui-slot",
+                            Kind::Collection => "collection",
+                            Kind::Artwork => "artwork",
+                            Kind::StoreAdapter => "store-adapter",
+                            Kind::General => "general",
+                        };
+                        if let Ok(out) =
+                            dx::run_ext_cli(&["ai-context".into(), "--kind".into(), kind.into()])
+                            && !out.stdout.is_empty()
+                        {
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(out.stdout));
+                            irori_ui::toast::notify_success(
+                                t("settings.addons.workshop.ai_context_copied"),
+                                w,
+                                cx,
+                            );
+                        }
+                    })),
+            );
         let save = CapsuleBtn::outline(
             "project-create",
             t(if self.visual {
@@ -567,31 +578,5 @@ fn draft_report(recipe: &Recipe, sample: &str) -> Result<Report> {
 }
 
 #[cfg(test)]
-mod draft_tests {
-    use super::*;
-    #[test]
-    #[ignore = "run alongside the packaged irori-ext-host helper"]
-    fn studio_runs_unsigned_drafts_with_custom_json() {
-        let mut recipe = Recipe::studio();
-        recipe.title = "Demo".into();
-        for layout in [
-            Layout::Panel,
-            Layout::Collection,
-            Layout::Badge,
-            Layout::Request,
-            Layout::Import,
-        ] {
-            recipe.select(layout);
-            let sample = r#"{"data":{"score":78,"title":"Cloud city"}}"#;
-            let report = draft_report(&recipe, sample).unwrap();
-            assert!(report.archive.is_none());
-            if layout == Layout::Request {
-                assert!(report.display.contains("78"));
-            }
-            if layout == Layout::Import {
-                assert!(report.display.contains("Cloud city"));
-            }
-            assert!(!report.safe.contains("Cloud city"));
-        }
-    }
-}
+#[path = "workshop_draft_tests.rs"]
+mod draft_tests;

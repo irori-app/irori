@@ -23,96 +23,80 @@ impl Group {
     pub const ALL: [Group; 4] = [Group::Library, Group::Play, Group::Details, Group::Yours];
 
     pub fn label(self) -> SharedString {
-        t(match self {
-            Group::Library => "library.smart.group.library",
-            Group::Play => "library.smart.group.play",
-            Group::Details => "library.smart.group.details",
-            Group::Yours => "library.smart.group.yours",
-        })
+        match self {
+            Group::Library => t("library.smart.group.library"),
+            Group::Play => t("library.smart.group.play"),
+            Group::Details => t("library.smart.group.details"),
+            Group::Yours => t("library.smart.group.yours"),
+        }
     }
 }
 
-/// The kinds of rule the editor offers, in its list's order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Store,
-    Installed,
-    Update,
-    Size,
-    Offline,
-    DateAdded,
-    Copies,
-    System,
-    ExoCollection,
-    RetroAchievementsSupported,
-    Prefix,
-    Query,
-    Playtime,
-    TimesPlayed,
-    AverageSession,
-    LastPlayed,
-    FirstPlayed,
-    Hltb,
-    HltbProgress,
-    HasAchievements,
-    AchievementStatus,
-    ReleaseYear,
-    Score,
-    Genre,
-    Tags,
-    Mode,
-    AgeRating,
-    Developer,
-    Publisher,
-    Controller,
-    Status,
-    Favourite,
-    Rating,
-    Category,
-    Hidden,
-    Notes,
+macro_rules! define_kinds {
+    ($($v:ident => ($pat:pat, $lbl:expr, $init:expr)),+ $(,)?) => {
+        /// The kinds of rule the editor offers, in its list's order.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Kind { $($v),+ }
+
+        impl Kind {
+            pub const ALL: [Kind; 36] = [$(Kind::$v),+];
+
+            pub fn of(rule: &Rule) -> Kind {
+                match rule { $($pat => Kind::$v),+ }
+            }
+
+            pub fn label(self) -> SharedString {
+                match self { $(Kind::$v => $lbl),+ }
+            }
+
+            /// A new row of this kind, before the user picks its values.
+            pub(crate) fn new_rule(self) -> Rule {
+                match self { $(Kind::$v => $init),+ }
+            }
+        }
+    };
+}
+
+define_kinds! {
+    Store => (Rule::Store { .. }, t("library.smart.rule.store"), Rule::Store { stores: BTreeSet::new() }),
+    Installed => (Rule::Installed { .. }, t("library.smart.rule.installed"), Rule::Installed { installed: true }),
+    Update => (Rule::Update {}, t("library.smart.rule.update"), Rule::Update {}),
+    Size => (Rule::Size { .. }, t("library.smart.rule.size"), Rule::Size { min_gib: None, max_gib: None }),
+    Offline => (Rule::Offline {}, t("library.smart.rule.offline"), Rule::Offline {}),
+    DateAdded => (Rule::DateAdded { .. }, t("library.smart.rule.date_added"), Rule::DateAdded { min_days: None, max_days: None }),
+    Copies => (Rule::Copies {}, t("library.smart.rule.copies"), Rule::Copies {}),
+    System => (Rule::System { .. }, t("library.smart.rule.system"), Rule::System { systems: BTreeSet::new() }),
+    ExoCollection => (Rule::ExoCollection { .. }, t("library.smart.rule.exo_collection"), Rule::ExoCollection { collections: BTreeSet::new() }),
+    RetroAchievementsSupported => (Rule::RetroAchievementsSupported {}, t("library.smart.rule.ra_supported"), Rule::RetroAchievementsSupported {}),
+    Prefix => (Rule::Prefix { .. }, t("library.smart.rule.prefix"), Rule::Prefix { prefix: String::new() }),
+    Query => (Rule::Query { .. }, t("library.smart.rule.query"), Rule::Query { query: String::new() }),
+    Playtime => (Rule::Playtime { .. }, t("library.smart.rule.playtime"), Rule::Playtime { min_minutes: None, max_minutes: None }),
+    TimesPlayed => (Rule::TimesPlayed { .. }, t("library.smart.rule.times_played"), Rule::TimesPlayed { min: None, max: None }),
+    AverageSession => (Rule::AverageSession { .. }, t("library.smart.rule.average_session"), Rule::AverageSession { min_minutes: None, max_minutes: None }),
+    LastPlayed => (Rule::LastPlayed { .. }, t("library.smart.rule.last_played"), Rule::LastPlayed { min_days: None, max_days: None }),
+    FirstPlayed => (Rule::FirstPlayed { .. }, t("library.smart.rule.first_played"), Rule::FirstPlayed { min_days: None, max_days: None }),
+    Hltb => (Rule::Hltb { .. }, t("library.smart.rule.hltb"), Rule::Hltb { min_hours: None, max_hours: None }),
+    HltbProgress => (Rule::HltbProgress { .. }, t("library.smart.rule.hltb_progress"), Rule::HltbProgress { min_percent: None, max_percent: None }),
+    HasAchievements => (Rule::HasAchievements {}, t("library.smart.rule.has_achievements"), Rule::HasAchievements {}),
+    AchievementStatus => (Rule::AchievementStatus { .. }, t("library.smart.rule.achievement_status"), Rule::AchievementStatus { statuses: BTreeSet::new() }),
+    ReleaseYear => (Rule::ReleaseYear { .. }, t("library.smart.rule.release_year"), Rule::ReleaseYear { min_year: None, max_year: None }),
+    Score => (Rule::Score { .. }, t("library.smart.rule.score"), Rule::Score { min_score: None, max_score: None }),
+    Genre => (Rule::Genre { .. }, t("library.smart.rule.genre"), Rule::Genre { genres: Vec::new() }),
+    Tags => (Rule::Tags { .. }, t("library.smart.rule.tags"), Rule::Tags { tags: Vec::new() }),
+    Mode => (Rule::Mode { .. }, t("library.smart.rule.mode"), Rule::Mode { modes: BTreeSet::new() }),
+    AgeRating => (Rule::AgeRating { .. }, t("library.smart.rule.age_rating"), Rule::AgeRating { max_age: 12, include_unrated: false }),
+    Developer => (Rule::Developer { .. }, t("library.smart.rule.developer"), Rule::Developer { names: Vec::new() }),
+    Publisher => (Rule::Publisher { .. }, t("library.smart.rule.publisher"), Rule::Publisher { names: Vec::new() }),
+    Controller => (Rule::Controller { .. }, t("library.smart.rule.controller"), Rule::Controller { full: false }),
+    Status => (Rule::Status { .. }, t("library.smart.rule.status"), Rule::Status { statuses: BTreeSet::new() }),
+    Favourite => (Rule::Favourite {}, t("library.smart.rule.favourite"), Rule::Favourite {}),
+    Rating => (Rule::Rating { .. }, t("library.smart.rule.rating"), Rule::Rating { min_stars: None, max_stars: None }),
+    Category => (Rule::Category { .. }, t("library.smart.rule.category"), Rule::Category { names: BTreeSet::new() }),
+    Hidden => (Rule::Hidden {}, t("library.smart.rule.hidden"), Rule::Hidden {}),
+    Notes => (Rule::Notes {}, t("library.smart.rule.notes"), Rule::Notes {}),
 }
 
 impl Kind {
-    pub const ALL: [Kind; 36] = [
-        Kind::Store,
-        Kind::Installed,
-        Kind::Update,
-        Kind::Size,
-        Kind::Offline,
-        Kind::DateAdded,
-        Kind::Copies,
-        Kind::System,
-        Kind::ExoCollection,
-        Kind::RetroAchievementsSupported,
-        Kind::Prefix,
-        Kind::Query,
-        Kind::Playtime,
-        Kind::TimesPlayed,
-        Kind::AverageSession,
-        Kind::LastPlayed,
-        Kind::FirstPlayed,
-        Kind::Hltb,
-        Kind::HltbProgress,
-        Kind::HasAchievements,
-        Kind::AchievementStatus,
-        Kind::ReleaseYear,
-        Kind::Score,
-        Kind::Genre,
-        Kind::Tags,
-        Kind::Mode,
-        Kind::AgeRating,
-        Kind::Developer,
-        Kind::Publisher,
-        Kind::Controller,
-        Kind::Status,
-        Kind::Favourite,
-        Kind::Rating,
-        Kind::Category,
-        Kind::Hidden,
-        Kind::Notes,
-    ];
-
     pub fn group(self) -> Group {
         if (self as usize) <= Self::Query as usize {
             Group::Library
@@ -122,187 +106,6 @@ impl Kind {
             Group::Details
         } else {
             Group::Yours
-        }
-    }
-
-    pub fn of(rule: &Rule) -> Kind {
-        match rule {
-            Rule::Store { .. } => Kind::Store,
-            Rule::Installed { .. } => Kind::Installed,
-            Rule::Status { .. } => Kind::Status,
-            Rule::Playtime { .. } => Kind::Playtime,
-            Rule::LastPlayed { .. } => Kind::LastPlayed,
-            Rule::Hltb { .. } => Kind::Hltb,
-            Rule::Mode { .. } => Kind::Mode,
-            Rule::Tags { .. } => Kind::Tags,
-            Rule::Genre { .. } => Kind::Genre,
-            Rule::AgeRating { .. } => Kind::AgeRating,
-            Rule::System { .. } => Kind::System,
-            Rule::ExoCollection { .. } => Kind::ExoCollection,
-            Rule::Category { .. } => Kind::Category,
-            Rule::Favourite {} => Kind::Favourite,
-            Rule::Query { .. } => Kind::Query,
-            Rule::DateAdded { .. } => Kind::DateAdded,
-            Rule::ReleaseYear { .. } => Kind::ReleaseYear,
-            Rule::Rating { .. } => Kind::Rating,
-            Rule::Score { .. } => Kind::Score,
-            Rule::Size { .. } => Kind::Size,
-            Rule::Update {} => Kind::Update,
-            Rule::Offline {} => Kind::Offline,
-            Rule::TimesPlayed { .. } => Kind::TimesPlayed,
-            Rule::AverageSession { .. } => Kind::AverageSession,
-            Rule::FirstPlayed { .. } => Kind::FirstPlayed,
-            Rule::HltbProgress { .. } => Kind::HltbProgress,
-            Rule::Hidden {} => Kind::Hidden,
-            Rule::Notes {} => Kind::Notes,
-            Rule::Developer { .. } => Kind::Developer,
-            Rule::Publisher { .. } => Kind::Publisher,
-            Rule::Copies {} => Kind::Copies,
-            Rule::Controller { .. } => Kind::Controller,
-            Rule::HasAchievements {} => Kind::HasAchievements,
-            Rule::AchievementStatus { .. } => Kind::AchievementStatus,
-            Rule::RetroAchievementsSupported {} => Kind::RetroAchievementsSupported,
-            Rule::Prefix { .. } => Kind::Prefix,
-        }
-    }
-
-    pub fn label(self) -> SharedString {
-        t(match self {
-            Kind::Store => "library.smart.rule.store",
-            Kind::Installed => "library.smart.rule.installed",
-            Kind::Status => "library.smart.rule.status",
-            Kind::Playtime => "library.smart.rule.playtime",
-            Kind::LastPlayed => "library.smart.rule.last_played",
-            Kind::Hltb => "library.smart.rule.hltb",
-            Kind::Mode => "library.smart.rule.mode",
-            Kind::Tags => "library.smart.rule.tags",
-            Kind::Genre => "library.smart.rule.genre",
-            Kind::AgeRating => "library.smart.rule.age_rating",
-            Kind::System => "library.smart.rule.system",
-            Kind::ExoCollection => "library.smart.rule.exo_collection",
-            Kind::Category => "library.smart.rule.category",
-            Kind::Favourite => "library.smart.rule.favourite",
-            Kind::Query => "library.smart.rule.query",
-            Kind::DateAdded => "library.smart.rule.date_added",
-            Kind::ReleaseYear => "library.smart.rule.release_year",
-            Kind::Rating => "library.smart.rule.rating",
-            Kind::Score => "library.smart.rule.score",
-            Kind::Size => "library.smart.rule.size",
-            Kind::Update => "library.smart.rule.update",
-            Kind::Offline => "library.smart.rule.offline",
-            Kind::TimesPlayed => "library.smart.rule.times_played",
-            Kind::AverageSession => "library.smart.rule.average_session",
-            Kind::FirstPlayed => "library.smart.rule.first_played",
-            Kind::HltbProgress => "library.smart.rule.hltb_progress",
-            Kind::Hidden => "library.smart.rule.hidden",
-            Kind::Notes => "library.smart.rule.notes",
-            Kind::Developer => "library.smart.rule.developer",
-            Kind::Publisher => "library.smart.rule.publisher",
-            Kind::Copies => "library.smart.rule.copies",
-            Kind::Controller => "library.smart.rule.controller",
-            Kind::HasAchievements => "library.smart.rule.has_achievements",
-            Kind::AchievementStatus => "library.smart.rule.achievement_status",
-            Kind::RetroAchievementsSupported => "library.smart.rule.ra_supported",
-            Kind::Prefix => "library.smart.rule.prefix",
-        })
-    }
-
-    /// A new row of this kind, before the user picks its values.
-    pub(crate) fn new_rule(self) -> Rule {
-        match self {
-            Kind::Store => Rule::Store {
-                stores: BTreeSet::new(),
-            },
-            Kind::Installed => Rule::Installed { installed: true },
-            Kind::Status => Rule::Status {
-                statuses: BTreeSet::new(),
-            },
-            Kind::Playtime => Rule::Playtime {
-                min_minutes: None,
-                max_minutes: None,
-            },
-            Kind::LastPlayed => Rule::LastPlayed {
-                min_days: None,
-                max_days: None,
-            },
-            Kind::Hltb => Rule::Hltb {
-                min_hours: None,
-                max_hours: None,
-            },
-            Kind::Mode => Rule::Mode {
-                modes: BTreeSet::new(),
-            },
-            Kind::Tags => Rule::Tags { tags: Vec::new() },
-            Kind::Genre => Rule::Genre { genres: Vec::new() },
-            Kind::AgeRating => Rule::AgeRating {
-                max_age: 12,
-                include_unrated: false,
-            },
-            Kind::System => Rule::System {
-                systems: BTreeSet::new(),
-            },
-            Kind::ExoCollection => Rule::ExoCollection {
-                collections: BTreeSet::new(),
-            },
-            Kind::Category => Rule::Category {
-                names: BTreeSet::new(),
-            },
-            Kind::Favourite => Rule::Favourite {},
-            Kind::Query => Rule::Query {
-                query: String::new(),
-            },
-            Kind::DateAdded => Rule::DateAdded {
-                min_days: None,
-                max_days: None,
-            },
-            Kind::ReleaseYear => Rule::ReleaseYear {
-                min_year: None,
-                max_year: None,
-            },
-            Kind::Rating => Rule::Rating {
-                min_stars: None,
-                max_stars: None,
-            },
-            Kind::Score => Rule::Score {
-                min_score: None,
-                max_score: None,
-            },
-            Kind::Size => Rule::Size {
-                min_gib: None,
-                max_gib: None,
-            },
-            Kind::Update => Rule::Update {},
-            Kind::Offline => Rule::Offline {},
-            Kind::TimesPlayed => Rule::TimesPlayed {
-                min: None,
-                max: None,
-            },
-            Kind::AverageSession => Rule::AverageSession {
-                min_minutes: None,
-                max_minutes: None,
-            },
-            Kind::FirstPlayed => Rule::FirstPlayed {
-                min_days: None,
-                max_days: None,
-            },
-            Kind::HltbProgress => Rule::HltbProgress {
-                min_percent: None,
-                max_percent: None,
-            },
-            Kind::Hidden => Rule::Hidden {},
-            Kind::Notes => Rule::Notes {},
-            Kind::Developer => Rule::Developer { names: Vec::new() },
-            Kind::Publisher => Rule::Publisher { names: Vec::new() },
-            Kind::Copies => Rule::Copies {},
-            Kind::Controller => Rule::Controller { full: false },
-            Kind::HasAchievements => Rule::HasAchievements {},
-            Kind::AchievementStatus => Rule::AchievementStatus {
-                statuses: BTreeSet::new(),
-            },
-            Kind::RetroAchievementsSupported => Rule::RetroAchievementsSupported {},
-            Kind::Prefix => Rule::Prefix {
-                prefix: String::new(),
-            },
         }
     }
 
@@ -351,17 +154,17 @@ impl Kind {
     }
 
     pub(crate) fn hint(self) -> Option<SharedString> {
-        Some(t(match self {
-            Kind::Favourite => "library.smart.favourite_hint",
-            Kind::Update => "library.smart.update_hint",
-            Kind::Offline => "library.smart.offline_hint",
-            Kind::Hidden => "library.smart.hidden_hint",
-            Kind::Notes => "library.smart.notes_hint",
-            Kind::Copies => "library.smart.copies_hint",
-            Kind::HasAchievements => "library.smart.has_achievements_hint",
-            Kind::RetroAchievementsSupported => "library.smart.ra_supported_hint",
+        Some(match self {
+            Kind::Favourite => t("library.smart.favourite_hint"),
+            Kind::Update => t("library.smart.update_hint"),
+            Kind::Offline => t("library.smart.offline_hint"),
+            Kind::Hidden => t("library.smart.hidden_hint"),
+            Kind::Notes => t("library.smart.notes_hint"),
+            Kind::Copies => t("library.smart.copies_hint"),
+            Kind::HasAchievements => t("library.smart.has_achievements_hint"),
+            Kind::RetroAchievementsSupported => t("library.smart.ra_supported_hint"),
             _ => return None,
-        }))
+        })
     }
 }
 
@@ -374,11 +177,9 @@ pub struct KindItem {
 
 impl SelectItem for KindItem {
     type Value = Kind;
-
     fn title(&self) -> SharedString {
         self.title.clone()
     }
-
     fn value(&self) -> &Kind {
         &self.kind
     }
@@ -505,62 +306,32 @@ pub fn with_texts(rule: &Rule, a: &str, b: &str) -> Rule {
             .collect()
     };
     let (ua, ub) = (u(a), u(b));
-    match rule {
-        Rule::Playtime { .. } => Rule::Playtime {
-            min_minutes: ua.map(|h| u64::from(h) * 60),
-            max_minutes: ub.map(|h| u64::from(h) * 60 + 59),
-        },
-        Rule::LastPlayed { .. } => Rule::LastPlayed {
-            min_days: ua,
-            max_days: ub,
-        },
-        Rule::Hltb { .. } => Rule::Hltb {
-            min_hours: ua,
-            max_hours: ub,
-        },
-        Rule::DateAdded { .. } => Rule::DateAdded {
-            min_days: ua,
-            max_days: ub,
-        },
-        Rule::FirstPlayed { .. } => Rule::FirstPlayed {
-            min_days: ua,
-            max_days: ub,
-        },
-        Rule::ReleaseYear { .. } => Rule::ReleaseYear {
-            min_year: a.trim().parse::<i32>().ok(),
-            max_year: b.trim().parse::<i32>().ok(),
-        },
-        Rule::Rating { .. } => Rule::Rating {
-            min_stars: cap(a, irori_services::userdata::MAX_RATING),
-            max_stars: cap(b, irori_services::userdata::MAX_RATING),
-        },
-        Rule::Score { .. } => Rule::Score {
-            min_score: cap(a, 100),
-            max_score: cap(b, 100),
-        },
-        Rule::Size { .. } => Rule::Size {
-            min_gib: ua,
-            max_gib: ub,
-        },
-        Rule::TimesPlayed { .. } => Rule::TimesPlayed { min: ua, max: ub },
-        Rule::AverageSession { .. } => Rule::AverageSession {
-            min_minutes: ua.map(u64::from),
-            max_minutes: ub.map(u64::from),
-        },
-        Rule::HltbProgress { .. } => Rule::HltbProgress {
-            min_percent: ua,
-            max_percent: ub,
-        },
-        Rule::Developer { .. } => Rule::Developer { names: list(a) },
-        Rule::Publisher { .. } => Rule::Publisher { names: list(a) },
-        Rule::Tags { .. } => Rule::Tags { tags: list(a) },
-        Rule::Genre { .. } => Rule::Genre { genres: list(a) },
-        Rule::Query { .. } => Rule::Query {
-            query: a.trim().to_owned(),
-        },
-        Rule::Prefix { .. } => Rule::Prefix {
-            prefix: a.trim().to_owned(),
-        },
-        other => other.clone(),
+    macro_rules! map_rules {
+        ($($v:ident { $($f:ident : $e:expr),+ }),+ $(,)?) => {
+            match rule {
+                $(Rule::$v { .. } => Rule::$v { $($f: $e),+ },)+
+                other => other.clone(),
+            }
+        };
+    }
+    map_rules! {
+        Playtime { min_minutes: ua.map(|h| u64::from(h) * 60), max_minutes: ub.map(|h| u64::from(h) * 60 + 59) },
+        LastPlayed { min_days: ua, max_days: ub },
+        Hltb { min_hours: ua, max_hours: ub },
+        DateAdded { min_days: ua, max_days: ub },
+        FirstPlayed { min_days: ua, max_days: ub },
+        ReleaseYear { min_year: a.trim().parse::<i32>().ok(), max_year: b.trim().parse::<i32>().ok() },
+        Rating { min_stars: cap(a, irori_services::userdata::MAX_RATING), max_stars: cap(b, irori_services::userdata::MAX_RATING) },
+        Score { min_score: cap(a, 100), max_score: cap(b, 100) },
+        Size { min_gib: ua, max_gib: ub },
+        TimesPlayed { min: ua, max: ub },
+        AverageSession { min_minutes: ua.map(u64::from), max_minutes: ub.map(u64::from) },
+        HltbProgress { min_percent: ua, max_percent: ub },
+        Developer { names: list(a) },
+        Publisher { names: list(a) },
+        Tags { tags: list(a) },
+        Genre { genres: list(a) },
+        Query { query: a.trim().to_owned() },
+        Prefix { prefix: a.trim().to_owned() },
     }
 }

@@ -13,6 +13,7 @@ irori-addon-options.workspace = true
 irori-core-io.workspace = true
 irori-settings-schema.workspace = true
 irori-helper-ipc.workspace = true
+irori-pack-scenes.workspace = true
 irori-platform.workspace = true
 irori-secrets.workspace = true
 irori-windows-sandbox.workspace = true

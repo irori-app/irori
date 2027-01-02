@@ -8,7 +8,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex,
 };
@@ -30,7 +30,7 @@ use std::sync::Arc;
 use super::LibraryView;
 use super::tabs_manager::{DraggedTab, collection_tab_menu, preset_for_tab, simple_tab_menu};
 use crate::chips::{self, PresetChip};
-use crate::dialogs::collection::{is_simple_tag_collection, open_collection_dialog};
+use crate::dialogs::collection::is_simple_tag_collection;
 use crate::filter::ViewFilter;
 use crate::views::{self, TabKey};
 
@@ -79,46 +79,16 @@ pub fn pinned_category_menu(mut menu: PopupMenu, category: &CategoryRef, cx: &Ap
         && let Some(cat) = models(cx).library.read(cx).user.smart_categories.get(id)
         && !cat.is_unreadable()
     {
-        if is_simple_tag_collection(cat) {
-            let edit_id = id.clone();
-            menu = menu.item(
-                PopupMenuItem::new(t("library.collection.edit"))
-                    .icon(Icon::new(IconName::Pencil))
-                    .on_click(move |_, window, cx| {
-                        open_collection_dialog(Some(edit_id.clone()), window, cx)
-                    }),
-            );
-        }
-        let rules_id = id.clone();
-        menu = menu
-            .item(
-                PopupMenuItem::new(t("library.categories.edit_rules"))
-                    .icon(Icon::new(IconName::Settings2))
-                    .on_click(move |_, window, cx| {
-                        crate::dialogs::smart::open_smart_category_editor(
-                            Some(rules_id.clone()),
-                            None,
-                            window,
-                            cx,
-                        )
-                    }),
-            )
-            .separator();
+        menu =
+            super::tabs_manager::append_smart_edit_items(menu, id, is_simple_tag_collection(cat))
+                .separator();
     }
-    let scrape_category = category.clone();
-    menu = menu.item(
-        PopupMenuItem::new(t("library.scrape.button"))
-            .icon(Icon::new(IconName::Download))
-            .on_click(move |_, window, cx| {
-                crate::dialogs::scrape::download_media_for_category(&scrape_category, window, cx)
-            }),
-    );
     let unpin_category = category.clone();
-    menu.item(
-        PopupMenuItem::new(t("library.categories.unpin"))
-            .icon(Icon::new(IconName::PinOff))
-            .on_click(move |_, _, cx| crate::set_category_pinned(&unpin_category, false, cx)),
-    )
+    menu.item(super::tabs_manager::scrape_category_item(category.clone()))
+        .item(super::tabs_manager::pin_toggle_item(
+            true,
+            move |_, _, cx| crate::set_category_pinned(&unpin_category, false, cx),
+        ))
 }
 
 fn render_view_tab_pill(

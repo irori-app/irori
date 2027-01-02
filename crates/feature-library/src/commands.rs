@@ -225,83 +225,60 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
 }
 
 impl GameCommand {
+    fn meta(&self, state: &GameState) -> (Option<&'static str>, IconName) {
+        use GameCommand::*;
+        use IconName as I;
+        match self {
+            ToggleCategory(_) => (None, I::Tag),
+            Play => (Some("library.command.play"), I::Play),
+            Stop => (Some("library.command.stop"), I::CircleStop),
+            BackToGame => (Some("library.command.back_to_game"), I::AppWindow),
+            Install => (Some("library.command.install"), I::Download),
+            Update => (Some("library.command.update"), I::CircleArrowDown),
+            RemoveFromQueue => (Some("library.command.remove_from_queue"), I::X),
+            OpenPage => (Some("library.command.open_page"), I::Gamepad2),
+            Settings => (Some("library.command.settings"), I::Settings),
+            Logs => (Some("library.command.logs"), I::ScrollText),
+            ToggleFavourite if state.favourite => {
+                (Some("library.command.remove_favourite"), I::StarOff)
+            }
+            ToggleFavourite => (Some("library.command.add_favourite"), I::Star),
+            ToggleHidden if state.hidden => (Some("library.command.unhide"), I::Eye),
+            ToggleHidden => (Some("library.command.hide"), I::EyeOff),
+            NewCategory => (Some("library.command.new_category"), I::Plus),
+            Edit if state.sideload => (Some("library.command.edit_app"), I::Pencil),
+            Edit => (Some("library.command.edit_details"), I::Pencil),
+            EditPlaytime => (Some("library.command.edit_playtime"), I::Timer),
+            DownloadMetadata => (Some("library.command.download_metadata"), I::Sparkles),
+            RemoveFromRecent => (Some("library.command.remove_from_recent"), I::Minus),
+            AddShortcut => (Some("library.command.add_shortcut"), I::Link2),
+            RemoveShortcut => (Some("library.command.remove_shortcut"), I::Link2Off),
+            AddToSteam => (Some("library.command.add_to_steam"), I::Gamepad2),
+            RemoveFromSteam => (Some("library.command.remove_from_steam"), I::CircleMinus),
+            OpenFolder => (Some("library.command.open_folder"), I::FolderOpen),
+            Verify => (Some("library.command.verify"), I::ShieldCheck),
+            Uninstall if state.sideload || (state.recomp && !state.installed) => {
+                (Some("library.command.remove_app"), I::Trash)
+            }
+            Uninstall => (Some("library.command.uninstall"), I::Trash),
+            Locate => (Some("library.command.locate_program"), I::FolderSearch),
+            PlayAsPcGame => (Some("library.command.play_as_pc_game"), I::Monitor),
+            SyncRomm => (Some("library.menu.sync_romm"), I::RefreshCw),
+            RemoveFromLibrary => (Some("library.command.remove_app"), I::ListX),
+        }
+    }
+
     /// Menu and button label. Labels of commands that open another surface
     /// for more input end with an ellipsis.
     pub fn label(&self, state: &GameState) -> String {
-        use GameCommand::*;
-        let key = match self {
-            ToggleCategory(name) => return name.clone(),
-            Play => "library.command.play",
-            Stop => "library.command.stop",
-            BackToGame => "library.command.back_to_game",
-            Install => "library.command.install",
-            Update => "library.command.update",
-            RemoveFromQueue => "library.command.remove_from_queue",
-            OpenPage => "library.command.open_page",
-            Settings => "library.command.settings",
-            Logs => "library.command.logs",
-            ToggleFavourite if state.favourite => "library.command.remove_favourite",
-            ToggleFavourite => "library.command.add_favourite",
-            ToggleHidden if state.hidden => "library.command.unhide",
-            ToggleHidden => "library.command.hide",
-            NewCategory => "library.command.new_category",
-            Edit if state.sideload => "library.command.edit_app",
-            Edit => "library.command.edit_details",
-            EditPlaytime => "library.command.edit_playtime",
-            DownloadMetadata => "library.command.download_metadata",
-            RemoveFromRecent => "library.command.remove_from_recent",
-            AddShortcut => "library.command.add_shortcut",
-            RemoveShortcut => "library.command.remove_shortcut",
-            AddToSteam => "library.command.add_to_steam",
-            RemoveFromSteam => "library.command.remove_from_steam",
-            OpenFolder => "library.command.open_folder",
-            Verify => "library.command.verify",
-            Uninstall if state.sideload || (state.recomp && !state.installed) => {
-                "library.command.remove_app"
-            }
-            Uninstall => "library.command.uninstall",
-            Locate => "library.command.locate_program",
-            PlayAsPcGame => "library.command.play_as_pc_game",
-            SyncRomm => "library.menu.sync_romm",
-            RemoveFromLibrary => "library.command.remove_app",
-        };
-        t(key).to_string()
+        match self {
+            GameCommand::ToggleCategory(name) => name.clone(),
+            _ => t(self.meta(state).0.unwrap_or_default()).to_string(),
+        }
     }
 
     pub fn icon(&self, state: &GameState) -> IconName {
-        use GameCommand::*;
-        match self {
-            Play => IconName::Play,
-            Stop => IconName::CircleStop,
-            BackToGame => IconName::AppWindow,
-            Install => IconName::Download,
-            Update => IconName::CircleArrowDown,
-            RemoveFromQueue => IconName::X,
-            OpenPage => IconName::Gamepad2,
-            Settings => IconName::Settings,
-            Logs => IconName::ScrollText,
-            ToggleFavourite if state.favourite => IconName::StarOff,
-            ToggleFavourite => IconName::Star,
-            ToggleHidden if state.hidden => IconName::Eye,
-            ToggleHidden => IconName::EyeOff,
-            ToggleCategory(_) => IconName::Tag,
-            NewCategory => IconName::Plus,
-            Edit => IconName::Pencil,
-            EditPlaytime => IconName::Timer,
-            DownloadMetadata => IconName::Sparkles,
-            RemoveFromRecent => IconName::Minus,
-            AddShortcut => IconName::Link2,
-            RemoveShortcut => IconName::Link2Off,
-            AddToSteam => IconName::Gamepad2,
-            RemoveFromSteam => IconName::CircleMinus,
-            OpenFolder => IconName::FolderOpen,
-            Verify => IconName::ShieldCheck,
-            Uninstall => IconName::Trash,
-            Locate => IconName::FolderSearch,
-            PlayAsPcGame => IconName::Monitor,
-            SyncRomm => IconName::RefreshCw,
-            RemoveFromLibrary => IconName::ListX,
-        }
+        self.meta(state).1
     }
 }
 

@@ -28,6 +28,17 @@ impl Lab {
         updated.files[1] = Some(path);
         updated
     }
+    fn run_cli_json(args: &[String]) -> Result<Value> {
+        let result = dx::run_ext_cli(args)?;
+        ensure!(!result.stdout.is_empty(), "{}", result.stderr);
+        let data: Value = serde_json::from_str(&result.stdout)?;
+        ensure!(
+            result.exit_code == 0,
+            "{}",
+            data["error"].as_str().unwrap_or_default()
+        );
+        Ok(data)
+    }
     pub(super) fn run(&self, path: &Path) -> Result<Value> {
         let mut args = vec![
             "test".into(),
@@ -60,15 +71,7 @@ impl Lab {
                 ]);
             }
         }
-        let result = dx::run_ext_cli(&args)?;
-        ensure!(!result.stdout.is_empty(), "{}", result.stderr);
-        let data: Value = serde_json::from_str(&result.stdout)?;
-        ensure!(
-            result.exit_code == 0,
-            "{}",
-            data["error"].as_str().unwrap_or_default()
-        );
-        Ok(data)
+        Self::run_cli_json(&args)
     }
     pub(super) fn test(&self, path: &Path) -> Result<Report> {
         let data = self.run(path)?;
@@ -101,6 +104,20 @@ impl Lab {
             display,
             measurement: Sample::from_report(&data),
             safe,
+            archive: None,
+        })
+    }
+    pub(super) fn test_matrix(&self, path: &Path) -> Result<Report> {
+        let data = Self::run_cli_json(&[
+            "test".into(),
+            path.to_str().context("select a UTF-8 project path")?.into(),
+            "--matrix".into(),
+            "--json".into(),
+        ])?;
+        Ok(Report {
+            display: serde_json::to_string_pretty(&data)?,
+            measurement: Sample::from_report(&data),
+            safe: sanitized(&data, "matrix"),
             archive: None,
         })
     }
@@ -192,18 +209,27 @@ impl Studio {
         .detach();
     }
     pub(super) fn test_controls(&self, project: &Project, cx: &mut Context<Self>) -> AnyElement {
-        let mut controls = h_flex().flex_wrap().gap_1();
-        for (i, (_, key)) in MODES.into_iter().enumerate() {
-            let b = Button::new(ElementId::Name(format!("case-{i}").into()))
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .label(t(key))
-                .disabled(self.busy);
-            let b = if self.lab.mode == i {
+        let chip = |id: ElementId, label: gpui_kit::SharedString, on: bool, pill: bool| {
+            let mut b = Button::new(id).small().label(label).disabled(self.busy);
+            if pill {
+                b = b.rounded(CAPSULE_RADIUS);
+            }
+            if on && pill {
                 b.primary()
+            } else if on {
+                b.outline()
             } else {
                 b.ghost()
-            };
+            }
+        };
+        let mut controls = h_flex().flex_wrap().gap_1();
+        for (i, (_, key)) in MODES.into_iter().enumerate() {
+            let b = chip(
+                ElementId::Name(format!("case-{i}").into()),
+                t(key),
+                self.lab.mode == i,
+                true,
+            );
             controls = controls.child(b.on_click(cx.listener(move |s, _, _, cx| {
                 s.lab.mode = i;
                 s.result = None;
@@ -217,16 +243,13 @@ impl Studio {
         {
             let label = event
                 .clone()
-                .unwrap_or_else(|| t("settings.addons.workshop.all").to_string());
-            let b = Button::new(ElementId::Name(format!("event-{i}").into()))
-                .small()
-                .label(label)
-                .disabled(self.busy);
-            let b = if self.lab.event == event {
-                b.outline()
-            } else {
-                b.ghost()
-            };
+                .map_or_else(|| t("settings.addons.workshop.all"), Into::into);
+            let b = chip(
+                ElementId::Name(format!("event-{i}").into()),
+                label,
+                self.lab.event == event,
+                false,
+            );
             options = options.child(b.on_click(cx.listener(move |s, _, _, cx| {
                 s.lab.event = event.clone();
                 s.lab.preset = 0;
@@ -244,12 +267,7 @@ impl Studio {
                 if (project.id == "irori.insights" && preset <= 2)
                     || (project.id == "irori.pulse" && preset == 3)
                 {
-                    let b = Button::new(name).small().label(name).disabled(self.busy);
-                    let b = if self.lab.preset == preset {
-                        b.primary()
-                    } else {
-                        b.outline()
-                    };
+                    let b = chip(name.into(), name.into(), self.lab.preset == preset, true);
                     options = options.child(b.on_click(cx.listener(move |s, _, _, cx| {
                         s.lab.preset = preset;
                         s.lab.files[0] = None;
@@ -282,6 +300,7 @@ impl Studio {
             );
         }
         let dir = project.path.clone();
+        let matrix_dir = project.path.clone();
         let actions = h_flex()
             .gap_2()
             .flex_wrap()
@@ -293,6 +312,23 @@ impl Studio {
                         let lab = s.lab.clone();
                         s.work(move || lab.test(&path), w, cx);
                     })),
+            )
+            .child(
+                CapsuleBtn::outline(
+                    "project-test-matrix",
+                    format!(
+                        "{} · {}",
+                        t("settings.addons.workshop.test"),
+                        t("settings.addons.workshop.all")
+                    )
+                    .into(),
+                )
+                .off(self.busy)
+                .on_press(cx.listener(move |s, _, w, cx| {
+                    let path = matrix_dir.clone();
+                    let lab = s.lab.clone();
+                    s.work(move || lab.test_matrix(&path), w, cx);
+                })),
             )
             .child(
                 CapsuleBtn::outline("project-zip", t("settings.addons.workshop.zip"))
@@ -427,71 +463,5 @@ impl Studio {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn installation_preview_shows_only_fixture_titles_and_discards_arbitrary_keys() {
-        let results = serde_json::json!({
-            "collection.filter": [{"game_keys":["steam:3","steam:0","steam:999","private"]}],
-            "unrelated": "/private"
-        });
-        let preview = super::super::fixture_summary(&results);
-        assert!(preview.contains("Aurora") && preview.contains("Solstice"));
-        assert!(!preview.contains("private") && !preview.contains("steam:"));
-        assert!(!preview.contains("collection.filter"));
-    }
-
-    #[test]
-    fn share_does_not_copy_names_paths_or_payloads() {
-        let input = serde_json::json!({"id":"name","ok":true,"results":"/private","expected":"name","error":"name"});
-        let safe = super::sanitized(&input, "normal");
-        assert!(!safe.contains("name") && !safe.contains("private"));
-    }
-}
-
-#[cfg(test)]
-mod distribution {
-    use super::*;
-    #[test]
-    #[ignore = "run alongside the packaged irori-ext-host helper"]
-    fn studio_runs_every_pick_on_disk_and_from_the_zip() {
-        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/official");
-        let temp = tempfile::tempdir().unwrap();
-        let mut projects: Vec<_> = std::fs::read_dir(base)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.is_dir())
-            .collect();
-        projects.sort();
-        assert!(projects.len() >= 20);
-        for project in projects {
-            let name = project.file_name().unwrap().to_str().unwrap();
-            let zip = temp.path().join(format!("{name}.zip"));
-            let lab = Lab::default();
-            let before = lab.test(&project).unwrap();
-            let result = lab.pack(&project, &zip).unwrap();
-            assert!(result.archive.is_some());
-            for sample in ["Demo", "80%"] {
-                assert_eq!(
-                    before.display.contains(sample),
-                    result.display.contains(sample)
-                );
-            }
-            assert!(!result.safe.contains(name));
-            assert!(lab.pack(&project, &zip).is_err());
-        }
-    }
-}
-#[test]
-fn inspector_uses_measured_fields_and_handles_missing_process_statistics() {
-    let r = Sample::from_report(
-        &json!({"elapsed_ms":44,"inspector":{"calls":5,"script_bytes":99,
-        "events":[{"event":"ui.slot","worker_rss_kib":1820,"elapsed_us":19,"result_bytes":22},
-        {"event":"ui.action","worker_rss_kib":null}]}}),
-    );
-    assert_eq!(
-        (r.calls, r.elapsed, r.bytes, r.rss),
-        (5, 44, 99, Some(1820))
-    );
-    assert_eq!(r.timings[0], ("ui.slot".into(), 19, 22));
-    assert!(Sample::from_report(&Value::Null).rss.is_none());
-}
+#[path = "lab_tests.rs"]
+mod tests;

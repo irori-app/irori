@@ -141,25 +141,20 @@ impl Sheet {
         } else {
             PillTone::Primary
         };
-        let spec = ModalShellSpec {
-            title: text(&self.title),
-            icon: Some((icon, tone)),
-            width_rems: 36.,
-            scroll: Some(("addon-details-body".into(), 31.)),
-            on_close: None,
-        };
         open_modal_shell(
-            spec,
+            ModalShellSpec {
+                title: text(&self.title),
+                icon: Some((icon, tone)),
+                width_rems: 36.,
+                scroll: Some(("addon-details-body".into(), 31.)),
+                on_close: None,
+            },
             Rc::new(move |_, cx| self.render(cx)),
             Some(Rc::new(move |_, cx| {
-                let mut buttons = vec![
-                    CapsuleBtn::ghost(
-                        "addon-preview-close",
-                        t("manage.addons.catalog.preview_close"),
-                    )
-                    .on_press(|_, w, cx| w.close_dialog(cx))
-                    .into_any_element(),
-                ];
+                let mut buttons = vec![irori_ui::components::close_modal_button(
+                    "addon-preview-close",
+                    t("manage.addons.catalog.preview_close"),
+                )];
                 buttons.extend(actions(cx));
                 modal_footer(None, buttons, cx)
             })),
@@ -291,49 +286,20 @@ pub(crate) fn permission_lines(
     p: &irori_extensions::ExtensionPermissions,
     hosts: &[String],
 ) -> Vec<String> {
-    let mut lines = capability_items(p, None)
+    let mut lines: Vec<String> = capability_items(p, None)
         .into_iter()
         .map(|a| t(a.key).to_string())
-        .collect::<Vec<_>>();
-    if !p.ui_slots.is_empty() {
-        lines.push(
-            t_args(
-                "settings.addons.perm.ui_slots",
-                &[("slots", &p.ui_slots.join(", "))],
-            )
-            .to_string(),
-        );
-    }
-    if !p.peers.is_empty() {
-        lines.push(
-            t_args(
-                "settings.addons.perm.peers",
-                &[("peers", &p.peers.join(", "))],
-            )
-            .to_string(),
-        );
-    }
-    if !p.fs_read_roots.is_empty() {
-        lines.push(
-            t_args(
-                "settings.addons.perm.fs_roots",
-                &[("roots", &p.fs_read_roots.join(", "))],
-            )
-            .to_string(),
-        );
-    }
-    if !p.launch_uri_schemes.is_empty() {
-        lines.push(
-            t_args(
-                "settings.addons.perm.uri_schemes",
-                &[("schemes", &p.launch_uri_schemes.join(", "))],
-            )
-            .to_string(),
-        );
-    }
-    for host in hosts {
-        lines.push(t_args("settings.addons.perm.host", &[("host", host)]).to_string());
-    }
+        .chain(
+            crate::consent_modal::extra_perm_entries(p, true)
+                .into_iter()
+                .map(|(_, s)| s.to_string()),
+        )
+        .chain(
+            hosts
+                .iter()
+                .map(|h| t_args("settings.addons.perm.host", &[("host", h)]).to_string()),
+        )
+        .collect();
     if lines.is_empty() {
         lines.push(t("settings.addons.perm.none").to_string());
     }

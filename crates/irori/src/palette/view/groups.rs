@@ -25,6 +25,35 @@ pub(super) fn push_group(groups: &mut Vec<ShownGroup>, kind: GroupKind, rows: Ve
     }
 }
 
+#[cfg(feature = "feature-extensions")]
+pub(super) fn ext_search_group(
+    heading: gpui_kit::SharedString,
+    items: &[irori_extensions_ui::slot_host::search_bridge::ValidatedSearchItem],
+) -> ShownGroup {
+    let rows = items
+        .iter()
+        .cloned()
+        .map(|it| {
+            let detail = it.subtitle.clone().map(Into::into);
+            let e = Entry::new()
+                .label(it.title.clone())
+                .icon(IconName::Search)
+                .window_only()
+                .finish();
+            Row {
+                detail,
+                ..Row::command(e, PaletteTarget::ExtensionSearchItem(it))
+            }
+        })
+        .collect();
+    ShownGroup {
+        #[cfg(test)]
+        kind: GroupKind::Commands,
+        heading,
+        rows,
+    }
+}
+
 /// The running and starting games, which the palette's first rows are about.
 pub(super) fn live_games(cx: &App) -> Vec<(GameId, StatusKind)> {
     let b = irori_ui::backend(cx);

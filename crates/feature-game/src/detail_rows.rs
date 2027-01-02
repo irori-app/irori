@@ -188,51 +188,23 @@ impl DetailRowsDialog {
         }
     }
 
-    fn persist_global(&self, next: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            let saver = b.clone();
-            b.spawn_blocking(move || {
-                saver
-                    .settings
-                    .update_app(|s| s.ui.hidden_detail_rows = next)
-            })
-            .await
-            .map_err(anyhow::Error::from)
-        });
-        Self::notify_on_err(task, window, cx);
-    }
-
-    fn persist_game(
+    fn persist(
         &self,
-        id: GameId,
-        next: Option<Vec<String>>,
+        save: impl FnOnce(&irori_services::Backend) + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             let saver = b.clone();
-            b.spawn_blocking(move || {
-                saver
-                    .settings
-                    .set_game_value(&id, HIDDEN_DETAIL_ROWS_KEY, next.map(Value::from));
-            })
-            .await
-            .map_err(anyhow::Error::from)
+            b.spawn_blocking(move || save(&saver))
+                .await
+                .map_err(anyhow::Error::from)
         });
-        Self::notify_on_err(task, window, cx);
-    }
-
-    fn notify_on_err(
-        task: irori_ui::BackendTask<anyhow::Result<()>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         cx.spawn_in(window, async move |_, cx| {
             if let Err(e) = task.await {
-                let _ = cx.update(|window, cx| {
-                    window.push_notification(
+                let _ = cx.update(|w, cx| {
+                    w.push_notification(
                         Notification::error(format!("{e:#}")).title(t("game.details.rows_failed")),
                         cx,
                     )
@@ -242,39 +214,53 @@ impl DetailRowsDialog {
         .detach();
     }
 
-    fn set(&mut self, row: DetailRow, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let next = toggled_detail_rows(&self.current_hidden(cx), row, shown);
-        let global = hidden(cx);
+    fn apply_target(
+        &mut self,
+        next: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match &mut self.target {
             DialogTarget::Global { hidden } => {
-                *hidden = next.clone();
+                let v = next.unwrap_or_default();
+                *hidden = v.clone();
                 cx.notify();
-                self.persist_global(next, window, cx);
+                self.persist(
+                    move |b| b.settings.update_app(|s| s.ui.hidden_detail_rows = v),
+                    window,
+                    cx,
+                );
             }
             DialogTarget::Game { id, override_rows } => {
                 let id = id.clone();
-                let stored = (next != global).then_some(next);
-                *override_rows = stored.clone();
+                *override_rows = next.clone();
                 cx.notify();
-                self.persist_game(id, stored, window, cx);
+                self.persist(
+                    move |b| {
+                        b.settings.set_game_value(
+                            &id,
+                            HIDDEN_DETAIL_ROWS_KEY,
+                            next.map(Value::from),
+                        )
+                    },
+                    window,
+                    cx,
+                );
             }
         }
     }
 
+    fn set(&mut self, row: DetailRow, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let next = toggled_detail_rows(&self.current_hidden(cx), row, shown);
+        let val = match &self.target {
+            DialogTarget::Global { .. } => Some(next),
+            DialogTarget::Game { .. } => (next != hidden(cx)).then_some(next),
+        };
+        self.apply_target(val, window, cx);
+    }
+
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match &mut self.target {
-            DialogTarget::Global { hidden } => {
-                hidden.clear();
-                cx.notify();
-                self.persist_global(Vec::new(), window, cx);
-            }
-            DialogTarget::Game { id, override_rows } => {
-                let id = id.clone();
-                *override_rows = None;
-                cx.notify();
-                self.persist_game(id, None, window, cx);
-            }
-        }
+        self.apply_target(None, window, cx);
     }
 
     fn render_group(

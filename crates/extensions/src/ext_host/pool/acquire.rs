@@ -68,7 +68,8 @@ impl WorkerPool {
                 bail!("installed extension changed since registration");
             }
             current.permissions.hosts = grant.effective_hosts();
-            return Ok((current, std::borrow::Cow::Owned(bundle)));
+            let runnable = prepare_runnable(&current.entry, std::borrow::Cow::Owned(bundle))?;
+            return Ok((current, runnable));
         };
         let mut effective = reg.manifest.clone();
         if let Some(dev_grant) = self.dev_session_grant(&reg.manifest.id) {
@@ -94,7 +95,21 @@ impl WorkerPool {
             let grant = consent.verify_bundle_before_spawn(&reg.manifest, source.as_bytes())?;
             effective.permissions.hosts = grant.effective_hosts();
         }
-        Ok((effective, std::borrow::Cow::Borrowed(source)))
+        let runnable = prepare_runnable(&effective.entry, std::borrow::Cow::Borrowed(source))?;
+        Ok((effective, runnable))
+    }
+}
+
+fn prepare_runnable<'a>(
+    entry: &str,
+    raw: std::borrow::Cow<'a, str>,
+) -> Result<std::borrow::Cow<'a, str>> {
+    if entry.to_ascii_lowercase().ends_with(".ts") {
+        Ok(std::borrow::Cow::Owned(
+            crate::dx::compile_extension_source(entry, &raw)?,
+        ))
+    } else {
+        Ok(raw)
     }
 }
 

@@ -256,190 +256,57 @@ impl BigPictureView {
         tab: OptionsTab,
         cx: &App,
     ) -> RowView {
+        use IconName as I;
         let id = game.id();
         let settings = || self.effective_game_settings(&id, cx);
         let busy = self.page.as_ref().is_some_and(|p| p.ludusavi_busy);
         let sw = ControlDisplay::Switch;
         let pick = |label| ControlDisplay::Picker { label, fill: None };
-        match item {
-            OptionItem::PlayWithLogs => desc_row(
-                IconName::Play,
-                "bigpicture.action.play_with_log",
-                "bigpicture.options.desc.play_with_logs",
-                None,
-                ACT,
-            ),
-            OptionItem::PrepareGame => row(
-                IconName::Wrench,
-                GameAction::Prepare.label(),
-                None,
-                None,
-                ACT,
-            ),
-            OptionItem::UpdateGame => row(
-                IconName::Download,
-                GameAction::Update.label(),
-                None,
-                None,
-                ACT,
-            ),
-            OptionItem::ShowLiveLog => desc_row(
-                IconName::SquareTerminal,
-                "bigpicture.options.show_live_log",
-                "bigpicture.options.desc.show_live_log",
-                None,
-                sw(self.show_log),
-            ),
-            OptionItem::LogErrorsOnly => plain(
-                IconName::TriangleAlert,
-                "bigpicture.page.log_errors",
-                sw(self.log_filter.errors_only),
-            ),
-            OptionItem::LogFilter => plain(IconName::Search, "bigpicture.page.log_filter", ACT),
-            OptionItem::SyncRomm => t_row(
-                IconName::RefreshCw,
-                "bigpicture.action.sync_romm",
-                None,
-                None,
-                ACT,
-            ),
-            OptionItem::Mods => {
-                let enabled = self.page.as_ref().map_or(0, |p| p.extras.mods.enabled_mods);
-                let sub = if enabled > 0 {
-                    format!("{enabled} · {}", t("bigpicture.options.desc.mods")).into()
-                } else {
-                    t("bigpicture.options.desc.mods")
-                };
-                row(
-                    IconName::Puzzle,
-                    t("bigpicture.manage.mods"),
-                    Some(sub),
-                    None,
-                    ACT,
-                )
-            }
-            OptionItem::VerifyRepair => desc_row(
-                IconName::ShieldCheck,
-                "bigpicture.manage.repair",
-                "bigpicture.options.desc.verify",
-                None,
-                ACT,
-            ),
-            OptionItem::RefreshDetails => plain(
-                IconName::RefreshCw,
-                "bigpicture.options.refresh_details",
-                act(
-                    self.page
-                        .as_ref()
-                        .is_some_and(|page| page.refreshing_details),
-                    false,
-                ),
-            ),
-            OptionItem::MoveInstall
-            | OptionItem::ImportExisting
-            | OptionItem::ExportSettings
-            | OptionItem::ImportSettings
-            | OptionItem::CopySettingsFrom
-            | OptionItem::BackupPrefix
-            | OptionItem::RestorePrefix
-            | OptionItem::Diagnostics => describe_static_manage_item(item),
-            OptionItem::ThemeMusic | OptionItem::ThemeMainTrack => {
-                self.describe_theme_option(item, &id, cx)
-            }
-            OptionItem::HideFromLibrary => desc_row(
-                IconName::EyeOff,
-                "bigpicture.options.hide_from_library",
-                "bigpicture.options.desc.hide",
-                Some("bigpicture.tab.library"),
-                sw(state.hidden),
-            ),
-            OptionItem::Uninstall => {
-                let sub = raw_install_size(game)
-                    .map(|size| {
-                        t_args("bigpicture.options.desc.uninstall_size", &[("size", &size)])
-                    })
-                    .unwrap_or_else(|| t("bigpicture.options.desc.uninstall"));
-                row(
-                    IconName::Trash,
-                    t("bigpicture.options.uninstall_ellipsis"),
-                    Some(sub),
-                    None,
-                    act(false, true),
-                )
-            }
-            OptionItem::CompatTool
-            | OptionItem::Nvapi
-            | OptionItem::WineD3d
-            | OptionItem::Sync
-            | OptionItem::WaylandDriver
-            | OptionItem::Wow64 => {
-                describe_compatibility(item, &settings(), id.runner == Runner::Steam)
-            }
-            OptionItem::AutoSyncCloud => desc_row(
-                IconName::Cloud,
-                "bigpicture.options.auto_sync_cloud",
-                "bigpicture.options.desc.auto_sync_cloud",
-                Some("bigpicture.options.section.cloud_saves"),
-                sw(settings().auto_sync_saves),
-            ),
-            OptionItem::InstallLudusavi => desc_row(
-                IconName::Download,
-                "bigpicture.options.install_ludusavi",
-                "bigpicture.options.desc.install_ludusavi",
-                Some("bigpicture.options.section.local_backups"),
-                act(busy, false),
-            ),
-            OptionItem::CheckLudusaviAgain => desc_row(
-                IconName::RefreshCw,
-                "bigpicture.options.check_ludusavi",
-                "bigpicture.options.desc.check_ludusavi",
-                None,
-                act(busy, false),
-            ),
-            OptionItem::BackupNow => desc_row(
-                IconName::Save,
-                "bigpicture.options.backup_now",
-                "bigpicture.options.desc.backup_now",
-                Some("bigpicture.options.section.local_backups"),
-                act(busy, false),
-            ),
-            OptionItem::RestoreBackup => self.describe_restore_backup(busy),
-            OptionItem::AutoBackupAfterSession => desc_row(
-                IconName::Save,
-                "bigpicture.options.auto_backup_session",
-                "bigpicture.options.desc.auto_backup_session",
-                None,
-                sw(settings().ludusavi_auto_backup),
-            ),
-            OptionItem::BackupWhilePlaying => desc_row(
-                IconName::Clock,
-                "bigpicture.options.save_interval",
-                "bigpicture.options.save_interval_desc",
-                None,
-                pick(save_interval_label(settings().ludusavi_interval)),
-            ),
-            OptionItem::ControllerProfile
-            | OptionItem::ControllerCreatePreset
-            | OptionItem::VirtualXboxPad
-            | OptionItem::ScControllerProfile => self
-                .describe_controller_option(item, &settings(), cx)
-                .unwrap_or_else(|| {
-                    plain(IconName::Gamepad2, "bigpicture.options.tab.controller", ACT)
-                }),
-            OptionItem::CheatFilter
-            | OptionItem::CheatUpdateOfficial
-            | OptionItem::CheatToggle(_) => self
-                .describe_cheat_item(item)
-                .unwrap_or_else(|| plain(IconName::Zap, "bigpicture.options.tab.cheats", ACT)),
-            OptionItem::TextureCancel
-            | OptionItem::TextureRefresh
-            | OptionItem::TextureInstallLocal
-            | OptionItem::TextureRemove
-            | OptionItem::TextureInstallRemote(_) => self
-                .describe_texture_item(item)
-                .unwrap_or_else(|| plain(IconName::Images, "bigpicture.options.tab.textures", ACT)),
-            OptionItem::Perf(perf_row) => self.describe_perf_option(perf_row, prev, tab, game, cx),
+        macro_rules! orow {
+            ($($pat:pat => $kind:ident($($arg:expr),+ $(,)?)),+ $(,)?) => {
+                match item {
+                    $($pat => orow!(@arm $kind; $($arg),+),)+
+                }
+            };
+            (@arm d; $ic:expr, $k:expr, $sub:expr, $sec:expr, $c:expr) => { desc_row($ic, $k, $sub, $sec, $c) };
+            (@arm p; $ic:expr, $k:expr, $c:expr) => { plain($ic, $k, $c) };
+            (@arm r; $expr:expr) => { $expr };
         }
+        orow!(
+            OptionItem::PlayWithLogs => d(I::Play, "bigpicture.action.play_with_log", "bigpicture.options.desc.play_with_logs", None, ACT),
+            OptionItem::PrepareGame => r(row(I::Wrench, GameAction::Prepare.label(), None, None, ACT)),
+            OptionItem::UpdateGame => r(row(I::Download, GameAction::Update.label(), None, None, ACT)),
+            OptionItem::ShowLiveLog => d(I::SquareTerminal, "bigpicture.options.show_live_log", "bigpicture.options.desc.show_live_log", None, sw(self.show_log)),
+            OptionItem::LogErrorsOnly => p(I::TriangleAlert, "bigpicture.page.log_errors", sw(self.log_filter.errors_only)),
+            OptionItem::LogFilter => p(I::Search, "bigpicture.page.log_filter", ACT),
+            OptionItem::SyncRomm => r(t_row(I::RefreshCw, "bigpicture.action.sync_romm", None, None, ACT)),
+            OptionItem::Mods => r({
+                let n = self.page.as_ref().map_or(0, |p| p.extras.mods.enabled_mods);
+                let sub = if n > 0 { format!("{n} · {}", t("bigpicture.options.desc.mods")).into() } else { t("bigpicture.options.desc.mods") };
+                row(I::Puzzle, t("bigpicture.manage.mods"), Some(sub), None, ACT)
+            }),
+            OptionItem::VerifyRepair => d(I::ShieldCheck, "bigpicture.manage.repair", "bigpicture.options.desc.verify", None, ACT),
+            OptionItem::RefreshDetails => p(I::RefreshCw, "bigpicture.options.refresh_details", act(self.page.as_ref().is_some_and(|p| p.refreshing_details), false)),
+            OptionItem::MoveInstall | OptionItem::ImportExisting | OptionItem::ExportSettings | OptionItem::ImportSettings | OptionItem::CopySettingsFrom | OptionItem::BackupPrefix | OptionItem::RestorePrefix | OptionItem::Diagnostics => r(describe_static_manage_item(item)),
+            OptionItem::ThemeMusic | OptionItem::ThemeMainTrack => r(self.describe_theme_option(item, &id, cx)),
+            OptionItem::HideFromLibrary => d(I::EyeOff, "bigpicture.options.hide_from_library", "bigpicture.options.desc.hide", Some("bigpicture.tab.library"), sw(state.hidden)),
+            OptionItem::Uninstall => r({
+                let sub = raw_install_size(game).map(|s| t_args("bigpicture.options.desc.uninstall_size", &[("size", &s)])).unwrap_or_else(|| t("bigpicture.options.desc.uninstall"));
+                row(I::Trash, t("bigpicture.options.uninstall_ellipsis"), Some(sub), None, act(false, true))
+            }),
+            OptionItem::CompatTool | OptionItem::Nvapi | OptionItem::WineD3d | OptionItem::Sync | OptionItem::WaylandDriver | OptionItem::Wow64 => r(describe_compatibility(item, &settings(), id.runner == Runner::Steam)),
+            OptionItem::AutoSyncCloud => d(I::Cloud, "bigpicture.options.auto_sync_cloud", "bigpicture.options.desc.auto_sync_cloud", Some("bigpicture.options.section.cloud_saves"), sw(settings().auto_sync_saves)),
+            OptionItem::InstallLudusavi => d(I::Download, "bigpicture.options.install_ludusavi", "bigpicture.options.desc.install_ludusavi", Some("bigpicture.options.section.local_backups"), act(busy, false)),
+            OptionItem::CheckLudusaviAgain => d(I::RefreshCw, "bigpicture.options.check_ludusavi", "bigpicture.options.desc.check_ludusavi", None, act(busy, false)),
+            OptionItem::BackupNow => d(I::Save, "bigpicture.options.backup_now", "bigpicture.options.desc.backup_now", Some("bigpicture.options.section.local_backups"), act(busy, false)),
+            OptionItem::RestoreBackup => r(self.describe_restore_backup(busy)),
+            OptionItem::AutoBackupAfterSession => d(I::Save, "bigpicture.options.auto_backup_session", "bigpicture.options.desc.auto_backup_session", None, sw(settings().ludusavi_auto_backup)),
+            OptionItem::BackupWhilePlaying => d(I::Clock, "bigpicture.options.save_interval", "bigpicture.options.save_interval_desc", None, pick(save_interval_label(settings().ludusavi_interval))),
+            OptionItem::ControllerProfile | OptionItem::ControllerCreatePreset | OptionItem::VirtualXboxPad | OptionItem::ScControllerProfile => r(self.describe_controller_option(item, &settings(), cx).unwrap_or_else(|| plain(I::Gamepad2, "bigpicture.options.tab.controller", ACT))),
+            OptionItem::CheatFilter | OptionItem::CheatUpdateOfficial | OptionItem::CheatToggle(_) => r(self.describe_cheat_item(item).unwrap_or_else(|| plain(I::Zap, "bigpicture.options.tab.cheats", ACT))),
+            OptionItem::TextureCancel | OptionItem::TextureRefresh | OptionItem::TextureInstallLocal | OptionItem::TextureRemove | OptionItem::TextureInstallRemote(_) => r(self.describe_texture_item(item).unwrap_or_else(|| plain(I::Images, "bigpicture.options.tab.textures", ACT))),
+            OptionItem::Perf(perf_row) => r(self.describe_perf_option(perf_row, prev, tab, game, cx)),
+        )
     }
 
     fn describe_restore_backup(&self, busy: bool) -> RowView {

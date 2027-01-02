@@ -57,6 +57,26 @@ impl OverlayDrawerView {
         items
     }
 
+    fn finish_task<T: Send + 'static>(
+        &self,
+        task: irori_ui::BackendTask<Option<T>>,
+        closed_msg: &'static str,
+        apply: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            if let Some(val) = task.await
+                && let Err(err) = this.update(cx, |this, cx| {
+                    apply(this, val, cx);
+                    cx.notify();
+                })
+            {
+                tracing::debug!(?err, "{closed_msg}");
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_gamescope_integration(&mut self, cx: &mut Context<Self>) {
         if !cfg!(target_os = "linux") {
             return;
@@ -67,33 +87,23 @@ impl OverlayDrawerView {
                 .await
                 .unwrap_or(false)
         });
-        cx.spawn(async move |this, cx| {
-            if let Some(enabled) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.gamescope_integration = enabled;
-                    cx.notify();
-                })
-            {
-                tracing::debug!(?err, "overlay drawer closed before session config loaded");
-            }
-        })
-        .detach();
+        self.finish_task(
+            task,
+            "overlay drawer closed before session config loaded",
+            |this, enabled, _| this.gamescope_integration = enabled,
+            cx,
+        );
     }
 
     pub(super) fn refresh_displays(&mut self, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.hw.displays(false).await });
-        cx.spawn(async move |this, cx| {
-            if let Some(report) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.displays = report.displays.clone();
-                    cx.notify();
-                })
-            {
-                tracing::debug!(?err, "overlay drawer closed before displays loaded");
-            }
-        })
-        .detach();
+        self.finish_task(
+            task,
+            "overlay drawer closed before displays loaded",
+            |this, report, _| this.displays = report.displays.clone(),
+            cx,
+        );
     }
 
     pub(super) fn display_modes_items(&self) -> Vec<DrawerItem> {
@@ -223,39 +233,27 @@ impl OverlayDrawerView {
         .detach();
     }
 
-    pub(super) fn confirm_drawer_display_mode(&mut self, cx: &mut Context<Self>) {
+    fn resolve_display_mode(&mut self, keep: bool, expired: bool, cx: &mut Context<Self>) {
         self.mode_revert_task = None;
         let Some(confirm) = self.mode_confirm.take() else {
             return;
         };
         let b = irori_ui::backend(cx);
         irori_ui::state::enqueue(cx, async move {
-            if let Err(err) =
+            let res = if keep {
                 b.hw.confirm_display_mode(confirm.connector, confirm.applied)
                     .await
-            {
-                tracing::warn!("confirming drawer display mode failed: {err:#}");
-            }
-        });
-        self.set_status(t("bigpicture.display.mode_kept"), false, cx);
-        self.refresh_displays(cx);
-    }
-
-    pub(super) fn revert_drawer_display_mode(&mut self, expired: bool, cx: &mut Context<Self>) {
-        self.mode_revert_task = None;
-        let Some(confirm) = self.mode_confirm.take() else {
-            return;
-        };
-        let b = irori_ui::backend(cx);
-        irori_ui::state::enqueue(cx, async move {
-            if let Err(err) =
+            } else {
                 b.hw.revert_display_mode(confirm.connector, confirm.previous)
                     .await
-            {
-                tracing::warn!("reverting drawer display mode failed: {err:#}");
+            };
+            if let Err(err) = res {
+                tracing::warn!("updating drawer display mode failed: {err:#}");
             }
         });
-        let key = if expired {
+        let key = if keep {
+            "bigpicture.display.mode_kept"
+        } else if expired {
             "bigpicture.display.mode_auto_reverted"
         } else {
             "bigpicture.display.mode_reverted"
@@ -264,22 +262,36 @@ impl OverlayDrawerView {
         self.refresh_displays(cx);
     }
 
+    pub(super) fn confirm_drawer_display_mode(&mut self, cx: &mut Context<Self>) {
+        self.resolve_display_mode(true, false, cx);
+    }
+
+    pub(super) fn revert_drawer_display_mode(&mut self, expired: bool, cx: &mut Context<Self>) {
+        self.resolve_display_mode(false, expired, cx);
+    }
+
     pub(super) fn refresh_brightness(&mut self, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.hw.brightness().await });
-        cx.spawn(async move |this, cx| {
-            if let Some(level) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    let focus = this.focused_item(cx);
-                    this.brightness = level.map(|br| br.percent);
-                    this.restore_focus(focus, cx);
-                    cx.notify();
-                })
-            {
-                tracing::debug!(?err, "overlay drawer closed before brightness refreshed");
-            }
-        })
-        .detach();
+        self.finish_task(
+            task,
+            "overlay drawer closed before brightness refreshed",
+            |this, level, cx| {
+                let focus = this.focused_item(cx);
+                this.brightness = level.map(|br| br.percent);
+                this.restore_focus(focus, cx);
+            },
+            cx,
+        );
+    }
+
+    fn volume_target(row: &DrawerRow) -> Option<VolumeTarget> {
+        match row {
+            DrawerRow::GameVolume => Some(VolumeTarget::Game),
+            DrawerRow::SystemVolume => Some(VolumeTarget::System),
+            DrawerRow::InputVolume => Some(VolumeTarget::Microphone),
+            _ => None,
+        }
     }
 
     pub(super) fn handle_system_or_audio_activate(
@@ -287,27 +299,13 @@ impl OverlayDrawerView {
         row: &DrawerRow,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(target) = Self::volume_target(row) {
+            self.change_audio(target, None, cx);
+            return true;
+        }
         match row {
-            DrawerRow::MediaPlayPause => {
-                spawn_media_cmd(MediaCmd::PlayPause, cx);
-                true
-            }
-            DrawerRow::MediaSwitchPlayer => {
-                irori_ui::backend(cx).hw.now_playing_cycle_player();
-                true
-            }
-            DrawerRow::GameVolume => {
-                self.change_audio(VolumeTarget::Game, None, cx);
-                true
-            }
-            DrawerRow::SystemVolume => {
-                self.change_audio(VolumeTarget::System, None, cx);
-                true
-            }
-            DrawerRow::InputVolume => {
-                self.change_audio(VolumeTarget::Microphone, None, cx);
-                true
-            }
+            DrawerRow::MediaPlayPause => spawn_media_cmd(MediaCmd::PlayPause, cx),
+            DrawerRow::MediaSwitchPlayer => irori_ui::backend(cx).hw.now_playing_cycle_player(),
             DrawerRow::OpenMicrophone | DrawerRow::OpenAudioOutputs => {
                 self.stack.push(if *row == DrawerRow::OpenMicrophone {
                     DrawerPane::Microphone
@@ -317,22 +315,15 @@ impl OverlayDrawerView {
                 self.scroll.scroll_to_item(0);
                 self.refresh_audio(cx);
                 cx.notify();
-                true
             }
             DrawerRow::SelectDevice { input, id, .. } => {
                 self.fetch_devices(Some((*input, id.clone())), cx);
-                true
             }
             DrawerRow::DisconnectController { address, .. } => {
-                let addr = address.clone();
-                let b = irori_ui::backend(cx);
+                let (addr, b) = (address.clone(), irori_ui::backend(cx));
                 irori_ui::run(cx, async move { b.hw.disconnect_bluetooth(&addr).await }).detach();
-                true
             }
-            DrawerRow::OpenBigPicture => {
-                (self.on_promote_bp)(PendingBpDest::QuickAccess, cx);
-                true
-            }
+            DrawerRow::OpenBigPicture => (self.on_promote_bp)(PendingBpDest::QuickAccess, cx),
             DrawerRow::DisplaySummary => {
                 if irori_ui::backend(cx).hw.supports_display_mode_switch() {
                     self.stack.push(DrawerPane::DisplayModes);
@@ -342,7 +333,6 @@ impl OverlayDrawerView {
                 } else {
                     self.set_status(t("bigpicture.display.modes_unsupported"), false, cx);
                 }
-                true
             }
             DrawerRow::SelectDisplayMode {
                 connector,
@@ -352,16 +342,9 @@ impl OverlayDrawerView {
                 if !active {
                     self.apply_drawer_display_mode(connector.clone(), *mode, cx);
                 }
-                true
             }
-            DrawerRow::KeepDisplayMode => {
-                self.confirm_drawer_display_mode(cx);
-                true
-            }
-            DrawerRow::RevertDisplayMode => {
-                self.revert_drawer_display_mode(false, cx);
-                true
-            }
+            DrawerRow::KeepDisplayMode => self.confirm_drawer_display_mode(cx),
+            DrawerRow::RevertDisplayMode => self.revert_drawer_display_mode(false, cx),
             DrawerRow::GlyphStyle
             | DrawerRow::ConfirmButton
             | DrawerRow::HidePointer
@@ -370,9 +353,10 @@ impl OverlayDrawerView {
             | DrawerRow::PauseGameOnSleep
             | DrawerRow::OfflineMode
             | DrawerRow::OverlaySide
-            | DrawerRow::OverlayTrigger => self.step_system_or_audio_row(row, 1, cx),
-            _ => false,
+            | DrawerRow::OverlayTrigger => return self.step_system_or_audio_row(row, 1, cx),
+            _ => return false,
         }
+        true
     }
 
     pub(super) fn step_system_or_audio_row(
@@ -381,7 +365,15 @@ impl OverlayDrawerView {
         step: isize,
         cx: &mut Context<Self>,
     ) -> bool {
-        let vol_step = crate::overlay::prefs(cx).volume_step();
+        if let Some(target) = Self::volume_target(row) {
+            let vol_step = crate::overlay::prefs(cx).volume_step();
+            self.change_audio(
+                target,
+                Some(if step > 0 { vol_step } else { -vol_step }),
+                cx,
+            );
+            return true;
+        }
         match row {
             DrawerRow::MediaPlayPause => {
                 spawn_media_cmd(
@@ -392,61 +384,37 @@ impl OverlayDrawerView {
                     },
                     cx,
                 );
-                true
             }
             DrawerRow::MediaVolume => {
                 spawn_media_cmd(MediaCmd::StepVol(if step > 0 { 10 } else { -10 }), cx);
-                true
             }
-            DrawerRow::MediaSwitchPlayer => {
-                irori_ui::backend(cx).hw.now_playing_cycle_player();
-                true
-            }
-            DrawerRow::GameVolume => {
-                let delta = if step > 0 { vol_step } else { -vol_step };
-                self.change_audio(VolumeTarget::Game, Some(delta), cx);
-                true
-            }
-            DrawerRow::SystemVolume => {
-                let delta = if step > 0 { vol_step } else { -vol_step };
-                self.change_audio(VolumeTarget::System, Some(delta), cx);
-                true
-            }
-            DrawerRow::InputVolume => {
-                let delta = if step > 0 { vol_step } else { -vol_step };
-                self.change_audio(VolumeTarget::Microphone, Some(delta), cx);
-                true
-            }
-            DrawerRow::GlyphStyle => {
+            DrawerRow::MediaSwitchPlayer => irori_ui::backend(cx).hw.now_playing_cycle_player(),
+            DrawerRow::GlyphStyle
+            | DrawerRow::ConfirmButton
+            | DrawerRow::HidePointer
+            | DrawerRow::PauseGameOnSleep => {
+                let row = row.clone();
                 self.update_app_settings(
-                    move |app| {
-                        app.controller.glyphs = step_glyph_style(app.controller.glyphs, step);
+                    move |app| match row {
+                        DrawerRow::GlyphStyle => {
+                            app.controller.glyphs = step_glyph_style(app.controller.glyphs, step)
+                        }
+                        DrawerRow::ConfirmButton => {
+                            app.controller.confirm_button =
+                                step_confirm_button(app.controller.confirm_button, step)
+                        }
+                        DrawerRow::HidePointer => {
+                            app.controller.hide_pointer = !app.controller.hide_pointer
+                        }
+                        _ => {
+                            app.big_picture.pause_game_on_sleep =
+                                !app.big_picture.pause_game_on_sleep
+                        }
                     },
                     cx,
                 );
-                true
             }
-            DrawerRow::ConfirmButton => {
-                self.update_app_settings(
-                    move |app| {
-                        app.controller.confirm_button =
-                            step_confirm_button(app.controller.confirm_button, step);
-                    },
-                    cx,
-                );
-                true
-            }
-            DrawerRow::HidePointer => {
-                self.update_app_settings(
-                    |app| app.controller.hide_pointer = !app.controller.hide_pointer,
-                    cx,
-                );
-                true
-            }
-            DrawerRow::ControllerProfileInfo => {
-                self.step_controller_profile(step, cx);
-                true
-            }
+            DrawerRow::ControllerProfileInfo => self.step_controller_profile(step, cx),
             DrawerRow::Brightness => {
                 let Some(current) = self.brightness else {
                     return true;
@@ -473,7 +441,6 @@ impl OverlayDrawerView {
                     .ok();
                 })
                 .detach();
-                true
             }
             DrawerRow::GamescopeIntegration => {
                 let next = !self.gamescope_integration;
@@ -487,33 +454,17 @@ impl OverlayDrawerView {
                     }
                     next
                 });
-                cx.spawn(async move |this, cx| {
-                    if let Some(saved) = task.await
-                        && let Err(err) = this.update(cx, |this, cx| {
-                            this.gamescope_integration = saved;
-                            cx.notify();
-                        })
-                    {
-                        tracing::debug!(?err, "overlay drawer closed before session config saved");
-                    }
-                })
-                .detach();
-                true
-            }
-            DrawerRow::PauseGameOnSleep => {
-                self.update_app_settings(
-                    |app| {
-                        app.big_picture.pause_game_on_sleep = !app.big_picture.pause_game_on_sleep;
-                    },
+                self.finish_task(
+                    task,
+                    "overlay drawer closed before session config saved",
+                    |this, saved, _| this.gamescope_integration = saved,
                     cx,
                 );
-                true
             }
             DrawerRow::OfflineMode => {
                 let b = irori_ui::backend(cx);
                 b.set_working_offline(!b.working_offline());
                 cx.notify();
-                true
             }
             DrawerRow::OverlaySide => {
                 let next = match self.side {
@@ -523,7 +474,6 @@ impl OverlayDrawerView {
                 self.side = next;
                 (self.on_side_change)(next, cx);
                 self.update_app_settings(move |app| app.overlay.side = next, cx);
-                true
             }
             DrawerRow::OverlayTrigger => {
                 if irori_core::platform::in_steam_game_mode() {
@@ -543,10 +493,10 @@ impl OverlayDrawerView {
                     },
                     cx,
                 );
-                true
             }
-            _ => false,
+            _ => return false,
         }
+        true
     }
 
     fn step_controller_profile(&mut self, step: isize, cx: &mut Context<Self>) {

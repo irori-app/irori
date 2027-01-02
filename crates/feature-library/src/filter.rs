@@ -325,36 +325,26 @@ pub(crate) fn sections(
     groups
 }
 
-/// Reorder `games` into game-mode sections (stable, so the chosen order
-/// holds within each) and return the non-empty sections, reading enriched game
-/// modes from `library`.
+fn rank_in<T: PartialEq>(order: &[T], item: &T) -> usize {
+    order.iter().position(|s| s == item).unwrap_or(order.len())
+}
+
 pub fn group_by_mode_in(
     games: &mut [Arc<GameInfo>],
     library: &LibrarySnapshot,
 ) -> Vec<StatusGroup> {
-    let rank = |g: &Arc<GameInfo>| {
-        let section = mode_section(library.game_modes(g));
-        MODE_GROUP_ORDER
-            .iter()
-            .position(|s| *s == section)
-            .unwrap_or(MODE_GROUP_ORDER.len())
-    };
-    irori_core::util::sort_by_cached_key(games, rank);
+    irori_core::util::sort_by_cached_key(games, |g| {
+        rank_in(&MODE_GROUP_ORDER, &mode_section(library.game_modes(g)))
+    });
     sections(games, |g| {
         GroupKind::Mode(mode_section(library.game_modes(g)))
     })
 }
 
-/// Reorder `games` into play-status sections (stable, so the chosen order
-/// holds within each) and return the non-empty sections.
 pub fn group_by_status(games: &mut [Arc<GameInfo>], user: &UserData) -> Vec<StatusGroup> {
-    let rank = |status: EffectiveStatus| {
-        GROUP_ORDER
-            .iter()
-            .position(|s| *s == status)
-            .unwrap_or(GROUP_ORDER.len())
-    };
-    irori_core::util::sort_by_cached_key(games, |g| rank(user.effective_status(&g.id().key())));
+    irori_core::util::sort_by_cached_key(games, |g| {
+        rank_in(&GROUP_ORDER, &user.effective_status(&g.id().key()))
+    });
     sections(games, |g| {
         GroupKind::Status(user.effective_status(&g.id().key()))
     })
@@ -728,51 +718,41 @@ impl ViewFilter {
         out
     }
 
-    /// Add or remove one category from the selection. Picking one that was
-    /// left out stops leaving it out.
     pub fn toggle_category(&mut self, category: CategoryFilter) {
-        self.excluded_categories.remove(&category);
-        if !self.categories.remove(&category) {
-            self.categories.insert(category);
-        }
+        toggle_exclusive(
+            &mut self.categories,
+            &mut self.excluded_categories,
+            category,
+        );
     }
 
-    /// Whether any category of either kind is left out.
     pub fn has_excluded_categories(&self) -> bool {
         !self.excluded_categories.is_empty() || !self.excluded_smart_categories.is_empty()
     }
 
-    /// Whether `category` is left out.
     pub fn excludes_category(&self, category: &CategoryRef) -> bool {
-        match category {
-            CategoryRef::Manual(name) => self
-                .excluded_categories
-                .contains(&CategoryFilter::Named(name.clone())),
-            CategoryRef::Smart(id) => self.excluded_smart_categories.contains(id),
-        }
+        contains_cat(
+            &self.excluded_categories,
+            &self.excluded_smart_categories,
+            category,
+        )
     }
 
-    /// Leave a category of either kind out, or stop leaving it out. Leaving
-    /// out a picked category unpicks it.
     pub fn toggle_excluded(&mut self, category: &CategoryRef) {
         match category {
-            CategoryRef::Manual(name) => {
-                let entry = CategoryFilter::Named(name.clone());
-                self.categories.remove(&entry);
-                if !self.excluded_categories.remove(&entry) {
-                    self.excluded_categories.insert(entry);
-                }
-            }
-            CategoryRef::Smart(id) => {
-                self.smart_categories.remove(id);
-                if !self.excluded_smart_categories.remove(id) {
-                    self.excluded_smart_categories.insert(id.clone());
-                }
-            }
+            CategoryRef::Manual(n) => toggle_exclusive(
+                &mut self.excluded_categories,
+                &mut self.categories,
+                CategoryFilter::Named(n.clone()),
+            ),
+            CategoryRef::Smart(id) => toggle_exclusive(
+                &mut self.excluded_smart_categories,
+                &mut self.smart_categories,
+                id.clone(),
+            ),
         }
     }
 
-    /// The names of the categories left out, as [`Self::category_names`].
     pub(crate) fn excluded_names(&self, user: &UserData) -> Vec<String> {
         resolve_category_names(
             &self.excluded_categories,
@@ -781,35 +761,24 @@ impl ViewFilter {
         )
     }
 
-    /// Whether any category of any kind is picked.
     pub fn has_categories(&self) -> bool {
         !self.categories.is_empty()
             || !self.smart_categories.is_empty()
             || !self.ext_collections.is_empty()
     }
 
-    /// Whether `category` is picked.
     pub fn shows_category(&self, category: &CategoryRef) -> bool {
-        match category {
-            CategoryRef::Manual(name) => self
-                .categories
-                .contains(&CategoryFilter::Named(name.clone())),
-            CategoryRef::Smart(id) => self.smart_categories.contains(id),
-        }
+        contains_cat(&self.categories, &self.smart_categories, category)
     }
 
-    /// Add or remove a category of either kind from the selection.
     pub fn toggle(&mut self, category: &CategoryRef) {
         match category {
-            CategoryRef::Manual(name) => {
-                self.toggle_category(CategoryFilter::Named(name.clone()));
-            }
-            CategoryRef::Smart(id) => {
-                self.excluded_smart_categories.remove(id);
-                if !self.smart_categories.remove(id) {
-                    self.smart_categories.insert(id.clone());
-                }
-            }
+            CategoryRef::Manual(n) => self.toggle_category(CategoryFilter::Named(n.clone())),
+            CategoryRef::Smart(id) => toggle_exclusive(
+                &mut self.smart_categories,
+                &mut self.excluded_smart_categories,
+                id.clone(),
+            ),
         }
     }
 
@@ -897,6 +866,24 @@ impl ViewFilter {
             score_provider: self.score_provider,
             descending: self.descending,
         }
+    }
+}
+
+fn toggle_exclusive<T: Ord>(target: &mut BTreeSet<T>, opposite: &mut BTreeSet<T>, item: T) {
+    opposite.remove(&item);
+    if !target.remove(&item) {
+        target.insert(item);
+    }
+}
+
+fn contains_cat(
+    manual: &BTreeSet<CategoryFilter>,
+    smart: &BTreeSet<String>,
+    category: &CategoryRef,
+) -> bool {
+    match category {
+        CategoryRef::Manual(n) => manual.contains(&CategoryFilter::Named(n.clone())),
+        CategoryRef::Smart(id) => smart.contains(id),
     }
 }
 

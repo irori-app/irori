@@ -379,24 +379,46 @@ impl BigPictureView {
         self.track(id, task, error_title, LaunchParams::default(), window, cx);
     }
 
+    fn track_op<F>(
+        &mut self,
+        id: GameId,
+        err: &'static str,
+        f: impl FnOnce(irori_services::Backend, GameId) -> F,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        F: std::future::Future<Output = Result<()>> + Send + 'static,
+    {
+        let task = irori_ui::run(cx, f(irori_ui::backend(cx), id.clone()));
+        self.track_default(id, err, task, window, cx);
+    }
+
     pub(super) fn uninstall(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        let (b, args, tid) = (irori_ui::backend(cx), self.uninstall_opts, id.clone());
-        let managed = b.store_manages_installs(&id.runner);
-        let task = irori_ui::run(cx, async move {
-            if managed {
-                b.uninstall(&tid, args).await
-            } else {
-                b.client_action(&tid, irori_core::ClientAction::Uninstall)
-                    .await
-            }
-        });
-        self.track_default(id, "bigpicture.error.uninstall", task, window, cx);
+        let args = self.uninstall_opts;
+        self.track_op(
+            id,
+            "bigpicture.error.uninstall",
+            move |b, tid| async move {
+                if b.store_manages_installs(&tid.runner) {
+                    b.uninstall(&tid, args).await
+                } else {
+                    b.client_action(&tid, irori_core::ClientAction::Uninstall)
+                        .await
+                }
+            },
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn repair_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        let (b, tid) = (irori_ui::backend(cx), id.clone());
-        let task = irori_ui::run(cx, async move { b.repair(&tid).await });
-        self.track_default(id, "bigpicture.error.repair", task, window, cx);
+        self.track_op(
+            id,
+            "bigpicture.error.repair",
+            |b, tid| async move { b.repair(&tid).await },
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn move_game_install(
@@ -406,9 +428,13 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (b, tid) = (irori_ui::backend(cx), id.clone());
-        let task = irori_ui::run(cx, async move { b.move_install(&tid, dest).await });
-        self.track_default(id, "bigpicture.error.move", task, window, cx);
+        self.track_op(
+            id,
+            "bigpicture.error.move",
+            move |b, tid| async move { b.move_install(&tid, dest).await },
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn import_game_folder(
@@ -419,9 +445,13 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (b, tid) = (irori_ui::backend(cx), id.clone());
-        let task = irori_ui::run(cx, async move { b.import(&tid, &folder, platform).await });
-        self.track_default(id, "bigpicture.error.import", task, window, cx);
+        self.track_op(
+            id,
+            "bigpicture.error.import",
+            move |b, tid| async move { b.import(&tid, &folder, platform).await },
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn run_client_action(
@@ -431,9 +461,13 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (b, tid) = (irori_ui::backend(cx), id.clone());
-        let task = irori_ui::run(cx, async move { b.client_action(&tid, action).await });
-        self.track_default(id, "bigpicture.error.launch", task, window, cx);
+        self.track_op(
+            id,
+            "bigpicture.error.launch",
+            move |b, tid| async move { b.client_action(&tid, action).await },
+            window,
+            cx,
+        );
     }
 
     /// Mark `id` busy until `task` finishes, then report a failure (a
@@ -548,15 +582,12 @@ impl BigPictureView {
                             verbose,
                             ..Default::default()
                         };
-                        let (b, launch_id, launch_params) =
-                            (irori_ui::backend(cx), id.clone(), params.clone());
+                        let (b, lid, lp) = (irori_ui::backend(cx), id.clone(), params.clone());
                         let title = this.game_title_or_id(&id);
-                        let error_title =
-                            t_args("bigpicture.error.launch", &[("title", title.as_str())]);
-                        let launch_task = irori_ui::run(cx, async move {
-                            b.launch_with(&launch_id, launch_params).await
-                        });
-                        this.track(id, launch_task, error_title, params, window, cx);
+                        let err = t_args("bigpicture.error.launch", &[("title", title.as_str())]);
+                        let launch_task =
+                            irori_ui::run(cx, async move { b.launch_with(&lid, lp).await });
+                        this.track(id, launch_task, err, params, window, cx);
                     } else {
                         window.push_notification(
                             Notification::success(t("bigpicture.exe_picker.saved")),
@@ -625,29 +656,28 @@ impl BigPictureView {
             return;
         }
         #[cfg(any(target_os = "linux", windows, test))]
-        match irori_ui_bigpicture::overlay_state::take_pending_bp_dest(cx) {
-            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Home) => {
-                self.page = None;
-                self.close_all_modals(cx);
-                self.set_tab(super::Tab::Home, cx);
-                self.focus.focus(window, cx);
-                return;
+        if let Some(dest) = irori_ui_bigpicture::overlay_state::take_pending_bp_dest(cx)
+            && !matches!(
+                dest,
+                irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess
+            )
+        {
+            self.page = None;
+            self.close_all_modals(cx);
+            match dest {
+                irori_ui_bigpicture::overlay_state::PendingBpDest::Home => {
+                    self.set_tab(super::Tab::Home, cx)
+                }
+                irori_ui_bigpicture::overlay_state::PendingBpDest::Library => {
+                    self.set_tab(super::Tab::Library, cx)
+                }
+                irori_ui_bigpicture::overlay_state::PendingBpDest::Mods => {
+                    self.open_mod_store(None, cx)
+                }
+                irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess => {}
             }
-            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Library) => {
-                self.page = None;
-                self.close_all_modals(cx);
-                self.set_tab(super::Tab::Library, cx);
-                self.focus.focus(window, cx);
-                return;
-            }
-            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Mods) => {
-                self.page = None;
-                self.close_all_modals(cx);
-                self.open_mod_store(None, cx);
-                self.focus.focus(window, cx);
-                return;
-            }
-            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess) | None => {}
+            self.focus.focus(window, cx);
+            return;
         }
         if let Some(running_id) = self.return_game(cx, || {
             irori_ui_bigpicture::overlay_state::running_game(cx)

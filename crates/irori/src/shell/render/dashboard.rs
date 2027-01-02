@@ -29,17 +29,12 @@ impl AppShell {
             return Some(panel);
         }
         let panel = crate::palette::desktop::panel(cx)?;
-        let zone = if id.is_some() {
-            Zone::Game
-        } else {
-            Zone::Sidebar
-        };
-        if !panel.in_zone(zone) {
-            return None;
-        }
-        let render = irori_ui::hooks::addons::hook(cx, |h| h.widget_panel)?;
-        let game = id.and_then(|id| irori_ui::backend(cx).game(id));
-        Some(render((panel, zone, game), window, cx))
+        let zone = id.map_or(Zone::Sidebar, |_| Zone::Game);
+        panel.in_zone(zone).then(|| {
+            let render = irori_ui::hooks::addons::hook(cx, |h| h.widget_panel)?;
+            let game = id.and_then(|id| irori_ui::backend(cx).game(id));
+            Some(render((panel, zone, game), window, cx))
+        })?
     }
     pub(super) fn extra_widgets(
         horizontal: bool,
@@ -68,40 +63,48 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
-        let content = if let Route::Game(id) = route
-            && let Some(widgets) = Self::widgets(Some(id), window, cx)
-        {
+        let mut content = content;
+        let stack_top = |bar: AnyElement, body: AnyElement| {
             v_flex()
                 .size_full()
-                .child(widgets)
-                .child(div().flex_1().min_h_0().w_full().child(content))
+                .child(bar)
+                .child(div().flex_1().min_h_0().w_full().child(body))
                 .into_any_element()
-        } else {
-            content
         };
+        if let Route::Game(id) = route
+            && let Some(widgets) = Self::widgets(Some(id), window, cx)
+        {
+            content = stack_top(widgets, content);
+        }
         #[cfg(feature = "feature-extensions")]
-        let content = if matches!(route, Route::Stats | Route::Game(_))
+        if matches!(route, Route::Stats | Route::Game(_))
             && let Some(entry) = irori_extensions_ui::slot_host::placement::desktop_entry(
                 matches!(route, Route::Game(_)),
                 cx,
-            ) {
-            v_flex()
-                .size_full()
-                .child(entry)
-                .child(div().flex_1().min_h_0().w_full().child(content))
-                .into_any_element()
-        } else {
-            content
-        };
-        let bottom = show_sidebar
-            .then_some(layout)
-            .filter(|layout| !layout.custom_search())
-            .and_then(|_| {
+            )
+        {
+            content = stack_top(entry, content);
+        }
+        #[cfg(feature = "feature-extensions")]
+        {
+            content = irori_extensions_ui::slot_host::wrap_shell_regions(
+                content,
+                f32::from(irori_ui::style::visible_size(window).height),
+                !matches!(
+                    route,
+                    Route::Settings(_) | Route::BigPicture | Route::Onboarding
+                ),
+                cx,
+            );
+        }
+        let bottom = (show_sidebar && !layout.custom_search())
+            .then(|| {
                 Self::search_at(
                     irori_settings_schema::settings::widgets::Trigger::Bottom,
                     cx,
                 )
-            });
+            })
+            .flatten();
         (content, bottom)
     }
     pub(super) fn counts(cx: &App) -> (usize, usize) {

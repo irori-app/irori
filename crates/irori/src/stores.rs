@@ -377,26 +377,17 @@ impl irori_services_backups::SideloadSyncBridge for SideloadBridgeImpl {
         self.store
             .all_apps()
             .into_iter()
-            .map(|(app_name, app)| irori_services_backups::LocalSideloadApp {
-                app_name,
-                title: app.title,
-                platform: app.platform.install_platform(),
-                executable: app.executable,
-                install_folder: app.install_folder,
-                command: app
+            .map(|(app_name, app)| {
+                let platform = app.platform.install_platform();
+                let command = app
                     .command
-                    .or_else(|| app.flatpak_id.map(|id| format!("flatpak:{id}"))),
-                browser_url: app.browser_url,
-                custom_user_agent: app.custom_user_agent,
-                launch_fullscreen: app.launch_fullscreen,
-                cover_art: app.cover_art,
-                background_art: app.background_art,
-                icon_art: app.icon_art,
-                description: app.description,
-                developer: app.developer,
-                release_date: app.release_date,
-                genres: app.genres,
-                remote_path_hint: app.remote_path_hint,
+                    .or_else(|| app.flatpak_id.map(|id| format!("flatpak:{id}")));
+                crate::store_ports::move_fields!(app => irori_services_backups::LocalSideloadApp {
+                    title, executable, install_folder, browser_url, custom_user_agent,
+                    launch_fullscreen, cover_art, background_art, icon_art, description,
+                    developer, release_date, genres, remote_path_hint;
+                    app_name, platform, command
+                })
             })
             .collect()
     }
@@ -407,23 +398,14 @@ impl irori_services_backups::SideloadSyncBridge for SideloadBridgeImpl {
     ) -> anyhow::Result<irori_core::GameId> {
         let platform = irori_sideload::SideloadPlatform::from_install_platform(entry.platform)
             .unwrap_or_default();
-        let app = irori_sideload::SideloadApp {
-            title: entry.title,
-            platform,
-            browser_url: entry.browser_url,
-            custom_user_agent: entry.custom_user_agent,
-            launch_fullscreen: entry.launch_fullscreen,
-            cover_art: entry.cover_art,
-            background_art: entry.background_art,
-            icon_art: entry.icon_art,
-            description: entry.description,
-            developer: entry.developer,
-            release_date: entry.release_date,
-            genres: entry.genres,
-            remote_path_hint: entry.remote_path_hint,
-            ..Default::default()
-        };
-        self.store.add_synced_app(entry.app_name, app).await
+        let app_name = entry.app_name;
+        let app = crate::store_ports::move_fields!(entry => irori_sideload::SideloadApp {
+            title, browser_url, custom_user_agent, launch_fullscreen, cover_art,
+            background_art, icon_art, description, developer, release_date, genres,
+            remote_path_hint;
+            platform, ..Default::default()
+        });
+        self.store.add_synced_app(app_name, app).await
     }
 }
 

@@ -4,13 +4,13 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::{Context, Window};
 use irori_extensions::InstalledExtensionInfo;
 use irori_packs::InstalledPack;
 use irori_ui::backend;
 use irori_ui::components::{ConfirmModalSpec, open_confirm_modal};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::state::complete_in;
 use irori_ui::store_ports::extensions_port;
 use irori_ui::toast::{notify_error, notify_success, notify_warning};
 
@@ -19,6 +19,22 @@ use crate::diagnostics::LocalPackImportOutcome;
 use crate::ops::{self, ToggleOutcome};
 
 use super::AddonsView;
+
+pub(crate) fn complete_window<T: 'static>(
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+    pending: impl std::future::Future<Output = T> + 'static,
+    on_done: impl FnOnce(T, &mut Window, &mut gpui_kit::App) + 'static,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            let res = pending.await;
+            if let Err(e) = cx.update(|w, cx| on_done(res, w, cx)) {
+                tracing::debug!("window closed before addon task completed: {e:#}");
+            }
+        })
+        .detach();
+}
 
 impl AddonsView {
     pub(super) fn pick_local(
@@ -33,18 +49,11 @@ impl AddonsView {
             t("settings.addons.picker.archive_prompt")
         };
         let rx = irori_ui::components::dialog_controls::pick_path(directories, prompt, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(path) = rx.await else {
-                return;
-            };
-            let update_res = this.update_in(cx, |this, window, cx| {
+        complete_in(window, cx, rx, |this, path, window, cx| {
+            if let Some(path) = path {
                 this.install_local_path(path, window, cx);
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("addons view dropped before local install: {e:#}");
             }
-        })
-        .detach();
+        });
     }
 
     /// Route a local file or folder through the same review as Appearance.
@@ -116,75 +125,61 @@ impl AddonsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let update_res = this.update_in(cx, |this, window, cx| match res {
-                Ok(candidate) => {
-                    let report = candidate.report.clone();
-                    let mode = if candidate.is_upgrade {
-                        ConsentMode::Upgrade
-                    } else {
-                        ConsentMode::Install
-                    };
-                    let on_done = this.reload_callback(cx);
-                    let cleanup_cand = candidate.clone();
-                    open_consent_modal(
-                        report,
-                        mode,
-                        Rc::new(move |window, cx| {
-                            let b = backend(cx);
-                            let port = extensions_port(cx);
-                            let cand = candidate.clone();
-                            let on_done = Rc::clone(&on_done);
-                            let install_task = irori_ui::run(
-                                cx,
-                                ops::approve_and_install_extension(cand, b, port),
-                            );
-                            window
-                                .spawn(cx, async move |cx| {
-                                    let res = install_task.await;
-                                    let done = cx.update(|window, cx| match res {
-                                        Ok(grant) => {
-                                            notify_success(
-                                                t_args(
-                                                    "settings.addons.toast.ext_installed",
-                                                    &[("id", &grant.ext_id)],
-                                                ),
-                                                window,
-                                                cx,
-                                            );
-                                            on_done(window, cx);
-                                        }
-                                        Err(e) => notify_error(
-                                            t("settings.addons.toast.install_failed"),
-                                            &e,
-                                            window,
-                                            cx,
+        complete_in(window, cx, task, |this, res, window, cx| match res {
+            Ok(candidate) => {
+                let report = candidate.report.clone();
+                let mode = if candidate.is_upgrade {
+                    ConsentMode::Upgrade
+                } else {
+                    ConsentMode::Install
+                };
+                let on_done = this.reload_callback(cx);
+                let cleanup_cand = candidate.clone();
+                open_consent_modal(
+                    report,
+                    mode,
+                    Rc::new(move |window, cx| {
+                        let b = backend(cx);
+                        let port = extensions_port(cx);
+                        let cand = candidate.clone();
+                        let on_done = Rc::clone(&on_done);
+                        let install_task =
+                            irori_ui::run(cx, ops::approve_and_install_extension(cand, b, port));
+                        complete_window(
+                            window,
+                            cx,
+                            install_task,
+                            move |res, window, cx| match res {
+                                Ok(grant) => {
+                                    notify_success(
+                                        t_args(
+                                            "settings.addons.toast.ext_installed",
+                                            &[("id", &grant.ext_id)],
                                         ),
-                                    });
-                                    if let Err(e) = done {
-                                        tracing::debug!("window closed after ext install: {e:#}");
-                                    }
-                                })
-                                .detach();
-                        }),
-                        Some(Rc::new(move |_, cx| {
-                            let cand = cleanup_cand.clone();
-                            backend(cx).spawn_blocking_erased(Box::new(move || cand.cleanup()));
-                        })),
-                        window,
-                        cx,
-                    );
-                }
-                Err(e) => {
-                    notify_error(t("settings.addons.toast.install_failed"), &e, window, cx);
-                }
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("addons view dropped before consent modal: {e:#}");
+                                        window,
+                                        cx,
+                                    );
+                                    on_done(window, cx);
+                                }
+                                Err(e) => notify_error(
+                                    t("settings.addons.toast.install_failed"),
+                                    &e,
+                                    window,
+                                    cx,
+                                ),
+                            },
+                        );
+                    }),
+                    Some(Rc::new(move |_, cx| {
+                        let cand = cleanup_cand.clone();
+                        backend(cx).spawn_blocking_erased(Box::new(move || cand.cleanup()));
+                    })),
+                    window,
+                    cx,
+                );
             }
-        })
-        .detach();
+            Err(e) => notify_error(t("settings.addons.toast.install_failed"), &e, window, cx),
+        });
     }
 
     pub(super) fn toggle_extension(
@@ -206,40 +201,31 @@ impl AddonsView {
         let b = backend(cx);
         let port = extensions_port(cx);
         let task = irori_ui::run(cx, ops::toggle_extension(ext_id, enable, is_store, b, port));
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let update_res = this.update_in(cx, |this, window, cx| {
-                this.busy_id = None;
-                match res {
-                    Ok(ToggleOutcome::Enabled) => notify_success(
-                        t_args("settings.addons.toast.ext_enabled", &[("name", &name)]),
-                        window,
-                        cx,
+        complete_in(window, cx, task, move |this, res, window, cx| {
+            this.busy_id = None;
+            match res {
+                Ok(ToggleOutcome::Enabled) => notify_success(
+                    t_args("settings.addons.toast.ext_enabled", &[("name", &name)]),
+                    window,
+                    cx,
+                ),
+                Ok(ToggleOutcome::Disabled) => notify_success(
+                    t_args("settings.addons.toast.ext_disabled", &[("name", &name)]),
+                    window,
+                    cx,
+                ),
+                Ok(ToggleOutcome::DeferredRunningGames(games)) => notify_warning(
+                    t_args(
+                        "settings.addons.toast.deferred_running",
+                        &[("name", &name), ("games", &games.join(", "))],
                     ),
-                    Ok(ToggleOutcome::Disabled) => notify_success(
-                        t_args("settings.addons.toast.ext_disabled", &[("name", &name)]),
-                        window,
-                        cx,
-                    ),
-                    Ok(ToggleOutcome::DeferredRunningGames(games)) => notify_warning(
-                        t_args(
-                            "settings.addons.toast.deferred_running",
-                            &[("name", &name), ("games", &games.join(", "))],
-                        ),
-                        window,
-                        cx,
-                    ),
-                    Err(e) => {
-                        notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx);
-                    }
-                }
-                this.refresh_snapshot(window, cx);
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("addons view dropped after toggle: {e:#}");
+                    window,
+                    cx,
+                ),
+                Err(e) => notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx),
             }
-        })
-        .detach();
+            this.refresh_snapshot(window, cx);
+        });
     }
 
     pub(super) fn reset_kill_switch(
@@ -254,29 +240,20 @@ impl AddonsView {
         let b = backend(cx);
         let port = extensions_port(cx);
         let task = irori_ui::run(cx, ops::reset_kill_switch(ext_id, is_store, b, port));
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let update_res = this.update_in(cx, |this, window, cx| {
-                match res {
-                    Ok(()) => notify_success(
-                        t_args(
-                            "settings.addons.toast.kill_switch_reset",
-                            &[("name", &name)],
-                        ),
-                        window,
-                        cx,
+        complete_in(window, cx, task, move |this, res, window, cx| {
+            match res {
+                Ok(()) => notify_success(
+                    t_args(
+                        "settings.addons.toast.kill_switch_reset",
+                        &[("name", &name)],
                     ),
-                    Err(e) => {
-                        notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx);
-                    }
-                }
-                this.refresh_snapshot(window, cx);
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("addons view dropped after kill-switch reset: {e:#}");
+                    window,
+                    cx,
+                ),
+                Err(e) => notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx),
             }
-        })
-        .detach();
+            this.refresh_snapshot(window, cx);
+        });
     }
 
     pub(super) fn review_pending_upgrade(
@@ -307,56 +284,43 @@ impl AddonsView {
         let is_store = ext.manifest.permissions.store_adapter;
         let on_done = self.reload_callback(cx);
         open_confirm_modal(
-            ConfirmModalSpec::new(
+            ConfirmModalSpec::destructive(
                 "addon-uninstall-ext",
-                IconName::Trash,
                 t_args("settings.addons.uninstall_ext.title", &[("name", &name)]),
                 t("settings.addons.uninstall_ext.body"),
                 t("settings.addons.action.cancel"),
                 t("settings.addons.action.uninstall"),
-            )
-            .danger(true),
+            ),
             Rc::new(move |window, cx| {
                 let b = backend(cx);
                 let id = ext_id.clone();
                 let name = name.clone();
                 let on_done = Rc::clone(&on_done);
                 let task = irori_ui::run(cx, ops::uninstall_extension(id, is_store, b));
-                window
-                    .spawn(cx, async move |cx| {
-                        let res = task.await;
-                        let done = cx.update(|window, cx| {
-                            match res {
-                                Ok(ToggleOutcome::DeferredRunningGames(games)) => notify_warning(
-                                    t_args(
-                                        "settings.addons.toast.deferred_running",
-                                        &[("name", &name), ("games", &games.join(", "))],
-                                    ),
-                                    window,
-                                    cx,
-                                ),
-                                Ok(_) => notify_success(
-                                    t_args(
-                                        "settings.addons.toast.ext_uninstalled",
-                                        &[("name", &name)],
-                                    ),
-                                    window,
-                                    cx,
-                                ),
-                                Err(e) => notify_error(
-                                    t("settings.addons.toast.uninstall_failed"),
-                                    &e,
-                                    window,
-                                    cx,
-                                ),
-                            }
-                            on_done(window, cx);
-                        });
-                        if let Err(e) = done {
-                            tracing::debug!("window closed after ext uninstall: {e:#}");
-                        }
-                    })
-                    .detach();
+                complete_window(window, cx, task, move |res, window, cx| {
+                    match res {
+                        Ok(ToggleOutcome::DeferredRunningGames(games)) => notify_warning(
+                            t_args(
+                                "settings.addons.toast.deferred_running",
+                                &[("name", &name), ("games", &games.join(", "))],
+                            ),
+                            window,
+                            cx,
+                        ),
+                        Ok(_) => notify_success(
+                            t_args("settings.addons.toast.ext_uninstalled", &[("name", &name)]),
+                            window,
+                            cx,
+                        ),
+                        Err(e) => notify_error(
+                            t("settings.addons.toast.uninstall_failed"),
+                            &e,
+                            window,
+                            cx,
+                        ),
+                    }
+                    on_done(window, cx);
+                });
             }),
             window,
             cx,
@@ -420,60 +384,50 @@ impl AddonsView {
             .into_iter()
             .any(|slot| slot.explicit(&backend(cx).settings.app().ui.pack_slots) == Some(&pack_id));
         open_confirm_modal(
-            ConfirmModalSpec::new(
+            ConfirmModalSpec::destructive(
                 "addon-uninstall-pack",
-                IconName::Trash,
                 t_args("settings.addons.uninstall_pack.title", &[("name", &name)]),
                 t("settings.addons.uninstall_pack.body"),
                 t("settings.addons.action.cancel"),
                 t("settings.addons.action.uninstall"),
-            )
-            .danger(true),
+            ),
             Rc::new(move |window, cx| {
                 let b = backend(cx);
                 let id = pack_id.clone();
                 let name = name.clone();
                 let task = irori_ui::run(cx, ops::uninstall_pack(id, b));
-                window
-                    .spawn(cx, async move |cx| {
-                        let res = task.await;
-                        let done = cx.update(|window, cx| {
-                            match res {
-                                Ok(()) => {
-                                    if was_active {
-                                        let b = backend(cx);
-                                        let slots = b.settings.app().ui.pack_slots.clone();
-                                        crate::slots_prefs::apply_pack_slots_live(
-                                            &b,
-                                            irori_ui::hooks::pack_apply_callbacks(cx),
-                                            slots,
-                                            window,
-                                            cx,
-                                        );
-                                    }
-                                    notify_success(
-                                        t_args(
-                                            "settings.addons.toast.pack_uninstalled",
-                                            &[("name", &name)],
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                                Err(e) => notify_error(
-                                    t("settings.addons.toast.uninstall_failed"),
-                                    &e,
+                complete_window(window, cx, task, move |res, window, cx| {
+                    match res {
+                        Ok(()) => {
+                            if was_active {
+                                let b = backend(cx);
+                                let slots = b.settings.app().ui.pack_slots.clone();
+                                crate::slots_prefs::apply_pack_slots_live(
+                                    &b,
+                                    irori_ui::hooks::pack_apply_callbacks(cx),
+                                    slots,
                                     window,
                                     cx,
-                                ),
+                                );
                             }
-                            crate::view::notify_inventory_changed(cx);
-                        });
-                        if let Err(e) = done {
-                            tracing::debug!("window closed after pack uninstall: {e:#}");
+                            notify_success(
+                                t_args(
+                                    "settings.addons.toast.pack_uninstalled",
+                                    &[("name", &name)],
+                                ),
+                                window,
+                                cx,
+                            );
                         }
-                    })
-                    .detach();
+                        Err(e) => notify_error(
+                            t("settings.addons.toast.uninstall_failed"),
+                            &e,
+                            window,
+                            cx,
+                        ),
+                    }
+                    crate::view::notify_inventory_changed(cx);
+                });
             }),
             window,
             cx,

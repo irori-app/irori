@@ -317,26 +317,21 @@ impl CloudSavesPanel {
         this
     }
 
-    fn has_any_path(&self, cx: &App) -> bool {
+    fn check_paths(&self, require_all: bool, cx: &App) -> bool {
+        let filled = |inp: &Entity<InputState>| !inp.read(cx).value().trim().is_empty();
         match &self.locations {
-            Some(rows) => rows
-                .iter()
-                .any(|r| !r.input.read(cx).value().trim().is_empty()),
-            None => !self.path.read(cx).value().trim().is_empty(),
+            Some(rows) if require_all => !rows.is_empty() && rows.iter().all(|r| filled(&r.input)),
+            Some(rows) => rows.iter().any(|r| filled(&r.input)),
+            None => filled(&self.path),
         }
     }
 
-    /// Every location has a folder (sync and auto-sync need all of them).
+    fn has_any_path(&self, cx: &App) -> bool {
+        self.check_paths(false, cx)
+    }
+
     fn is_complete(&self, cx: &App) -> bool {
-        match &self.locations {
-            Some(rows) => {
-                !rows.is_empty()
-                    && rows
-                        .iter()
-                        .all(|r| !r.input.read(cx).value().trim().is_empty())
-            }
-            None => !self.path.read(cx).value().trim().is_empty(),
-        }
+        self.check_paths(true, cx)
     }
 
     fn row_values(&self, cx: &App) -> Vec<CloudSaveLocation> {

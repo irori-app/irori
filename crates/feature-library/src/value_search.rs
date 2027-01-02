@@ -22,66 +22,52 @@ use crate::view::sort::{ALL_GROUPS, ALL_SORTS};
 /// Most values a search lists; more ask for a longer text.
 pub const MAX_SHOWN: usize = 40;
 
-/// Which section of the popover a value belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Section {
-    Install,
-    Platform,
-    Store,
-    System,
-    Status,
-    GameMode,
-    Controller,
-    Genre,
-    Tag,
-    More,
-    Hidden,
-    Sort,
-    Group,
-}
-
-impl Section {
-    /// Whether results in this section represent game counts (shown next to the
-    /// section label) rather than static toggles or sort/group choices.
-    pub fn shows_count(self) -> bool {
-        matches!(
-            self,
-            Section::Store | Section::System | Section::Status | Section::Genre | Section::Tag
-        )
-    }
-
-    pub fn is_organize(self) -> bool {
-        matches!(self, Section::Sort | Section::Group)
-    }
-
-    pub fn label(self) -> gpui_kit::SharedString {
-        match self {
-            Section::Install => t("library.filters.section.install"),
-            Section::Platform => t("library.filters.section.platform"),
-            Section::Store => t("library.filters.section.store"),
-            Section::System => t("library.filters.section.system"),
-            Section::Status => t("library.filters.section.play_status"),
-            Section::GameMode => t("library.filters.section.game_mode"),
-            Section::Controller => t("library.filters.section.controller"),
-            Section::Genre => t("library.filters.section.genre"),
-            Section::Tag => t("library.filters.section.steam_tags"),
-            Section::More => t("library.filters.section.more_filters"),
-            Section::Hidden => t("library.filters.section.hidden"),
-            Section::Sort => t("library.sort.section.sort_by"),
-            Section::Group => t("library.toolbar.group_by"),
+macro_rules! define_sections {
+    ($( $v:ident => $key:literal ),* $(,)?) => {
+        /// Which section of the popover a value belongs to.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        pub enum Section { $( $v, )* }
+        impl Section {
+            pub fn shows_count(self) -> bool {
+                matches!(self, Section::Store | Section::System | Section::Status | Section::Genre | Section::Tag)
+            }
+            pub fn is_organize(self) -> bool {
+                matches!(self, Section::Sort | Section::Group)
+            }
+            pub fn label(self) -> gpui_kit::SharedString {
+                t(match self { $( Self::$v => $key, )* })
+            }
         }
-    }
+    };
 }
+define_sections!(
+    Install => "library.filters.section.install", Platform => "library.filters.section.platform",
+    Store => "library.filters.section.store", System => "library.filters.section.system",
+    Status => "library.filters.section.play_status", GameMode => "library.filters.section.game_mode",
+    Controller => "library.filters.section.controller", Genre => "library.filters.section.genre",
+    Tag => "library.filters.section.steam_tags", More => "library.filters.section.more_filters",
+    Hidden => "library.filters.section.hidden", Sort => "library.sort.section.sort_by",
+    Group => "library.toolbar.group_by",
+);
 
-/// Boolean quick filters from the `More filters` section.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QuickToggle {
-    Favourites,
-    Updates,
-    Offline,
-    HideUnavailable,
-    HideThirdParty,
+macro_rules! quick_toggles {
+    ($($v:ident => $field:ident),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum QuickToggle { $($v),+ }
+        impl QuickToggle {
+            fn flag_mut(self, f: &mut ViewFilter) -> &mut bool {
+                match self { $(Self::$v => &mut f.$field),+ }
+            }
+            fn is_on(self, f: &ViewFilter) -> bool {
+                match self { $(Self::$v => f.$field),+ }
+            }
+        }
+    };
 }
+quick_toggles!(
+    Favourites => favourites_only, Updates => updates_only, Offline => offline_only,
+    HideUnavailable => hide_unavailable, HideThirdParty => hide_third_party,
+);
 
 /// One value a filter (or Sort & Group option) can pick.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,51 +100,31 @@ pub enum Value {
 
 impl Value {
     pub fn section(&self) -> Section {
-        match self {
-            Value::Install(_) => Section::Install,
-            Value::Platform(_) => Section::Platform,
-            Value::Store(_) => Section::Store,
-            Value::System(_) | Value::ExoCollection(_) => Section::System,
-            Value::Status(_) => Section::Status,
-            Value::GameMode(_) => Section::GameMode,
-            Value::Controller(_) => Section::Controller,
-            Value::Genre { .. } => Section::Genre,
-            Value::Tag { .. } => Section::Tag,
-            Value::Quick(_) => Section::More,
-            Value::Hidden(_) => Section::Hidden,
-            Value::Sort(_) => Section::Sort,
-            Value::Group(_) => Section::Group,
-        }
+        macro_rules! smap { ($($p:pat => $s:ident),+ $(,)?) => { match self { $($p => Section::$s),+ } }; }
+        smap!(
+            Value::Install(_) => Install, Value::Platform(_) => Platform, Value::Store(_) => Store,
+            Value::System(_) | Value::ExoCollection(_) => System, Value::Status(_) => Status,
+            Value::GameMode(_) => GameMode, Value::Controller(_) => Controller,
+            Value::Genre { .. } => Genre, Value::Tag { .. } => Tag, Value::Quick(_) => More,
+            Value::Hidden(_) => Hidden, Value::Sort(_) => Sort, Value::Group(_) => Group,
+        )
     }
 
-    /// Whether `filter` has this value picked.
     pub fn is_picked(&self, filter: &ViewFilter) -> bool {
-        match self {
-            Value::Install(mode) => filter.install == *mode,
-            Value::Platform(p) => filter.platform == Some(*p),
-            Value::Store(r) => filter.selected_stores().contains(r),
-            Value::System(s) => filter.systems.contains(s),
-            Value::ExoCollection(c) => filter
-                .exo_collections
-                .iter()
-                .any(|x| x.eq_ignore_ascii_case(c)),
-            Value::Status(s) => filter.statuses.contains(s),
-            Value::GameMode(m) => filter.modes.contains(m),
+        macro_rules! pmap { ($($p:pat => $e:expr),+ $(,)?) => { match self { $($p => $e),+ } }; }
+        pmap!(
+            Value::Install(m) => filter.install == *m, Value::Platform(p) => filter.platform == Some(*p),
+            Value::Store(r) => filter.selected_stores().contains(r), Value::System(s) => filter.systems.contains(s),
+            Value::ExoCollection(c) => filter.exo_collections.iter().any(|x| x.eq_ignore_ascii_case(c)),
+            Value::Status(s) => filter.statuses.contains(s), Value::GameMode(m) => filter.modes.contains(m),
             Value::Controller(c) => filter.controller == Some(*c),
             Value::Genre { key, .. } => filter.genres.iter().any(|g| genre_key(g) == *key),
             Value::Tag { key, .. } => filter.tags.iter().any(|t| tag_key(t) == *key),
-            Value::Quick(QuickToggle::Favourites) => filter.favourites_only,
-            Value::Quick(QuickToggle::Updates) => filter.updates_only,
-            Value::Quick(QuickToggle::Offline) => filter.offline_only,
-            Value::Quick(QuickToggle::HideUnavailable) => filter.hide_unavailable,
-            Value::Quick(QuickToggle::HideThirdParty) => filter.hide_third_party,
-            Value::Hidden(mode) => filter.hidden == *mode,
-            Value::Sort(s) => filter.sort == *s,
-            Value::Group(g) => filter.group == *g,
-        }
+            Value::Quick(q) => q.is_on(filter), Value::Hidden(m) => filter.hidden == *m,
+            Value::Sort(s) => filter.sort == *s, Value::Group(g) => filter.group == *g,
+        )
     }
 
-    /// Pick the value in `filter`, or take it out when it is picked.
     pub fn toggle(&self, filter: &mut ViewFilter) {
         fn toggle_set<T: Ord>(set: &mut std::collections::BTreeSet<T>, val: T) {
             if !set.remove(&val) {
@@ -176,62 +142,23 @@ impl Value {
                 set.insert(insert.to_owned());
             }
         }
-        match self {
-            Value::Install(mode) => {
-                filter.install = if filter.install == *mode {
-                    InstallFilter::Any
-                } else {
-                    *mode
-                };
-            }
-            Value::Platform(p) => {
-                filter.platform = (filter.platform != Some(*p)).then_some(*p);
-            }
+        macro_rules! tmap { ($($p:pat => $e:expr),+ $(,)?) => { match self { $($p => { $e; })+ } }; }
+        tmap!(
+            Value::Install(m) => filter.install = if filter.install == *m { InstallFilter::Any } else { *m },
+            Value::Platform(p) => filter.platform = (filter.platform != Some(*p)).then_some(*p),
             Value::Store(r) => filter.toggle_store(r.clone()),
             Value::System(s) => toggle_set(&mut filter.systems, s.clone()),
-            Value::ExoCollection(c) => {
-                toggle_keyed(
-                    &mut filter.exo_collections,
-                    |x| x.eq_ignore_ascii_case(c),
-                    c,
-                );
-            }
+            Value::ExoCollection(c) => toggle_keyed(&mut filter.exo_collections, |x| x.eq_ignore_ascii_case(c), c),
             Value::Status(s) => toggle_set(&mut filter.statuses, *s),
             Value::GameMode(m) => toggle_set(&mut filter.modes, *m),
-            Value::Controller(c) => {
-                filter.controller = (filter.controller != Some(*c)).then_some(*c);
-            }
-            Value::Genre { key, name } => {
-                toggle_keyed(&mut filter.genres, |g| genre_key(g) == *key, name);
-            }
-            Value::Tag { key, name } => {
-                toggle_keyed(&mut filter.tags, |t| tag_key(t) == *key, name);
-            }
-            Value::Quick(QuickToggle::Favourites) => {
-                filter.favourites_only = !filter.favourites_only
-            }
-            Value::Quick(QuickToggle::Updates) => filter.updates_only = !filter.updates_only,
-            Value::Quick(QuickToggle::Offline) => filter.offline_only = !filter.offline_only,
-            Value::Quick(QuickToggle::HideUnavailable) => {
-                filter.hide_unavailable = !filter.hide_unavailable;
-            }
-            Value::Quick(QuickToggle::HideThirdParty) => {
-                filter.hide_third_party = !filter.hide_third_party;
-            }
-            Value::Hidden(mode) => filter.hidden = *mode,
-            Value::Sort(s) if filter.sort != *s => {
-                filter.sort = *s;
-                filter.descending = false;
-            }
-            Value::Sort(_) => {}
-            Value::Group(g) => {
-                filter.group = if filter.group == *g {
-                    Grouping::None
-                } else {
-                    *g
-                };
-            }
-        }
+            Value::Controller(c) => filter.controller = (filter.controller != Some(*c)).then_some(*c),
+            Value::Genre { key, name } => toggle_keyed(&mut filter.genres, |g| genre_key(g) == *key, name),
+            Value::Tag { key, name } => toggle_keyed(&mut filter.tags, |t| tag_key(t) == *key, name),
+            Value::Quick(q) => { let f = q.flag_mut(filter); *f = !*f; },
+            Value::Hidden(m) => filter.hidden = *m,
+            Value::Sort(s) => if filter.sort != *s { filter.sort = *s; filter.descending = false; },
+            Value::Group(g) => filter.group = if filter.group == *g { Grouping::None } else { *g },
+        );
     }
 }
 
@@ -450,69 +377,66 @@ pub fn panel_candidates(
         ));
     }
 
-    // Static i18n-labelled options: install state, browser platform, quick toggles, hidden modes.
-    let static_opts = [
-        (
-            true,
-            Value::Install(InstallFilter::Installed),
-            "library.filters.install.installed",
-        ),
-        (
-            true,
-            Value::Install(InstallFilter::NotInstalled),
-            "library.filters.install.not_installed",
-        ),
-        (
-            has_browser,
-            Value::Platform(InstallPlatform::Browser),
-            "library.platform.browser",
-        ),
-        (
-            true,
-            Value::Quick(QuickToggle::Favourites),
-            "library.filters.favourites",
-        ),
-        (
-            has_updates,
-            Value::Quick(QuickToggle::Updates),
-            "library.filters.updates",
-        ),
-        (
-            true,
-            Value::Quick(QuickToggle::Offline),
-            "library.filters.offline",
-        ),
-        (
-            has_missing,
-            Value::Quick(QuickToggle::HideUnavailable),
-            "library.filters.hide_missing",
-        ),
-        (
-            true,
-            Value::Quick(QuickToggle::HideThirdParty),
-            "library.filters.hide_third_party",
-        ),
-        (
-            true,
-            Value::Hidden(HiddenMode::Hide),
-            "library.filters.hidden.hide",
-        ),
-        (
-            true,
-            Value::Hidden(HiddenMode::Show),
-            "library.filters.hidden.show",
-        ),
-        (
-            true,
-            Value::Hidden(HiddenMode::Only),
-            "library.filters.hidden.only",
-        ),
-    ];
-    for (include, value, key) in static_opts {
-        if include {
-            out.push(Candidate::new(value, t(key).to_string(), 0));
+    let mut add = |on: bool, val: Value, key: &str| {
+        if on {
+            out.push(Candidate::new(val, t(key).to_string(), 0));
         }
-    }
+    };
+    add(
+        true,
+        Value::Install(InstallFilter::Installed),
+        "library.filters.install.installed",
+    );
+    add(
+        true,
+        Value::Install(InstallFilter::NotInstalled),
+        "library.filters.install.not_installed",
+    );
+    add(
+        has_browser,
+        Value::Platform(InstallPlatform::Browser),
+        "library.platform.browser",
+    );
+    add(
+        true,
+        Value::Quick(QuickToggle::Favourites),
+        "library.filters.favourites",
+    );
+    add(
+        has_updates,
+        Value::Quick(QuickToggle::Updates),
+        "library.filters.updates",
+    );
+    add(
+        true,
+        Value::Quick(QuickToggle::Offline),
+        "library.filters.offline",
+    );
+    add(
+        has_missing,
+        Value::Quick(QuickToggle::HideUnavailable),
+        "library.filters.hide_missing",
+    );
+    add(
+        true,
+        Value::Quick(QuickToggle::HideThirdParty),
+        "library.filters.hide_third_party",
+    );
+    add(
+        true,
+        Value::Hidden(HiddenMode::Hide),
+        "library.filters.hidden.hide",
+    );
+    add(
+        true,
+        Value::Hidden(HiddenMode::Show),
+        "library.filters.hidden.show",
+    );
+    add(
+        true,
+        Value::Hidden(HiddenMode::Only),
+        "library.filters.hidden.only",
+    );
 
     // Sort & Group options.
     for sort in ALL_SORTS {

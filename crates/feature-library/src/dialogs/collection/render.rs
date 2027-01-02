@@ -24,8 +24,7 @@ use irori_ui::theme::UiColors;
 use super::super::categories::NameError;
 use super::super::collection_look::{capsule_input, removable_pill, tonal_panel};
 use super::super::{
-    CapsuleBtnExt as _, error_xs, footer_bar, muted_xs, outline_btn, primary_btn, selectable_pill,
-    text,
+    CapsuleBtnExt as _, error_xs, footer_bar, outline_btn, primary_btn, selectable_pill, text,
 };
 use super::{CollectionDialog, GamesEditor, match_count_label};
 
@@ -190,64 +189,21 @@ impl Render for CollectionDialog {
 
 impl CollectionDialog {
     fn render_music_section(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
-        use super::super::media_picker::{
-            MediaKind, MusicCapsuleSpec, first_music_drop, pick_media_file, pick_music_folder,
-            remember_dir, render_music_capsule,
-        };
-        v_flex()
-            .w_full()
-            .gap_1()
-            .child(muted_xs(t("library.media.collection_music"), cx))
-            .child(
-                render_music_capsule(
-                    MusicCapsuleSpec {
-                        id_prefix: "collection-music",
-                        path: self.music.as_deref(),
-                        track_count: self.music_tracks,
-                        missing: self.music_missing,
-                    },
-                    cx.listener(|_, _, w, cx| {
-                        let fut =
-                            pick_media_file(MediaKind::Audio, t("library.media.pick_audio"), cx);
-                        cx.spawn_in(w, async move |this, cx| {
-                            if let Some(p) = fut.await {
-                                this.update_in(cx, |this, _, cx| {
-                                    remember_dir(MediaKind::Audio, &p, false, cx);
-                                    this.set_music(Some(p.to_string_lossy().into_owned()), cx);
-                                })
-                                .ok();
-                            }
-                        })
-                        .detach();
-                    }),
-                    cx.listener(|_, _, w, cx| {
-                        let fut = pick_music_folder(t("library.media.pick_folder"), cx);
-                        cx.spawn_in(w, async move |this, cx| {
-                            if let Some(p) = fut.await {
-                                this.update_in(cx, |this, _, cx| {
-                                    remember_dir(MediaKind::Audio, &p, true, cx);
-                                    this.set_music(Some(p.to_string_lossy().into_owned()), cx);
-                                })
-                                .ok();
-                            }
-                        })
-                        .detach();
-                    }),
-                    cx.listener(|this, _, _, cx| {
-                        irori_ui::ambient_media::stop_audition(cx);
-                        this.set_music(None, cx);
-                    }),
-                    cx,
-                )
-                .on_drop(cx.listener(
-                    |this, paths: &gpui_kit::ExternalPaths, _, cx| {
-                        if let Some((p, is_dir)) = first_music_drop(paths.paths()) {
-                            remember_dir(MediaKind::Audio, &p, is_dir, cx);
-                            this.set_music(Some(p.to_string_lossy().into_owned()), cx);
-                        }
-                    },
-                )),
-            )
+        let weak = cx.entity().downgrade();
+        super::super::category_music::labeled_music_section(
+            super::super::media_picker::MusicCapsuleSpec {
+                id_prefix: "collection-music",
+                path: self.music.as_deref(),
+                track_count: self.music_tracks,
+                missing: self.music_missing,
+            },
+            std::rc::Rc::new(move |val, cx| {
+                if let Err(e) = weak.update(cx, |this, cx| this.set_music(val, cx)) {
+                    tracing::debug!("collection dialog dropped before music update: {e:#}");
+                }
+            }),
+            cx,
+        )
     }
 }
 

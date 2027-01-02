@@ -35,15 +35,7 @@ impl CatalogTargetFilter {
     ];
 
     pub fn index(self) -> usize {
-        match self {
-            Self::All => 0,
-            Self::Desktop => 1,
-            Self::BigPicture => 2,
-            Self::Icons => 3,
-            Self::Glyphs => 4,
-            Self::Sounds => 5,
-            Self::Extension => 6,
-        }
+        self as usize
     }
 
     pub fn from_index(idx: usize) -> Self {
@@ -62,20 +54,16 @@ impl CatalogTargetFilter {
         }
     }
 
-    /// Return whether `entry` matches this target filter.
     pub fn matches_entry(self, entry: &CatalogPackEntry) -> bool {
+        let pack = entry.kind == AddonKind::Pack;
         match self {
             Self::All => true,
             Self::Extension => entry.kind == AddonKind::Extension,
-            Self::Desktop => {
-                entry.kind == AddonKind::Pack && entry.targets.contains(&PackTarget::Desktop)
-            }
-            Self::BigPicture => {
-                entry.kind == AddonKind::Pack && entry.targets.contains(&PackTarget::Bigpicture)
-            }
-            Self::Icons => entry.kind == AddonKind::Pack && has_icon_tag(&entry.tags),
-            Self::Glyphs => entry.kind == AddonKind::Pack && has_glyph_tag(&entry.tags),
-            Self::Sounds => entry.kind == AddonKind::Pack && has_sound_tag(&entry.tags),
+            Self::Desktop => pack && entry.targets.contains(&PackTarget::Desktop),
+            Self::BigPicture => pack && entry.targets.contains(&PackTarget::Bigpicture),
+            Self::Icons => pack && has_tag_any(&entry.tags, ICON_TAGS),
+            Self::Glyphs => pack && has_tag_any(&entry.tags, GLYPH_TAGS),
+            Self::Sounds => pack && has_tag_any(&entry.tags, SOUND_TAGS),
         }
     }
 }
@@ -91,64 +79,45 @@ pub enum CatalogBadgeKind {
     Extension,
 }
 
-/// Derive ordered target badges for a catalog entry.
+const ICON_TAGS: &str = "icons icon icon-pack icon_pack";
+const GLYPH_TAGS: &str = "glyphs glyph glyph-pack glyph_pack controller-glyphs";
+const SOUND_TAGS: &str = "sounds sound sound-pack sound_pack audio sfx";
+
 pub fn entry_target_badges(entry: &CatalogPackEntry) -> Vec<CatalogBadgeKind> {
     if entry.kind == AddonKind::Extension {
         return vec![CatalogBadgeKind::Extension];
     }
-    let mut badges = Vec::new();
-    if entry.targets.contains(&PackTarget::Desktop) {
-        badges.push(CatalogBadgeKind::Desktop);
-    }
-    if entry.targets.contains(&PackTarget::Bigpicture) {
-        badges.push(CatalogBadgeKind::BigPicture);
-    }
-    if has_icon_tag(&entry.tags) {
-        badges.push(CatalogBadgeKind::Icons);
-    }
-    if has_glyph_tag(&entry.tags) {
-        badges.push(CatalogBadgeKind::Glyphs);
-    }
-    if has_sound_tag(&entry.tags) {
-        badges.push(CatalogBadgeKind::Sounds);
-    }
-    badges
+    [
+        (
+            entry.targets.contains(&PackTarget::Desktop),
+            CatalogBadgeKind::Desktop,
+        ),
+        (
+            entry.targets.contains(&PackTarget::Bigpicture),
+            CatalogBadgeKind::BigPicture,
+        ),
+        (has_tag_any(&entry.tags, ICON_TAGS), CatalogBadgeKind::Icons),
+        (
+            has_tag_any(&entry.tags, GLYPH_TAGS),
+            CatalogBadgeKind::Glyphs,
+        ),
+        (
+            has_tag_any(&entry.tags, SOUND_TAGS),
+            CatalogBadgeKind::Sounds,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(on, b)| on.then_some(b))
+    .collect()
 }
 
-fn has_tag_any(tags: &[String], needles: &[&str]) -> bool {
-    tags.iter()
-        .any(|tag| needles.iter().any(|n| tag.trim().eq_ignore_ascii_case(n)))
-}
-
-fn has_icon_tag(tags: &[String]) -> bool {
-    has_tag_any(tags, &["icons", "icon", "icon-pack", "icon_pack"])
-}
-
-fn has_glyph_tag(tags: &[String]) -> bool {
-    has_tag_any(
-        tags,
-        &[
-            "glyphs",
-            "glyph",
-            "glyph-pack",
-            "glyph_pack",
-            "controller-glyphs",
-        ],
-    )
-}
-
-fn has_sound_tag(tags: &[String]) -> bool {
-    has_tag_any(
-        tags,
-        &[
-            "sounds",
-            "sound",
-            "sound-pack",
-            "sound_pack",
-            "audio",
-            "sfx",
-        ],
-    )
+fn has_tag_any(tags: &[String], needles: &str) -> bool {
+    tags.iter().any(|tag| {
+        let t = tag.trim();
+        needles
+            .split_ascii_whitespace()
+            .any(|n| t.eq_ignore_ascii_case(n))
+    })
 }
 
 /// Sort order for community catalog results.
@@ -165,12 +134,7 @@ impl CatalogSort {
     pub const ALL: [Self; 4] = [Self::Featured, Self::Downloads, Self::Upvotes, Self::Name];
 
     pub fn index(self) -> usize {
-        match self {
-            Self::Featured => 0,
-            Self::Downloads => 1,
-            Self::Upvotes => 2,
-            Self::Name => 3,
-        }
+        self as usize
     }
 
     pub fn from_index(idx: usize) -> Self {
@@ -317,23 +281,20 @@ impl TrialBarState {
     /// Construct live bar state directly from [`irori_packs::PreviewMode`].
     pub fn from_preview_mode(mode: &PreviewMode) -> Self {
         match mode {
-            PreviewMode::SeedPeek(peek) => Self {
+            PreviewMode::SeedPeek(p) => Self {
                 mode: TrialBarMode::SeedPeek,
-                pack_id: peek.pack_id.clone(),
-                pack_name: peek.pack_name.clone(),
-                version: peek.version.clone(),
-                compare_view: TrialCompareView::Trial,
-                action: TrialBarAction::Idle,
-                error: None,
+                pack_id: p.pack_id.clone(),
+                pack_name: p.pack_name.clone(),
+                version: p.version.clone(),
+                ..Self::default()
             },
-            PreviewMode::ActiveTrial(trial) => Self {
+            PreviewMode::ActiveTrial(t) => Self {
                 mode: TrialBarMode::ActiveTrial,
-                pack_id: trial.pack_id.clone(),
-                pack_name: trial.manifest.name.clone(),
-                version: trial.version.clone(),
-                compare_view: trial.compare_view,
-                action: TrialBarAction::Idle,
-                error: None,
+                pack_id: t.pack_id.clone(),
+                pack_name: t.manifest.name.clone(),
+                version: t.version.clone(),
+                compare_view: t.compare_view,
+                ..Self::default()
             },
             PreviewMode::None | PreviewMode::DevWatch(_) => Self::default(),
         }
@@ -399,15 +360,25 @@ impl TrialBarState {
         self.is_visible() && !self.is_busy()
     }
 
+    fn enter_mode(
+        &mut self,
+        mode: TrialBarMode,
+        pack_id: String,
+        pack_name: String,
+        version: String,
+    ) {
+        *self = Self {
+            mode,
+            pack_id,
+            pack_name,
+            version,
+            ..Self::default()
+        };
+    }
+
     /// Transition into Stage 0 Quick Peek (`SeedPeek`).
     pub fn enter_seed_peek(&mut self, pack_id: String, pack_name: String, version: String) {
-        self.mode = TrialBarMode::SeedPeek;
-        self.pack_id = pack_id;
-        self.pack_name = pack_name;
-        self.version = version;
-        self.compare_view = TrialCompareView::Trial;
-        self.action = TrialBarAction::Idle;
-        self.error = None;
+        self.enter_mode(TrialBarMode::SeedPeek, pack_id, pack_name, version);
     }
 
     /// Mark that a Stage 1 trial download/verification has started.
@@ -423,13 +394,7 @@ impl TrialBarState {
 
     /// Transition into Stage 1 `ActiveTrial`.
     pub fn enter_active_trial(&mut self, pack_id: String, pack_name: String, version: String) {
-        self.mode = TrialBarMode::ActiveTrial;
-        self.pack_id = pack_id;
-        self.pack_name = pack_name;
-        self.version = version;
-        self.compare_view = TrialCompareView::Trial;
-        self.action = TrialBarAction::Idle;
-        self.error = None;
+        self.enter_mode(TrialBarMode::ActiveTrial, pack_id, pack_name, version);
     }
 
     /// Zero-I/O A/B compare toggle between `Trial` and `Original`.
@@ -664,17 +629,11 @@ fn matches_query(entry: &CatalogPackEntry, query_lower: &str, locale: &str) -> b
 /// Responsive catalog grid column count across narrow, `16:10`, `16:9`, `21:9`,
 /// and `32:9` viewports.
 pub fn catalog_grid_columns(width_rems: f32) -> usize {
-    if width_rems < 38.0 {
-        1
-    } else if width_rems < 72.0 {
-        2
-    } else if width_rems < 108.0 {
-        3
-    } else if width_rems < 145.0 {
-        4
-    } else {
-        5
-    }
+    [38.0, 72.0, 108.0, 145.0]
+        .into_iter()
+        .filter(|&bp| width_rems >= bp)
+        .count()
+        + 1
 }
 
 /// Compact display formatting for download/upvote counters, returning `None`
@@ -686,21 +645,17 @@ pub fn compact_count(count: u64) -> Option<String> {
     if count < 1_000 {
         return Some(count.to_string());
     }
-    if count < 1_000_000 {
-        let whole = count / 1_000;
-        let tenth = (count % 1_000) / 100;
-        if whole >= 100 || tenth == 0 {
-            return Some(format!("{whole}k"));
-        }
-        return Some(format!("{whole}.{tenth}k"));
-    }
-    let whole = count / 1_000_000;
-    let tenth = (count % 1_000_000) / 100_000;
-    if whole >= 100 || tenth == 0 {
-        Some(format!("{whole}M"))
+    let (div, unit) = if count < 1_000_000 {
+        (1_000, "k")
     } else {
-        Some(format!("{whole}.{tenth}M"))
-    }
+        (1_000_000, "M")
+    };
+    let (whole, tenth) = (count / div, (count % div) / (div / 10));
+    Some(if whole >= 100 || tenth == 0 {
+        format!("{whole}{unit}")
+    } else {
+        format!("{whole}.{tenth}{unit}")
+    })
 }
 
 #[cfg(test)]

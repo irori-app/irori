@@ -199,3 +199,186 @@ pub(crate) fn buttons(
 pub fn restore_library(cx: &mut App) {
     super::placement::restore_route(&irori_ui::nav::Route::Library, cx);
 }
+
+/// Maximum declarative keybindings honored per extension.
+pub const MAX_EXT_KEYBINDINGS: usize = 16;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeclarativeKeybinding {
+    pub ext_id: String,
+    pub command: String,
+    pub normalized_key: String,
+    pub when_global_key: Option<String>,
+    pub label: String,
+}
+
+#[derive(Debug, Default, Clone)]
+pub(crate) struct DeclarativeKeyRegistry {
+    bindings: Vec<DeclarativeKeybinding>,
+    disabled: HashSet<(String, String)>,
+}
+
+impl Global for DeclarativeKeyRegistry {}
+
+impl DeclarativeKeyRegistry {
+    pub fn register(
+        &mut self,
+        ext_id: &str,
+        command: &str,
+        raw_key: &str,
+        when_global_key: Option<String>,
+        label: String,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.bindings.iter().filter(|b| b.ext_id == ext_id).count() < MAX_EXT_KEYBINDINGS,
+            "extension `{ext_id}` exceeds {MAX_EXT_KEYBINDINGS} keybindings"
+        );
+        let normalized_key = irori_extensions::dx::lint::normalize_keybinding(raw_key)?;
+        anyhow::ensure!(
+            when_global_key
+                .as_deref()
+                .is_none_or(|w| !w.starts_with("game.") && !w.starts_with("selected.")),
+            "keybinding `when` must only read global extension data"
+        );
+        self.bindings.push(DeclarativeKeybinding {
+            ext_id: ext_id.to_owned(),
+            command: command.to_owned(),
+            normalized_key,
+            when_global_key,
+            label,
+        });
+        Ok(())
+    }
+
+    pub fn toggle_binding(&mut self, ext_id: &str, command: &str, enabled: bool) {
+        let key = (ext_id.to_owned(), command.to_owned());
+        if enabled {
+            self.disabled.remove(&key);
+        } else {
+            self.disabled.insert(key);
+        }
+    }
+
+    pub fn is_enabled(&self, ext_id: &str, command: &str) -> bool {
+        !self
+            .disabled
+            .contains(&(ext_id.to_owned(), command.to_owned()))
+    }
+
+    pub fn resolve_keypress(
+        &self,
+        raw_key: &str,
+        global_data: &std::collections::BTreeMap<
+            String,
+            std::collections::BTreeMap<String, serde_json::Value>,
+        >,
+    ) -> Option<&DeclarativeKeybinding> {
+        let norm = irori_extensions::dx::lint::normalize_keybinding(raw_key).ok()?;
+        self.bindings.iter().find(|b| {
+            b.normalized_key == norm
+                && self.is_enabled(&b.ext_id, &b.command)
+                && b.when_global_key.as_deref().is_none_or(|k| {
+                    global_data
+                        .get(&b.ext_id)
+                        .and_then(|m| m.get(k))
+                        .is_some_and(super::desk_policy::is_truthy)
+                })
+        })
+    }
+}
+
+pub fn invoke_declarative_key(ks: &gpui_kit::Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    let m = &ks.modifiers;
+    if !(m.control || m.alt) || m.platform || m.function || is_ext_suppressed(cx) {
+        return false;
+    }
+    let Some(reg) = cx
+        .try_global::<DeclarativeKeyRegistry>()
+        .filter(|r| !r.bindings.is_empty())
+    else {
+        return false;
+    };
+    let mut parts: Vec<&str> = [(m.control, "ctrl"), (m.alt, "alt"), (m.shift, "shift")]
+        .into_iter()
+        .filter_map(|(on, n)| on.then_some(n))
+        .collect();
+    parts.push(ks.key.as_str());
+    let empty = std::collections::BTreeMap::new();
+    let global_data = cx
+        .try_global::<super::desk_policy::GameFieldsGlobal>()
+        .and_then(|g| g.game_data.get("__global__"))
+        .unwrap_or(&empty);
+    let Some(hit) = reg.resolve_keypress(&parts.join("+"), global_data).cloned() else {
+        return false;
+    };
+    let Some(cmd) = palette_commands(cx)
+        .into_iter()
+        .find(|c| c.matches_command(&hit.ext_id, &hit.command))
+    else {
+        return false;
+    };
+    run_palette_command(cmd, window, cx);
+    true
+}
+
+pub(crate) fn sync_declarative_bindings(
+    entries: Vec<(String, String, String, Option<String>, String)>,
+    cx: &mut App,
+) {
+    let mut reg = cx
+        .try_global::<DeclarativeKeyRegistry>()
+        .cloned()
+        .unwrap_or_default();
+    reg.bindings.clear();
+    for (ext_id, command, raw_key, when_key, label) in entries {
+        if let Err(err) = reg.register(&ext_id, &command, &raw_key, when_key, label) {
+            tracing::warn!(ext_id = %ext_id, error = %err, "ignoring invalid extension keybinding");
+        }
+    }
+    cx.set_global(reg);
+}
+
+pub(crate) fn render_declarative_keybindings(ext_id: &str, cx: &App) -> Option<AnyElement> {
+    let reg = cx.try_global::<DeclarativeKeyRegistry>()?;
+    let items: Vec<AnyElement> = reg
+        .bindings
+        .iter()
+        .filter(|b| b.ext_id == ext_id)
+        .enumerate()
+        .map(|(i, b)| {
+            let (eid, cmd) = (b.ext_id.clone(), b.command.clone());
+            irori_ui::components::layout::row_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .child(format!("{} ({})", b.label, b.normalized_key)),
+                )
+                .child(
+                    gpui_kit::component::switch::Switch::new(ElementId::Name(
+                        format!("ext-decl-key-{i}").into(),
+                    ))
+                    .checked(reg.is_enabled(&b.ext_id, &b.command))
+                    .on_click(move |checked: &bool, _, cx| {
+                        use gpui_kit::BorrowAppContext as _;
+                        let (on, eid, cmd) = (*checked, eid.clone(), cmd.clone());
+                        cx.update_global::<DeclarativeKeyRegistry, _>(|r, _| {
+                            r.toggle_binding(&eid, &cmd, on)
+                        });
+                    }),
+                )
+                .into_any_element()
+        })
+        .collect();
+    (!items.is_empty()).then(|| {
+        v_flex()
+            .w_full()
+            .gap_1p5()
+            .children(items)
+            .into_any_element()
+    })
+}
+
+#[cfg(test)]
+#[path = "desk_keys_tests.rs"]
+mod declarative_key_tests;

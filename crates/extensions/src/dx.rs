@@ -2,7 +2,9 @@
 //! for `irori ext {new, check, build}` ready to be invoked from
 //! `crates/irori/src/headless.rs` (Pilar 2.4).
 
+pub mod ai_context;
 mod diagnostics;
+pub mod lint;
 pub mod projects;
 pub mod snapshot;
 mod test_runner;
@@ -112,7 +114,17 @@ struct StarterManifest {
     permissions: serde_json::Value,
 }
 
-/// Dispatch `irori ext {new, check, build}` CLI arguments into structured output.
+/// Strip TypeScript annotations when `entry` ends in `.ts` (zero Node.js).
+pub fn compile_extension_source(entry: &str, raw: &str) -> Result<String> {
+    if entry.to_ascii_lowercase().ends_with(".ts") {
+        irori_pack_scenes::ts_strip::strip_typescript(raw)
+            .with_context(|| format!("strip TypeScript from `{entry}`"))
+    } else {
+        Ok(raw.to_owned())
+    }
+}
+
+/// Dispatch `irori ext {new, check, test, build, doctor, capabilities, ai-context}`.
 pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
     let err = |m: &str| {
         Ok(ExtCliOutput {
@@ -122,24 +134,35 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
         })
     };
     let Some((sub, rest)) = args.split_first() else {
-        return err("expected subcommand: new, check, test, build, doctor or capabilities");
+        return err(
+            "expected subcommand: new, check, test, build, doctor, capabilities or ai-context",
+        );
     };
     match sub.as_str() {
         "doctor" | "capabilities" => diagnostics::run(rest, sub == "capabilities"),
+        "ai-context" => ai_context::run(rest),
         "test" => test_runner::run(rest),
-        "new" => match first_positional(rest, &["--kind"], "irori ext new") {
-            Ok(dir) => {
-                let kind = match flag_value(rest, "--kind") {
-                    Some(raw) => match ExtensionKind::from_str(raw) {
-                        Ok(k) => k,
-                        Err(e) => return err(&format!("{e:#}")),
-                    },
-                    None => ExtensionKind::default(),
-                };
-                handle_ext_new(&dir, kind)
+        "new" => {
+            let ts = rest.iter().any(|a| a == "--ts");
+            let clean: Vec<String> = rest
+                .iter()
+                .filter(|a| a.as_str() != "--ts")
+                .cloned()
+                .collect();
+            match first_positional(&clean, &["--kind"], "irori ext new") {
+                Ok(dir) => {
+                    let kind = match flag_value(&clean, "--kind") {
+                        Some(raw) => match ExtensionKind::from_str(raw) {
+                            Ok(k) => k,
+                            Err(e) => return err(&format!("{e:#}")),
+                        },
+                        None => ExtensionKind::default(),
+                    };
+                    handle_ext_new_with_ts(&dir, kind, ts)
+                }
+                Err(m) => err(&m),
             }
-            Err(m) => err(&m),
-        },
+        }
         "check" => {
             let clean: Vec<String> = rest
                 .iter()
@@ -164,7 +187,9 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
             }
             Err(m) => err(&m),
         },
-        _ => err("unknown subcommand (expected: new, check, test, build, doctor, capabilities)"),
+        _ => err(
+            "unknown subcommand (expected: new, check, test, build, doctor, capabilities, ai-context)",
+        ),
     }
 }
 
@@ -200,6 +225,15 @@ fn first_positional(
 /// Scaffold a new extension directory containing `extension.json` (with
 /// `$schema`), `irori.d.ts`, and a starter `index.js` bundle.
 pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
+    handle_ext_new_with_ts(dir, kind, false)
+}
+
+/// Scaffold a new extension directory with either `index.js` or zero-Node TypeScript `index.ts`.
+pub(crate) fn handle_ext_new_with_ts(
+    dir: &Path,
+    kind: ExtensionKind,
+    typescript: bool,
+) -> Result<ExtCliOutput> {
     std::fs::create_dir_all(dir)
         .with_context(|| format!("create extension directory {}", dir.display()))?;
     if !dir.symlink_metadata()?.is_dir() {
@@ -223,6 +257,7 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
     };
     let display_name = title_case_from_slug(&slug);
 
+    let entry_file = if typescript { "index.ts" } else { "index.js" };
     let (permissions, starter_js) = starter_template(kind, &display_name);
     let manifest = StarterManifest {
         schema: "./extension-v1.schema.json".to_owned(),
@@ -237,7 +272,7 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
         })),
         version: "0.1.0".to_string(),
         api_version: "1".to_string(),
-        entry: "index.js".to_string(),
+        entry: entry_file.to_string(),
         events: match kind {
             ExtensionKind::General => &["metadata.resolve"],
             ExtensionKind::UiSlot => &["ui.slot"],
@@ -257,7 +292,7 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
         ("extension.json", manifest_json.as_str()),
         ("irori.d.ts", irori_d_ts()),
         ("extension-v1.schema.json", std::str::from_utf8(&schema)?),
-        ("index.js", starter_js.as_str()),
+        (entry_file, starter_js.as_str()),
     ];
     for (name, _) in &files {
         let path = dir.join(name);

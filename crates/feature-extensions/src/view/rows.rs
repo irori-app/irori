@@ -23,6 +23,47 @@ use crate::model::{pack_targets_bigpicture, pack_targets_desktop, status_label_k
 
 use super::AddonsView;
 
+fn addon_row_shell(
+    icon: IconName,
+    accent: gpui_kit::Hsla,
+    header: AnyElement,
+    meta: AnyElement,
+    actions: Vec<AnyElement>,
+    cx: &gpui_kit::App,
+) -> AnyElement {
+    h_flex()
+        .w_full()
+        .px_4()
+        .py_3()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_3()
+                .child(icon_halo(icon, accent, rems(2.25), cx))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(header)
+                        .child(meta),
+                ),
+        )
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .children(actions),
+        )
+        .into_any_element()
+}
+
 impl AddonsView {
     fn extension_name(
         &self,
@@ -77,164 +118,129 @@ impl AddonsView {
         let ext_for_uninstall = ext.clone();
         let on_changed = self.reload_callback(cx);
 
-        h_flex()
-            .w_full()
-            .px_4()
-            .py_3()
+        let header = h_flex()
+            .flex_wrap()
             .items_center()
-            .justify_between()
-            .gap_3()
+            .gap_1p5()
+            .child(self.extension_name(ext, ix, cx))
+            .child(Pill::tonal(
+                t(if is_store {
+                    "settings.addons.kind.store_adapter"
+                } else {
+                    "settings.addons.kind.extension"
+                }),
+                if is_store {
+                    PillTone::Primary
+                } else {
+                    PillTone::Info
+                },
+            ))
+            .child(Pill::tonal(
+                if blocked {
+                    t("addons.mix.missing")
+                } else {
+                    t(status_label_key(&ext.status))
+                },
+                tone,
+            ))
+            .into_any_element();
+        let meta = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .text_xs()
+            .text_color(c.muted)
             .child(
-                h_flex()
-                    .flex_1()
+                div()
                     .min_w_0()
-                    .items_center()
-                    .gap_3()
-                    .child(icon_halo(
-                        if is_store {
-                            IconName::Store
-                        } else {
-                            IconName::Puzzle
-                        },
-                        accent,
-                        rems(2.25),
-                        cx,
-                    ))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(self.extension_name(ext, ix, cx))
-                                    .child(Pill::tonal(
-                                        t(if is_store {
-                                            "settings.addons.kind.store_adapter"
-                                        } else {
-                                            "settings.addons.kind.extension"
-                                        }),
-                                        if is_store {
-                                            PillTone::Primary
-                                        } else {
-                                            PillTone::Info
-                                        },
-                                    ))
-                                    .child(Pill::tonal(
-                                        if blocked {
-                                            t("addons.mix.missing")
-                                        } else {
-                                            t(status_label_key(&ext.status))
-                                        },
-                                        tone,
-                                    )),
-                            )
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_xs()
-                                    .text_color(c.muted)
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(super::runtime::destinations(&ext.manifest)),
-                                    )
-                                    .when(host_count > 0 || revoked_count > 0, |row| {
-                                        let label = if host_count == 1 {
-                                            t("settings.addons.hosts_count_one")
-                                        } else {
-                                            t_args(
-                                                "settings.addons.hosts_count_other",
-                                                &[("count", &host_count.to_string())],
-                                            )
-                                        };
-                                        row.child(div().child("·")).child(label)
-                                    }),
-                            ),
-                    ),
+                    .truncate()
+                    .child(super::runtime::destinations(&ext.manifest)),
             )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .child(crate::catalog::details::button(
-                        &format!("ext-{ix}"),
-                        move |w, cx| crate::catalog::details::extension(info.clone(), w, cx),
-                    ))
-                    .when(ext.pending_upgrade.is_some(), |row| {
-                        row.child(
-                            Button::new(ElementId::Name(
-                                format!("addon-review-upgrade-{ix}").into(),
-                            ))
-                            .primary()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.addons.action.review_upgrade"))
-                            .on_click(cx.listener(
-                                move |this, _, w, cx| {
-                                    this.review_pending_upgrade(&ext_for_upgrade, w, cx);
-                                },
-                            )),
-                        )
-                    })
-                    .when(ext.auto_disabled, |row| {
-                        row.child(
-                            Button::new(ElementId::Name(format!("addon-reset-ks-{ix}").into()))
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::RotateCcw)
-                                .label(t("settings.addons.action.reset"))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.reset_kill_switch(&ext_for_reset, w, cx);
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new(ElementId::Name(format!("addon-perms-{ix}").into()))
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Shield)
-                            .label(t("settings.addons.action.permissions"))
-                            .on_click(move |_, w, cx| {
-                                open_permissions_modal(
-                                    ext_for_perms.clone(),
-                                    Rc::clone(&on_changed),
-                                    w,
-                                    cx,
-                                );
-                            }),
+            .when(host_count > 0 || revoked_count > 0, |row| {
+                let label = if host_count == 1 {
+                    t("settings.addons.hosts_count_one")
+                } else {
+                    t_args(
+                        "settings.addons.hosts_count_other",
+                        &[("count", &host_count.to_string())],
                     )
-                    .child(
-                        Switch::new(ElementId::Name(format!("addon-toggle-{ix}").into()))
-                            .checked(ext.enabled && !ext.auto_disabled)
-                            .disabled(busy || self.snapshot.suppressed)
-                            .on_click(cx.listener(move |this, checked: &bool, w, cx| {
-                                this.toggle_extension(&ext_for_toggle, *checked, w, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new(ElementId::Name(format!("addon-uninstall-ext-{ix}").into()))
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Trash)
-                            .tooltip(t("settings.addons.action.uninstall"))
-                            .disabled(busy)
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.confirm_uninstall_extension(&ext_for_uninstall, w, cx);
-                            })),
-                    ),
-            )
-            .into_any_element()
+                };
+                row.child(div().child("·")).child(label)
+            })
+            .into_any_element();
+        let mut actions: Vec<AnyElement> = vec![crate::catalog::details::button(
+            &format!("ext-{ix}"),
+            move |w, cx| crate::catalog::details::extension(info.clone(), w, cx),
+        )];
+        if ext.pending_upgrade.is_some() {
+            actions.push(
+                Button::new(ElementId::Name(format!("addon-review-upgrade-{ix}").into()))
+                    .primary()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .label(t("settings.addons.action.review_upgrade"))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.review_pending_upgrade(&ext_for_upgrade, w, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if ext.auto_disabled {
+            actions.push(
+                Button::new(ElementId::Name(format!("addon-reset-ks-{ix}").into()))
+                    .outline()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::RotateCcw)
+                    .label(t("settings.addons.action.reset"))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.reset_kill_switch(&ext_for_reset, w, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        actions.extend([
+            Button::new(ElementId::Name(format!("addon-perms-{ix}").into()))
+                .outline()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Shield)
+                .label(t("settings.addons.action.permissions"))
+                .on_click(move |_, w, cx| {
+                    open_permissions_modal(ext_for_perms.clone(), Rc::clone(&on_changed), w, cx);
+                })
+                .into_any_element(),
+            Switch::new(ElementId::Name(format!("addon-toggle-{ix}").into()))
+                .checked(ext.enabled && !ext.auto_disabled)
+                .disabled(busy || self.snapshot.suppressed)
+                .on_click(cx.listener(move |this, checked: &bool, w, cx| {
+                    this.toggle_extension(&ext_for_toggle, *checked, w, cx);
+                }))
+                .into_any_element(),
+            Button::new(ElementId::Name(format!("addon-uninstall-ext-{ix}").into()))
+                .ghost()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Trash)
+                .tooltip(t("settings.addons.action.uninstall"))
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.confirm_uninstall_extension(&ext_for_uninstall, w, cx);
+                }))
+                .into_any_element(),
+        ]);
+        addon_row_shell(
+            if is_store {
+                IconName::Store
+            } else {
+                IconName::Puzzle
+            },
+            accent,
+            header,
+            meta,
+            actions,
+            cx,
+        )
     }
 
     pub(super) fn render_pack_row(
@@ -249,111 +255,75 @@ impl AddonsView {
         let pack_id = pack.manifest.id.clone();
         let pack_name = pack.manifest.name.clone();
         let pack_for_uninstall = pack.clone();
-
-        h_flex()
-            .w_full()
-            .px_4()
-            .py_3()
+        let header = h_flex()
+            .flex_wrap()
             .items_center()
-            .justify_between()
-            .gap_3()
+            .gap_1p5()
             .child(
-                h_flex()
-                    .flex_1()
+                div()
+                    .text_sm()
+                    .font_semibold()
                     .min_w_0()
-                    .items_center()
-                    .gap_3()
-                    .child(icon_halo(IconName::Palette, c.primary, rems(2.25), cx))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(pack.manifest.name.clone()),
-                                    )
-                                    .child(
-                                        Pill::neutral(format!("v{}", pack.manifest.version).into())
-                                            .mono(),
-                                    )
-                                    .when(pack_targets_desktop(pack), |row| {
-                                        row.child(Pill::neutral(t(
-                                            "settings.addons.target.desktop",
-                                        )))
-                                    })
-                                    .when(pack_targets_bigpicture(pack), |row| {
-                                        row.child(Pill::neutral(t(
-                                            "settings.addons.target.bigpicture",
-                                        )))
-                                    })
-                                    .when(active, |row| {
-                                        row.child(Pill::tonal(
-                                            t("settings.addons.status.active"),
-                                            PillTone::Success,
-                                        ))
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(c.muted)
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(pack.manifest.id.clone()),
-                            ),
-                    ),
+                    .truncate()
+                    .child(pack.manifest.name.clone()),
             )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .child(crate::catalog::details::button(
-                        &format!("pack-{ix}"),
-                        move |w, cx| crate::catalog::details::pack(&info, w, cx),
-                    ))
-                    .child(if active {
-                        Button::new(ElementId::Name(format!("addon-pack-reset-{ix}").into()))
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.addons.action.deactivate"))
-                            .on_click(cx.listener(|this, _, w, cx| this.reset_active_pack(w, cx)))
-                            .into_any_element()
-                    } else {
-                        Button::new(ElementId::Name(format!("addon-pack-apply-{ix}").into()))
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.addons.action.apply"))
-                            .disabled(self.snapshot.suppressed)
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.apply_pack(pack_id.clone(), pack_name.clone(), w, cx);
-                            }))
-                            .into_any_element()
-                    })
-                    .child(
-                        Button::new(ElementId::Name(format!("addon-uninstall-pack-{ix}").into()))
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Trash)
-                            .tooltip(t("settings.addons.action.uninstall"))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.confirm_uninstall_pack(&pack_for_uninstall, w, cx);
-                            })),
-                    ),
-            )
-            .into_any_element()
+            .child(Pill::neutral(format!("v{}", pack.manifest.version).into()).mono())
+            .when(pack_targets_desktop(pack), |row| {
+                row.child(Pill::neutral(t("settings.addons.target.desktop")))
+            })
+            .when(pack_targets_bigpicture(pack), |row| {
+                row.child(Pill::neutral(t("settings.addons.target.bigpicture")))
+            })
+            .when(active, |row| {
+                row.child(Pill::tonal(
+                    t("settings.addons.status.active"),
+                    PillTone::Success,
+                ))
+            })
+            .into_any_element();
+        let meta = div()
+            .text_xs()
+            .text_color(c.muted)
+            .min_w_0()
+            .truncate()
+            .child(pack.manifest.id.clone())
+            .into_any_element();
+        let toggle_btn = if active {
+            Button::new(ElementId::Name(format!("addon-pack-reset-{ix}").into()))
+                .outline()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .label(t("settings.addons.action.deactivate"))
+                .on_click(cx.listener(|this, _, w, cx| this.reset_active_pack(w, cx)))
+                .into_any_element()
+        } else {
+            Button::new(ElementId::Name(format!("addon-pack-apply-{ix}").into()))
+                .outline()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .label(t("settings.addons.action.apply"))
+                .disabled(self.snapshot.suppressed)
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.apply_pack(pack_id.clone(), pack_name.clone(), w, cx);
+                }))
+                .into_any_element()
+        };
+        let actions = vec![
+            crate::catalog::details::button(&format!("pack-{ix}"), move |w, cx| {
+                crate::catalog::details::pack(&info, w, cx)
+            }),
+            toggle_btn,
+            Button::new(ElementId::Name(format!("addon-uninstall-pack-{ix}").into()))
+                .ghost()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Trash)
+                .tooltip(t("settings.addons.action.uninstall"))
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.confirm_uninstall_pack(&pack_for_uninstall, w, cx);
+                }))
+                .into_any_element(),
+        ];
+        addon_row_shell(IconName::Palette, c.primary, header, meta, actions, cx)
     }
 }

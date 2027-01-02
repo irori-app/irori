@@ -41,6 +41,8 @@ pub struct Cli {
     pub ext_dev: Option<PathBuf>,
     /// Addon pack or extension reference from an `irori://addon/...` deep link.
     pub addon: Option<String>,
+    /// Extension OAuth/URI deep link (`irori://ext/<ext_id>/...`).
+    pub ext_uri: Option<(String, String)>,
     pub version: bool,
     pub help: bool,
 }
@@ -191,6 +193,15 @@ impl Cli {
             }
             "emulators" => self.route = Some(Route::Emulators),
             "lutris" => self.lutris = first_slug(),
+            "ext" => {
+                if let Some(ext_id) = url
+                    .path_segments()
+                    .and_then(|mut s| s.find(|p| !p.is_empty()).map(decode))
+                    .filter(|s| !s.contains(".."))
+                {
+                    self.ext_uri = Some((ext_id, raw.to_owned()));
+                }
+            }
             "addon" => {
                 let addon_ref = url
                     .path_segments()
@@ -242,6 +253,7 @@ impl Cli {
             || self.pack_dev.is_some()
             || self.ext_dev.is_some()
             || self.addon.is_some()
+            || self.ext_uri.is_some()
             || self.capture()
     }
 

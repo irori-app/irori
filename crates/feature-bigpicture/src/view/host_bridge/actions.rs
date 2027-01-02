@@ -9,70 +9,39 @@ use super::bridge::DeferredOp;
 
 impl BigPictureView {
     pub(super) fn drain_bridge(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) {
+        macro_rules! ops {
+            ($op:expr; $($pat:pat => $body:expr),+ $(,)?) => { match $op { $($pat => { $body; })+ } };
+        }
         while let Some(op) = self.pop_bridge_op() {
-            match op {
-                DeferredOp::EmitCue(cue) => self.emit_cue(cue, cx),
-                DeferredOp::Refocus => {
-                    if let Some(w) = window.as_deref_mut() {
-                        self.focus.focus(w, cx);
-                    }
-                }
+            ops!(op;
+                DeferredOp::EmitCue(c) => self.emit_cue(c, cx),
+                DeferredOp::Refocus => if let Some(w) = window.as_deref_mut() { self.focus.focus(w, cx); },
                 DeferredOp::Notify => cx.notify(),
-                DeferredOp::SetOverlay(overlay) => {
-                    self.overlay = overlay;
-                    cx.notify();
-                }
-                DeferredOp::SetTab(tab) => self.set_tab(tab, cx),
+                DeferredOp::SetOverlay(o) => { self.overlay = o; cx.notify(); },
+                DeferredOp::SetTab(t) => self.set_tab(t, cx),
                 DeferredOp::OpenGamePage(id) => self.open_page(id, cx),
-                DeferredOp::OpenQuickAccess(tab) => self.open_quick_access(tab, cx),
-                DeferredOp::OpenPicker(kind) => self.open_picker(kind, cx),
-                DeferredOp::OpenPerfStudio(tab, game) => {
-                    self.open_perf_studio_with_game(tab, game, cx);
-                }
+                DeferredOp::OpenQuickAccess(t) => self.open_quick_access(t, cx),
+                DeferredOp::OpenPicker(k) => self.open_picker(k, cx),
+                DeferredOp::OpenPerfStudio(t, g) => self.open_perf_studio_with_game(t, g, cx),
                 DeferredOp::OpenHudCustomizer => self.open_hud_customizer(cx),
-                DeferredOp::OpenModStore(game_id) => self.open_mod_store(game_id, cx),
+                DeferredOp::OpenModStore(g) => self.open_mod_store(g, cx),
                 DeferredOp::OpenMediaActivity => self.open_media_activity(cx),
                 DeferredOp::OpenPowerMenu => self.open_power_menu(cx),
                 DeferredOp::OpenEditor => self.open_editor(cx),
-                DeferredOp::OpenSystemSheet(sheet) => self.open_system_sheet(sheet, cx),
-                DeferredOp::OpenFilePicker {
-                    target,
-                    mode,
-                    initial,
-                    title,
-                } => {
-                    self.open_file_picker_with_mode(
-                        title,
-                        initial.unwrap_or_default(),
-                        target,
-                        mode,
-                        cx,
-                    );
-                }
-                DeferredOp::RunAction(action) => {
-                    self.handle_host_action(action, window.as_deref_mut(), cx);
-                }
-                DeferredOp::SetEnhancerRestart(needed) => {
-                    self.enhancer_restart_needed = needed;
-                    cx.notify();
-                }
+                DeferredOp::OpenSystemSheet(s) => self.open_system_sheet(s, cx),
+                DeferredOp::OpenFilePicker { target, mode, initial, title } => {
+                    self.open_file_picker_with_mode(title, initial.unwrap_or_default(), target, mode, cx);
+                },
+                DeferredOp::RunAction(a) => self.handle_host_action(a, window.as_deref_mut(), cx),
+                DeferredOp::SetEnhancerRestart(n) => { self.enhancer_restart_needed = n; cx.notify(); },
                 DeferredOp::RestartRunningGame(id) => self.restart_running_game(id, cx),
-                DeferredOp::ExitPageOptionsToHero => {
-                    if let Some(page) = self.page.as_mut() {
-                        page.view = PageView::Hero;
-                    }
-                    cx.notify();
-                }
-                DeferredOp::ApplyEditorChoice(row, ix) => self.editor_apply_choice(row, ix, cx),
-                DeferredOp::ApplyInstallChoice(row, ix) => self.apply_install_choice(row, ix, cx),
-                DeferredOp::SetHomeLayout(layout) => self.set_home_layout(layout, cx),
+                DeferredOp::ExitPageOptionsToHero => { if let Some(p) = self.page.as_mut() { p.view = PageView::Hero; } cx.notify(); },
+                DeferredOp::ApplyEditorChoice(r, i) => self.editor_apply_choice(r, i, cx),
+                DeferredOp::ApplyInstallChoice(r, i) => self.apply_install_choice(r, i, cx),
+                DeferredOp::SetHomeLayout(l) => self.set_home_layout(l, cx),
                 DeferredOp::RefreshOutputs => self.refresh_outputs(cx),
-                DeferredOp::TriggerLudusaviRestore(id, backup_ix) => {
-                    if let Some(w) = window.as_deref_mut() {
-                        self.confirm_ludusavi_restore(id, backup_ix, w, cx);
-                    }
-                }
-            }
+                DeferredOp::TriggerLudusaviRestore(id, ix) => if let Some(w) = window.as_deref_mut() { self.confirm_ludusavi_restore(id, ix, w, cx); },
+            );
         }
     }
 
@@ -82,188 +51,63 @@ impl BigPictureView {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        match action {
-            BpHostAction::RunMenuItem(item) => {
-                if let Some(w) = window {
-                    self.activate_menu_item(item, w, cx);
-                }
-            }
-            BpHostAction::ClosePageAndSetTab(tab) => {
-                self.overlay = None;
-                self.page = None;
-                self.set_tab(tab, cx);
-            }
-            BpHostAction::SetHomeLayout(layout) => self.set_home_layout(layout, cx),
-            BpHostAction::OpenAudioOutputPicker => {
-                if let Some(w) = window {
-                    self.open_audio_output_picker(w, cx);
-                }
-            }
-            BpHostAction::CycleAudioOutput(step) => {
-                if let Some(w) = window {
-                    self.switch_output(step, w, cx);
-                }
-            }
-            BpHostAction::SelectAudioOutputIndex(ix) => {
-                if let Some(w) = window {
-                    self.select_output_index(ix, w, cx);
-                }
-            }
-            BpHostAction::RefreshPower => self.refresh_power(cx),
-            BpHostAction::RefreshOutputs => self.refresh_outputs(cx),
-            BpHostAction::RefreshOpenWindows => self.refresh_open_windows(cx),
-            BpHostAction::SyncRomm => {
-                if let Some(w) = window {
-                    self.sync_romm(w, cx);
-                }
-            }
-            BpHostAction::ConfigureGame(id) => {
-                if let Some(game) = self.find_game(&id).cloned() {
-                    if self.page.as_ref().is_none_or(|page| page.id != id) {
-                        self.open_page(id, cx);
-                    }
-                    self.enter_options_view(&game, cx);
-                }
-            }
-            BpHostAction::ResumeRunningGame(id) => {
-                if let Some(w) = window {
-                    self.resume_running_game(id, w, cx);
-                }
-            }
-            BpHostAction::StopRunningGame(id) => {
-                if let Some(w) = window {
-                    self.stop_running_game(id, w, cx);
-                }
-            }
-            BpHostAction::RestartRunningGame(id) => self.restart_running_game(id, cx),
-            BpHostAction::SwitchRunningGame {
-                running,
-                next,
-                platform,
-                vanilla,
-                with_log,
-            } => {
-                if let Some(w) = window {
-                    self.switch_running_game_and_launch(
-                        running, next, platform, vanilla, with_log, w, cx,
-                    );
-                }
-            }
-            BpHostAction::SetEnhancerRestart(needed) => {
-                self.enhancer_restart_needed = needed;
-                cx.notify();
-            }
-            BpHostAction::RestartRunningGameForEnhancers => {
-                self.with_bridge(window, cx, |this, _, cx| {
-                    if let Some(tuning) = this.tuning.as_ref() {
-                        tuning.restart_game_for_perf(cx);
-                    }
-                });
-            }
-            BpHostAction::RefreshSystemHub => self.refresh_system_hub(cx),
-            BpHostAction::SetConfirmCloseWindow(id) => {
-                self.with_bridge(window, cx, |this, _, cx| {
-                    if let Some(tuning) = this.tuning.as_ref() {
-                        tuning.set_confirm_close_window(id, cx);
-                    }
-                });
-            }
-            BpHostAction::FocusOpenWindow(id) => {
-                self.with_bridge(window, cx, |this, _, cx| {
-                    if let Some(tuning) = this.tuning.as_ref() {
-                        tuning.focus_open_window(id, cx);
-                    }
-                });
-            }
-            BpHostAction::CloseOpenWindow(id) => {
-                self.with_bridge(window, cx, |this, _, cx| {
-                    if let Some(tuning) = this.tuning.as_ref() {
-                        tuning.close_open_window(id, cx);
-                    }
-                });
-            }
-            BpHostAction::UnlockKeyring => {
-                self.with_bridge(window, cx, |this, w, cx| {
-                    if let (Some(tuning), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        tuning.unlock_keyring(w, cx);
-                    }
-                });
-            }
-            BpHostAction::ConfigureDsuEmulators => {
-                self.with_bridge(window, cx, |this, w, cx| {
-                    if let (Some(tuning), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        tuning.configure_dsu_emulators(w, cx);
-                    }
-                });
-            }
-            BpHostAction::StepBrightness(delta) => {
-                self.with_bridge(window, cx, |this, w, cx| {
-                    if let (Some(tuning), Some(w)) = (this.tuning.as_ref(), w.as_deref_mut()) {
-                        tuning.step_brightness(delta, w, cx);
-                    }
-                });
-            }
-            BpHostAction::MutatePageControllerProfile { id, profile } => {
-                self.mutate_page_game_settings(id, move |s| s.controller_profile = profile, cx);
-            }
-            BpHostAction::TriggerLudusaviRestore { id, backup_ix } => {
-                if let Some(w) = window {
-                    self.confirm_ludusavi_restore(id, backup_ix, w, cx);
-                }
-            }
-            BpHostAction::ApplyEditorChoice { row, ix } => self.editor_apply_choice(row, ix, cx),
-            BpHostAction::CaptureVisualEditorSnapshot => self.capture_visual_editor_snapshot(),
-            BpHostAction::PreviewEditorChoice { row, ix } => {
-                self.editor_preview_choice(row, ix, cx);
-            }
-            BpHostAction::ApplyEditorAccentHue { hue_deg } => {
-                self.editor_apply_accent_hue(hue_deg, cx);
-            }
-            BpHostAction::ApplyEditorBackdropOpacity { opacity } => {
-                self.editor_apply_backdrop_opacity(opacity, cx);
-            }
-            BpHostAction::CommitVisualPickerHistory => self.commit_visual_picker_history(),
-            BpHostAction::CancelVisualPicker => self.cancel_visual_picker(cx),
-            BpHostAction::ApplyInstallChoice { row, ix } => self.apply_install_choice(row, ix, cx),
-            BpHostAction::OpenTransferCopySettings(id) => {
-                if let Some(w) = window {
-                    self.open_bp_copy_settings(id, w, cx);
-                }
-            }
-            BpHostAction::OpenTransferExportSettings(id) => {
-                if let Some(w) = window {
-                    self.open_bp_export_settings(id, w, cx);
-                }
-            }
-            BpHostAction::OpenTransferImportSettings(id) => {
-                if let Some(w) = window {
-                    self.open_bp_import_settings(id, w, cx);
-                }
-            }
-            BpHostAction::OpenTransferPrefixBackup(id) => {
-                if let Some(w) = window {
-                    self.open_bp_backup_prefix(id, w, cx);
-                }
-            }
-            BpHostAction::OpenTransferPrefixRestore(id) => {
-                if let Some(w) = window {
-                    self.open_bp_restore_prefix_picker(id, w, cx);
-                }
-            }
-            BpHostAction::ClearBgGrab => {
-                self.bg_grab = None;
-            }
-            BpHostAction::ExitPageOptionsToHero => {
-                if let Some(page) = self.page.as_mut() {
-                    page.view = PageView::Hero;
-                }
-                cx.notify();
-            }
-            BpHostAction::OpenPowerConfirm(action) => {
-                self.overlay = Some(Overlay::Power { action, choice: 0 });
-                cx.notify();
-            }
-            BpHostAction::DismissAllOverlays => self.dismiss_transient_overlays(cx),
+        use BpHostAction as A;
+        macro_rules! acts {
+            ($($pat:pat => $kind:ident($($arg:tt)*)),+ $(,)?) => {
+                match action { $($pat => { acts!(@a $kind; $($arg)*); })+ }
+            };
+            (@a win; $m:ident($($a:expr),*)) => { if let Some(w) = window { self.$m($($a,)* w, cx); } };
+            (@a tun; $m:ident($($a:expr),*)) => { self.with_tuning(window, false, cx, |t, cx| t.$m($($a,)* cx)) };
+            (@a tunw; $m:ident($($a:expr),*)) => { self.with_tuning_win(window, cx, |t, w, cx| t.$m($($a,)* w, cx)) };
+            (@a raw; $e:expr) => { $e };
         }
+        acts!(
+            A::RunMenuItem(i) => win(activate_menu_item(i)),
+            A::ClosePageAndSetTab(t) => raw({ self.overlay = None; self.page = None; self.set_tab(t, cx); }),
+            A::SetHomeLayout(l) => raw(self.set_home_layout(l, cx)),
+            A::OpenAudioOutputPicker => win(open_audio_output_picker()),
+            A::CycleAudioOutput(s) => win(switch_output(s)),
+            A::SelectAudioOutputIndex(i) => win(select_output_index(i)),
+            A::RefreshPower => raw(self.refresh_power(cx)),
+            A::RefreshOutputs => raw(self.refresh_outputs(cx)),
+            A::RefreshOpenWindows => raw(self.refresh_open_windows(cx)),
+            A::SyncRomm => win(sync_romm()),
+            A::ConfigureGame(id) => raw(if let Some(g) = self.find_game(&id).cloned() {
+                if self.page.as_ref().is_none_or(|p| p.id != id) { self.open_page(id, cx); }
+                self.enter_options_view(&g, cx);
+            }),
+            A::ResumeRunningGame(id) => win(resume_running_game(id)),
+            A::StopRunningGame(id) => win(stop_running_game(id)),
+            A::RestartRunningGame(id) => raw(self.restart_running_game(id, cx)),
+            A::SwitchRunningGame { running, next, platform, vanilla, with_log } => win(switch_running_game_and_launch(running, next, platform, vanilla, with_log)),
+            A::SetEnhancerRestart(n) => raw({ self.enhancer_restart_needed = n; cx.notify(); }),
+            A::RestartRunningGameForEnhancers => tun(restart_game_for_perf()),
+            A::RefreshSystemHub => raw(self.refresh_system_hub(cx)),
+            A::SetConfirmCloseWindow(id) => tun(set_confirm_close_window(id)),
+            A::FocusOpenWindow(id) => tun(focus_open_window(id)),
+            A::CloseOpenWindow(id) => tun(close_open_window(id)),
+            A::UnlockKeyring => tunw(unlock_keyring()),
+            A::ConfigureDsuEmulators => tunw(configure_dsu_emulators()),
+            A::StepBrightness(d) => tunw(step_brightness(d)),
+            A::MutatePageControllerProfile { id, profile } => raw(self.mutate_page_game_settings(id, move |s| s.controller_profile = profile, cx)),
+            A::TriggerLudusaviRestore { id, backup_ix } => win(confirm_ludusavi_restore(id, backup_ix)),
+            A::ApplyEditorChoice { row, ix } => raw(self.editor_apply_choice(row, ix, cx)),
+            A::CaptureVisualEditorSnapshot => raw(self.capture_visual_editor_snapshot()),
+            A::PreviewEditorChoice { row, ix } => raw(self.editor_preview_choice(row, ix, cx)),
+            A::ApplyEditorAccentHue { hue_deg } => raw(self.editor_apply_accent_hue(hue_deg, cx)),
+            A::ApplyEditorBackdropOpacity { opacity } => raw(self.editor_apply_backdrop_opacity(opacity, cx)),
+            A::CommitVisualPickerHistory => raw(self.commit_visual_picker_history()),
+            A::CancelVisualPicker => raw(self.cancel_visual_picker(cx)),
+            A::ApplyInstallChoice { row, ix } => raw(self.apply_install_choice(row, ix, cx)),
+            A::OpenTransferCopySettings(id) => win(open_bp_copy_settings(id)),
+            A::OpenTransferExportSettings(id) => win(open_bp_export_settings(id)),
+            A::OpenTransferImportSettings(id) => win(open_bp_import_settings(id)),
+            A::OpenTransferPrefixBackup(id) => win(open_bp_backup_prefix(id)),
+            A::OpenTransferPrefixRestore(id) => win(open_bp_restore_prefix_picker(id)),
+            A::ClearBgGrab => raw({ self.bg_grab = None; }),
+            A::ExitPageOptionsToHero => raw({ if let Some(p) = self.page.as_mut() { p.view = PageView::Hero; } cx.notify(); }),
+            A::OpenPowerConfirm(a) => raw({ self.overlay = Some(Overlay::Power { action: a, choice: 0 }); cx.notify(); }),
+            A::DismissAllOverlays => raw(self.dismiss_transient_overlays(cx)),
+        )
     }
 }

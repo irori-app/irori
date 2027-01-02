@@ -18,6 +18,7 @@ use irori_ui::components::SectionCard;
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::i18n::{LanguageStamp, language, t, t_args};
+use irori_ui::state::complete_in;
 use irori_ui::style::reduce_motion;
 use irori_ui::toast::{notify_error, notify_info, notify_success, notify_warning};
 
@@ -124,24 +125,18 @@ impl PackSlotsPanel {
         self.load_generation = self.load_generation.wrapping_add(1);
         let generation = self.load_generation;
         let task = load_packs_snapshot(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let snap = task.await;
-            if let Err(err) = this.update(cx, |this, cx| {
-                if this.load_generation != generation {
-                    return;
-                }
-                if let Some(s) = snap {
-                    this.scenes = s.scenes;
-                    this.state.installed_packs = s.packs;
-                    this.state.pack_assets = s.assets;
-                    this.state.preview_mode = s.preview_mode;
-                    cx.notify();
-                }
-            }) {
-                log_dropped("refresh_packs", err);
+        complete_in(window, cx, task, move |this, snap, _, cx| {
+            if this.load_generation != generation {
+                return;
             }
-        })
-        .detach();
+            if let Some(s) = snap {
+                this.scenes = s.scenes;
+                this.state.installed_packs = s.packs;
+                this.state.pack_assets = s.assets;
+                this.state.preview_mode = s.preview_mode;
+                cx.notify();
+            }
+        });
     }
 
     /// Apply a single slot edit or reset all slots to default, persisting to
@@ -179,30 +174,23 @@ impl PackSlotsPanel {
             t("settings.addons.local.import_zip_prompt")
         };
         let rx = irori_ui::components::dialog_controls::pick_path(directories, prompt, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(path) = rx.await else {
-                return;
-            };
-            if let Err(err) = this.update_in(cx, |_, w, cx| {
-                let weak = cx.entity().downgrade();
-                crate::local_import::start(
-                    path,
-                    None,
-                    Rc::new(move |res, w, cx| {
-                        if let Err(err) =
-                            weak.update(cx, |this, cx| this.handle_pack_import(res, w, cx))
-                        {
-                            log_dropped("import_pack", err);
-                        }
-                    }),
-                    w,
-                    cx,
-                );
-            }) {
-                log_dropped("inspect_pack", err);
-            }
-        })
-        .detach();
+        complete_in(window, cx, rx, |_, path, w, cx| {
+            let Some(path) = path else { return };
+            let weak = cx.entity().downgrade();
+            crate::local_import::start(
+                path,
+                None,
+                Rc::new(move |res, w, cx| {
+                    if let Err(err) =
+                        weak.update(cx, |this, cx| this.handle_pack_import(res, w, cx))
+                    {
+                        log_dropped("import_pack", err);
+                    }
+                }),
+                w,
+                cx,
+            );
+        });
     }
 
     fn handle_pack_import(
@@ -257,18 +245,13 @@ impl PackSlotsPanel {
             pack.dir,
         );
         let task = validate_installed_pack(dir.clone(), ValidationProfile::HubStrict, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            if let Some(report) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.state
-                        .set_active_diagnostics(id, name, dir, true, report);
-                    cx.notify();
-                })
-            {
-                log_dropped("validate_pack", err);
+        complete_in(window, cx, task, move |this, report, _, cx| {
+            if let Some(report) = report {
+                this.state
+                    .set_active_diagnostics(id, name, dir, true, report);
+                cx.notify();
             }
-        })
-        .detach();
+        });
     }
 
     fn apply_active_fixes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -288,45 +271,37 @@ impl PackSlotsPanel {
             active.report.profile,
             cx,
         );
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            if let Err(err) = this.update_in(cx, |this, w, cx| {
-                this.fixing = false;
-                match res {
-                    Ok(out) => {
-                        let count = out.fixed_count.to_string();
-                        let msg = if out.fixed_count == 1 {
-                            t("settings.addons.diagnostics.fixed_one")
-                        } else {
-                            t_args(
-                                "settings.addons.diagnostics.fixed_other",
-                                &[("count", &count)],
-                            )
-                        };
-                        notify_success(msg, w, cx);
-                        let fixed_id = active.pack_id.clone();
-                        this.state.set_active_diagnostics(
-                            active.pack_id,
-                            active.pack_name,
-                            active.pack_dir,
-                            true,
-                            out.updated_report,
-                        );
-                        this.refresh_packs(w, cx);
-                        if this.state.is_pack_active(&fixed_id) {
-                            this.apply_slots(false, None, w, cx);
-                        }
-                    }
-                    Err(err) => {
-                        notify_error(t("settings.addons.diagnostics.fix_failed"), &err, w, cx)
+        complete_in(window, cx, task, move |this, res, w, cx| {
+            this.fixing = false;
+            match res {
+                Ok(out) => {
+                    let count = out.fixed_count.to_string();
+                    let msg = if out.fixed_count == 1 {
+                        t("settings.addons.diagnostics.fixed_one")
+                    } else {
+                        t_args(
+                            "settings.addons.diagnostics.fixed_other",
+                            &[("count", &count)],
+                        )
+                    };
+                    notify_success(msg, w, cx);
+                    let fixed_id = active.pack_id.clone();
+                    this.state.set_active_diagnostics(
+                        active.pack_id,
+                        active.pack_name,
+                        active.pack_dir,
+                        true,
+                        out.updated_report,
+                    );
+                    this.refresh_packs(w, cx);
+                    if this.state.is_pack_active(&fixed_id) {
+                        this.apply_slots(false, None, w, cx);
                     }
                 }
-                cx.notify();
-            }) {
-                log_dropped("apply_active_fixes", err);
+                Err(err) => notify_error(t("settings.addons.diagnostics.fix_failed"), &err, w, cx),
             }
-        })
-        .detach();
+            cx.notify();
+        });
     }
 
     fn confirm_remove_pack(
@@ -349,33 +324,27 @@ impl PackSlotsPanel {
                 entity.update(cx, |this, cx| {
                     this.state.cancel_uninstall();
                     let task = uninstall_pack_async(id.clone(), this.state.slots.clone(), cx);
-                    cx.spawn_in(w, async move |this, cx| {
-                        let res = task.await;
-                        if let Err(err) = this.update_in(cx, |this, w, cx| match res {
-                            Ok(updated) => {
-                                let changed = updated != this.state.slots;
-                                this.scenes.remove(&id);
-                                this.state.remove_pack_from_state(&id);
-                                crate::view::notify_inventory_changed(cx);
-                                if changed {
-                                    this.state.sync_saved_slots(updated);
-                                    this.apply_slots(false, None, w, cx);
-                                }
-                                notify_success(
-                                    t_args("settings.addons.packs.removed", &[("name", &name)]),
-                                    w,
-                                    cx,
-                                );
-                                cx.notify();
+                    complete_in(w, cx, task, move |this, res, w, cx| match res {
+                        Ok(updated) => {
+                            let changed = updated != this.state.slots;
+                            this.scenes.remove(&id);
+                            this.state.remove_pack_from_state(&id);
+                            crate::view::notify_inventory_changed(cx);
+                            if changed {
+                                this.state.sync_saved_slots(updated);
+                                this.apply_slots(false, None, w, cx);
                             }
-                            Err(err) => {
-                                notify_error(t("settings.addons.packs.remove_failed"), &err, w, cx)
-                            }
-                        }) {
-                            log_dropped("remove_pack", err);
+                            notify_success(
+                                t_args("settings.addons.packs.removed", &[("name", &name)]),
+                                w,
+                                cx,
+                            );
+                            cx.notify();
                         }
-                    })
-                    .detach();
+                        Err(err) => {
+                            notify_error(t("settings.addons.packs.remove_failed"), &err, w, cx)
+                        }
+                    });
                 });
             }),
             window,

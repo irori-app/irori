@@ -27,7 +27,7 @@ struct Tok {
 }
 
 /// Strip TypeScript type syntax from `source`, emitting valid JavaScript for QuickJS.
-pub(crate) fn strip_typescript(source: &str) -> Result<String> {
+pub fn strip_typescript(source: &str) -> Result<String> {
     ensure!(
         source.len() <= MAX_TS_SOURCE_BYTES,
         "TypeScript source exceeds {MAX_TS_SOURCE_BYTES} bytes"
@@ -204,6 +204,9 @@ fn is_annotation(toks: &[Tok], idx: usize, optional: bool) -> bool {
     if name.text == ")" {
         return !optional && looks_like_return_type(toks, idx + 1);
     }
+    if matches!(name.text.as_str(), "}" | "]") {
+        return !optional && inside_fn_params(toks, pos);
+    }
     if name.kind != TokKind::Ident {
         return false;
     }
@@ -253,12 +256,23 @@ fn looks_like_return_type(toks: &[Tok], start: usize) -> bool {
 }
 
 fn inside_fn_params(toks: &[Tok], ident_idx: usize) -> bool {
-    let mut depth = 0usize;
+    let (mut depth, mut brace, mut bracket) = (0usize, 0usize, 0usize);
+    if let Some(tok) = toks.get(ident_idx) {
+        if tok.text == "}" {
+            brace = 1;
+        } else if tok.text == "]" {
+            bracket = 1;
+        }
+    }
     for (open, t) in before(toks, ident_idx) {
         match t.text.as_str() {
+            "}" => brace += 1,
+            "{" if brace > 0 => brace -= 1,
+            "]" => bracket += 1,
+            "[" if bracket > 0 => bracket -= 1,
             ")" => depth += 1,
             "(" if depth > 0 => depth -= 1,
-            "(" => {
+            "(" if brace == 0 && bracket == 0 => {
                 let mut previous = before(toks, open);
                 if let Some((_, name)) = previous.next()
                     && (name.text == "function"
@@ -268,10 +282,11 @@ fn inside_fn_params(toks: &[Tok], ident_idx: usize) -> bool {
                     return true;
                 }
                 // Arrow functions can start with a bare parameter list.
+                let mut p_depth = 0usize;
                 for (i, t) in toks.iter().enumerate().skip(open + 1) {
                     match t.text.as_str() {
-                        "(" => depth += 1,
-                        ")" if depth > 0 => depth -= 1,
+                        "(" => p_depth += 1,
+                        ")" if p_depth > 0 => p_depth -= 1,
                         ")" => {
                             return toks
                                 .get(skip_ws(toks, i + 1))
@@ -282,7 +297,7 @@ fn inside_fn_params(toks: &[Tok], ident_idx: usize) -> bool {
                 }
                 return false;
             }
-            "{" | ";" => return false,
+            "{" | ";" if brace == 0 && bracket == 0 => return false,
             _ => {}
         }
     }
@@ -311,7 +326,10 @@ fn skip(toks: &[Tok], mut i: usize, mode: Skip, out: &mut String) -> usize {
         if mode == Skip::Type
             && top
             && consumed
-            && matches!(text, "=" | "," | ")" | ";" | "=>" | "]" | "}" | "{")
+            && matches!(
+                text,
+                "=" | "," | ")" | ";" | "=>" | "]" | "}" | "{" | "as" | "satisfies"
+            )
         {
             break;
         }
@@ -373,58 +391,5 @@ fn emit_cleaned_import(toks: &[Tok], start: usize, out: &mut String) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strips_types_interfaces_imports_and_assertions_while_keeping_js() {
-        let ts = r##"
-import type { PackDef } from "./irori-pack.d.ts";
-import { definePack, type SceneNode, zStack } from "./irori-pack.d.ts";
-
-interface LocalPalette {
-  accent: string;
-}
-
-type Mode = "desktop" | "bigpicture";
-
-const palette: LocalPalette = { accent: "#4FD1C5" };
-const mode = ("desktop" as Mode);
-
-function makeHud(title: string, compact?: boolean): { id: string } {
-  const label = compact ? "short" : title;
-  return { id: label } satisfies { id: string };
-}
-
-export default definePack({
-  id: "studio.demo",
-  accent: palette.accent,
-  mode,
-  hud: makeHud("Console Deck", false),
-});
-"##;
-        let js = strip_typescript(ts).unwrap();
-        assert!(!js.contains("import type"));
-        assert!(!js.contains("interface LocalPalette"));
-        assert!(!js.contains("type Mode"));
-        assert!(!js.contains("as Mode"));
-        assert!(!js.contains("satisfies"));
-        assert!(js.contains("import { definePack, zStack } from \"./irori-pack.d.ts\""));
-        assert!(js.contains("compact ? \"short\" : title"));
-        assert!(js.contains("export default definePack("));
-    }
-
-    #[test]
-    fn preserves_as_aliases_in_named_exports_and_extensionless_sdk_imports() {
-        let ts = r##"
-import { definePack as dp } from "./irori-pack";
-const helper = 1;
-export { type LocalOnly, helper as exportedHelper };
-export default dp({ id: "studio.alias" });
-"##;
-        let js = strip_typescript(ts).unwrap();
-        assert!(js.contains("import { definePack as dp } from \"./irori-pack\""));
-        assert!(js.contains("export { helper as exportedHelper }"));
-        assert!(!js.contains("LocalOnly"));
-    }
-}
+#[path = "ts_strip_tests.rs"]
+mod tests;

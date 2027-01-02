@@ -65,7 +65,163 @@ impl DockAction {
     }
 }
 
+pub(super) struct FocusStripSpec {
+    pub row_ix: usize,
+    pub col: usize,
+    pub eff_shape: CoverShape,
+    pub tile_w: f32,
+    pub tile_h: f32,
+    pub strip_h: f32,
+    pub focus_scale: f32,
+    pub gap: f32,
+    pub id_prefix: &'static str,
+    pub debug_prefix: &'static str,
+    pub strip_id: &'static str,
+    pub inline_video: bool,
+    pub center_empty: bool,
+}
+
 impl BigPictureView {
+    pub(super) fn render_focus_strip(
+        &self,
+        spec: FocusStripSpec,
+        c: Colors,
+        m: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let games = self.home_games(spec.row_ix);
+        if games.is_empty() {
+            return h_flex()
+                .w_full()
+                .h(rems(spec.strip_h))
+                .when(spec.center_empty, |d| d.justify_center())
+                .when(!spec.center_empty, |d| d.px(rems(m.gutter)))
+                .items_center()
+                .text_base()
+                .text_color(c.muted_foreground)
+                .child(t("bigpicture.library.empty"))
+                .into_any_element();
+        }
+        let slot = spec.tile_w * spec.focus_scale + spec.gap;
+        let shown = ((m.width - 2.0 * m.gutter + spec.gap) / slot)
+            .floor()
+            .max(1.0) as usize;
+        let start = strip_start(spec.col, games.len(), shown);
+        let range = strip_range(start, games.len(), shown, 2);
+        let first = range.start;
+        let games_focused = self.home_focus == HomeFocus::Games && self.overlay.is_none();
+        let theater_dim = self.theater_dim_active(cx);
+        let row_ix = spec.row_ix;
+        let shadow = if spec.inline_video {
+            drop_shadow(c.ring.opacity(0.55), 8., 28., 0.)
+        } else {
+            drop_shadow(c.ring.opacity(0.45), 6., 24., 0.)
+        };
+
+        let tiles: Vec<AnyElement> = range
+            .map(|ix| {
+                let g = games[ix].clone();
+                let is_focused = games_focused && ix == spec.col;
+                let scale = if is_focused { spec.focus_scale } else { 1.0 };
+                let (w, h) = (spec.tile_w * scale, spec.tile_h * scale);
+                let key = g.id().key();
+                let dbg_pfx = spec.debug_prefix;
+                let mut card = self
+                    .cover_art_box(&g, spec.eff_shape, (w, h, c.radius_lg), c, window, cx)
+                    .id(SharedString::from(format!(
+                        "{}-{row_ix}-{key}",
+                        spec.id_prefix
+                    )))
+                    .debug_selector(move || format!("{dbg_pfx}-{ix}"))
+                    .relative()
+                    .role(Role::Button)
+                    .aria_label(SharedString::from(g.title.clone()))
+                    .cursor_pointer()
+                    .border_2()
+                    .border_color(if is_focused {
+                        c.ring
+                    } else {
+                        c.foreground.opacity(0.14)
+                    })
+                    .when(is_focused, |d| d.shadow(vec![shadow.clone()]))
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        this.click_cover(
+                            CoverSlot::Shelf {
+                                row: row_ix,
+                                col: ix,
+                            },
+                            e.click_count(),
+                            cx,
+                        );
+                        this.focus.focus(window, cx);
+                    }));
+                if spec.inline_video
+                    && is_focused
+                    && let Some(frame) = self
+                        .preview_frame_for(&g.id(), cx)
+                        .filter(|frame| !self.backdrop_handles_frame(frame))
+                {
+                    card = card.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(c.background.opacity(0.85))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                img(frame)
+                                    .size_full()
+                                    .rounded(c.radius_lg)
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                    );
+                }
+                let cell = div()
+                    .flex_shrink_0()
+                    .w(rems(slot))
+                    .h(rems(spec.strip_h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(card);
+                theater_fade(
+                    cell,
+                    theater_dim && !is_focused,
+                    THEATER_TILE_OPACITY,
+                    SharedString::from(format!("{}-dim-{row_ix}-{key}", spec.id_prefix)),
+                    cx,
+                )
+            })
+            .collect();
+
+        div()
+            .id(spec.strip_id)
+            .w_full()
+            .h(rems(spec.strip_h))
+            .flex_shrink_0()
+            .relative()
+            .overflow_hidden()
+            .child(
+                h_flex()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .items_center()
+                    .children(tiles)
+                    .with_spring(
+                        SharedString::from(format!("{}-scroll-{row_ix}", spec.id_prefix)),
+                        SpringAnimation::new(SCROLL_SPRING).to(start as f32),
+                        move |el, v: f32| {
+                            let gutter = m.gutter - (slot - spec.tile_w) / 2.0;
+                            el.left(rems(gutter + (first as f32 - v) * slot))
+                        },
+                    ),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn activate_dock_action(
         &mut self,
         ix: usize,
@@ -173,132 +329,31 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let games = self.home_games(row_ix);
         let shape = self.look.theme().covers.shape;
         let (eff_shape, ratio) =
             self.resolve_row_cover_shape(row_ix, shape, CoverShape::Square, cx);
         let (tile_w, tile_h, strip_h) = m.dock_tile(ratio, DOCK_FOCUS_SCALE, DOCK_GAP);
-        if games.is_empty() {
-            return h_flex()
-                .w_full()
-                .h(rems(strip_h))
-                .items_center()
-                .justify_center()
-                .text_base()
-                .text_color(c.muted_foreground)
-                .child(t("bigpicture.library.empty"))
-                .into_any_element();
-        }
-        let slot = tile_w * DOCK_FOCUS_SCALE + DOCK_GAP;
-        let shown = ((m.width - 2.0 * m.gutter + DOCK_GAP) / slot)
-            .floor()
-            .max(1.0) as usize;
-        let start = strip_start(col, games.len(), shown);
-        let range = strip_range(start, games.len(), shown, 2);
-        let first = range.start;
-        let games_focused = self.home_focus == HomeFocus::Games && self.overlay.is_none();
-        let theater_dim = self.theater_dim_active(cx);
-
-        let tiles: Vec<AnyElement> = range
-            .map(|ix| {
-                let g = games[ix].clone();
-                let is_focused = games_focused && ix == col;
-                let scale = if is_focused { DOCK_FOCUS_SCALE } else { 1.0 };
-                let (w, h) = (tile_w * scale, tile_h * scale);
-                let key = g.id().key();
-                let id = SharedString::from(format!("bp-dock-tile-{row_ix}-{key}"));
-                let inline_video = is_focused
-                    .then(|| self.preview_frame_for(&g.id(), cx))
-                    .flatten()
-                    .filter(|frame| !self.backdrop_handles_frame(frame));
-
-                let mut card = self
-                    .cover_art_box(&g, eff_shape, (w, h, c.radius_lg), c, window, cx)
-                    .id(id)
-                    .debug_selector(move || format!("bp-dock-tile-ix-{ix}"))
-                    .relative()
-                    .role(Role::Button)
-                    .aria_label(SharedString::from(g.title.clone()))
-                    .cursor_pointer()
-                    .border_2()
-                    .border_color(if is_focused {
-                        c.ring
-                    } else {
-                        c.foreground.opacity(0.14)
-                    })
-                    .when(is_focused, |d| {
-                        d.shadow(vec![drop_shadow(c.ring.opacity(0.55), 8., 28., 0.)])
-                    })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        this.click_cover(
-                            CoverSlot::Shelf {
-                                row: row_ix,
-                                col: ix,
-                            },
-                            e.click_count(),
-                            cx,
-                        );
-                        this.focus.focus(window, cx);
-                    }));
-                if let Some(frame) = inline_video {
-                    card = card.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .bg(c.background.opacity(0.85))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                img(frame)
-                                    .size_full()
-                                    .rounded(c.radius_lg)
-                                    .object_fit(ObjectFit::Contain),
-                            ),
-                    );
-                }
-                let cell = div()
-                    .flex_shrink_0()
-                    .w(rems(slot))
-                    .h(rems(strip_h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(card);
-                theater_fade(
-                    cell,
-                    theater_dim && !is_focused,
-                    THEATER_TILE_OPACITY,
-                    SharedString::from(format!("bp-dock-dim-{row_ix}-{key}")),
-                    cx,
-                )
-            })
-            .collect();
-
-        div()
-            .id("bp-dock-strip")
-            .w_full()
-            .h(rems(strip_h))
-            .flex_shrink_0()
-            .relative()
-            .overflow_hidden()
-            .child(
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .items_center()
-                    .children(tiles)
-                    .with_spring(
-                        SharedString::from(format!("bp-dock-scroll-{row_ix}")),
-                        SpringAnimation::new(SCROLL_SPRING).to(start as f32),
-                        move |el, v: f32| {
-                            let gutter = m.gutter - (slot - tile_w) / 2.0;
-                            el.left(rems(gutter + (first as f32 - v) * slot))
-                        },
-                    ),
-            )
-            .into_any_element()
+        self.render_focus_strip(
+            FocusStripSpec {
+                row_ix,
+                col,
+                eff_shape,
+                tile_w,
+                tile_h,
+                strip_h,
+                focus_scale: DOCK_FOCUS_SCALE,
+                gap: DOCK_GAP,
+                id_prefix: "bp-dock-tile",
+                debug_prefix: "bp-dock-tile-ix",
+                strip_id: "bp-dock-strip",
+                inline_video: true,
+                center_empty: true,
+            },
+            c,
+            m,
+            window,
+            cx,
+        )
     }
 
     fn render_dock_actions(

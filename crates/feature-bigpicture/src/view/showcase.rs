@@ -9,18 +9,16 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, SpringAnimation, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, rems,
+    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_ui::i18n::t;
 
-use super::ambient::{THEATER_TILE_OPACITY, theater_fade};
+use super::dock::FocusStripSpec;
 use super::glyphs::{active_kind, glyph};
-use super::home::{InfoStyle, SCROLL_SPRING};
-use super::tile::{CoverSlot, drop_shadow};
-use super::{BigPictureView, Colors, HomeFocus};
-use crate::layout::{Metrics, strip_range, strip_start};
+use super::home::InfoStyle;
+use super::{BigPictureView, Colors};
+use crate::layout::Metrics;
 use crate::model::main_action;
 use crate::theme::CoverShape;
 use irori_ui::gamepad::GamepadInput;
@@ -53,9 +51,22 @@ impl BigPictureView {
         let (eff_shape, ratio) =
             self.resolve_row_cover_shape(row_ix, shape, CoverShape::Landscape, cx);
         let (tile_w, tile_h, row_h) = m.showcase_tile(ratio, ICON_FOCUS_SCALE, ICON_GAP);
-        let icon_row = self.render_showcase_icons(
-            (row_ix, col),
-            (eff_shape, tile_w, tile_h, row_h),
+        let icon_row = self.render_focus_strip(
+            FocusStripSpec {
+                row_ix,
+                col,
+                eff_shape,
+                tile_w,
+                tile_h,
+                strip_h: row_h,
+                focus_scale: ICON_FOCUS_SCALE,
+                gap: ICON_GAP,
+                id_prefix: "bp-showcase-icon",
+                debug_prefix: "bp-showcase-tile",
+                strip_id: "bp-showcase-icons",
+                inline_video: false,
+                center_empty: false,
+            },
             c,
             m,
             window,
@@ -124,116 +135,6 @@ impl BigPictureView {
             .child(top_rail)
             .child(icon_row)
             .child(stage)
-            .into_any_element()
-    }
-
-    fn render_showcase_icons(
-        &self,
-        (row_ix, col): (usize, usize),
-        (eff_shape, tile_w, tile_h, row_h): (CoverShape, f32, f32, f32),
-        c: Colors,
-        m: Metrics,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let games = self.home_games(row_ix);
-        if games.is_empty() {
-            return h_flex()
-                .w_full()
-                .h(rems(row_h))
-                .px(rems(m.gutter))
-                .items_center()
-                .text_base()
-                .text_color(c.muted_foreground)
-                .child(t("bigpicture.library.empty"))
-                .into_any_element();
-        }
-        let slot = tile_w * ICON_FOCUS_SCALE + ICON_GAP;
-        let shown = ((m.width - 2.0 * m.gutter + ICON_GAP) / slot)
-            .floor()
-            .max(1.0) as usize;
-        let start = strip_start(col, games.len(), shown);
-        let range = strip_range(start, games.len(), shown, 2);
-        let first = range.start;
-        let games_focused = self.home_focus == HomeFocus::Games && self.overlay.is_none();
-        let theater_dim = self.theater_dim_active(cx);
-
-        let icons: Vec<AnyElement> = range
-            .map(|ix| {
-                let g = games[ix].clone();
-                let is_focused = games_focused && ix == col;
-                let scale = if is_focused { ICON_FOCUS_SCALE } else { 1.0 };
-                let (w, h) = (tile_w * scale, tile_h * scale);
-                let key = g.id().key();
-                let id = SharedString::from(format!("bp-showcase-icon-{row_ix}-{key}"));
-                let box_el = self
-                    .cover_art_box(&g, eff_shape, (w, h, c.radius_lg), c, window, cx)
-                    .id(id.clone())
-                    .debug_selector(move || format!("bp-showcase-tile-{ix}"))
-                    .role(Role::Button)
-                    .aria_label(SharedString::from(g.title.clone()))
-                    .cursor_pointer()
-                    .border_2()
-                    .border_color(if is_focused {
-                        c.ring
-                    } else {
-                        c.foreground.opacity(0.14)
-                    })
-                    .when(is_focused, |d| {
-                        d.shadow(vec![drop_shadow(c.ring.opacity(0.45), 6., 24., 0.)])
-                    })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        this.click_cover(
-                            CoverSlot::Shelf {
-                                row: row_ix,
-                                col: ix,
-                            },
-                            e.click_count(),
-                            cx,
-                        );
-                        this.focus.focus(window, cx);
-                    }));
-                let wrapped = div()
-                    .flex_shrink_0()
-                    .w(rems(slot))
-                    .h(rems(row_h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(box_el);
-                theater_fade(
-                    wrapped,
-                    theater_dim && !is_focused,
-                    THEATER_TILE_OPACITY,
-                    SharedString::from(format!("bp-showcase-dim-{row_ix}-{key}")),
-                    cx,
-                )
-            })
-            .collect();
-
-        div()
-            .id("bp-showcase-icons")
-            .w_full()
-            .h(rems(row_h))
-            .flex_shrink_0()
-            .relative()
-            .overflow_hidden()
-            .child(
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .items_center()
-                    .children(icons)
-                    .with_spring(
-                        SharedString::from(format!("bp-showcase-scroll-{row_ix}")),
-                        SpringAnimation::new(SCROLL_SPRING).to(start as f32),
-                        move |el, v: f32| {
-                            let gutter = m.gutter - (slot - tile_w) / 2.0;
-                            el.left(rems(gutter + (first as f32 - v) * slot))
-                        },
-                    ),
-            )
             .into_any_element()
     }
 

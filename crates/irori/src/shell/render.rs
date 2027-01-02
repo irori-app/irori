@@ -155,7 +155,13 @@ impl AppShell {
             this.palette.open(window, cx);
         });
         let onboarding = *navigator(cx).read(cx).current() == Route::Onboarding;
-        let extras = self.title_extras(layout, cx);
+        let mut extras = self.title_extras(layout, cx);
+        #[cfg(feature = "feature-extensions")]
+        if !onboarding
+            && let Some(actions) = irori_extensions_ui::slot_host::render_header_actions(cx)
+        {
+            extras.right.push(actions);
+        }
         let content = crate::title_bar::content(
             window,
             cx,

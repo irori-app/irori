@@ -542,7 +542,7 @@ pub async fn invoke_slot_action(
     }
     let revision = ext_host.extension_revision();
     let raw = match ext_host
-        .invoke_hook_for_slot(
+        .invoke_hook_with_gesture(
             &key,
             "ui.action",
             params,
@@ -589,6 +589,29 @@ pub async fn invoke_game_page_action(
     let slot = payload.slot.clone();
     let params = serde_json::to_value(&payload).context("serialize ui.action payload")?;
     invoke_slot_action(ext_host, ext_id, slot, params, cancel).await
+}
+
+/// Dispatch a mediated `HostCapabilities` op on behalf of an extension's
+/// declarative `SurfaceEffect` using the exact same reverse-RPC gate.
+pub async fn invoke_host_op(
+    ext_host: &ExtHostManager,
+    ext_id: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    let key = WorkerKey::default_slot(ext_id);
+    let manifest = ext_host
+        .registered_manifest(&key)
+        .context("extension not registered")?;
+    let caps = ext_host
+        .host_capabilities()
+        .context("host capabilities unavailable")?;
+    let handler = caps.as_reverse_rpc_handler();
+    let ctx = crate::ext_host::ReverseRpcContext { key, manifest };
+    let req = irori_helper_ipc::content_length_rpc::RpcRequest::new(0, method, params);
+    handler(ctx, req)
+        .await
+        .map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.message))
 }
 
 #[cfg(test)]

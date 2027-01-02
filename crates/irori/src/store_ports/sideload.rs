@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use irori_core::{GameId, GameInfo, Store as _};
-use irori_sideload::SideloadStore;
+use irori_sideload::{
+    SessionTrack as RawTrack, SideloadPlatform as RawPlatform, SideloadStore,
+};
 use irori_ui::store_ports::sideload::{
     DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, MsStoreApp, PrefixSnapshot,
     SessionTrack, SideloadApp, SideloadPlatform, SideloadPort,
@@ -17,90 +19,27 @@ pub(super) fn new(store: Arc<SideloadStore>) -> Arc<dyn SideloadPort> {
     Arc::new(SideloadPortImpl(store))
 }
 
-fn from_platform(p: irori_sideload::SideloadPlatform) -> SideloadPlatform {
-    match p {
-        irori_sideload::SideloadPlatform::Windows => SideloadPlatform::Windows,
-        irori_sideload::SideloadPlatform::Linux => SideloadPlatform::Linux,
-        irori_sideload::SideloadPlatform::Mac => SideloadPlatform::Mac,
-        irori_sideload::SideloadPlatform::Browser => SideloadPlatform::Browser,
-    }
-}
-
-fn to_platform(p: SideloadPlatform) -> irori_sideload::SideloadPlatform {
-    match p {
-        SideloadPlatform::Windows => irori_sideload::SideloadPlatform::Windows,
-        SideloadPlatform::Linux => irori_sideload::SideloadPlatform::Linux,
-        SideloadPlatform::Mac => irori_sideload::SideloadPlatform::Mac,
-        SideloadPlatform::Browser => irori_sideload::SideloadPlatform::Browser,
-    }
-}
-
-fn from_track(t: irori_sideload::SessionTrack) -> SessionTrack {
-    match t {
-        irori_sideload::SessionTrack::Auto => SessionTrack::Auto,
-        irori_sideload::SessionTrack::Process { query } => SessionTrack::Process { query },
-        irori_sideload::SessionTrack::Folder { folder } => SessionTrack::Folder { folder },
-    }
-}
-
-fn to_track(t: SessionTrack) -> irori_sideload::SessionTrack {
-    match t {
-        SessionTrack::Auto => irori_sideload::SessionTrack::Auto,
-        SessionTrack::Process { query } => irori_sideload::SessionTrack::Process { query },
-        SessionTrack::Folder { folder } => irori_sideload::SessionTrack::Folder { folder },
-    }
-}
+bidir_enum!(from_platform, to_platform, RawPlatform, SideloadPlatform, { Windows, Linux, Mac, Browser });
+bidir_enum!(from_track, to_track, RawTrack, SessionTrack, { Auto, Process { query }, Folder { folder } });
 
 fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
-    SideloadApp {
-        title: a.title,
-        executable: a.executable,
+    move_fields!(a => SideloadApp {
+        title, executable, browser_url, custom_user_agent, launch_fullscreen, cover_art,
+        background_art, icon_art, install_folder, launcher_args, description, developer,
+        release_date, genres, launch_link, command, flatpak_id, ms_store_aumid, remote_path_hint;
         platform: from_platform(a.platform),
-        browser_url: a.browser_url,
-        custom_user_agent: a.custom_user_agent,
-        launch_fullscreen: a.launch_fullscreen,
-        cover_art: a.cover_art,
-        background_art: a.background_art,
-        icon_art: a.icon_art,
-        install_folder: a.install_folder,
-        launcher_args: a.launcher_args,
-        description: a.description,
-        developer: a.developer,
-        release_date: a.release_date,
-        genres: a.genres,
-        launch_link: a.launch_link,
-        command: a.command,
-        flatpak_id: a.flatpak_id,
-        ms_store_aumid: a.ms_store_aumid,
         track: from_track(a.track),
-        remote_path_hint: a.remote_path_hint,
-    }
+    })
 }
 
 fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
-    irori_sideload::SideloadApp {
-        title: a.title,
-        executable: a.executable,
+    move_fields!(a => irori_sideload::SideloadApp {
+        title, executable, browser_url, custom_user_agent, launch_fullscreen, cover_art,
+        background_art, icon_art, install_folder, launcher_args, description, developer,
+        release_date, genres, launch_link, command, flatpak_id, ms_store_aumid, remote_path_hint;
         platform: to_platform(a.platform),
-        browser_url: a.browser_url,
-        custom_user_agent: a.custom_user_agent,
-        launch_fullscreen: a.launch_fullscreen,
-        cover_art: a.cover_art,
-        background_art: a.background_art,
-        icon_art: a.icon_art,
-        install_folder: a.install_folder,
-        launcher_args: a.launcher_args,
-        description: a.description,
-        developer: a.developer,
-        release_date: a.release_date,
-        genres: a.genres,
-        launch_link: a.launch_link,
-        command: a.command,
-        flatpak_id: a.flatpak_id,
-        ms_store_aumid: a.ms_store_aumid,
         track: to_track(a.track),
-        remote_path_hint: a.remote_path_hint,
-    }
+    })
 }
 
 fn from_found(g: irori_sideload::scan::FoundGame) -> FoundGame {
@@ -126,13 +65,7 @@ fn from_found(g: irori_sideload::scan::FoundGame) -> FoundGame {
 }
 
 fn from_candidate(c: irori_sideload::scan::InstalledCandidate) -> InstalledCandidate {
-    InstalledCandidate {
-        executable: c.executable,
-        args: c.args,
-        install_folder: c.install_folder,
-        label: c.label,
-        from_shortcut: c.from_shortcut,
-    }
+    move_fields!(c => InstalledCandidate { executable, args, install_folder, label, from_shortcut })
 }
 
 #[irori_core::async_trait]
@@ -254,20 +187,12 @@ impl SideloadPort for SideloadPortImpl {
     fn list_ms_store_apps(&self) -> Vec<MsStoreApp> {
         irori_sideload::list_ms_store_apps()
             .into_iter()
-            .map(|app| MsStoreApp {
-                aumid: app.aumid,
-                family_name: app.family_name,
-                title: app.title,
-                publisher: app.publisher,
-                version: app.version,
-                install_dir: app.install_dir,
-                executable: app.executable,
-                store_id: app.store_id,
+            .map(|app| move_fields!(app => MsStoreApp {
+                aumid, family_name, title, publisher, version, install_dir, executable, store_id, is_game;
                 icon_path: app.art.icon,
                 square_art: app.art.square,
                 wide_art: app.art.wide,
-                is_game: app.is_game,
-            })
+            }))
             .collect()
     }
 }

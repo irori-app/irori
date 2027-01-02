@@ -38,44 +38,40 @@ pub enum SidebarPin {
     Category(CategoryRef),
 }
 
-impl SidebarPin {
-    pub(crate) fn from_tab_key(key: &TabKey) -> Option<Self> {
-        match key {
-            TabKey::All => Some(Self::All),
-            TabKey::Installed => Some(Self::Installed),
-            TabKey::Favorites => Some(Self::Favorites),
-            TabKey::Emulated => Some(Self::Emulated),
-            TabKey::RecentlyAdded => Some(Self::RecentlyAdded),
-            TabKey::Collection(id) => Some(Self::Category(CategoryRef::Smart(id.clone()))),
-            TabKey::ManualCollection(name) => {
-                Some(Self::Category(CategoryRef::Manual(name.clone())))
+macro_rules! preset_pins {
+    ($($pin:ident => ($tab:ident, $chip:ident)),+ $(,)?) => {
+        impl SidebarPin {
+            pub(crate) fn from_tab_key(key: &TabKey) -> Option<Self> {
+                match key {
+                    $(TabKey::$tab => Some(Self::$pin),)+
+                    TabKey::Collection(id) => Some(Self::Category(CategoryRef::Smart(id.clone()))),
+                    TabKey::ManualCollection(n) => Some(Self::Category(CategoryRef::Manual(n.clone()))),
+                    TabKey::View(_) => None,
+                }
             }
-            TabKey::View(_) => None,
+            pub(crate) fn to_tab_key(&self) -> TabKey {
+                match self {
+                    $(Self::$pin => TabKey::$tab,)+
+                    Self::Category(CategoryRef::Smart(id)) => TabKey::Collection(id.clone()),
+                    Self::Category(CategoryRef::Manual(n)) => TabKey::ManualCollection(n.clone()),
+                }
+            }
+            pub(crate) fn preset_tab(&self) -> Option<(TabKey, PresetChip)> {
+                match self {
+                    $(Self::$pin => Some((TabKey::$tab, PresetChip::$chip)),)+
+                    Self::Category(_) => None,
+                }
+            }
         }
-    }
+    };
+}
 
-    pub(crate) fn to_tab_key(&self) -> TabKey {
-        match self {
-            Self::All => TabKey::All,
-            Self::Installed => TabKey::Installed,
-            Self::Favorites => TabKey::Favorites,
-            Self::Emulated => TabKey::Emulated,
-            Self::RecentlyAdded => TabKey::RecentlyAdded,
-            Self::Category(CategoryRef::Smart(id)) => TabKey::Collection(id.clone()),
-            Self::Category(CategoryRef::Manual(name)) => TabKey::ManualCollection(name.clone()),
-        }
-    }
-
-    pub(crate) fn preset_tab(&self) -> Option<(TabKey, PresetChip)> {
-        match self {
-            Self::All => Some((TabKey::All, PresetChip::All)),
-            Self::Installed => Some((TabKey::Installed, PresetChip::Installed)),
-            Self::Favorites => Some((TabKey::Favorites, PresetChip::Favourites)),
-            Self::Emulated => Some((TabKey::Emulated, PresetChip::Emulated)),
-            Self::RecentlyAdded => Some((TabKey::RecentlyAdded, PresetChip::RecentlyAdded)),
-            Self::Category(_) => None,
-        }
-    }
+preset_pins! {
+    All => (All, All),
+    Installed => (Installed, Installed),
+    Favorites => (Favorites, Favourites),
+    Emulated => (Emulated, Emulated),
+    RecentlyAdded => (RecentlyAdded, RecentlyAdded),
 }
 
 /// Display metadata for one pinned library entry rendered in the sidebar.

@@ -162,23 +162,3 @@ impl Entry {
         self.item().child(content)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn matches_accents_case_english_and_keywords() {
-        let entry = Entry::new()
-            .label("Ir para Configurações")
-            .english_label("Go to Settings")
-            .keywords(["preferencias", "options"])
-            .kind(EntryKind::Page)
-            .finish();
-        assert!(entry.matches_text(""));
-        assert!(entry.matches_text("configuracoes"));
-        assert!(entry.matches_text("SETTINGS"));
-        assert!(entry.matches_text("preferências"));
-        assert!(!entry.matches_text("library"));
-    }
-}

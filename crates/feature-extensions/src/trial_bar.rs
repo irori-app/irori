@@ -64,6 +64,25 @@ fn fail_runtime_action(title: SharedString, err: &anyhow::Error, w: &mut Window,
     notify_error(title, err, w, cx);
 }
 
+fn spawn_preview_task<T: Send + 'static>(
+    task: irori_ui::BackendTask<Result<T>>,
+    owner: PackApplyCallbacks,
+    phase: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+    on_done: impl FnOnce(Result<T>, &mut Window, &mut App) + 'static,
+) {
+    let win = window.window_handle();
+    cx.spawn(async move |cx| {
+        let outcome = task.await;
+        if let Err(err) = cx.update_window(win, |_, w, cx| on_done(outcome, w, cx)) {
+            tracing::debug!("window closed before {phase} finished: {err:#}");
+            cx.update(|cx| runtime::abandon_preview(owner, cx));
+        }
+    })
+    .detach();
+}
+
 /// Stage 0 Quick Peek: apply the 4-color `ThemeSeed` from a verified catalog
 /// entry without downloading a ZIP. Only retiring an existing archive needs a worker.
 pub(crate) fn trigger_quick_peek(
@@ -95,31 +114,29 @@ pub(crate) fn trigger_quick_peek(
         let id = pack_id.to_owned();
         let worker = pack_apply.clone();
         let owner = pack_apply.clone();
-        let win = window.window_handle();
         let task = irori_ui::run(cx, async move {
             let peek = packs.start_quick_peek(&catalog, &id, snap)?;
             worker.clear_trial();
             Ok(peek)
         });
-        cx.spawn(async move |cx| {
-            let outcome = task.await;
-            if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
+        let owner_cb = owner.clone();
+        spawn_preview_task(
+            task,
+            owner,
+            "palette switch",
+            window,
+            cx,
+            move |outcome, w, cx| match outcome {
                 Ok(peek) => {
-                    owner.swap_icons(ensure_runtime(cx).cached.original_icons.clone(), cx);
-                    apply_palette(peek, &owner, &current_ui_prefs(cx), w, cx);
+                    owner_cb.swap_icons(ensure_runtime(cx).cached.original_icons.clone(), cx);
+                    apply_palette(peek, &owner_cb, &current_ui_prefs(cx), w, cx);
                 }
                 Err(e) => {
-                    // A busy writer may have rejected the handoff. Restore the
-                    // visible side of the comparison so the user can retry.
-                    apply_comparison(&owner, w, cx);
+                    apply_comparison(&owner_cb, w, cx);
                     fail_runtime_action(t("manage.addons.catalog.error_quick_peek"), &e, w, cx);
                 }
-            }) {
-                tracing::debug!("window closed before palette switch finished: {err:#}");
-                cx.update(|cx| runtime::abandon_preview(owner, cx));
-            }
-        })
-        .detach();
+            },
+        );
         return Ok(pending);
     }
     let peek = packs.start_quick_peek(catalog, pack_id, snap)?;
@@ -206,10 +223,14 @@ pub(crate) fn trigger_start_trial(
         let choice = runtime::TrialIconChoice::prepare(&session, &packs, &lang, trial.1.as_ref());
         Ok((session, original, trial, choice, approval))
     });
-    let win = window.window_handle();
-    cx.spawn(async move |cx| {
-        let outcome = task.await;
-        if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
+    let owner_cb = owner.clone();
+    spawn_preview_task(
+        task,
+        owner,
+        "pack trial",
+        window,
+        cx,
+        move |outcome, w, cx| match outcome {
             Ok((
                 session,
                 (orig_pack, orig_icons),
@@ -217,7 +238,7 @@ pub(crate) fn trigger_start_trial(
                 icon_choice,
                 approval,
             )) => {
-                runtime::bind_preview_window(w, owner.clone(), cx);
+                runtime::bind_preview_window(w, owner_cb, cx);
                 let rt = ensure_runtime(cx);
                 rt.cached = CachedTrialPacks {
                     trial: loaded.clone(),
@@ -233,16 +254,18 @@ pub(crate) fn trigger_start_trial(
                     session.manifest.name,
                     session.version,
                 );
-                let prefs = current_ui_prefs(cx);
-                apply_pack_and_theme(loaded, trial_icons, &prefs, &pack_apply, w, cx);
+                apply_pack_and_theme(
+                    loaded,
+                    trial_icons,
+                    &current_ui_prefs(cx),
+                    &pack_apply,
+                    w,
+                    cx,
+                );
             }
             Err(e) => fail_runtime_action(t("manage.addons.catalog.error_trial_start"), &e, w, cx),
-        }) {
-            tracing::debug!("window closed before pack trial finished: {err:#}");
-            cx.update(|cx| runtime::abandon_preview(owner, cx));
-        }
-    })
-    .detach();
+        },
+    );
 }
 
 /// Zero-I/O A/B comparison toggle between the trial pack and original state.
@@ -317,10 +340,14 @@ pub(crate) fn trigger_promote_trial(
         let (loaded, icons) = load_desktop_assets(&PackComposition::saved(&packs, &slots));
         Ok((slots, loaded, icons))
     });
-    let win = window.window_handle();
-    cx.spawn(async move |cx| {
-        let outcome = task.await;
-        if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
+    let cb = pack_apply.clone();
+    spawn_preview_task(
+        task,
+        pack_apply,
+        "trial promote",
+        window,
+        cx,
+        move |outcome, w, cx| match outcome {
             Ok((slots, loaded, icon_dir)) => {
                 let rt = ensure_runtime(cx);
                 rt.owner = None;
@@ -329,7 +356,7 @@ pub(crate) fn trigger_promote_trial(
                 crate::view::notify_inventory_changed(cx);
                 let mut prefs = current_ui_prefs(cx);
                 prefs.pack_slots = slots;
-                apply_pack_and_theme(loaded, icon_dir, &prefs, &pack_apply, w, cx);
+                apply_pack_and_theme(loaded, icon_dir, &prefs, &cb, w, cx);
                 notify_success(
                     t_args("shell.addons.trial.kept_toast", &[("name", &pack_name)]),
                     w,
@@ -338,16 +365,10 @@ pub(crate) fn trigger_promote_trial(
             }
             Err(e) => {
                 fail_runtime_action(t("shell.addons.trial.error_keep"), &e, w, cx);
-                // The candidate may no longer be trusted. Restore the saved
-                // side instead of resuming playback from the staging directory.
-                trigger_discard_trial(pack_apply.clone(), w, cx);
+                trigger_discard_trial(cb, w, cx);
             }
-        }) {
-            tracing::debug!("window closed before trial promote finished: {err:#}");
-            cx.update(|cx| runtime::abandon_preview(pack_apply, cx));
-        }
-    })
-    .detach();
+        },
+    );
 }
 
 fn finish_discard(cx: &mut App) {
@@ -389,23 +410,22 @@ pub fn trigger_discard_trial(pack_apply: PackApplyCallbacks, window: &mut Window
         apply_bg.clear_trial();
         Ok(load_desktop_assets(&PackComposition::saved(&packs, &slots)))
     });
-    let win = window.window_handle();
-    cx.spawn(async move |cx| {
-        let outcome = task.await;
-        if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
+    let cb = pack_apply.clone();
+    spawn_preview_task(
+        task,
+        pack_apply,
+        "trial discard",
+        window,
+        cx,
+        move |outcome, w, cx| match outcome {
             Ok((desktop, icons)) => {
                 finish_discard(cx);
-                let prefs = current_ui_prefs(cx);
-                apply_pack_and_theme(desktop, icons, &prefs, &pack_apply, w, cx);
+                apply_pack_and_theme(desktop, icons, &current_ui_prefs(cx), &cb, w, cx);
                 notify_info(t("shell.addons.trial.discarded_toast"), w, cx);
             }
             Err(e) => fail_runtime_action(t("shell.addons.trial.error_discard"), &e, w, cx),
-        }) {
-            tracing::debug!("window closed before trial discard finished: {err:#}");
-            cx.update(|cx| runtime::abandon_preview(pack_apply, cx));
-        }
-    })
-    .detach();
+        },
+    );
 }
 
 /// Floating shell bar active during Stage 0 Quick Peek or Stage 1 `TrialSession`.

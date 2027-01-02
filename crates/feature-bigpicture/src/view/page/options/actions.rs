@@ -209,18 +209,26 @@ impl BigPictureView {
                 self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
             }
             OptionItem::Uninstall => self.open_uninstall_sheet(id, cx),
-            OptionItem::CompatTool => self.open_picker(PickerKind::CompatTool { id }, cx),
-            OptionItem::Sync => self.open_picker(PickerKind::SyncMethod { id }, cx),
-            OptionItem::BackupWhilePlaying => self.open_picker(PickerKind::SaveInterval { id }, cx),
-            OptionItem::ControllerProfile => {
-                self.open_picker(PickerKind::GameControllerProfile { id }, cx)
-            }
-            OptionItem::ControllerCreatePreset => {
-                self.open_picker(PickerKind::ControllerPreset { id }, cx)
-            }
-            OptionItem::VirtualXboxPad => self.open_picker(PickerKind::VirtualXboxPad { id }, cx),
-            OptionItem::ScControllerProfile => {
-                self.open_picker(PickerKind::ScControllerProfile { id }, cx)
+            OptionItem::CompatTool
+            | OptionItem::Sync
+            | OptionItem::BackupWhilePlaying
+            | OptionItem::ControllerProfile
+            | OptionItem::ControllerCreatePreset
+            | OptionItem::VirtualXboxPad
+            | OptionItem::ScControllerProfile
+            | OptionItem::Perf(PerfRow::FpsLimit | PerfRow::Vsync) => {
+                let kind = match item {
+                    OptionItem::CompatTool => PickerKind::CompatTool { id },
+                    OptionItem::Sync => PickerKind::SyncMethod { id },
+                    OptionItem::BackupWhilePlaying => PickerKind::SaveInterval { id },
+                    OptionItem::ControllerProfile => PickerKind::GameControllerProfile { id },
+                    OptionItem::ControllerCreatePreset => PickerKind::ControllerPreset { id },
+                    OptionItem::VirtualXboxPad => PickerKind::VirtualXboxPad { id },
+                    OptionItem::ScControllerProfile => PickerKind::ScControllerProfile { id },
+                    OptionItem::Perf(PerfRow::FpsLimit) => PickerKind::FpsLimit { id },
+                    _ => PickerKind::Vsync { id },
+                };
+                self.open_picker(kind, cx);
             }
             OptionItem::Nvapi
             | OptionItem::WineD3d
@@ -278,10 +286,6 @@ impl BigPictureView {
                 self.activate_texture_item(&item, id, window, cx);
             }
             OptionItem::Perf(PerfRow::HudCustomize) => self.open_hud_customizer(cx),
-            OptionItem::Perf(PerfRow::FpsLimit) => {
-                self.open_picker(PickerKind::FpsLimit { id }, cx)
-            }
-            OptionItem::Perf(PerfRow::Vsync) => self.open_picker(PickerKind::Vsync { id }, cx),
             OptionItem::Perf(row) => {
                 self.with_bridge(Some(window), cx, |this, _, cx| {
                     if let Some(t) = this.tuning.as_ref() {

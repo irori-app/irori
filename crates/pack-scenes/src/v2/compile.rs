@@ -105,9 +105,20 @@ fn compile_node<'a>(
         children.push(compile_node(child, depth + 1, state_decls, seen_ids)?);
     }
 
+    let source_field = if node.kind == KindV2::Progress {
+        node.source
+            .as_deref()
+            .map(FieldRef::parse)
+            .transpose()
+            .with_context(|| format!("node `{id}`.source"))?
+    } else {
+        None
+    };
+
     Ok(CompiledNodeV2 {
         node: node.clone(),
         when_expr,
+        source_field,
         variants,
         children,
     })

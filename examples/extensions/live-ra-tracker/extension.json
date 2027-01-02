@@ -1,0 +1,69 @@
+{
+  "$schema": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "manifest_version": 1,
+  "api_version": "1",
+  "id": "community.live-ra-tracker",
+  "name": "Live RA Tracker",
+  "version": "1.0.0",
+  "entry": "index.ts",
+  "events": [
+    "game.started",
+    "background.playing",
+    "ui.slot",
+    "ui.surface"
+  ],
+  "contributes": {
+    "game_fields": [
+      {
+        "id": "ra_mastery",
+        "label": "RA Progress",
+        "data_key": "ra_progress",
+        "surface": "both",
+        "tone": "accent"
+      }
+    ]
+  },
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "hardcore",
+        "label": {
+          "en": "Hardcore mode",
+          "pt_BR": "Modo hardcore"
+        },
+        "target": "setting",
+        "control": {
+          "type": "toggle",
+          "default": true
+        }
+      }
+    ]
+  },
+  "permissions": {
+    "library_read": true,
+    "achievements_read": true,
+    "achievements_write": true,
+    "library_write_scopes": [
+      "achievements",
+      "unlocks"
+    ],
+    "game_events": true,
+    "background": {
+      "playing_secs": 60
+    },
+    "ui_slots": [
+      "game_page_section",
+      "slot:bp_overlay"
+    ],
+    "data": [
+      {
+        "key": "ra_progress",
+        "scope": "game",
+        "type": "string",
+        "expose": true,
+        "sync": true
+      }
+    ]
+  }
+}

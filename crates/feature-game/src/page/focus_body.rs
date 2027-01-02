@@ -113,6 +113,10 @@ impl GamePage {
             (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
 
         let mut main = v_flex().w_full().gap_5().children(left_off).child(bento);
+        let qf = irori_ui::hooks::addons::named_badge(&self.id, "__game_fields__:quick_facts", cx);
+        if !qf.is_empty() {
+            main = main.child(super::panel(self.ink.panel, cx).px_4().py_2().children(qf));
+        }
         if self.scene_rem.is_some() {
             if !moved.contains(&Widget::AboutCard) {
                 main = main.children(self.render_about_card(game, window, cx));

@@ -56,28 +56,19 @@ pub fn manages_wine(
     runner.manages_installs() && platform.is_some_and(|p| host.needs_wine(p))
 }
 
-/// Plain-language text for a [`LaunchHint`].
 pub fn hint_text(hint: LaunchHint) -> SharedString {
-    t(match hint {
-        LaunchHint::MissingExecutable => "ui.diagnostics.hint.missing_executable",
-        LaunchHint::WrongWineBuild => "ui.diagnostics.hint.wrong_wine",
-        LaunchHint::WineserverMismatch => "ui.diagnostics.hint.wineserver_mismatch",
-        LaunchHint::Direct3D12 => "ui.diagnostics.hint.direct3d12",
-        LaunchHint::Wined3d => "ui.diagnostics.hint.wined3d",
-        LaunchHint::EsyncLimit => "ui.diagnostics.hint.esync_limit",
-        LaunchHint::AntiCheat => "ui.diagnostics.hint.anticheat",
-        LaunchHint::MissingLibrary => "ui.diagnostics.hint.missing_library",
-        LaunchHint::MissingNativeLibrary => "ui.diagnostics.hint.missing_native_library",
-        LaunchHint::DotNet => "ui.diagnostics.hint.dotnet",
-        LaunchHint::Vulkan => "ui.diagnostics.hint.vulkan",
-        LaunchHint::BrokenPrefix => "ui.diagnostics.hint.broken_prefix",
-        LaunchHint::PermissionDenied => "ui.diagnostics.hint.permission",
-        LaunchHint::ProgramFailed => "ui.diagnostics.hint.program_failed",
-        LaunchHint::MapCount => "ui.diagnostics.hint.map_count_low",
-        LaunchHint::PtraceScope => "ui.diagnostics.hint.ptrace_scope_low",
-        LaunchHint::MakoShaderConflict => "ui.diagnostics.hint.mako_shader_conflict",
-        LaunchHint::Crash => "ui.diagnostics.hint.crash",
-    })
+    macro_rules! hmap { ($($v:ident => $k:literal),+ $(,)?) => { t(match hint { $(LaunchHint::$v => $k),+ }) }; }
+    hmap!(
+        MissingExecutable => "ui.diagnostics.hint.missing_executable", WrongWineBuild => "ui.diagnostics.hint.wrong_wine",
+        WineserverMismatch => "ui.diagnostics.hint.wineserver_mismatch", Direct3D12 => "ui.diagnostics.hint.direct3d12",
+        Wined3d => "ui.diagnostics.hint.wined3d", EsyncLimit => "ui.diagnostics.hint.esync_limit",
+        AntiCheat => "ui.diagnostics.hint.anticheat", MissingLibrary => "ui.diagnostics.hint.missing_library",
+        MissingNativeLibrary => "ui.diagnostics.hint.missing_native_library", DotNet => "ui.diagnostics.hint.dotnet",
+        Vulkan => "ui.diagnostics.hint.vulkan", BrokenPrefix => "ui.diagnostics.hint.broken_prefix",
+        PermissionDenied => "ui.diagnostics.hint.permission", ProgramFailed => "ui.diagnostics.hint.program_failed",
+        MapCount => "ui.diagnostics.hint.map_count_low", PtraceScope => "ui.diagnostics.hint.ptrace_scope_low",
+        MakoShaderConflict => "ui.diagnostics.hint.mako_shader_conflict", Crash => "ui.diagnostics.hint.crash",
+    )
 }
 
 /// Plain-language text for a [`Finding`], filling in any detected detail.
@@ -148,32 +139,27 @@ pub fn diagnosis_headline(diag: &Diagnosis) -> SharedString {
     }
 }
 
-/// Single exhaustive label for every [`Fix`] variant.
 pub fn fix_label(fix: &Fix) -> SharedString {
     match fix {
         Fix::Winetricks(verbs) => t_args(
             "ui.diagnostics.fix.winetricks",
             &[("verbs", &verbs.join(", "))],
         ),
-        Fix::ApplyGamingProfile => t("ui.diagnostics.fix.apply_gaming_profile"),
-        Fix::AntiCheatRuntimes => t("ui.diagnostics.fix.anticheat"),
-        Fix::VerifyFiles => t("ui.diagnostics.fix.verify"),
-        Fix::LaunchViaGogGalaxy => t("ui.diagnostics.fix.gog_galaxy"),
-        Fix::ClearTargetExe => t("ui.diagnostics.fix.target_exe"),
-        Fix::SteamRuntime => t("ui.diagnostics.fix.steam_runtime"),
-        Fix::ProgramSettings => t("ui.diagnostics.fix.programs"),
-        Fix::MapCount | Fix::PtraceScope(_) => t("ui.diagnostics.fix.copy_command"),
-        Fix::EnableDxvk => t("ui.diagnostics.fix.dxvk"),
-        Fix::EnableVkd3d => t("ui.diagnostics.fix.vkd3d"),
-        Fix::UseFsync => t("ui.diagnostics.fix.fsync"),
-        Fix::StopWineserver => t("ui.diagnostics.fix.wineserver"),
-        Fix::VulkanDriver(_) | Fix::InstallProtontricks(_) | Fix::NativeLibraryCommand(_) => {
-            t("ui.diagnostics.fix.copy_command")
-        }
         Fix::OpenRedistUrl { label, .. } => {
             t_args("ui.diagnostics.fix.redist_url", &[("name", label)])
         }
-        Fix::DisableVkBasalt => t("ui.diagnostics.fix.disable_vkbasalt"),
+        other => t({
+            macro_rules! fmap { ($($p:pat => $k:literal),+ $(,)?) => { match other { $($p => $k,)+ _ => "" } }; }
+            fmap!(
+                Fix::ApplyGamingProfile => "ui.diagnostics.fix.apply_gaming_profile", Fix::AntiCheatRuntimes => "ui.diagnostics.fix.anticheat",
+                Fix::VerifyFiles => "ui.diagnostics.fix.verify", Fix::LaunchViaGogGalaxy => "ui.diagnostics.fix.gog_galaxy",
+                Fix::ClearTargetExe => "ui.diagnostics.fix.target_exe", Fix::SteamRuntime => "ui.diagnostics.fix.steam_runtime",
+                Fix::ProgramSettings => "ui.diagnostics.fix.programs", Fix::EnableDxvk => "ui.diagnostics.fix.dxvk",
+                Fix::EnableVkd3d => "ui.diagnostics.fix.vkd3d", Fix::UseFsync => "ui.diagnostics.fix.fsync",
+                Fix::StopWineserver => "ui.diagnostics.fix.wineserver", Fix::DisableVkBasalt => "ui.diagnostics.fix.disable_vkbasalt",
+                Fix::MapCount | Fix::PtraceScope(_) | Fix::VulkanDriver(_) | Fix::InstallProtontricks(_) | Fix::NativeLibraryCommand(_) => "ui.diagnostics.fix.copy_command",
+            )
+        }),
     }
 }
 
@@ -388,22 +374,13 @@ pub(crate) fn run_cancellable_fix(
         }
         b.mark_fix_tried(&id, fix);
     }
-    if matches!(action, CardAction::Fix(Fix::DisableVkBasalt)) {
-        let old = b.settings.overrides(&id);
-        let saved = Undo(vec![(
-            "iroriVkBasalt".to_owned(),
-            old.0.get("iroriVkBasalt").cloned(),
-        )]);
+    let changes = if matches!(action, CardAction::Fix(Fix::DisableVkBasalt)) {
         let mut vk = b.settings.game(&id).vkbasalt;
         vk.enabled = false;
-        let next = serde_json::to_value(&vk).ok();
-        b.settings.set_game_value(&id, "iroriVkBasalt", next);
-        b.clear_crash_diagnosis(&id);
-        irori_ui::hooks::play_game(id.clone(), window, cx);
-        push_undo_toast(id, saved.clone(), window, cx);
-        return Task::ready(Ok(Some(saved)));
-    }
-    let changes = settings_changes(&action);
+        vec![("iroriVkBasalt", serde_json::to_value(&vk).ok())]
+    } else {
+        settings_changes(&action)
+    };
     if !changes.is_empty() {
         let old = b.settings.overrides(&id);
         let mut saved = Undo::default();

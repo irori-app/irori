@@ -1,0 +1,184 @@
+//! Declarative side effects returned by `ui.surface` turns and host-side caps.
+
+use std::collections::BTreeMap;
+
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use url::Url;
+
+use super::{SurfaceTone, check_filters, id_ok, sanitize_clean_text};
+
+pub const MAX_EFFECTS: usize = 32;
+pub const MAX_SCHEDULES: usize = 8;
+pub const MAX_JOBS: usize = 8;
+pub const MAX_MOVES: usize = 8;
+pub const MIN_SCHEDULE_MS: u64 = 100;
+pub const MAX_SCHEDULE_MS: u64 = 3_600_000;
+pub const MAX_TOAST_CHARS: usize = 500;
+pub const MAX_ROUTE_CHARS: usize = 256;
+pub const MAX_EFFECT_ARGS_BYTES: usize = 64 * 1024;
+pub const MAX_EFFECT_BODY_BYTES: usize = 256 * 1024;
+pub const MAX_EFFECT_HEADERS: usize = 16;
+
+camel_struct! {
+    HttpEffect { request_id: String, method: String, url: String, headers: BTreeMap<String, String>, body: Option<String>, local: bool, redirect: Option<String> }
+    MoveDirEffect { move_id: String, src_handle: String, src_rel: String, dest_handle: String, dest_name: String, on_progress: Option<String>, on_done: String }
+    PickEffect { pick_id: String, filters: Vec<String>, on_result: String }
+    ScheduleEffect { delay_ms: u64, action: String }
+    StartJobEffect { job_id: String, handler: String, args: Value }
+    ToastEffect { message: String, tone: SurfaceTone }
+    NavigateEffect { route: String }
+    GameKeyEffect { game_key: String }
+    OpenSurfaceEffect { surface: String, args: Value }
+    AuthWebSignInEffect { login_id: String, on_complete: String }
+}
+
+/// Declarative side-effect executed by the host outside the GPUI UI thread.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "effect", rename_all = "camelCase")]
+pub enum SurfaceEffect {
+    Http(HttpEffect),
+    PickFolder(PickEffect),
+    PickFile(PickEffect),
+    Schedule(ScheduleEffect),
+    StartJob(StartJobEffect),
+    Toast(ToastEffect),
+    Close,
+    Navigate(NavigateEffect),
+    OpenMetadataEditor(GameKeyEffect),
+    OpenCovers(GameKeyEffect),
+    OpenGameSettings(GameKeyEffect),
+    OpenSurface(OpenSurfaceEffect),
+    AuthWebSignIn(AuthWebSignInEffect),
+    MoveDir(MoveDirEffect),
+}
+
+impl SurfaceEffect {
+    pub const fn needs_gesture(&self) -> bool {
+        !matches!(
+            self,
+            Self::Http(_) | Self::Schedule(_) | Self::StartJob(_) | Self::Toast(_) | Self::Close
+        )
+    }
+}
+
+fn json_ok(what: &str, v: &Value, max: usize) -> Result<()> {
+    ensure!(serde_json::to_vec(v)?.len() <= max, "effect: {what} cap");
+    Ok(())
+}
+fn non_empty(what: &str, s: &str, max: usize) -> Result<()> {
+    ensure!(!s.trim().is_empty(), "effect: {what} empty");
+    sanitize_clean_text(what, s, max, false).map(|_| ())
+}
+
+fn check_http(h: &HttpEffect) -> Result<()> {
+    id_ok("requestId", &h.request_id)?;
+    let url = Url::parse(&h.url).map_err(|e| anyhow::anyhow!("effect: invalid HTTP URL: {e}"))?;
+    let hdrs_ok = h.headers.len() <= MAX_EFFECT_HEADERS
+        && h.headers.iter().all(|(k, v)| {
+            (1..=64).contains(&k.len())
+                && k.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                && v.len() <= 1024
+                && !v.chars().any(char::is_control)
+        });
+    let ok = h
+        .redirect
+        .as_deref()
+        .is_none_or(|m| matches!(m, "follow" | "manual"))
+        && matches!(
+            h.method.as_str(),
+            "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"
+        )
+        && h.url.chars().count() <= 2048
+        && !h.url.chars().any(|c| c.is_control() || c.is_whitespace())
+        && (url.scheme() == "https" || (h.local && url.scheme() == "http"))
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && hdrs_ok
+        && h.body
+            .as_deref()
+            .is_none_or(|b| b.len() <= MAX_EFFECT_BODY_BYTES);
+    ensure!(ok, "effect: disallowed HTTP parameters");
+    Ok(())
+}
+
+pub(crate) fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
+    ensure!(effects.len() <= MAX_EFFECTS, "effect: cap {MAX_EFFECTS}");
+    let (mut sched, mut jobs, mut moves) = (0usize, 0usize, 0usize);
+    for effect in effects {
+        match effect {
+            SurfaceEffect::Http(h) => check_http(h)?,
+            SurfaceEffect::PickFolder(p) => {
+                id_ok("pickId", &p.pick_id)?;
+                id_ok("onResult", &p.on_result)?;
+            }
+            SurfaceEffect::PickFile(p) => {
+                id_ok("pickId", &p.pick_id)?;
+                id_ok("onResult", &p.on_result)?;
+                ensure!(
+                    check_filters(&p.filters),
+                    "effect: invalid pickFile filters"
+                );
+            }
+            SurfaceEffect::AuthWebSignIn(a) => {
+                id_ok("loginId", &a.login_id)?;
+                id_ok("onComplete", &a.on_complete)?;
+            }
+            SurfaceEffect::Schedule(s) => {
+                sched += 1;
+                id_ok("action", &s.action)?;
+                ensure!(
+                    sched <= MAX_SCHEDULES
+                        && (MIN_SCHEDULE_MS..=MAX_SCHEDULE_MS).contains(&s.delay_ms),
+                    "effect: invalid schedule"
+                );
+            }
+            SurfaceEffect::StartJob(j) => {
+                jobs += 1;
+                ensure!(jobs <= MAX_JOBS, "effect: jobs cap");
+                id_ok("jobId", &j.job_id)?;
+                id_ok("handler", &j.handler)?;
+                json_ok("startJob.args", &j.args, MAX_EFFECT_ARGS_BYTES)?;
+            }
+            SurfaceEffect::Toast(t) => non_empty("toast.message", &t.message, MAX_TOAST_CHARS)?,
+            SurfaceEffect::Close => {}
+            SurfaceEffect::Navigate(n) => non_empty("navigate.route", &n.route, MAX_ROUTE_CHARS)?,
+            SurfaceEffect::OpenMetadataEditor(g)
+            | SurfaceEffect::OpenCovers(g)
+            | SurfaceEffect::OpenGameSettings(g) => {
+                non_empty("gameKey", &g.game_key, 256)?;
+            }
+            SurfaceEffect::OpenSurface(o) => {
+                id_ok("surface", &o.surface)?;
+                json_ok("openSurface.args", &o.args, MAX_EFFECT_ARGS_BYTES)?;
+            }
+            SurfaceEffect::MoveDir(m) => {
+                moves += 1;
+                ensure!(moves <= MAX_MOVES, "effect: moveDir cap");
+                for (k, v) in [
+                    ("moveId", &m.move_id),
+                    ("srcHandle", &m.src_handle),
+                    ("destHandle", &m.dest_handle),
+                    ("onDone", &m.on_done),
+                ] {
+                    id_ok(k, v)?;
+                }
+                if let Some(p) = &m.on_progress {
+                    id_ok("onProgress", p)?;
+                }
+                ensure!(
+                    !m.src_rel.contains("..")
+                        && !m.dest_name.contains("..")
+                        && !m.dest_name.contains(['/', '\\']),
+                    "effect: moveDir path traversal"
+                );
+                sanitize_clean_text("moveDir.srcRel", &m.src_rel, 1024, false)?;
+                non_empty("moveDir.destName", &m.dest_name, 1024)?;
+            }
+        }
+    }
+    Ok(())
+}

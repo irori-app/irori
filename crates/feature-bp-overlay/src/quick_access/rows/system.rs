@@ -2,13 +2,46 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_settings_schema::{GlobalHudMode, HudPreset};
+use irori_settings_schema::{GlobalHudMode, HudPreset, LsfgSettings, VkBasaltSettings};
 use irori_ui::i18n::{t, t_args};
 use irori_ui_bigpicture::hooks::BpHostSnapshot;
 use irori_ui_bigpicture::types::{FrameGenMethod, active_frame_gen_method};
 
 use super::super::{QuickAccessDrawer, QuickRow};
-use super::{DotTone, QuickAccessory, RowSpec, door, spec};
+use super::{DotTone, QuickAccessory, RowSpec, door, door_raw, spec};
+
+pub(crate) fn hud_preset_label(preset: HudPreset) -> SharedString {
+    t(match preset {
+        HudPreset::MinimalFps => "bigpicture.quick.hud_minimal",
+        HudPreset::HorizontalCompact => "bigpicture.quick.hud_compact",
+        HudPreset::BalancedGaming => "bigpicture.quick.hud_balanced",
+        HudPreset::FullDiagnostics => "bigpicture.quick.hud_full",
+        HudPreset::Custom | HudPreset::CustomHorizontal => "bigpicture.quick.hud_custom",
+    })
+}
+
+pub(crate) fn frame_gen_summary(method: FrameGenMethod, lsfg: &LsfgSettings) -> SharedString {
+    match method {
+        FrameGenMethod::Off => t("bigpicture.toggle.off"),
+        FrameGenMethod::LsfgVk => format!("LSFG-VK {}x", lsfg.multiplier.max(2)).into(),
+        FrameGenMethod::Mako if lsfg.adaptive_mode => {
+            format!("MAKO {} FPS", lsfg.target_fps.max(60)).into()
+        }
+        FrameGenMethod::Mako => format!("MAKO {}x", lsfg.multiplier.max(2)).into(),
+        FrameGenMethod::Afmf => SharedString::new_static("AFMF"),
+        FrameGenMethod::SmoothMotion => SharedString::new_static("Smooth Motion"),
+    }
+}
+
+pub(crate) fn vkbasalt_summary_of(vk: &VkBasaltSettings) -> SharedString {
+    match (vk.enabled, vk.cas > 0, !vk.effects.is_empty()) {
+        (false, _, _) => t("bigpicture.toggle.off"),
+        (true, true, true) => format!("CAS {}% · +{}", vk.cas, vk.effects.len()).into(),
+        (true, true, false) => format!("CAS {}%", vk.cas).into(),
+        (true, false, true) => format!("{} FX", vk.effects.len()).into(),
+        (true, false, false) => t("bigpicture.toggle.on"),
+    }
+}
 
 impl QuickAccessDrawer {
     pub(super) fn perf_quick_row_spec(
@@ -21,15 +54,7 @@ impl QuickAccessDrawer {
             QuickRow::OpenPerfHud => {
                 let active = settings.hud.mode == GlobalHudMode::IroriProfile;
                 let value = if active {
-                    let preset = t(match settings.hud.mangohud.preset {
-                        HudPreset::MinimalFps => "bigpicture.quick.hud_minimal",
-                        HudPreset::HorizontalCompact => "bigpicture.quick.hud_compact",
-                        HudPreset::BalancedGaming => "bigpicture.quick.hud_balanced",
-                        HudPreset::FullDiagnostics => "bigpicture.quick.hud_full",
-                        HudPreset::Custom | HudPreset::CustomHorizontal => {
-                            "bigpicture.quick.hud_custom"
-                        }
-                    });
+                    let preset = hud_preset_label(settings.hud.mangohud.preset);
                     settings
                         .hud
                         .mangohud
@@ -49,16 +74,7 @@ impl QuickAccessDrawer {
             QuickRow::OpenPerfFrameGen => {
                 let lsfg = &settings.game.lsfg;
                 let method = active_frame_gen_method(lsfg, &settings.game.afmf);
-                let value: SharedString = match method {
-                    FrameGenMethod::Off => off,
-                    FrameGenMethod::LsfgVk => format!("LSFG-VK {}x", lsfg.multiplier.max(2)).into(),
-                    FrameGenMethod::Mako if lsfg.adaptive_mode => {
-                        format!("MAKO {} FPS", lsfg.target_fps.max(60)).into()
-                    }
-                    FrameGenMethod::Mako => format!("MAKO {}x", lsfg.multiplier.max(2)).into(),
-                    FrameGenMethod::Afmf => "AFMF".into(),
-                    FrameGenMethod::SmoothMotion => "Smooth Motion".into(),
-                };
+                let value = frame_gen_summary(method, lsfg);
                 door(
                     "bp-qa-perf-fg",
                     I::Scaling,
@@ -69,18 +85,11 @@ impl QuickAccessDrawer {
             }
             QuickRow::OpenPerfPostFx => {
                 let vk = &settings.game.vkbasalt;
-                let value: SharedString = match (vk.enabled, vk.cas > 0, !vk.effects.is_empty()) {
-                    (false, _, _) => off,
-                    (true, true, true) => format!("CAS {}% · +{}", vk.cas, vk.effects.len()).into(),
-                    (true, true, false) => format!("CAS {}%", vk.cas).into(),
-                    (true, false, true) => format!("{} FX", vk.effects.len()).into(),
-                    (true, false, false) => t("bigpicture.toggle.on"),
-                };
                 door(
                     "bp-qa-perf-postfx",
                     I::Palette,
                     "bigpicture.perf.card.postfx",
-                    value,
+                    vkbasalt_summary_of(vk),
                     vk.enabled,
                 )
             }
@@ -203,15 +212,12 @@ impl QuickAccessDrawer {
                 } else {
                     (t("bigpicture.wifi.not_connected"), false)
                 };
-                spec(
+                door_raw(
                     "bp-qa-wifi",
                     if wifi.enabled { I::Wifi } else { I::WifiOff },
                     t("bigpicture.wifi.title"),
-                    A::DoorValue {
-                        value,
-                        tone: DotTone::from_active(active),
-                        action_label: None,
-                    },
+                    value,
+                    active,
                 )
             }
             QuickRow::OpenBluetooth => {
@@ -240,7 +246,7 @@ impl QuickAccessDrawer {
                         true,
                     )
                 };
-                spec(
+                door_raw(
                     "bp-qa-bluetooth",
                     if !snap.system_hub.bluetooth_loaded || bt.powered {
                         I::Bluetooth
@@ -248,11 +254,8 @@ impl QuickAccessDrawer {
                         I::BluetoothOff
                     },
                     t("bigpicture.bluetooth.title"),
-                    A::DoorValue {
-                        value,
-                        tone: DotTone::from_active(active),
-                        action_label: None,
-                    },
+                    value,
+                    active,
                 )
             }
             QuickRow::OpenDisplay => {
@@ -283,15 +286,12 @@ impl QuickAccessDrawer {
                     }
                     None => (t("bigpicture.display.auto"), false),
                 };
-                spec(
+                door_raw(
                     "bp-qa-display",
                     I::Monitor,
                     t("bigpicture.display.title"),
-                    A::DoorValue {
-                        value,
-                        tone: DotTone::from_active(active),
-                        action_label: None,
-                    },
+                    value,
+                    active,
                 )
             }
             _ => unreachable!("only system/window rows dispatch here"),

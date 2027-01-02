@@ -86,47 +86,14 @@ fn matches(task: &str, entry: Edition, caption: &str) -> bool {
             "release notes news updates notícias noticias novidades atualizações atualizacoes github"
         }
     };
+    const STOPWORDS: &str = "os as de dos da que eu para meus jogos jogo the my games game i have ve to an a and e com ainda não nao em ver find show me played";
     let index = format!("{} {} {caption} {words}", entry.name, entry.id).to_lowercase();
     let mut meaningful = false;
     for word in task
         .split(|c: char| !c.is_alphanumeric())
         .filter(|s| !s.is_empty())
     {
-        if matches!(
-            word,
-            "os" | "as"
-                | "de"
-                | "dos"
-                | "da"
-                | "que"
-                | "eu"
-                | "para"
-                | "meus"
-                | "jogos"
-                | "jogo"
-                | "the"
-                | "my"
-                | "games"
-                | "game"
-                | "i"
-                | "have"
-                | "ve"
-                | "to"
-                | "an"
-                | "a"
-                | "and"
-                | "e"
-                | "com"
-                | "ainda"
-                | "não"
-                | "nao"
-                | "em"
-                | "ver"
-                | "find"
-                | "show"
-                | "me"
-                | "played"
-        ) {
+        if STOPWORDS.split_ascii_whitespace().any(|w| w == word) {
             continue;
         }
         meaningful = true;
@@ -482,48 +449,5 @@ impl AddonsView {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn all_five_packages_use_the_strict_install_path() {
-        assert_eq!(super::matching(""), [0, 1, 2, 3, 4]);
-        let mut ids = std::collections::HashSet::new();
-        for entry in super::PICKS {
-            let tmp = tempfile::tempdir().unwrap();
-            let file = entry.package(tmp.path()).unwrap();
-            let report = irori_extensions::validate_extension_zip(&file, true).unwrap();
-            assert!(report.is_ok(), "{report:?}");
-            assert_eq!(report.ext_id.as_deref(), Some(entry.local_id));
-            assert_ne!(entry.local_id, entry.id);
-            assert!(ids.insert(entry.local_id));
-        }
-    }
-    #[test]
-    fn task_search_works_without_knowing_the_name() {
-        for q in [
-            "jogos instalados que nunca abri",
-            "installed games i have never played",
-            "unplayed",
-            "primeira partida",
-        ] {
-            let hits: Vec<_> = super::PICKS
-                .iter()
-                .filter(|p| super::matches(q, **p, ""))
-                .map(|p| p.id)
-                .collect();
-            assert_eq!(hits, vec!["irori.backlog"]);
-        }
-    }
-    #[test]
-    fn task_tags_are_limited_to_registered_ids() {
-        assert!(super::matches_task(
-            "irori.backlog",
-            "jogos que nunca joguei",
-            ""
-        ));
-        assert!(!super::matches_task(
-            "example.shelf",
-            "jogos que nunca joguei",
-            ""
-        ));
-    }
-}
+#[path = "gallery_tests.rs"]
+mod tests;

@@ -32,59 +32,39 @@ pub enum PresetChip {
 }
 
 impl PresetChip {
+    fn meta(self) -> (&'static str, &'static str, IconName) {
+        macro_rules! pmeta { ($($v:ident => ($id:literal, $k:literal, $ic:ident)),+ $(,)?) => { match self { $(Self::$v => ($id, $k, IconName::$ic)),+ } }; }
+        pmeta!(
+            All => ("chip-all", "library.chips.all", LibraryBig),
+            Installed => ("chip-installed", "library.chips.installed", HardDrive),
+            Favourites => ("chip-favourites", "library.chips.favourites", Star),
+            Emulated => ("chip-emulated", "library.chips.emulated", Gamepad2),
+            RecentlyAdded => ("chip-recently-added", "library.views.builtin.recently_added", Clock),
+        )
+    }
     pub fn id(self) -> &'static str {
-        match self {
-            PresetChip::All => "chip-all",
-            PresetChip::Installed => "chip-installed",
-            PresetChip::Favourites => "chip-favourites",
-            PresetChip::Emulated => "chip-emulated",
-            PresetChip::RecentlyAdded => "chip-recently-added",
-        }
+        self.meta().0
     }
-
     pub fn label(self) -> SharedString {
-        t(match self {
-            PresetChip::All => "library.chips.all",
-            PresetChip::Installed => "library.chips.installed",
-            PresetChip::Favourites => "library.chips.favourites",
-            PresetChip::Emulated => "library.chips.emulated",
-            PresetChip::RecentlyAdded => "library.views.builtin.recently_added",
-        })
+        t(self.meta().1)
     }
-
     pub fn icon(self) -> IconName {
-        match self {
-            PresetChip::All => IconName::LibraryBig,
-            PresetChip::Installed => IconName::HardDrive,
-            PresetChip::Favourites => IconName::Star,
-            PresetChip::Emulated => IconName::Gamepad2,
-            PresetChip::RecentlyAdded => IconName::Clock,
-        }
+        self.meta().2
     }
 
-    /// Default criteria when this preset tab is opened for the first time
-    /// (before the user customizes its per-tab sort or grouping).
     pub fn filter(self) -> ViewFilter {
+        let mut f = ViewFilter::default();
         match self {
-            PresetChip::All => ViewFilter::default(),
-            PresetChip::Installed => ViewFilter {
-                install: InstallFilter::Installed,
-                ..Default::default()
-            },
-            PresetChip::Favourites => ViewFilter {
-                favourites_only: true,
-                ..Default::default()
-            },
-            PresetChip::Emulated => ViewFilter {
-                store: StoreFilter::Store(Runner::Emulation),
-                group: Grouping::System,
-                ..Default::default()
-            },
-            PresetChip::RecentlyAdded => ViewFilter {
-                sort: LibrarySort::DateAdded,
-                ..Default::default()
-            },
+            Self::All => {}
+            Self::Installed => f.install = InstallFilter::Installed,
+            Self::Favourites => f.favourites_only = true,
+            Self::Emulated => {
+                f.store = StoreFilter::Store(Runner::Emulation);
+                f.group = Grouping::System;
+            }
+            Self::RecentlyAdded => f.sort = LibrarySort::DateAdded,
         }
+        f
     }
 }
 
@@ -397,69 +377,29 @@ impl ChipCountCache {
     }
 }
 
-/// Criterion represented by one removable inline filter chip in the toolbar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FilterChipKind {
-    Store,
-    Account,
-    Platform,
-    Install,
-    Favourites,
-    Hidden,
-    Offline,
-    HideThirdParty,
-    Updates,
-    HideUnavailable,
-    HasAchievements,
-    AchievementStatuses,
-    Released,
-    ReleaseYears,
-    Systems,
-    ExoCollections,
-    Statuses,
-    MaxAge,
-    Modes,
-    Controller,
-    Genres,
-    Tags,
-    Developers,
-    Publishers,
-    Categories,
-    ExcludedCategories,
-}
-
-impl FilterChipKind {
-    pub fn id(self) -> &'static str {
-        match self {
-            FilterChipKind::Store => "store",
-            FilterChipKind::Account => "account",
-            FilterChipKind::Platform => "platform",
-            FilterChipKind::Install => "install",
-            FilterChipKind::Favourites => "favourites",
-            FilterChipKind::Hidden => "hidden",
-            FilterChipKind::Offline => "offline",
-            FilterChipKind::HideThirdParty => "hide-third-party",
-            FilterChipKind::Updates => "updates",
-            FilterChipKind::HideUnavailable => "hide-unavailable",
-            FilterChipKind::HasAchievements => "has-achievements",
-            FilterChipKind::AchievementStatuses => "achievement-statuses",
-            FilterChipKind::Released => "released",
-            FilterChipKind::ReleaseYears => "release-years",
-            FilterChipKind::Systems => "systems",
-            FilterChipKind::ExoCollections => "exo-collections",
-            FilterChipKind::Statuses => "statuses",
-            FilterChipKind::MaxAge => "max-age",
-            FilterChipKind::Modes => "modes",
-            FilterChipKind::Controller => "controller",
-            FilterChipKind::Genres => "genres",
-            FilterChipKind::Tags => "tags",
-            FilterChipKind::Developers => "developers",
-            FilterChipKind::Publishers => "publishers",
-            FilterChipKind::Categories => "categories",
-            FilterChipKind::ExcludedCategories => "excluded-categories",
+macro_rules! define_chip_kinds {
+    ($( $v:ident => $id:literal ),* $(,)?) => {
+        /// Criterion represented by one removable inline filter chip in the toolbar.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum FilterChipKind { $( $v, )* }
+        impl FilterChipKind {
+            pub fn id(self) -> &'static str {
+                match self { $( Self::$v => $id, )* }
+            }
         }
-    }
+    };
 }
+define_chip_kinds!(
+    Store => "store", Account => "account", Platform => "platform", Install => "install",
+    Favourites => "favourites", Hidden => "hidden", Offline => "offline",
+    HideThirdParty => "hide-third-party", Updates => "updates", HideUnavailable => "hide-unavailable",
+    HasAchievements => "has-achievements", AchievementStatuses => "achievement-statuses",
+    Released => "released", ReleaseYears => "release-years", Systems => "systems",
+    ExoCollections => "exo-collections", Statuses => "statuses", MaxAge => "max-age",
+    Modes => "modes", Controller => "controller", Genres => "genres", Tags => "tags",
+    Developers => "developers", Publishers => "publishers", Categories => "categories",
+    ExcludedCategories => "excluded-categories",
+);
 
 /// One removable inline filter chip displayed next to the Filters button.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -523,55 +463,56 @@ pub fn active_filter_chips(
 
     let tab_is_installed =
         active_tab == Some(&TabKey::Installed) && filter.install == InstallFilter::Installed;
+    use FilterChipKind as K;
     let bool_chips = [
         (
             !tab_is_installed && filter.install == InstallFilter::Installed,
-            FilterChipKind::Install,
+            K::Install,
             "library.filter.describe.installed",
         ),
         (
             !tab_is_installed && filter.install == InstallFilter::NotInstalled,
-            FilterChipKind::Install,
+            K::Install,
             "library.filter.describe.not_installed",
         ),
         (
             filter.favourites_only && active_tab != Some(&TabKey::Favorites),
-            FilterChipKind::Favourites,
+            K::Favourites,
             "library.filter.describe.favourites",
         ),
         (
             filter.hidden == HiddenMode::Show,
-            FilterChipKind::Hidden,
+            K::Hidden,
             "library.filter.describe.hidden_shown",
         ),
         (
             filter.hidden == HiddenMode::Only,
-            FilterChipKind::Hidden,
+            K::Hidden,
             "library.filter.describe.hidden_only",
         ),
         (
             filter.offline_only,
-            FilterChipKind::Offline,
+            K::Offline,
             "library.filter.describe.offline",
         ),
         (
             filter.hide_third_party,
-            FilterChipKind::HideThirdParty,
+            K::HideThirdParty,
             "library.filter.describe.no_third_party",
         ),
         (
             filter.updates_only,
-            FilterChipKind::Updates,
+            K::Updates,
             "library.filter.describe.updates",
         ),
         (
             filter.hide_unavailable,
-            FilterChipKind::HideUnavailable,
+            K::HideUnavailable,
             "library.filter.describe.missing_hidden",
         ),
         (
             filter.has_achievements_only,
-            FilterChipKind::HasAchievements,
+            K::HasAchievements,
             "library.filters.has_achievements",
         ),
     ];
@@ -582,7 +523,7 @@ pub fn active_filter_chips(
     }
     push_joined(
         &mut out,
-        FilterChipKind::AchievementStatuses,
+        K::AchievementStatuses,
         filter
             .achievement_statuses
             .iter()
@@ -593,13 +534,13 @@ pub fn active_filter_chips(
         let when = filter.released.label();
         push(
             &mut out,
-            FilterChipKind::Released,
+            K::Released,
             t_args("library.filter.describe.released", &[("when", &when)]).to_string(),
         );
     }
     push_joined(
         &mut out,
-        FilterChipKind::ReleaseYears,
+        K::ReleaseYears,
         filter
             .release_years
             .iter()
@@ -610,7 +551,7 @@ pub fn active_filter_chips(
     if !tab_is_emulated {
         push_joined(
             &mut out,
-            FilterChipKind::Systems,
+            K::Systems,
             filter
                 .systems
                 .iter()
@@ -622,12 +563,12 @@ pub fn active_filter_chips(
     }
     push_joined(
         &mut out,
-        FilterChipKind::ExoCollections,
+        K::ExoCollections,
         filter.exo_collections.iter().cloned().collect(),
     );
     push_joined(
         &mut out,
-        FilterChipKind::Statuses,
+        K::Statuses,
         filter
             .statuses
             .iter()
@@ -642,13 +583,13 @@ pub fn active_filter_chips(
         };
         push(
             &mut out,
-            FilterChipKind::MaxAge,
+            K::MaxAge,
             t_args(key, &[("age", &age.to_string())]).to_string(),
         );
     }
     push_joined(
         &mut out,
-        FilterChipKind::Modes,
+        K::Modes,
         filter
             .modes
             .iter()
@@ -658,29 +599,21 @@ pub fn active_filter_chips(
     if let Some(level) = filter.controller {
         push(
             &mut out,
-            FilterChipKind::Controller,
+            K::Controller,
             filter::controller_label(level).to_string(),
         );
     }
-    push_joined(
-        &mut out,
-        FilterChipKind::Genres,
-        filter.genres.iter().cloned().collect(),
-    );
-    push_joined(
-        &mut out,
-        FilterChipKind::Tags,
-        filter.tags.iter().cloned().collect(),
-    );
+    push_joined(&mut out, K::Genres, filter.genres.iter().cloned().collect());
+    push_joined(&mut out, K::Tags, filter.tags.iter().cloned().collect());
     for (set, kind, key) in [
         (
             &filter.developers,
-            FilterChipKind::Developers,
+            K::Developers,
             "library.filter.describe.developers",
         ),
         (
             &filter.publishers,
-            FilterChipKind::Publishers,
+            K::Publishers,
             "library.filter.describe.publishers",
         ),
     ] {
