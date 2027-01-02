@@ -555,11 +555,10 @@ pub fn mac_installations(app: &AppSettings) -> Vec<DiscoveredWine> {
             }
         }
     }
-    candidates.push((
-        home.join("Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine/bin/wine64"),
-        "Whisky".into(),
-        WineKind::Toolkit,
-    ));
+    for id in ["com.isaacmarovitz.Whisky", "com.franke.Whisky"] {
+        let bin = format!("Library/Application Support/{id}/Libraries/Wine/bin/wine64");
+        candidates.push((home.join(bin), "Whisky".into(), WineKind::Toolkit));
+    }
     for (bin, name) in wrapper_builds(&[home.join("Applications"), PathBuf::from("/Applications")])
     {
         candidates.push((bin, name, WineKind::Wine));

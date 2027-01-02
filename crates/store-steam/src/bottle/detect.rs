@@ -88,16 +88,47 @@ impl BottleScanRoots {
             .map(|w| PathBuf::from(irori_runtime::discovery::unquote(&w.bin)));
         Self {
             crossover_bottles_dir: irori_runtime::locations::crossover_bottles_dir(app),
-            whisky_bottles_dirs: vec![
-                home.join("Library/Containers/com.isaacmarovitz.Whisky/Bottles"),
-                home.join("Library/Application Support/com.isaacmarovitz.Whisky/Bottles"),
-            ],
+            whisky_bottles_dirs: whisky_bottles_dirs(&home),
             managed_prefix: app.wine_prefixes_root().join("Steam"),
             crossover_wine,
             whisky_wine,
             managed_wine,
         }
     }
+}
+
+/// Folders where Whisky keeps its bottles: the archived original
+/// (`com.isaacmarovitz.Whisky`), the maintained fork (`com.franke.Whisky`),
+/// and the `CFBundleIdentifier` of an installed `Whisky.app` under `home` or
+/// `/Applications`, so a renamed or future fork is still detected.
+pub(super) fn whisky_bottles_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut ids = vec![
+        "com.isaacmarovitz.Whisky".to_string(),
+        "com.franke.Whisky".to_string(),
+    ];
+    for app in [
+        home.join("Applications/Whisky.app"),
+        PathBuf::from("/Applications/Whisky.app"),
+    ] {
+        let id = plist::Value::from_file(app.join("Contents/Info.plist"))
+            .ok()
+            .and_then(|v| {
+                let id = v.as_dictionary()?.get("CFBundleIdentifier")?.as_string()?;
+                let id = id.trim();
+                (!id.is_empty()).then(|| id.to_owned())
+            });
+        if let Some(id) = id.filter(|id| !ids.contains(id)) {
+            ids.push(id);
+        }
+    }
+    ids.into_iter()
+        .flat_map(|id| {
+            [
+                home.join(format!("Library/Containers/{id}/Bottles")),
+                home.join(format!("Library/Application Support/{id}/Bottles")),
+            ]
+        })
+        .collect()
 }
 
 /// Auto-detect existing Windows Steam bottles on this system. Blocking
