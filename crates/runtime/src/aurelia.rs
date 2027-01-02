@@ -164,7 +164,7 @@ pub(crate) fn should_run_on_host(
     is_linux
         && is_flatpak
         && can_spawn_host
-        && path.is_absolute()
+        && matches!(path.components().next(), Some(Component::RootDir))
         && !path.components().any(|c| c == Component::ParentDir)
         && !SANDBOX_PRIVATE_PREFIXES.iter().any(|p| path.starts_with(p))
         && (!path.starts_with("/run") || path.starts_with("/run/media"))
