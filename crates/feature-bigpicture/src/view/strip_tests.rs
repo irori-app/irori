@@ -58,10 +58,15 @@ fn drawn_shape(
 fn cinema_draws_each_wide_cover_in_the_shape_of_its_art(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("temp dir");
     let (handle, view) = open_with_backend(cx, start_backend());
+    // Wait for BigPictureView::load_user_themes to finish before mutating `look`,
+    // and set `cover_shape` so any later `look.resolve()` keeps Landscape covers
+    // instead of resetting `theme.covers.shape` to Portrait (2:3).
+    wait_for(cx, |cx| view.read(cx).look.loaded);
     let games = games(dir.path());
     view.update(cx, |v, cx| {
         v.look.layout = HomeLayout::Cinema;
-        v.look.theme.covers.shape = CoverShape::Landscape;
+        v.look.cover_shape = Some(CoverShape::Landscape);
+        v.look.resolve();
         v.rows.truncate(1);
         v.rows[0].games = games.clone();
         cx.notify();
