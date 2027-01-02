@@ -6,12 +6,13 @@ AI agents should query `.github/scripts/catalog.py` instead of loading this full
 
 Regenerate with `python3 .github/scripts/catalog.py --write-index`.
 
-Active workspace crates: 107. Excluded vendored crates: 10.
+Active workspace crates: 108. Excluded vendored crates: 10.
 
 ## 1. Foundation and Transfer
 
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
+| `crates/art-resize` | `irori-art-resize` | 1 | 0 | Streaming reductions for common desktop and Big Screen artwork. Keep the existing filters, pixel centres, colour tags and rounding of the disk cache. |
 | `crates/core` | `irori-core` | 78 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
 | `crates/core-io` | `irori-core-io` | 67 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
 | `crates/depot` | `irori-depot` | 24 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
@@ -101,7 +102,7 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 | `crates/services-emulation` | `irori-services-emulation` | 4 | 4 | Per-game emulation cheats, 60 FPS/widescreen patches, and HD texture pack service extensions for [`irori_services::Backend`]. |
 | `crates/services-hardware` | `irori-services-hardware` | 1 | 8 | Host hardware, OS desktop integration, and capture services for Irori: audio, Bluetooth, Wi-Fi, brightness, displays, capture, screenshots, now-playing, storage drives, GPU hide... |
 | `crates/services-media-tuning` | `irori-services-media-tuning` | 8 | 15 | RTSS, Sunshine, OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, and replay capture service extensions for [`irori_services::Backend`]. |
-| `crates/services-metadata` | `irori-services-metadata` | 1 | 14 | Game metadata enrichment, artwork caching and automatic fill, media playback (trailers, ambient music, YouTube/HLS), ScreenScraper, LaunchBox, IGDB, GameDB, Lutris, Wikipedia, V... |
+| `crates/services-metadata` | `irori-services-metadata` | 1 | 15 | Game metadata enrichment, artwork caching and automatic fill, media playback (trailers, ambient music, YouTube/HLS), ScreenScraper, LaunchBox, IGDB, GameDB, Lutris, Wikipedia, V... |
 | `crates/services-mods` | `irori-services-mods` | 7 | 7 | Mod management, mod store, Nexus download watcher, and Steam Workshop service extensions for [`irori_services::Backend`]. |
 | `crates/services-prefixes` | `irori-services-prefixes` | 7 | 9 | Prefix-first Wine/Proton management service satellite for [`irori_services::Backend`]. |
 | `crates/services-userdata` | `irori-services-userdata` | 5 | 8 | User library data, snapshots, smart categories, search index, play journal, sessions, play status, field rules, backup path remapping, status registry, and multi-account store w... |

@@ -83,6 +83,9 @@ fn library_exposes_real_removed_entries_and_disclosures(cx: &mut TestAppContext)
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.simulate_resize(size(px(1440.), px(1800.)));
     redraw(&mut vcx);
+    assert!(vcx.debug_bounds("row-maxRecentGames").is_some());
+    assert!(vcx.debug_bounds("row-iroriUi.sidebarRecentGames").is_none());
+    assert!(vcx.debug_bounds("row-iroriUi.sidebarGameArt").is_none());
     let removed = "pref-open-settings.field.panel_removed_games.label";
     assert!(vcx.debug_bounds(removed).is_none());
     assert!(vcx.debug_bounds("row-addDesktopShortcuts").is_none());
@@ -201,6 +204,51 @@ fn appearance_preview_precedes_separate_editors_and_adapts_to_small_windows(
         .debug_bounds("pref-settings.field.ui_translucency.label")
         .unwrap();
     assert!(glass.top() >= background.bottom() && glass.right() <= px(960.));
+}
+
+#[gpui_kit::test]
+fn rating_system_follows_the_age_rating_switch(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |w, cx| {
+        SettingsView::new("general/library".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1440.), px(1200.)));
+    redraw(&mut vcx);
+    let form = vcx.read(|cx| view.read(cx).app_form().clone());
+    for show in [false, true] {
+        vcx.update(|w, cx| {
+            form.update(cx, |f, cx| {
+                f.write_for_test("iroriUi.showAgeRatings", show.into(), w, cx);
+            })
+        });
+        redraw(&mut vcx);
+        assert_eq!(
+            vcx.debug_bounds("row-iroriUi.ageRatingBoard").is_some(),
+            show
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn sidebar_search_reveals_both_controls_in_appearance(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |w, cx| {
+        SettingsView::new("general/library".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for (width, path) in [
+        (1440., "field:iroriUi.sidebarGameArt"),
+        (960., "field:iroriUi.sidebarRecentGames"),
+    ] {
+        vcx.simulate_resize(size(px(width), px(900.)));
+        vcx.update(|w, cx| view.update(cx, |v, cx| v.set_section(path, w, cx)));
+        redraw(&mut vcx);
+        let group = vcx.debug_bounds("pref-settings.group.sidebar").unwrap();
+        let art = vcx.debug_bounds("row-iroriUi.sidebarGameArt").unwrap();
+        let recent = vcx.debug_bounds("row-iroriUi.sidebarRecentGames").unwrap();
+        assert!(group.contains(&art.origin) && group.contains(&recent.origin));
+        assert!(art.bottom() <= recent.top() && group.right() <= px(width));
+        assert!(vcx.debug_bounds("row-maxRecentGames").is_none());
+    }
 }
 
 #[gpui_kit::test]

@@ -19,6 +19,13 @@ fn classify(name: &OsStr) -> Option<(usize, usize)> {
         "header_2x.jpg" => Some((3, 1)),
         "library_header.jpg" => Some((3, 2)),
         "header.jpg" => Some((3, 3)),
+        // Steam stores its small client icon as <40 hex digits>.jpg.
+        name if name.strip_suffix(".jpg").is_some_and(|stem| {
+            stem.len() == 40 && stem.bytes().all(|b| b.is_ascii_hexdigit())
+        }) =>
+        {
+            Some((4, 0))
+        }
         _ => None,
     }
 }
@@ -29,7 +36,7 @@ pub(crate) fn local_art(steam_dir: &Path, app_id: &str) -> LocalArt {
     let Ok(entries) = std::fs::read_dir(&root) else {
         return LocalArt::default();
     };
-    let mut best: [Option<(usize, SystemTime, PathBuf)>; 4] = [None, None, None, None];
+    let mut best: [Option<(usize, SystemTime, PathBuf)>; 5] = Default::default();
     let mut consider = |entry: std::fs::DirEntry| {
         let Some((slot_idx, rank)) = classify(&entry.file_name()) else {
             return;
@@ -74,11 +81,12 @@ pub(crate) fn local_art(steam_dir: &Path, app_id: &str) -> LocalArt {
             consider(entry);
         }
     }
-    let [cover, hero, logo, header] = best.map(|slot| slot.map(|(_, _, path)| path));
+    let [cover, hero, logo, header, icon] = best.map(|slot| slot.map(|(_, _, path)| path));
     LocalArt {
         cover,
         hero,
         logo,
         header,
+        icon,
     }
 }

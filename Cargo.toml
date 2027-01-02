@@ -37,6 +37,7 @@ inefficient_to_string = "warn"
 libloot = "0.29"
 # Embedded QuickJS runtime (pre-generated bindings, no libclang/bindgen) for irori-ext-host.
 rquickjs = "0.15"
+irori-art-resize = { path = "crates/art-resize" }
 irori-core = { path = "crates/core" }
 irori-core-io = { path = "crates/core-io" }
 irori-service-types = { path = "crates/service-types" }
@@ -247,6 +248,9 @@ debug = false
 # service, and protocol crates at `opt-level = "s"` to control binary size and
 # `RssFile`.
 [profile.release.package.taffy]
+opt-level = 3
+# Vectorise the scanline filters without optimising all metadata services for speed.
+[profile.release.package.irori-art-resize]
 opt-level = 3
 [profile.release.package.image]
 opt-level = 3

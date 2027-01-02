@@ -9,6 +9,7 @@ mod empty;
 mod frame;
 mod gamepad_nav;
 mod group_heading;
+mod icons;
 mod list_columns;
 pub(crate) mod look;
 mod menu_header;
@@ -116,6 +117,7 @@ pub struct LibraryView {
     /// while `libraryAutoLayout` is on.
     auto_wide: Option<bool>,
     pub(super) cover_shape: CoverShape,
+    icons: icons::IconPrefs,
     pub(super) emulated_physical_media: bool,
     tile_rem: f32,
     pub(super) list_row_size: ListRowSize,
@@ -157,6 +159,7 @@ pub struct LibraryView {
     /// view changed).
     scroll_pending: bool,
     hovered: Option<GameId>,
+    hover_from_scroll: bool,
     menu_open: Option<GameId>,
     /// Games picked for bulk actions.
     selection: crate::selection::Selection,
@@ -354,6 +357,7 @@ impl LibraryView {
             layout: initial_layout,
             chosen_layout: initial_layout,
             auto_wide: None,
+            icons: icons::IconPrefs::resolve(&initial_prefs, &ui),
             cover_shape,
             emulated_physical_media,
             tile_rem,
@@ -380,6 +384,7 @@ impl LibraryView {
             rom_setup: Default::default(),
             header_scrolled: false,
             hovered: None,
+            hover_from_scroll: false,
             menu_open: None,
             selection: crate::selection::Selection::default(),
             launching: HashSet::new(),
@@ -608,7 +613,7 @@ impl LibraryView {
     /// Whether the active layout currently displays compatibility badges.
     pub(super) fn compat_active(&self) -> bool {
         match self.layout {
-            LibraryLayout::Grid => self.ui_prefs.cover_compat_badges,
+            LibraryLayout::Grid => !self.icons.grid_icons && self.ui_prefs.cover_compat_badges,
             LibraryLayout::List => self.ui_prefs.library_list_columns.compat,
             LibraryLayout::Focus => {
                 self.focus_sidebar_mode == FocusSidebarMode::List

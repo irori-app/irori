@@ -25,6 +25,7 @@ fn file_url(path: &Path) -> String {
 /// The four images of an app: Steam's cache first, then the store's
 /// addresses, then the fixed ones.
 struct Art {
+    icon: Option<String>,
     cover: String,
     hero: String,
     logo: String,
@@ -72,6 +73,7 @@ impl Art {
                 .unwrap_or_else(|| format!("{STEAM_CDN}/{id}/{fixed}"))
         };
         Self {
+            icon: local.and_then(|a| a.icon.as_ref()).map(|p| file_url(p)),
             cover: pick(
                 local.and_then(|a| a.cover.as_ref()),
                 remote.and_then(|a| a.cover.as_ref()),
@@ -179,6 +181,7 @@ fn base(id: &str, title: &str, art: Art) -> GameInfo {
         app_name: id.to_string(),
         title: title.to_string(),
         store_url: Some(format!("https://store.steampowered.com/app/{id}/")),
+        art_icon: art.icon,
         art_cover: Some(art.cover),
         art_square: Some(art.header.clone()),
         art_wide: Some(art.header),
@@ -290,6 +293,7 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
         && a.date_added == b.date_added
         && a.last_activity == b.last_activity
         && a.has_workshop == b.has_workshop
+        && a.art_icon == b.art_icon
         && a.has_vac == b.has_vac
         && (
             &a.art_cover,

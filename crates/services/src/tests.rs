@@ -2872,11 +2872,16 @@ fn art_icon_override_sets_and_clears_custom_art_icon_flag() {
         Some("https://cdn2.steamgriddb.com/icon/99.png")
     );
     assert!(customized.custom_art_icon);
+    assert_eq!(
+        b.library().original_icons.get(&id),
+        initial.art_icon.as_ref()
+    );
 
     rt.block_on(b.set_game_overrides(&id, irori_core::GameOverrides::default()));
     let reset = b.game(&id).unwrap();
     assert_eq!(reset.art_icon.as_deref(), Some("https://store/icon.png"));
     assert!(!reset.custom_art_icon);
+    assert!(b.library().original_icons.is_empty());
 }
 
 #[test]

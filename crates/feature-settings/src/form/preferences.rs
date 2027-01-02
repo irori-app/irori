@@ -215,11 +215,8 @@ impl SettingsForm {
             "settings.group.discord" => (IconName::MessageSquare, c.success, key),
             "settings.group.sunshine" => (IconName::Radio, c.info, key),
             "settings.group.github" => (IconName::KeyRound, c.success, key),
-            "settings.group.library" => (
-                IconName::LibraryBig,
-                c.info,
-                "settings.big_screen.navigation",
-            ),
+            "settings.group.library" => (IconName::LibraryBig, c.info, key),
+            "settings.group.sidebar" => (IconName::LayoutDashboard, c.info, key),
             "settings.big_screen.navigation" | "settings.big_screen.during" => {
                 (IconName::Gamepad2, c.primary, key)
             }

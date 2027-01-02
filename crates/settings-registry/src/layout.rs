@@ -123,6 +123,7 @@ pub fn is_segmented_choice(path: &str) -> bool {
             | "iroriUi.libraryBackground"
             | "iroriUi.libraryBackgroundBlur"
             | "iroriUi.coverHover"
+            | "iroriUi.sidebarGameArt"
             | "iroriUi.libraryFocusColumns"
             | "gamescope.windowType"
             | "gamescope.upscaleMethod"
@@ -193,7 +194,6 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.ageRatingBoard"
         | "iroriUi.trailerAutoplay"
         | "iroriUi.libraryOpenDetailsOnSelect"
-        | "iroriUi.sidebarRecentGames"
         | "maxRecentGames"
         | "iroriLaunchersRescan"
         | "iroriNews"
@@ -332,16 +332,6 @@ pub const FIELD_PAIRS: &[FieldPair] = &[
         separator: None,
     },
     FieldPair {
-        first: "iroriUi.sidebarRecentGames",
-        second: "maxRecentGames",
-        label_key: "settings.pair.recent_games",
-        help_key: "",
-        tooltip_key: "settings.field.max_recent_games.tip",
-        first_sublabel_key: "settings.pair.sidebar",
-        second_sublabel_key: "settings.pair.keep",
-        separator: None,
-    },
-    FieldPair {
         first: "iroriAutoUpdateFrom",
         second: "iroriAutoUpdateUntil",
         label_key: "settings.pair.update_hours",
@@ -419,5 +409,6 @@ pub fn has_inline_help(subtab: Option<&str>, path: &str) -> bool {
                 | "iroriDlssUpgrade"
         ))
         || matches!(subtab, Some("downloads" | "integrations"))
+        || (subtab == Some("library") && matches!(path, "maxRecentGames" | "iroriUi.viewerMode"))
         || path == "iroriAutoFillArtwork"
 }

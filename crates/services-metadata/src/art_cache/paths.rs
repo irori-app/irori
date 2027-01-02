@@ -43,6 +43,30 @@ pub(crate) fn is_legacy_ambient_file(name: &str) -> bool {
 /// small window resizes reuse files.
 pub const BUCKETS: [u32; 10] = [160, 240, 320, 480, 720, 960, 1280, 1920, 2560, 3840];
 
+/// Physical sizes for desktop game icons, separate from cover widths.
+pub const ICON_BUCKETS: [u32; 15] = [
+    24, 32, 40, 48, 58, 64, 72, 80, 87, 96, 112, 128, 144, 176, 224,
+];
+
+/// Identify desktop icon size variants and whether their source has an alpha silhouette.
+pub fn icon_variant(prefix: &str) -> Option<(&str, bool)> {
+    let (key, kind) = prefix.rsplit_once('-')?;
+    match kind {
+        "icon2" | "icon4" | "icon5" | "icon6" => Some((key, false)),
+        "icon2a" | "icon3a" | "icon4a" | "icon5a" | "icon6a" => Some((key, true)),
+        _ => None,
+    }
+}
+
+/// Include the original digest so the existing disk budget accounts for all variants.
+pub(super) fn icon_path(url: &str, width: u32, transparent: bool) -> PathBuf {
+    let kind = if transparent { "icon6a" } else { "icon6" };
+    Paths::get()
+        .images_dir()
+        .join("thumbs")
+        .join(format!("{}-{kind}-{width}.png", digest(url)))
+}
+
 /// Square side length used for fitted Linux desktop notification thumbnails.
 pub const NOTIFICATION_FIT_SIZE: u32 = 96;
 
@@ -165,6 +189,13 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
     {
         files.push(dir.join(format!("{key_digest}-{suffix}.jpg")));
         files.push(dir.join(format!("{key_digest}-{suffix}.rgb")));
+    }
+    for width in ICON_BUCKETS {
+        for kind in [
+            "icon2", "icon2a", "icon3a", "icon4", "icon4a", "icon5", "icon5a", "icon6", "icon6a",
+        ] {
+            files.push(dir.join(format!("{key_digest}-{kind}-{width}.png")));
+        }
     }
     for width in BUCKETS {
         let thumb = thumb_path(url, width, false);

@@ -6,6 +6,11 @@ use super::types::{
 };
 use irori_ui::i18n::LANGUAGES as UI_LANGUAGES;
 
+pub(super) const SIDEBAR_GAME_ART: &[ChoiceOption] = &[
+    str_opt("cover", "settings.option.sidebar_game_art.cover"),
+    str_opt("icon", "settings.option.sidebar_game_art.icon"),
+];
+
 /// Interface languages by native name (never translated).
 pub(super) const LANGUAGES: [ChoiceOption; UI_LANGUAGES.len()] = {
     let mut out = [opt(ChoiceValue::Str("en"), Verbatim("English")); UI_LANGUAGES.len()];

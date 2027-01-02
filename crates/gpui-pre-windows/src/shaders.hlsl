@@ -1223,6 +1223,7 @@ struct PolychromeSprite {
 
 struct PolychromeSpriteVertexOutput {
     nointerpolation uint sprite_id: TEXCOORD0;
+    nointerpolation float4 sample_bounds: TEXCOORD1;
     float4 position: SV_Position;
     float2 tile_position: POSITION;
     float4 clip_distance: SV_ClipDistance;
@@ -1230,6 +1231,7 @@ struct PolychromeSpriteVertexOutput {
 
 struct PolychromeSpriteFragmentInput {
     nointerpolation uint sprite_id: TEXCOORD0;
+    nointerpolation float4 sample_bounds: TEXCOORD1;
     float4 position: SV_Position;
     float2 tile_position: POSITION;
 };
@@ -1248,6 +1250,12 @@ PolychromeSpriteVertexOutput polychrome_sprite_vertex(uint vertex_id: SV_VertexI
     PolychromeSpriteVertexOutput output;
     output.position = device_position;
     output.tile_position = tile_position;
+    // Constrain linear filtering to this tile without rescaling the interior.
+    float2 atlas_size;
+    t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
+    float2 lo = float2(sprite.tile.bounds.origin) + 0.5;
+    float2 hi = float2(sprite.tile.bounds.origin + sprite.tile.bounds.size) - 0.5;
+    output.sample_bounds = float4(lo / atlas_size, hi / atlas_size);
     output.sprite_id = sprite_id;
     output.clip_distance = clip_distance;
     return output;
@@ -1255,7 +1263,8 @@ PolychromeSpriteVertexOutput polychrome_sprite_vertex(uint vertex_id: SV_VertexI
 
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
-    float4 sample = t_sprite.Sample(s_sprite, input.tile_position);
+    float2 uv = clamp(input.tile_position, input.sample_bounds.xy, input.sample_bounds.zw);
+    float4 sample = t_sprite.Sample(s_sprite, uv);
     float distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 
     float4 color = sample;

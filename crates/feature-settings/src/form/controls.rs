@@ -86,6 +86,11 @@ impl SettingsForm {
                     {
                         return false;
                     }
+                    if f.path == "iroriUi.ageRatingBoard"
+                        && !self.bool_value("iroriUi.showAgeRatings")
+                    {
+                        return false;
+                    }
                     if f.path == "iroriSessionTrackProcess"
                         && get_path(&self.snapshot, "iroriSessionTrackMode").and_then(Value::as_str)
                             != Some("process")

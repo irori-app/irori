@@ -1,8 +1,9 @@
 //! Virtual-list item dispatch, group headings, list view rows, and selection
 //! pick marks.
 
+pub(super) use irori_ui_dialogs::library_art::OverscanPrefetch;
+use irori_ui_dialogs::library_art::{Artwork, Viewport};
 use std::ops::Range;
-use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -16,7 +17,7 @@ use gpui_kit::{
 };
 use irori_core::StatusKind;
 use irori_settings_schema::settings::{CoverShape, LibraryLayout, ListRowSize};
-use irori_ui::components::{GameCover, SectionTitle, StoreLogo, cover_art_for, physical_width};
+use irori_ui::components::{GameCover, SectionTitle, StoreLogo, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::motion::gliding_progress;
@@ -27,21 +28,6 @@ use super::{Item, LibraryView, status_text};
 use crate::commands::{self, GameCommand};
 use crate::grid;
 
-/// Debounce before warming disk thumbnails for rows just outside the viewport.
-const OVERSCAN_PREFETCH_DELAY: Duration = Duration::from_millis(120);
-/// Rows below and above the settled viewport to warm at `ArtPriority::Prefetch`.
-const OVERSCAN_ROWS_BELOW: usize = 2;
-const OVERSCAN_ROWS_ABOVE: usize = 1;
-/// Hard cap on covers warmed per settled viewport so ultra-wide grids stay polite.
-const OVERSCAN_MAX_COVERS: usize = 16;
-
-/// Debounced overscan prefetch state owned by [`LibraryView`].
-#[derive(Default)]
-pub(super) struct OverscanPrefetch {
-    last_key: Option<(usize, usize, LibraryLayout, Range<usize>)>,
-    task: Option<gpui_kit::Task<()>>,
-}
-
 impl LibraryView {
     pub(super) fn render_items(
         &mut self,
@@ -49,11 +35,30 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.schedule_overscan_prefetch(range.clone(), window, cx);
+        // VirtualList measures item zero separately during every layout.
+        // That probe must not replace the actual viewport or restart its timer.
+        let measuring = range == (0..1) && self.frame.items.len() > 1;
+        let extra = if measuring {
+            if matches!(
+                self.frame.items.first(),
+                Some(Item::GridRow { .. } | Item::Top)
+            ) && self.layout == LibraryLayout::Grid
+                && self.icon_style().is_none()
+                && let Some(size) = self.frame.sizes.first()
+            {
+                return vec![div().w_full().h(size.height).into_any_element()];
+            }
+            None
+        } else {
+            self.prepare_art(range.clone(), window, cx)
+        };
         let items = self.frame.items.clone();
         range
-            .filter_map(|ix| items.get(ix).copied())
-            .map(|item| match item {
+            .filter_map(|ix| items.get(ix).copied().map(|item| (ix, item)))
+            .map(|(ix, item)| match item {
+                Item::GridRow { .. } if Some(ix) == extra => {
+                    div().h(rems(self.frame.metrics.row_rem)).into_any_element()
+                }
                 Item::Top => self.render_top(window, cx),
                 Item::Heading => div()
                     .h(rems(grid::HEADING_REM))
@@ -74,88 +79,49 @@ impl LibraryView {
             .collect()
     }
 
-    fn schedule_overscan_prefetch(
+    fn prepare_art(
         &mut self,
         range: Range<usize>,
-        window: &mut Window,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) {
-        if range.is_empty() || self.frame.items.is_empty() {
-            return;
+    ) -> Option<usize> {
+        if self.icon_style().is_some()
+            || (self.layout == LibraryLayout::List && self.icons.list_icons)
+        {
+            self.prefetch = Default::default();
+            return None;
         }
-        let key = (
-            self.frame.games.len(),
-            self.frame.items.len(),
-            self.layout,
-            range.clone(),
-        );
-        if self.prefetch.last_key.as_ref() == Some(&key) {
-            return;
-        }
-        self.prefetch.last_key = Some(key);
-        self.prefetch.task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(OVERSCAN_PREFETCH_DELAY)
-                .await;
-            this.update_in(cx, |this, window, cx| {
-                this.prefetch_overscan_rows(range, window, cx);
-            })
-            .ok();
-        }));
-    }
-
-    fn prefetch_overscan_rows(&self, range: Range<usize>, window: &Window, cx: &mut Context<Self>) {
-        let len = self.frame.items.len();
-        if len == 0 {
-            return;
-        }
-        let below = range.end..range.end.saturating_add(OVERSCAN_ROWS_BELOW).min(len);
-        let above = range.start.saturating_sub(OVERSCAN_ROWS_ABOVE)..range.start.min(len);
-        let shape = match self.layout {
-            LibraryLayout::Grid => self.cover_shape,
-            _ => CoverShape::Portrait,
+        let metrics = self.frame.metrics;
+        let shape = if self.layout == LibraryLayout::Grid {
+            self.cover_shape
+        } else {
+            CoverShape::Portrait
         };
-        let tile_rem = self.frame.metrics.tile_rem;
-        let grid_w = physical_width(Rems(tile_rem), window);
-        let grid_h = physical_width(Rems(tile_rem * shape.ratio()), window);
-        let list_w = physical_width(
-            Rems(grid::list_thumb_rem_at(self.list_row_size, self.density)),
-            window,
-        );
-        let mut budget = OVERSCAN_MAX_COVERS;
-        for row_ix in below.chain(above) {
-            if budget == 0 {
-                break;
-            }
-            let Some(item) = self.frame.items.get(row_ix).copied() else {
-                continue;
-            };
-            match item {
-                Item::GridRow { start, end } => {
-                    let end = end.min(self.frame.games.len());
-                    for game in self.frame.games.get(start.min(end)..end).unwrap_or(&[]) {
-                        if budget == 0 {
-                            break;
-                        }
-                        if let Some(url) = cover_art_for(game, shape) {
-                            irori_ui::art::prefetch_cover(url, grid_w, grid_h, false, cx);
-                            budget -= 1;
-                        }
-                    }
-                }
-                Item::ListRow(ix) | Item::FocusListRow(ix) => {
-                    if let Some(url) =
-                        self.frame.games.get(ix).and_then(|g| {
-                            cover_art_for(g, grid::list_thumb_shape(self.list_row_size))
-                        })
-                    {
-                        irori_ui::art::prefetch_thumb(url, list_w, false, cx);
-                        budget -= 1;
-                    }
-                }
-                _ => {}
-            }
-        }
+        let artwork = Artwork {
+            shape,
+            width: physical_width(Rems(metrics.tile_rem), window),
+            height: physical_width(Rems(metrics.tile_rem * shape.ratio()), window),
+            list_shape: grid::list_thumb_shape(self.list_row_size),
+            list_width: physical_width(
+                Rems(grid::list_thumb_rem_at(self.list_row_size, self.density)),
+                window,
+            ),
+            predict: self.layout == LibraryLayout::Grid
+                && self.ui_prefs.cover_fit == irori_settings_schema::settings::CoverFit::Crop,
+        };
+        let view = Viewport {
+            artwork,
+            items: self.frame.items.clone(),
+            games: self.frame.games.clone(),
+        };
+        self.prefetch.update(
+            view,
+            range,
+            -f32::from(self.scroll.offset().y),
+            metrics.row_rem * f32::from(window.rem_size()),
+            &self.images,
+            cx,
+        )
     }
 
     pub(super) fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -315,6 +281,30 @@ impl LibraryView {
             .into_any_element()
     }
 
+    fn list_thumbnail(
+        &self,
+        game: &std::sync::Arc<irori_core::GameInfo>,
+        thumb_rem: f32,
+        window: &Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let row_size = self.list_row_size;
+        if self.icons.list_icons {
+            irori_ui_dialogs::library_icon::list_thumbnail(
+                game,
+                thumb_rem,
+                self.frame.metrics.list_row_rem,
+                window,
+                cx,
+            )
+        } else {
+            GameCover::new(game.clone())
+                .shape(grid::list_thumb_shape(row_size))
+                .width(rems(thumb_rem))
+                .radius(cx.theme().radius * 0.9)
+                .into_any_element()
+        }
+    }
     fn render_list_row(
         &mut self,
         ix: usize,
@@ -557,6 +547,7 @@ impl LibraryView {
         let subtitle = list_subtitle(&game, row_size, state.hidden, &snapshot);
         let row_inset = 0.5_f32;
         let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
+        let thumbnail = self.list_thumbnail(&game, thumb_rem, window, cx);
         let row = h_flex().id(ElementId::Name(format!("row:{key}").into()));
         div()
             .w_full()
@@ -595,12 +586,7 @@ impl LibraryView {
                     .when(selecting, |el| {
                         el.child(div().flex_shrink_0().child(pick_mark(picked, cx)))
                     })
-                    .child(
-                        GameCover::new(game.clone())
-                            .shape(grid::list_thumb_shape(row_size))
-                            .width(rems(thumb_rem))
-                            .radius(cx.theme().radius * 0.9),
-                    )
+                    .child(thumbnail)
                     .child(
                         v_flex()
                             .flex_1()

@@ -1,10 +1,9 @@
 //! Grid, Focus, and top-row rendering: cover rows and "Continue playing" /
 //! "Favorites" strips. Individual tile rendering lives in [`tile`].
 
+mod compact;
 mod parts;
 mod tile;
-
-pub(in crate::view) use parts::render_physical_media_stage;
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -30,6 +29,7 @@ pub(super) struct TileLook {
     pub(super) cover: CoverShape,
     pub(super) whole: Option<(f32, f32)>,
     pub(super) physical_media: bool,
+    fast_scroll: bool,
 }
 
 impl LibraryView {
@@ -42,6 +42,18 @@ impl LibraryView {
         let metrics = self.frame.metrics;
         let end = range.end.min(self.frame.games.len());
         let start = range.start.min(end);
+        if let Some(style) = self.icon_style() {
+            return row(metrics)
+                .children(
+                    self.frame
+                        .games
+                        .get(start..end)
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(|game| self.compact_tile(game, style, window, cx)),
+                )
+                .into_any_element();
+        }
         // Pre-trigger compat probes before borrowing `self.frame.games` so the
         // row renders directly from the slice without allocating a temporary Vec.
         if self.ui_prefs.cover_compat_badges && self.layout != LibraryLayout::Focus {
@@ -62,12 +74,8 @@ impl LibraryView {
             .then(|| self.whole_shapes(slice, metrics.tile_rem, cx))
             .flatten();
         let physical_media = self.layout == LibraryLayout::Grid && self.emulated_physical_media;
-        h_flex()
-            .items_start()
-            .h(rems(metrics.row_rem))
-            .pt(rems(grid::ROW_INSET_REM))
-            .px(rems(grid::EDGE_REM))
-            .gap(rems(metrics.gap_rem))
+        let fast_scroll = self.layout == LibraryLayout::Grid && self.prefetch.scrolling_fast();
+        row(metrics)
             .children(slice.iter().enumerate().map(|(ix, g)| {
                 let shape = shapes.as_ref().and_then(|s| s.get(ix).copied());
                 let look = TileLook {
@@ -75,6 +83,7 @@ impl LibraryView {
                     cover,
                     whole: shape,
                     physical_media,
+                    fast_scroll,
                 };
                 self.render_tile(g, look, false, window, cx)
             }))
@@ -182,4 +191,13 @@ impl LibraryView {
             })
             .into_any_element()
     }
+}
+
+fn row(metrics: grid::GridMetrics) -> gpui_kit::Div {
+    h_flex()
+        .items_start()
+        .h(rems(metrics.row_rem))
+        .pt(rems(grid::ROW_INSET_REM))
+        .px(rems(grid::EDGE_REM))
+        .gap(rems(metrics.gap_rem))
 }

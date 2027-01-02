@@ -21,12 +21,14 @@ use parking_lot::Mutex;
 pub mod ambient;
 pub mod aspects;
 pub mod encode;
+mod icon;
 pub mod notify;
 pub mod paths;
 pub mod physical;
 pub mod pipeline;
 #[cfg(test)]
 mod pipeline_tests;
+mod steam_icons;
 
 pub use ambient::{Ambient, AmbientBlur, dominant_color};
 

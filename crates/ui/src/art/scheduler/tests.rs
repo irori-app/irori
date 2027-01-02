@@ -4,7 +4,7 @@ fn thumb_key(name: &str) -> JobKey {
     JobKey::Thumb {
         url: SharedString::from(name.to_string()),
         width: 480,
-        alpha: false,
+        kind: crate::art::ThumbKind::Standard(false),
     }
 }
 

@@ -47,6 +47,7 @@ pub fn tab(key: &str) -> usize {
         | "settings.field.ui_translucency.label"
         | "settings.group.big_picture" => 1,
         "settings.group.interface"
+        | "settings.group.sidebar"
         | "settings.group.library_look"
         | "settings.big_screen.navigation" => 2,
         "settings.big_screen.during" | "settings.pref.game" | "settings.group.game_page" => 3,

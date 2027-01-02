@@ -19,9 +19,10 @@ use irori_ui::UiColors;
 use irori_ui::components::Pill;
 use irori_ui::i18n::t;
 
-use super::card_preview::{density_glyph, live_cover_preview, row_size_glyph};
+use super::card_preview::live_cover_preview;
 use super::controls::{labeled_bar, labeled_tiles};
 use super::previews::{caption_glyph, corners_glyph, hover_glyph, shape_glyph, visual_tile};
+use super::previews::{density_glyph, row_size_glyph};
 use super::{
     Segment, TabLookState, control_label, persist_top_section, semantic_toggle_pill, surface_card,
 };
@@ -483,6 +484,62 @@ fn grid_steps(
         )
 }
 
+fn grid_sizing(
+    tab_state: &TabLookState,
+    ui: &UiPrefs,
+    tile_slider: &Entity<SliderState>,
+    view: &WeakEntity<LibraryView>,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    if tab_state.icons.grid_icons {
+        surface_card(
+            icon_controls(tab_state.icons.grid_icon_style, false, view, cx),
+            cx,
+        )
+    } else {
+        surface_card(
+            [
+                v_flex()
+                    .debug_selector(|| "look-section-tile-size".into())
+                    .child(grid_steps(tab_state, ui, view, cx))
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .child(control_label(t("library.toolbar.tile_size"), cx))
+                            .child(Pill::neutral(tile_readout(tab_state, ui).into()).mono()),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap_1()
+                            .child(Icon::new(IconName::Grid3x3).xsmall().text_color(c.muted))
+                            .child(
+                                div()
+                                    .debug_selector(|| "look-tile-slider-wrap".into())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .px_2p5()
+                                    .py_0p5()
+                                    .child(
+                                        Slider::new(tile_slider)
+                                            .accessibility_label(t("library.toolbar.tile_size"))
+                                            .w_full(),
+                                    ),
+                            )
+                            .child(Icon::new(IconName::Grid2x2).xsmall().text_color(c.muted)),
+                    )
+                    .into_any_element(),
+                caption_control(ui.cover_caption, false, cx),
+            ],
+            cx,
+        )
+    }
+}
 /// Tab 1 (`Layout`): sizing, spacing, top section, and behavior toggles for the active layout.
 pub(super) fn build_layout_tab(
     layout: LibraryLayout,
@@ -497,54 +554,8 @@ pub(super) fn build_layout_tab(
     let theme = cx.theme();
     match layout {
         LibraryLayout::Grid => {
-            let px_readout = tile_readout(tab_state, ui);
             vec![
-                surface_card(
-                    [
-                        v_flex()
-                            .debug_selector(|| "look-section-tile-size".into())
-                            .child(grid_steps(tab_state, ui, view, cx))
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(control_label(t("library.toolbar.tile_size"), cx))
-                                    .child(Pill::neutral(px_readout.into()).mono()),
-                            )
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        Icon::new(IconName::Grid3x3).xsmall().text_color(c.muted),
-                                    )
-                                    .child(
-                                        div()
-                                            .debug_selector(|| "look-tile-slider-wrap".into())
-                                            .flex_1()
-                                            .min_w_0()
-                                            .px_2p5()
-                                            .py_0p5()
-                                            .child(
-                                                Slider::new(tile_slider)
-                                                    .accessibility_label(t(
-                                                        "library.toolbar.tile_size",
-                                                    ))
-                                                    .w_full(),
-                                            ),
-                                    )
-                                    .child(
-                                        Icon::new(IconName::Grid2x2).xsmall().text_color(c.muted),
-                                    ),
-                            )
-                            .into_any_element(),
-                        caption_control(ui.cover_caption, false, cx),
-                    ],
-                    cx,
-                ),
+                grid_sizing(tab_state, ui, tile_slider, view, cx),
                 surface_card(
                     [
                         top_section_control(top_section, cx),
@@ -636,6 +647,7 @@ pub(super) fn build_layout_tab(
             ];
             let row_view = view.clone();
             vec![
+                icons::thumbnail(tab_state, view, cx),
                 glyph_bar(
                     Some("look-section-row-size"),
                     "library.look.row_size",
@@ -704,3 +716,6 @@ fn tile_readout(tab_state: &TabLookState, ui: &UiPrefs) -> String {
             .round() as u32
     )
 }
+
+mod icons;
+pub(super) use icons::icon_controls;

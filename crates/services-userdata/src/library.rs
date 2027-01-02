@@ -50,6 +50,10 @@ pub struct LibrarySnapshot {
     /// Hidden games are behind a PIN not entered yet: nothing may show
     /// them (`hidden_lock`).
     pub hidden_locked: bool,
+
+    /// Store icons displaced by manual replacements. Only populated for
+    /// edited titles so ordinary entries pay no extra per-game cost.
+    pub original_icons: HashMap<GameId, String>,
 }
 
 impl LibrarySnapshot {
@@ -107,6 +111,7 @@ impl LibrarySnapshot {
             enrichment,
             search: Default::default(),
             hidden_locked: false,
+            original_icons: HashMap::new(),
         }
     }
 

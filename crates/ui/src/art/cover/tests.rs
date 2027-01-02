@@ -178,6 +178,14 @@ fn get_cover_resolves_cached_disk_thumb_asynchronously_without_fade_when_aspect_
         !fresh,
         "disk cache hit must not mark the cover fresh (no arrival fade)"
     );
+    cx.update(|cx| {
+        art_store(cx).update(cx, |store, _| {
+            store.arrived.insert(ready.clone(), Instant::now());
+            assert!(store.is_fresh_cover(url, 236, 162, false));
+            store.finish_arrival(&ready);
+            assert!(!store.is_fresh_cover(url, 236, 162, false));
+        })
+    });
     let aspect = cx.update(|cx| cached_aspect(url, cx));
     assert!(aspect.is_some_and(|a| (a - 1240.0 / 3840.0).abs() < 1e-4));
     assert_eq!(cx.update(|cx| cached_aspect("", cx)), None);

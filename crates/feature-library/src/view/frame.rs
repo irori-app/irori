@@ -25,25 +25,7 @@ use crate::top::TopKind;
 /// How long a checked shortcut state is trusted before it is checked again.
 const SHORTCUT_TTL: Duration = Duration::from_secs(30);
 
-/// One entry of the virtual list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Item {
-    Top,
-    /// Room for the toolbar under the top row (see `toolbar.rs`).
-    Toolbar,
-    Heading,
-    /// The heading of `Frame::groups[ix]`.
-    GroupHeading(usize),
-    ListHeader,
-    /// The games at `start..end` of the shown list.
-    GridRow {
-        start: usize,
-        end: usize,
-    },
-    ListRow(usize),
-    /// One compact single-column row inside Focus `List` mode.
-    FocusListRow(usize),
-}
+pub(super) use irori_ui_dialogs::library_model::grid::Item;
 
 #[derive(Debug, Clone, PartialEq)]
 struct FrameKey {
@@ -272,7 +254,7 @@ impl LibraryView {
         // The measured width is the library's whole body; the drawer and the
         // Focus page take their share of it.
         let body_rem = f32::from(width) / f32::from(rem);
-        let focus_tile = layouts::focus_tile_rem(self.focus_cover_size);
+        let focus_tile = self.sidebar_tile();
         // Following the window's width switches the view for now; the
         // user's own choice stays what is saved.
         if self.ui_prefs.library_auto_layout {
@@ -290,7 +272,7 @@ impl LibraryView {
         }
         let focus_rem = match self.focus_sidebar_mode {
             FocusSidebarMode::List => layouts::focus_list_width(self.focus_list_rem, body_rem),
-            FocusSidebarMode::Covers => layouts::focus_column_rem_at(
+            FocusSidebarMode::Covers | FocusSidebarMode::Icons => layouts::focus_column_rem_at(
                 layouts::focus_columns_for_at(
                     self.ui_prefs.library_focus_columns,
                     body_rem,
@@ -309,24 +291,7 @@ impl LibraryView {
             _ => body_rem,
         };
         let available = (list_rem - 2.0 * grid::EDGE_REM).max(0.0);
-        let caption = match self.layout {
-            LibraryLayout::Focus => self.ui_prefs.focus_cover_caption(),
-            _ => self.ui_prefs.cover_caption,
-        };
-        let mut metrics = match self.layout {
-            LibraryLayout::Focus => {
-                grid::focus_metrics_at(available, focus_tile, self.density, caption)
-            }
-            _ => grid::grid_metrics_shaped(
-                available,
-                self.tile_rem,
-                self.density,
-                caption,
-                self.cover_shape,
-            ),
-        };
-        metrics.list_row_rem = grid::list_row_rem(self.list_row_size, self.density);
-        metrics.focus_list_row_rem = grid::focus_list_row_rem(self.density);
+        let metrics = self.row_metrics(available, focus_tile);
         let (top_card_widths, top_card_height_rem) = match &top {
             Some((kind, games)) => {
                 grid::top_card_widths_for(games.len(), available, *kind == TopKind::ContinuePlaying)
@@ -419,6 +384,7 @@ impl LibraryView {
                 })
                 .collect();
             let content_height = sizes.iter().fold(px(0.), |sum, s| sum + s.height);
+            self.prefetch = Default::default();
             self.frame.items = Rc::new(items);
             self.frame.sizes = Rc::new(sizes);
             self.frame.content_height = content_height;
@@ -427,6 +393,7 @@ impl LibraryView {
         // Picks a filter or search now hides are dropped: bulk actions only
         // ever touch games on screen.
         if !Arc::ptr_eq(&self.frame.games, &games) {
+            self.prefetch = Default::default();
             self.selection.keep_shown(&games);
         }
         let prev_toolbar_in_list = self.frame.toolbar_in_list;
@@ -503,6 +470,32 @@ impl LibraryView {
         let (rev, cols) = crate::ext_collections::current_with_rev(cx);
         self.games.set_ext_collections(rev, cols.clone());
         cols
+    }
+
+    fn row_metrics(&self, available: f32, focus_tile: f32) -> GridMetrics {
+        let caption = match self.layout {
+            LibraryLayout::Focus => self.ui_prefs.focus_cover_caption(),
+            _ => self.ui_prefs.cover_caption,
+        };
+        let mut metrics = if let Some(style) = self.icon_style() {
+            grid::icon_metrics(available, style, self.density)
+        } else {
+            match self.layout {
+                LibraryLayout::Focus => {
+                    grid::focus_metrics_at(available, focus_tile, self.density, caption)
+                }
+                _ => grid::grid_metrics_shaped(
+                    available,
+                    self.tile_rem,
+                    self.density,
+                    caption,
+                    self.cover_shape,
+                ),
+            }
+        };
+        metrics.list_row_rem = grid::list_row_rem(self.list_row_size, self.density);
+        metrics.focus_list_row_rem = grid::focus_list_row_rem(self.density);
+        metrics
     }
 
     fn image_cache_row_metrics(&self, metrics: &GridMetrics) -> (usize, f32) {

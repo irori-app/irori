@@ -451,3 +451,25 @@ fn emulated_physical_media_tab_pref_round_trips_and_prunes_when_cleared() {
     });
     assert!(back.prefs_for(&TabKey::Emulated).is_none());
 }
+
+#[test]
+fn compact_art_survives_saved_tab_round_trip_and_pruning() {
+    let mut views = SavedViews::default();
+    let tab = TabKey::Collection("a".into());
+    views.update_prefs(&tab, |p| {
+        p.grid_icons = Some(true);
+        p.list_icons = Some(false);
+        p.focus_sidebar_mode = Some(FocusSidebarMode::Icons);
+        p.grid_icon_style = Some(IconStyle {
+            size: FocusCoverSize::Small,
+            hide_titles: true,
+        });
+        p.focus_icon_style = Some(IconStyle::default());
+    });
+    let mut saved: SavedViews =
+        serde_json::from_slice(&serde_json::to_vec(&views).unwrap()).unwrap();
+    assert_eq!(saved.prefs_for(&tab), views.prefs_for(&tab));
+    assert!(saved.prefs_for(&TabKey::All).is_none());
+    saved.update_prefs(&tab, |p| *p = Default::default());
+    assert!(saved.prefs_for(&tab).is_none());
+}

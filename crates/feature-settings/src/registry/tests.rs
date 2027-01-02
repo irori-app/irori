@@ -635,13 +635,22 @@ fn appearance_deduplication_and_relocations() {
         "iroriUi.ageRatingBoard",
         "iroriUi.trailerAutoplay",
         "iroriUi.libraryOpenDetailsOnSelect",
-        "iroriUi.sidebarRecentGames",
         "maxRecentGames",
         "iroriLaunchersRescan",
     ] {
         let f = find(path).unwrap_or_else(|| panic!("missing {path}"));
         assert_eq!(f.section, FieldSection::General, "{path}");
         assert_eq!(crate::layout::subtab_of(f), Some("library"), "{path}");
+    }
+
+    for path in ["iroriUi.sidebarGameArt", "iroriUi.sidebarRecentGames"] {
+        let field = find(path).unwrap_or_else(|| panic!("missing {path}"));
+        assert_eq!(field.section, FieldSection::Appearance);
+        assert_eq!(field.group, "settings.group.sidebar");
+        assert_eq!(
+            irori_settings_registry::layout::preferences::tab(field.group),
+            2
+        );
     }
 
     let bp_scale = find("iroriUi.bigPictureScale").expect("bigPictureScale");

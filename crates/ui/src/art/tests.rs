@@ -1322,13 +1322,22 @@ fn url_key_borrowed_lookup_matches_owned_keys_across_maps_and_sets() {
     let mut ready: HashMap<ArtKey, u32> = HashMap::new();
     let owned = ArtKey::new(
         SharedString::from("https://cdn.example/a.jpg"),
-        (480, false),
+        (480, ThumbKind::Standard(false)),
     );
     ready.insert(owned.clone(), 42);
 
-    let hit = UrlKeyRef("https://cdn.example/a.jpg", (480u32, false));
-    let miss_width = UrlKeyRef("https://cdn.example/a.jpg", (720u32, false));
-    let miss_alpha = UrlKeyRef("https://cdn.example/a.jpg", (480u32, true));
+    let hit = UrlKeyRef(
+        "https://cdn.example/a.jpg",
+        (480u32, ThumbKind::Standard(false)),
+    );
+    let miss_width = UrlKeyRef(
+        "https://cdn.example/a.jpg",
+        (720u32, ThumbKind::Standard(false)),
+    );
+    let miss_alpha = UrlKeyRef(
+        "https://cdn.example/a.jpg",
+        (480u32, ThumbKind::Standard(true)),
+    );
     assert_eq!(ready.get(&hit as &dyn UrlKeyLookup<_>), Some(&42));
     assert_eq!(ready.get(&miss_width as &dyn UrlKeyLookup<_>), None);
     assert_eq!(ready.get(&miss_alpha as &dyn UrlKeyLookup<_>), None);
@@ -1432,7 +1441,15 @@ fn lru_image_cache_prefetch_decodes_before_first_load(cx: &mut gpui_kit::TestApp
     image::RgbaImage::from_pixel(64, 36, image::Rgba([40, 140, 220, 255]))
         .save_with_format(&img_path, image::ImageFormat::Png)
         .unwrap();
-    let resource = gpui_kit::Resource::Path(img_path);
+    let resource = gpui_kit::Resource::Path(img_path.clone());
+    let other: Arc<Path> = dir.path().join("other.png").into();
+    cx.update(|cx| {
+        super::install(cx);
+        art_store(cx).update(cx, |store, _| {
+            store.arrived.insert(img_path.clone(), Instant::now());
+            store.arrived.insert(other.clone(), Instant::now());
+        });
+    });
 
     let cache = cx.update(|cx| LruImageCache::new(4, cx));
     cx.update(|cx| {
@@ -1449,6 +1466,11 @@ fn lru_image_cache_prefetch_decodes_before_first_load(cx: &mut gpui_kit::TestApp
         std::thread::sleep(Duration::from_millis(5));
     }
 
+    cx.read(|cx| {
+        let store = art_store(cx);
+        assert!(!store.read(cx).arrived.contains_key(&img_path));
+        assert!(store.read(cx).arrived.contains_key(&other));
+    });
     // Calling prefetch again on an already-ready entry is a no-op.
     let len_before = cx.read(|cx| cache.read(cx).len());
     cx.update(|cx| {
@@ -1550,7 +1572,7 @@ fn art_store_aspect_uses_ready_thumb_and_hydrated_digest_and_shrinks_transient_b
             for i in 0..64u32 {
                 s.pending.insert(ArtKey::new(
                     SharedString::from(format!("https://example.invalid/{i}.jpg")),
-                    (240, false),
+                    (240, ThumbKind::Standard(false)),
                 ));
             }
             assert!(s.pending.capacity() > TRANSIENT_SHRINK_CAP);
@@ -1559,4 +1581,24 @@ fn art_store_aspect_uses_ready_thumb_and_hydrated_digest_and_shrinks_transient_b
             assert_eq!(s.pending.capacity(), 0);
         });
     });
+}
+
+#[test]
+fn icon_thumbnails_evict_prior_sizes_without_evicting_cover_art() {
+    let group = |name: &str| {
+        cache::thumb_asset_group(&gpui_kit::Resource::Path(Arc::from(std::path::Path::new(
+            name,
+        ))))
+    };
+    let icon = group("0123456789abcdef-icon2-72.png");
+    assert!(icon.is_some());
+    assert_eq!(icon, group("0123456789abcdef-icon2a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon3a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon4-72.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon4a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon5-72.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon5a-87.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon6-72.png"));
+    assert_eq!(icon, group("0123456789abcdef-icon6a-87.png"));
+    assert_ne!(icon, group("0123456789abcdef-160.png"));
 }

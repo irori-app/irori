@@ -15,7 +15,7 @@ use irori_core::Paths;
 use irori_core_io::json_store;
 use irori_services::{EffectiveStatus, LibrarySort, ScoreProvider};
 use irori_settings_schema::settings::{
-    CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize,
+    CoverShape, FocusCoverSize, FocusSidebarMode, IconStyle, LibraryLayout, ListRowSize,
 };
 use irori_ui::i18n::t;
 use serde::{Deserialize, Serialize};
@@ -230,6 +230,14 @@ pub struct TabViewPrefs {
     pub layout: Option<LibraryLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_shape: Option<CoverShape>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grid_icons: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_icons: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grid_icon_style: Option<IconStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus_icon_style: Option<IconStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulated_physical_media: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -258,6 +266,10 @@ impl TabViewPrefs {
     pub fn is_empty(&self) -> bool {
         self.layout.is_none()
             && self.cover_shape.is_none()
+            && self.grid_icons.is_none()
+            && self.list_icons.is_none()
+            && self.grid_icon_style.is_none()
+            && self.focus_icon_style.is_none()
             && self.emulated_physical_media.is_none()
             && self.tile_size.is_none()
             && self.list_row_size.is_none()
@@ -653,6 +665,9 @@ impl ViewsModel {
         irori_ui::hooks::ActiveLibraryLook {
             layout: prefs.and_then(|p| p.layout),
             shape: prefs.and_then(|p| p.cover_shape),
+            focus_sidebar_mode: prefs.and_then(|p| p.focus_sidebar_mode),
+            list_icons: prefs.and_then(|p| p.list_icons),
+            grid_icons: prefs.and_then(|p| p.grid_icons),
         }
     }
 

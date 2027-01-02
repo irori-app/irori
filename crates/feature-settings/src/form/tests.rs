@@ -1018,3 +1018,24 @@ fn game_settings_form_reflects_prefix_provenance_reset_and_shared_build_warning(
         assert!(conflict.other_games.contains(&"Fallout".to_string()));
     });
 }
+
+impl super::SettingsForm {
+    pub(crate) fn write_for_test(
+        &mut self,
+        path: &'static str,
+        value: serde_json::Value,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.write(path, value, window, cx);
+    }
+
+    pub(crate) fn reset_for_test(
+        &mut self,
+        path: &'static str,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.reset_field(path, window, cx);
+    }
+}

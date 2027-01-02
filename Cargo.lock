@@ -4667,6 +4667,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-art-resize"
+version = "1.7.1"
+dependencies = [
+ "image",
+]
+
+[[package]]
 name = "irori-backups-ui"
 version = "1.7.1"
 dependencies = [
@@ -6402,6 +6409,7 @@ dependencies = [
  "futures",
  "hex",
  "image",
+ "irori-art-resize",
  "irori-core",
  "irori-core-io",
  "irori-depot",

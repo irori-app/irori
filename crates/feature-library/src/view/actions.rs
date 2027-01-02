@@ -7,7 +7,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::{Context, Entity, Focusable as _, ScrollStrategy, SharedString, Window};
 use irori_core::{GameId, GameInfo, Runner, UpdateRequest};
-use irori_settings_schema::settings::{CoverShape, FocusSidebarMode, LibraryLayout, ListRowSize};
+use irori_settings_schema::settings::{FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 use irori_ui_dialogs::save_conflict;
@@ -639,20 +639,6 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Switch cover shape for the active tab (or globally when no tab is active).
-    pub(crate) fn set_cover_shape(&mut self, shape: CoverShape, cx: &mut Context<Self>) {
-        if self.cover_shape == shape {
-            return;
-        }
-        self.cover_shape = shape;
-        self.save_tab_or_global(
-            |p| p.cover_shape = Some(shape),
-            move |ui| ui.cover_shape = shape,
-            cx,
-        );
-        cx.notify();
-    }
-
     /// Save the grid tile size for the active tab (or globally when no tab is active).
     pub(crate) fn set_tile_size(&mut self, size: f32, cx: &mut Context<Self>) {
         let size = size.clamp(grid::MIN_TILE_REM, grid::MAX_TILE_REM);
@@ -699,6 +685,7 @@ impl LibraryView {
             }
             self.scroll_to_focused();
         }
+        self.icons = super::icons::IconPrefs::resolve(&prefs, &self.ui_prefs);
         self.cover_shape = prefs.cover_shape.unwrap_or(self.ui_prefs.cover_shape);
         self.emulated_physical_media = prefs
             .emulated_physical_media
@@ -831,11 +818,15 @@ impl LibraryView {
         if hovered {
             if self.hovered.as_ref() != Some(id) {
                 self.check_shortcut(id, cx);
+                // Keep the actions fully visible until exit, even after
+                // the wheel burst expires. Restarting the fade would flash.
+                self.hover_from_scroll = self.prefetch.scrolling_fast();
                 self.hovered = Some(id.clone());
                 cx.notify();
             }
         } else if self.hovered.as_ref() == Some(id) {
             self.hovered = None;
+            self.hover_from_scroll = false;
             cx.notify();
         }
     }

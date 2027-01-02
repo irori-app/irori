@@ -309,6 +309,26 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .tooltip("settings.field.ui_group_copies.tip")
     .keywords(&["copies", "duplicate", "stores", "merge", "combine", "group"]),
     lib(
+        "iroriUi.trailerAutoplay",
+        "settings.field.ui_trailer_autoplay.label",
+    )
+    .tooltip("settings.field.ui_trailer_autoplay.help")
+    .keywords(&["trailer", "video", "movie", "autoplay", "ffmpeg"]),
+    lib(
+        "iroriUi.libraryOpenDetailsOnSelect",
+        "settings.field.ui_open_details_on_select.label",
+    )
+    .tooltip("settings.field.ui_open_details_on_select.help")
+    .keywords(&["click", "drawer", "details", "select", "grid", "panel"]),
+    general(
+        "maxRecentGames",
+        "settings.field.max_recent_games.label",
+        G_LIB,
+        Text(TextKind::Number { min: 1, max: 20 }),
+    )
+    .tooltip("settings.field.max_recent_games.tip")
+    .keywords(&["recent", "tray", "history", "recently played"]),
+    lib(
         "iroriUi.showAgeRatings",
         "settings.field.ui_show_age_ratings.label",
     )
@@ -325,39 +345,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "age", "rating", "pegi", "esrb", "usk", "cero", "board", "region",
     ])
     .requires(NEEDS_AGE_RATINGS),
-    lib(
-        "iroriUi.trailerAutoplay",
-        "settings.field.ui_trailer_autoplay.label",
-    )
-    .tooltip("settings.field.ui_trailer_autoplay.help")
-    .keywords(&["trailer", "video", "movie", "autoplay", "ffmpeg"]),
-    lib(
-        "iroriUi.libraryOpenDetailsOnSelect",
-        "settings.field.ui_open_details_on_select.label",
-    )
-    .tooltip("settings.field.ui_open_details_on_select.help")
-    .keywords(&["click", "drawer", "details", "select", "grid", "panel"]),
-    lib(
-        "iroriUi.sidebarRecentGames",
-        "settings.field.ui_sidebar_recent_games.label",
-    )
-    .tooltip("settings.field.ui_sidebar_recent_games.tip")
-    .keywords(&[
-        "recent",
-        "recently played",
-        "sidebar",
-        "hide",
-        "navigation",
-        "history",
-    ]),
-    general(
-        "maxRecentGames",
-        "settings.field.max_recent_games.label",
-        G_LIB,
-        Text(TextKind::Number { min: 1, max: 20 }),
-    )
-    .tooltip("settings.field.max_recent_games.tip")
-    .keywords(&["recent", "tray", "history", "recently played"]),
     general(
         "iroriLaunchersRescan",
         "settings.field.launchers_rescan.label",

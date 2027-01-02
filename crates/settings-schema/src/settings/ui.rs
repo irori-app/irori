@@ -204,10 +204,29 @@ pub enum FocusCoverSize {
     Medium,
 }
 
+/// Compact desktop artwork. Reuse the three size names, independently of posters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IconStyle {
+    pub size: FocusCoverSize,
+    pub hide_titles: bool,
+}
+
+/// Artwork for pinned and recent games in the main desktop sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarGameArt {
+    Icon,
+    #[default]
+    #[serde(other)]
+    Cover,
+}
+
 /// How the Focus view's left sidebar displays games (`libraryFocusSidebarMode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FocusSidebarMode {
+    Icons,
     /// Single-column compact list (icon, full title, micro-badges, secondary info).
     List,
     /// Multi-column poster cover grid. Last, so newer values fall back to it.
@@ -383,6 +402,7 @@ pub struct UiPrefs {
     /// Recently played games section in the app sidebar (`sidebarRecentGames`,
     /// on unless turned off).
     pub sidebar_recent_games: bool,
+    pub sidebar_game_art: SidebarGameArt,
     /// Slot/reel sound effects in Surprise Me (`shuffleSounds`, on unless muted).
     pub shuffle_sounds: bool,
     pub sidebar_collapsed: bool,
@@ -467,6 +487,10 @@ pub struct UiPrefs {
     pub cover_fit: CoverFit,
     /// The shape of the grid's covers (`coverShape`).
     pub cover_shape: CoverShape,
+    pub grid_icons: bool,
+    pub list_icons: bool,
+    pub grid_icon_style: IconStyle,
+    pub focus_icon_style: IconStyle,
     /// Show cartridge or disc cutouts instead of box art on grid covers for
     /// emulated games (`emulatedPhysicalMedia`, off by default).
     #[serde(default)]
@@ -686,6 +710,7 @@ impl Default for UiPrefs {
             library_quick_controls: true,
             library_top_collapsed: false,
             sidebar_recent_games: true,
+            sidebar_game_art: SidebarGameArt::Cover,
             shuffle_sounds: true,
             sidebar_collapsed: false,
             window_width: 1440.0,
@@ -724,6 +749,10 @@ impl Default for UiPrefs {
             cover_hover: CoverHover::Lift,
             cover_fit: CoverFit::Crop,
             cover_shape: CoverShape::Portrait,
+            grid_icons: Default::default(),
+            list_icons: Default::default(),
+            grid_icon_style: Default::default(),
+            focus_icon_style: Default::default(),
             emulated_physical_media: false,
             cover_favourite: true,
             cover_playtime: true,

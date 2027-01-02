@@ -14,6 +14,14 @@ patches below again, or drop this folder once upstream has the fix.
 
 ## Patches
 
+### Keep magnified colour images inside their atlas tiles (`src/shaders.hlsl`)
+
+The atlas packs images edge to edge. At magnification, linear filtering can
+read a neighbouring image even when the sample position is inside the tile.
+The vertex shader passes the first and last texel centres as flat bounds.
+The fragment shader clamps the interpolated coordinates to those bounds,
+preserving the interior scale and alpha without padding the atlas.
+
 ### Free a window the system destroyed, and drop it without errors
 
 When the user closes a window (its close button, Alt+F4, the taskbar), Windows

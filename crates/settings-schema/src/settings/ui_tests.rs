@@ -434,3 +434,25 @@ fn emulated_physical_media_defaults_off_and_round_trips() {
         serde_json::from_str(r#"{"iroriUi":{"emulatedPhysicalMedia":true}}"#).unwrap();
     assert!(app.ui.emulated_physical_media);
 }
+
+#[test]
+fn sidebar_art_is_independent_and_defaults_to_cover() {
+    use super::SidebarGameArt;
+    for json in ["{}", r#"{"sidebarGameArt":"future"}"#] {
+        let ui: UiPrefs = serde_json::from_str(json).unwrap();
+        assert_eq!(ui.sidebar_game_art, SidebarGameArt::Cover);
+    }
+    let ui = UiPrefs {
+        sidebar_game_art: SidebarGameArt::Icon,
+        ..UiPrefs::default()
+    };
+    let json = serde_json::to_value(&ui).unwrap();
+    assert_eq!(json["sidebarGameArt"], "icon");
+    let loaded: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(loaded.sidebar_game_art, SidebarGameArt::Icon);
+    assert!(!loaded.grid_icons && !loaded.list_icons);
+    assert_eq!(
+        loaded.library_focus_sidebar_mode,
+        super::FocusSidebarMode::Covers
+    );
+}

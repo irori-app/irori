@@ -14,6 +14,14 @@ patches below again, or drop this folder once upstream has the fix.
 
 ## Patches
 
+### Keep magnified colour images inside their atlas tiles (`src/shaders.wgsl`)
+
+The atlas packs images edge to edge. At magnification, linear filtering can
+read a neighbouring image even when the sample position is inside the tile.
+The vertex shader passes the first and last texel centres as flat bounds.
+The fragment shader clamps the interpolated coordinates to those bounds,
+preserving the interior scale and alpha without padding the atlas.
+
 ### Lazy `path_intermediate` and 4x `path_msaa` allocation (`src/wgpu_renderer.rs`)
 
 Upstream `WgpuRendererCore::render_frame` called `ensure_intermediate_textures(size)`
