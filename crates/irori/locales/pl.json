@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Mody gry {title} są nadal w jej folderze",
   "shell.notice.move_leftover": "Przeniesiono {title}, ale stary folder nadal jest w {path}",
   "shell.notice.moved": "Przeniesiono {title} do {path}",
+  "shell.notice.pc_installer": "{title} zawiera instalator",
+  "shell.notice.pc_installer_message": "Graj otwiera instalator. Po zakończeniu użyj opcji „Zmień plik wykonywalny”, aby wybrać zainstalowaną grę.",
   "shell.notice.power_off_failed": "Nie udało się wyłączyć komputera",
   "shell.notice.power_off_skipped": "Działa gra, więc komputer pozostał włączony.",
   "shell.notice.power_off_soon": "Komputer wyłączy się za minutę.",

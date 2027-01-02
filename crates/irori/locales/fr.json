@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Les mods de {title} sont encore dans son dossier",
   "shell.notice.move_leftover": "{title} déplacé, mais son ancien dossier est toujours dans {path}",
   "shell.notice.moved": "{title} déplacé vers {path}",
+  "shell.notice.pc_installer": "{title} est fourni avec un installateur",
+  "shell.notice.pc_installer_message": "Jouer ouvre l’installateur. Une fois l’installation terminée, utilisez « Changer d’exécutable » pour choisir le jeu installé.",
   "shell.notice.power_off_failed": "Impossible d’éteindre l’ordinateur",
   "shell.notice.power_off_skipped": "Un jeu est en cours, l’ordinateur reste donc allumé.",
   "shell.notice.power_off_soon": "L’ordinateur s’éteint dans une minute.",

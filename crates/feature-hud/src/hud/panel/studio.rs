@@ -1,5 +1,5 @@
 //! Shared Linux editor. The preview and the controls have independent widths.
-use super::helpers::seg_opt;
+use super::helpers::{info_button, metric_tip, seg_opt};
 use super::sections::PRESET_SPECS;
 use super::*;
 use crate::hud::preview::preset_name;
@@ -261,6 +261,17 @@ impl HudPanel {
                             .text_color(c.muted)
                             .child(t("settings.hud.shortcut_title")),
                     )
+                    .child(info_button(
+                        "hud-studio-shortcut-info",
+                        if cfg!(target_os = "linux") {
+                            metric_tip(
+                                "settings.hud.toggle_hud.help",
+                                "settings.hud.shortcut.wayland_note",
+                            )
+                        } else {
+                            t("settings.hud.toggle_hud.help")
+                        },
+                    ))
                     .debug_selector(|| "hud-studio-shortcut".into())
                     .child(self.quick_shortcut.clone()),
             );
@@ -656,24 +667,22 @@ impl HudPanel {
         if edit {
             if self.inline_slot.is_none() {
                 right = right.child(self.render_metrics_tab(false, cx));
-                if !self.next_layout(cx) {
-                    right = right
-                        .child(irori_ui::settings_widgets::disclosure_row(
-                            "hud-extra-controls",
-                            Some(IconName::Settings),
-                            t("settings.section.advanced"),
-                            None,
-                            self.extra_controls,
-                            cx,
-                            cx.listener(|this, _, _, cx| {
-                                this.extra_controls = !this.extra_controls;
-                                cx.notify();
-                            }),
-                        ))
-                        .when(self.extra_controls, |d| {
-                            d.child(self.render_extra_controls(cx))
-                        });
-                }
+                right = right
+                    .child(irori_ui::settings_widgets::disclosure_row(
+                        "hud-extra-controls",
+                        Some(IconName::Settings),
+                        t("settings.section.advanced"),
+                        None,
+                        self.extra_controls,
+                        cx,
+                        cx.listener(|this, _, _, cx| {
+                            this.extra_controls = !this.extra_controls;
+                            cx.notify();
+                        }),
+                    ))
+                    .when(self.extra_controls, |d| {
+                        d.child(self.render_extra_controls(cx))
+                    });
             }
         } else {
             right = right.child(form.render(w, cx));

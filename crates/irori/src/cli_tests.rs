@@ -50,6 +50,7 @@ fn the_quick_launcher_is_asked_for_by_flag_and_link() {
     assert!(both.quick_launch && !both.quick_launch_only());
     assert!(!parse(&[]).quick_launch_only());
     assert!(HELP.contains("--quick-launch"));
+    assert!(HELP.contains("--toggle-hud"));
 }
 
 #[test]

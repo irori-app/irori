@@ -32,11 +32,19 @@ use super::super::widgets::{
 };
 use super::{RommDetailPanel, SystemChoice};
 
+/// Stored in place of a system for platforms holding PC games, which are
+/// installed as such instead of being emulated (`irori-emulation`).
+pub(super) const PC_GAMES: &str = "windows";
+
 pub(super) fn system_choices() -> Vec<SystemChoice> {
-    let mut items = Vec::with_capacity(systems::all().len() + 1);
+    let mut items = Vec::with_capacity(systems::all().len() + 2);
     items.push(SystemChoice {
         value: SharedString::new_static(""),
         title: t("manage.romm.platforms.unmapped"),
+    });
+    items.push(SystemChoice {
+        value: SharedString::new_static(PC_GAMES),
+        title: t("manage.romm.platforms.pc_games"),
     });
     let mut all_sys: Vec<&'static System> = systems::all().iter().collect();
     irori_core::util::sort_by_key(&mut all_sys, |s| s.name.to_lowercase());

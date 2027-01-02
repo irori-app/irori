@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Los mods de {title} siguen en su carpeta",
   "shell.notice.move_leftover": "{title} movido, pero su carpeta antigua sigue en {path}",
   "shell.notice.moved": "{title} movido a {path}",
+  "shell.notice.pc_installer": "{title} trae un instalador",
+  "shell.notice.pc_installer_message": "Jugar abre el instalador. Cuando termine, usa «Cambiar ejecutable» para elegir el juego instalado.",
   "shell.notice.power_off_failed": "No se pudo apagar el equipo",
   "shell.notice.power_off_skipped": "Hay un juego en marcha, así que el equipo sigue encendido.",
   "shell.notice.power_off_soon": "El equipo se apagará en un minuto.",

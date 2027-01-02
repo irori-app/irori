@@ -34,9 +34,9 @@ zerocopy = { version = "0.8", features = ["derive"] }
 num_enum = "0.7"
 num-bigint-dig = "0.8"
 num-integer = "0.1"
-bergshamra-c14n = "0.11"
-bergshamra-core = { version = "0.11", default-features = false }
-bergshamra-xml = { version = "0.11", default-features = false }
+bergshamra-c14n = "0.12"
+bergshamra-core = { version = "0.12", default-features = false }
+bergshamra-xml = { version = "0.12", default-features = false }
 uppsala = "0.12"
 p256 = { version = "0.13", features = ["ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }

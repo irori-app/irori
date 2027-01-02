@@ -283,7 +283,13 @@ pub struct CatalogEntry {
     pub released: Option<String>,
     pub size: Option<u64>,
     pub downloads: Option<u64>,
+    pub players: Option<u64>,
     pub stars: Option<u64>,
+    pub trending_rank: Option<u32>,
+    pub trending_delta: Option<i32>,
+    pub trending_is_new: bool,
+    pub banner_kind: Option<String>,
+    pub banner_rank: Option<u32>,
     pub blurb: Option<String>,
     pub adds: Option<String>,
     pub description: Option<String>,
@@ -407,6 +413,8 @@ pub struct Catalog {
     pub origins: Vec<Origin>,
     pub grouped_games: Vec<GroupedEntry>,
     pub coming_soon: Vec<GroupedEntry>,
+    pub banners: BTreeMap<String, Vec<String>>,
+    pub banner_order: Vec<String>,
     pub warnings: Vec<CatalogWarning>,
 }
 

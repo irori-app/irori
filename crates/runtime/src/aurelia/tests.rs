@@ -284,3 +284,97 @@ fn locked_binary_error_classification_and_clear_message() {
     let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
     assert!(!is_binary_locked_error(&not_found));
 }
+
+#[tokio::test]
+async fn check_update_from_api_reuses_24h_cache_on_automatic_and_etag_on_manual() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_c = hits.clone();
+    let cond_304 = Arc::new(AtomicUsize::new(0));
+    let cond_304_c = cond_304.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let hits_c = hits_c.clone();
+            let cond_304_c = cond_304_c.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                hits_c.fetch_add(1, Ordering::SeqCst);
+                let out = if req.contains("if-none-match: \"aur-v0.6\"") {
+                    cond_304_c.fetch_add(1, Ordering::SeqCst);
+                    "HTTP/1.1 304 Not Modified\r\nETag: \"aur-v0.6\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                } else {
+                    let body = serde_json::json!({
+                        "tag_name": "v0.6.0",
+                        "html_url": "https://github.com/Drackrath/Aurelia/releases/tag/v0.6.0",
+                        "assets": [
+                            {"name": "aurelia_linux_x86_64", "browser_download_url": "https://github.com/Drackrath/Aurelia/releases/download/v0.6.0/aurelia_linux_x86_64"},
+                            {"name": "SHA256SUMS", "browser_download_url": "https://github.com/Drackrath/Aurelia/releases/download/v0.6.0/SHA256SUMS"}
+                        ]
+                    })
+                    .to_string();
+                    format!(
+                        "HTTP/1.1 200 OK\r\nETag: \"aur-v0.6\"\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                let _ = stream.write_all(out.as_bytes()).await;
+            });
+        }
+    });
+
+    let dir = TempDir::new().unwrap();
+    let state = dir.path().join("aurelia-state.json");
+    let api_url = format!("http://{addr}/releases/latest");
+
+    let first = check_update_from_api(
+        &api_url,
+        "aurelia_linux_x86_64",
+        "0.5.0",
+        false,
+        CheckKind::Automatic,
+        &state,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.as_ref().map(|u| u.latest.as_str()), Some("0.6.0"));
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Within 24h TTL, automatic check makes zero network requests.
+    let second = check_update_from_api(
+        &api_url,
+        "aurelia_linux_x86_64",
+        "0.5.0",
+        false,
+        CheckKind::Automatic,
+        &state,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(second, first);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Manual check sends If-None-Match and reuses cached release on 304.
+    let third = check_update_from_api(
+        &api_url,
+        "aurelia_linux_x86_64",
+        "0.5.0",
+        false,
+        CheckKind::Manual,
+        &state,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(third, first);
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(cond_304.load(Ordering::SeqCst), 1);
+    server.abort();
+}

@@ -216,3 +216,21 @@ fn completion() {
     assert_eq!(completion_percent(1, 3), 33);
     assert_eq!(completion_percent(2, 3), 67);
 }
+
+/// A PC game from RomM is installed, not located, although it lives among
+/// the added games.
+#[test]
+fn an_added_game_with_a_download_offers_install() {
+    let mut game = GameInfo {
+        runner: Some(Runner::Sideload),
+        app_name: "romm:7".into(),
+        installable: true,
+        ..Default::default()
+    };
+    let queue = DownloadQueueSnapshot::default();
+    let main =
+        |g: &GameInfo| PrimaryAction::from_inputs(&ActionInputs::from_game(g, None, &queue, false));
+    assert_eq!(main(&game), PrimaryAction::Install);
+    game.installable = false;
+    assert_eq!(main(&game), PrimaryAction::Missing);
+}

@@ -219,7 +219,7 @@ impl BigPictureView {
         let vanilla = page_for_game.is_some_and(|p| p.mods_vanilla);
         if action == GameAction::Install
             && page_for_game.is_some()
-            && !crate::model::is_romm_game(&game.id())
+            && !irori_ui_dialogs::library_model::romm::is_romm_game(&game.id())
             && irori_ui::backend(cx).store_manages_installs(game.runner_ref())
             && game.third_party_managed_app.is_none()
         {

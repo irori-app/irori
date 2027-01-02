@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Global RomM folder",
   "manage.romm.platforms.folder_prompt": "Choose a download folder for {platform}",
   "manage.romm.platforms.options": "Platform options",
+  "manage.romm.platforms.pc_games": "PC games (Windows)",
   "manage.romm.platforms.save_failed": "Couldn’t save RomM platform settings",
   "manage.romm.platforms.tip": "Choose which platforms to sync and match each one to a system in Irori.",
   "manage.romm.platforms.title": "Platforms",

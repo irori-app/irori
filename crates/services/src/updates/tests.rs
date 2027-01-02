@@ -324,3 +324,87 @@ fn managed_flatpak_is_one_click_and_track_only_stays_external() {
         Target::ExternalPortableEngine(ref id, _) if id == "emu"
     ));
 }
+
+#[tokio::test]
+async fn resolve_engine_releases_uses_prebuilt_index_for_official_default_channel() {
+    crate::tests::isolate_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let host = irori_engines::Host::current();
+    let manifest = irori_engines::engines()
+        .iter()
+        .find(|m| {
+            m.downloadable_on(host)
+                && m.sources
+                    .iter()
+                    .any(|s| matches!(s, irori_engines::manifest::Source::Github { .. }))
+        })
+        .expect("at least one official downloadable GitHub engine")
+        .clone();
+    let id = manifest.id.clone();
+
+    let indexed_release = releases::Release {
+        version: "9.9.9".into(),
+        date: Some("2026-12-01".into()),
+        url: "https://example.invalid/emu-9.9.9.zip".into(),
+        file_name: "emu-9.9.9.zip".into(),
+        size: Some(123),
+        sha256: None,
+        checksum_url: None,
+        extras: Vec::new(),
+    };
+    let mut index = irori_engines::catalog::ReleasesIndex::default();
+    index.engines.insert(
+        id.clone(),
+        std::collections::BTreeMap::from([(host.key(), vec![indexed_release.clone()])]),
+    );
+
+    let status = crate::engines::EngineStatus {
+        manifest,
+        installations: Vec::new(),
+        default: None,
+        cores: Vec::new(),
+        managed_flatpak: None,
+        origin: irori_engines::CatalogOrigin::Official,
+        effective_channel: irori_engines::ReleaseChannel::Stable,
+        channel_overridden: false,
+        effective_track_only: false,
+        external_portable: None,
+        rollback_version: None,
+        data_home: std::path::PathBuf::new(),
+    };
+
+    // Automatic checks use the pre-built index with zero GitHub API calls.
+    let reset = util::unix_now() + 1800;
+    irori_core_io::github_releases::write_state(&irori_core_io::github_releases::CheckState {
+        github: Some(irori_core_io::github_releases::Budget {
+            limit: 60,
+            remaining: 0,
+            reset,
+        }),
+        ..Default::default()
+    });
+    let resolved = backend
+        .resolve_engine_releases_for_check(
+            &status,
+            Some(&index),
+            irori_core_io::github_releases::CheckKind::Automatic,
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolved, vec![indexed_release]);
+
+    // Manual checks bypass the index and attempt a live forge revalidation.
+    let manual_err = backend
+        .resolve_engine_releases_for_check(
+            &status,
+            Some(&index),
+            irori_core_io::github_releases::CheckKind::Manual,
+        )
+        .await
+        .unwrap_err();
+    irori_core_io::github_releases::write_state(&Default::default());
+    assert!(
+        irori_core_io::github_releases::rate_limited(&manual_err).is_some(),
+        "manual check must bypass the pre-built index and hit the forge guard: {manual_err:#}"
+    );
+}

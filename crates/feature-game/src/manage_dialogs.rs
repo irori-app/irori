@@ -67,7 +67,7 @@ pub fn open_remove_from_library_dialog(id: GameId, window: &mut Window, cx: &mut
         return;
     };
     let title = game.title.clone();
-    let romm = crate::is_romm_game(&id);
+    let romm = crate::from_romm(&id);
     let spec = if romm {
         ConfirmModalSpec::new(
             "remove-romm",

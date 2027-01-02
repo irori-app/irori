@@ -25,10 +25,12 @@ fn seed_cached_store() -> (tempfile::TempDir, Arc<RecompStore>) {
         ..Layout::default()
     };
     std::fs::create_dir_all(&layout.cache).expect("cache dir");
+    let sha = "a1".repeat(32);
     let sample = serde_json::json!({
         "catalogVersion": 1,
         "origins": [
             {"id": "n64", "name": "Nintendo 64"},
+            {"id": "switch2", "name": "Nintendo Switch 2"},
             {"id": "ps2", "name": "PlayStation 2"},
             {"id": "gc", "name": "GameCube"},
             {"id": "x360", "name": "Xbox 360"},
@@ -40,8 +42,22 @@ fn seed_cached_store() -> (tempfile::TempDir, Arc<RecompStore>) {
             "origin": "n64",
             "pick": "pc:shipwright",
             "why": "Full feature set and mod support",
-            "pc": ["shipwright", "oot-recomp"]
+            "pc": ["shipwright", "oot-recomp", "longshot"]
         }],
+        "banner": ["twilight-gc", "jak-pc", "shipwright", "longshot", "gt4-win", "openra"],
+        "banners": {
+            "linux": ["twilight-gc", "jak-pc", "shipwright", "longshot", "gt4-win", "openra"],
+            "windows": ["twilight-gc", "jak-pc", "shipwright", "longshot", "gt4-win", "openra"],
+            "macos": ["twilight-gc", "jak-pc", "shipwright", "longshot", "gt4-win", "openra"]
+        },
+        "bannerInfo": {
+            "twilight-gc": {"tag": "Playing Now", "kind": "playing"},
+            "jak-pc": {"tag": "Trending", "kind": "rising", "rank": 3},
+            "shipwright": {"tag": "Just Updated", "kind": "updated"},
+            "longshot": {"tag": "Most Played", "kind": "playtime"},
+            "gt4-win": {"tag": "New Arrival", "kind": "new"},
+            "openra": {"tag": "Hidden Gem", "kind": "gem"}
+        },
         "apps": [
             {"id":"upcoming-port","name":"Upcoming port","origin":"ps5","soon":true},
             {
@@ -52,6 +68,7 @@ fn seed_cached_store() -> (tempfile::TempDir, Arc<RecompStore>) {
                 "repo": "HarbourMasters/Shipwright",
                 "stars": 4200,
                 "downloads": 2600000,
+                "players": 3100,
                 "systems": ["linux", "windows", "macos"],
                 "needs": "Your Ocarina of Time ROM (.z64)",
                 "tags": ["Widescreen", "High FPS"],
@@ -73,15 +90,19 @@ fn seed_cached_store() -> (tempfile::TempDir, Arc<RecompStore>) {
                 "origin": "ps2",
                 "repo": "open-goal/jak-project",
                 "stars": 5100,
+                "players": 2200,
                 "systems": ["linux", "windows", "macos"],
                 "needs": "Your Jak and Daxter PS2 ISO"
             },
             {
                 "id": "twilight-gc",
                 "name": "Twilight Princess",
+                "game": "The Legend of Zelda: Twilight Princess",
+                "blurb": "Native PC recompilation of Twilight Princess.",
                 "origin": "gc",
                 "repo": "example/twilight-gc",
                 "stars": 6600,
+                "players": 3900,
                 "systems": ["linux", "windows", "macos"],
                 "needs": "Your Twilight Princess ISO"
             },
@@ -91,6 +112,7 @@ fn seed_cached_store() -> (tempfile::TempDir, Arc<RecompStore>) {
                 "origin": "x360",
                 "repo": "example/gt4-recomp",
                 "stars": 2800,
+                "players": 900,
                 "systems": ["windows"],
                 "needs": "Your Xbox 360 ISO"
             },
@@ -100,12 +122,51 @@ fn seed_cached_store() -> (tempfile::TempDir, Arc<RecompStore>) {
                 "origin": "pc",
                 "repo": "OpenRA/OpenRA",
                 "stars": 15000,
+                "players": 400,
                 "systems": ["linux", "windows", "macos"]
+            }
+        ],
+        "apps_min": [
+            {
+                "min": "0.90.0-beta.44",
+                "apps": [
+                    {
+                        "id": "longshot",
+                        "name": "Longshot",
+                        "game": "The Legend of Zelda: Ocarina of Time",
+                        "title": "oot",
+                        "origin": "switch2",
+                        "host": "forgejo",
+                        "repo": "git.magicbean.dev/MagicBeanDev/Longshot",
+                        "tag": "v4.3.1",
+                        "stars": 205,
+                        "players": 7752,
+                        "systems": ["linux", "windows", "macos"],
+                        "files": {
+                            "linux": {"name": "longshot-linux.zip", "sha256": sha, "scan": "green"},
+                            "windows": {"name": "longshot-win.zip", "sha256": sha, "scan": "green"},
+                            "macos": {"name": "longshot-mac.zip", "sha256": sha, "scan": "green"}
+                        }
+                    }
+                ]
             }
         ]
     });
     std::fs::write(layout.catalog_file(), serde_json::to_vec(&sample).unwrap())
         .expect("write catalog");
+    let trending = serde_json::json!({
+        "week": "2026-12-25",
+        "entries": [
+            {"id": "longshot", "rank": 1, "last": 1, "move": "same"},
+            {"id": "twilight-gc", "rank": 2, "last": 4, "move": "up"},
+            {"id": "jak-pc", "rank": 3, "last": 5, "move": "up"}
+        ]
+    });
+    std::fs::write(
+        layout.trending_file(),
+        serde_json::to_vec(&trending).unwrap(),
+    )
+    .expect("write trending");
 
     let settings = Arc::new(|| Arc::new(AppSettings::default()));
     let store = RecompStore::with_layout(EventBus::new(), settings, layout);
@@ -154,33 +215,82 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.simulate_resize(size(px(1280.), px(900.)));
     vcx.run_until_parked();
-    wait_for_selector(&mut vcx, "recomp-feat-twilight-gc");
+    wait_for_selector(&mut vcx, "recomp-hero-carousel");
+    assert!(vcx.debug_bounds("recomp-hero-carousel").is_some());
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
+    assert!(vcx.debug_bounds("recomp-hero-origin").is_some());
+    assert!(vcx.debug_bounds("recomp-hero-details").is_some());
+    for sel in [
+        "recomp-hero-dot-0",
+        "recomp-hero-dot-1",
+        "recomp-hero-dot-2",
+        "recomp-hero-dot-3",
+        "recomp-hero-dot-4",
+        "recomp-hero-dot-5",
+    ] {
+        assert!(
+            vcx.debug_bounds(sel).is_some(),
+            "carousel indicator {sel} should be rendered"
+        );
+    }
+
+    // Navigating the 6-game carousel via next, indicator dots, and wrap-around prev.
+    click(&mut vcx, "recomp-hero-next");
     assert!(vcx.debug_bounds("recomp-feat-jak-pc").is_some());
-    assert!(vcx.debug_bounds("recomp-feat-shipwright").is_some());
+    click(&mut vcx, "recomp-hero-dot-3");
+    assert!(vcx.debug_bounds("recomp-feat-longshot").is_some());
+    click(&mut vcx, "recomp-hero-dot-0");
+    assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
+    click(&mut vcx, "recomp-hero-prev");
+    assert!(vcx.debug_bounds("recomp-feat-openra").is_some());
+    click(&mut vcx, "recomp-hero-next");
+    assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
+
+    // Catalog grid preserves all entries in weekly trending order (Longshot #1 before OpenRA).
+    assert!(vcx.debug_bounds("recomp-card-longshot").is_some());
+    assert!(vcx.debug_bounds("recomp-origin-badge-longshot").is_some());
+    assert!(vcx.debug_bounds("recomp-card-twilight-gc").is_some());
     assert!(
-        vcx.debug_bounds("recomp-card-twilight-gc").is_none(),
-        "visible featured titles are not duplicated in the catalog"
+        vcx.debug_bounds("recomp-origin-badge-twilight-gc")
+            .is_some()
     );
     assert!(vcx.debug_bounds("recomp-card-openra").is_some());
+    let longshot_bounds = vcx
+        .debug_bounds("recomp-card-longshot")
+        .expect("longshot card");
+    let openra_bounds = vcx.debug_bounds("recomp-card-openra").expect("openra card");
+    assert!(
+        longshot_bounds.origin.y < openra_bounds.origin.y
+            || (longshot_bounds.origin.y == openra_bounds.origin.y
+                && longshot_bounds.origin.x < openra_bounds.origin.x),
+        "weekly trending #1 Longshot must sort ahead of high-star OpenRA"
+    );
     assert!(
         vcx.debug_bounds("recomp-card-oot-recomp").is_none(),
-        "secondary port stays grouped under recommended pick"
+        "secondary N64 port stays grouped under recommended N64 pick"
     );
 
-    // Dynamic console pill inside the Filters dialog filters the grid cleanly and hides Featured.
+    // Dynamic console tile inside the Filters dialog uses tall vertical logo cards and filters cleanly.
     click(&mut vcx, "recomp-filters-trigger");
+    let ps2_tile = vcx
+        .debug_bounds("recomp-origin-ps2")
+        .expect("ps2 platform tile rendered");
+    assert!(
+        f32::from(ps2_tile.size.height) >= 80.0,
+        "platform filter tile should be tall enough for large console logos, got {:?}",
+        ps2_tile.size
+    );
     click(&mut vcx, "recomp-origin-ps2");
     click(&mut vcx, "recomp-apply");
     assert!(vcx.debug_bounds("recomp-card-jak-pc").is_some());
     assert!(vcx.debug_bounds("recomp-card-shipwright").is_none());
-    assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_none());
+    assert!(vcx.debug_bounds("recomp-hero-carousel").is_none());
 
     // Clicking the same active console pill inside the Filters dialog toggles it off.
     click(&mut vcx, "recomp-filters-trigger");
     click(&mut vcx, "recomp-origin-ps2");
     click(&mut vcx, "recomp-apply");
-    assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
+    assert!(vcx.debug_bounds("recomp-hero-carousel").is_some());
 
     // Selecting two platforms takes their union and keeps unrelated games out.
     click(&mut vcx, "recomp-filters-trigger");

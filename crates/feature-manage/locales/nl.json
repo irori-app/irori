@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Algemene RomM-map",
   "manage.romm.platforms.folder_prompt": "Kies een downloadmap voor {platform}",
   "manage.romm.platforms.options": "Platformopties",
+  "manage.romm.platforms.pc_games": "Pc-games (Windows)",
   "manage.romm.platforms.save_failed": "Kan RomM-platforminstellingen niet opslaan",
   "manage.romm.platforms.tip": "Schakel platforms in om mee te synchroniseren en koppel elk platform aan een Irori-emulatiesysteem.",
   "manage.romm.platforms.title": "Platforms",

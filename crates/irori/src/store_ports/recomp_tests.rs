@@ -95,7 +95,19 @@ fn from_catalog_preserves_entry_fields_and_grouped_sections() {
         ]
     });
     let raw_cat: irori_recomp::Catalog = serde_json::from_value(json).unwrap();
-    let dto = from_catalog(&raw_cat, Vec::new());
+    let trending = irori_recomp::TrendingFeed {
+        week: Some("2026-12-25".into()),
+        updated: None,
+        entries: vec![irori_recomp::TrendingEntry {
+            id: "sm64-a".into(),
+            rank: 2,
+            last: Some(5),
+            peak: Some(2),
+            weeks: Some(4),
+            movement: irori_recomp::TrendingMove::Up,
+        }],
+    };
+    let dto = from_catalog(&raw_cat, Some(&trending), Vec::new());
     assert_eq!(dto.origins.len(), 1);
     assert_eq!(dto.origins[0].id, "n64");
     assert_eq!(dto.grouped_games.len(), 1);
@@ -109,6 +121,9 @@ fn from_catalog_preserves_entry_fields_and_grouped_sections() {
 
     let primary = &group.primary;
     assert_eq!(primary.id, "sm64-a");
+    assert_eq!(primary.trending_rank, Some(2));
+    assert_eq!(primary.trending_delta, Some(3));
+    assert!(!primary.trending_is_new);
     assert_eq!(primary.file_mode, FileMode::Folder);
     assert!(primary.is_easy_setup());
     assert_eq!(primary.requirement_text(), Some("Super Mario 64 (US).z64"));

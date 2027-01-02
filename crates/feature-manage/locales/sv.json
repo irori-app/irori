@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Global RomM-mapp",
   "manage.romm.platforms.folder_prompt": "Välj en nedladdningsmapp för {platform}",
   "manage.romm.platforms.options": "Plattformsalternativ",
+  "manage.romm.platforms.pc_games": "PC-spel (Windows)",
   "manage.romm.platforms.save_failed": "Kunde inte spara RomM-plattformsinställningar",
   "manage.romm.platforms.tip": "Aktivera plattformar att inkludera vid synk och koppla varje plattform till ett Irori-emuleringssystem.",
   "manage.romm.platforms.title": "Plattformar",
