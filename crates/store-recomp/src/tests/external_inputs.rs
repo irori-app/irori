@@ -456,7 +456,7 @@ async fn fresh_store_install_with_manifest_inputs_and_no_catalog_boot_files() {
     let root = tmp.path().join("irori-test").join("fresh-manifest-only");
     let games_a = root.join("games-a");
     let games_b = root.join("games-b");
-    let roms = root.join("roms/PS1");
+    let roms = root.join("roms").join("PS1");
     std::fs::create_dir_all(&games_a).unwrap();
     std::fs::create_dir_all(&games_b).unwrap();
     std::fs::create_dir_all(&roms).unwrap();
