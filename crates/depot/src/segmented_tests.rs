@@ -523,10 +523,22 @@ async fn dynamic_shared_rate_limiter_updates_bottleneck_live() {
     let served = body.clone();
     let server = TestServer::start(move |req| serve_bytes(req, &served, true));
     let limiter = SharedRateLimiter::new(400_000);
+    let lifted = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = {
         let seen = seen.clone();
-        Arc::new(move |p: Progress| seen.lock().push(p.bottleneck)) as ProgressFn
+        let l = limiter.clone();
+        let lifted = lifted.clone();
+        Arc::new(move |p: Progress| {
+            seen.lock().push(p.bottleneck);
+            // Lift the cap dynamically as soon as SpeedLimit is observed so
+            // slow CI runners never lift the cap before the first throttled sample.
+            if p.bottleneck == Some(irori_core::Bottleneck::SpeedLimit)
+                && !lifted.swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                l.set_limit(0);
+            }
+        }) as ProgressFn
     };
     let dir = tempfile::tempdir().unwrap();
     let file = FileEntry::whole(
@@ -540,10 +552,12 @@ async fn dynamic_shared_rate_limiter_updates_bottleneck_live() {
         ..Default::default()
     };
     let l = limiter.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(600)).await;
-        // Lift the cap dynamically mid-download so it finishes quickly.
-        l.set_limit(0);
+    let lifted_guard = lifted.clone();
+    let fallback = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        if !lifted_guard.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            l.set_limit(0);
+        }
     });
     let res = download(
         &client(),
@@ -558,6 +572,7 @@ async fn dynamic_shared_rate_limiter_updates_bottleneck_live() {
     )
     .await
     .unwrap();
+    fallback.abort();
     assert_eq!(res, Finished::Done);
     assert_eq!(
         std::fs::read(dir.path().join("throttled.bin")).unwrap(),
