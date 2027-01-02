@@ -102,6 +102,7 @@ pub fn explicit_edit(
 /// are not user-facing tuning overrides in `Game Settings -> Customizations`.
 const METADATA_PIN_KEYS: &[&str] = &[
     "iroriLudusaviTitle",
+    "iroriLudusaviSavePaths",
     "iroriHltbId",
     "iroriIgdbId",
     "iroriVndbId",

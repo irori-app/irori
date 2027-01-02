@@ -122,7 +122,11 @@ impl Ludusavi {
         }
     }
 
-    fn spec(&self, args: impl IntoIterator<Item = OsString>, shared: &[Shared]) -> CommandSpec {
+    pub(crate) fn spec(
+        &self,
+        args: impl IntoIterator<Item = OsString>,
+        shared: &[Shared],
+    ) -> CommandSpec {
         // Offline, a stale manifest still knows the game; an update check
         // that fails must not fail the backup.
         self.finish(self.base(shared).arg("--try-manifest-update").args(args))
@@ -130,7 +134,7 @@ impl Ludusavi {
 
     /// [`Self::spec`] with the configuration in `config` (a copy Irori
     /// made). Its manifest is a copy too, so it isn't updated there.
-    fn spec_with_config(
+    pub(crate) fn spec_with_config(
         &self,
         config: &Path,
         args: impl IntoIterator<Item = OsString>,
@@ -157,7 +161,7 @@ impl Ludusavi {
         self.call_spec(self.spec(args, shared), cancel).await
     }
 
-    async fn call_spec(
+    pub(crate) async fn call_spec(
         &self,
         spec: CommandSpec,
         cancel: Option<CancellationToken>,

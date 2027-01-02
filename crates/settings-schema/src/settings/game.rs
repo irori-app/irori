@@ -418,6 +418,10 @@ pub struct GameSettings {
     /// match; empty for the automatic one. Per game only. Irori-only.
     #[serde(rename = "iroriLudusaviTitle")]
     pub ludusavi_title: String,
+    /// Extra save folders for Ludusavi to scan and back up for this game
+    /// (for sideloaded, modded, or unmapped titles). Per game only. Irori-only.
+    #[serde(rename = "iroriLudusaviSavePaths", default)]
+    pub ludusavi_save_paths: Vec<String>,
     /// The game's HowLongToBeat id, when the user chose its match ("Change
     /// match"), or `none` for no match; empty finds one. Per game only.
     /// Irori-only.
@@ -742,6 +746,7 @@ impl Default for GameSettings {
             ludusavi_auto_backup: false,
             ludusavi_interval: 0,
             ludusavi_title: String::new(),
+            ludusavi_save_paths: Vec::new(),
             hltb_id: String::new(),
             igdb_id: String::new(),
             vndb_id: String::new(),

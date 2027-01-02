@@ -4,6 +4,7 @@
 //! prefix-aware restore planning, and pre-restore undo snapshots.
 
 pub mod client;
+pub mod custom;
 pub mod install;
 pub mod mapping;
 pub mod names;

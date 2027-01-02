@@ -4,6 +4,7 @@
 //! settings embed it, so both live here.
 
 use irori_services_backups::BackupsServiceExt as _;
+mod custom_folders;
 mod history;
 mod render;
 
@@ -25,9 +26,7 @@ use gpui_kit::{
 };
 use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner, util};
-use irori_services_backups::ludusavi::{
-    Change, INSTALL_URL, Source, TitleMatch, is_install_cancelled,
-};
+use irori_services_backups::ludusavi::{Change, INSTALL_URL, Source, TitleMatch};
 use irori_services_backups::{
     BackupItem, GameBackups, LudusaviInfo, RedirectKind, RemoteBackupItem, RestorePlan, SavesKeeper,
 };
@@ -38,6 +37,7 @@ use irori_ui::state::{backend, run, run_infallible};
 use irori_ui::surface::hairline_strong;
 use irori_ui::{models, web_url};
 use render::render_missing;
+pub(crate) use render::report_install;
 
 /// Rows of the backups list shown before it scrolls.
 const VISIBLE_ROWS: usize = 6;
@@ -243,29 +243,6 @@ pub fn open_install_page(window: &mut Window, cx: &mut App) {
     }
 }
 
-pub(crate) fn report_install(
-    result: &anyhow::Result<LudusaviInfo>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    match result {
-        Ok(info) => {
-            let msg = match &info.version {
-                Some(v) => t_args("ui.backups.installed_version", &[("version", v)]),
-                None => t("ui.backups.installed"),
-            };
-            window.push_notification(Notification::success(msg), cx);
-        }
-        Err(e) if !is_install_cancelled(e) => {
-            window.push_notification(
-                Notification::error(format!("{e:#}")).title(t("ui.backups.install_failed")),
-                cx,
-            );
-        }
-        Err(_) => {}
-    }
-}
-
 /// Let the user choose the Ludusavi program, and remember it.
 fn choose_program(
     window: &mut Window,
@@ -314,6 +291,7 @@ pub struct SaveBackupsPanel {
     installing: bool,
     install_cancel: Option<CancellationToken>,
     backing_up: bool,
+    pub(super) adding_folder: bool,
     /// The backup a restore is being prepared or run for.
     restoring: Option<String>,
     /// Remote backup (`<device_id>:<backup_id>`) currently being downloaded/staged.
@@ -371,6 +349,7 @@ impl SaveBackupsPanel {
             installing: false,
             install_cancel: None,
             backing_up: false,
+            adding_folder: false,
             restoring: None,
             downloading_remote: None,
             editing: None,
@@ -423,6 +402,7 @@ impl SaveBackupsPanel {
 
     pub(super) fn is_busy(&self) -> bool {
         self.backing_up
+            || self.adding_folder
             || self.restoring.is_some()
             || self.downloading_remote.is_some()
             || self.editing.is_some()
@@ -455,7 +435,7 @@ impl SaveBackupsPanel {
         .detach();
     }
 
-    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let id = self.id.clone();
         let task = run(cx, async move {

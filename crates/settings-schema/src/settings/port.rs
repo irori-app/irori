@@ -126,6 +126,7 @@ pub const LOCAL_ONLY_GAME_SETTING_KEYS: &[&str] = &[
     "savesPath",
     "iroriSavesPathFound",
     "gogSaves",
+    "iroriLudusaviSavePaths",
     "beforeLaunchScriptPath",
     "iroriBeforeLaunchScriptAlongside",
     "afterLaunchScriptPath",
@@ -283,6 +284,7 @@ pub fn setting_key_policy(key: &str) -> SettingKeyPolicy {
         | "iroriLutrisScript"
         | "iroriActions"
         | "iroriLudusaviTitle"
+        | "iroriLudusaviSavePaths"
         | "iroriHltbId"
         | "iroriIgdbId"
         | "iroriVndbId"

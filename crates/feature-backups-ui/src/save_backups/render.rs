@@ -18,10 +18,10 @@ use gpui_kit::{
     ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px, rems,
 };
-use irori_services_backups::GameBackups;
-use irori_services_backups::ludusavi::can_install;
+use irori_services_backups::ludusavi::{can_install, is_install_cancelled};
+use irori_services_backups::{GameBackups, LudusaviInfo};
 
-use irori_ui::i18n::t;
+use irori_ui::i18n::{t, t_args};
 use irori_ui::state::backend;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible};
 use irori_ui::surface::{hairline_color, hairline_strong};
@@ -30,6 +30,29 @@ use irori_ui::tooltip::plain as plain_tooltip;
 use super::{Load, SaveBackupsPanel, choose_program, open_folder, open_install_page};
 
 pub(super) const CAPSULE_RADIUS: Pixels = px(999.);
+
+pub(crate) fn report_install(
+    result: &anyhow::Result<LudusaviInfo>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match result {
+        Ok(info) => {
+            let msg = match &info.version {
+                Some(v) => t_args("ui.backups.installed_version", &[("version", v)]),
+                None => t("ui.backups.installed"),
+            };
+            window.push_notification(Notification::success(msg), cx);
+        }
+        Err(e) if !is_install_cancelled(e) => {
+            window.push_notification(
+                Notification::error(format!("{e:#}")).title(t("ui.backups.install_failed")),
+                cx,
+            );
+        }
+        Err(_) => {}
+    }
+}
 
 /// Ludusavi isn't installed: compact status + 1-click install / locate actions.
 pub(super) fn render_missing(
@@ -239,7 +262,11 @@ impl SaveBackupsPanel {
                     )
                     .into_any_element()
             }
-            Load::Ready(backups) => self.render_ready_summary(backups, panel, cx),
+            Load::Ready(backups) => v_flex()
+                .w_full()
+                .child(self.render_ready_summary(backups, panel.clone(), cx))
+                .child(self.render_custom_folders(backups, panel, cx))
+                .into_any_element(),
         }
     }
 
@@ -280,7 +307,7 @@ impl SaveBackupsPanel {
                         .truncate()
                         .child(title.clone()),
                 )
-                .when(backups.chosen, |row| {
+                .when(backups.chosen || backups.using_custom_title, |row| {
                     row.child(neutral_capsule_tag(t("ui.backups.match_custom"), cx))
                 }),
             None => h_flex()

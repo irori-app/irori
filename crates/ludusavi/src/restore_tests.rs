@@ -126,6 +126,7 @@ fn redirects_wine_prefix_saves_onto_windows_host() {
             current_user: Some("Edward"),
             current_home: Some(Path::new("C:/Users/Edward")),
             origin_home: Some("/home/deck"),
+            custom_save_folder: None,
             windows_host: true,
             registry: true,
         },
@@ -261,4 +262,93 @@ fn finds_the_wine_user_of_a_prefix() {
     std::fs::create_dir_all(users.join("steamuser")).unwrap();
     assert_eq!(wine_user(dir.path()).as_deref(), Some("steamuser"));
     assert_eq!(wine_user(&dir.path().join("nothing")), None);
+}
+
+#[test]
+fn redirects_cross_os_no_place_files_into_single_custom_save_folder() {
+    // POSIX backup restored onto Windows host with 1 configured custom save folder.
+    let posix_backup = files(&[
+        "/home/alice/Games/FH2/Saves/slot1.sav",
+        "/home/alice/Games/FH2/Saves/sub/profile.dat",
+    ]);
+    let p = plan_with_context(
+        &posix_backup,
+        RestoreContext {
+            current_user: Some("Eduardo"),
+            custom_save_folder: Some(Path::new(r"D:\Games\FH2 Azimuth\Saves")),
+            windows_host: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(p.redirect_kind, Some(RedirectKind::UserFolder));
+    assert_eq!(p.moved_from.as_deref(), Some("/home/alice/Games/FH2/Saves"));
+    assert_eq!(p.moved_into.as_deref(), Some("D:/Games/FH2 Azimuth/Saves"));
+    assert_eq!(p.left_out(FileKind::NoPlace), 0);
+    assert_eq!(p.files[0].target, "D:/Games/FH2 Azimuth/Saves/slot1.sav");
+    assert_eq!(
+        p.files[1].target,
+        "D:/Games/FH2 Azimuth/Saves/sub/profile.dat"
+    );
+    assert!(
+        p.files
+            .iter()
+            .all(|f| f.included && f.kind == FileKind::Save)
+    );
+
+    // Windows backup restored onto native POSIX host (no Wine prefix) with 1 custom folder.
+    let win_backup = files(&["D:/Games/FH2/Saves/slot1.sav"]);
+    let p2 = plan_with_context(
+        &win_backup,
+        RestoreContext {
+            current_home: Some(Path::new("/home/deck")),
+            custom_save_folder: Some(Path::new("/home/deck/Saves/FH2")),
+            windows_host: false,
+            ..Default::default()
+        },
+    );
+    assert_eq!(p2.redirect_kind, Some(RedirectKind::UserFolder));
+    assert_eq!(p2.left_out(FileKind::NoPlace), 0);
+    assert_eq!(p2.files[0].target, "/home/deck/Saves/FH2/slot1.sav");
+    assert!(p2.files[0].included);
+}
+
+#[test]
+fn refuses_unsafe_no_place_redirects_on_root_collapse_or_traversal() {
+    // Disjoint POSIX roots collapse to `/` -> must stay NoPlace.
+    let disjoint = files(&["/opt/game/a.sav", "/var/game/b.sav"]);
+    let p = plan_with_context(
+        &disjoint,
+        RestoreContext {
+            custom_save_folder: Some(Path::new(r"D:\Saves\Game")),
+            windows_host: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(p.left_out(FileKind::NoPlace), 2);
+    assert!(p.redirects.is_empty());
+
+    // Traversal `..` segment -> must stay NoPlace.
+    let traversal = files(&["/home/alice/Saves/../evil.sav"]);
+    let p2 = plan_with_context(
+        &traversal,
+        RestoreContext {
+            custom_save_folder: Some(Path::new(r"D:\Saves\Game")),
+            windows_host: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(p2.left_out(FileKind::NoPlace), 1);
+    assert!(p2.redirects.is_empty());
+
+    // No custom folder (`None`, e.g. 0 or >1 configured) -> leaves NoPlace unchanged.
+    let single = files(&["/home/alice/Saves/slot1.sav"]);
+    let p3 = plan_with_context(
+        &single,
+        RestoreContext {
+            custom_save_folder: None,
+            windows_host: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(p3.left_out(FileKind::NoPlace), 1);
 }
