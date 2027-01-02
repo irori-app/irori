@@ -65,6 +65,33 @@ impl Backend {
         }
     }
 
+    pub(super) async fn run_before_spawn_or_veto(
+        &self,
+        id: &GameId,
+        store: &crate::DynStore,
+        title: &str,
+        ctx: (&AppSettings, &GameSettings, Option<SandboxSettings>, bool),
+    ) -> Result<()> {
+        let (app, settings, sandbox, mods) = ctx;
+        self.run_before_spawn_hooks(id, title, app, settings, sandbox)
+            .await;
+        if let Some((ext_id, reason)) = self
+            .extensions
+            .launch_hooks()
+            .into_iter()
+            .find_map(|h| h.take_launch_veto(id))
+        {
+            if mods {
+                self.run_restore_after_launch_hooks(id, title).await;
+            }
+            if let Err(ae) = store.after_exit(&id.app_name, 0).await {
+                tracing::warn!("after a vetoed launch of {id}: {ae:#}");
+            }
+            anyhow::bail!("Launch cancelled by extension '{ext_id}': {reason}");
+        }
+        Ok(())
+    }
+
     pub(super) async fn run_spawn_failed_hooks(&self, id: &GameId) {
         for hook in self.extensions.launch_hooks() {
             hook.on_spawn_failed(self, id).await;

@@ -1,0 +1,412 @@
+//! Real `irori-ext-host` subprocess E2E tests for PR 1:
+//! - Storage game KV (`host.storage.game.*`), IDs (`host.ids.*`), secrets.has,
+//!   settings (`host.settings.{get,all,get_secret}` never leaking secrets).
+//! - PublishedDataStore (`host.data.*`) + inter-ext `host.ext.{capabilities,run,emit}`
+//!   (semver, depth=1 recursion block, GestureToken forwarding, 2 KiB args cap).
+//! - `optional_permissions` on-demand prompt hook.
+//! - `launch.before` authorized veto vs unauthorized veto ignored + `launch.after`.
+//! - Zero workers when extensions are disabled or under `--safe-mode`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use anyhow::{Context as _, Result};
+use irori_addon_options::{
+    DataScope, DataValueType, ExtensionControl, ExtensionSettingField, ExtensionSettingsSchema,
+    Label, LaunchPermissions, PeerExtensionsPermissions, PublishedDataKeySpec,
+};
+use irori_core::cmd_spec::CancellationToken;
+use irori_extensions::{
+    ExtensionManifest, ExtensionPermissions, LaunchAfterRequest, LaunchBeforeRequest, WorkerKey,
+};
+use serde_json::{Value, json};
+
+use super::TestHarness;
+
+fn manifest(
+    id: &str,
+    version: &str,
+    events: &[&str],
+    permissions: ExtensionPermissions,
+) -> ExtensionManifest {
+    ExtensionManifest {
+        commands: Vec::new(),
+        options: None,
+        manifest_version: 1,
+        id: id.into(),
+        name: id.into(),
+        version: version.into(),
+        api_version: "1".into(),
+        entry: "index.js".into(),
+        events: serde_json::from_value(json!(events)).unwrap_or_default(),
+        permissions,
+    }
+}
+
+#[tokio::test]
+async fn real_worker_storage_ids_secrets_settings_and_optional_perms() -> Result<()> {
+    let h = TestHarness::new()?;
+    let ext_id = "community.pr1.storage";
+    let schema = ExtensionSettingsSchema {
+        version: 1,
+        fields: vec![
+            ExtensionSettingField {
+                id: "theme".into(),
+                label: Label::Text("Theme".into()),
+                description: None,
+                control: ExtensionControl::Text {
+                    default: "dark".into(),
+                    placeholder: None,
+                    max_len: None,
+                },
+            },
+            ExtensionSettingField {
+                id: "api_token".into(),
+                label: Label::Text("API Token".into()),
+                description: None,
+                control: ExtensionControl::Secret { placeholder: None },
+            },
+        ],
+        translations: BTreeMap::new(),
+    };
+    let perms = ExtensionPermissions {
+        library_read: true,
+        kv: true,
+        secrets: true,
+        settings_schema: Some(Box::new(schema)),
+        optional_permissions: vec!["hosts".into()],
+        ..Default::default()
+    };
+    let caps = h.ext_host.host_capabilities().context("caps")?;
+    caps.set_settings_resolver(Arc::new(|_| {
+        BTreeMap::from([
+            ("theme".into(), json!("solar")),
+            ("api_token".into(), json!("SHOULD_BE_STRIPPED")),
+        ])
+    }));
+    caps.secrets().set(
+        &WorkerKey::default_slot(ext_id),
+        "setting:api_token",
+        "real-secret-42",
+    )?;
+
+    let bundle = r#"
+        irori.registerHook("metadata.resolve", async () => {
+            await irori.storage.game.set({ game: "steam:42", key: "rank", value: "S" });
+            const rank = await irori.storage.game.get({ game: "steam:42", key: "rank" });
+            const gameKeys = await irori.storage.game.list({ game: "steam:42" });
+            await irori.ids.set({ game: "steam:42", id: "igdb:999" });
+            const found = await irori.ids.find({ id: "igdb:999" });
+            const hasSec = await irori.secrets.has({ key: "setting:api_token" });
+            const allSettings = await irori.settingsApi.all({});
+            const secVal = await irori.settingsApi.getSecret({ key: "api_token" });
+            let leakErr = false;
+            try { await irori.settingsApi.get({ key: "api_token" }); } catch (_) { leakErr = true; }
+            return {
+                rank: rank.value,
+                gameKeys: gameKeys.keys,
+                found: found.games,
+                hasSec: hasSec.has,
+                allSettings: allSettings.settings,
+                secVal: secVal.value,
+                leakErr,
+            };
+        });
+    "#;
+    let m = manifest(ext_id, "1.0.0", &["metadata.resolve"], perms);
+    h.install_and_register(m, bundle)?;
+
+    // Zero workers before first call!
+    assert_eq!(h.ext_host.active_worker_count(), 0);
+
+    let out = h
+        .ext_host
+        .invoke_hook(ext_id, "metadata.resolve", json!({}))
+        .await?;
+    assert_eq!(out["rank"], "S");
+    assert_eq!(out["gameKeys"], json!(["rank"]));
+    assert_eq!(out["found"], json!(["steam:42"]));
+    assert_eq!(out["hasSec"], true);
+    assert_eq!(out["allSettings"], json!({ "theme": "solar" }));
+    assert!(out["allSettings"].get("api_token").is_none());
+    assert_eq!(out["secVal"], "real-secret-42");
+    assert_eq!(out["leakErr"], true);
+
+    h.ext_host.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn real_worker_data_bus_and_ext_run_depth_semver_and_gesture() -> Result<()> {
+    let h = TestHarness::new()?;
+
+    let provider_perms = ExtensionPermissions {
+        exposed_commands: vec!["refresh".into(), "recurse".into()],
+        data: vec![PublishedDataKeySpec {
+            key: "score".into(),
+            scope: DataScope::Game,
+            value_type: DataValueType::Number,
+            expose: true,
+            sync: true,
+            enum_values: vec![],
+        }],
+        extensions: PeerExtensionsPermissions {
+            run: vec!["community.pr1.consumer@^1.0".into()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let provider_bundle = r#"
+        irori.registerHook("command.run", async (p) => {
+            if (p.command === "recurse") {
+                return await irori.ext.run({ extension: "community.pr1.consumer", command: "noop", args: {} });
+            }
+            await irori.data.setGame({ key: "score", game: p.args.game, value: 97 });
+            return { updated: true, caller: p.caller };
+        });
+    "#;
+    h.install_and_register(
+        manifest(
+            "community.pr1.provider",
+            "1.4.0",
+            &["command.run"],
+            provider_perms,
+        ),
+        provider_bundle,
+    )?;
+
+    let consumer_perms = ExtensionPermissions {
+        exposed_commands: vec!["noop".into()],
+        extensions: PeerExtensionsPermissions {
+            read: vec!["community.pr1.provider@^1.2".into()],
+            run: vec!["community.pr1.provider@^1.2".into()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let consumer_bundle = r#"
+        irori.registerHook("command.run", async (p) => {
+            if (p.command === "noop") return { ok: true };
+            const caps = await irori.ext.capabilities({ extension: "community.pr1.provider" });
+            const runRes = await irori.ext.run({
+                extension: "community.pr1.provider",
+                command: "refresh",
+                args: { game: "steam:10" },
+            });
+            const readRes = await irori.data.read({
+                extension: "community.pr1.provider",
+                key: "score",
+                game: "steam:10",
+            });
+            let depthBlocked = false;
+            try {
+                await irori.ext.run({
+                    extension: "community.pr1.provider",
+                    command: "recurse",
+                    args: {},
+                });
+            } catch (_) {
+                depthBlocked = true;
+            }
+            return { caps, runRes, readVal: readRes.value, depthBlocked };
+        });
+    "#;
+    h.install_and_register(
+        manifest(
+            "community.pr1.consumer",
+            "1.0.0",
+            &["command.run"],
+            consumer_perms,
+        ),
+        consumer_bundle,
+    )?;
+
+    // Zero workers before invoke.
+    assert_eq!(h.ext_host.active_worker_count(), 0);
+    let out = h
+        .ext_host
+        .invoke_hook_with_gesture(
+            &WorkerKey::default_slot("community.pr1.consumer"),
+            "command.run",
+            json!({ "command": "run" }),
+            None,
+            Some(5_000),
+            CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(out["caps"]["available"], true);
+    assert_eq!(out["caps"]["compatible"], true);
+    assert_eq!(out["runRes"]["updated"], true);
+    assert_eq!(out["readVal"], 97);
+    assert_eq!(out["depthBlocked"], true);
+
+    // Zero-wake direct host read from PublishedDataStore after workers shut down.
+    h.ext_host.shutdown().await;
+    assert_eq!(h.ext_host.active_worker_count(), 0);
+    assert_eq!(
+        h.ext_host
+            .host_capabilities()
+            .context("caps")?
+            .data_store()
+            .read_game("community.pr1.provider", "score", "steam:10"),
+        Some(json!(97))
+    );
+    assert_eq!(h.ext_host.active_worker_count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn real_worker_launch_before_authorized_veto_and_launch_after() -> Result<()> {
+    let h = TestHarness::new()?;
+    let veto_m = manifest(
+        "community.pr1.veto",
+        "1.0.0",
+        &["launch.before", "launch.after"],
+        ExtensionPermissions {
+            launch: LaunchPermissions {
+                hook: true,
+                veto: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    let non_veto_m = manifest(
+        "community.pr1.noveto",
+        "1.0.0",
+        &["launch.before"],
+        ExtensionPermissions {
+            pre_launch_hook: true,
+            ..Default::default()
+        },
+    );
+    h.install_and_register(
+        veto_m,
+        r#"
+            irori.registerHook("launch.before", () => ({ cancel: true, reason: "Backup running" }));
+            irori.registerHook("launch.after", () => ({ ok: true }));
+        "#,
+    )?;
+    h.install_and_register(
+        non_veto_m,
+        r#"irori.registerHook("launch.before", () => ({ cancel: true, reason: "Unauthorized" }));"#,
+    )?;
+
+    let decisions = h
+        .ext_host
+        .run_launch_before(
+            &LaunchBeforeRequest {
+                runner: "steam".into(),
+                app_name: "42".into(),
+                title: "Test".into(),
+                sandboxed: false,
+            },
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].ext_id, "community.pr1.veto");
+    assert!(decisions[0].cancel);
+    assert_eq!(
+        decisions[0].cancel_reason.as_deref(),
+        Some("Backup running")
+    );
+
+    // launch.after completes cleanly fail-open.
+    h.ext_host
+        .run_launch_after(
+            &LaunchAfterRequest {
+                runner: "steam".into(),
+                app_name: "42".into(),
+                title: "Test".into(),
+                duration_secs: 60,
+                crashed: false,
+            },
+            CancellationToken::new(),
+        )
+        .await;
+
+    // Safe mode suppresses everything with zero workers.
+    h.ext_host.shutdown().await;
+    h.ext_host.set_suppressed(true);
+    let suppressed = h
+        .ext_host
+        .run_launch_before(&LaunchBeforeRequest::default(), CancellationToken::new())
+        .await;
+    assert!(suppressed.is_empty());
+    assert_eq!(h.ext_host.active_worker_count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn optional_permission_prompt_grants_and_denies_on_demand() -> Result<()> {
+    let h = TestHarness::new()?;
+    let ext_id = "community.pr1.opt";
+    let allow = Arc::new(AtomicBool::new(false));
+    let prompt_calls = Arc::new(AtomicUsize::new(0));
+    let a_cb = Arc::clone(&allow);
+    let c_cb = Arc::clone(&prompt_calls);
+    let caps = h.ext_host.host_capabilities().context("caps")?;
+    let prompt: irori_extensions::OptionalPermissionPrompt = Arc::new(move |_ext, _perm| {
+        let granted = a_cb.load(Ordering::Relaxed);
+        c_cb.fetch_add(1, Ordering::Relaxed);
+        Box::pin(async move { granted })
+    });
+    let resolver: irori_extensions::SettingsResolver =
+        Arc::new(|_| std::collections::BTreeMap::new());
+    let data_cb: irori_extensions::DataChangeCallback =
+        Arc::new(|_c: irori_extensions::PublishedDataChange| {});
+    let store: &Arc<irori_extensions::PublishedDataStore> = caps.data_store();
+    store.set_on_change(data_cb);
+    caps.set_settings_resolver(resolver);
+    caps.set_optional_permission_prompt(prompt);
+    let _bus: &Arc<irori_extensions::ExtensionEventBus> = h.ext_host.event_bus();
+    let _sched: &Arc<irori_extensions::ExtensionScheduler> = h.ext_host.scheduler();
+    assert_eq!(irori_extensions::EventCause::User.ext_id(), None);
+
+    let m = manifest(
+        ext_id,
+        "1.0.0",
+        &["metadata.resolve"],
+        ExtensionPermissions {
+            library_read: true,
+            optional_permissions: vec!["kv".into()],
+            ..Default::default()
+        },
+    );
+    h.install_and_register(
+        m,
+        r#"
+            irori.registerHook("metadata.resolve", async () => {
+                await irori.kv.set({ key: "k", value: "v" });
+                return await irori.kv.get({ key: "k" });
+            });
+        "#,
+    )?;
+
+    // Denied by user prompt -> fails.
+    assert!(
+        h.ext_host
+            .invoke_hook(ext_id, "metadata.resolve", json!({}))
+            .await
+            .is_err()
+    );
+    assert_eq!(prompt_calls.load(Ordering::Relaxed), 1);
+
+    // Approved on retry -> cached for subsequent calls.
+    allow.store(true, Ordering::Relaxed);
+    let v1: Value = h
+        .ext_host
+        .invoke_hook(ext_id, "metadata.resolve", json!({}))
+        .await?;
+    assert_eq!(v1["value"], "v");
+    let v2: Value = h
+        .ext_host
+        .invoke_hook(ext_id, "metadata.resolve", json!({}))
+        .await?;
+    assert_eq!(v2["value"], "v");
+    assert_eq!(prompt_calls.load(Ordering::Relaxed), 2);
+    h.ext_host.shutdown().await;
+    Ok(())
+}

@@ -17,6 +17,7 @@ fn sample_manifest(id: &str, permissions: ExtensionPermissions) -> ExtensionMani
         api_version: "1".into(),
         entry: "dist/index.js".into(),
         permissions,
+        contributes_uri: false,
     }
 }
 
@@ -479,4 +480,123 @@ async fn settings_are_immutable_isolated_data_before_the_first_hook() {
             }else{assert_eq!(out["keys"],json!([]));}
         }
     }).await;
+}
+
+#[tokio::test]
+async fn set_timeout_turn_budget_irori_on_and_text_date_helpers_work() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let mut reg = ExtensionRegistry::default();
+            let mut m = sample_manifest(
+                "community.sdk",
+                ExtensionPermissions {
+                    library_read: true,
+                    ui_slots: vec![UiSlotKind::GameCardBadge],
+                    ..Default::default()
+                },
+            );
+            m.events = serde_json::from_value(json!([
+                "metadata.resolve",
+                "ui.slot",
+                "startup"
+            ]))
+            .unwrap();
+            reg.load_extension(
+                m,
+                r#"
+                const calls = [];
+                const off = irori.on("startup", (p) => { calls.push("a:" + p.v); return { calls }; });
+                irori.on("startup", (p) => {
+                    calls.push("b:" + p.v);
+                    if (p.unsub) off();
+                    return { calls: calls.slice() };
+                });
+                irori.registerHook("metadata.resolve", async (p) => {
+                    if (p.mode === "timer") {
+                        const t0 = Date.now();
+                        await new Promise((resolve) => setTimeout(resolve, 5));
+                        const elapsed = Date.now() - t0;
+                        let cancelled = false;
+                        const id = setTimeout(() => { cancelled = true; }, 100);
+                        clearTimeout(id);
+                        return { elapsed, cancelled };
+                    }
+                    if (p.mode === "too_many_timers") {
+                        for (let i = 0; i < 40; i++) setTimeout(() => {}, 1000);
+                        return { ok: true };
+                    }
+                    return {
+                        clean: irori.text.cleanTitle("Hades™ [Fit] (2020)"),
+                        facet: irori.text.facetKey("Pokémon: Scarlet™"),
+                        fname: irori.text.sanitizeFilename("..bad/name:here?.txt."),
+                        d1: irori.date.parse("2024-03-15"),
+                        d2: irori.date.parse("Oct 7, 2022"),
+                        d3: irori.date.parse("1949-01-01"),
+                        d4: irori.date.parse("2024-02-30"),
+                    };
+                });
+                irori.registerHook("ui.slot", () => {
+                    while (true) {}
+                });
+                "#,
+            )
+            .await
+            .unwrap();
+
+            // irori.on multiple listeners + unsubscribe
+            let r1 = reg
+                .invoke_hook("community.sdk", "startup", &json!({"v": 1, "unsub": true}), None, Some(1000), None)
+                .await
+                .unwrap();
+            assert_eq!(r1["calls"], json!(["a:1", "b:1"]));
+            let r2 = reg
+                .invoke_hook("community.sdk", "startup", &json!({"v": 2, "unsub": false}), None, Some(1000), None)
+                .await
+                .unwrap();
+            assert_eq!(r2["calls"], json!(["a:1", "b:1", "b:2"]));
+
+            // Text & date helpers
+            let helpers = reg
+                .invoke_hook("community.sdk", "metadata.resolve", &json!({"mode": "helpers"}), None, Some(2000), None)
+                .await
+                .unwrap();
+            assert_eq!(helpers["clean"], "Hades");
+            assert_eq!(helpers["facet"], "pokemon scarlet");
+            assert_eq!(helpers["fname"], "bad_name_here_.txt");
+            assert_eq!(helpers["d1"]["iso"], "2024-03-15");
+            assert_eq!(helpers["d2"]["iso"], "2022-10-07");
+            assert_eq!(helpers["d3"], Value::Null);
+            assert_eq!(helpers["d4"], Value::Null);
+
+            // setTimeout clamps delay < 100ms up to >= 100ms
+            let timer = reg
+                .invoke_hook("community.sdk", "metadata.resolve", &json!({"mode": "timer"}), None, Some(2000), None)
+                .await
+                .unwrap();
+            assert!(timer["elapsed"].as_u64().unwrap_or(0) >= 85);
+            assert_eq!(timer["cancelled"], false);
+
+            // Exceeding 32 concurrent timers throws RangeError
+            assert!(
+                reg.invoke_hook("community.sdk", "metadata.resolve", &json!({"mode": "too_many_timers"}), None, Some(2000), None)
+                    .await
+                    .is_err()
+            );
+
+            // UI turn budget (50ms) aborts busy loop even when total timeout is 2000ms
+            let err = reg
+                .invoke_hook(
+                    "community.sdk",
+                    "ui.slot",
+                    &json!({}),
+                    Some(UiSlotKind::GameCardBadge),
+                    Some(2000),
+                    None,
+                )
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("turn budget") || err.to_string().contains("deadline"));
+        })
+        .await;
 }

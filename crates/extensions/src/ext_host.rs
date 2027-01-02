@@ -213,6 +213,8 @@ thread_local! {
 pub mod development;
 
 /// Lazy worker-pool supervisor for `irori-ext-host`.
+type DeactivatedCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
     health: Arc<health::Health>,
@@ -220,11 +222,15 @@ pub struct ExtHostManager {
     pool: Arc<WorkerPool>,
     pub(crate) queries: crate::hooks::query::Queries,
     pub(crate) options_revision: AtomicU64,
-    next_invocation_seq: AtomicU64,
+    next_invocation_seq: Arc<AtomicU64>,
     enabled: Arc<Mutex<BTreeSet<String>>>,
     kill_switches: Mutex<BTreeMap<String, KillSwitch>>,
     auto_disabled: Arc<Mutex<BTreeSet<String>>>,
-    host_capabilities: Mutex<Option<Arc<HostCapabilities>>>,
+    host_capabilities_shared: Arc<Mutex<Option<Arc<HostCapabilities>>>>,
+    event_bus: Arc<crate::event_bus::ExtensionEventBus>,
+    scheduler: Arc<crate::event_bus::ExtensionScheduler>,
+    ext_run_state: Arc<pool::ExtRunState>,
+    on_ext_deactivated: Mutex<Option<DeactivatedCallback>>,
     dev_sessions: development::Sessions,
 }
 
@@ -309,13 +315,37 @@ impl ExtHostManager {
             options_revision: AtomicU64::new(0),
             health: factory.health().unwrap_or_default(),
             pool: WorkerPool::new(config, factory),
-            next_invocation_seq: AtomicU64::new(1),
+            next_invocation_seq: Arc::new(AtomicU64::new(1)),
             enabled: Arc::default(),
             kill_switches: Mutex::new(BTreeMap::new()),
             auto_disabled: Arc::default(),
-            host_capabilities: Mutex::new(None),
+            host_capabilities_shared: Arc::new(Mutex::new(None)),
+            event_bus: Arc::new(crate::event_bus::ExtensionEventBus::new()),
+            scheduler: Arc::new(crate::event_bus::ExtensionScheduler::new()),
+            ext_run_state: Arc::new(pool::ExtRunState::default()),
+            on_ext_deactivated: Mutex::new(None),
             dev_sessions: development::Sessions::default(),
         }
+    }
+
+    /// Register a callback invoked whenever an extension is disabled, unloaded,
+    /// or auto-disabled by the kill-switch (used to auto-resume `own_pause` downloads).
+    pub fn set_on_ext_deactivated(&self, cb: Arc<dyn Fn(&str) + Send + Sync>) {
+        *self.on_ext_deactivated.lock() = Some(cb);
+    }
+
+    fn notify_deactivated(&self, ext_id: &str) {
+        if let Some(cb) = self.on_ext_deactivated.lock().clone() {
+            cb(ext_id);
+        }
+    }
+
+    pub fn event_bus(&self) -> &Arc<crate::event_bus::ExtensionEventBus> {
+        &self.event_bus
+    }
+
+    pub fn scheduler(&self) -> &Arc<crate::event_bus::ExtensionScheduler> {
+        &self.scheduler
     }
 
     /// Install a custom host reverse-RPC dispatcher for workers spawned by this
@@ -328,7 +358,7 @@ impl ExtHostManager {
     /// `host.secrets.*`, `host.fs.*`) into reverse-RPC dispatch and close
     /// per-slot `kv.sqlite` connections automatically on worker hibernation.
     pub fn set_host_capabilities(&self, caps: Arc<HostCapabilities>) {
-        *self.host_capabilities.lock() = Some(Arc::clone(&caps));
+        *self.host_capabilities_shared.lock() = Some(Arc::clone(&caps));
         let on_hibernate = Arc::clone(&caps);
         self.pool
             .set_shutdown_hook(Arc::new(move |key| on_hibernate.on_worker_hibernate(key)));
@@ -337,7 +367,7 @@ impl ExtHostManager {
 
     /// Return the wired [`HostCapabilities`], if configured.
     pub fn host_capabilities(&self) -> Option<Arc<HostCapabilities>> {
-        self.host_capabilities.lock().clone()
+        self.host_capabilities_shared.lock().clone()
     }
 
     /// Enforce SHA-256 bundle and grant verification via `store` before every
@@ -374,10 +404,18 @@ impl ExtHostManager {
             .map(|id| id.trim().to_owned())
             .filter(|id| !id.is_empty())
             .collect::<BTreeSet<_>>();
-        let mut enabled = self.enabled.lock();
-        if *enabled != next {
+        let removed: Vec<String> = {
+            let mut enabled = self.enabled.lock();
+            if *enabled == next {
+                return;
+            }
+            let diff = enabled.difference(&next).cloned().collect();
             *enabled = next;
             self.queries.invalidate();
+            diff
+        };
+        for id in removed {
+            self.notify_deactivated(&id);
         }
     }
 
@@ -461,6 +499,12 @@ impl ExtHostManager {
     /// spawning any worker process (zero spawns before explicit invocation).
     pub fn register_extension(&self, slot_id: &str, manifest: ExtensionManifest, source: String) {
         let ext_id = manifest.id.clone();
+        if let Some(caps) = self.host_capabilities()
+            && !manifest.permissions.data.is_empty()
+        {
+            caps.data_store()
+                .register_specs(&ext_id, &manifest.permissions.data);
+        }
         self.pool
             .register(WorkerKey::new(ext_id.clone(), slot_id), manifest, source);
         self.enabled.lock().insert(ext_id);
@@ -539,6 +583,12 @@ impl ExtHostManager {
         if let Some(old) = self.pool.remove_worker(&key) {
             old.shutdown().await;
         }
+        if let Some(caps) = self.host_capabilities()
+            && !manifest.permissions.data.is_empty()
+        {
+            caps.data_store()
+                .register_specs(&manifest.id, &manifest.permissions.data);
+        }
         self.pool
             .register(key.clone(), manifest.clone(), source.to_owned());
         self.enabled.lock().insert(manifest.id.clone());
@@ -561,6 +611,11 @@ impl ExtHostManager {
     /// Unload an extension across every account slot and terminate its workers.
     pub async fn unload_extension(&self, id: &str) -> Result<()> {
         self.enabled.lock().remove(id);
+        self.notify_deactivated(id);
+        if let Some(caps) = self.host_capabilities() {
+            caps.data_store().clear_extension(id, false);
+            caps.gestures().revoke_ext(id);
+        }
         let handles = self.pool.unregister_ext_all_slots(id);
         self.queries.invalidate();
         for handle in handles {
@@ -609,6 +664,21 @@ impl ExtHostManager {
         .await
     }
 
+    /// Invoke a hook on a dedicated `(ext_id, slot_id)` worker with a live
+    /// user-interaction `GestureToken` bound strictly to this invocation.
+    pub async fn invoke_hook_with_gesture(
+        &self,
+        key: &WorkerKey,
+        hook: &str,
+        payload: Value,
+        ui_slot: Option<&str>,
+        timeout_ms: Option<u64>,
+        cancel: CancellationToken,
+    ) -> Result<Value> {
+        self.invoke_hook_inner(key, hook, payload, (ui_slot, timeout_ms, true), cancel)
+            .await
+    }
+
     /// Invoke a hook on a dedicated `(ext_id, slot_id)` worker with cancellation
     /// support. Aborts caused by `cancel` strictly bypass the kill-switch.
     pub async fn invoke_hook_for_slot(
@@ -618,6 +688,18 @@ impl ExtHostManager {
         payload: Value,
         ui_slot: Option<&str>,
         timeout_ms: Option<u64>,
+        cancel: CancellationToken,
+    ) -> Result<Value> {
+        self.invoke_hook_inner(key, hook, payload, (ui_slot, timeout_ms, false), cancel)
+            .await
+    }
+
+    async fn invoke_hook_inner(
+        &self,
+        key: &WorkerKey,
+        hook: &str,
+        payload: Value,
+        (ui_slot, timeout_ms, with_gesture): (Option<&str>, Option<u64>, bool),
         cancel: CancellationToken,
     ) -> Result<Value> {
         let id = key.ext_id.as_str();
@@ -647,6 +729,10 @@ impl ExtHostManager {
 
         let inv_seq = self.next_invocation_seq.fetch_add(1, Ordering::Relaxed);
         let invocation_id = format!("inv:{inv_seq}");
+        let _gesture_guard = with_gesture
+            .then(|| self.host_capabilities())
+            .flatten()
+            .map(|caps| caps.gestures().grant(id, &invocation_id));
         let _inv_budget = acquired.handle.client.begin_invocation(&invocation_id);
         let mut params =
             build_invoke_params(id, hook, payload, ui_slot, timeout_ms, &invocation_id);
@@ -703,6 +789,7 @@ impl ExtHostManager {
 
     /// Cleanly shut down every active `irori-ext-host` worker (no-op when idle).
     pub async fn shutdown(&self) {
+        self.scheduler.shutdown();
         self.dev_sessions.stop_watches();
         self.pool.shutdown_all().await;
     }
@@ -748,6 +835,7 @@ impl ExtHostManager {
         let tripped = sw.record_failure_at(Instant::now());
         if tripped {
             self.auto_disabled.lock().insert(id.to_string());
+            self.notify_deactivated(id);
         }
         tripped
     }

@@ -60,7 +60,7 @@ impl DownloadQueueSnapshot {
 #[serde(default)]
 pub(crate) struct QueueState {
     pub(crate) active: Vec<DownloadItem>,
-    finished: Vec<DownloadItem>,
+    pub(crate) finished: Vec<DownloadItem>,
     pub(crate) paused: bool,
     #[serde(skip)]
     pub(crate) running: Option<Running>,

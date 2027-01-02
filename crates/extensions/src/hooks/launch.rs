@@ -11,14 +11,20 @@ use serde_json::Value;
 
 use crate::ext_host::{CallCancelledError, ExtHostManager, WorkerKey};
 
-use super::{LaunchBeforeDecision, LaunchBeforeRequest};
+use super::{LaunchAfterRequest, LaunchBeforeDecision, LaunchBeforeRequest};
 
 /// Hook identifier dispatched to `irori-ext-host` workers.
 pub const LAUNCH_BEFORE_HOOK: &str = "launch.before";
-/// Shared wall-clock timeout (1.5 s, fail-open).
+/// Post-session hook identifier dispatched after a game exits.
+pub const LAUNCH_AFTER_HOOK: &str = "launch.after";
+/// Shared wall-clock timeout for non-veto hooks (1.5 s, fail-open).
 pub const LAUNCH_BEFORE_TIMEOUT_MS: u64 = 1_500;
 /// Shared wall-clock timeout duration (1.5 s, fail-open).
 pub const LAUNCH_BEFORE_TIMEOUT: Duration = Duration::from_millis(LAUNCH_BEFORE_TIMEOUT_MS);
+/// Per-extension fail-open timeout when `permissions.launch.veto` is granted (3 s).
+pub const LAUNCH_VETO_EXT_TIMEOUT_MS: u64 = 3_000;
+/// Global fail-open timeout across all `launch.before` hooks when veto hooks exist (6 s).
+pub const LAUNCH_VETO_TOTAL_TIMEOUT_MS: u64 = 6_000;
 /// Maximum safe environment variable pairs accepted per extension.
 pub const MAX_SAFE_ENV_PAIRS: usize = 16;
 /// Maximum byte length accepted for a single safe environment variable value.
@@ -140,9 +146,38 @@ pub fn merge_safe_launch_env(
     }
 }
 
+/// Returns the first authorized veto `(ext_id, reason)` from `decisions`, if any.
+pub(crate) fn find_launch_veto(decisions: &[LaunchBeforeDecision]) -> Option<(&str, &str)> {
+    decisions.iter().find_map(|d| {
+        d.cancel.then(|| {
+            (
+                d.ext_id.as_str(),
+                d.cancel_reason
+                    .as_deref()
+                    .unwrap_or("launch cancelled by extension"),
+            )
+        })
+    })
+}
+
 /// Emit informational notices produced by `decisions` on `bus`.
 pub fn emit_launch_before_notices(bus: &EventBus, id: &GameId, decisions: &[LaunchBeforeDecision]) {
     for decision in decisions {
+        if decision.cancel {
+            let reason = decision
+                .cancel_reason
+                .as_deref()
+                .unwrap_or("launch cancelled by extension");
+            bus.notice(
+                Notice::new(
+                    NoticeLevel::Warning,
+                    format!("Launch blocked by {}", decision.ext_id),
+                )
+                .message(reason.to_owned())
+                .game(id.clone()),
+            );
+            continue;
+        }
         let Some(raw) = decision.notice_message.as_deref() else {
             continue;
         };
@@ -162,6 +197,7 @@ pub fn emit_launch_before_notices(bus: &EventBus, id: &GameId, decisions: &[Laun
 #[derive(Default)]
 pub struct LaunchBeforeHookState {
     recent: Mutex<HashMap<GameId, Instant>>,
+    vetoes: Mutex<HashMap<GameId, (String, String)>>,
 }
 
 impl LaunchBeforeHookState {
@@ -169,9 +205,14 @@ impl LaunchBeforeHookState {
         Self::default()
     }
 
+    /// Take and clear any authorized `launch.before` veto recorded for `id`.
+    pub fn take_veto(&self, id: &GameId) -> Option<(String, String)> {
+        self.vetoes.lock().remove(id)
+    }
+
     /// Run `launch.before` during Wine env preparation, merging safe env vars
     /// without overwriting existing keys, emitting notices, and recording `id`
-    /// so `on_before_spawn` does not invoke the hook a second time.
+    /// (and any authorized veto) so `before_spawn` does not invoke it twice.
     pub async fn apply_wine(
         &self,
         ext_host: &ExtHostManager,
@@ -199,11 +240,15 @@ impl LaunchBeforeHookState {
         let mut recent = self.recent.lock();
         recent.retain(|_, ts| now.saturating_duration_since(*ts) < LAUNCH_DEDUP_TTL);
         recent.insert(id.clone(), now);
+        if let Some((ext, reason)) = find_launch_veto(&decisions) {
+            self.vetoes
+                .lock()
+                .insert(id.clone(), (ext.to_owned(), reason.to_owned()));
+        }
     }
 
     /// Run `launch.before` right before spawn for launches that did not pass
-    /// through `on_wine_env` (native Linux/macOS/Windows games), emitting any
-    /// informational notices.
+    /// through `apply_wine`, emitting notices and recording any authorized veto.
     pub async fn before_spawn(
         &self,
         ext_host: &ExtHostManager,
@@ -230,12 +275,17 @@ impl LaunchBeforeHookState {
             .run_launch_before(&req, CancellationToken::new())
             .await;
         emit_launch_before_notices(bus, id, &decisions);
+        if let Some((ext, reason)) = find_launch_veto(&decisions) {
+            self.vetoes
+                .lock()
+                .insert(id.clone(), (ext.to_owned(), reason.to_owned()));
+        }
     }
 }
 
 impl ExtHostManager {
-    /// Invoke enabled `launch.before` extension hooks under a strict 1.5 s
-    /// global timeout and fail-open environment sanitization policy.
+    /// Invoke enabled `launch.before` extension hooks under a strict fail-open
+    /// timeout (1.5 s default, or 3 s/ext and 6 s total when veto hooks exist).
     pub async fn run_launch_before(
         &self,
         req: &LaunchBeforeRequest,
@@ -244,15 +294,24 @@ impl ExtHostManager {
         if self.is_suppressed() || cancel.is_cancelled() {
             return Vec::new();
         }
-        let deadline = tokio::time::Instant::now() + LAUNCH_BEFORE_TIMEOUT;
-        let eligible: Vec<String> = self
+        let eligible: Vec<(String, bool)> = self
             .subscribers("launch.before")
             .into_iter()
-            .map(|m| m.id)
+            .map(|m| {
+                let can_veto = m.permissions.can_veto_launch();
+                (m.id, can_veto)
+            })
             .collect();
         if eligible.is_empty() {
             return Vec::new();
         }
+        let has_veto = eligible.iter().any(|(_, v)| *v);
+        let total_budget = if has_veto {
+            Duration::from_millis(LAUNCH_VETO_TOTAL_TIMEOUT_MS)
+        } else {
+            LAUNCH_BEFORE_TIMEOUT
+        };
+        let deadline = tokio::time::Instant::now() + total_budget;
         let payload = match serde_json::to_value(req) {
             Ok(val) => val,
             Err(err) => {
@@ -261,11 +320,11 @@ impl ExtHostManager {
             }
         };
 
-        let futs = eligible.into_iter().map(|ext_id| {
+        let futs = eligible.into_iter().map(|(ext_id, can_veto)| {
             let payload = payload.clone();
             let cancel = cancel.clone();
             async move {
-                self.run_single_launch_before(ext_id, payload, cancel, deadline)
+                self.run_single_launch_before(ext_id, can_veto, payload, cancel, deadline)
                     .await
             }
         });
@@ -278,9 +337,48 @@ impl ExtHostManager {
             .collect()
     }
 
+    /// Invoke enabled `launch.after` post-session extension hooks (fail-open).
+    pub async fn run_launch_after(&self, req: &LaunchAfterRequest, cancel: CancellationToken) {
+        if self.is_suppressed() || cancel.is_cancelled() {
+            return;
+        }
+        let eligible: Vec<String> = self
+            .subscribers(LAUNCH_AFTER_HOOK)
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        if eligible.is_empty() {
+            return;
+        }
+        let Ok(payload) = serde_json::to_value(req) else {
+            return;
+        };
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        let futs = eligible.into_iter().map(|ext_id| {
+            let payload = payload.clone();
+            let cancel = cancel.clone();
+            async move {
+                let key = WorkerKey::default_slot(&ext_id);
+                let call = self.invoke_hook_for_slot(
+                    &key,
+                    LAUNCH_AFTER_HOOK,
+                    payload,
+                    None,
+                    Some(1_500),
+                    cancel,
+                );
+                if tokio::time::timeout_at(deadline, call).await.is_err() {
+                    tracing::debug!(ext_id = %ext_id, "launch.after hook timed out");
+                }
+            }
+        });
+        futures::future::join_all(futs).await;
+    }
+
     async fn run_single_launch_before(
         &self,
         ext_id: String,
+        can_veto: bool,
         payload: Value,
         cancel: CancellationToken,
         deadline: tokio::time::Instant,
@@ -289,17 +387,24 @@ impl ExtHostManager {
         if remaining.is_zero() {
             return None;
         }
+        let cap_ms = if can_veto {
+            LAUNCH_VETO_EXT_TIMEOUT_MS
+        } else {
+            LAUNCH_BEFORE_TIMEOUT_MS
+        };
+        let per_ext = Duration::from_millis((remaining.as_millis() as u64).clamp(1, cap_ms));
+        let ext_deadline = (tokio::time::Instant::now() + per_ext).min(deadline);
         let key = WorkerKey::default_slot(&ext_id);
         let call = self.invoke_hook_for_slot(
             &key,
             LAUNCH_BEFORE_HOOK,
             payload,
             None,
-            Some((remaining.as_millis() as u64).clamp(1, LAUNCH_BEFORE_TIMEOUT_MS)),
+            Some(per_ext.as_millis() as u64),
             cancel,
         );
-        match tokio::time::timeout_at(deadline, call).await {
-            Ok(Ok(value)) => parse_launch_before_response(&ext_id, &value),
+        match tokio::time::timeout_at(ext_deadline, call).await {
+            Ok(Ok(value)) => parse_launch_before_response(&ext_id, can_veto, &value),
             Ok(Err(err)) => {
                 if !CallCancelledError::is_in(&err) && !crate::ext_host::HostFailure::is_in(&err) {
                     tracing::warn!(
@@ -312,7 +417,7 @@ impl ExtHostManager {
             Err(_elapsed) => {
                 tracing::warn!(
                     ext_id = %ext_id,
-                    timeout_ms = LAUNCH_BEFORE_TIMEOUT_MS,
+                    timeout_ms = cap_ms,
                     "launch.before hook timed out (fail-open)"
                 );
                 None
@@ -321,7 +426,11 @@ impl ExtHostManager {
     }
 }
 
-fn parse_launch_before_response(ext_id: &str, value: &Value) -> Option<LaunchBeforeDecision> {
+fn parse_launch_before_response(
+    ext_id: &str,
+    can_veto: bool,
+    value: &Value,
+) -> Option<LaunchBeforeDecision> {
     if value.is_null() {
         return None;
     }
@@ -334,6 +443,9 @@ fn parse_launch_before_response(ext_id: &str, value: &Value) -> Option<LaunchBef
     };
 
     for &field in DISALLOWED_RESPONSE_FIELDS {
+        if field == "cancel" && can_veto {
+            continue;
+        }
         if obj.contains_key(field) {
             tracing::warn!(
                 ext_id = %ext_id,
@@ -342,6 +454,16 @@ fn parse_launch_before_response(ext_id: &str, value: &Value) -> Option<LaunchBef
             );
         }
     }
+
+    let cancel = can_veto && obj.get("cancel").and_then(Value::as_bool) == Some(true);
+    let cancel_reason = if cancel {
+        obj.get("reason")
+            .and_then(Value::as_str)
+            .and_then(sanitize_notice_message)
+            .or_else(|| Some(format!("Launch cancelled by {ext_id}")))
+    } else {
+        None
+    };
 
     let safe_env = obj
         .get("safe_env")
@@ -364,13 +486,15 @@ fn parse_launch_before_response(ext_id: &str, value: &Value) -> Option<LaunchBef
             }
         });
 
-    if safe_env.is_empty() && notice_message.is_none() {
+    if !cancel && safe_env.is_empty() && notice_message.is_none() {
         return None;
     }
     Some(LaunchBeforeDecision {
         ext_id: ext_id.to_owned(),
         safe_env,
         notice_message,
+        cancel,
+        cancel_reason,
     })
 }
 

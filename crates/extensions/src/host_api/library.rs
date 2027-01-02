@@ -8,21 +8,72 @@ pub type LibraryHandler = Arc<
     dyn Fn(ReverseRpcContext, String, Value) -> BoxFuture<'static, Result<Value>> + Send + Sync,
 >;
 
-pub(crate) fn authorized(p: &ExtensionPermissions, method: &str) -> bool {
-    p.library_read
-        && match method {
-            "host.library.list" | "host.library.get" => true,
-            "host.library.update" => p.library_write,
-            "host.collections.list" => p.collections_read,
-            "host.collections.update" => p.collections_write,
-            "host.achievements.list" => p.achievements_read,
-            "host.achievements.import" => p.achievements_write,
-            "host.sessions.list" => p.sessions_read,
-            "host.sessions.add" => p.sessions_write,
-            "host.downloads.list" => p.downloads_read,
-            "host.downloads.pause" | "host.downloads.resume" => p.downloads_control,
-            _ => false,
+/// Pack read and write library scopes into `(read_bits, write_bits)` bitmasks.
+pub fn permission_scope_bits(p: &ExtensionPermissions) -> (u16, u16) {
+    use irori_addon_options::{LibraryReadScope as R, LibraryWriteScope as W};
+    let reads = [
+        R::Games,
+        R::Playtime,
+        R::Activity,
+        R::Art,
+        R::Notes,
+        R::Paths,
+        R::Hidden,
+    ];
+    let writes = [
+        W::Status,
+        W::Categories,
+        W::Structure,
+        W::Metadata,
+        W::Favourite,
+        W::Rating,
+        W::Notes,
+        W::Achievements,
+        W::Unlocks,
+        W::Playtime,
+        W::Hidden,
+    ];
+    let mut rbits = 0u16;
+    for (i, s) in reads.into_iter().enumerate() {
+        if p.has_library_read(s) {
+            rbits |= 1 << i;
         }
+    }
+    let mut wbits = 0u16;
+    for (i, s) in writes.into_iter().enumerate() {
+        if p.has_library_write(s) {
+            wbits |= 1 << i;
+        }
+    }
+    (rbits, wbits)
+}
+
+pub(crate) fn authorized(p: &ExtensionPermissions, method: &str) -> bool {
+    let Some(spec) = super::ops_table::lookup(method) else {
+        return false;
+    };
+    spec.target == super::ops_table::OpTarget::Library && (spec.gate)(p, &Value::Null)
+}
+
+pub(crate) fn is_read_only_library_method(method: &str) -> bool {
+    matches!(
+        method,
+        "host.library.list"
+            | "host.library.query"
+            | "host.library.get"
+            | "host.library.selected"
+            | "host.library.stats_period"
+            | "host.library.undo_list"
+            | "host.collections.list"
+            | "host.categories.list"
+            | "host.smart_categories.list"
+            | "host.statuses.list"
+            | "host.achievements.list"
+            | "host.achievements.get_set"
+            | "host.sessions.list"
+            | "host.launch.running"
+            | "host.downloads.list"
+    )
 }
 
 impl HostCapabilities {

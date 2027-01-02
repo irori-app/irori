@@ -2,6 +2,7 @@
 //! `irori-ext-host` (see `docs/EXTENSIONS.md` Section 3.2).
 
 use anyhow::{Result, bail};
+use irori_helper_ipc::extension_events::{GAME_EVENTS, LIVE_EVENTS};
 use serde::{Deserialize, Serialize};
 
 /// Supported extension manifest version.
@@ -15,6 +16,48 @@ pub use irori_helper_ipc::extension_slot::UiSlotKind;
 pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
 /// Elevated heap memory ceiling for `store_adapter` extensions (64 MiB).
 pub const STORE_ADAPTER_MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchPermissions {
+    #[serde(default)]
+    pub observe: bool,
+    #[serde(default)]
+    pub hook: bool,
+    #[serde(default)]
+    pub veto: bool,
+    #[serde(default)]
+    pub control: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundPermissions {
+    #[serde(default)]
+    pub every_secs: Option<u64>,
+    #[serde(default)]
+    pub while_playing: bool,
+    #[serde(default)]
+    pub playing_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerExtensionsPermissions {
+    #[serde(default)]
+    pub read: Vec<String>,
+    #[serde(default)]
+    pub run: Vec<String>,
+    #[serde(default)]
+    pub topics: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiPermissions {
+    #[serde(default)]
+    pub desktop: bool,
+    #[serde(default)]
+    pub layout: bool,
+    #[serde(default)]
+    pub notifications: bool,
+}
 
 /// Default-deny capability set declared in `extension.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +94,32 @@ pub struct ExtensionPermissions {
     pub store_adapter: bool,
     #[serde(default)]
     pub ui_slots: Vec<UiSlotKind>,
+    #[serde(default)]
+    pub library_read_scopes: Vec<String>,
+    #[serde(default)]
+    pub library_write_scopes: Vec<String>,
+    #[serde(default)]
+    pub launch: LaunchPermissions,
+    #[serde(default)]
+    pub background: BackgroundPermissions,
+    #[serde(default)]
+    pub extensions: PeerExtensionsPermissions,
+    #[serde(default)]
+    pub ui: UiPermissions,
+}
+
+impl ExtensionPermissions {
+    fn has_read_games(&self) -> bool {
+        self.library_read || self.library_read_scopes.iter().any(|s| s == "games")
+    }
+
+    fn can_observe_launch(&self) -> bool {
+        self.launch.observe || (self.game_events && self.library_read)
+    }
+
+    fn can_hook_launch(&self) -> bool {
+        self.launch.hook || self.pre_launch_hook || self.launch.veto
+    }
 }
 
 /// Parsed `extension.json` manifest.
@@ -72,6 +141,8 @@ pub struct ExtensionManifest {
     pub events: irori_helper_ipc::extension_events::ExtensionEvents,
     #[serde(default)]
     pub permissions: ExtensionPermissions,
+    #[serde(default)]
+    pub contributes_uri: bool,
 }
 
 impl ExtensionManifest {
@@ -101,7 +172,7 @@ impl ExtensionManifest {
             bail!("extension manifest is missing a name");
         }
         let p = &self.permissions;
-        if !p.library_read
+        if !p.has_read_games()
             && (p.library_write
                 || p.collections_read
                 || p.collections_write
@@ -116,7 +187,7 @@ impl ExtensionManifest {
             bail!("data and game event permissions require library_read");
         }
         let settings = &self.settings;
-        if settings.len() > 24
+        if settings.len() > 48
             || settings.iter().any(|(key, v)| {
                 key.is_empty()
                     || key.len() > 48
@@ -124,9 +195,7 @@ impl ExtensionManifest {
                     || !key
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-                    || !(v.is_boolean()
-                        || v.as_i64().is_some_and(|n| (-10000..=10000).contains(&n))
-                        || v.as_str().is_some_and(|s| s.len() <= 48))
+                    || !valid_setting_value(v)
             })
         {
             bail!("invalid extension settings");
@@ -154,9 +223,11 @@ impl ExtensionManifest {
         if !self.events.accepts(hook) {
             bail!("extension '{}' does not subscribe to '{hook}'", self.id);
         }
+        let p = &self.permissions;
         match hook {
-            "metadata.resolve" | "collection.filter" => {
-                if !self.permissions.library_read {
+            "metadata.resolve" | "metadata.find" | "metadata.fetch" | "metadata.test"
+            | "collection.filter" => {
+                if !p.has_read_games() {
                     bail!(
                         "extension '{}' lacks 'library_read' permission for '{hook}'",
                         self.id
@@ -164,39 +235,113 @@ impl ExtensionManifest {
                 }
             }
             "artwork.search" | "feed.items" => {
-                if self.permissions.hosts.is_empty() {
+                if p.hosts.is_empty() {
                     bail!(
                         "extension '{}' lacks 'hosts' permission for '{hook}'",
                         self.id
                     );
                 }
             }
-            name if irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name) => {
-                if !self.permissions.game_events || !self.permissions.library_read {
+            "launch.before" | "launch.after" => {
+                if !p.can_hook_launch() {
+                    bail!("extension '{}' lacks 'pre_launch_hook' permission", self.id);
+                }
+            }
+            "background.tick" => {
+                if p.background.every_secs.is_none() {
                     bail!(
-                        "extension '{}' lacks game_events or library_read for '{hook}'",
+                        "extension '{}' lacks 'background.every_secs' permission",
                         self.id
                     );
                 }
             }
-            "launch.before" => {
-                if !self.permissions.pre_launch_hook {
-                    bail!("extension '{}' lacks 'pre_launch_hook' permission", self.id);
+            "background.playing" => {
+                if p.background.playing_secs.is_none() {
+                    bail!(
+                        "extension '{}' lacks 'background.playing_secs' permission",
+                        self.id
+                    );
                 }
             }
+            "command.run" | "search.query" => {}
             "ui.slot" | "ui.action" => {
                 let Some(slot) = requested_slot else {
                     bail!("'{hook}' requires a valid 'slot' parameter");
                 };
-                if !self.permissions.ui_slots.contains(slot) {
+                if !p.ui_slots.contains(slot) {
                     bail!(
                         "extension '{}' lacks ui_slots permission for '{slot:?}'",
                         self.id
                     );
                 }
             }
+            "ui.surface" => {
+                if p.ui_slots.is_empty() && !p.ui.desktop && !p.ui.layout {
+                    bail!("extension '{}' lacks UI surface permission", self.id);
+                }
+            }
+            "game.started" | "game.stopped" | "session.recorded" => {
+                if !p.can_observe_launch() {
+                    bail!(
+                        "extension '{}' lacks launch.observe or game_events for '{hook}'",
+                        self.id
+                    );
+                }
+            }
+            name if GAME_EVENTS.contains(&name) => {
+                if !p.game_events || !p.has_read_games() {
+                    bail!(
+                        "extension '{}' lacks game_events or library_read for '{hook}'",
+                        self.id
+                    );
+                }
+            }
+            "library.loaded"
+            | "games.changed"
+            | "game.status_changed"
+            | "game.uninstalled"
+            | "achievement.unlocked"
+            | "selection.changed" => {
+                if !p.has_read_games() {
+                    bail!(
+                        "extension '{}' lacks library.read.games for '{hook}'",
+                        self.id
+                    );
+                }
+            }
+            "downloads.changed" => {
+                if !p.downloads_read {
+                    bail!("extension '{}' lacks downloads_read for '{hook}'", self.id);
+                }
+            }
+            "view.changed" => {
+                if !p.ui.desktop {
+                    bail!("extension '{}' lacks ui.desktop for '{hook}'", self.id);
+                }
+            }
+            "uri" => {
+                if !self.contributes_uri {
+                    bail!("extension '{}' does not declare URI handling", self.id);
+                }
+            }
+            "peer.data_changed" => {
+                if p.extensions.read.is_empty() {
+                    bail!("extension '{}' lacks extensions.read for '{hook}'", self.id);
+                }
+            }
+            "ext.topic" => {
+                if p.extensions.topics.is_empty() {
+                    bail!(
+                        "extension '{}' lacks extensions.topics for '{hook}'",
+                        self.id
+                    );
+                }
+            }
+            name if LIVE_EVENTS.contains(&name) => {
+                // `startup`, `shutdown`, `settings.changed`, `mode.changed`, `page.changed`.
+            }
             other if other.starts_with("store.") => {
-                if !self.permissions.store_adapter {
+                if !p.store_adapter {
                     bail!(
                         "extension '{}' lacks 'store_adapter' permission for '{other}'",
                         self.id
@@ -207,6 +352,20 @@ impl ExtensionManifest {
         }
         Ok(())
     }
+}
+
+fn valid_setting_value(v: &serde_json::Value) -> bool {
+    v.is_null()
+        || v.is_boolean()
+        || v.as_i64()
+            .is_some_and(|n| (-100_000..=100_000).contains(&n))
+        || v.as_str().is_some_and(|s| s.len() <= 2_048)
+        || v.as_array().is_some_and(|arr| {
+            arr.len() <= 48
+                && arr
+                    .iter()
+                    .all(|item| item.as_str().is_some_and(|s| s.len() <= 64))
+        })
 }
 
 #[cfg(test)]

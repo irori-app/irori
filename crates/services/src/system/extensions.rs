@@ -79,6 +79,12 @@ pub trait LaunchHook: Send + Sync {
     ) {
     }
 
+    /// Return any authorized pre-launch veto `(ext_id, reason)` recorded during
+    /// `apply_wine_env` or `before_spawn` so launch aborts cleanly before spawn.
+    fn take_launch_veto(&self, _id: &GameId) -> Option<(String, String)> {
+        None
+    }
+
     /// Called if spawning the game process fails (e.g. RTSS cleanup).
     async fn on_spawn_failed(&self, _backend: &Backend, _id: &GameId) {}
 

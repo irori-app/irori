@@ -116,6 +116,7 @@ struct WorkerEntry {
 }
 
 mod peers;
+pub(super) use peers::ExtRunState;
 mod registry;
 mod sample;
 

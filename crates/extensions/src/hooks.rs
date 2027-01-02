@@ -28,7 +28,7 @@ pub struct LaunchBeforeRequest {
 }
 
 /// Sanitized, fail-open result from an extension's `launch.before` hook
-/// (Option A: safe environment additions and optional notice only).
+/// (safe environment additions, optional notice, and opt-in authorized veto).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchBeforeDecision {
     pub ext_id: String,
@@ -36,6 +36,34 @@ pub struct LaunchBeforeDecision {
     pub safe_env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice_message: Option<String>,
+    /// True only when the extension holds `permissions.launch.veto` and returned `{ cancel: true }`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cancel: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_reason: Option<String>,
+}
+
+/// Request payload sent to `launch.after` post-session extension hooks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchAfterRequest {
+    pub runner: String,
+    pub app_name: String,
+    pub title: String,
+    pub duration_secs: u64,
+    #[serde(default)]
+    pub crashed: bool,
+}
+
+impl LaunchAfterRequest {
+    pub fn from_game(id: &irori_core::GameId, title: &str) -> Self {
+        Self {
+            runner: id.runner.id().to_owned(),
+            app_name: id.app_name.to_string(),
+            title: title.to_owned(),
+            duration_secs: 0,
+            crashed: false,
+        }
+    }
 }
 
 /// Request payload sent to `metadata.resolve` extension hooks.
@@ -170,6 +198,8 @@ mod tests {
             ext_id: "community.env".into(),
             safe_env: BTreeMap::from([("DXVK_HUD".into(), "fps".into())]),
             notice_message: Some("HUD enabled".into()),
+            cancel: false,
+            cancel_reason: None,
         };
         let encoded = serde_json::to_string(&launch).unwrap();
         let decoded: LaunchBeforeDecision = serde_json::from_str(&encoded).unwrap();

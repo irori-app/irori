@@ -1,11 +1,13 @@
 //! Mediated host capabilities (`host.http.fetch`, `host.kv.*`,
-//! `host.secrets.*`, `host.fs.*`) and per-`(ext_id, slot_id)` storage/uninstall
-//! lifecycle for `irori-ext-host` workers.
+//! `host.storage.game.*`, `host.ids.*`, `host.secrets.*`, `host.settings.*`,
+//! `host.fs.*`, `host.data.*`, and library/launch/download ops) served by a
+//! single non-generic table-driven dispatcher ([`ops_table::OPS_SPEC`]).
 
 pub mod fs;
 pub mod http;
 pub mod kv;
 pub mod library;
+pub mod ops_table;
 pub mod secrets;
 
 use std::collections::BTreeMap;
@@ -20,6 +22,7 @@ use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
 use parking_lot::RwLock;
 use serde_json::{Value, json};
 
+use crate::data_bus::{PublishedDataStore, permits_peer_spec};
 use crate::ext_host::{ReverseRpcContext, ReverseRpcHandler, WorkerKey};
 
 pub use self::fs::{
@@ -31,6 +34,8 @@ pub use self::http::{
     sanitize_error_message, validate_mediated_url,
 };
 pub use self::kv::{KV_PAGE_SIZE, KvStore, MAX_KV_DB_BYTES, MAX_KV_KEY_BYTES, MAX_KV_VALUE_BYTES};
+pub use self::ops_table::{GESTURE_TOKEN_TTL, OptionalPermissionPrompt};
+pub(crate) use self::ops_table::{GestureRegistry, OpSpec, OpTarget, OptionalGrants};
 pub use self::secrets::{
     MAX_SECRET_ENTRIES, MAX_SECRET_KEY_BYTES, MAX_SECRET_VALUE_BYTES, SecretsStore,
 };
@@ -47,15 +52,10 @@ pub struct ExtensionStorageLayout {
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
-    /// Explicit per-`(ext_id, slot_id)` config directories (for multi-account
-    /// store adapters wired to `SlotDirs.config` so
-    /// `MultiAccountStore::remove_slot_dirs` wipes `secrets.json` and
-    /// `kv.sqlite` automatically on logout).
     slot_config_overrides: RwLock<BTreeMap<WorkerKey, PathBuf>>,
 }
 
 impl ExtensionStorageLayout {
-    /// Construct a layout rooted at `paths` (`Paths::get()` or `Paths::under`).
     pub fn from_paths(paths: &irori_core::Paths) -> Self {
         Self {
             config_dir: paths.config.clone(),
@@ -65,61 +65,48 @@ impl ExtensionStorageLayout {
         }
     }
 
-    /// Construct an isolated layout under a single root (convenience for tests).
     pub fn under(root: &Path) -> Self {
         Self::from_paths(&irori_core::Paths::under(root))
     }
 
-    /// Bind `(ext_id, slot_id)` to a specific `SlotDirs.config` directory so
-    /// both `secrets.json` and `kv/kv.sqlite` live inside the account slot dir.
     pub fn register_slot_config_dir(&self, key: WorkerKey, slot_config_dir: PathBuf) {
         self.slot_config_overrides
             .write()
             .insert(key, slot_config_dir);
     }
 
-    /// Remove a previously registered `SlotDirs.config` override.
     pub fn unregister_slot_config_dir(&self, key: &WorkerKey) {
         self.slot_config_overrides.write().remove(key);
     }
 
-    /// Root directory containing installed extension bundles (`<data>/extensions`).
     pub fn extensions_data_dir(&self) -> PathBuf {
         self.data_dir.join("extensions")
     }
 
-    /// Installed bundle directory for `ext_id` (`<data>/extensions/<ext_id>`).
     pub fn bundle_dir(&self, ext_id: &str) -> PathBuf {
         self.extensions_data_dir().join(sanitize(ext_id))
     }
 
-    /// Pending permission-escalating upgrade directory (`<data>/extensions/.pending/<ext_id>`).
     pub fn pending_upgrade_dir(&self, ext_id: &str) -> PathBuf {
         self.extensions_data_dir()
             .join(".pending")
             .join(sanitize(ext_id))
     }
 
-    /// Root directory containing per-extension config and grants (`<config>/extensions`).
     pub fn extensions_config_dir(&self) -> PathBuf {
         self.config_dir.join("extensions")
     }
 
-    /// Path to `grants.json` for `ext_id` (`<config>/extensions/<ext_id>/grants.json`).
     pub fn grants_path(&self, ext_id: &str) -> PathBuf {
         self.extensions_config_dir()
             .join(sanitize(ext_id))
             .join("grants.json")
     }
 
-    /// Cache directory for `ext_id` (`<cache>/extensions/<ext_id>`).
     pub fn extension_cache_dir(&self, ext_id: &str) -> PathBuf {
         self.cache_dir.join("extensions").join(sanitize(ext_id))
     }
 
-    /// Resolve the isolated config directory for `(key.ext_id, key.slot_id)`.
-    /// Uses any registered `SlotDirs.config` override first, falling back to
-    /// `<config>/extensions/<ext_id>/slots/<slot_id>`.
     pub fn slot_config_dir(&self, key: &WorkerKey) -> PathBuf {
         if let Some(dir) = self.slot_config_overrides.read().get(key) {
             return dir.clone();
@@ -130,19 +117,14 @@ impl ExtensionStorageLayout {
             .join(sanitize(&key.slot_id))
     }
 
-    /// Path to `kv.sqlite` inside a `0o700` subdirectory for `(ext_id, slot_id)`.
     pub fn kv_db_path(&self, key: &WorkerKey) -> PathBuf {
         self.slot_config_dir(key).join("kv").join("kv.sqlite")
     }
 
-    /// Path to `secrets.json` for `(ext_id, slot_id)`.
     pub fn secrets_path(&self, key: &WorkerKey) -> PathBuf {
         self.slot_config_dir(key).join("secrets.json")
     }
 
-    /// All slot config directories belonging to `ext_id` discovered from
-    /// registered overrides, `<config>/extensions/<ext_id>/slots/*`, and
-    /// `<config>/stores/ext.<ext_id>` (+ its `accounts/*` subdirectories).
     pub fn discover_ext_slot_dirs(&self, ext_id: &str) -> Vec<PathBuf> {
         let mut dirs = Vec::new();
         for (k, dir) in self.slot_config_overrides.read().iter() {
@@ -177,35 +159,47 @@ pub struct UninstallSummary {
     pub removed_slot_kv_dirs: usize,
 }
 
+/// Non-secret settings resolver callback `(ext_id) -> BTreeMap<String, Value>`.
+pub type SettingsResolver = Arc<dyn Fn(&str) -> BTreeMap<String, Value> + Send + Sync>;
+
 /// Mediated host capability suite wired into [`crate::ExtHostManager`].
 pub struct HostCapabilities {
     layout: Arc<ExtensionStorageLayout>,
     kv: Arc<KvStore>,
     secrets: Arc<SecretsStore>,
     fs: Arc<ConfinedFsCapability>,
+    data_store: Arc<PublishedDataStore>,
+    gestures: Arc<GestureRegistry>,
+    optional_grants: OptionalGrants,
+    optional_prompt: RwLock<Option<OptionalPermissionPrompt>>,
+    settings_resolver: RwLock<Option<SettingsResolver>>,
     offline_override: AtomicBool,
     library: RwLock<Option<library::LibraryHandler>>,
     library_budget: tokio::sync::Semaphore,
 }
 
 impl HostCapabilities {
-    /// Construct a host capability suite from `layout` and `fs_policy`.
     pub fn new(layout: Arc<ExtensionStorageLayout>, fs_policy: ConfinedFsPolicy) -> Self {
         let kv = Arc::new(KvStore::new(Arc::clone(&layout)));
         let secrets = Arc::new(SecretsStore::new(Arc::clone(&layout)));
         let fs = Arc::new(ConfinedFsCapability::new(fs_policy));
+        let data_store = Arc::new(PublishedDataStore::new(Arc::clone(&layout)));
         Self {
             layout,
             kv,
             secrets,
             fs,
+            data_store,
+            gestures: Arc::new(GestureRegistry::new()),
+            optional_grants: OptionalGrants::default(),
+            optional_prompt: RwLock::new(None),
+            settings_resolver: RwLock::new(None),
             offline_override: AtomicBool::new(false),
             library: RwLock::new(None),
             library_budget: tokio::sync::Semaphore::new(4),
         }
     }
 
-    /// Construct using an `irori_core::Paths` root.
     pub fn from_paths(paths: &irori_core::Paths) -> Self {
         let layout = Arc::new(ExtensionStorageLayout::from_paths(paths));
         let policy = ConfinedFsPolicy::from_paths(paths);
@@ -228,8 +222,24 @@ impl HostCapabilities {
         &self.fs
     }
 
-    /// Force offline mode on/off for `host.http.fetch` (in addition to
-    /// `irori_core_io::net::working_offline()`).
+    pub fn data_store(&self) -> &Arc<PublishedDataStore> {
+        &self.data_store
+    }
+
+    pub(crate) fn gestures(&self) -> &Arc<GestureRegistry> {
+        &self.gestures
+    }
+
+    /// Register a prompt hook for on-demand `optional_permissions`.
+    pub fn set_optional_permission_prompt(&self, prompt: OptionalPermissionPrompt) {
+        *self.optional_prompt.write() = Some(prompt);
+    }
+
+    /// Register a non-secret settings resolver for `host.settings.{get,all}`.
+    pub fn set_settings_resolver(&self, resolver: SettingsResolver) {
+        *self.settings_resolver.write() = Some(resolver);
+    }
+
     pub fn set_offline(&self, offline: bool) {
         self.offline_override.store(offline, Ordering::Relaxed);
     }
@@ -238,8 +248,6 @@ impl HostCapabilities {
         self.offline_override.load(Ordering::Relaxed) || irori_core_io::net::working_offline()
     }
 
-    /// Called by [`crate::ExtHostManager`] whenever a worker hibernates or
-    /// shuts down so its `kv.sqlite` handle is released immediately.
     pub fn on_worker_hibernate(&self, key: &WorkerKey) {
         if self.kv.close_connection(key) {
             tracing::debug!(
@@ -250,7 +258,6 @@ impl HostCapabilities {
         }
     }
 
-    /// Build a [`ReverseRpcHandler`] closure backed by this capability suite.
     pub fn as_reverse_rpc_handler(self: Arc<Self>) -> ReverseRpcHandler {
         Arc::new(move |ctx, req| {
             let caps = Arc::clone(&self);
@@ -259,9 +266,9 @@ impl HostCapabilities {
     }
 
     /// Uninstall an extension: close its SQLite connections and delete its
-    /// bundle, `.pending/<ext_id>`, `grants.json`, caches, and every slot's
-    /// `secrets.json` + `kv/` database while preserving `installed.json`,
-    /// `UserData`, and `GameSettings`.
+    /// bundle, `.pending/<ext_id>`, `grants.json`, published data, caches, and
+    /// every slot's `secrets.json` + `kv/` database while preserving
+    /// `installed.json`, `UserData`, and `GameSettings`.
     pub fn uninstall_extension(&self, ext_id: &str) -> Result<UninstallSummary> {
         if ext_id.trim().is_empty()
             || !ext_id
@@ -272,10 +279,12 @@ impl HostCapabilities {
         }
         let _guard = crate::consent::transaction::lock(&self.layout, ext_id)?;
         self.kv.close_ext_connections(ext_id);
+        self.data_store.clear_extension(ext_id, true);
+        self.gestures.revoke_ext(ext_id);
+        self.optional_grants.clear_ext(ext_id);
 
         let mut summary = UninstallSummary::default();
 
-        // 1. Remove active bundle and pending upgrade staging.
         let bundle = self.layout.bundle_dir(ext_id);
         if bundle.exists() {
             fs_guard::remove_dir_all(&bundle)
@@ -288,16 +297,23 @@ impl HostCapabilities {
                 .with_context(|| format!("remove pending upgrade {}", pending.display()))?;
             summary.removed_pending = true;
         }
-
-        // 2. Remove grants.json.
         let grants = self.layout.grants_path(ext_id);
         if grants.is_file() {
             std::fs::remove_file(&grants)
                 .with_context(|| format!("remove extension grants {}", grants.display()))?;
             summary.removed_grants = true;
         }
+        let undo = self
+            .layout
+            .extensions_config_dir()
+            .join(sanitize(ext_id))
+            .join("undo.json");
+        if undo.is_file()
+            && let Err(e) = std::fs::remove_file(&undo)
+        {
+            tracing::warn!(ext_id, "failed removing undo ledger: {e}");
+        }
 
-        // 3. Remove extension caches (both general extension cache and store/account caches).
         let runner_id = format!("ext.{}", sanitize(ext_id));
         let cache_dirs = [
             self.layout.extension_cache_dir(ext_id),
@@ -312,8 +328,6 @@ impl HostCapabilities {
             }
         }
 
-        // 4. Remove all slot `secrets.json` and `kv/` directories while keeping
-        //    `installed.json`, `UserData`, and `GameSettings` untouched.
         for slot_dir in self.layout.discover_ext_slot_dirs(ext_id) {
             let secrets_file = slot_dir.join("secrets.json");
             if secrets_file.is_file() {
@@ -332,47 +346,94 @@ impl HostCapabilities {
         Ok(summary)
     }
 
-    /// Dispatch a worker-originated reverse-RPC call against mediated host APIs.
+    /// Table-driven reverse-RPC dispatcher enforcing permissions, gesture
+    /// tokens, and on-demand `optional_permissions`.
     pub async fn dispatch(
         &self,
         ctx: ReverseRpcContext,
         req: RpcRequest,
     ) -> std::result::Result<Value, RpcError> {
-        match req.method.as_str() {
-            "host.ping" => Ok(json!({
+        let Some(spec) = ops_table::lookup(&req.method) else {
+            return Err(rpc_err(
+                ERR_METHOD_NOT_FOUND,
+                format!("unknown host reverse-RPC method '{}'", req.method),
+            ));
+        };
+
+        let inv_id = req
+            .params
+            .get("_invocation_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+
+        // 1. Permission gate (with optional_permissions on-demand prompt fallback).
+        if !(spec.gate)(&ctx.manifest.permissions, &req.params) {
+            let granted = self.try_optional_permission(&ctx, spec).await;
+            if !granted {
+                return Err(rpc_err(
+                    ERR_PERMISSION_DENIED,
+                    format!("extension lacks permission for '{}'", spec.method),
+                ));
+            }
+        }
+
+        // 2. Per-invocation GestureToken gate.
+        if spec.gesture.needs_gesture(&req.params)
+            && !self.gestures.has_valid(&ctx.key.ext_id, inv_id.as_deref())
+        {
+            return Err(rpc_err(
+                ERR_PERMISSION_DENIED,
+                format!("'{}' requires a live user interaction gesture", spec.method),
+            ));
+        }
+
+        // 3. Target execution.
+        match spec.target {
+            OpTarget::Ping => Ok(json!({
                 "ok": true,
                 "ext_id": ctx.key.ext_id,
                 "slot_id": ctx.key.slot_id,
             })),
-            method
-                if [
-                    "host.library.",
-                    "host.collections.",
-                    "host.achievements.",
-                    "host.sessions.",
-                    "host.downloads.",
-                ]
-                .iter()
-                .any(|prefix| method.starts_with(prefix)) =>
-            {
-                self.library_call(ctx, req).await
+            OpTarget::HttpFetch => self.handle_http_fetch(&ctx, req.params).await,
+            OpTarget::Library => self.library_call(ctx, req).await,
+            OpTarget::Data => self.dispatch_data(&ctx, &req.method, req.params),
+            OpTarget::Settings => self.dispatch_settings(&ctx, &req.method, req.params).await,
+            OpTarget::Kv
+            | OpTarget::StorageGame
+            | OpTarget::Ids
+            | OpTarget::Secrets
+            | OpTarget::Fs => {
+                self.dispatch_blocking_io(&ctx, spec.target, req.method, req.params)
+                    .await
             }
-            "host.http.fetch" | "net.fetch" => self.handle_http_fetch(&ctx, req.params).await,
-            "host.kv.get" => self.handle_kv_get(&ctx, req.params).await,
-            "host.kv.set" => self.handle_kv_set(&ctx, req.params).await,
-            "host.kv.delete" => self.handle_kv_delete(&ctx, req.params).await,
-            "host.kv.list" => self.handle_kv_list(&ctx, req.params).await,
-            "host.secrets.get" => self.handle_secrets_get(&ctx, req.params).await,
-            "host.secrets.set" => self.handle_secrets_set(&ctx, req.params).await,
-            "host.secrets.delete" => self.handle_secrets_delete(&ctx, req.params).await,
-            "host.secrets.list" => self.handle_secrets_list(&ctx).await,
-            "host.fs.read" => self.handle_fs_read(&ctx, req.params).await,
-            "host.fs.list" => self.handle_fs_list(&ctx, req.params).await,
-            "host.fs.stat" => self.handle_fs_stat(&ctx, req.params).await,
-            other => Err(rpc_err(
-                ERR_METHOD_NOT_FOUND,
-                format!("unknown host reverse-RPC method '{other}'"),
-            )),
+        }
+    }
+
+    async fn try_optional_permission(&self, ctx: &ReverseRpcContext, spec: &OpSpec) -> bool {
+        let Some(perm_key) = spec.optional_perm else {
+            return false;
+        };
+        if !ctx
+            .manifest
+            .permissions
+            .optional_permissions
+            .iter()
+            .any(|p| p == perm_key)
+        {
+            return false;
+        }
+        if self.optional_grants.is_granted(&ctx.key.ext_id, perm_key) {
+            return true;
+        }
+        let prompt = self.optional_prompt.read().clone();
+        let Some(prompt_fn) = prompt else {
+            return false;
+        };
+        if prompt_fn(ctx.key.ext_id.clone(), perm_key.to_owned()).await {
+            self.optional_grants.record(&ctx.key.ext_id, perm_key);
+            true
+        } else {
+            false
         }
     }
 
@@ -381,12 +442,6 @@ impl HostCapabilities {
         ctx: &ReverseRpcContext,
         params: Value,
     ) -> std::result::Result<Value, RpcError> {
-        if ctx.manifest.permissions.hosts.is_empty() {
-            return Err(rpc_err(
-                ERR_PERMISSION_DENIED,
-                "extension lacks 'hosts' permission for host.http.fetch",
-            ));
-        }
         let req: MediatedHttpRequest = serde_json::from_value(params)
             .map_err(|_| rpc_err(ERR_INVALID_PARAMS, "invalid host.http.fetch parameters"))?;
         let resp = mediated_fetch(&ctx.manifest.permissions.hosts, self.is_offline(), &req)
@@ -401,228 +456,393 @@ impl HostCapabilities {
             .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("serialize response: {e}")))
     }
 
-    async fn handle_kv_get(
+    /// Single non-generic `spawn_blocking` executor for KV, per-game KV, IDs,
+    /// secrets, and confined FS calls (eliminating repetitive async wrappers).
+    async fn dispatch_blocking_io(
         &self,
         ctx: &ReverseRpcContext,
+        target: OpTarget,
+        method: String,
         params: Value,
     ) -> std::result::Result<Value, RpcError> {
-        require_kv_perm(ctx)?;
-        let key = req_str_param(&params, "key")?;
         let kv = Arc::clone(&self.kv);
-        let wk = ctx.key.clone();
-        let val = tokio::task::spawn_blocking(move || kv.get(&wk, &key))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("kv worker task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "value": val }))
-    }
-
-    async fn handle_kv_set(
-        &self,
-        ctx: &ReverseRpcContext,
-        params: Value,
-    ) -> std::result::Result<Value, RpcError> {
-        require_kv_perm(ctx)?;
-        let key = req_str_param(&params, "key")?;
-        let value = req_str_param(&params, "value")?;
-        let kv = Arc::clone(&self.kv);
-        let wk = ctx.key.clone();
-        tokio::task::spawn_blocking(move || kv.set(&wk, &key, &value))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("kv worker task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "ok": true }))
-    }
-
-    async fn handle_kv_delete(
-        &self,
-        ctx: &ReverseRpcContext,
-        params: Value,
-    ) -> std::result::Result<Value, RpcError> {
-        require_kv_perm(ctx)?;
-        let key = req_str_param(&params, "key")?;
-        let kv = Arc::clone(&self.kv);
-        let wk = ctx.key.clone();
-        let deleted = tokio::task::spawn_blocking(move || kv.delete(&wk, &key))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("kv worker task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "deleted": deleted }))
-    }
-
-    async fn handle_kv_list(
-        &self,
-        ctx: &ReverseRpcContext,
-        params: Value,
-    ) -> std::result::Result<Value, RpcError> {
-        require_kv_perm(ctx)?;
-        let prefix = params
-            .get("prefix")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let kv = Arc::clone(&self.kv);
-        let wk = ctx.key.clone();
-        let keys = tokio::task::spawn_blocking(move || kv.list(&wk, prefix.as_deref()))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("kv worker task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "keys": keys }))
-    }
-
-    async fn handle_secrets_get(
-        &self,
-        ctx: &ReverseRpcContext,
-        params: Value,
-    ) -> std::result::Result<Value, RpcError> {
-        require_secrets_perm(ctx)?;
-        let key = req_str_param(&params, "key")?;
         let secrets = Arc::clone(&self.secrets);
-        let wk = ctx.key.clone();
-        let val = tokio::task::spawn_blocking(move || secrets.get(&wk, &key))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("secrets task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "value": val }))
-    }
-
-    async fn handle_secrets_set(
-        &self,
-        ctx: &ReverseRpcContext,
-        params: Value,
-    ) -> std::result::Result<Value, RpcError> {
-        require_secrets_perm(ctx)?;
-        let key = req_str_param(&params, "key")?;
-        let value = req_str_param(&params, "value")?;
-        let secrets = Arc::clone(&self.secrets);
-        let wk = ctx.key.clone();
-        tokio::task::spawn_blocking(move || secrets.set(&wk, &key, &value))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("secrets task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "ok": true }))
-    }
-
-    async fn handle_secrets_delete(
-        &self,
-        ctx: &ReverseRpcContext,
-        params: Value,
-    ) -> std::result::Result<Value, RpcError> {
-        require_secrets_perm(ctx)?;
-        let key = req_str_param(&params, "key")?;
-        let secrets = Arc::clone(&self.secrets);
-        let wk = ctx.key.clone();
-        let deleted = tokio::task::spawn_blocking(move || secrets.delete(&wk, &key))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("secrets task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "deleted": deleted }))
-    }
-
-    async fn handle_secrets_list(
-        &self,
-        ctx: &ReverseRpcContext,
-    ) -> std::result::Result<Value, RpcError> {
-        require_secrets_perm(ctx)?;
-        let secrets = Arc::clone(&self.secrets);
-        let wk = ctx.key.clone();
-        let keys = tokio::task::spawn_blocking(move || secrets.list_keys(&wk))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("secrets task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "keys": keys }))
-    }
-
-    async fn handle_fs_read(
-        &self,
-        ctx: &ReverseRpcContext,
-        params: Value,
-    ) -> std::result::Result<Value, RpcError> {
-        require_fs_perm(ctx)?;
-        let root = PathBuf::from(req_str_param(&params, "root")?);
-        let rel = PathBuf::from(req_str_param(&params, "path")?);
-        let encoding = params
-            .get("encoding")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let granted = ctx.manifest.permissions.fs_read_roots.clone();
         let fs = Arc::clone(&self.fs);
-        let res = tokio::task::spawn_blocking(move || {
-            fs.read_file(&granted, &root, &rel, encoding.as_deref())
+        let wk = ctx.key.clone();
+        let fs_roots = ctx.manifest.permissions.fs_read_roots.clone();
+
+        tokio::task::spawn_blocking(move || match target {
+            OpTarget::Kv => exec_kv(&kv, &wk, &method, &params),
+            OpTarget::StorageGame => exec_storage_game(&kv, &wk, &method, &params),
+            OpTarget::Ids => exec_ids(&kv, &wk, &method, &params),
+            OpTarget::Secrets => exec_secrets(&secrets, &wk, &method, &params),
+            OpTarget::Fs => exec_fs(&fs, &fs_roots, &method, &params),
+            _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unsupported blocking target")),
         })
         .await
-        .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("fs task failed: {e}")))?
-        .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        serde_json::to_value(res)
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("serialize fs.read: {e}")))
+        .map_err(|e| {
+            rpc_err(
+                ERR_CAPABILITY_FAILED,
+                format!("host I/O worker failed: {e}"),
+            )
+        })?
     }
 
-    async fn handle_fs_list(
+    async fn dispatch_settings(
         &self,
         ctx: &ReverseRpcContext,
+        method: &str,
         params: Value,
     ) -> std::result::Result<Value, RpcError> {
-        require_fs_perm(ctx)?;
-        let root = PathBuf::from(req_str_param(&params, "root")?);
-        let rel = PathBuf::from(params.get("path").and_then(Value::as_str).unwrap_or(""));
-        let granted = ctx.manifest.permissions.fs_read_roots.clone();
-        let fs = Arc::clone(&self.fs);
-        let entries = tokio::task::spawn_blocking(move || fs.list_dir(&granted, &root, &rel))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("fs task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        Ok(json!({ "entries": entries }))
+        let secret_keys: Vec<String> = ctx
+            .manifest
+            .permissions
+            .settings_schema
+            .as_deref()
+            .map(|s| {
+                s.fields
+                    .iter()
+                    .filter(|f| f.control.is_secret())
+                    .map(|f| f.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        match method {
+            "host.settings.get_secret" => {
+                let key = req_str_param(&params, "key")?;
+                if !secret_keys.iter().any(|k| k == &key) {
+                    return Err(rpc_err(
+                        ERR_PERMISSION_DENIED,
+                        format!("setting '{key}' is not declared as a secret field"),
+                    ));
+                }
+                let secrets = Arc::clone(&self.secrets);
+                let wk = ctx.key.clone();
+                let secret_key = format!("setting:{key}");
+                let val = tokio::task::spawn_blocking(move || secrets.get(&wk, &secret_key))
+                    .await
+                    .map_err(|e| {
+                        rpc_err(ERR_CAPABILITY_FAILED, format!("secrets task failed: {e}"))
+                    })?
+                    .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
+                Ok(json!({ "value": val }))
+            }
+            "host.settings.all" | "host.settings.get" => {
+                let mut resolved = self
+                    .settings_resolver
+                    .read()
+                    .as_ref()
+                    .map(|f| f(&ctx.key.ext_id))
+                    .unwrap_or_default();
+                // Never leak secret fields through `settings.all` or `settings.get`.
+                for sk in &secret_keys {
+                    resolved.remove(sk);
+                }
+                if method == "host.settings.all" {
+                    Ok(json!({ "settings": resolved }))
+                } else {
+                    let key = req_str_param(&params, "key")?;
+                    if secret_keys.iter().any(|k| k == &key) {
+                        return Err(rpc_err(
+                            ERR_PERMISSION_DENIED,
+                            "use host.settings.get_secret for secret fields",
+                        ));
+                    }
+                    Ok(json!({ "value": resolved.get(&key).cloned().unwrap_or(Value::Null) }))
+                }
+            }
+            _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unknown settings method")),
+        }
     }
 
-    async fn handle_fs_stat(
+    fn dispatch_data(
         &self,
         ctx: &ReverseRpcContext,
+        method: &str,
         params: Value,
     ) -> std::result::Result<Value, RpcError> {
-        require_fs_perm(ctx)?;
-        let root = PathBuf::from(req_str_param(&params, "root")?);
-        let rel = PathBuf::from(req_str_param(&params, "path")?);
-        let granted = ctx.manifest.permissions.fs_read_roots.clone();
-        let fs = Arc::clone(&self.fs);
-        let stat = tokio::task::spawn_blocking(move || fs.stat(&granted, &root, &rel))
-            .await
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("fs task failed: {e}")))?
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
-        serde_json::to_value(stat)
-            .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("serialize fs.stat: {e}")))
+        let specs = &ctx.manifest.permissions.data;
+        match method {
+            "host.data.set" => {
+                let key = req_str_param(&params, "key")?;
+                let val = params.get("value").cloned().unwrap_or(Value::Null);
+                let changed = self
+                    .data_store
+                    .set_global(&ctx.key.ext_id, specs, &key, val)
+                    .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
+                Ok(json!({ "changed": changed }))
+            }
+            "host.data.set_game" => {
+                let key = req_str_param(&params, "key")?;
+                let game = params
+                    .get("game")
+                    .or_else(|| params.get("game_key"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| rpc_err(ERR_INVALID_PARAMS, "missing 'game' parameter"))?;
+                let val = params.get("value").cloned().unwrap_or(Value::Null);
+                let changed = self
+                    .data_store
+                    .set_game(&ctx.key.ext_id, specs, &key, game, val)
+                    .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
+                Ok(json!({ "changed": changed }))
+            }
+            "host.data.set_many" => {
+                let key = req_str_param(&params, "key")?;
+                let replace = params
+                    .get("replace")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let obj = params
+                    .get("entries")
+                    .or_else(|| params.get("values"))
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| rpc_err(ERR_INVALID_PARAMS, "missing 'entries' object"))?;
+                let entries: BTreeMap<String, Value> =
+                    obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                let changed = self
+                    .data_store
+                    .set_games_batch(&ctx.key.ext_id, specs, &key, entries, replace)
+                    .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
+                Ok(json!({ "changed": changed }))
+            }
+            "host.data.publish_list" => {
+                let key = req_str_param(&params, "key")?;
+                let items = params
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .ok_or_else(|| rpc_err(ERR_INVALID_PARAMS, "missing 'items' array"))?;
+                let changed = self
+                    .data_store
+                    .publish_list(&ctx.key.ext_id, specs, &key, items)
+                    .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
+                Ok(json!({ "changed": changed }))
+            }
+            "host.data.read" => {
+                let target = req_str_param(&params, "extension")?;
+                let key = req_str_param(&params, "key")?;
+                if !permits_peer_spec(&ctx.manifest.permissions.extensions.read, &target, None) {
+                    return Err(rpc_err(
+                        ERR_PERMISSION_DENIED,
+                        format!("not permitted to read published data from '{target}'"),
+                    ));
+                }
+                let game = params
+                    .get("game")
+                    .or_else(|| params.get("game_key"))
+                    .and_then(Value::as_str);
+                let game_keys: Option<Vec<String>> = params
+                    .get("game_keys")
+                    .or_else(|| params.get("gameKeys"))
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    });
+                let value = self
+                    .data_store
+                    .read_for_peer(&target, &key, game, game_keys.as_deref())
+                    .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("{e:#}")))?;
+                Ok(json!({ "value": value }))
+            }
+            _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unknown data method")),
+        }
     }
 }
 
-fn require_kv_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError> {
-    if ctx.manifest.permissions.kv {
-        Ok(())
-    } else {
-        Err(rpc_err(
-            ERR_PERMISSION_DENIED,
-            "extension lacks 'kv' permission",
-        ))
+fn exec_kv(
+    kv: &KvStore,
+    wk: &WorkerKey,
+    method: &str,
+    params: &Value,
+) -> std::result::Result<Value, RpcError> {
+    match method {
+        "host.kv.get" => {
+            let key = req_str_param(params, "key")?;
+            let val = kv.get(wk, &key).map_err(cap_err)?;
+            Ok(json!({ "value": val }))
+        }
+        "host.kv.set" => {
+            let key = req_str_param(params, "key")?;
+            let value = req_str_param(params, "value")?;
+            kv.set(wk, &key, &value).map_err(cap_err)?;
+            Ok(json!({ "ok": true }))
+        }
+        "host.kv.delete" => {
+            let key = req_str_param(params, "key")?;
+            let deleted = kv.delete(wk, &key).map_err(cap_err)?;
+            Ok(json!({ "deleted": deleted }))
+        }
+        "host.kv.list" => {
+            let prefix = params.get("prefix").and_then(Value::as_str);
+            let keys = kv.list(wk, prefix).map_err(cap_err)?;
+            Ok(json!({ "keys": keys }))
+        }
+        _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unknown kv method")),
     }
 }
 
-fn require_secrets_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError> {
-    if ctx.manifest.permissions.secrets {
-        Ok(())
-    } else {
-        Err(rpc_err(
-            ERR_PERMISSION_DENIED,
-            "extension lacks 'secrets' permission",
-        ))
+fn exec_storage_game(
+    kv: &KvStore,
+    wk: &WorkerKey,
+    method: &str,
+    params: &Value,
+) -> std::result::Result<Value, RpcError> {
+    let game = params
+        .get("game")
+        .or_else(|| params.get("game_key"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| rpc_err(ERR_INVALID_PARAMS, "missing 'game' parameter"))?;
+    match method {
+        "host.storage.game.get" => {
+            let key = req_str_param(params, "key")?;
+            let val = kv.game_get(wk, game, &key).map_err(cap_err)?;
+            Ok(json!({ "value": val }))
+        }
+        "host.storage.game.set" => {
+            let key = req_str_param(params, "key")?;
+            let value = req_str_param(params, "value")?;
+            kv.game_set(wk, game, &key, &value).map_err(cap_err)?;
+            Ok(json!({ "ok": true }))
+        }
+        "host.storage.game.delete" => {
+            let key = req_str_param(params, "key")?;
+            let deleted = kv.game_delete(wk, game, &key).map_err(cap_err)?;
+            Ok(json!({ "deleted": deleted }))
+        }
+        "host.storage.game.list" => {
+            let prefix = params.get("prefix").and_then(Value::as_str);
+            let keys = kv.game_list(wk, game, prefix).map_err(cap_err)?;
+            Ok(json!({ "keys": keys }))
+        }
+        _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unknown storage.game method")),
     }
 }
 
-fn require_fs_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError> {
-    if !ctx.manifest.permissions.fs_read_roots.is_empty() {
-        Ok(())
-    } else {
-        Err(rpc_err(
-            ERR_PERMISSION_DENIED,
-            "extension lacks 'fs_read_roots' permission",
-        ))
+fn exec_ids(
+    kv: &KvStore,
+    wk: &WorkerKey,
+    method: &str,
+    params: &Value,
+) -> std::result::Result<Value, RpcError> {
+    match method {
+        "host.ids.get" => {
+            let game = params
+                .get("game")
+                .or_else(|| params.get("key"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(ERR_INVALID_PARAMS, "missing 'game' parameter"))?;
+            let val = kv.id_get(wk, game).map_err(cap_err)?;
+            Ok(json!({ "id": val }))
+        }
+        "host.ids.set" => {
+            let game = params
+                .get("game")
+                .or_else(|| params.get("key"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(ERR_INVALID_PARAMS, "missing 'game' parameter"))?;
+            let id = req_str_param(params, "id")?;
+            kv.id_set(wk, game, &id).map_err(cap_err)?;
+            Ok(json!({ "ok": true }))
+        }
+        "host.ids.delete" => {
+            let game = params
+                .get("game")
+                .or_else(|| params.get("key"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(ERR_INVALID_PARAMS, "missing 'game' parameter"))?;
+            let deleted = kv.id_delete(wk, game).map_err(cap_err)?;
+            Ok(json!({ "deleted": deleted }))
+        }
+        "host.ids.find" => {
+            let id = req_str_param(params, "id")?;
+            let games = kv.id_find(wk, &id).map_err(cap_err)?;
+            Ok(json!({ "games": games }))
+        }
+        "host.ids.list" => {
+            let pairs = kv.id_list(wk).map_err(cap_err)?;
+            let map: BTreeMap<String, String> = pairs.into_iter().collect();
+            Ok(json!({ "ids": map }))
+        }
+        _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unknown ids method")),
     }
+}
+
+fn exec_secrets(
+    secrets: &SecretsStore,
+    wk: &WorkerKey,
+    method: &str,
+    params: &Value,
+) -> std::result::Result<Value, RpcError> {
+    match method {
+        "host.secrets.get" => {
+            let key = req_str_param(params, "key")?;
+            let val = secrets.get(wk, &key).map_err(cap_err)?;
+            Ok(json!({ "value": val }))
+        }
+        "host.secrets.set" => {
+            let key = req_str_param(params, "key")?;
+            let value = req_str_param(params, "value")?;
+            secrets.set(wk, &key, &value).map_err(cap_err)?;
+            Ok(json!({ "ok": true }))
+        }
+        "host.secrets.delete" => {
+            let key = req_str_param(params, "key")?;
+            let deleted = secrets.delete(wk, &key).map_err(cap_err)?;
+            Ok(json!({ "deleted": deleted }))
+        }
+        "host.secrets.list" => {
+            let keys = secrets.list_keys(wk).map_err(cap_err)?;
+            Ok(json!({ "keys": keys }))
+        }
+        "host.secrets.has" => {
+            let key = req_str_param(params, "key")?;
+            let present = secrets.has(wk, &key).map_err(cap_err)?;
+            Ok(json!({ "has": present }))
+        }
+        _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unknown secrets method")),
+    }
+}
+
+fn exec_fs(
+    fs: &ConfinedFsCapability,
+    granted: &[String],
+    method: &str,
+    params: &Value,
+) -> std::result::Result<Value, RpcError> {
+    match method {
+        "host.fs.read" => {
+            let root = PathBuf::from(req_str_param(params, "root")?);
+            let rel = PathBuf::from(req_str_param(params, "path")?);
+            let encoding = params.get("encoding").and_then(Value::as_str);
+            let res = fs
+                .read_file(granted, &root, &rel, encoding)
+                .map_err(cap_err)?;
+            serde_json::to_value(res)
+                .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("serialize fs.read: {e}")))
+        }
+        "host.fs.list" => {
+            let root = PathBuf::from(req_str_param(params, "root")?);
+            let rel = PathBuf::from(params.get("path").and_then(Value::as_str).unwrap_or(""));
+            let entries = fs.list_dir(granted, &root, &rel).map_err(cap_err)?;
+            Ok(json!({ "entries": entries }))
+        }
+        "host.fs.stat" => {
+            let root = PathBuf::from(req_str_param(params, "root")?);
+            let rel = PathBuf::from(req_str_param(params, "path")?);
+            let stat = fs.stat(granted, &root, &rel).map_err(cap_err)?;
+            serde_json::to_value(stat)
+                .map_err(|e| rpc_err(ERR_CAPABILITY_FAILED, format!("serialize fs.stat: {e}")))
+        }
+        _ => Err(rpc_err(ERR_METHOD_NOT_FOUND, "unknown fs method")),
+    }
+}
+
+fn cap_err(err: anyhow::Error) -> RpcError {
+    rpc_err(ERR_CAPABILITY_FAILED, format!("{err:#}"))
 }
 
 fn req_str_param(params: &Value, field: &str) -> std::result::Result<String, RpcError> {

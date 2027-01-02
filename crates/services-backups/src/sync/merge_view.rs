@@ -379,6 +379,13 @@ pub fn shared_overrides(o: &GameOverrides) -> Option<GameOverrides> {
         preview_audio: None,
         preview_audio_main_track: None,
         hide_from_home: o.hide_from_home,
+        sort_title: o.sort_title.clone(),
+        description: o.description.clone(),
+        release_date: o.release_date.clone(),
+        series: o.series.clone(),
+        themes: o.themes.clone(),
+        critic_score: o.critic_score,
+        age_ratings: o.age_ratings.clone(),
     };
     (!shared.is_empty()).then_some(shared)
 }
@@ -411,6 +418,13 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         preview_audio: local.preview_audio.clone(),
         preview_audio_main_track: local.preview_audio_main_track.clone(),
         hide_from_home: shared.hide_from_home,
+        sort_title: shared.sort_title,
+        description: shared.description,
+        release_date: shared.release_date,
+        series: shared.series,
+        themes: shared.themes,
+        critic_score: shared.critic_score,
+        age_ratings: shared.age_ratings,
     }
 }
 
@@ -451,6 +465,13 @@ fn keep_all_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverr
         preview_audio: local.preview_audio.clone(),
         preview_audio_main_track: local.preview_audio_main_track.clone(),
         hide_from_home: shared.hide_from_home,
+        sort_title: shared.sort_title,
+        description: shared.description,
+        release_date: shared.release_date,
+        series: shared.series,
+        themes: shared.themes,
+        critic_score: shared.critic_score,
+        age_ratings: shared.age_ratings,
     }
 }
 
@@ -485,6 +506,13 @@ fn overrides_without_local_art(
         let loc = local.get(key);
         let merged = GameOverrides {
             title: loc.and_then(|o| o.title.clone()),
+            sort_title: loc.and_then(|o| o.sort_title.clone()),
+            description: loc.and_then(|o| o.description.clone()),
+            release_date: loc.and_then(|o| o.release_date.clone()),
+            series: loc.and_then(|o| o.series.clone()),
+            themes: loc.and_then(|o| o.themes.clone()),
+            critic_score: loc.and_then(|o| o.critic_score),
+            age_ratings: loc.and_then(|o| o.age_ratings.clone()),
             art_cover: prev.and_then(|o| o.art_cover.clone()),
             art_square: prev.and_then(|o| o.art_square.clone()),
             art_wide: prev.and_then(|o| o.art_wide.clone()),

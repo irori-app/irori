@@ -85,6 +85,14 @@ impl SecretsStore {
         Ok(removed)
     }
 
+    /// True when `key` exists for `(worker.ext_id, worker.slot_id)`.
+    pub fn has(&self, worker: &WorkerKey, key: &str) -> Result<bool> {
+        validate_secret_key(key)?;
+        let _guard = self.io_lock.lock();
+        let envelope = self.read_envelope(worker)?;
+        Ok(envelope.entries.contains_key(key))
+    }
+
     /// List sorted secret key names for `(worker.ext_id, worker.slot_id)`.
     /// Never returns secret values.
     pub fn list_keys(&self, worker: &WorkerKey) -> Result<Vec<String>> {

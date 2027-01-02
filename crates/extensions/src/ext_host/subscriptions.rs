@@ -17,13 +17,35 @@ impl ExtensionManifest {
     pub fn permits_event(&self, event: &str) -> bool {
         let p = &self.permissions;
         match event {
-            "metadata.resolve" | "collection.filter" => p.library_read,
-            "artwork.search" | "feed.items" => !p.hosts.is_empty(),
-            "launch.before" => p.pre_launch_hook,
-            name if irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name) => {
-                p.game_events && p.library_read
+            "metadata.resolve" | "metadata.find" | "metadata.fetch" | "metadata.test"
+            | "collection.filter" => {
+                p.has_library_read(irori_addon_options::LibraryReadScope::Games)
             }
+            "artwork.search" | "feed.items" => !p.hosts.is_empty(),
+            "launch.before" | "launch.after" => p.can_hook_launch(),
+            "background.tick" => p.background.every_secs.is_some(),
+            "background.playing" => p.background.playing_secs.is_some(),
+            "command.run" | "search.query" => true,
+            "game.started" | "game.stopped" | "session.recorded" => p.can_observe_launch(),
+            name if irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name) => {
+                p.game_events && p.has_library_read(irori_addon_options::LibraryReadScope::Games)
+            }
+            "library.loaded"
+            | "games.changed"
+            | "game.status_changed"
+            | "game.uninstalled"
+            | "achievement.unlocked"
+            | "selection.changed" => {
+                p.has_library_read(irori_addon_options::LibraryReadScope::Games)
+            }
+            "downloads.changed" => p.downloads_read,
+            "view.changed" => p.ui.desktop,
+            "uri" => p.contributes_uri,
+            "peer.data_changed" => !p.extensions.read.is_empty(),
+            "ext.topic" => !p.extensions.topics.is_empty(),
+            "startup" | "shutdown" | "settings.changed" | "mode.changed" | "page.changed" => true,
             "ui.slot" | "ui.action" => !p.ui_slots.is_empty(),
+            "ui.surface" => !p.ui_slots.is_empty() || p.ui.desktop || p.ui.layout,
             other => other.starts_with("store.") && p.store_adapter,
         }
     }
@@ -32,22 +54,27 @@ impl ExtensionManifest {
         let mut keys = Vec::new();
         for event in [
             "metadata.resolve",
+            "metadata.find",
+            "metadata.fetch",
+            "metadata.test",
             "collection.filter",
             "artwork.search",
             "feed.items",
             "launch.before",
+            "launch.after",
+            "background.tick",
+            "background.playing",
+            "command.run",
+            "search.query",
         ] {
             if self.events.accepts(event) && self.permits_event(event) {
                 keys.push(event.to_owned());
             }
         }
-        if self.permissions.game_events && self.permissions.library_read {
-            keys.extend(
-                irori_helper_ipc::extension_events::GAME_EVENTS
-                    .into_iter()
-                    .filter(|name| self.events.accepts(name))
-                    .map(str::to_owned),
-            );
+        for name in irori_helper_ipc::extension_events::LIVE_EVENTS {
+            if self.events.accepts(name) && self.permits_event(name) {
+                keys.push(name.to_owned());
+            }
         }
         for event in ["ui.slot", "ui.action"] {
             if self.events.accepts(event) {

@@ -2,6 +2,7 @@ use super::*;
 use crate::{DownloadItem, DownloadKind, DownloadState};
 use irori_core::{GameId, GameInfo, Runner, UpdateRequest};
 use irori_extensions::WorkerKey;
+use serde_json::json;
 use std::sync::Arc;
 
 fn request() -> ReverseRpcContext {
@@ -134,6 +135,91 @@ fn only_visible_items_and_granted_queue_operations_are_available() {
     assert!(!b.downloads.lock().paused);
     ctx.manifest.permissions.library_read = false;
     assert!(rt.block_on(dispatch(b.clone(), ctx, pause, args)).is_err());
+    let mut q = b.downloads.lock();
+    q.active.clear();
+    q.running = None;
+    q.paused = false;
+    q.save();
+}
+
+#[test]
+fn own_pause_auto_resumes_on_disable_and_enforces_6_per_min_cap() {
+    crate::tests::isolate_paths();
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    assert!(
+        b.runtime()
+            .block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(3)))
+    );
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "77".into(),
+            title: "Visible".into(),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    *b.library.write() = Arc::new(crate::LibrarySnapshot::new(
+        1,
+        crate::copies::Grouped {
+            entries: vec![game],
+            ..Default::default()
+        },
+        Default::default(),
+    ));
+    {
+        let mut q = b.downloads.lock();
+        q.active = vec![queued("77")];
+        q.paused = false;
+        q.running = Some(crate::downloads::Running {
+            id: GameId::new(Runner::Steam, "77"),
+            cancel: irori_core::CancellationToken::new(),
+            stop: None,
+            done: tokio::sync::watch::channel(false).0,
+        });
+    }
+    let mut ctx = request();
+    ctx.manifest.permissions.downloads_control = true;
+    let rt = b.runtime();
+    let p = rt
+        .block_on(dispatch(
+            b.clone(),
+            ctx.clone(),
+            "host.downloads.pause",
+            json!({}),
+        ))
+        .unwrap();
+    assert_eq!(p["paused"], true);
+    let list = rt
+        .block_on(dispatch(
+            b.clone(),
+            ctx.clone(),
+            "host.downloads.list",
+            json!({}),
+        ))
+        .unwrap();
+    assert_eq!(list["own_pause"], true);
+
+    // Disabling the extension releases its pause and auto-resumes the queue.
+    release_extension_pause(&b, "community.queue");
+    assert!(!b.downloads.lock().paused);
+
+    // 5 more control calls succeed (total 6/min), 7th is rate-limited.
+    for _ in 0..5 {
+        let _ = rt
+            .block_on(dispatch(
+                b.clone(),
+                ctx.clone(),
+                "host.downloads.pause",
+                json!({}),
+            ))
+            .unwrap();
+    }
+    let err = rt
+        .block_on(dispatch(b.clone(), ctx, "host.downloads.pause", json!({})))
+        .unwrap_err();
+    assert!(err.to_string().contains("6/min"), "unexpected err: {err:#}");
+
     let mut q = b.downloads.lock();
     q.active.clear();
     q.running = None;

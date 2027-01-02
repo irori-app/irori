@@ -20,15 +20,7 @@ impl super::ExtHostManager {
         {
             return false;
         }
-        if matches!(
-            method,
-            "host.library.list"
-                | "host.library.get"
-                | "host.collections.list"
-                | "host.achievements.list"
-                | "host.sessions.list"
-                | "host.downloads.list"
-        ) {
+        if crate::host_api::library::is_read_only_library_method(method) {
             return true;
         }
         if self.pool.dev_session_grant(id).is_some() {

@@ -605,7 +605,7 @@ pub(crate) fn validate_manifest_basics(manifest: &ExtensionManifest) -> Result<(
     }
     manifest.validate_commands()?;
     let p = &manifest.permissions;
-    if !p.library_read
+    if !p.has_library_read(irori_addon_options::LibraryReadScope::Games)
         && (p.library_write
             || p.collections_read
             || p.collections_write
@@ -619,6 +619,7 @@ pub(crate) fn validate_manifest_basics(manifest: &ExtensionManifest) -> Result<(
     {
         bail!("data and game event permissions require library_read");
     }
+    p.validate_extended()?;
     manifest.validate_peers()?;
     for event in manifest.events.declared() {
         if !manifest.permits_event(event) {
@@ -750,6 +751,30 @@ fn summarize_permissions(p: &ExtensionPermissions) -> Vec<String> {
             "Launch external URI schemes: {}",
             p.launch_uri_schemes.join(", ")
         ));
+    }
+    if p.launch.veto {
+        out.push("Cancel game launches before start".into());
+    }
+    if p.launch.control {
+        out.push("Start, stop, install, or uninstall games on click".into());
+    }
+    if p.background.every_secs.is_some() || p.background.playing_secs.is_some() {
+        out.push("Run scheduled background tasks".into());
+    }
+    if !p.extensions.run.is_empty() {
+        out.push(format!(
+            "Invoke exposed commands on: {}",
+            p.extensions.run.join(", ")
+        ));
+    }
+    if !p.extensions.read.is_empty() {
+        out.push(format!(
+            "Read exposed data from: {}",
+            p.extensions.read.join(", ")
+        ));
+    }
+    if p.system_hardware {
+        out.push("Read anonymous OS, CPU, RAM, and GPU summary".into());
     }
     out
 }

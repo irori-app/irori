@@ -1,10 +1,11 @@
 //! Per-extension isolated async QuickJS runtime (`AsyncRuntime` +
 //! `AsyncContext`) with memory (32 MiB / 64 MiB for `store_adapter`), stack
-//! (512 KiB), bundle (2 MiB), total execution deadline + atomic synchronous
-//! interrupt enforcement, and async reverse-RPC bridging back to the host.
+//! (512 KiB), bundle (2 MiB), turn-budget + total execution deadline + atomic
+//! synchronous interrupt enforcement, bounded `setTimeout`, and async
+//! reverse-RPC bridging back to the host.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use irori_helper_ipc::multiplex::{ReverseRpcLimiter, RpcClient};
 use rquickjs::{AsyncContext, AsyncRuntime, Ctx, Exception, Function, Persistent, Promise};
 use serde_json::Value;
+use tokio::sync::Notify;
 
 #[cfg(test)]
 use crate::manifest::{DEFAULT_MEMORY_LIMIT_BYTES, STORE_ADAPTER_MEMORY_LIMIT_BYTES};
@@ -27,26 +29,156 @@ pub const DATA_HOOK_TIMEOUT_MS: u64 = 5_000;
 pub const MAX_HOOK_TIMEOUT_MS: u64 = 30_000;
 /// Maximum JavaScript bundle size accepted by `load_extension` (2 MiB).
 pub const MAX_BUNDLE_BYTES: usize = 2 * 1024 * 1024;
+/// Synchronous JS turn budget for UI hooks (50 ms).
+pub const UI_TURN_BUDGET_MS: u64 = 50;
+/// Synchronous JS turn budget for command/event/data hooks (500 ms).
+pub const COMMAND_TURN_BUDGET_MS: u64 = 500;
+/// Minimum allowed `setTimeout` delay (100 ms).
+pub const MIN_TIMER_DELAY_MS: u64 = 100;
+/// Maximum concurrent timers per invocation (32).
+pub const MAX_ACTIVE_TIMERS: usize = 32;
+
+const PRELUDE_JS: &str = include_str!("prelude.js");
+
+/// Tracks synchronous JS CPU turn budget, pausing while awaiting host RPC or timers.
+struct TurnClock {
+    budget: Duration,
+    state: Mutex<TurnClockState>,
+}
+
+struct TurnClockState {
+    paused: u32,
+    turn_started: Instant,
+}
+
+impl TurnClock {
+    fn new(budget: Duration) -> Self {
+        Self {
+            budget,
+            state: Mutex::new(TurnClockState {
+                paused: 0,
+                turn_started: Instant::now(),
+            }),
+        }
+    }
+
+    fn pause(&self) {
+        let mut s = lock_unpoisoned(&self.state);
+        s.paused = s.paused.saturating_add(1);
+    }
+
+    fn resume(&self) {
+        let mut s = lock_unpoisoned(&self.state);
+        s.paused = s.paused.saturating_sub(1);
+        if s.paused == 0 {
+            s.turn_started = Instant::now();
+        }
+    }
+
+    fn exceeded(&self, now: Instant) -> bool {
+        let s = lock_unpoisoned(&self.state);
+        s.paused == 0 && now.saturating_duration_since(s.turn_started) >= self.budget
+    }
+}
+
+struct TurnPauseGuard(Arc<TurnClock>);
+
+impl TurnPauseGuard {
+    fn enter(clock: Arc<TurnClock>) -> Self {
+        clock.pause();
+        Self(clock)
+    }
+}
+
+impl Drop for TurnPauseGuard {
+    fn drop(&mut self) {
+        self.0.resume();
+    }
+}
+
+#[derive(Default)]
+struct TimerTable {
+    next_id: AtomicU32,
+    cancelled: Mutex<HashMap<u32, Arc<Notify>>>,
+    invocation_cancelled: AtomicBool,
+}
+
+impl TimerTable {
+    fn register(&self) -> std::result::Result<(u32, Arc<Notify>), &'static str> {
+        let mut map = lock_unpoisoned(&self.cancelled);
+        if map.len() >= MAX_ACTIVE_TIMERS {
+            return Err("maximum active setTimeout timers (32) exceeded");
+        }
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let notify = Arc::new(Notify::new());
+        map.insert(id, Arc::clone(&notify));
+        Ok((id, notify))
+    }
+
+    fn cancel(&self, id: u32) {
+        if let Some(notify) = lock_unpoisoned(&self.cancelled).remove(&id) {
+            notify.notify_waiters();
+        }
+    }
+
+    fn finish(&self, id: u32) {
+        lock_unpoisoned(&self.cancelled).remove(&id);
+    }
+
+    fn cancel_all(&self) {
+        self.invocation_cancelled.store(true, Ordering::Release);
+        let entries: Vec<Arc<Notify>> = lock_unpoisoned(&self.cancelled)
+            .drain()
+            .map(|(_, n)| n)
+            .collect();
+        for notify in entries {
+            notify.notify_waiters();
+        }
+    }
+
+    fn is_aborted(&self, id: u32) -> bool {
+        self.invocation_cancelled.load(Ordering::Acquire)
+            || !lock_unpoisoned(&self.cancelled).contains_key(&id)
+    }
+}
 
 #[derive(Clone)]
 struct ActiveInvocation {
     invocation_id: String,
     deadline_at: Instant,
     interrupt_flag: Arc<AtomicBool>,
+    turn_clock: Arc<TurnClock>,
+    timers: Arc<TimerTable>,
     limiter: ReverseRpcLimiter,
 }
+
+type PersistentFn = Persistent<Function<'static>>;
 
 struct LoadedExtension {
     observed: Arc<AtomicU8>,
     manifest: ExtensionManifest,
-    #[cfg(test)]
-    memory_limit: usize,
     // Declared before `context` and `runtime` so the persistent JS function
     // handle drops before its owning QuickJS context/runtime.
-    dispatcher: Persistent<Function<'static>>,
+    dispatcher: PersistentFn,
     context: AsyncContext,
     runtime: AsyncRuntime,
     active_invocation: Arc<Mutex<Option<ActiveInvocation>>>,
+}
+
+#[derive(Default)]
+struct TestMemoryLimits {
+    #[cfg(test)]
+    map: HashMap<String, usize>,
+}
+
+impl TestMemoryLimits {
+    #[cfg(test)]
+    fn record(&mut self, id: &str, bytes: usize) {
+        self.map.insert(id.to_owned(), bytes);
+    }
+
+    #[cfg(not(test))]
+    fn record(&mut self, _id: &str, _bytes: usize) {}
 }
 
 /// Manages isolated async QuickJS runtimes keyed by extension ID. Each
@@ -58,6 +190,7 @@ pub struct ExtensionRegistry {
     rpc_client: Option<RpcClient>,
     shutdown_flag: Arc<AtomicBool>,
     extensions: HashMap<String, LoadedExtension>,
+    memory_limits: TestMemoryLimits,
 }
 
 impl Default for ExtensionRegistry {
@@ -74,6 +207,7 @@ impl ExtensionRegistry {
             rpc_client: None,
             shutdown_flag: Arc::new(AtomicBool::new(false)),
             extensions: HashMap::new(),
+            memory_limits: TestMemoryLimits::default(),
         }
     }
 
@@ -92,7 +226,7 @@ impl ExtensionRegistry {
 
     #[cfg(test)]
     pub fn memory_limit_for(&self, id: &str) -> Option<usize> {
-        self.extensions.get(id).map(|e| e.memory_limit)
+        self.memory_limits.map.get(id).copied()
     }
 
     /// Create a fresh async QuickJS runtime for `manifest` and evaluate its JS
@@ -124,7 +258,14 @@ impl ExtensionRegistry {
 
         let active_invocation: Arc<Mutex<Option<ActiveInvocation>>> = Arc::new(Mutex::new(None));
         let deadline_at = Instant::now() + Duration::from_millis(DATA_HOOK_TIMEOUT_MS);
-        let timed_out = arm_deadline(&runtime, deadline_at, self.shutdown_flag.clone()).await;
+        let load_clock = Arc::new(TurnClock::new(Duration::from_millis(DATA_HOOK_TIMEOUT_MS)));
+        let (timed_out, _) = arm_deadline(
+            &runtime,
+            deadline_at,
+            load_clock,
+            self.shutdown_flag.clone(),
+        )
+        .await;
 
         let rpc_client = self.rpc_client.clone();
         let active_for_host = active_invocation.clone();
@@ -133,13 +274,26 @@ impl ExtensionRegistry {
 
         let observed = Arc::new(AtomicU8::new(0));
         let eval_res = context
-            .with(|ctx| -> Result<Persistent<Function<'static>>> {
+            .with(|ctx| -> Result<PersistentFn> {
                 // Transfer data before running any addon code. No interpolation
                 // into the script, and no temporary global visible to the addon.
                 ctx.globals().set("__irori_settings_json", settings_json)?;
-                let host_call =
-                    make_host_bridge(&ctx, rpc_client, active_for_host, shutdown_for_host)?;
-                eval_prelude_and_bundle(&ctx, host_call, &bundle_owned, observed.clone())
+                let host_call = make_host_bridge(
+                    &ctx,
+                    rpc_client,
+                    active_for_host.clone(),
+                    shutdown_for_host.clone(),
+                )?;
+                let (set_timeout, clear_timeout) =
+                    make_timer_bridge(&ctx, active_for_host, shutdown_for_host)?;
+                eval_prelude_and_bundle(
+                    &ctx,
+                    host_call,
+                    set_timeout,
+                    clear_timeout,
+                    &bundle_owned,
+                    observed.clone(),
+                )
             })
             .await;
 
@@ -153,13 +307,12 @@ impl ExtensionRegistry {
         let dispatcher = eval_res?;
 
         let id = manifest.id.clone();
+        self.memory_limits.record(&id, memory_limit);
         self.extensions.insert(
             id,
             LoadedExtension {
                 observed,
                 manifest,
-                #[cfg(test)]
-                memory_limit,
                 dispatcher,
                 context,
                 runtime,
@@ -180,9 +333,9 @@ impl ExtensionRegistry {
     }
 
     /// Invoke a sync or async registered hook on extension `id` after verifying
-    /// default-deny permissions, enforcing both the total execution deadline
-    /// and the atomic synchronous interrupt flag, and supporting awaited host
-    /// reverse-RPC calls.
+    /// default-deny permissions, enforcing both the synchronous turn budget and
+    /// total wall-clock deadline, and supporting awaited host reverse-RPC calls
+    /// and bounded `setTimeout` timers.
     pub async fn invoke_hook(
         &self,
         id: &str,
@@ -198,24 +351,40 @@ impl ExtensionRegistry {
             .ok_or_else(|| anyhow!("extension '{id}' is not loaded"))?;
         ext.manifest.authorize_hook(hook, requested_slot.as_ref())?;
 
-        let default_ms = if matches!(hook, "ui.slot" | "ui.action") {
+        let is_ui_hook = matches!(hook, "ui.slot" | "ui.action" | "ui.surface");
+        let default_ms = if is_ui_hook {
             UI_HOOK_TIMEOUT_MS
         } else {
             DATA_HOOK_TIMEOUT_MS
         };
         let deadline =
             Duration::from_millis(timeout_ms.unwrap_or(default_ms).min(MAX_HOOK_TIMEOUT_MS));
+        let turn_ms = if is_ui_hook {
+            UI_TURN_BUDGET_MS
+        } else {
+            COMMAND_TURN_BUDGET_MS
+        };
+        let turn_clock = Arc::new(TurnClock::new(Duration::from_millis(turn_ms).min(deadline)));
         let deadline_at = Instant::now() + deadline;
         let payload_json = serde_json::to_string(payload).context("encoding hook payload")?;
 
-        let timed_out = arm_deadline(&ext.runtime, deadline_at, self.shutdown_flag.clone()).await;
+        let (timed_out, turn_tripped) = arm_deadline(
+            &ext.runtime,
+            deadline_at,
+            turn_clock.clone(),
+            self.shutdown_flag.clone(),
+        )
+        .await;
         let inv_id = invocation_id.unwrap_or("default").to_owned();
+        let timers = Arc::new(TimerTable::default());
         let _inv_guard = ActiveInvocationGuard::enter(
             ext.active_invocation.clone(),
             ActiveInvocation {
                 invocation_id: inv_id,
                 deadline_at,
                 interrupt_flag: timed_out.clone(),
+                turn_clock,
+                timers: timers.clone(),
                 limiter: ReverseRpcLimiter::default(),
             },
         );
@@ -257,6 +426,7 @@ impl ExtensionRegistry {
             }
         };
 
+        timers.cancel_all();
         ext.runtime.set_interrupt_handler(None).await;
 
         match outcome {
@@ -268,6 +438,9 @@ impl ExtensionRegistry {
             ExecOutcome::Finished(res) => {
                 if self.shutdown_flag.load(Ordering::Acquire) {
                     bail!("extension host shutting down during hook '{hook}'");
+                }
+                if turn_tripped.load(Ordering::Acquire) {
+                    bail!("extension '{id}' hook '{hook}' exceeded {turn_ms} ms turn budget");
                 }
                 if timed_out.load(Ordering::Acquire) {
                     bail!(
@@ -306,22 +479,80 @@ enum ExecOutcome {
 
 struct ActiveInvocationGuard {
     slot: Arc<Mutex<Option<ActiveInvocation>>>,
+    timers: Arc<TimerTable>,
 }
 
 impl ActiveInvocationGuard {
     fn enter(slot: Arc<Mutex<Option<ActiveInvocation>>>, inv: ActiveInvocation) -> Self {
+        let timers = inv.timers.clone();
         let mut guard = lock_unpoisoned(&slot);
         *guard = Some(inv);
         drop(guard);
-        Self { slot }
+        Self { slot, timers }
     }
 }
 
 impl Drop for ActiveInvocationGuard {
     fn drop(&mut self) {
+        self.timers.cancel_all();
         let mut guard = lock_unpoisoned(&self.slot);
         *guard = None;
     }
+}
+
+fn make_timer_bridge<'js>(
+    ctx: &Ctx<'js>,
+    active_invocation: Arc<Mutex<Option<ActiveInvocation>>>,
+    shutdown_flag: Arc<AtomicBool>,
+) -> Result<(Function<'js>, Function<'js>)> {
+    let active_set = active_invocation.clone();
+    let set_timeout = Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'js>, callback: Function<'js>, delay_ms: u64| -> rquickjs::Result<u32> {
+            let inv = lock_unpoisoned(&active_set).clone().ok_or_else(|| {
+                Exception::throw_message(&ctx, "setTimeout is only permitted during hook execution")
+            })?;
+            let (id, cancel_notify) = inv
+                .timers
+                .register()
+                .map_err(|msg| Exception::throw_range(&ctx, msg))?;
+            let delay = Duration::from_millis(delay_ms.max(MIN_TIMER_DELAY_MS));
+            let shutdown = shutdown_flag.clone();
+            ctx.spawn(async move {
+                let _pause = TurnPauseGuard::enter(inv.turn_clock.clone());
+                let sleep = tokio::time::sleep(delay);
+                let notified = cancel_notify.notified();
+                tokio::select! {
+                    biased;
+                    () = notified => {}
+                    () = sleep => {}
+                }
+                drop(_pause);
+                if shutdown.load(Ordering::Acquire)
+                    || inv.interrupt_flag.load(Ordering::Acquire)
+                    || inv.timers.is_aborted(id)
+                {
+                    inv.timers.finish(id);
+                    return;
+                }
+                inv.timers.finish(id);
+                if let Err(e) = callback.call::<_, ()>(()) {
+                    tracing::debug!("setTimeout callback failed: {e}");
+                }
+            });
+            Ok(id)
+        },
+    )
+    .map_err(|e| format_js_error(ctx, e))?;
+
+    let clear_timeout = Function::new(ctx.clone(), move |id: u32| {
+        if let Some(inv) = lock_unpoisoned(&active_invocation).clone() {
+            inv.timers.cancel(id);
+        }
+    })
+    .map_err(|e| format_js_error(ctx, e))?;
+
+    Ok((set_timeout, clear_timeout))
 }
 
 fn make_host_bridge<'js>(
@@ -409,6 +640,7 @@ async fn perform_reverse_rpc(
         Value::String(inv.invocation_id.clone()),
     );
 
+    let _pause = TurnPauseGuard::enter(inv.turn_clock.clone());
     let value = client
         .call(&method, params, remaining)
         .await
@@ -419,56 +651,12 @@ async fn perform_reverse_rpc(
 fn eval_prelude_and_bundle<'js>(
     ctx: &Ctx<'js>,
     host_call: Function<'js>,
+    set_timeout: Function<'js>,
+    clear_timeout: Function<'js>,
     bundle: &str,
     observed: Arc<AtomicU8>,
-) -> Result<Persistent<Function<'static>>> {
-    // Capture `JSON.parse`, `JSON.stringify`, the hook registry, and the host
-    // bridge inside a closure before untrusted extension code runs so
-    // monkey-patching `globalThis.JSON` or `globalThis.__irori_*` cannot tamper
-    // with dispatch or reverse-RPC serialization.
-    let prelude_factory = r#"
-        (function(__hostCall, __record) {
-            const __hooks = Object.create(null);
-            const __jsonParse = JSON.parse;
-            const __jsonStringify = JSON.stringify;
-            const settings = Object.assign(Object.create(null), __jsonParse(globalThis.__irori_settings_json));
-            delete globalThis.__irori_settings_json;
-            globalThis.irori = Object.freeze({
-                settings: Object.freeze(settings),
-                capabilities() {
-                    return Object.freeze({ api: 1, collectionValues: true, paletteSearch: true, desktopReview: true });
-                },
-                registerHook(name, fn) {
-                    if (typeof name !== 'string' || typeof fn !== 'function') {
-                        throw new TypeError('registerHook(name, fn) requires a string and function');
-                    }
-                    __hooks[name] = fn;
-                    if (name.length <= 32) __record(name);
-                },
-                async callHost(method, params) {
-                    if (typeof method !== 'string' || method.length === 0) {
-                        throw new TypeError('callHost(method, params) requires a non-empty method string');
-                    }
-                    const payload = __jsonStringify(params === undefined ? {} : params);
-                    const raw = await __hostCall(method, payload);
-                    return __jsonParse(raw);
-                }
-            });
-            return async function(hook, payloadJson) {
-                const fn = __hooks[hook];
-                if (typeof fn !== 'function') {
-                    return "null";
-                }
-                const payload = __jsonParse(payloadJson);
-                const out = await fn(payload);
-                const encoded = __jsonStringify(out === undefined ? null : out);
-                return encoded === undefined ? "null" : encoded;
-            };
-        })
-    "#;
-    let init: Function<'js> = ctx
-        .eval(prelude_factory)
-        .map_err(|e| format_js_error(ctx, e))?;
+) -> Result<PersistentFn> {
+    let init: Function<'js> = ctx.eval(PRELUDE_JS).map_err(|e| format_js_error(ctx, e))?;
     // No enumeration or serialization of attacker-controlled names. Record
     // registrations even when made by an async callback after initial load.
     let record = Function::new(ctx.clone(), move |name: rquickjs::String<'js>| {
@@ -481,7 +669,7 @@ fn eval_prelude_and_bundle<'js>(
     })
     .map_err(|e| format_js_error(ctx, e))?;
     let dispatch: Function<'js> = init
-        .call((host_call, record))
+        .call((host_call, record, set_timeout, clear_timeout))
         .map_err(|e| format_js_error(ctx, e))?;
     let persistent = Persistent::save(ctx, dispatch);
     ctx.eval::<(), _>(bundle)
@@ -492,24 +680,33 @@ fn eval_prelude_and_bundle<'js>(
 async fn arm_deadline(
     runtime: &AsyncRuntime,
     deadline: Instant,
+    turn_clock: Arc<TurnClock>,
     shutdown_flag: Arc<AtomicBool>,
-) -> Arc<AtomicBool> {
+) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
     let tripped = Arc::new(AtomicBool::new(false));
+    let turn_tripped = Arc::new(AtomicBool::new(false));
     let tripped_cb = tripped.clone();
+    let turn_cb = turn_tripped.clone();
     runtime
         .set_interrupt_handler(Some(Box::new(move || {
-            if shutdown_flag.load(Ordering::Acquire)
-                || tripped_cb.load(Ordering::Acquire)
-                || Instant::now() >= deadline
-            {
+            let now = Instant::now();
+            if shutdown_flag.load(Ordering::Acquire) || tripped_cb.load(Ordering::Acquire) {
                 tripped_cb.store(true, Ordering::Release);
-                true
-            } else {
-                false
+                return true;
             }
+            if now >= deadline {
+                tripped_cb.store(true, Ordering::Release);
+                return true;
+            }
+            if turn_clock.exceeded(now) {
+                turn_cb.store(true, Ordering::Release);
+                tripped_cb.store(true, Ordering::Release);
+                return true;
+            }
+            false
         })))
         .await;
-    tripped
+    (tripped, turn_tripped)
 }
 
 fn format_js_error(ctx: &Ctx<'_>, err: rquickjs::Error) -> anyhow::Error {

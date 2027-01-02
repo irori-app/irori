@@ -160,6 +160,160 @@ impl KvStore {
         Ok(out)
     }
 
+    pub fn game_get(&self, worker: &WorkerKey, game_key: &str, k: &str) -> Result<Option<String>> {
+        validate_key(game_key)?;
+        validate_key(k)?;
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        conn.query_row(
+            "SELECT v FROM game_kv WHERE game_key = ?1 AND k = ?2",
+            params![game_key, k],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .context("read host.storage.game entry")
+    }
+
+    pub fn game_set(&self, worker: &WorkerKey, game_key: &str, k: &str, v: &str) -> Result<()> {
+        validate_key(game_key)?;
+        validate_key(k)?;
+        if v.len() > MAX_KV_VALUE_BYTES {
+            bail!("host.storage.game value exceeds {MAX_KV_VALUE_BYTES} byte limit");
+        }
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        conn.execute(
+            "INSERT INTO game_kv (game_key, k, v) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(game_key, k) DO UPDATE SET v = excluded.v",
+            params![game_key, k, v],
+        )
+        .context("write host.storage.game entry")?;
+        Ok(())
+    }
+
+    pub fn game_delete(&self, worker: &WorkerKey, game_key: &str, k: &str) -> Result<bool> {
+        validate_key(game_key)?;
+        validate_key(k)?;
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        let rows = conn
+            .execute(
+                "DELETE FROM game_kv WHERE game_key = ?1 AND k = ?2",
+                params![game_key, k],
+            )
+            .context("delete host.storage.game entry")?;
+        Ok(rows > 0)
+    }
+
+    pub fn game_list(
+        &self,
+        worker: &WorkerKey,
+        game_key: &str,
+        prefix: Option<&str>,
+    ) -> Result<Vec<String>> {
+        validate_key(game_key)?;
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        let mut stmt = conn
+            .prepare("SELECT k FROM game_kv WHERE game_key = ?1 ORDER BY k ASC")
+            .context("prepare host.storage.game list query")?;
+        let rows = stmt
+            .query_map(params![game_key], |row| row.get::<_, String>(0))
+            .context("query host.storage.game keys")?;
+        let mut out = Vec::new();
+        for row in rows {
+            let key = row.context("decode host.storage.game key")?;
+            if let Some(p) = prefix
+                && !key.starts_with(p)
+            {
+                continue;
+            }
+            out.push(key);
+            if out.len() >= MAX_KV_LIST_KEYS {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn id_get(&self, worker: &WorkerKey, game_key: &str) -> Result<Option<String>> {
+        validate_key(game_key)?;
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        conn.query_row(
+            "SELECT ext_id FROM ext_ids WHERE game_key = ?1",
+            params![game_key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .context("read host.ids entry")
+    }
+
+    pub fn id_set(&self, worker: &WorkerKey, game_key: &str, external_id: &str) -> Result<()> {
+        validate_key(game_key)?;
+        validate_key(external_id)?;
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        conn.execute(
+            "INSERT INTO ext_ids (game_key, ext_id) VALUES (?1, ?2) \
+             ON CONFLICT(game_key) DO UPDATE SET ext_id = excluded.ext_id",
+            params![game_key, external_id],
+        )
+        .context("write host.ids entry")?;
+        Ok(())
+    }
+
+    pub fn id_delete(&self, worker: &WorkerKey, game_key: &str) -> Result<bool> {
+        validate_key(game_key)?;
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        let rows = conn
+            .execute("DELETE FROM ext_ids WHERE game_key = ?1", params![game_key])
+            .context("delete host.ids entry")?;
+        Ok(rows > 0)
+    }
+
+    pub fn id_find(&self, worker: &WorkerKey, external_id: &str) -> Result<Vec<String>> {
+        validate_key(external_id)?;
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        let mut stmt = conn
+            .prepare("SELECT game_key FROM ext_ids WHERE ext_id = ?1 ORDER BY game_key ASC")
+            .context("prepare host.ids find query")?;
+        let rows = stmt
+            .query_map(params![external_id], |row| row.get::<_, String>(0))
+            .context("query host.ids find")?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.context("decode host.ids game_key")?);
+            if out.len() >= MAX_KV_LIST_KEYS {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn id_list(&self, worker: &WorkerKey) -> Result<Vec<(String, String)>> {
+        let mut conns = self.conns.lock();
+        let conn = self.get_or_open(&mut conns, worker)?;
+        let mut stmt = conn
+            .prepare("SELECT game_key, ext_id FROM ext_ids ORDER BY game_key ASC")
+            .context("prepare host.ids list query")?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .context("query host.ids list")?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.context("decode host.ids pair")?);
+            if out.len() >= MAX_KV_LIST_KEYS {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     /// Query the active `(page_size, max_page_count)` pragmas for `worker`.
     pub fn inspect_limits(&self, worker: &WorkerKey) -> Result<(u64, u64)> {
         let mut conns = self.conns.lock();
@@ -264,9 +418,11 @@ fn open_hardened_kv_db(db_path: &Path) -> Result<Connection> {
         bail!("failed to cap kv.sqlite size at {MAX_KV_DB_BYTES} bytes");
     }
 
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
-        [],
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS game_kv (game_key TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (game_key, k));
+         CREATE TABLE IF NOT EXISTS ext_ids (game_key TEXT PRIMARY KEY, ext_id TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS idx_ext_ids_ext_id ON ext_ids (ext_id);",
     )
     .context("initialize host.kv schema")?;
 
