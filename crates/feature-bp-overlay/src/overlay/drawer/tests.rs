@@ -995,3 +995,49 @@ fn live_fps_and_layout_edits_keep_hud_visible_even_after_start_hidden_or_off(
         })
         .unwrap();
 }
+
+#[gpui_kit::test]
+fn drawer_manual_game_pause_toggles_and_auto_resumes_on_close(cx: &mut TestAppContext) {
+    let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |v, _, cx| {
+            // Hidden when game session is not eligible for manual pause.
+            assert!(
+                !v.menu_root_items()
+                    .iter()
+                    .any(|it| it.row == DrawerRow::ToggleGamePause)
+            );
+
+            // Simulate an eligible offline Linux session.
+            v.game_pause.status = irori_services::game_pause::GamePauseStatus {
+                supported: true,
+                paused: false,
+            };
+            assert!(
+                v.menu_root_items()
+                    .iter()
+                    .any(|it| it.row == DrawerRow::ToggleGamePause),
+                "eligible offline session must expose ToggleGamePause in Menu"
+            );
+
+            // Pinning Favorite::PauseGame moves it into Favorites without duplicating it in Tools.
+            v.favorites = vec![favorites::Favorite::PauseGame];
+            let count = v
+                .menu_root_items()
+                .iter()
+                .filter(|it| it.row == DrawerRow::ToggleGamePause)
+                .count();
+            assert_eq!(count, 1, "pinned PauseGame must appear exactly once");
+
+            // Row spec switches from Pause to Resume + Paused badge when paused.
+            v.game_pause.status.paused = true;
+            let spec = v.game_pause_row_spec();
+            assert!(spec.accent);
+            assert!(v.is_game_paused());
+
+            // Pressing Guide closes the drawer and triggers auto-resume hook cleanly.
+            v.on_gamepad_input(GamepadInput::Guide, cx);
+            assert!(closed.get());
+        })
+        .unwrap();
+}

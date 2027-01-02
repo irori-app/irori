@@ -27,6 +27,9 @@ impl OverlayDrawerView {
         let mut items = vec![DrawerItem::plain(DrawerRow::Resume)];
         let mut quick = self.session_shortcuts();
         let captures_pinned = quick.iter().any(|item| item.row == DrawerRow::OpenCaptures);
+        let pause_pinned = quick
+            .iter()
+            .any(|item| item.row == DrawerRow::ToggleGamePause);
         if let Some(item) = quick.first_mut() {
             item.section = Some(SectionHeader::Favorites);
             items.extend(quick);
@@ -36,25 +39,25 @@ impl OverlayDrawerView {
                 DrawerRow::EditFavorites,
             ));
         }
-        let tools = [
-            DrawerRow::OpenCaptures,
+        let mut tools = Vec::with_capacity(5);
+        if self.can_pause_game() && !pause_pinned {
+            tools.push(DrawerRow::ToggleGamePause);
+        }
+        if !captures_pinned {
+            tools.push(DrawerRow::OpenCaptures);
+        }
+        tools.extend([
             DrawerRow::OpenAchievements,
             DrawerRow::OpenNotes,
             DrawerRow::OpenKeyboard,
-        ];
-        items.extend(
-            tools
-                .into_iter()
-                .skip(usize::from(captures_pinned))
-                .enumerate()
-                .map(|(i, row)| {
-                    if i == 0 {
-                        DrawerItem::headed(SectionHeader::Tools, row)
-                    } else {
-                        DrawerItem::plain(row)
-                    }
-                }),
-        );
+        ]);
+        items.extend(tools.into_iter().enumerate().map(|(i, row)| {
+            if i == 0 {
+                DrawerItem::headed(SectionHeader::Tools, row)
+            } else {
+                DrawerItem::plain(row)
+            }
+        }));
         if !items.iter().any(|i| i.row == DrawerRow::EditFavorites) {
             items.push(DrawerItem::plain(DrawerRow::EditFavorites));
         }
@@ -174,7 +177,12 @@ impl OverlayDrawerView {
     ) -> bool {
         match row {
             DrawerRow::Resume => {
+                super::game_pause::auto_resume_if_paused(self.game_id.clone(), cx);
                 (self.on_close)(cx);
+                true
+            }
+            DrawerRow::ToggleGamePause => {
+                self.toggle_game_pause(cx);
                 true
             }
             DrawerRow::OpenKeyboard => {

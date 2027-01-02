@@ -207,6 +207,7 @@ impl DrawerStack {
 pub enum DrawerRow {
     // Menu -> Now playing
     Resume,
+    ToggleGamePause,
     EditFavorites,
     Favorite(super::favorites::Favorite),
     OpenKeyboard,

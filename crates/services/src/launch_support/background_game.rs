@@ -24,12 +24,16 @@ use crate::game_window::{Minimized, Raised};
 pub(crate) struct BackgroundState {
     /// Whether the user minimized this game to Big Picture.
     pub(crate) minimized: bool,
-    /// When playtime pausing started (only set when `pause_playtime_when_minimized` is enabled).
+    /// Whether the user paused this offline game from the in-game overlay drawer.
+    pub(crate) manual_paused: bool,
+    /// When playtime pausing started (shared across minimize and manual pause).
     pub(crate) paused_since: Option<Instant>,
-    /// Total duration already paused across prior minimize/resume cycles.
+    /// Total duration already paused across prior minimize/manual-pause cycles.
     pub(crate) paused_total: Duration,
     /// True if Irori muted the game on minimize (so resume restores unmuted).
     pub(crate) muted_by_background: bool,
+    /// True if Irori muted the game during manual overlay pause.
+    pub(crate) muted_by_manual_pause: bool,
     /// Previous MangoHud `fps_limit` before applying the background cap.
     pub(crate) saved_fps_limit: Option<Option<u32>>,
 }
@@ -51,7 +55,7 @@ impl BackgroundState {
             return false;
         }
         self.minimized = true;
-        if pause_playtime {
+        if pause_playtime && self.paused_since.is_none() {
             self.paused_since = Some(now);
         }
         true
@@ -60,12 +64,44 @@ impl BackgroundState {
     /// Record leaving the minimized state; returns `(was_muted, saved_fps_limit)`.
     pub(crate) fn leave_minimized(&mut self, now: Instant) -> (bool, Option<Option<u32>>) {
         self.minimized = false;
-        if let Some(since) = self.paused_since.take() {
+        if !self.manual_paused
+            && let Some(since) = self.paused_since.take()
+        {
             self.paused_total += now.saturating_duration_since(since);
         }
         let unmute = std::mem::take(&mut self.muted_by_background);
         let restore_fps = self.saved_fps_limit.take();
         (unmute, restore_fps)
+    }
+
+    /// Record entering manual drawer pause; returns true if newly paused.
+    pub(crate) fn enter_manual_pause(&mut self, now: Instant) -> bool {
+        if self.manual_paused {
+            return false;
+        }
+        self.manual_paused = true;
+        if self.paused_since.is_none() {
+            self.paused_since = Some(now);
+        }
+        true
+    }
+
+    /// Record leaving manual drawer pause; returns `(was_paused, should_unmute)`.
+    pub(crate) fn leave_manual_pause(
+        &mut self,
+        pause_playtime_when_minimized: bool,
+        now: Instant,
+    ) -> (bool, bool) {
+        if !self.manual_paused {
+            return (false, false);
+        }
+        self.manual_paused = false;
+        let keep_playtime_paused = self.minimized && pause_playtime_when_minimized;
+        if !keep_playtime_paused && let Some(since) = self.paused_since.take() {
+            self.paused_total += now.saturating_duration_since(since);
+        }
+        let unmute = std::mem::take(&mut self.muted_by_manual_pause);
+        (true, unmute)
     }
 
     /// While minimized with a temporary background FPS cap active, store the
@@ -274,5 +310,33 @@ mod tests {
         assert!(bg.update_saved_fps_limit(Some(0)));
         let (_, restored_unlimited) = bg.leave_minimized(t0 + Duration::from_secs(15));
         assert_eq!(restored_unlimited, Some(None));
+    }
+
+    #[test]
+    fn manual_pause_and_background_minimize_do_not_double_count_paused_playtime() {
+        let t0 = Instant::now();
+        let mut bg = BackgroundState::default();
+        assert!(bg.enter_manual_pause(t0));
+        assert!(!bg.enter_manual_pause(t0 + Duration::from_secs(2)));
+        assert_eq!(
+            bg.total_paused(t0 + Duration::from_secs(5)),
+            Duration::from_secs(5)
+        );
+
+        assert!(bg.enter_minimized(true, t0 + Duration::from_secs(5)));
+        bg.muted_by_manual_pause = true;
+        let (was_paused, unmute) = bg.leave_manual_pause(true, t0 + Duration::from_secs(10));
+        assert!(was_paused);
+        assert!(unmute);
+        assert_eq!(
+            bg.total_paused(t0 + Duration::from_secs(15)),
+            Duration::from_secs(15)
+        );
+
+        let _ = bg.leave_minimized(t0 + Duration::from_secs(15));
+        assert_eq!(
+            bg.total_paused(t0 + Duration::from_secs(25)),
+            Duration::from_secs(15)
+        );
     }
 }

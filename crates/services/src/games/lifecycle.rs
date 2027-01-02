@@ -108,6 +108,9 @@ impl Backend {
             .filter(|r| expected.is_none_or(|started| started == r.started && !r.stopping))
             .map(|r| {
                 r.stopping = true;
+                let (was_manually_paused, _) = r
+                    .background
+                    .leave_manual_pause(false, std::time::Instant::now());
                 (
                     Some(r.pid),
                     r.watch.clone(),
@@ -115,12 +118,14 @@ impl Backend {
                     r.wine_prefix.clone(),
                     r.sandbox_job.clone(),
                     r.elevated,
+                    was_manually_paused,
                 )
             });
         if expected.is_some() && target.is_none() {
             bail!("Game session changed before confirmation");
         }
-        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated) = target.unwrap_or_default();
+        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated, was_manually_paused) =
+            target.unwrap_or_default();
         if let Some(job) = &sandbox_job {
             job.terminate();
         }
@@ -131,6 +136,13 @@ impl Backend {
             stop_elevated_game(pid, handoff.clone()).await;
         } else {
             if let Some(pid) = pid.filter(|&p| p != 0) {
+                // Stopped processes ignore SIGTERM until continued; send SIGCONT first.
+                if was_manually_paused
+                    && !self.isolated
+                    && !irori_platform::sleep_watch::resume_process_group(pid)
+                {
+                    tracing::debug!(pid, "SIGCONT before SIGTERM returned false");
+                }
                 process::kill_group(pid, false);
             }
             stop_handoff(handoff.clone(), false).await;

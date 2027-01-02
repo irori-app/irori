@@ -120,13 +120,23 @@ impl OverlayDrawerView {
                             .child(self.game_title.clone()),
                     )
                     .when(!compact, |d| {
+                        let paused = self.is_game_paused();
+                        let (dot_color, label, text_color) = if paused {
+                            (c.yellow, t("bigpicture.overlay.drawer.paused"), c.yellow)
+                        } else {
+                            (
+                                c.green,
+                                t("bigpicture.overlay.drawer.running"),
+                                c.muted_foreground,
+                            )
+                        };
                         d.child(
-                            h_flex().gap_1p5().child(bp_dot(0.44, c.green)).child(
+                            h_flex().gap_1p5().child(bp_dot(0.44, dot_color)).child(
                                 div()
                                     .truncate()
-                                    .text_color(c.muted_foreground)
+                                    .text_color(text_color)
                                     .text_size(rems(0.875))
-                                    .child(t("bigpicture.overlay.drawer.running")),
+                                    .child(label),
                             ),
                         )
                     }),

@@ -2,9 +2,77 @@
 //! (`metadata`, `hw`, `web`) so satellites can query backend state without
 //! creating reference cycles.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use crate::Backend;
+use irori_core::GameId;
+use irori_services_hardware::game_pause::{
+    GamePauseSessionInfo, GamePauseStore, LeavePauseOutcome,
+};
+
+use crate::{Backend, Inner};
+
+struct BackendGamePauseBridge(Weak<Inner>);
+
+impl GamePauseStore for BackendGamePauseBridge {
+    fn inspect(&self, id: &GameId) -> Option<GamePauseSessionInfo> {
+        let inner = self.0.upgrade()?;
+        let b = Backend(inner);
+        let snap = b.running.lock().get(id).map(|g| {
+            (
+                g.pid,
+                g.stopping,
+                g.watch.is_some(),
+                g.background.manual_paused,
+            )
+        })?;
+        let info = b.game(id);
+        let (online, ac) = crate::sleep_watch::game_is_online_or_anticheat(info.as_deref());
+        Some(GamePauseSessionInfo {
+            pid: snap.0,
+            stopping: snap.1,
+            delegated: snap.2,
+            online_or_anticheat: online || ac,
+            manual_paused: snap.3,
+        })
+    }
+
+    fn enter_pause(&self, id: &GameId) -> Option<bool> {
+        let inner = self.0.upgrade()?;
+        inner
+            .running
+            .lock()
+            .get_mut(id)
+            .map(|g| g.background.enter_manual_pause(std::time::Instant::now()))
+    }
+
+    fn mark_muted(&self, id: &GameId) {
+        if let Some(inner) = self.0.upgrade()
+            && let Some(g) = inner.running.lock().get_mut(id)
+            && g.background.manual_paused
+        {
+            g.background.muted_by_manual_pause = true;
+        }
+    }
+
+    fn leave_pause(&self, id: &GameId) -> Option<LeavePauseOutcome> {
+        let inner = self.0.upgrade()?;
+        let pause_on_min = inner
+            .settings
+            .app()
+            .big_picture
+            .pause_playtime_when_minimized;
+        inner.running.lock().get_mut(id).map(|g| {
+            let (was_paused, should_unmute) = g
+                .background
+                .leave_manual_pause(pause_on_min, std::time::Instant::now());
+            LeavePauseOutcome {
+                pid: g.pid,
+                was_paused,
+                should_unmute,
+            }
+        })
+    }
+}
 
 impl Backend {
     pub(crate) fn wire_satellites(&self) {
@@ -48,6 +116,8 @@ impl Backend {
                 .upgrade()
                 .map_or_else(Default::default, |inner| Backend(inner).sandbox_of(id))
         });
+        self.hw
+            .set_game_pause_hooks(Arc::new(BackendGamePauseBridge(Arc::downgrade(&self.0))));
         let weak_bw = Arc::downgrade(&self.0);
         self.web.set_reconcile_bandwidth(Arc::new(move || {
             if let Some(inner) = weak_bw.upgrade() {
