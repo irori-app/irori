@@ -183,3 +183,44 @@ fn panel_candidates_find_zero_count_statuses_static_filters_and_sort_group() {
     Value::Group(Grouping::Store).toggle(&mut filter);
     assert_eq!(filter.group, Grouping::None);
 }
+
+#[test]
+fn panel_candidates_surfaces_cnc_ddraw_only_when_matching_games_exist() {
+    crate::i18n::register();
+    let user = UserData::default();
+    let system = |id: &str| id.to_owned();
+    let status = |s: EffectiveStatus| format!("{s:?}");
+    let labels = Labels {
+        system: &system,
+        status: &status,
+    };
+
+    let modern = crate::filter::tests::game(Runner::Steam, "1", "Hades", true);
+    let snap_none = crate::filter::tests::snapshot(vec![modern.clone()]);
+    let cands_none = panel_candidates(&snap_none, &user, &labels, false, false, false);
+    assert!(
+        !cands_none
+            .iter()
+            .any(|c| c.value == Value::Quick(QuickToggle::CncDdraw))
+    );
+
+    let mut classic =
+        (*crate::filter::tests::game(Runner::Gog, "2", "Command & Conquer: Red Alert 2", true))
+            .clone();
+    classic.release_date = Some("2000-10-23".into());
+    let snap_some = crate::filter::tests::snapshot(vec![modern, std::sync::Arc::new(classic)]);
+    let cands_some = panel_candidates(&snap_some, &user, &labels, false, false, false);
+    assert!(
+        find_for_tab(&cands_some, "ddraw", false)
+            .iter()
+            .any(|c| c.value == Value::Quick(QuickToggle::CncDdraw))
+    );
+
+    let mut filter = ViewFilter::default();
+    assert!(!Value::Quick(QuickToggle::CncDdraw).is_picked(&filter));
+    Value::Quick(QuickToggle::CncDdraw).toggle(&mut filter);
+    assert!(filter.cnc_ddraw_only);
+    assert!(Value::Quick(QuickToggle::CncDdraw).is_picked(&filter));
+    Value::Quick(QuickToggle::CncDdraw).toggle(&mut filter);
+    assert!(!filter.cnc_ddraw_only);
+}

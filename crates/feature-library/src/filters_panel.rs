@@ -31,7 +31,8 @@ mod widgets;
 use drilldown::{DrilldownSpec, Facet, render_drilldown};
 pub(crate) use quick_filters::organize_summary;
 use quick_filters::{
-    FiltersTab, render_footer, render_hidden, render_install_and_quick, render_tabs,
+    FiltersTab, push_conditional_facet_pills, render_footer, render_hidden,
+    render_install_and_quick, render_tabs,
 };
 use widgets::{
     active_accent, chip_section, facet_pill, filter_chip, scroll_box, status_filter_chip,
@@ -154,6 +155,8 @@ pub struct FiltersPanel {
     has_developers: crate::filter::PerRevision<bool>,
     /// Distinct release years present in the library, newest first.
     present_years: crate::filter::PerRevision<Vec<i32>>,
+    /// Whether any library game matches the 1990-2003 `cnc-ddraw` compatibility list.
+    has_cnc_ddraw: crate::filter::PerRevision<bool>,
     /// Bottom edge of the Filters trigger button in window coordinates,
     /// updated during trigger prepaint so the panel sizes to the room below
     /// the button on the very first frame without measuring itself.
@@ -219,6 +222,7 @@ impl FiltersPanel {
             systems: Default::default(),
             has_developers: Default::default(),
             present_years: Default::default(),
+            has_cnc_ddraw: Default::default(),
             anchor_bottom: Rc::new(Cell::new(None)),
             search: None,
             values: ValueCache::default(),
@@ -450,6 +454,13 @@ fn library_has_developers(library: &irori_services::LibrarySnapshot) -> bool {
         .any(|g| filter::Company::Developer.of(g).is_some())
 }
 
+fn library_has_cnc_ddraw_games(library: &irori_services::LibrarySnapshot) -> bool {
+    library
+        .games
+        .iter()
+        .any(|g| library.entry_supports_cnc_ddraw(g))
+}
+
 impl FiltersPanel {
     fn offered_stores(&mut self, cx: &mut Context<Self>) -> Vec<Runner> {
         let m = models(cx).clone();
@@ -568,7 +579,7 @@ impl FiltersPanel {
         offered_stores: &[Runner],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (has_systems, has_devs, has_years, has_collections) = {
+        let (has_systems, has_devs, has_years, has_collections, has_cnc_ddraw) = {
             let lib = models(cx).library.read(cx);
             let snapshot = lib.snapshot.clone();
             let user = &lib.user;
@@ -585,7 +596,10 @@ impl FiltersPanel {
                 || !user.categories.is_empty()
                 || !crate::ext_collections::current(cx).is_empty()
                 || f.has_categories();
-            (systems, devs, years, cols)
+            let cnc_ddraw = *self
+                .has_cnc_ddraw
+                .get(&snapshot, library_has_cnc_ddraw_games);
+            (systems, devs, years, cols, cnc_ddraw)
         };
         let panel_weak = cx.entity().downgrade();
         let specs = drilldown::facet_specs(
@@ -617,21 +631,14 @@ impl FiltersPanel {
                 )
             })
             .collect();
-        if self.has_missing || f.hide_unavailable {
-            let m = self.model.clone();
-            pills.push(filter_chip(
-                "filter-quick-hide-missing",
-                Some(IconName::TriangleAlert),
-                t("library.filters.hide_missing"),
-                f.hide_unavailable,
-                move |_, cx| {
-                    m.update(cx, |m, cx| {
-                        m.update(|f| f.hide_unavailable = !f.hide_unavailable, cx)
-                    });
-                },
-                cx,
-            ));
-        }
+        push_conditional_facet_pills(
+            &mut pills,
+            &self.model,
+            f,
+            self.has_missing,
+            has_cnc_ddraw,
+            cx,
+        );
 
         widgets::section(
             Some("library-filters-facets"),
@@ -833,79 +840,4 @@ impl Render for FiltersPanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui_kit::{point, px, size};
-
-    #[test]
-    fn detects_browser_games_only_when_present() {
-        let pc = crate::filter::tests::game(Runner::Steam, "1", "Hades", true);
-        let snap = crate::filter::tests::snapshot(vec![pc.clone()]);
-        assert!(!library_has_browser_games(&snap));
-
-        let mut web =
-            (*crate::filter::tests::game(Runner::Sideload, "2", "GeForce NOW", true)).clone();
-        web.browser_url = Some("https://play.geforcenow.com".into());
-        let snap_web = crate::filter::tests::snapshot(vec![pc, std::sync::Arc::new(web)]);
-        assert!(library_has_browser_games(&snap_web));
-    }
-
-    #[test]
-    fn filters_fit_under_their_button_or_fall_back_near_bottom() {
-        let rem = px(16.);
-        let chrome = rem * PANEL_CHROME_REM;
-        let visible = Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(800.)));
-        assert_eq!(
-            filters_body_height(visible, Some(px(100.)), rem),
-            px(800.) - px(100.) - chrome
-        );
-        assert_eq!(
-            filters_body_height(visible, Some(px(700.)), rem),
-            px(400.) - chrome
-        );
-        let short = Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(200.)));
-        assert!(filters_body_height(short, None, rem) <= px(200.));
-    }
-
-    #[test]
-    fn filters_fit_1080p_below_trigger_including_top_sections() {
-        let rem = px(16.);
-        let chrome = rem * PANEL_CHROME_REM;
-        for anchor_bottom in [px(140.), px(440.), px(560.)] {
-            for height in [px(1080.), px(1032.)] {
-                let visible = Bounds::new(point(px(0.), px(0.)), size(px(1920.), height));
-                let max_h = filters_body_height(visible, Some(anchor_bottom), rem);
-                assert!(
-                    max_h >= rem * 10.,
-                    "unexpectedly cramped for anchor={anchor_bottom:?} height={height:?}: {max_h:?}"
-                );
-                assert!(
-                    anchor_bottom + max_h + chrome <= visible.bottom(),
-                    "overflows {height:?} (would push popover over trigger): anchor={anchor_bottom:?} max_h={max_h:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn persisted_part_ignores_query() {
-        let a = ViewFilter {
-            query: "a".into(),
-            ..Default::default()
-        };
-        let b = ViewFilter {
-            query: "b".into(),
-            ..Default::default()
-        };
-        assert_eq!(
-            ViewFilter {
-                query: String::new(),
-                ..a
-            },
-            ViewFilter {
-                query: String::new(),
-                ..b
-            }
-        );
-    }
-}
+mod tests;

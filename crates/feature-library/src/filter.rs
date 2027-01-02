@@ -454,6 +454,9 @@ pub struct ViewFilter {
     /// Only games with tracked achievements (`total > 0` in the achievement index).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_achievements_only: bool,
+    /// Only classic Windows DirectDraw games (1990-2003) supported by `cnc-ddraw`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cnc_ddraw_only: bool,
     /// Games matching any of these achievement completion statuses; empty shows every game.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub achievement_statuses: BTreeSet<AchievementStatus>,
@@ -585,6 +588,7 @@ impl ViewFilter {
             self.updates_only,
             self.hide_unavailable,
             self.has_achievements_only,
+            self.cnc_ddraw_only,
             !self.achievement_statuses.is_empty(),
             self.has_categories(),
             self.has_excluded_categories(),
@@ -1287,6 +1291,9 @@ pub(crate) fn apply_with_ext(
                 copies.iter().any(|c| check_key(&c.key()))
             }
         });
+    }
+    if filter.cnc_ddraw_only {
+        games.retain(|g| library.entry_supports_cnc_ddraw(g));
     }
     if let Some(px) = prefixes {
         games.retain(|g| px.retains_game(&g.id(), filter.prefix.as_deref()));

@@ -197,4 +197,16 @@ fn active_filter_chips_omit_active_tab_criterion_and_remove_individually() {
     remove_filter_chip(&mut combined, FilterChipKind::Store);
     assert_eq!(combined, installed);
     assert!(active_filter_chips(&combined, Some(&TabKey::Installed), &user).is_empty());
+
+    let mut ddraw = ViewFilter {
+        cnc_ddraw_only: true,
+        ..Default::default()
+    };
+    let ddraw_chips = active_filter_chips(&ddraw, None, &user);
+    assert_eq!(ddraw_chips.len(), 1);
+    assert_eq!(ddraw_chips[0].kind, FilterChipKind::CncDdraw);
+    assert_eq!(ddraw_chips[0].kind.id(), "cnc-ddraw");
+    remove_filter_chip(&mut ddraw, FilterChipKind::CncDdraw);
+    assert!(!ddraw.cnc_ddraw_only);
+    assert!(active_filter_chips(&ddraw, None, &user).is_empty());
 }

@@ -1018,3 +1018,34 @@ fn game_settings_form_reflects_prefix_provenance_reset_and_shared_build_warning(
         assert!(conflict.other_games.contains(&"Fallout".to_string()));
     });
 }
+
+#[gpui_kit::test]
+fn cnc_ddraw_supported_hint_tracks_supported_vs_unsupported_and_toggle_state(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use super::{FormTarget, SettingsForm};
+    use irori_core::{GameId, Runner};
+
+    let target = FormTarget::Game(GameId::new(Runner::Gog, "cnc-ddraw-hint-test"));
+    let (handle, view) = crate::ui_tests::open(cx, |w, cx| SettingsForm::new(target, w, cx));
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        view.update(cx, |form, cx| {
+            let path = "iroriCncDdraw";
+            // Unsupported/unknown game shows no hint when disabled.
+            assert!(!form.cnc_ddraw_supported);
+            assert!(form.help_for_test(path).is_empty());
+
+            // Supported classic shows the concise compatibility hint while disabled.
+            form.cnc_ddraw_supported = true;
+            assert_eq!(
+                form.help_for_test(path),
+                irori_ui::i18n::t("settings.field.cnc_ddraw.supported_hint")
+            );
+
+            // Enabling switches to the active DLL override priority help.
+            form.write_for_test(path, true.into(), w, cx);
+            assert!(form.help_for_test(path).contains("ddraw=n,b"));
+        });
+    });
+}

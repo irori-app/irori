@@ -38,7 +38,6 @@
   "crates/feature-graphics-tuning/src/renodx.rs::new": 206,
   "crates/feature-graphics-tuning/src/reshade.rs::new": 447,
   "crates/feature-import-dialogs/src/dialogs/steamgrid/render.rs::render": 249,
-  "crates/feature-library/src/chips.rs::active_filter_chips": 266,
   "crates/feature-library/src/dialogs/shuffle.rs::render": 289,
   "crates/feature-library/src/dialogs/smart/render.rs::render": 224,
   "crates/feature-library/src/filters_panel/drilldown.rs::render_drilldown": 252,

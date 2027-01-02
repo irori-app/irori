@@ -620,6 +620,7 @@
   "settings.field.check_for_updates_on_startup.label": "Verificar ao iniciar",
   "settings.field.check_for_updates_on_startup.tip": "Busca atualizações dos jogos nas lojas conectadas.",
   "settings.field.cnc_ddraw.label": "Usar cnc-ddraw",
+  "settings.field.cnc_ddraw.supported_hint": "Listado como compatível com cnc-ddraw (1990-2003)",
   "settings.field.cnc_ddraw.tip": "Instala o cnc-ddraw no prefixo Wine ou Proton e define ddraw=n,b para corrigir travamentos, telas pretas e problemas de escala em jogos clássicos DirectDraw.",
   "settings.field.collection_music.label": "Música da coleção",
   "settings.field.collection_music.tip": "Toca a música configurada para a coleção ativa.",

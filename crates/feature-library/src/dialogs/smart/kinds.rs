@@ -45,6 +45,7 @@ pub enum Kind {
     System,
     ExoCollection,
     RetroAchievementsSupported,
+    CncDdrawSupported,
     Prefix,
     Query,
     Playtime,
@@ -74,7 +75,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 36] = [
+    pub const ALL: [Kind; 37] = [
         Kind::Store,
         Kind::Installed,
         Kind::Update,
@@ -85,6 +86,7 @@ impl Kind {
         Kind::System,
         Kind::ExoCollection,
         Kind::RetroAchievementsSupported,
+        Kind::CncDdrawSupported,
         Kind::Prefix,
         Kind::Query,
         Kind::Playtime,
@@ -162,6 +164,7 @@ impl Kind {
             Rule::HasAchievements {} => Kind::HasAchievements,
             Rule::AchievementStatus { .. } => Kind::AchievementStatus,
             Rule::RetroAchievementsSupported {} => Kind::RetroAchievementsSupported,
+            Rule::CncDdrawSupported {} => Kind::CncDdrawSupported,
             Rule::Prefix { .. } => Kind::Prefix,
         }
     }
@@ -203,6 +206,7 @@ impl Kind {
             Kind::HasAchievements => "library.smart.rule.has_achievements",
             Kind::AchievementStatus => "library.smart.rule.achievement_status",
             Kind::RetroAchievementsSupported => "library.smart.rule.ra_supported",
+            Kind::CncDdrawSupported => "library.smart.rule.cnc_ddraw_supported",
             Kind::Prefix => "library.smart.rule.prefix",
         })
     }
@@ -300,6 +304,7 @@ impl Kind {
                 statuses: BTreeSet::new(),
             },
             Kind::RetroAchievementsSupported => Rule::RetroAchievementsSupported {},
+            Kind::CncDdrawSupported => Rule::CncDdrawSupported {},
             Kind::Prefix => Rule::Prefix {
                 prefix: String::new(),
             },
@@ -360,6 +365,7 @@ impl Kind {
             Kind::Copies => "library.smart.copies_hint",
             Kind::HasAchievements => "library.smart.has_achievements_hint",
             Kind::RetroAchievementsSupported => "library.smart.ra_supported_hint",
+            Kind::CncDdrawSupported => "library.smart.cnc_ddraw_supported_hint",
             _ => return None,
         }))
     }

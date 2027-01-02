@@ -385,6 +385,7 @@ enum Test<'a> {
     HasAchievements,
     AchievementStatus(&'a BTreeSet<AchievementStatus>),
     RetroAchievementsSupported,
+    CncDdrawSupported,
     Prefix(&'a str),
 }
 
@@ -479,6 +480,7 @@ impl<'a> Test<'a> {
             Rule::HasAchievements {} => Test::HasAchievements,
             Rule::AchievementStatus { statuses } => Test::AchievementStatus(statuses),
             Rule::RetroAchievementsSupported {} => Test::RetroAchievementsSupported,
+            Rule::CncDdrawSupported {} => Test::CncDdrawSupported,
             Rule::Prefix { prefix } => Test::Prefix(prefix.as_str()),
         }
     }
@@ -649,6 +651,7 @@ impl<'a> Test<'a> {
                         .as_deref()
                         .is_some_and(is_retroachievements_supported_system)
             }
+            Test::CncDdrawSupported => lib.is_cnc_ddraw_supported(game),
             Test::Prefix(wanted) => {
                 !inp.game_prefixes.is_empty() && {
                     let fallback;

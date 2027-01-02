@@ -111,6 +111,19 @@ fn compatibility_shows_ddraw_override_priority_without_leaking_other_values(
                 cx,
             );
             assert!(form.help_for_test(path).ends_with("ddraw=b,n"));
+
+            // When disabled, supported classics show the concise compatibility
+            // hint while unsupported games stay quiet.
+            form.write_for_test(path, false.into(), w, cx);
+            assert!(form.help_for_test(path).is_empty());
+            form.cnc_ddraw_supported = true;
+            assert_eq!(
+                form.help_for_test(path),
+                irori_ui::i18n::t("settings.field.cnc_ddraw.supported_hint")
+            );
+            // Enabling again restores the override priority help.
+            form.write_for_test(path, true.into(), w, cx);
+            assert!(form.help_for_test(path).ends_with("ddraw=b,n"));
         });
     });
 }

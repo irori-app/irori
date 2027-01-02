@@ -90,6 +90,28 @@ impl LibrarySnapshot {
             .or(game.controller_support)
     }
 
+    /// Whether `game` is a classic Windows DirectDraw game (1990-2003) on the
+    /// `cnc-ddraw` compatibility list, using enriched release dates.
+    pub fn is_cnc_ddraw_supported(&self, game: &GameInfo) -> bool {
+        let year = self
+            .release_date(game)
+            .and_then(|d| d.trim().get(..4)?.parse::<i32>().ok());
+        irori_core_io::cnc_ddraw_compat::is_supported_game(game, year)
+    }
+
+    /// Whether `entry` or any of its grouped multi-store copies supports
+    /// `cnc-ddraw`.
+    pub fn entry_supports_cnc_ddraw(&self, entry: &GameInfo) -> bool {
+        let copies = self.copies_of(&entry.id());
+        if copies.is_empty() {
+            return self.is_cnc_ddraw_supported(entry);
+        }
+        copies
+            .iter()
+            .filter_map(|id| self.get(id))
+            .any(|copy| self.is_cnc_ddraw_supported(copy))
+    }
+
     /// Return a single materialized `Arc<GameInfo>` with this snapshot's
     /// enrichment overlay applied, or reuse `game` directly when it has no
     /// overlay. Intended for single-game views (`GamePage`, `BigPicture`

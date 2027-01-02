@@ -1,0 +1,382 @@
+# Curated classic DirectDraw titles (1990-2003) supported by cnc-ddraw.
+# Source: https://github.com/FunkyFr3sh/cnc-ddraw/blob/master/README.md
+# Format: strictly sorted, deduplicated, lowercase ASCII folded keys (no leading "the ").
+
+101 the airborne invasion of normandy
+7th legion
+abomination the nemesis project
+addiction pinball
+age of empires
+age of empires 2
+age of empires 2 the age of kings
+age of empires 2 the conquerors
+age of empires the rise of rome
+age of wonders
+age of wonders 2
+age of wonders 2 the wizards throne
+age of wonders shadow magic
+agharta the hollow earth
+airline 69 return to casablanca
+airline tycoon
+alien nations
+american conquest
+american conquest fight back
+amerzone
+amerzone the explorers legacy
+ancient conquest
+ancient evil
+anno 1602
+anno 1602 creation of a new world
+another war
+anstoss 3
+arcanum of steamworks and magick obscura
+arcatera the dark brotherhood
+army men 2
+army men air tactics
+army men operation meltdown
+army men toys in space
+army men world war
+atlantis 2 beyond atlantis
+atlantis 3 the new world
+atlantis the lost tales
+atomic bomberman
+atrox
+baldr force exe
+baldurs gate
+baldurs gate 2
+baldurs gate 2 shadows of amn
+baldurs gate 2 throne of bhaal
+baldurs gate tales of the sword coast
+balls of steel
+birthright the gorgons alliance
+blade and sword
+blood 2 the chosen
+broken sword
+broken sword 2 the smoking mirror
+broken sword the shadow of the templars
+caesar 3
+call to power 2
+capitalism 2
+captain claw
+carmageddon
+carmageddon 2
+carmageddon 2 carpocalypse now
+casino empire
+championship manager 99 00
+chaos gate
+clans
+claw
+close combat 2 a bridge too far
+close combat 3 the russian front
+close combat 4 the battle of the bulge
+close combat 5 invasion normandy
+command and conquer
+command and conquer red alert
+command and conquer red alert 2
+command and conquer red alert 2 yuris revenge
+command and conquer sole survivor
+command and conquer tiberian sun
+command and conquer tiberian sun firestorm
+command and conquer yuris revenge
+commandos
+commandos 2
+commandos 2 men of courage
+commandos behind enemy lines
+commandos beyond the call of duty
+constructor
+constructor street wars
+corsairs
+cossacks
+cossacks back to war
+cossacks european wars
+cossacks the art of war
+cultures
+cultures 2
+cultures 2 the gates of asgard
+cultures the discovery of vinland
+curse of monkey island
+cyber gladiators
+cydonia mars the first manned mission
+dark earth
+dark reign
+dark reign the future of war
+dark secret of africa
+day of the tentacle
+daytona usa
+deadlock 2
+deadlock 2 shrine wars
+deadly tide
+delta force
+desperados wanted dead or alive
+diablo
+diablo 2
+diablo 2 lord of destruction
+diablo hellfire
+die by the sword
+dig
+disciples
+disciples 2
+disciples 2 dark prophecy
+disciples 2 rise of the elves
+disciples sacred lands
+discworld noir
+divine divinity
+dominion storm over gift 3
+doom 95
+dracula resurrection
+dragon throne battle of red cliffs
+dreams to reality
+dreams to realty
+dune 2000
+dungeon keeper
+dungeon keeper 2
+economic war
+emperor rise of the middle kingdom
+enemy infestation
+escape velocity nova
+excalibur 2555ad
+f 16 aggressor
+f 16 multirole fighter
+f 22 raptor
+falcon 4 0
+fallout
+fallout 2
+fallout tactics
+fallout tactics brotherhood of steel
+fast food tycoon
+final fantasy 7
+final fantasy 8
+final liberation warhammer epic 40000
+freddi fish
+freddi fish 4
+full throttle
+future cop l a p d
+g police
+geneforge
+gilbert goodmate and the mushroom of phungoria
+gorasul the legacy of the dragon
+grand theft auto
+grand theft auto london 1961
+grand theft auto london 1969
+gromada
+gruntz
+hard truck road to victory
+heart of darkness
+heroes chronicles clash of the dragons
+heroes chronicles conquest of the underworld
+heroes chronicles masters of the elements
+heroes chronicles warlords of the wasteland
+heroes of might and magic
+heroes of might and magic 2
+heroes of might and magic 3
+heroes of might and magic 3 armageddons blade
+heroes of might and magic 3 the restoration of erathia
+heroes of might and magic 3 the shadow of death
+heroes of might and magic 4
+hexen 95
+hooligans storm over europe
+hoyle casino
+icewind dale
+icewind dale 2
+ignition
+imperialism 2
+imperialism 2 the age of exploration
+indiana jones and the fate of atlantis
+indiana jones and the last crusade
+interstate 76
+invictus in the shadow of olympus
+jagged alliance 2
+jagged alliance 2 unfinished business
+jagged alliance 2 wildfire
+jazz jackrabbit 2
+jeff waynes the war of the worlds
+karma immortal wrath
+killing time
+kings quest 8 mask of eternity
+kings quest mask of eternity
+kknd 2 krossfire
+kknd xtreme
+kknd2 krossfire
+knights and merchants the peasants rebellion
+knights and merchants the shattered kingdom
+kohan immortal sovereigns
+konung
+konung 2
+lands of lore 2 guardian of destiny
+lands of lore guardians of destiny
+last bronx
+last express
+links extreme
+lionheart legacy of the crusader
+lode runner 2
+lost vikings 2
+m a x 2
+m a x 2 mechanized assault and exploration
+mageslayer
+majesty
+majesty the fantasy kingdom sim
+meat puppet
+mech warrior 3
+mechwarrior 3
+mega man x4
+megaman x4
+metal gear solid
+metal knight
+mig 29 fulcrum
+mob rule
+moorhuhn
+moorhuhn 2
+moto racer
+moto racer 2
+nancy drew danger on deception island
+nancy drew message in a haunted mansion
+nancy drew secrets can kill
+nancy drew stay tuned for danger
+nancy drew treasure in the royal tower
+nba action 98
+nba full court press
+need for speed 3 hot pursuit
+need for speed high stakes
+neverhood
+nightmare creatures
+nox
+oddworld abes exoddus
+oddworld abes oddysee
+original war
+outlaws
+outlive
+outwars
+pacific general
+pajama sam
+pajama sam 3
+pajama sam no need to hide when its dark outside
+pandoras box
+panzer dragoon
+patrician 3
+pax imperia
+pax imperia eminent domain
+pharaoh
+pizza syndicate
+planescape torment
+platypus
+populous the beginning
+poseidon master of atlantis
+pro pinball big race usa
+pro pinball fantastic journey
+putt putt joins the circus
+putt putt saves the zoo
+putt putt travels through time
+quest for glory 5
+quest for glory 5 dragon fire
+rage of mages
+rage of mages 2
+rage of mages 2 necromancer
+railroad tycoon 2
+real war
+red baron 3d
+rent a hero
+resurrection the return of the black dragon
+return to krondor
+rising lands
+road rash
+robin hood the legend of sherwood
+roland garros 98
+rollercoaster tycoon
+rollercoaster tycoon 2
+sanitarium
+sega rally
+sega rally championship
+sega touring car
+sega touring car championship
+septerra core
+septerra core legacy of the creator
+settlers 3
+seven kingdoms 2
+seven kingdoms 2 the fryhtan wars
+shadow flare
+shadow watch
+shogo mobile armor division
+silver
+sim city 3000
+sim copter
+sim theme park
+simcity 3000
+simcity 3000 unlimited
+simcoaster
+simcopter
+simon the sorcerer
+simon the sorcerer 2
+simtunes
+soldiers at war
+sonic 3d blast
+space rangers
+spec ops ranger assault
+spy fox in dry cereal
+squad leader
+star trek armada
+star trek away team
+star trek generations
+star wars droid works
+star wars galactic battlegrounds
+star wars galactic battlegrounds clone campaigns
+star wars jedi knight dark forces 2
+star wars pit droids
+star wars rebellion
+starcraft
+starcraft brood war
+starship titanic
+steel panthers world at war
+street wars constructor underworld
+stronghold
+stronghold crusader
+sudden strike 2
+superbike 2000
+swarog
+theme hospital
+theme park inc
+theme park world
+three kingdoms fate of the dragon
+throne of darkness
+thunder brigade
+tone rebellion
+total annihilation
+total annihilation kingdoms
+toy story
+twisted metal
+twisted metal 2
+tzar the burden of the crown
+unreal
+uprising 2 lead and destroy
+uprising join or die
+vermeer
+versailles 1685
+virtua cop
+virtua cop 2
+virtua fighter 2
+virtua fighter pc
+virtual on cyber troopers
+virtual springfield
+war wind
+war wind 2 human onslaught
+warcraft 2
+warcraft 2 battle net edition
+warcraft 2 beyond the dark portal
+warcraft 2 tides of darkness
+wargames
+warhammer 40000 chaos gate
+warlords 3 darklords rising
+warlords battlecry
+warlords battlecry 2
+weird war
+wheel of fortune
+wing commander the kilrathi saga
+wizardry 8
+wizards and warriors
+worms 2
+worms armageddon
+worms world party
+z
+zeus master of olympus
+zoombinis logical journey
+zork nemesis
+zuma
