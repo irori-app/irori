@@ -14,6 +14,8 @@ use irori_ui::art::AmbientBlur;
 use irori_ui::components::strongest_legible_weight;
 use irori_ui::i18n::t;
 
+use crate::hooks::PickerOption;
+
 /// Default maximum artwork visibility in Library before the veil.
 pub const ART_OPACITY: f32 = 0.75;
 /// Default page-colour veil over Library's backdrop.
@@ -123,6 +125,19 @@ impl BackdropBlur {
             Self::Standard => "bigpicture.editor.backdrop_blur_standard_desc",
             Self::Soft => "bigpicture.editor.backdrop_blur_soft_desc",
         })
+    }
+
+    /// The Appearance picker's choices, with `current` marked.
+    pub fn options(current: Self) -> Vec<PickerOption> {
+        Self::ALL
+            .into_iter()
+            .map(|blur| PickerOption {
+                label: blur.label(),
+                subtitle: Some(blur.description()),
+                selected: blur == current,
+                ..Default::default()
+            })
+            .collect()
     }
 }
 

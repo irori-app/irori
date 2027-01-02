@@ -1,7 +1,13 @@
+use std::path::Path;
+
+use super::super::tests::{open_with_backend, start_backend, wait_for};
 use super::*;
-use gpui_kit::Rgba;
+use gpui_kit::{AnyWindowHandle, AppContext as _, Rgba, TestAppContext, VisualTestContext};
+use irori_ui::gamepad;
 use irori_ui::style::{TEXT_CONTRAST, contrast};
+use irori_ui_bigpicture::backdrop_fit::wide_art_height_share;
 use irori_ui_bigpicture::backdrop_style::{ART_OPACITY, VEIL, art_opacity};
+use irori_ui_bigpicture::types::EditorRow;
 
 fn srgb([r, g, b]: [u8; 3]) -> Hsla {
     Rgba {
@@ -93,4 +99,121 @@ fn crossfade_waits_for_art_and_finishes_in_one_standard_interval() {
     assert!((blend.opacity(false, ready + STANDARD / 2) - 0.5).abs() < 0.001);
     assert_eq!(blend.opacity(false, ready + STANDARD), 1.0);
     assert_eq!(blend.opacity(false, ready + STANDARD * 3), 1.0);
+}
+
+/// Height of the band wide art is drawn in, as a share of the window's, or
+/// `None` when the art fills the screen.
+fn wide_band_share(handle: AnyWindowHandle, cx: &mut TestAppContext) -> Option<f32> {
+    let screen = cx
+        .update_window(handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+            visible_size(w)
+        })
+        .expect("draw");
+    let band = VisualTestContext::from_window(handle, cx).debug_bounds("bp-wide-backdrop")?;
+    Some(f32::from(band.size.height) / f32::from(screen.height))
+}
+
+fn game_with_background(dir: &Path, name: &str, width: u32, height: u32) -> Arc<GameInfo> {
+    let art = dir.join(format!("{name}.png"));
+    image::RgbImage::new(width, height)
+        .save(&art)
+        .expect("write art");
+    Arc::new(GameInfo {
+        app_name: name.into(),
+        art_background: Some(art.to_string_lossy().into_owned()),
+        ..GameInfo::default()
+    })
+}
+
+#[gpui_kit::test]
+fn only_wide_art_leaves_the_lower_edge_free_and_stays_put_while_the_next_loads(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (handle, view) = open_with_backend(cx, start_backend());
+    let hero = game_with_background(dir.path(), "hero", 1920, 620);
+    let wallpaper = game_with_background(dir.path(), "wallpaper", 1920, 1080);
+    view.update(cx, |v, _| v.look.backdrop_fit = BackdropFit::Balanced);
+    let show = |game: &Arc<GameInfo>, cx: &mut TestAppContext| {
+        view.update(cx, |v, cx| {
+            v.hero = Some(game.clone());
+            v.hero_blend = None;
+            cx.notify();
+        });
+        // The first frame asks for the art, which tells its shape.
+        let _ = wide_band_share(handle, cx);
+        let url = game.hero_art().expect("art").to_owned();
+        wait_for(cx, |cx| irori_ui::art::cached_aspect(&url, cx).is_some());
+    };
+
+    show(&wallpaper, cx);
+    assert_eq!(wide_band_share(handle, cx), None);
+
+    show(&hero, cx);
+    let screen = cx
+        .update_window(handle, |_, w, _| hero_size_px(w))
+        .expect("window");
+    let expected = wide_art_height_share(
+        BackdropFit::Balanced,
+        Some(620.0 / 1920.0),
+        (screen.0 as f32, screen.1 as f32),
+    );
+    let drawn = wide_band_share(handle, cx).expect("a band for wide art");
+    assert!(
+        (drawn - expected.expect("wide art")).abs() < 0.01,
+        "{drawn}"
+    );
+
+    // The next game's art isn't there yet: the current one keeps its place.
+    let next = game_with_background(dir.path(), "next", 1600, 900);
+    view.update(cx, |v, cx| {
+        v.replace_hero(Some(next));
+        cx.notify();
+    });
+    let during = wide_band_share(handle, cx).expect("still drawn");
+    assert!((during - drawn).abs() < 0.01, "{during}");
+}
+
+#[gpui_kit::test]
+fn the_fit_row_previews_wide_art_and_saves_the_choice(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (handle, view) = open_with_backend(cx, start_backend());
+    let hero = game_with_background(dir.path(), "hero", 1920, 620);
+    let url = hero.hero_art().expect("art").to_owned();
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |v, cx| v.open_editor(cx))
+    })
+    .expect("open editor");
+    view.update(cx, |v, _| {
+        v.hero = Some(hero);
+        v.hero_blend = None;
+        let editor = v.look.editor.as_mut().expect("editor");
+        let row = |r: &EditorRow| *r == EditorRow::BackdropFit;
+        editor.ix = editor.rows().iter().position(row).expect("fit row");
+    });
+    let _ = wide_band_share(handle, cx);
+    wait_for(cx, |cx| irori_ui::art::cached_aspect(&url, cx).is_some());
+    assert_eq!(wide_band_share(handle, cx), None, "fills by default");
+
+    // Moving through the choices shows them; Back leaves things as they were.
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Right);
+    let balanced = wide_band_share(handle, cx).expect("a band for balanced art");
+    cx.dispatch_action(handle, gamepad::Right);
+    let whole = wide_band_share(handle, cx).expect("a band for whole art");
+    assert!(whole < balanced, "{whole} {balanced}");
+    cx.dispatch_action(handle, gamepad::Back);
+    assert_eq!(wide_band_share(handle, cx), None);
+
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Back);
+    wait_for(cx, |cx| {
+        let prefs = &irori_ui::backend(cx).settings.app().big_picture;
+        prefs.backdrop_fit.as_deref() == Some("balanced")
+    });
+    assert_eq!(wide_band_share(handle, cx), Some(balanced));
 }

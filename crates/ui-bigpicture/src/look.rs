@@ -5,6 +5,7 @@ use irori_settings_schema::{
     UiPrefs, big_picture_prefs::BigPicturePrefs, settings::AnimatedArtworkMode,
 };
 
+use crate::backdrop_fit::BackdropFit;
 use crate::backdrop_style::BackdropBlur;
 use crate::colors::Colors;
 use crate::editor_draft::{Editor, EditorSnapshot, apply_appearance_overrides};
@@ -31,6 +32,7 @@ pub struct Look {
     pub custom_sound_pack: Option<String>,
     pub backdrop_blur: BackdropBlur,
     pub backdrop_opacity: Option<u8>,
+    pub backdrop_fit: BackdropFit,
     pub animated_artwork: AnimatedArtworkMode,
     pub theme: Theme,
     pub pack: Option<ActiveBpPack>,
@@ -82,6 +84,7 @@ impl Look {
             custom_sound_pack: None,
             backdrop_blur: BackdropBlur::Auto,
             backdrop_opacity: None,
+            backdrop_fit: BackdropFit::Fill,
             animated_artwork: AnimatedArtworkMode::Off,
             theme: Theme::default(),
             pack: None,
@@ -204,6 +207,12 @@ impl Look {
         }
     }
 
+    pub fn backdrop_fit(&self) -> BackdropFit {
+        self.editor
+            .as_ref()
+            .map_or(self.backdrop_fit, |editor| editor.backdrop_fit)
+    }
+
     pub fn pack_overrides(&self) -> BpUserOverrides {
         BpUserOverrides {
             layout: self.layout_explicit.then_some(self.layout),
@@ -231,6 +240,7 @@ impl Look {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         let blur = BackdropBlur::from_pref(bp.backdrop_blur.as_deref());
+        let fit = BackdropFit::from_pref(bp.backdrop_fit.as_deref());
         let opacity = bp.backdrop_opacity.map(|p| p.min(100));
         if shape == self.cover_shape
             && bp.auto_accent == self.auto_accent
@@ -238,6 +248,7 @@ impl Look {
             && sound_pack == self.custom_sound_pack
             && blur == self.backdrop_blur
             && opacity == self.backdrop_opacity
+            && fit == self.backdrop_fit
         {
             return false;
         }
@@ -247,6 +258,7 @@ impl Look {
         self.custom_sound_pack = sound_pack;
         self.backdrop_blur = blur;
         self.backdrop_opacity = opacity;
+        self.backdrop_fit = fit;
         self.resolve();
         true
     }

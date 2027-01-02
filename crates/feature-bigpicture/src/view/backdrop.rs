@@ -18,14 +18,17 @@ use std::time::Instant;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Hsla, IntoElement, ObjectFit,
-    ParentElement as _, RenderImage, Styled as _, StyledImage as _, Window, div, linear_color_stop,
-    linear_gradient, px,
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Hsla, IntoElement,
+    ParentElement as _, RenderImage, Styled as _, Window, div, linear_color_stop, linear_gradient,
+    px,
 };
 use irori_core::GameInfo;
 use irori_ui::components::{ArtImage, art_image_cover, art_img};
 use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion, visible_size};
+use irori_ui_bigpicture::backdrop_fit::{
+    BackdropFit, WideArt, cover_img, full_layer, hero_size_px,
+};
 use irori_ui_bigpicture::backdrop_style::{
     BackdropArtInputs, BackdropArtSource, BackdropBlur, BackdropViewKind, ResolvedBackdropArt,
     VEIL, resolve_backdrop_art, resolve_backdrop_source,
@@ -38,17 +41,6 @@ use crate::theme::Background;
 /// Width in physical pixels of the stand-in shown until the blurred copy is
 /// ready: stretched this far, linear filtering blurs it too.
 const STAND_IN_WIDTH: u32 = 48;
-
-fn full_layer() -> Div {
-    div().absolute().inset_0().size_full()
-}
-
-fn cover_img(img: gpui_kit::Img) -> gpui_kit::Img {
-    img.absolute()
-        .inset_0()
-        .size_full()
-        .object_fit(ObjectFit::Cover)
-}
 
 fn fade_in_preview(el: Div, reveal_gen: u64, cx: &App) -> AnyElement {
     if reduce_motion(cx) {
@@ -68,14 +60,6 @@ fn bg_grad(angle: f32, from: (f32, f32), to: (f32, f32), c: Colors) -> Div {
         linear_color_stop(c.background.opacity(from.0), from.1),
         linear_color_stop(c.background.opacity(to.0), to.1),
     ))
-}
-
-fn hero_size_px(window: &Window) -> (u32, u32) {
-    let vis = visible_size(window);
-    let scale = window.scale_factor();
-    let w = (f32::from(vis.width) * scale).round().clamp(640.0, 3840.0) as u32;
-    let h = (f32::from(vis.height) * scale).round().clamp(360.0, 2160.0) as u32;
-    (w, h)
 }
 
 pub(super) struct HeroBlend {
@@ -109,18 +93,21 @@ fn should_paint_layer_bg(paint_bg: bool, has_image: bool, image_opacity: f32) ->
     paint_bg || !has_image || image_opacity < 1.0
 }
 
+/// The blur, fit and opacity chosen in Appearance.
+type UserStyle = (BackdropBlur, BackdropFit, Option<u8>);
+
 /// Render a single game artwork backdrop layer (disk-cached ambient blur or
 /// crisp full-bleed hero artwork) according to the resolved policy.
 fn art_layer(
     game: Option<&GameInfo>,
     view: BackdropViewKind,
-    style: (BackdropBlur, Option<u8>, bool, bool),
+    style: (UserStyle, bool, bool),
     size_px: (u32, u32),
     image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
     c: Colors,
     cx: &mut App,
 ) -> (Div, bool, ResolvedBackdropArt) {
-    let (user_blur, user_opacity, paint_bg, video_playing) = style;
+    let ((user_blur, user_fit, user_opacity), paint_bg, video_playing) = style;
     let url = game.and_then(|g| g.hero_art().map(str::to_owned));
     let reduce_transparency = irori_ui::theme::reduce_transparency(cx);
     let inks = [c.foreground, c.muted_foreground];
@@ -197,6 +184,16 @@ fn art_layer(
     } else {
         None
     };
+    let wide = url.as_deref().filter(|_| crisp.is_some()).and_then(|url| {
+        WideArt::of(
+            url,
+            user_fit,
+            size_px,
+            resolved.image_opacity,
+            c.background,
+            cx,
+        )
+    });
     let fallback = crisp
         .is_none()
         .then(|| cached_amb.map(|a| gpui_kit::img(a.backdrop)))
@@ -207,12 +204,14 @@ fn art_layer(
             |d| d.bg(c.background),
         )
         .when_some(crisp, |d, img| {
-            d.child(
-                full_layer()
-                    .opacity(resolved.image_opacity)
-                    .child(cover_img(img.image_cache(image_cache)))
-                    .children(animated),
-            )
+            let art = full_layer()
+                .opacity(resolved.image_opacity)
+                .child(cover_img(img.image_cache(image_cache)))
+                .children(animated);
+            d.child(match wide {
+                Some(wide) => wide.layer(art, c.background),
+                None => art,
+            })
         })
         .when_some(fallback, |d, img| {
             d.child(cover_img(img).opacity(resolved.fallback_opacity))
@@ -389,8 +388,12 @@ impl BigPictureView {
                     .into_any_element();
             }
         }
-        let user_blur = self.look.backdrop_blur();
-        let user_opacity = self.look.backdrop_opacity();
+        let look = &self.look;
+        let user_style = (
+            look.backdrop_blur(),
+            look.backdrop_fit(),
+            look.backdrop_opacity(),
+        );
         let size_px = hero_size_px(window);
         if let Some(page) = self.page.as_ref() {
             let subview = page.view != PageView::Hero;
@@ -418,7 +421,7 @@ impl BigPictureView {
             let (base_art, _, resolved) = art_layer(
                 target,
                 BackdropViewKind::GameDetails { subview },
-                (user_blur, user_opacity, true, page_video.is_some()),
+                (user_style, true, page_video.is_some()),
                 size_px,
                 &self.hero_image_cache,
                 c,
@@ -434,7 +437,7 @@ impl BigPictureView {
             let (art, _, resolved) = art_layer(
                 self.tab_game().map(Arc::as_ref),
                 BackdropViewKind::Home,
-                (user_blur, user_opacity, true, false),
+                (user_style, true, false),
                 size_px,
                 &self.hero_image_cache,
                 c,
@@ -463,8 +466,7 @@ impl BigPictureView {
             self.hero.as_deref(),
             view,
             (
-                user_blur,
-                user_opacity,
+                user_style,
                 self.hero_blend.is_none() || !is_home,
                 preview_overlay.is_some(),
             ),
@@ -485,7 +487,7 @@ impl BigPictureView {
             let (prev, _, _) = art_layer(
                 Some(&blend.outgoing),
                 view,
-                (user_blur, user_opacity, true, true),
+                (user_style, true, true),
                 size_px,
                 &self.hero_image_cache,
                 c,

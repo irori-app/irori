@@ -106,6 +106,12 @@ pub(super) const BP_BACKDROP_BLUR: &[ChoiceOption] = &[
     str_opt("soft", "settings.option.bp_backdrop_blur.soft"),
 ];
 
+pub(super) const BP_BACKDROP_FIT: &[ChoiceOption] = &[
+    null_opt("settings.option.bp_backdrop_fit.fill"),
+    str_opt("balanced", "settings.option.bp_backdrop_fit.balanced"),
+    str_opt("whole", "settings.option.bp_backdrop_fit.whole"),
+];
+
 pub(super) const NAV_SOUNDS: &[ChoiceOption] = &[
     str_opt("off", "settings.option.nav_sounds.off"),
     str_opt("soft", "settings.option.nav_sounds.soft"),

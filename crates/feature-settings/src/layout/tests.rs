@@ -221,7 +221,7 @@ fn hidden_by_parent_follows_parent_state() {
         &picture
     ));
 
-    // Big Picture backdrop blur/opacity hide only when Background is Gradient or Solid.
+    // Big Picture backdrop blur/opacity/fit hide only when Background is Gradient or Solid.
     for bg in ["", "art"] {
         let snap = serde_json::json!({ "iroriUi": { "bigPictureBackdrop": bg } });
         assert!(!is_hidden_by_parent(
@@ -230,6 +230,10 @@ fn hidden_by_parent_follows_parent_state() {
         ));
         assert!(!is_hidden_by_parent(
             find("iroriBigPicture.backdropOpacity").unwrap(),
+            &snap
+        ));
+        assert!(!is_hidden_by_parent(
+            find("iroriBigPicture.backdropFit").unwrap(),
             &snap
         ));
     }
@@ -241,6 +245,10 @@ fn hidden_by_parent_follows_parent_state() {
         ));
         assert!(is_hidden_by_parent(
             find("iroriBigPicture.backdropOpacity").unwrap(),
+            &snap
+        ));
+        assert!(is_hidden_by_parent(
+            find("iroriBigPicture.backdropFit").unwrap(),
             &snap
         ));
     }

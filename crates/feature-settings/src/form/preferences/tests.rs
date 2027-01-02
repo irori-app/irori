@@ -497,6 +497,10 @@ fn big_screen_backdrop_fields_open_via_search_and_reset_explicit_full_opacity(
     assert!(blur.right() <= px(960.) && slider.right() <= px(960.));
     click(&mut vcx, "seg-iroriBigPicture.backdropBlur-s:soft");
     assert_eq!(prefs(&vcx).backdrop_blur.as_deref(), Some("soft"));
+    click(&mut vcx, "seg-iroriBigPicture.backdropFit-s:whole");
+    assert_eq!(prefs(&vcx).backdrop_fit.as_deref(), Some("whole"));
+    click(&mut vcx, "seg-iroriBigPicture.backdropFit-null");
+    assert_eq!(prefs(&vcx).backdrop_fit, None);
     click(&mut vcx, "slider-iroriBigPicture.backdropOpacity");
     for (key, value) in [("home", 0), ("end", 100)] {
         vcx.simulate_keystrokes(key);

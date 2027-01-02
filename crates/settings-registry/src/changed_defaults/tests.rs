@@ -227,14 +227,18 @@ fn backdrop_overrides_can_be_reset_independently_and_stay_dormant_without_art() 
     let mut app = AppSettings::default();
     app.big_picture.backdrop_blur = Some("soft".into());
     app.big_picture.backdrop_opacity = Some(100);
+    app.big_picture.backdrop_fit = Some("whole".into());
     let idx = ChangedSettingsIndex::compute(&app);
     assert!(idx.has_subtab(SettingsSection::General, "big-picture"));
-    assert_eq!(idx.total_count(), 2);
+    assert_eq!(idx.total_count(), 3);
     for background in ["gradient", "solid"] {
         app.ui.big_picture_backdrop = background.into();
         assert_eq!(ChangedSettingsIndex::compute(&app).total_count(), 0);
     }
     app.ui.big_picture_backdrop = "art".into();
+    assert_eq!(ChangedSettingsIndex::compute(&app).total_count(), 3);
+    assert!(reset_app_field(&mut app, "iroriBigPicture.backdropFit"));
+    assert_eq!(app.big_picture.backdrop_fit, None);
     assert_eq!(ChangedSettingsIndex::compute(&app).total_count(), 2);
     assert!(reset_app_field(&mut app, "iroriBigPicture.backdropOpacity"));
     assert_eq!(app.big_picture.backdrop_opacity, None);
