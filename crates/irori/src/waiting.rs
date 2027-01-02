@@ -147,6 +147,10 @@ pub fn serve(
     tx: mpsc::UnboundedSender<ShellCommand>,
     cx: &mut App,
 ) {
+    if cli.is_live_control() {
+        crate::live_control::serve(cli, Some(waiter), cx);
+        return;
+    }
     let wait = Arc::new(Wait {
         waiter,
         done: AtomicBool::new(false),

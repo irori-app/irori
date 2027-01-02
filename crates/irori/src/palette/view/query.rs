@@ -11,8 +11,8 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::groups::{
-    game_facts, is_category_or_view, is_saved_view_row, is_settings_entry, lead_rows, random_rows,
-    scoped_empty_groups,
+    game_facts, is_category_or_view, is_saved_view_row, is_settings_entry, lead_rows,
+    scoped_empty_groups, sublevel_rows,
 };
 use super::{Host, Level, PaletteView, Row, play_or_resume_target};
 use crate::palette::PaletteTarget;
@@ -138,8 +138,8 @@ impl PaletteView {
                 .collect();
             return self.show_flat(rows, cx);
         }
-        if matches!(self.level, Level::Random | Level::Picked(..)) {
-            let rows = random_rows(&self.level, cx)
+        if !matches!(self.level, Level::Root) {
+            let rows = sublevel_rows(&self.level, cx)
                 .into_iter()
                 .filter(|r| r.entry.matches_text(&raw_query))
                 .collect();

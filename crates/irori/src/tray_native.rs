@@ -268,3 +268,8 @@ pub fn set_games(handle: &TrayHandle, recent: Vec<TrayGameEntry>, favorites: Vec
     }
     apply_menu(handle);
 }
+
+/// Rebuild native tray menu labels after a live interface language switch.
+pub fn refresh_language(handle: &TrayHandle) {
+    apply_menu(handle);
+}

@@ -94,9 +94,8 @@ fn plain_row(key: &'static str, icon: IconName, target: PaletteTarget) -> Row {
     )
 }
 
-/// The rows of the random pick levels: the pools, or what to do with the
-/// game picked.
-pub(super) fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
+/// The rows of non-game sub-levels (`Random`, `Picked`, `Language`).
+pub(super) fn sublevel_rows(level: &Level, cx: &mut App) -> Vec<Row> {
     match level {
         Level::Random => {
             let mut rows: Vec<Row> = irori_library::random_pools(cx)
@@ -171,8 +170,36 @@ pub(super) fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
                 })
                 .collect()
         }
+        Level::Language => language_rows(cx),
         Level::Root | Level::Game(_) => Vec::new(),
     }
+}
+
+/// The rows of the language picker sub-level: all 19 shipped interface
+/// languages searchable by native name or locale code, plus Back.
+fn language_rows(cx: &App) -> Vec<Row> {
+    let current = irori_ui::i18n::resolve_locale(&models(cx).settings.read(cx).app.ui_language);
+    let mut rows: Vec<Row> = irori_ui::i18n::LANGUAGES
+        .iter()
+        .map(|lang| {
+            let icon = if lang.code == current {
+                IconName::Check
+            } else {
+                IconName::Globe
+            };
+            let entry = Entry::new()
+                .label(lang.native_name)
+                .keywords([lang.code, lang.native_name])
+                .icon(icon)
+                .finish();
+            Row {
+                detail: Some(lang.code.into()),
+                ..Row::command(entry, PaletteTarget::SetLanguage(lang.code))
+            }
+        })
+        .collect();
+    rows.push(back_row());
+    rows
 }
 
 /// The row back to the palette's first level.

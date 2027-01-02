@@ -332,6 +332,18 @@ fn append_extra_platform_commands(b: &mut super::commands::CmdList<'_>, cx: &App
             PaletteTarget::ImportGogInstallers,
         );
     }
+    if let Some(code) = crate::live_control::toggle_target(cx) {
+        b.push(
+            arg_cmd(
+                "shell.palette.toggle_language",
+                ("language", crate::live_control::language_display_name(code)),
+                "shell.palette.switch_language_keywords",
+                IconName::ArrowLeftRight,
+            )
+            .keywords([code]),
+            PaletteTarget::ToggleLanguage,
+        );
+    }
 }
 
 const STORES_TABS: [(&str, &str, &str, IconName); 5] = [

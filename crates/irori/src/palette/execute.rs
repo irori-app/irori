@@ -80,7 +80,10 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             }));
         }
         P::LaunchBox => irori_library::download_launchbox(window, cx),
-        P::GameActions(_) | P::Back | P::RandomFrom(_) => {}
+        P::GameActions(_) | P::Back | P::RandomFrom(_) | P::Language => {}
+        P::SetLanguage(code) => crate::live_control::apply_language_choice(code, cx),
+        P::ToggleLanguage => crate::live_control::toggle_language_choice(cx),
+        P::ReloadSettings => crate::live_control::reload_settings_from_ui(cx),
         P::View(id) => {
             crate::sidebar::clear_active_addon_page(cx);
             irori_library::apply_view(id, cx);

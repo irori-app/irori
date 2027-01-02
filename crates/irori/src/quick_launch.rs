@@ -297,6 +297,9 @@ pub(crate) fn run(target: PaletteTarget, cx: &mut App) {
         PaletteTarget::PlayStatus(id, status) => irori_ui::play_status::set(&id, status, cx),
         PaletteTarget::SaveClip => crate::save_clip(&b),
         PaletteTarget::Refresh => irori_ui::models::refresh_library(false, cx),
+        PaletteTarget::SetLanguage(code) => crate::live_control::apply_language_choice(code, cx),
+        PaletteTarget::ToggleLanguage => crate::live_control::toggle_language_choice(cx),
+        PaletteTarget::ReloadSettings => crate::live_control::reload_settings_from_ui(cx),
         // These tell how they went in a window: the main one when it is
         // open, without bringing it up.
         target @ (PaletteTarget::BackToGame(_) | PaletteTarget::Stop(_)) => {

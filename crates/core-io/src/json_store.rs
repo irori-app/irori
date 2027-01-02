@@ -1,7 +1,7 @@
 //! Small JSON files written atomically (write to a temp file, then rename), so
 //! a crash never leaves a half-written settings or state file.
 
-use std::io::{BufWriter, Write as _};
+use std::io::{BufWriter, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -35,6 +35,33 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
     }
+}
+
+/// Read and decode a required regular JSON file up to `max_bytes` bytes.
+/// Follows valid symlinks to regular files while rejecting directories, FIFOs,
+/// sockets, device nodes, missing files, and oversized payloads.
+pub fn read_bounded<T: DeserializeOwned>(path: &Path, max_bytes: u64) -> Result<T> {
+    let file = std::fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let meta = file
+        .metadata()
+        .with_context(|| format!("inspecting {}", path.display()))?;
+    anyhow::ensure!(meta.is_file(), "{} is not a regular file", path.display());
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("reading {}", path.display()))?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= max_bytes,
+        "{} exceeds maximum allowed size ({max_bytes} bytes)",
+        path.display()
+    );
+    let bytes = if crate::home_rename::is_enabled() {
+        crate::home_rename::remap_loaded(&bytes, path).unwrap_or(bytes)
+    } else {
+        bytes
+    };
+    let body = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    serde_json::from_slice(body).with_context(|| format!("invalid JSON in {}", path.display()))
 }
 
 /// Read, falling back to `Default` on a missing or corrupt file (logged).

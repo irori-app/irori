@@ -29,6 +29,11 @@ pub struct Cli {
     pub save_clip: bool,
     pub screenshot: bool,
     pub quick_launch: bool,
+    /// Ask the running instance to switch `uiLanguage` (`<code>`, `system`,
+    /// `toggle`, or `<a>,<b>`). Empty string indicates a missing value.
+    pub set_language: Option<String>,
+    /// Ask the running instance to reload `<config>/settings.json` live.
+    pub reload_settings: bool,
     pub open_launcher: Option<String>,
     pub stores_tab: Option<String>,
     /// Start in safe mode: builtin theme/layout only, `irori-ext-host` suppressed.
@@ -62,6 +67,11 @@ impl Cli {
                 "--save-clip" => cli.save_clip = true,
                 "--screenshot" => cli.screenshot = true,
                 "--quick-launch" => cli.quick_launch = true,
+                "--set-language" => cli.set_language = Some(it.next().unwrap_or_default()),
+                s if let Some(val) = s.strip_prefix("--set-language=") => {
+                    cli.set_language = Some(val.to_string());
+                }
+                "--reload-settings" => cli.reload_settings = true,
                 "--open-launcher" => cli.open_launcher = it.next().filter(|id| is_slug(id)),
                 "--safe-mode" => cli.safe_mode = true,
                 "--pack-dev" => {
@@ -236,7 +246,14 @@ impl Cli {
             || self.pack_dev.is_some()
             || self.ext_dev.is_some()
             || self.addon.is_some()
+            || self.is_live_control()
             || self.capture()
+    }
+
+    /// Whether this invocation sends a live configuration control command to
+    /// the running instance (`--set-language` or `--reload-settings`).
+    pub fn is_live_control(&self) -> bool {
+        self.set_language.is_some() || self.reload_settings
     }
 
     /// Whether this invocation opens a third-party launcher and asks for
@@ -335,6 +352,65 @@ pub fn absolute_file_args(args: Vec<String>, cwd: &Path) -> Vec<String> {
     out
 }
 
+/// Parsed `--set-language` directive validated strictly against shipped locales.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanguageRequest {
+    Set(&'static str),
+    System,
+    Toggle,
+    TogglePair(&'static str, &'static str),
+}
+
+/// Strictly parse `--set-language <code|system|toggle|a,b>`.
+pub fn parse_language_request(raw: &str) -> anyhow::Result<LanguageRequest> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!(
+            "--set-language requires a language code, 'system', 'toggle', or '<a>,<b>' (supported: {})",
+            crate::live_control::supported_language_codes()
+        );
+    }
+    if trimmed.eq_ignore_ascii_case("system") {
+        return Ok(LanguageRequest::System);
+    }
+    if trimmed.eq_ignore_ascii_case("toggle") {
+        return Ok(LanguageRequest::Toggle);
+    }
+    if let Some((raw_a, raw_b)) = trimmed.split_once(',') {
+        if raw_b.contains(',') {
+            anyhow::bail!(
+                "invalid language toggle pair '{trimmed}'; expected two comma-separated codes like 'en,de'"
+            );
+        }
+        let a = crate::live_control::parse_shipped_language(raw_a).ok_or_else(|| {
+            anyhow::anyhow!(
+                "unknown language '{}' (supported: {})",
+                raw_a.trim(),
+                crate::live_control::supported_language_codes()
+            )
+        })?;
+        let b = crate::live_control::parse_shipped_language(raw_b).ok_or_else(|| {
+            anyhow::anyhow!(
+                "unknown language '{}' (supported: {})",
+                raw_b.trim(),
+                crate::live_control::supported_language_codes()
+            )
+        })?;
+        if a == b {
+            anyhow::bail!("language toggle pair requires two different languages (got '{a},{b}')");
+        }
+        return Ok(LanguageRequest::TogglePair(a, b));
+    }
+    crate::live_control::parse_shipped_language(trimmed)
+        .map(LanguageRequest::Set)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "unknown language '{trimmed}' (supported: {}, or 'system', 'toggle', '<a>,<b>')",
+                crate::live_control::supported_language_codes()
+            )
+        })
+}
+
 /// Reject startup-only flags (`--safe-mode`) when forwarded to an already-running
 /// Irori instance via single-instance IPC instead of silently ignoring them.
 pub fn validate_forwarded_instance(cli: &Cli) -> anyhow::Result<()> {
@@ -402,6 +478,9 @@ Options:
                                 (bind both to keys in your compositor; see Settings)
       --quick-launch            Open the quick launcher (the command palette in a window
                                 of its own), or close it; bind it to a key
+      --set-language <spec>     Switch the running Irori's UI language live: a locale code
+                                (e.g. en, de, pt_BR), 'system', 'toggle', or a pair 'en,de'
+      --reload-settings         Reload settings.json live in the running Irori instance
       --toggle-hud              Toggle MangoHud Next visibility for the active Linux game
                                 (bind to a key in your compositor if global grabs are blocked)
       --open-launcher <id>      Open a third-party launcher set up in Irori

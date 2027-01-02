@@ -1699,6 +1699,10 @@ fn viewer_mode_toggle_entry_and_action_filter() {
         PaletteTarget::EditMetadata(gid.clone()),
         PaletteTarget::EditPlaytime(gid),
         PaletteTarget::ManageCategories,
+        PaletteTarget::Language,
+        PaletteTarget::SetLanguage("de"),
+        PaletteTarget::ToggleLanguage,
+        PaletteTarget::ReloadSettings,
     ]
     .into_iter()
     .enumerate()
@@ -1708,4 +1712,48 @@ fn viewer_mode_toggle_entry_and_action_filter() {
             "allowed target #{idx} should remain available in Viewer mode"
         );
     }
+}
+
+#[test]
+fn palette_offers_language_switcher_and_reload_settings() {
+    irori_ui::i18n::register(crate::strings::CATALOGS);
+    let mut targets = Vec::new();
+    let library = LibraryCommands {
+        grouped: None,
+        grouped_by_mode: None,
+        grouped_by_genre: None,
+        grouped_by_category: None,
+        grouping: None,
+        categories: &[],
+        views: &[],
+        layout: LibraryLayout::Grid,
+        install: None,
+        favourites: None,
+        hidden: None,
+        hidden_pin: None,
+    };
+    let items = Palette::items(
+        None,
+        None,
+        library,
+        false,
+        &[],
+        (false, false),
+        &mut targets,
+    );
+    let switch_ix = targets
+        .iter()
+        .position(|t| matches!(t, PaletteTarget::Language))
+        .expect("Switch language command must be offered");
+    assert!(items[switch_ix].matches_text("language"));
+    assert!(items[switch_ix].matches_text("translate"));
+    assert!(items[switch_ix].quick_launch);
+
+    let reload_ix = targets
+        .iter()
+        .position(|t| matches!(t, PaletteTarget::ReloadSettings))
+        .expect("Reload settings command must be offered");
+    assert!(items[reload_ix].matches_text("reload settings"));
+    assert!(items[reload_ix].matches_text("json"));
+    assert!(items[reload_ix].quick_launch);
 }

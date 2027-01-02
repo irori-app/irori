@@ -640,15 +640,34 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         });
     }
     if settings || changed_game.is_some() {
-        let app = b.settings.app();
-        m.settings.update(cx, |s, cx| {
-            s.app = app;
-            if changed_game.is_some() {
-                s.game_revision += 1;
-                s.last_changed_game = changed_game;
-            }
-            cx.notify();
-        });
+        apply_settings_update(&b, &m, changed_game, cx);
+    }
+}
+
+fn apply_settings_update(
+    b: &irori_services::Backend,
+    m: &Models,
+    changed_game: Option<GameId>,
+    cx: &mut App,
+) {
+    let app = b.settings.app();
+    let lang_changed = if m.settings.read(cx).app.ui_language != app.ui_language {
+        let prev_lang = crate::i18n::language();
+        crate::i18n::set_language(&app.ui_language);
+        crate::i18n::language() != prev_lang
+    } else {
+        false
+    };
+    m.settings.update(cx, |s, cx| {
+        s.app = app;
+        if changed_game.is_some() {
+            s.game_revision += 1;
+            s.last_changed_game = changed_game;
+        }
+        cx.notify();
+    });
+    if lang_changed {
+        cx.refresh_windows();
     }
 }
 

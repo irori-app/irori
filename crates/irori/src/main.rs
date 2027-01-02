@@ -24,6 +24,7 @@ mod helpers;
 mod icons;
 mod instance;
 mod launcher_sync;
+mod live_control;
 mod lutris;
 #[cfg(test)]
 mod main_tests;
@@ -159,6 +160,27 @@ fn isolate_appimage_portable_xdg() {
 
 pub(crate) use satellites::{active_replay_title, register_service_satellites, save_clip};
 
+/// Dispatch running-instance CLI flags (`--set-language`, `--reload-settings`,
+/// `--wait`, `--save-clip`, `--screenshot`) before acquiring the instance lock.
+fn maybe_run_control_or_wait(cli: &Cli, args: &[String]) -> Result<()> {
+    if cli.is_live_control() {
+        std::process::exit(live_control::run_cli(cli, args));
+    }
+    if cli.wait {
+        std::process::exit(waiting::run(args));
+    }
+    // A key binding in the user's compositor: only a running Irori has a
+    // replay buffer or a game to take a picture of.
+    if cli.capture() {
+        if instance::forward(args)? {
+            std::process::exit(0);
+        }
+        eprintln!("irori: Irori isn't running, so there is nothing to capture");
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
     helpers::prepare_linux_launch()?;
@@ -207,18 +229,7 @@ fn main() -> Result<()> {
         println!("irori {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    if cli.wait {
-        std::process::exit(waiting::run(&args));
-    }
-    // A key binding in the user's compositor: only a running Irori has a
-    // replay buffer or a game to take a picture of.
-    if cli.capture() {
-        if instance::forward(&args)? {
-            return Ok(());
-        }
-        eprintln!("irori: Irori isn't running, so there is nothing to capture");
-        std::process::exit(1);
-    }
+    maybe_run_control_or_wait(&cli, &args)?;
 
     let Some(listener) = instance::acquire(&args)? else {
         return cli::validate_forwarded_instance(&cli);
@@ -267,6 +278,7 @@ fn main() -> Result<()> {
         crash::install_pending(last_crash, cx);
         irori_ui::i18n::apply_system_language_on_first_run(&backend);
         irori_ui::init(backend.clone(), cx);
+        live_control::install_language_history(&backend, cx);
         irori_ui::i18n::register(strings::CATALOGS);
         irori_ui::hooks::install(stores::hooks(&backend), cx);
         irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
@@ -603,6 +615,9 @@ fn open_deferred_dialog(
 }
 
 fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
+    if cli.is_live_control() {
+        live_control::serve(cli, None, cx);
+    }
     if cli.quick_launch {
         quick_launch::toggle(cx);
     }

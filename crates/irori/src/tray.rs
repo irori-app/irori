@@ -397,5 +397,10 @@ pub async fn set_replay(handle: &TrayHandle, replay: bool) {
     handle.update(move |t| t.replay = replay).await;
 }
 
+/// Push an updated DBusMenu layout after a live interface language switch.
+pub async fn refresh_language(handle: &TrayHandle) {
+    handle.update(|_| {}).await;
+}
+
 #[cfg(test)]
 mod tests;
