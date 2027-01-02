@@ -10,12 +10,13 @@ use irori_core::{
     GameId, InstallPlatform, InstallProgress, Outcome, Paths, Runner, Store as _, util,
 };
 use irori_core_io::{github_releases::CheckKind, json_store};
-use irori_recomp_api::{AssetKind, CatalogEntry, CatalogSource, FileMode};
+use irori_recomp_api::{AssetKind, CatalogEntry, CatalogSource};
 use irori_settings_schema::{AppSettings, GameSettings, GameSettingsOverrides, OpContext};
 
 use crate::byod;
 use crate::extract;
 use crate::import_external;
+use crate::manifest_runtime;
 use crate::quiver_resolve::{ResolvedRelease, preferred_exe_hints};
 use crate::records::{BroughtRecord, ByodState, InstalledRecord, ReleaseManifest};
 use crate::{RecompStore, os_of};
@@ -431,27 +432,24 @@ impl RecompStore {
         meta: InstallMeta,
         ctx: &OpContext,
     ) -> Result<()> {
-        // Read optional bundled `recomplauncher.json` for startup/notes hints.
+        // Read optional bundled `recomplauncher.json` for startup/inputs/notes hints.
         let dir_for_scan = install_dir.to_path_buf();
         let title_for_scan = title.to_string();
         let catalog_hints = preferred_exe_hints(entry, platform);
-        let (det, size, manifest_note) = Self::blocking(move || {
+        let (det, size, manifest) = Self::blocking(move || {
             let mut preferred = Vec::new();
-            let mut m_note = None;
-            if let Ok(bytes) = std::fs::read(dir_for_scan.join("recomplauncher.json"))
-                && let Ok(m) = irori_recomp_api::manifest::parse_manifest(&bytes)
-            {
-                if let Some(s) = m.start {
-                    preferred.extend(s.program);
-                }
-                m_note = m.player_note;
+            let manifest = manifest_runtime::load_manifest(&dir_for_scan);
+            if let Some(s) = manifest.as_ref().and_then(|m| m.start.as_ref()) {
+                preferred.extend(s.program.iter().cloned());
             }
             preferred.extend(catalog_hints);
             let det = extract::detect_result(&dir_for_scan, platform, &title_for_scan, &preferred);
             let size = extract::folder_size(&dir_for_scan);
-            (det, size, m_note)
+            (det, size, manifest)
         })
         .await?;
+        let eff_boot = manifest_runtime::effective_boot(entry.boot.as_ref(), manifest.as_ref());
+        let manifest_note = manifest.as_ref().and_then(|m| m.player_note.clone());
 
         let (executable, executable_source, executable_ambiguous, executable_user_chosen) =
             if let Some(prev) = previous.as_ref()
@@ -495,60 +493,34 @@ impl RecompStore {
 
         // Determine BYOD state, preserving existing link on update or auto-linking
         // when exactly one high-confidence match exists in ROM/backup folders.
-        let mut byod_state = match previous.as_ref().map(|p| &p.byod) {
-            Some(ByodState::Linked { source, .. }) if Path::new(source).exists() => {
-                let dir_c = install_dir.to_path_buf();
-                let boot_c = entry.boot.clone();
-                let src = PathBuf::from(source);
-                Self::blocking(move || byod::link_byod(&dir_c, boot_c.as_ref(), &src))
-                    .await?
-                    .unwrap_or(ByodState::Pending)
-            }
-            _ => match entry.file_mode() {
-                FileMode::None | FileMode::SelfManaged | FileMode::Unknown => ByodState::NotNeeded,
-                FileMode::Folder | FileMode::Flag | FileMode::Env | FileMode::Setup => {
-                    let app_s = (self.settings)();
-                    let origin_c = entry.origin.clone();
-                    let title_c = title.to_string();
-                    let dir_c = install_dir.to_path_buf();
-                    let boot_c = entry.boot.clone();
-                    let auto_discover = self.auto_discover_roms;
-                    Self::blocking(move || {
-                        let extra = if auto_discover {
-                            crate::rom_index::discover_rom_roots()
-                        } else {
-                            Vec::new()
-                        };
-                        let cands = byod::find_rom_candidates_with_extras(
-                            &app_s,
-                            &extra,
-                            origin_c.as_deref(),
-                            &title_c,
-                        );
-                        let exact: Vec<_> = cands.into_iter().filter(|c| c.exact_match).collect();
-                        if exact.len() == 1
-                            && let Ok(linked) =
-                                byod::link_byod(&dir_c, boot_c.as_ref(), &exact[0].path)
-                        {
-                            return linked;
-                        }
-                        ByodState::Pending
-                    })
-                    .await?
-                }
-            },
-        };
+        let dir_c = install_dir.to_path_buf();
+        let entry_c = entry.clone();
+        let title_c = title.to_string();
+        let boot_c = eff_boot.clone();
+        let manifest_c = manifest.clone();
+        let prev_c = previous.clone();
+        let app_s = (self.settings)();
+        let auto_discover = self.auto_discover_roms;
+        let (byod_state, input_paths) = Self::blocking(move || {
+            manifest_runtime::resolve_install_byod(&manifest_runtime::InstallByodCtx {
+                install_dir: &dir_c,
+                entry: &entry_c,
+                title: &title_c,
+                boot: boot_c.as_ref(),
+                manifest: manifest_c.as_ref(),
+                previous: prev_c.as_ref(),
+                app_settings: &app_s,
+                auto_discover,
+            })
+        })
+        .await?;
 
         if matches!(byod_state, ByodState::Linked { .. }) {
             log_line(ctx, "linked original game copy automatically");
         }
-        // Keep `NotNeeded` clean for ports without file requirements.
-        if entry.file_mode() == FileMode::None {
-            byod_state = ByodState::NotNeeded;
-        }
 
         let player_note =
-            manifest_note.or_else(|| entry.boot.as_ref().and_then(|b| b.player_note.clone()));
+            manifest_note.or_else(|| eff_boot.as_ref().and_then(|b| b.player_note.clone()));
         let brought = previous
             .as_ref()
             .and_then(|p| p.brought.clone())
@@ -579,8 +551,9 @@ impl RecompStore {
             art_logo: entry.logo.clone(),
             needs: entry.needs.clone(),
             player_note,
-            boot: entry.boot.clone(),
+            boot: eff_boot,
             byod: byod_state,
+            input_paths,
             first_run_shown: previous.as_ref().is_some_and(|p| p.first_run_shown),
             pinned_version: previous.as_ref().is_some_and(|p| p.pinned_version),
             executable_source,

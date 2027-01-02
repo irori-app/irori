@@ -156,6 +156,44 @@ pub(crate) fn start_background_maintenance(backend: &irori_services::Backend) {
             tracing::warn!("sweeping orphaned sign-in dirs failed: {e:#}");
         }
     });
+    #[cfg(feature = "store-recomp")]
+    if let Some(recomp) = crate::stores::RECOMP.get().cloned() {
+        let settings = backend.settings.clone();
+        backend.spawn(async move {
+            let mut rx = recomp.subscribe_pending_launch_options();
+            loop {
+                let batch = recomp.drain_pending_launch_options();
+                if !batch.is_empty() {
+                    let synced: Vec<String> = batch.iter().map(|(app, _)| app.clone()).collect();
+                    let s = settings.clone();
+                    if let Err(e) = irori_core::task::spawn_blocking(move || {
+                        for (app_name, opts) in batch {
+                            let id = irori_core::GameId::new(irori_core::Runner::Recomp, app_name);
+                            let mut ov = s.overrides(&id);
+                            if ov.merge_external_launch_options(
+                                opts.args.as_deref(),
+                                &opts.env,
+                                &opts.wrappers,
+                                opts.game_mode,
+                                opts.mangohud,
+                            ) {
+                                s.replace_overrides(&id, ov);
+                            }
+                        }
+                    })
+                    .await
+                    {
+                        tracing::warn!("syncing imported recomp launch options: {e:#}");
+                    } else if let Err(e) = recomp.mark_launch_options_imported(&synced).await {
+                        tracing::warn!("marking recomp launch options imported: {e:#}");
+                    }
+                }
+                if rx.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
 }
 
 pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {

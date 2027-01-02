@@ -6,6 +6,7 @@ use anyhow::{Context as _, Result};
 use irori_core::{ExecutableCandidate, InstallPlatform};
 use irori_recomp_api::CatalogEntry;
 
+use crate::manifest_runtime;
 use crate::records::{ByodState, InstalledRecord};
 use crate::{RecompStore, extract};
 
@@ -29,10 +30,16 @@ impl RecompStore {
             .as_ref()
             .map(|e| e.name.clone())
             .unwrap_or_else(|| app_name.to_owned());
-        let (det, size) = Self::blocking(move || {
-            let det = extract::detect_result(&scan_dir, platform, &title_for_scan, &preferred);
+        let (det, size, manifest) = Self::blocking(move || {
+            let manifest = manifest_runtime::load_manifest(&scan_dir);
+            let mut hints = Vec::new();
+            if let Some(start) = manifest.as_ref().and_then(|m| m.start.as_ref()) {
+                hints.extend(start.program.iter().cloned());
+            }
+            hints.extend(preferred);
+            let det = extract::detect_result(&scan_dir, platform, &title_for_scan, &hints);
             let size = extract::folder_size(&scan_dir);
-            (det, size)
+            (det, size, manifest)
         })
         .await?;
         tracing::info!("recomp import {app_name}: {}", det.log_summary());
@@ -46,7 +53,16 @@ impl RecompStore {
             .as_ref()
             .map_or(irori_core::ExecutableSource::Unknown, |c| c.source);
         let executable_ambiguous = det.is_ambiguous();
-        let byod = match entry.as_ref().map(CatalogEntry::file_mode) {
+        let eff_boot = manifest_runtime::effective_boot(
+            entry.as_ref().and_then(|e| e.boot.as_ref()),
+            manifest.as_ref(),
+        );
+        let file_mode = eff_boot
+            .as_ref()
+            .and_then(|b| b.files.as_ref())
+            .map(|f| f.how)
+            .or_else(|| entry.as_ref().map(CatalogEntry::file_mode));
+        let byod = match file_mode {
             Some(
                 irori_recomp_api::FileMode::Folder
                 | irori_recomp_api::FileMode::Flag
@@ -55,6 +71,10 @@ impl RecompStore {
             ) => ByodState::Pending,
             _ => ByodState::NotNeeded,
         };
+        let player_note = manifest
+            .as_ref()
+            .and_then(|m| m.player_note.clone())
+            .or_else(|| eff_boot.as_ref().and_then(|b| b.player_note.clone()));
         let rec = InstalledRecord {
             installed: true,
             title: entry
@@ -76,11 +96,8 @@ impl RecompStore {
             art_background: entry.as_ref().and_then(|e| e.hero.clone()),
             art_logo: entry.as_ref().and_then(|e| e.logo.clone()),
             needs: entry.as_ref().and_then(|e| e.needs.clone()),
-            player_note: entry
-                .as_ref()
-                .and_then(|e| e.boot.as_ref())
-                .and_then(|b| b.player_note.clone()),
-            boot: entry.and_then(|e| e.boot),
+            player_note,
+            boot: eff_boot,
             byod,
             ..Default::default()
         };

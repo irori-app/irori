@@ -2,7 +2,10 @@
 //! (`library.json`) and Quiver Launcher (4.x `installs.json` +
 //! `apps-folder.json`, and 3.x `apps.json` / `games.json` + `settings.json`).
 
+mod launch_options;
 mod quiver_v3;
+
+pub use launch_options::{ExternalInputCopy, ExternalLaunchOptions};
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -40,6 +43,14 @@ pub struct ExternalInstallEntry {
     pub last_played: i64,
     /// `(start_unix_secs, duration_secs)` play sessions.
     pub sessions: Vec<(i64, u64)>,
+    /// Player-supplied game files/folders saved by the external launcher
+    /// (RecompLauncher `setup_inputs` or Quiver 4.x `copies`), keyed by input id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inputs: BTreeMap<String, ExternalInputCopy>,
+    /// Player-configured launch arguments, env vars, and wrappers
+    /// (RecompLauncher `args` or Quiver 4.x `launch.command`).
+    #[serde(default, skip_serializing_if = "ExternalLaunchOptions::is_empty")]
+    pub launch_options: ExternalLaunchOptions,
 }
 
 fn current_os() -> Os {
@@ -138,6 +149,9 @@ struct RlInstalled {
     files: Vec<PathBuf>,
     sessions: Vec<(i64, u64)>,
     proton: bool,
+    setup_inputs: serde_json::Value,
+    args: serde_json::Value,
+    env: serde_json::Value,
 }
 
 /// Read all valid installed entries from a RecompLauncher data folder.
@@ -194,6 +208,9 @@ pub fn parse_recomplauncher_library(data_dir: &Path) -> Vec<ExternalInstallEntry
                 .filter(|s| !s.is_empty())
                 .collect();
 
+            let inputs = launch_options::parse_rl_setup_inputs(&game.setup_inputs, &game.path);
+            let launch_opts = launch_options::parse_rl_launch_options(&game.args, &game.env);
+
             Some(ExternalInstallEntry {
                 launcher: CatalogSource::RecompLauncher,
                 id,
@@ -217,6 +234,8 @@ pub fn parse_recomplauncher_library(data_dir: &Path) -> Vec<ExternalInstallEntry
                 played_secs: game.played_secs,
                 last_played: game.last_played,
                 sessions: game.sessions,
+                inputs,
+                launch_options: launch_opts,
             })
         })
         .collect()
@@ -248,6 +267,7 @@ struct QuiverInstall {
     updated_at: f64,
     last_played: f64,
     play_time: f64,
+    copies: serde_json::Value,
 }
 
 #[derive(Default, Deserialize)]
@@ -255,6 +275,8 @@ struct QuiverInstall {
 struct QuiverLaunch {
     executable: Option<String>,
     prefix: Option<String>,
+    command: Option<String>,
+    args: serde_json::Value,
 }
 
 /// Read all valid installed entries from a Quiver Launcher data folder
@@ -357,6 +379,12 @@ fn parse_quiver_v4_installs(data_dir: &Path, apps_dir: &Path) -> Vec<ExternalIns
                 0
             };
 
+            let inputs = launch_options::parse_quiver_copies(&inst.copies, &folder);
+            let launch_opts = launch_options::parse_quiver_launch_options(
+                inst.launch.command.as_deref(),
+                &inst.launch.args,
+            );
+
             Some(ExternalInstallEntry {
                 launcher: CatalogSource::Quiver,
                 id,
@@ -376,6 +404,8 @@ fn parse_quiver_v4_installs(data_dir: &Path, apps_dir: &Path) -> Vec<ExternalIns
                 played_secs,
                 last_played: ms_to_secs(inst.last_played),
                 sessions: Vec::new(),
+                inputs,
+                launch_options: launch_opts,
             })
         })
         .collect()
@@ -394,6 +424,7 @@ mod tests {
         std::fs::create_dir_all(rl_dir.join("proton/pfx/drive_c")).unwrap();
         std::fs::create_dir_all(&game_dir).unwrap();
 
+        let rl_disc = dir.path().join("roms/Silent Hill (USA).cue");
         let rl_json = serde_json::json!({
             "installed": {
                 "shipwright": {
@@ -409,7 +440,9 @@ mod tests {
                     "last_played": 1700005000,
                     "files": ["soh.exe", "../escape.txt"],
                     "sessions": [[1700001000, 1800]],
-                    "proton": true
+                    "proton": true,
+                    "setup_inputs": { "game": rl_disc },
+                    "args": "--fullscreen --fps 60"
                 },
                 "bad": {
                     "name": "Bad",
@@ -429,9 +462,18 @@ mod tests {
         );
         assert_eq!(rl[0].files.as_deref(), Some(&["soh.exe".to_string()][..]));
         assert_eq!(rl[0].played_secs, 3600);
+        assert_eq!(
+            rl[0].inputs["game"].path.as_deref(),
+            Some(rl_disc.as_path())
+        );
+        assert_eq!(
+            rl[0].launch_options.args.as_deref(),
+            Some("--fullscreen --fps 60")
+        );
 
         let q_dir = dir.path().join("quiver");
         let q_apps = dir.path().join("q_apps");
+        let q_rom = dir.path().join("roms/banjo.z64");
         std::fs::create_dir_all(&q_dir).unwrap();
         std::fs::create_dir_all(q_apps.join("banjo")).unwrap();
         std::fs::write(
@@ -448,7 +490,13 @@ mod tests {
                     "executables": ["BanjoRecompiled"],
                     "checksum": format!("sha256:{}", "cd".repeat(32)),
                     "installedAt": 1700000000000.0,
-                    "playTime": 1200.0
+                    "playTime": 1200.0,
+                    "copies": {
+                        "rom": { "path": q_rom, "placed": true }
+                    },
+                    "launch": {
+                        "command": "MANGOHUD=1 gamemoderun %command% --vsync"
+                    }
                 },
                 "q_setup": {
                     "version": "1.0",
@@ -466,6 +514,14 @@ mod tests {
         assert_eq!(q[0].folder, q_apps.join("banjo"));
         assert_eq!(q[0].played_secs, 1200);
         assert_eq!(q[0].sha256.as_deref(), Some("cd".repeat(32).as_str()));
+        assert_eq!(q[0].inputs["rom"].path.as_deref(), Some(q_rom.as_path()));
+        assert!(q[0].inputs["rom"].placed);
+        assert_eq!(
+            q[0].launch_options.env,
+            vec![("MANGOHUD".into(), "1".into())]
+        );
+        assert!(q[0].launch_options.game_mode);
+        assert_eq!(q[0].launch_options.args.as_deref(), Some("--vsync"));
     }
 
     #[test]

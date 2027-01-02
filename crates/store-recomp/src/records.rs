@@ -111,6 +111,9 @@ pub enum LinkKind {
     Junction,
     Copy,
     FlagOrEnv,
+    /// Copy already placed inside an external launcher's folder; Irori never
+    /// unlinks or deletes it.
+    ExternalPlaced,
 }
 
 /// BYOD setup state for an installed recompilation.
@@ -153,6 +156,10 @@ pub struct BroughtRecord {
     /// True once Irori has updated this folder in-place and taken over ownership.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub handed_over: bool,
+    /// True once external launch options (args/env/wrappers) have been synced
+    /// into Irori's per-game settings at least once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub launch_options_imported: bool,
 }
 
 impl Default for BroughtRecord {
@@ -163,6 +170,7 @@ impl Default for BroughtRecord {
             external_id: String::new(),
             prefix: None,
             handed_over: false,
+            launch_options_imported: false,
         }
     }
 }
@@ -217,6 +225,10 @@ pub struct InstalledRecord {
     pub player_note: Option<String>,
     pub boot: Option<BootSpec>,
     pub byod: ByodState,
+    /// Named input paths (e.g. RecompLauncher `setup_inputs` or Quiver 4.x
+    /// `copies`), keyed by input id (typically `"game"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub input_paths: BTreeMap<String, String>,
     pub first_run_shown: bool,
     pub pinned_version: bool,
 }
@@ -251,6 +263,7 @@ impl Default for InstalledRecord {
             player_note: None,
             boot: None,
             byod: ByodState::default(),
+            input_paths: BTreeMap::new(),
             first_run_shown: false,
             pinned_version: false,
         }

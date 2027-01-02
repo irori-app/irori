@@ -380,6 +380,8 @@ fn apply_imported_recomp_metadata_batch(
                 Some(serde_json::Value::String(prefix_str)),
             );
         }
+
+        apply_imported_launch_options(&backend.settings, &id, imported);
     }
 
     if !incoming_sessions.is_empty() {
@@ -408,6 +410,23 @@ fn apply_imported_recomp_metadata_batch(
                 }
             }
         });
+    }
+}
+
+fn apply_imported_launch_options(
+    settings: &irori_services::SettingsService,
+    id: &GameId,
+    imported: &ImportedExternalRecomp,
+) {
+    let mut ov = settings.overrides(id);
+    if ov.merge_external_launch_options(
+        imported.launch_args.as_deref(),
+        &imported.launch_env,
+        &imported.launch_wrappers,
+        imported.use_game_mode,
+        imported.show_mangohud,
+    ) {
+        settings.replace_overrides(id, ov);
     }
 }
 
@@ -515,5 +534,71 @@ mod tests {
         assert_eq!(format_playtime_short(59), None);
         assert_eq!(format_playtime_short(60), Some("1m".to_owned()));
         assert_eq!(format_playtime_short(3_660), Some("1h 1m".to_owned()));
+    }
+
+    #[test]
+    fn apply_imported_launch_options_merges_into_settings_without_overwriting_user() {
+        use std::sync::{Arc, Once};
+
+        use irori_core::{EventBus, GameId, InstallPlatform, Paths, Runner};
+        use irori_services::SettingsService;
+        use irori_ui::store_ports::recomp::ImportedExternalRecomp;
+
+        static PATHS: Once = Once::new();
+        PATHS.call_once(|| {
+            let dir = tempfile::tempdir().expect("temp dir").keep();
+            Paths::init(Paths::under(&dir));
+        });
+        let settings = SettingsService::load(EventBus::new(), Arc::new(|_, _, _| None));
+        let id = GameId::new(Runner::Recomp, "silent-hill-decomp-import-test");
+
+        // Pre-existing user env var must survive import.
+        settings.set_game_value(
+            &id,
+            "enviromentOptions",
+            Some(serde_json::json!([{"key": "KEEP", "value": "mine"}])),
+        );
+
+        let imported = ImportedExternalRecomp {
+            app_name: "silent-hill-decomp".into(),
+            title: "Silent Hill Decomp".into(),
+            platform: InstallPlatform::Linux,
+            prefix: None,
+            played_secs: 0,
+            last_played: 0,
+            sessions: Vec::new(),
+            launch_args: Some("--fullscreen --fps 60".into()),
+            launch_env: vec![
+                ("KEEP".into(), "external".into()),
+                ("MANGOHUD_CONFIG".into(), "fps_limit=60".into()),
+            ],
+            launch_wrappers: vec![("gamescope".into(), "-W 1920 --".into())],
+            use_game_mode: true,
+            show_mangohud: true,
+        };
+        super::apply_imported_launch_options(&settings, &id, &imported);
+
+        let effective = settings.game(&id);
+        assert_eq!(effective.launcher_args, "--fullscreen --fps 60");
+        assert!(effective.use_game_mode);
+        assert!(effective.show_mangohud);
+        assert!(
+            effective
+                .environment_options
+                .iter()
+                .any(|v| v.key == "KEEP" && v.value == "mine")
+        );
+        assert!(
+            effective
+                .environment_options
+                .iter()
+                .any(|v| v.key == "MANGOHUD_CONFIG" && v.value == "fps_limit=60")
+        );
+        assert!(
+            effective
+                .wrapper_options
+                .iter()
+                .any(|w| w.exe == "gamescope" && w.args == "-W 1920 --")
+        );
     }
 }

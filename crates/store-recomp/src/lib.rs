@@ -20,15 +20,17 @@ pub mod extract;
 pub mod import_external;
 mod install;
 pub mod launch;
+mod manifest_runtime;
 pub mod metadata;
 mod offline;
 pub mod quiver_resolve;
+mod reconcile;
 pub mod records;
 pub mod rom_index;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -49,8 +51,8 @@ pub use catalog::CatalogWarning;
 pub use copy_match::{CopyScanQuery, DetectedCopy, DetectedSource, InstalledPcGame};
 pub use import_external::{ExternalRecomp, ImportedExternalRecomp};
 pub use irori_recomp_api::{
-    BannerInfo, Catalog, CatalogEntry, CatalogSource, FileMode, GroupedEntry, TrendingEntry,
-    TrendingFeed, TrendingMove,
+    BannerInfo, Catalog, CatalogEntry, CatalogSource, ExternalLaunchOptions, FileMode,
+    GroupedEntry, TrendingEntry, TrendingFeed, TrendingMove,
 };
 pub use launch::RecompExecutableMissing;
 pub use quiver_resolve::{CatalogBuildOption, build_options_for};
@@ -89,14 +91,15 @@ pub struct RecompStatus {
 }
 
 #[derive(Default)]
-struct State {
-    catalog: Option<Arc<Catalog>>,
-    trending: Option<Arc<TrendingFeed>>,
-    warnings: Vec<CatalogWarning>,
-    preferred_sources: HashMap<String, CatalogSource>,
-    installed: records::InstalledMap,
-    games: Vec<Arc<GameInfo>>,
-    by_app: HashMap<String, Arc<GameInfo>>,
+pub(crate) struct State {
+    pub(crate) catalog: Option<Arc<Catalog>>,
+    pub(crate) trending: Option<Arc<TrendingFeed>>,
+    pub(crate) warnings: Vec<CatalogWarning>,
+    pub(crate) preferred_sources: HashMap<String, CatalogSource>,
+    pub(crate) installed: records::InstalledMap,
+    pub(crate) games: Vec<Arc<GameInfo>>,
+    pub(crate) by_app: HashMap<String, Arc<GameInfo>>,
+    pub(crate) pending_launch_options: BTreeMap<String, ExternalLaunchOptions>,
 }
 
 impl State {
@@ -120,7 +123,8 @@ pub struct RecompStore {
     layout: Layout,
     auto_discover_roms: bool,
     local_achievements: AchievementCache,
-    state: RwLock<State>,
+    pub(crate) pending_launch_tx: tokio::sync::watch::Sender<u64>,
+    pub(crate) state: RwLock<State>,
 }
 
 impl RecompStore {
@@ -128,12 +132,14 @@ impl RecompStore {
         let layout = Layout::default_paths();
         let local_achievements =
             AchievementCache::new(layout.cache.join("achievements-local.json"), u64::MAX);
+        let (pending_launch_tx, _) = tokio::sync::watch::channel(0);
         Arc::new(Self {
             bus,
             settings,
             layout,
             auto_discover_roms: true,
             local_achievements,
+            pending_launch_tx,
             state: RwLock::new(State::default()),
         })
     }
@@ -143,12 +149,14 @@ impl RecompStore {
     pub fn with_layout(bus: EventBus, settings: SettingsFn, layout: Layout) -> Arc<Self> {
         let local_achievements =
             AchievementCache::new(layout.cache.join("achievements-local.json"), u64::MAX);
+        let (pending_launch_tx, _) = tokio::sync::watch::channel(0);
         Arc::new(Self {
             bus,
             settings,
             layout,
             auto_discover_roms: false,
             local_achievements,
+            pending_launch_tx,
             state: RwLock::new(State::default()),
         })
     }
@@ -364,15 +372,29 @@ impl RecompStore {
         let dir = PathBuf::from(&rec.install_path);
         let prev_byod = rec.byod.clone();
         let boot = rec.boot.clone();
-        let linked = Self::blocking(move || {
-            byod::unlink_byod_in_install(&dir, &prev_byod);
-            byod::link_byod(&dir, boot.as_ref(), &source)
+        let kept_external = rec.kept_by_external().is_some();
+        let source_str = source.to_string_lossy().into_owned();
+        let (linked, eff_boot, primary_id) = Self::blocking(move || -> Result<_> {
+            let manifest = manifest_runtime::load_manifest(&dir);
+            let eff_boot = manifest_runtime::effective_boot(boot.as_ref(), manifest.as_ref());
+            let primary_id = manifest_runtime::primary_input_id(manifest.as_ref());
+            if !kept_external {
+                byod::unlink_byod_in_install(&dir, &prev_byod);
+            }
+            let linked = byod::link_byod(&dir, eff_boot.as_ref(), &source)?;
+            Ok((linked, eff_boot, primary_id))
         })
         .await??;
         let result = linked.clone();
         self.update_installed(|m| {
             if let Some(entry) = m.get_mut(app) {
                 entry.byod = linked;
+                if entry.boot.as_ref().and_then(|b| b.files.as_ref()).is_none()
+                    && eff_boot.is_some()
+                {
+                    entry.boot = eff_boot;
+                }
+                entry.input_paths.insert(primary_id, source_str);
             }
         })
         .await?;
@@ -449,18 +471,17 @@ impl Store<irori_settings_schema::GameSettings> for RecompStore {
     /// Strictly disk-only initialization (zero network calls at startup).
     async fn init(&self) -> Result<()> {
         let layout = self.layout.clone();
-        let (installed, cached_cat, cached_trending) = Self::blocking(move || {
-            let installed: records::InstalledMap =
-                json_store::read_or_default(&layout.installed_file());
+        let (installed, cached_cat, cached_trending, pending_launch) = Self::blocking(move || {
+            let peek: records::InstalledMap = json_store::read_or_default(&layout.installed_file());
             // Skip reading the storefront catalog when nothing is installed so
             // idle startups do not retain ~11 MiB of unused catalog data.
-            if installed.is_empty() {
-                (installed, None, None)
-            } else {
-                let cat = catalog::load_cached(&layout).map(Arc::new);
-                let trending = catalog::load_cached_trending(&layout).map(Arc::new);
-                (installed, cat, trending)
+            if peek.is_empty() {
+                return (peek, None, None, Vec::new());
             }
+            let cat = catalog::load_cached(&layout).map(Arc::new);
+            let trending = catalog::load_cached_trending(&layout).map(Arc::new);
+            let (installed, pending) = reconcile::load_and_reconcile(&layout, cat.as_deref());
+            (installed, cat, trending, pending)
         })
         .await?;
         {
@@ -470,6 +491,7 @@ impl Store<irori_settings_schema::GameSettings> for RecompStore {
             s.trending = cached_trending;
             s.recompose();
         }
+        self.queue_pending_launch_options(pending_launch);
         Ok(())
     }
 
@@ -493,8 +515,10 @@ impl Store<irori_settings_schema::GameSettings> for RecompStore {
         // Keep Library refresh strictly offline (only installed recomps live in
         // Library; the storefront catalog refreshes lazily when opened).
         let layout = self.layout.clone();
-        let installed: records::InstalledMap =
-            Self::blocking(move || json_store::read_or_default(&layout.installed_file())).await?;
+        let cached_cat = self.state.read().catalog.clone();
+        let (installed, pending_launch) =
+            Self::blocking(move || reconcile::load_and_reconcile(&layout, cached_cat.as_deref()))
+                .await?;
         let should_emit = {
             let mut s = self.state.write();
             let had_installed = !s.installed.is_empty();
@@ -502,6 +526,7 @@ impl Store<irori_settings_schema::GameSettings> for RecompStore {
             s.recompose();
             had_installed || !s.installed.is_empty()
         };
+        self.queue_pending_launch_options(pending_launch);
         if should_emit {
             self.bus.emit(Event::LibraryChanged(Runner::Recomp));
         }
