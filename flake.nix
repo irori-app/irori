@@ -34,6 +34,12 @@
                 cargo = rust;
                 rustc = rust;
               };
+              # The Linux packages ship the Windows helper for Battle.net auto-login
+              bnetGamelogin =
+                if pkgs.stdenv.hostPlatform.isLinux then
+                  lib.getExe (pkgs.pkgsCross.mingw-ucrt-x86_64-llvm.callPackage ./nix/bnet-gamelogin.nix { })
+                else
+                  null;
             };
           }
         );

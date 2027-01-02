@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Le mod di {title} sono ancora nella sua cartella",
   "shell.notice.move_leftover": "{title} spostato, ma la vecchia cartella è ancora in {path}",
   "shell.notice.moved": "{title} spostato in {path}",
+  "shell.notice.pc_installer": "{title} include un programma di installazione",
+  "shell.notice.pc_installer_message": "Gioca apre il programma di installazione. Al termine, usa “Cambia eseguibile” per scegliere il gioco installato.",
   "shell.notice.power_off_failed": "Impossibile spegnere il computer",
   "shell.notice.power_off_skipped": "Un gioco è in esecuzione, quindi il computer resta acceso.",
   "shell.notice.power_off_soon": "Il computer si spegnerà tra un minuto.",

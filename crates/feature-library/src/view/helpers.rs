@@ -109,7 +109,7 @@ pub(super) fn caption(game: &GameInfo, state: &GameState, status: Option<&GameSt
     match status {
         Some(s) if s.kind.is_busy() => parts.push(status_text(s)),
         _ if state.unavailable => parts.push(text("library.caption.files_missing")),
-        _ if state.sideload && !state.installed && !state.browser => {
+        _ if state.sideload && !state.installed && !state.browser && !state.romm => {
             parts.push(text("library.caption.program_missing"))
         }
         // Installed games stand out by their full-colour cover; the caption

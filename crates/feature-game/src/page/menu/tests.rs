@@ -90,10 +90,21 @@ fn romm_menu_actions_depend_on_prefix_viewer_and_config() {
     assert!(!helpers::offers_romm_sync(&local_rom, false, true));
     assert!(!helpers::offers_romm_sync(&gog, false, true));
 
-    assert!(helpers::offers_romm_remove(&romm, false));
-    assert!(!helpers::offers_romm_remove(&romm, true));
-    assert!(!helpers::offers_romm_remove(&local_rom, false));
-    assert!(!helpers::offers_romm_remove(&gog, false));
+    assert!(helpers::offers_romm_remove(&romm, false, false));
+    assert!(!helpers::offers_romm_remove(&romm, false, true));
+    assert!(!helpers::offers_romm_remove(&local_rom, false, false));
+    assert!(!helpers::offers_romm_remove(&gog, false, false));
+
+    // A PC game from RomM: removed like a ROM until it is installed, when
+    // "Uninstall…" covers both.
+    let pc = GameId::new(Runner::Sideload, "romm:123");
+    let added = GameId::new(Runner::Sideload, "123");
+    assert!(helpers::offers_romm_sync(&pc, false, true));
+    assert!(!helpers::offers_romm_sync(&added, false, true));
+    assert!(helpers::offers_romm_remove(&pc, false, false));
+    assert!(!helpers::offers_romm_remove(&pc, true, false));
+    assert!(helpers::offers_romm_remove(&romm, true, false));
+    assert!(!helpers::offers_romm_remove(&added, false, false));
 }
 
 #[test]

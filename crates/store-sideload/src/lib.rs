@@ -21,6 +21,7 @@
 //! its own browser profile under `browser-profiles/`.
 
 mod app;
+mod catalog;
 mod files;
 mod flatpak;
 mod heroic;
@@ -33,6 +34,7 @@ mod watch;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -49,6 +51,7 @@ use parking_lot::{Mutex, RwLock};
 
 use app::{AppExtras, LIBRARY_VERSION, LibraryFile, StoredApp, generate_app_name};
 pub use app::{SessionTrack, SideloadApp, SideloadPlatform, reconcile_install_folder};
+pub use catalog::{PcCatalog, is_catalog_app};
 pub use irori_launchers_data::xbox::{
     StoreApp as MsStoreApp, scan_store_apps_windows as list_ms_store_apps,
 };
@@ -214,6 +217,9 @@ pub struct SideloadStore {
     watcher: Mutex<Option<(BTreeSet<PathBuf>, irori_core_io::fs_watch::WatchGuard)>>,
     /// Backoff tracker for timed-out mount directories during presence checks.
     timed_out_dirs: presence::TimedOutDirs,
+    /// `library.json` was read, so an empty library means no apps.
+    loaded: AtomicBool,
+    catalog: RwLock<Option<Arc<dyn PcCatalog>>>,
 }
 
 impl SideloadStore {
@@ -238,6 +244,8 @@ impl SideloadStore {
             runtime: Mutex::new(None),
             watcher: Mutex::new(None),
             timed_out_dirs: presence::TimedOutDirs::default(),
+            loaded: AtomicBool::new(false),
+            catalog: RwLock::new(None),
         })
     }
 
@@ -749,7 +757,15 @@ impl Store<irori_settings_schema::GameSettings> for SideloadStore {
 
     async fn init(&self) -> Result<()> {
         *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
-        self.load().await
+        {
+            let _write = self.write_lock.lock().await;
+            self.load().await?;
+            self.loaded.store(true, Ordering::Release);
+        }
+        if let Err(e) = self.sync_catalog().await {
+            tracing::warn!("listing the PC games of RomM: {e:#}");
+        }
+        Ok(())
     }
 
     fn user(&self) -> Option<UserInfo> {
@@ -804,11 +820,14 @@ impl Store<irori_settings_schema::GameSettings> for SideloadStore {
 
     async fn install_info(
         &self,
-        _app_name: &str,
+        app_name: &str,
         _platform: InstallPlatform,
         _query: &InstallInfoQuery,
     ) -> Result<InstallInfo> {
-        bail!(NOT_INSTALLABLE)
+        match self.catalog_for(app_name) {
+            Some(catalog) => catalog.install_info(app_name),
+            None => bail!(NOT_INSTALLABLE),
+        }
     }
 
     async fn updatable_games(&self) -> Result<Vec<String>> {
@@ -817,11 +836,17 @@ impl Store<irori_settings_schema::GameSettings> for SideloadStore {
 
     async fn install(
         &self,
-        _app_name: &str,
-        _request: &InstallRequest,
-        _ctx: OpContext,
+        app_name: &str,
+        request: &InstallRequest,
+        ctx: OpContext,
     ) -> Result<Outcome> {
-        Ok(Outcome::Error(NOT_INSTALLABLE.into()))
+        match self.catalog_for(app_name) {
+            Some(catalog) => {
+                self.install_from_catalog(catalog, app_name, request, ctx)
+                    .await
+            }
+            None => Ok(Outcome::Error(NOT_INSTALLABLE.into())),
+        }
     }
 
     async fn update(
@@ -847,7 +872,11 @@ impl Store<irori_settings_schema::GameSettings> for SideloadStore {
         if args.keep_in_library {
             self.unlink_app(app_name, args.delete_files).await
         } else {
-            self.remove_app(app_name, args.delete_files).await
+            self.remove_app(app_name, args.delete_files).await?;
+            match self.catalog_for(app_name) {
+                Some(catalog) => catalog.exclude(app_name).await,
+                None => Ok(()),
+            }
         }
     }
 

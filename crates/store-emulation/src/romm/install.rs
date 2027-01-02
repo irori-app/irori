@@ -19,6 +19,7 @@ use crate::romm::sync::map_authenticated_error;
 use crate::{EmulationStore, RomEntry};
 
 mod folder_rom;
+pub(crate) mod pc_game;
 
 /// Build [`InstallInfo`] for a RomM entry before starting a download,
 /// offering the platform's own download folder (if any) as the default.

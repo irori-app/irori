@@ -225,9 +225,11 @@ pub(crate) async fn probe_wine_version(bin: &Path) -> Option<String> {
 }
 
 /// Validate that `runtime` can run modern Windows `steam.exe` inside `config`.
-/// Rejects `WineKind::Toolkit` (Apple Game Porting Toolkit / Whisky Wine 7.7)
-/// and incompatible Wine 7.x/8.x builds (including `Wine-Crossover` 23.7.1)
-/// while permitting commercial CrossOver, Sikarugir, and Wine 9+.
+/// Rejects `WineKind::Toolkit` builds older than Wine 9 (Apple Game Porting
+/// Toolkit / Whisky Wine 7.7) and incompatible Wine 7.x/8.x builds (including
+/// `Wine-Crossover` 23.7.1) while permitting commercial CrossOver, Sikarugir,
+/// Wine 9+, and modern Toolkit-based builds (the maintained Whisky fork ships
+/// Wine 11.x and its bottles are run with it).
 pub(crate) fn check_bottle_runtime_compatibility(
     config: &MacSteamBottleConfig,
     runtime: &WineInstallation,
@@ -248,7 +250,7 @@ pub(crate) fn check_bottle_runtime_compatibility(
         .unwrap_or(fallback_label);
     let guidance = "Select CrossOver, Sikarugir, or Wine-Staging 9 or newer in Settings.";
 
-    if runtime.kind == WineKind::Toolkit || is_wine_crossover_foss(&lower_name, &lower_bin) {
+    if is_wine_crossover_foss(&lower_name, &lower_bin) {
         bail!("This Wine runtime ({label}) cannot run Windows Steam. {guidance}");
     }
     let version = probed_version
@@ -260,7 +262,8 @@ pub(crate) fn check_bottle_runtime_compatibility(
         }
         Some(_) => {}
         None => {
-            if lower_bin.contains("whisky")
+            if runtime.kind == WineKind::Toolkit
+                || lower_bin.contains("whisky")
                 || lower_bin.contains("game-porting-toolkit")
                 || lower_bin.contains("gptk")
                 || lower_bin.contains("wine-crossover")

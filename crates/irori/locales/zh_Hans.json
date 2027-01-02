@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "{title} 的模组仍在其文件夹中",
   "shell.notice.move_leftover": "已移动 {title}，但旧文件夹仍在 {path}",
   "shell.notice.moved": "已将 {title} 移动到 {path}",
+  "shell.notice.pc_installer": "{title} 附带安装程序",
+  "shell.notice.pc_installer_message": "点击“开始游戏”会打开安装程序。安装完成后，使用“更改可执行文件”选择已安装的游戏。",
   "shell.notice.power_off_failed": "无法关闭电脑",
   "shell.notice.power_off_skipped": "有游戏正在运行，因此电脑保持开启。",
   "shell.notice.power_off_soon": "电脑将在一分钟后关机。",
