@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "Importerar installerade program från dina Bottles-prefix.",
   "manage.importers.blurb.faugus": "Importerar Windows-spel och prefix inställda i Faugus Launcher.",
   "manage.importers.blurb.heroic": "Importerar Epic-, GOG-, Amazon-, ZOOM- och manuellt tillagda spel från Heroic.",
+  "manage.importers.blurb.itch": "Importerar installerade spel och speltid från den officiella itch-skrivbordsappen.",
   "manage.importers.blurb.lutris": "Importerar installerade Wine-, Linux- och emulerade spel från Lutris.",
   "manage.importers.blurb.playnite": "Importerar installerade PC-spel och metadata från Playnite.",
   "manage.importers.blurb.scummvm": "Importerar spel konfigurerade i ScummVM och startar dem med sitt sparade mål.",

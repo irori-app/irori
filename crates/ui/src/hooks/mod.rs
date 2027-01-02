@@ -42,9 +42,9 @@ pub use fomod::{
     OpenFomodDialogFn, open_fomod_dialog_any,
 };
 pub use imports::{
-    apply_steam_launch, bottles_detected, faugus_detected, heroic_detected, import_from_bottles,
-    import_from_faugus, import_from_heroic, import_from_lutris, import_from_playnite,
-    import_steam_collections, lutris_detected, romm_configured, steam_launch_state, sync_romm,
+    apply_steam_launch, import_from_bottles, import_from_faugus, import_from_heroic,
+    import_from_itch, import_from_lutris, import_from_playnite, import_steam_collections,
+    romm_configured, steam_launch_state, sync_romm,
 };
 pub use manage::{
     CacheableTabHandle, DealsTabHandle, FriendsSourceKind, GameWindowCallback, ModCollectionRef,
@@ -111,6 +111,7 @@ pub struct Hooks {
     pub import_from_bottles: Option<LutrisFn>,
     pub import_from_faugus: Option<LutrisFn>,
     pub import_from_playnite: Option<LutrisFn>,
+    pub import_from_itch: Option<LutrisFn>,
     /// Make a view of one game for the library's Focus view and drawer.
     pub game_panel: Option<GamePanelFn>,
     /// Make the settings of one game for a screen that shows them in place (Big Picture).

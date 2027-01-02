@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Импортировано из {launcher}",
   "ui.import.summary.warnings": "Файлы {launcher}, которые Irori не смог прочитать",
   "ui.import.summary.wine_build": "{launcher} использовал {build}, которого здесь нет. Если игра не запустится, выберите другую сборку в её настройках.",
+  "ui.itch_app.reason.not_playable": "Это не запускаемая настольная игра (например, браузерная игра, саундтрек или книга).",
   "ui.journal.about_capture": "Эта запись — об этом снимке.",
   "ui.journal.bad_time": "Введите время, например 21:40, или оставьте пустым для всего дня.",
   "ui.journal.cancel": "Отмена",

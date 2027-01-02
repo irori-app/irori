@@ -13,9 +13,11 @@
 //!   upload's build or date changes.
 //! * Launch: the detected program, natively or through Wine.
 
+mod butler_db;
 mod detect;
 mod extract;
 mod install;
+pub mod itch_app_import;
 mod launch;
 mod playtime;
 mod receipt;

@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Importat din {launcher}",
   "ui.import.summary.warnings": "Fișiere {launcher} pe care Irori nu le-a putut citi",
   "ui.import.summary.wine_build": "{launcher} folosea {build}, care nu este instalat aici. Dacă jocul nu pornește, alege altă versiune în setările lui.",
+  "ui.itch_app.reason.not_playable": "Nu este un joc desktop jucabil (de exemplu, un joc de browser, o coloană sonoră sau o carte).",
   "ui.journal.about_capture": "Această notă este despre această captură.",
   "ui.journal.bad_time": "Scrie o oră precum 21:40 sau lasă gol pentru toată ziua.",
   "ui.journal.cancel": "Anulează",

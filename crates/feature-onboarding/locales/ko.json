@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "스토어 계정, 설치된 게임 및 설정",
   "manage.onboarding.sources.heroic_signed_in": "{stores} 로그인됨",
   "manage.onboarding.sources.import_short": "가져오기",
+  "manage.onboarding.sources.itch_detail": "itch 앱의 설치된 게임과 플레이 시간",
   "manage.onboarding.sources.lutris_detail": "게임, 즐겨찾기, 카테고리 및 플레이 시간",
   "manage.onboarding.sources.on_this_computer": "이 컴퓨터에서",
   "manage.onboarding.sources.playnite_detail": "게임, 아트워크 및 플레이 시간",

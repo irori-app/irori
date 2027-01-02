@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Geïmporteerd uit {launcher}",
   "ui.import.summary.warnings": "Bestanden van {launcher} die Irori niet kon lezen",
   "ui.import.summary.wine_build": "{launcher} gebruikte {build}, dat hier niet is geïnstalleerd. Kies een andere versie in de instellingen van de game als die niet start.",
+  "ui.itch_app.reason.not_playable": "Geen speelbare desktopgame (bijvoorbeeld een browsergame, soundtrack of boek).",
   "ui.journal.about_capture": "Deze notitie gaat over deze opname.",
   "ui.journal.bad_time": "Typ een tijd zoals 21:40, of laat het leeg voor de hele dag.",
   "ui.journal.cancel": "Annuleren",

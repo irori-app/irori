@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Importováno z {launcher}",
   "ui.import.summary.warnings": "Soubory {launcher}, které Irori nedokázal přečíst",
   "ui.import.summary.wine_build": "{launcher} používal {build}, který tu není nainstalovaný. Pokud se hra nespustí, zvolte v jejím nastavení jinou verzi.",
+  "ui.itch_app.reason.not_playable": "Nejde o hratelnou počítačovou hru (například prohlížečová hra, soundtrack nebo kniha).",
   "ui.journal.about_capture": "Tato poznámka se týká tohoto záznamu.",
   "ui.journal.bad_time": "Zadejte čas, například 21:40, nebo pole nechte prázdné pro celý den.",
   "ui.journal.cancel": "Zrušit",

@@ -2,7 +2,6 @@
 
 use anyhow::Result;
 use gpui_kit::App;
-use irori_settings_schema::LauncherPaths;
 
 use crate::BackendTask;
 
@@ -66,41 +65,15 @@ pub fn import_from_playnite(cx: &mut App) -> BackendTask<Result<LutrisSummary>> 
     }
 }
 
-/// Whether Bottles has a bottles folder on this computer (native or
-/// Flatpak). A custom bottles folder is found by the import itself.
-pub fn bottles_detected() -> bool {
-    irori_extras::launchers_detect::probe_launcher(
-        irori_extras::launchers_detect::ExternalLauncherKind::Bottles,
-        &LauncherPaths::default(),
-    )
-    .detected
-}
-
-/// Whether Faugus Launcher has a game list on this computer.
-pub fn faugus_detected() -> bool {
-    irori_extras::launchers_detect::probe_launcher(
-        irori_extras::launchers_detect::ExternalLauncherKind::Faugus,
-        &LauncherPaths::default(),
-    )
-    .detected
-}
-
-/// Whether a Lutris library exists on this computer (native or Flatpak).
-pub fn lutris_detected() -> bool {
-    irori_extras::launchers_detect::probe_launcher(
-        irori_extras::launchers_detect::ExternalLauncherKind::Lutris,
-        &LauncherPaths::default(),
-    )
-    .detected
-}
-
-/// Whether a Heroic installation with importable data exists.
-pub fn heroic_detected() -> bool {
-    irori_extras::launchers_detect::probe_launcher(
-        irori_extras::launchers_detect::ExternalLauncherKind::Heroic,
-        &LauncherPaths::default(),
-    )
-    .detected
+/// Import installed games from the official itch desktop app.
+pub fn import_from_itch(cx: &mut App) -> BackendTask<Result<LutrisSummary>> {
+    match cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.import_from_itch.clone())
+    {
+        Some(f) => f(cx),
+        None => BackendTask::ready(Err(anyhow::anyhow!("import is not available"))),
+    }
 }
 
 /// Whether RomM is enabled and connected; false without the hook.

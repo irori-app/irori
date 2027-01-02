@@ -126,7 +126,7 @@ impl StoreLogo {
     }
 
     /// An external desktop launcher's mark by its id (`heroic`, `lutris`,
-    /// `bottles`, `faugus`, `playnite`, `scummvm`).
+    /// `bottles`, `faugus`, `playnite`, `scummvm`, `itch`).
     pub fn of_importer(id: &str) -> Option<Self> {
         Some(match id {
             "heroic" => StoreLogo::Heroic,
@@ -135,6 +135,7 @@ impl StoreLogo {
             "faugus" => StoreLogo::Faugus,
             "playnite" => StoreLogo::Playnite,
             "scummvm" => StoreLogo::Scummvm,
+            "itch" => StoreLogo::Itch,
             _ => return None,
         })
     }

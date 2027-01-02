@@ -34,6 +34,7 @@ pub(crate) enum ExternalLauncher {
     Bottles,
     #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
     Playnite,
+    Itch,
     Scummvm,
 }
 
@@ -50,6 +51,7 @@ impl ExternalLauncher {
                 ExternalLauncher::Lutris,
                 ExternalLauncher::Faugus,
                 ExternalLauncher::Bottles,
+                ExternalLauncher::Itch,
                 ExternalLauncher::Scummvm,
             ]
         }
@@ -58,12 +60,17 @@ impl ExternalLauncher {
             &[
                 ExternalLauncher::Heroic,
                 ExternalLauncher::Playnite,
+                ExternalLauncher::Itch,
                 ExternalLauncher::Scummvm,
             ]
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            &[ExternalLauncher::Heroic, ExternalLauncher::Scummvm]
+            &[
+                ExternalLauncher::Heroic,
+                ExternalLauncher::Itch,
+                ExternalLauncher::Scummvm,
+            ]
         }
     }
 
@@ -74,6 +81,7 @@ impl ExternalLauncher {
             ExternalLauncher::Faugus => ExternalLauncherKind::Faugus,
             ExternalLauncher::Bottles => ExternalLauncherKind::Bottles,
             ExternalLauncher::Playnite => ExternalLauncherKind::Playnite,
+            ExternalLauncher::Itch => ExternalLauncherKind::Itch,
             ExternalLauncher::Scummvm => ExternalLauncherKind::Scummvm,
         }
     }
@@ -97,6 +105,7 @@ impl ExternalLauncher {
             ExternalLauncher::Faugus => t("manage.importers.blurb.faugus"),
             ExternalLauncher::Bottles => t("manage.importers.blurb.bottles"),
             ExternalLauncher::Playnite => t("manage.importers.blurb.playnite"),
+            ExternalLauncher::Itch => t("manage.importers.blurb.itch"),
             ExternalLauncher::Scummvm => t("manage.importers.blurb.scummvm"),
         }
     }
@@ -123,7 +132,9 @@ impl ExternalLauncher {
             ExternalLauncher::Lutris => app.launcher_imports.lutris,
             ExternalLauncher::Faugus => app.launcher_imports.faugus,
             ExternalLauncher::Bottles => app.launcher_imports.bottles,
-            ExternalLauncher::Playnite | ExternalLauncher::Scummvm => false,
+            ExternalLauncher::Playnite | ExternalLauncher::Itch | ExternalLauncher::Scummvm => {
+                false
+            }
         }
     }
 
@@ -133,7 +144,7 @@ impl ExternalLauncher {
             ExternalLauncher::Lutris => app.launcher_imports.lutris = on,
             ExternalLauncher::Faugus => app.launcher_imports.faugus = on,
             ExternalLauncher::Bottles => app.launcher_imports.bottles = on,
-            ExternalLauncher::Playnite | ExternalLauncher::Scummvm => {}
+            ExternalLauncher::Playnite | ExternalLauncher::Itch | ExternalLauncher::Scummvm => {}
         }
     }
 
@@ -173,6 +184,10 @@ impl ExternalLauncher {
             }
             ExternalLauncher::Playnite => {
                 let task = irori_ui::hooks::import_from_playnite(cx);
+                cx.spawn(async move |_| Ok(task.await?.imported))
+            }
+            ExternalLauncher::Itch => {
+                let task = irori_ui::hooks::import_from_itch(cx);
                 cx.spawn(async move |_| Ok(task.await?.imported))
             }
             ExternalLauncher::Scummvm => cx.spawn(async move |_| Ok(0)),

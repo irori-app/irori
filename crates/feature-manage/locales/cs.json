@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "Importuje nainstalované programy z vašich prefixů Bottles.",
   "manage.importers.blurb.faugus": "Importuje hry pro Windows a prefixy nastavené ve Faugus Launcher.",
   "manage.importers.blurb.heroic": "Importuje hry z Epic, GOG, Amazon, ZOOM i vlastní přidané hry z Heroic.",
+  "manage.importers.blurb.itch": "Importuje nainstalované hry a odehraný čas z oficiální desktopové aplikace itch.",
   "manage.importers.blurb.lutris": "Importuje nainstalované hry pro Wine, nativní Linux i emulované hry z Lutris.",
   "manage.importers.blurb.playnite": "Importuje nainstalované PC hry a jejich údaje z Playnite.",
   "manage.importers.blurb.scummvm": "Importuje hry nastavené ve ScummVM a spouští je podle jejich uloženého cíle.",

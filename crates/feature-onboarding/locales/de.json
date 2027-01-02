@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Store-Konten, installierte Spiele und Einstellungen",
   "manage.onboarding.sources.heroic_signed_in": "{stores} angemeldet",
   "manage.onboarding.sources.import_short": "Importieren",
+  "manage.onboarding.sources.itch_detail": "Installierte Spiele und Spielzeit aus der itch-App",
   "manage.onboarding.sources.lutris_detail": "Spiele, Favoriten, Kategorien und Spielzeit",
   "manage.onboarding.sources.on_this_computer": "Auf diesem Computer",
   "manage.onboarding.sources.playnite_detail": "Spiele, Cover und Spielzeit",

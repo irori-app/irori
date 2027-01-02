@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "Облікові записи магазинів, встановлені ігри та налаштування",
   "manage.onboarding.sources.heroic_signed_in": "Вхід виконано: {stores}",
   "manage.onboarding.sources.import_short": "Імпорт",
+  "manage.onboarding.sources.itch_detail": "Встановлені ігри та час гри із застосунку itch",
   "manage.onboarding.sources.lutris_detail": "Ігри, улюблені, категорії та час у грі",
   "manage.onboarding.sources.on_this_computer": "На цьому комп’ютері",
   "manage.onboarding.sources.playnite_detail": "Ігри, обкладинки та час у грі",

@@ -108,6 +108,7 @@
   "manage.onboarding.sources.heroic_detail": "商店帳號、已安裝遊戲與設定",
   "manage.onboarding.sources.heroic_signed_in": "已登入 {stores}",
   "manage.onboarding.sources.import_short": "匯入",
+  "manage.onboarding.sources.itch_detail": "itch 應用程式中已安裝的遊戲與遊玩時數",
   "manage.onboarding.sources.lutris_detail": "遊戲、最愛、分類與遊玩時數",
   "manage.onboarding.sources.on_this_computer": "在此電腦上",
   "manage.onboarding.sources.playnite_detail": "遊戲、封面與遊玩時數",

@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Importerat från {launcher}",
   "ui.import.summary.warnings": "Filer från {launcher} som Irori inte kunde läsa",
   "ui.import.summary.wine_build": "{launcher} använde {build}, som inte är installerat här. Välj en annan version i spelets inställningar om det inte startar.",
+  "ui.itch_app.reason.not_playable": "Inte ett spelbart skrivbordsspel (till exempel ett webbläsarspel, soundtrack eller en bok).",
   "ui.journal.about_capture": "Den här anteckningen handlar om den här bilden.",
   "ui.journal.bad_time": "Skriv en tid som 21:40, eller lämna tomt för hela dagen.",
   "ui.journal.cancel": "Avbryt",

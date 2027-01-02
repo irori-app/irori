@@ -18,67 +18,49 @@ pub enum ExternalLauncherKind {
     Bottles,
     Playnite,
     Scummvm,
+    Itch,
 }
 
 impl ExternalLauncherKind {
-    /// External launchers relevant to the current operating system, in display
-    /// order.
+    /// External launchers relevant to the current operating system, in display order.
     pub fn platform_all() -> &'static [ExternalLauncherKind] {
+        use ExternalLauncherKind::*;
         #[cfg(target_os = "linux")]
         {
-            &[
-                ExternalLauncherKind::Heroic,
-                ExternalLauncherKind::Lutris,
-                ExternalLauncherKind::Faugus,
-                ExternalLauncherKind::Bottles,
-                ExternalLauncherKind::Scummvm,
-            ]
+            &[Heroic, Lutris, Faugus, Bottles, Itch, Scummvm]
         }
         #[cfg(target_os = "windows")]
         {
-            &[
-                ExternalLauncherKind::Heroic,
-                ExternalLauncherKind::Playnite,
-                ExternalLauncherKind::Scummvm,
-            ]
+            &[Heroic, Playnite, Itch, Scummvm]
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            &[ExternalLauncherKind::Heroic, ExternalLauncherKind::Scummvm]
+            &[Heroic, Itch, Scummvm]
+        }
+    }
+
+    fn meta(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Heroic => ("heroic", "Heroic Games Launcher", "Heroic"),
+            Self::Lutris => ("lutris", "Lutris", "Lutris"),
+            Self::Faugus => ("faugus", "Faugus Launcher", "Faugus"),
+            Self::Bottles => ("bottles", "Bottles", "Bottles"),
+            Self::Playnite => ("playnite", "Playnite", "Playnite"),
+            Self::Scummvm => ("scummvm", "ScummVM", "ScummVM"),
+            Self::Itch => ("itch", "itch", "itch"),
         }
     }
 
     pub fn id(self) -> &'static str {
-        match self {
-            ExternalLauncherKind::Heroic => "heroic",
-            ExternalLauncherKind::Lutris => "lutris",
-            ExternalLauncherKind::Faugus => "faugus",
-            ExternalLauncherKind::Bottles => "bottles",
-            ExternalLauncherKind::Playnite => "playnite",
-            ExternalLauncherKind::Scummvm => "scummvm",
-        }
+        self.meta().0
     }
 
     pub fn display_name(self) -> &'static str {
-        match self {
-            ExternalLauncherKind::Heroic => "Heroic Games Launcher",
-            ExternalLauncherKind::Lutris => "Lutris",
-            ExternalLauncherKind::Faugus => "Faugus Launcher",
-            ExternalLauncherKind::Bottles => "Bottles",
-            ExternalLauncherKind::Playnite => "Playnite",
-            ExternalLauncherKind::Scummvm => "ScummVM",
-        }
+        self.meta().1
     }
 
     pub fn short_name(self) -> &'static str {
-        match self {
-            ExternalLauncherKind::Heroic => "Heroic",
-            ExternalLauncherKind::Lutris => "Lutris",
-            ExternalLauncherKind::Faugus => "Faugus",
-            ExternalLauncherKind::Bottles => "Bottles",
-            ExternalLauncherKind::Playnite => "Playnite",
-            ExternalLauncherKind::Scummvm => "ScummVM",
-        }
+        self.meta().2
     }
 }
 
@@ -125,6 +107,10 @@ pub fn probe_launcher(kind: ExternalLauncherKind, paths: &LauncherPaths) -> Laun
             .into_iter()
             .next()
             .and_then(|c| c.path.parent().map(Path::to_path_buf)),
+        ExternalLauncherKind::Itch => irori_core_io::itch_app::ItchAppDirs::discover()
+            .into_iter()
+            .next()
+            .map(|d| d.config_dir),
     };
     LauncherProbe {
         detected: path.is_some(),
@@ -161,6 +147,9 @@ pub fn validate_custom_path(kind: ExternalLauncherKind, path: &Path) -> Option<P
         }
         ExternalLauncherKind::Scummvm => crate::scummvm_import::resolve_custom(path)
             .and_then(|file| file.parent().map(Path::to_path_buf)),
+        ExternalLauncherKind::Itch => {
+            irori_core_io::itch_app::ItchAppDirs::from_custom(path).map(|d| d.config_dir)
+        }
     }
 }
 
@@ -189,13 +178,14 @@ pub fn identify_folder_among(
 mod tests {
     use super::*;
 
-    const ALL: [ExternalLauncherKind; 6] = [
+    const ALL: [ExternalLauncherKind; 7] = [
         ExternalLauncherKind::Heroic,
         ExternalLauncherKind::Lutris,
         ExternalLauncherKind::Faugus,
         ExternalLauncherKind::Bottles,
         ExternalLauncherKind::Playnite,
         ExternalLauncherKind::Scummvm,
+        ExternalLauncherKind::Itch,
     ];
 
     #[test]
@@ -255,6 +245,14 @@ mod tests {
         assert_eq!(
             identify_folder_among(&scummvm, &ALL),
             Some((ExternalLauncherKind::Scummvm, scummvm))
+        );
+
+        let itch = root.join("itch-custom");
+        std::fs::create_dir_all(itch.join("db")).unwrap();
+        std::fs::write(itch.join("db/butler.db"), b"SQLite format 3\0").unwrap();
+        assert_eq!(
+            identify_folder_among(&itch, &ALL),
+            Some((ExternalLauncherKind::Itch, itch))
         );
     }
 

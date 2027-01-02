@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "Bottles öneklerinizdeki yüklü programları içe aktarır.",
   "manage.importers.blurb.faugus": "Faugus Launcher’da yapılandırılan Windows oyunlarını ve öneklerini içe aktarır.",
   "manage.importers.blurb.heroic": "Heroic’teki Epic, GOG, Amazon, ZOOM ve dışarıdan eklenen özel oyunları içe aktarır.",
+  "manage.importers.blurb.itch": "Resmi itch masaüstü uygulamasından yüklü oyunları ve oynama süresini içe aktarır.",
   "manage.importers.blurb.lutris": "Lutris’teki yüklü Wine, yerel Linux ve emüle edilen oyunları içe aktarır.",
   "manage.importers.blurb.playnite": "Playnite’taki yüklü PC oyunlarını ve bilgilerini içe aktarır.",
   "manage.importers.blurb.scummvm": "ScummVM’de yapılandırılmış oyunları içe aktarır ve kayıtlı hedefleriyle başlatır.",

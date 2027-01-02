@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Aus {launcher} importiert",
   "ui.import.summary.warnings": "Dateien von {launcher}, die Irori nicht lesen konnte",
   "ui.import.summary.wine_build": "{launcher} hat {build} verwendet, das hier nicht installiert ist. Wähle in den Einstellungen des Spiels eine andere Version, falls es nicht startet.",
+  "ui.itch_app.reason.not_playable": "Kein spielbares Desktop-Spiel (zum Beispiel ein Browserspiel, Soundtrack oder Buch).",
   "ui.journal.about_capture": "Diese Notiz gehört zu dieser Aufnahme.",
   "ui.journal.bad_time": "Gib eine Uhrzeit wie 21:40 ein oder lass das Feld für den ganzen Tag leer.",
   "ui.journal.cancel": "Abbrechen",

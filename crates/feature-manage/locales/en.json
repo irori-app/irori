@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "Imports installed programs from your Bottles prefixes.",
   "manage.importers.blurb.faugus": "Imports Windows games and prefixes configured in Faugus Launcher.",
   "manage.importers.blurb.heroic": "Imports Epic, GOG, Amazon, ZOOM, and custom sideloaded games from Heroic.",
+  "manage.importers.blurb.itch": "Imports installed games and playtime from the official itch desktop app.",
   "manage.importers.blurb.lutris": "Imports installed Wine, native Linux, and emulated games from Lutris.",
   "manage.importers.blurb.playnite": "Imports installed PC games and metadata from Playnite.",
   "manage.importers.blurb.scummvm": "Imports games and uses their saved ScummVM settings to launch them.",

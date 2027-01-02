@@ -198,6 +198,7 @@
   "ui.import.summary.title": "Zaimportowano z {launcher}",
   "ui.import.summary.warnings": "Pliki {launcher}, których Irori nie mógł odczytać",
   "ui.import.summary.wine_build": "{launcher} używał {build}, którego tu nie zainstalowano. Jeśli gra się nie uruchomi, wybierz inną wersję w jej ustawieniach.",
+  "ui.itch_app.reason.not_playable": "To nie jest grywalna gra na komputer (na przykład gra przeglądarkowa, ścieżka dźwiękowa lub książka).",
   "ui.journal.about_capture": "Ta notatka dotyczy tego zrzutu.",
   "ui.journal.bad_time": "Wpisz godzinę, np. 21:40, lub zostaw puste dla całego dnia.",
   "ui.journal.cancel": "Anuluj",

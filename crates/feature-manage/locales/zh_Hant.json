@@ -249,6 +249,7 @@
   "manage.importers.blurb.bottles": "從你的 Bottles 前綴匯入已安裝的程式。",
   "manage.importers.blurb.faugus": "匯入在 Faugus Launcher 中設定的 Windows 遊戲與前綴。",
   "manage.importers.blurb.heroic": "從 Heroic 匯入 Epic、GOG、Amazon、ZOOM 以及自訂加入的遊戲。",
+  "manage.importers.blurb.itch": "從官方 itch 桌面應用程式匯入已安裝的遊戲與遊玩時數。",
   "manage.importers.blurb.lutris": "從 Lutris 匯入已安裝的 Wine、原生 Linux 與模擬器遊戲。",
   "manage.importers.blurb.playnite": "從 Playnite 匯入已安裝的 PC 遊戲與中繼資料。",
   "manage.importers.blurb.scummvm": "匯入 ScummVM 中已設定的遊戲，並依其儲存的目標啟動。",
