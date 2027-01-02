@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 /// Flatpak application id of the official itch desktop app.
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const FLATPAK_ID: &str = "io.itch.itch";
 
 /// Paths of one official itch desktop app installation.
