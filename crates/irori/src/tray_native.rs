@@ -2,7 +2,7 @@
 //! objects stay on GPUI's main thread; callbacks only send shell commands.
 use crate::ShellCommand;
 use crate::tray_icons::{TRAY_MENU_ICON_SIZE, TrayIconBitmap, TrayMenuIcons};
-use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry, truncate_tray_title};
+use crate::tray_recent::{TrayGameEntry, truncate_tray_title};
 use futures::channel::mpsc::UnboundedSender;
 use irori_settings_schema::TrayIconMode;
 use irori_ui::Route;
@@ -62,8 +62,7 @@ fn build_menu(
         actions.insert(id, ShellCommand::Launch(game.id.clone()));
         item
     };
-    let shown: Vec<&TrayGameEntry> = recent.iter().take(MAX_TRAY_RECENT).collect();
-    for game in &shown {
+    for game in recent {
         menu.append(&make_game_item("recent", game))?;
     }
     if !favorites.is_empty() {
@@ -74,7 +73,7 @@ fn build_menu(
         }
         menu.append(&submenu)?;
     }
-    if !shown.is_empty() || !favorites.is_empty() {
+    if !recent.is_empty() || !favorites.is_empty() {
         menu.append(&PredefinedMenuItem::separator())?;
     }
     for (id, label, icon_bmp, command) in [

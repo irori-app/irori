@@ -273,3 +273,53 @@ fn tray_and_export_exclude_hidden_games_without_pin(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[gpui_kit::test]
+fn recent_tray_entries_follow_max_recent_games_setting(cx: &mut TestAppContext) {
+    let _tour_lock = title_bar_tests::lock_tour_test();
+    let (backend, store) = title_bar_tests::start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.max_recent_games = 8;
+    });
+
+    let ids: Vec<irori_core::GameId> = (1..=8)
+        .map(|n| {
+            title_bar_tests::add_titled_game(cx, &backend, &store, &format!("Tray Recent {n}"))
+        })
+        .collect();
+    let keys: Vec<String> = ids.iter().map(irori_core::GameId::key).collect();
+    backend.userdata.update(None, |u| {
+        u.hidden.clear();
+        u.recent_dismissed.clear();
+        u.recent = keys.clone();
+    });
+
+    let last: parking_lot::Mutex<crate::tray_recent::TrayMenuKey> =
+        parking_lot::Mutex::new(Default::default());
+
+    for expected in [8u32, 3, 6] {
+        backend
+            .settings
+            .update_app(|s| s.max_recent_games = expected);
+        let specs = crate::tray_recent::recent_tray_specs(&backend);
+        assert_eq!(
+            specs.len(),
+            expected as usize,
+            "recent_tray_specs must follow max_recent_games={expected}"
+        );
+        assert_eq!(
+            crate::recent_games_for_tray(&backend).len(),
+            expected as usize,
+            "recent_games_for_tray must follow max_recent_games={expected}"
+        );
+        let resolved = crate::tray_recent::dedup_and_resolve(
+            crate::tray_recent::tray_game_specs(&backend),
+            &last,
+        )
+        .expect("changing max_recent_games must trigger tray menu refresh");
+        assert_eq!(resolved.0.len(), expected as usize);
+    }
+
+    backend.settings.update_app(|s| s.max_recent_games = 8);
+}

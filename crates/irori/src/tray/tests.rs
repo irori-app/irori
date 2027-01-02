@@ -176,7 +176,7 @@ fn symbolic_tray_svg_renders_crisp_flat_silhouette() {
 }
 
 #[test]
-fn tray_menu_places_up_to_five_recent_games_above_navigation_and_exit() {
+fn tray_menu_places_all_provided_recent_games_above_navigation_and_exit() {
     irori_ui::i18n::register(crate::strings::CATALOGS);
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
     let recent: Vec<TrayGameEntry> = (1..=7)
@@ -224,6 +224,8 @@ fn tray_menu_places_up_to_five_recent_games_above_navigation_and_exit() {
             "Game 3".into(),
             "Game 4".into(),
             "Game 5".into(),
+            "Game 6".into(),
+            "Game 7".into(),
             "---".into(),
             t("shell.nav.library").to_string(),
             t("shell.nav.settings").to_string(),
@@ -234,18 +236,18 @@ fn tray_menu_places_up_to_five_recent_games_above_navigation_and_exit() {
     );
 
     // Static navigation items omit shortcut hints; Exit carries Alert disposition.
-    if let ksni::MenuItem::Standard(ref item) = items[6] {
-        assert!(item.shortcut.is_empty());
-        (item.activate)(&mut tray);
-    }
-    if let ksni::MenuItem::Standard(ref item) = items[7] {
-        assert!(item.shortcut.is_empty());
-        (item.activate)(&mut tray);
-    }
     if let ksni::MenuItem::Standard(ref item) = items[8] {
         assert!(item.shortcut.is_empty());
+        (item.activate)(&mut tray);
+    }
+    if let ksni::MenuItem::Standard(ref item) = items[9] {
+        assert!(item.shortcut.is_empty());
+        (item.activate)(&mut tray);
     }
     if let ksni::MenuItem::Standard(ref item) = items[10] {
+        assert!(item.shortcut.is_empty());
+    }
+    if let ksni::MenuItem::Standard(ref item) = items[12] {
         assert_eq!(item.disposition, ksni::menu::Disposition::Alert);
     }
     assert!(matches!(
