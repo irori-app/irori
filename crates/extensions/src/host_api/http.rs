@@ -18,6 +18,7 @@ const DEFAULT_FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_FETCH_TIMEOUT_MS: u64 = 30_000;
 const MAX_REQUEST_BODY_BYTES: usize = 1024 * 1024;
 const MAX_REQUEST_HEADERS: usize = 32;
+pub const MAX_DOWNLOAD_REDIRECT_HOPS: usize = 5;
 const FORBIDDEN_HEADERS: &str = "cookie host connection content-length transfer-encoding proxy-authorization proxy-connection upgrade";
 
 #[derive(Debug, Clone, Deserialize)]
@@ -132,6 +133,55 @@ pub(crate) fn shared_mediated_http_client() -> Result<&'static reqwest::Client> 
     }
     let c = build_mediated_http_client(DEFAULT_FETCH_TIMEOUT)?;
     Ok(CLIENT.get_or_init(|| c))
+}
+
+pub fn sanitize_extra_filename(raw: &str) -> Result<String> {
+    let leaf = raw
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('.');
+    let safe = irori_core::paths::sanitize(leaf);
+    ensure!(
+        !safe.is_empty() && safe != "." && safe != ".." && !safe.contains(['/', '\\', '\0']),
+        "extension extra filename is invalid"
+    );
+    Ok(safe)
+}
+
+pub fn validate_allowlisted_download_url(allowed_hosts: &[String], raw_url: &str) -> Result<Url> {
+    validate_declared_origin(allowed_hosts, raw_url).map_err(anyhow::Error::from)
+}
+
+pub fn build_allowlisted_download_client(allowed_hosts: &[String]) -> Result<reqwest::Client> {
+    let hosts = allowed_hosts.to_vec();
+    let policy = Policy::custom(move |attempt| {
+        if attempt.previous().len() > MAX_DOWNLOAD_REDIRECT_HOPS {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "extension download exceeded maximum redirect hops",
+            ));
+        }
+        if let Err(err) = validate_declared_origin(&hosts, attempt.url().as_str()) {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                err.to_string(),
+            ));
+        }
+        attempt.follow()
+    });
+    irori_core_io::http::download_builder()
+        .cookie_store(false)
+        .redirect(policy)
+        .dns_resolver(irori_core_io::http::global_ip_resolver())
+        .build()
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "failed to construct allowlisted download client: {}",
+                sanitize_reqwest_error(&e.without_url())
+            )
+        })
 }
 
 pub fn build_mediated_http_client(timeout: Duration) -> Result<reqwest::Client> {

@@ -443,31 +443,63 @@ impl ExtHostManager {
         self.notify_lifecycle_change();
     }
 
-    pub fn validate_extension_sign_in_url(
+    pub fn effective_granted_hosts(&self, ext_id: &str) -> Result<Vec<String>> {
+        ensure!(
+            !self.is_suppressed(),
+            "extensions are suppressed in safe mode"
+        );
+        self.granted_hosts_for(ext_id)
+    }
+
+    pub fn prepare_extension_extra_download(
         &self,
         ext_id: &str,
-        raw_url: &str,
-    ) -> Result<(Vec<String>, String)> {
+        folder: &Path,
+        file_size: u64,
+        url: &str,
+        raw_name: &str,
+    ) -> Result<(reqwest::Client, String)> {
+        irori_core_io::fs_guard::check_outside_paths(folder, irori_core::Paths::get())?;
+        ensure!(
+            file_size > 0,
+            "extension extra file must declare a positive byte size"
+        );
+        let hosts = self.effective_granted_hosts(ext_id)?;
+        crate::validate_allowlisted_download_url(&hosts, url)?;
+        let safe_name = crate::sanitize_extra_filename(raw_name)?;
+        let client = crate::build_allowlisted_download_client(&hosts)?;
+        Ok((client, safe_name))
+    }
+
+    fn granted_hosts_for(&self, ext_id: &str) -> Result<Vec<String>> {
         let manifest = self
             .pool
             .manifest_for(ext_id)
             .with_context(|| format!("extension `{ext_id}` is not registered"))?;
-        let hosts = if let Some(dev) = self.pool.dev_session_grant(ext_id) {
+        if let Some(dev) = self.pool.dev_session_grant(ext_id) {
             if let Some(c) = self.pool.consent_store() {
                 c.ensure_allowed(ext_id, &manifest.version)?;
             }
-            dev.effective_hosts()
-        } else if let Some(c) = self.pool.consent_store() {
+            return Ok(dev.effective_hosts());
+        }
+        if let Some(c) = self.pool.consent_store() {
             let grant = c
                 .read_grant(ext_id)
                 .with_context(|| format!("read consent grant for `{ext_id}`"))?
                 .with_context(|| format!("no approved consent grant for `{ext_id}`"))?;
             c.ensure_allowed(ext_id, &manifest.version)?;
             grant.check_manifest(&manifest)?;
-            grant.effective_hosts()
-        } else {
-            manifest.permissions.hosts.clone()
-        };
+            return Ok(grant.effective_hosts());
+        }
+        Ok(manifest.permissions.hosts)
+    }
+
+    pub fn validate_extension_sign_in_url(
+        &self,
+        ext_id: &str,
+        raw_url: &str,
+    ) -> Result<(Vec<String>, String)> {
+        let hosts = self.granted_hosts_for(ext_id)?;
         crate::sign_in::validate_extension_sign_in_url(raw_url, &hosts)
     }
 

@@ -86,7 +86,6 @@
   "crates/core-io/src/session_config.rs::session_config_path": 1,
   "crates/core-io/src/session_config.rs::write_gamescope_integration_to": 1,
   "crates/core-io/src/session_config.rs::write_session_output_to": 1,
-  "crates/core-io/src/store_helpers.rs::ChosenExecutable": 1,
   "crates/core-io/src/store_helpers.rs::discard_dir_protected": 1,
   "crates/core/src/game.rs::PlaytimeMap": 1,
   "crates/core/src/game_mode.rs::lenient_option": 1,

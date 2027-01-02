@@ -59,7 +59,8 @@ pub use host_api::{
     LaunchConfirmHook, MAX_FS_LIST_ENTRIES, MAX_FS_READ_BYTES, MAX_KV_DB_BYTES,
     MediatedHttpRequest, MediatedHttpResponse, OAuthCallbackHook, OptionalPermissionPrompt,
     SaveAsHook, SecretsStore, SettingsResolver, UiRpcHook, UninstallSummary,
-    build_mediated_http_client, mediated_fetch, sanitize_error_message,
+    build_allowlisted_download_client, build_mediated_http_client, mediated_fetch,
+    sanitize_error_message, sanitize_extra_filename, validate_allowlisted_download_url,
 };
 pub use inventory::{
     ExtensionStatus, InstalledExtensionInfo, StagedExtensionCandidate, extract_extension_zip,

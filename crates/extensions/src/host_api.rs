@@ -33,8 +33,10 @@ pub use self::fs::{
     MAX_FS_LIST_ENTRIES, MAX_FS_READ_BYTES,
 };
 pub use self::http::{
-    MediatedHttpRequest, MediatedHttpResponse, build_mediated_http_client, mediated_fetch,
-    sanitize_error_message, validate_mediated_url,
+    MAX_DOWNLOAD_REDIRECT_HOPS, MediatedHttpRequest, MediatedHttpResponse,
+    build_allowlisted_download_client, build_mediated_http_client, mediated_fetch,
+    sanitize_error_message, sanitize_extra_filename, validate_allowlisted_download_url,
+    validate_mediated_url,
 };
 pub use self::http_ext::HttpBroker;
 pub use self::kv::{KV_PAGE_SIZE, KvStore, MAX_KV_DB_BYTES, MAX_KV_KEY_BYTES, MAX_KV_VALUE_BYTES};

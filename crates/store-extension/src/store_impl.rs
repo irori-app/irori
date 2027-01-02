@@ -1,15 +1,16 @@
 //! `irori_core::Store<irori_settings_schema::GameSettings>` implementation for [`ExtensionStoreAdapter`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use async_trait::async_trait;
 use irori_core::{
-    Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, StoreDescriptor, UpdateRequest,
-    UserInfo, cmd_spec::CancellationToken,
+    Achievement, AchievementSummary, ClientAction, Event, ExecutableCandidate, ExtraFile,
+    ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchOption, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, StoreDescriptor,
+    UpdateRequest, UserInfo, cmd_spec::CancellationToken,
 };
 use irori_core_io::{
     fs_guard,
@@ -176,6 +177,10 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
         Ok(())
     }
 
+    async fn wishlist_ids(&self) -> Result<Vec<String>> {
+        self.fetch_wishlist_ids().await
+    }
+
     async fn refresh(&self, full: bool) -> Result<()> {
         let cancel = CancellationToken::new();
         self.refresh_descriptor_and_login_flow(cancel.clone()).await;
@@ -194,6 +199,10 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
         }
         self.bus.emit(Event::LibraryChanged(self.runner.clone()));
         Ok(())
+    }
+
+    async fn rescan_local(&self) -> Result<bool> {
+        self.run_rescan_local().await
     }
 
     fn games(&self) -> Vec<Arc<GameInfo>> {
@@ -250,6 +259,7 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
             .read()
             .installed
             .iter()
+            .filter(|(_, v)| !v.pinned_version)
             .map(|(k, v)| (k.clone(), v.version.clone()))
             .collect();
         if installed.is_empty() {
@@ -265,7 +275,13 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
         else {
             return Ok(Vec::new());
         };
-        serde_json::from_value(v).context("invalid store.updatable_games")
+        let apps: Vec<String> =
+            serde_json::from_value(v).context("invalid store.updatable_games")?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(apps
+            .into_iter()
+            .filter(|app| installed.contains_key(app) && seen.insert(app.clone()))
+            .collect())
     }
 
     async fn install(
@@ -344,12 +360,20 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
             Ok(store_helpers::dir_size(&dir))
         })
         .await?;
+        let title = self
+            .game(app_name)
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| app_name.to_owned());
+        let chosen = self
+            .resolve_post_download_executable(path, &title, platform, None, None)
+            .await;
         let rec = InstalledRecord {
-            title: self
-                .game(app_name)
-                .map(|g| g.title.clone())
-                .unwrap_or_else(|| app_name.to_owned()),
+            title,
             install_path: path.to_string_lossy().into_owned(),
+            executable: chosen.path,
+            executable_source: chosen.source,
+            executable_ambiguous: chosen.ambiguous,
+            executable_user_chosen: chosen.user_chosen,
             platform,
             install_size_bytes: bytes,
             ..Default::default()
@@ -364,13 +388,72 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
     async fn set_install_path(&self, app_name: &str, path: &Path) -> Result<()> {
         let _guard = self.files_lock.lock().await;
         validate_extension_dir(path, &self.ctx.paths)?;
+        let prev = self
+            .state
+            .read()
+            .installed
+            .get(app_name)
+            .cloned()
+            .with_context(|| format!("game `{app_name}` is not installed"))?;
+        let chosen = if self.supports_executable_picker() && !prev.executable_user_chosen {
+            Some(
+                self.resolve_post_download_executable(
+                    path,
+                    &prev.title,
+                    prev.platform,
+                    None,
+                    Some(&prev),
+                )
+                .await,
+            )
+        } else {
+            None
+        };
         self.persist_installed(|i| {
-            i.get_mut(app_name)
-                .with_context(|| format!("game `{app_name}` is not installed"))?
-                .install_path = path.to_string_lossy().into_owned();
+            let rec = i
+                .get_mut(app_name)
+                .with_context(|| format!("game `{app_name}` is not installed"))?;
+            rec.install_path = path.to_string_lossy().into_owned();
+            if let Some(c) = chosen
+                && !c.path.is_empty()
+            {
+                rec.executable = c.path;
+                rec.executable_source = c.source;
+                rec.executable_ambiguous = c.ambiguous;
+                rec.executable_user_chosen = c.user_chosen;
+            }
             Ok(())
         })
         .await
+    }
+
+    async fn set_version_pinned(&self, app_name: &str, pinned: bool) -> Result<()> {
+        self.set_version_pinned_inner(app_name, pinned).await
+    }
+
+    fn supports_executable_picker(&self) -> bool {
+        self.descriptor().capabilities.executable_picker
+    }
+
+    async fn executable_candidates(&self, app_name: &str) -> Result<Vec<ExecutableCandidate>> {
+        self.ranked_executables(app_name).await
+    }
+
+    async fn set_executable(&self, app_name: &str, executable: Option<String>) -> Result<()> {
+        self.apply_executable_choice(app_name, executable).await
+    }
+
+    async fn client_action(&self, app_name: &str, action: ClientAction) -> Result<()> {
+        let spec = self.resolve_client_action_command(app_name, action).await?;
+        let mut child = irori_core_io::process::spawn(&spec, None).with_context(|| {
+            format!("launching {} client action", self.descriptor().display_name)
+        })?;
+        drop(child.stdin.take());
+        Ok(())
+    }
+
+    async fn launch_options(&self, app_name: &str) -> Result<Vec<LaunchOption>> {
+        self.fetch_launch_options(app_name).await
     }
 
     async fn delegates_launch(
@@ -383,6 +466,11 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
         !c.manages_installs || c.has_client
     }
 
+    async fn can_delegate_launch(&self, _: &str) -> bool {
+        let c = self.descriptor().capabilities;
+        !c.manages_installs && c.has_client
+    }
+
     async fn launch(
         &self,
         app_name: &str,
@@ -392,11 +480,9 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
         let game = self
             .game(app_name)
             .with_context(|| format!("unknown game `{app_name}` in {}", self.runner.id()))?;
-        let local_dir = self
-            .state
-            .read()
-            .installed
-            .get(app_name)
+        let local_rec = self.state.read().installed.get(app_name).cloned();
+        let local_dir = local_rec
+            .as_ref()
             .map(|r| PathBuf::from(&r.install_path))
             .filter(|p| !p.as_os_str().is_empty());
         let install_path = if let Some(dir) = local_dir {
@@ -427,8 +513,15 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
                 ctx.cancel.clone(),
             )
             .await?;
-        let spec: ExtensionLaunchSpec = serde_json::from_value(val)
+        let mut spec: ExtensionLaunchSpec = serde_json::from_value(val)
             .with_context(|| format!("invalid launch spec for `{app_name}`"))?;
+        if let ExtensionLaunchSpec::Executable { path, .. } = &mut spec
+            && let Some(rec) = &local_rec
+            && rec.executable_user_chosen
+            && !rec.executable.trim().is_empty()
+        {
+            *path = rec.executable.clone();
+        }
         match &spec {
             ExtensionLaunchSpec::Emulator {
                 emulator_id,
@@ -493,5 +586,36 @@ impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
             tracing::warn!(ext_id = self.ctx.manifest.id, app_name, "store.after_exit failed: {e:#}");
         }
         Ok(())
+    }
+
+    async fn achievements(&self, app_name: &str, language: &str) -> Result<Vec<Achievement>> {
+        self.fetch_achievements(app_name, language).await
+    }
+
+    async fn achievement_summaries(
+        &self,
+        app_names: &[String],
+    ) -> Result<HashMap<String, AchievementSummary>> {
+        self.fetch_achievement_summaries(app_names).await
+    }
+
+    async fn remote_playtime(&self) -> Result<HashMap<String, u64>> {
+        self.fetch_remote_playtime().await
+    }
+
+    async fn remote_last_played(&self) -> Result<HashMap<String, String>> {
+        self.fetch_remote_last_played().await
+    }
+
+    fn remote_play_count(&self, app_name: &str) -> Option<u32> {
+        self.cached_play_count(app_name)
+    }
+
+    async fn extras(&self, app_name: &str) -> Result<Vec<ExtraFile>> {
+        self.fetch_extras(app_name).await
+    }
+
+    async fn extra_url(&self, app_name: &str, file: &ExtraFile) -> Result<(String, String)> {
+        self.resolve_extra_url(app_name, file).await
     }
 }

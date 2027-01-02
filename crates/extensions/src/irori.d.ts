@@ -133,6 +133,16 @@ declare namespace irori {
     "store.download_plan": { input: StoreGame & { platform: string; mode: string; installed_version: string | null }; output: ExtensionDownloadPlan };
     "store.launch_plan": { input: StoreGame & { install_path: string | null; platform: string; offline: boolean; extra_args: string[] }; output: ExtensionLaunchSpec };
     "store.after_exit": { input: StoreGame & { played_secs: number }; output: void | null };
+    "store.wishlist_ids": { input: StoreSlot; output: string[] };
+    "store.rescan_local": { input: StoreSlot; output: ExtensionGameRecord[] | null };
+    "store.client_action": { input: StoreGame & { action: "install" | "uninstall" | "verify" | "show" }; output: { uri: string } | null };
+    "store.launch_options": { input: StoreGame; output: StoreLaunchOption[] };
+    "store.achievements": { input: StoreGame & { language: string }; output: StoreAchievement[] };
+    "store.achievement_summaries": { input: StoreSlot & { app_names: string[] }; output: Record<string, { unlocked: number; total: number }> };
+    "store.remote_playtime": { input: StoreSlot; output: Record<string, number> };
+    "store.remote_last_played": { input: StoreSlot; output: Record<string, string> };
+    "store.extras": { input: StoreGame; output: StoreExtraFile[] };
+    "store.extra_url": { input: StoreGame & { file_id: string }; output: { url: string; filename: string } };
   }
 
   export interface HttpFetchRequest {
@@ -426,6 +436,7 @@ declare namespace irori {
     release_date?: string;
     date_added?: string;
     folder_name?: string;
+    play_count?: number;
     installed?: {
       title: string; install_path: string; executable: string; version: string;
       platform: string; install_size_bytes: number; files?: Record<string, string | null>;
@@ -470,6 +481,38 @@ declare namespace irori {
       }
     | { kind: "uri"; uri: string };
 
+  export type StoreLaunchOption =
+    | { type: "basic"; name: string; parameters: string }
+    | { type: "altExe"; executable: string }
+    | { type: "dlc"; dlcAppName: string; dlcTitle: string };
+
+  export interface StoreAchievement {
+    id: string;
+    key?: string;
+    visible?: boolean;
+    name: string;
+    description?: string;
+    image_unlocked?: string;
+    image_locked?: string;
+    rarity?: number;
+    rarity_label?: string;
+    unlocked_at?: string | null;
+    points?: number;
+    progress?: number | null;
+  }
+
+  export interface StoreExtraFile {
+    id: string;
+    name: string;
+    group?: "installer" | "patch" | "language_pack" | "goodie";
+    category?: string;
+    platform?: "windows" | "linux" | "osx" | "macos" | "Browser" | null;
+    language?: string | null;
+    version?: string | null;
+    part?: [number, number] | null;
+    size: number;
+  }
+
   export type HookName =
     | "game.started"
     | "game.exited"
@@ -493,6 +536,16 @@ declare namespace irori {
     | "store.download_plan"
     | "store.launch_plan"
     | "store.after_exit"
+    | "store.wishlist_ids"
+    | "store.rescan_local"
+    | "store.client_action"
+    | "store.launch_options"
+    | "store.achievements"
+    | "store.achievement_summaries"
+    | "store.remote_playtime"
+    | "store.remote_last_played"
+    | "store.extras"
+    | "store.extra_url"
     | `store.${string}`;
 
   /** Feature flags in matching desktop builds. Use irori.capabilities?.() on older API 1 hosts.

@@ -288,6 +288,155 @@
     "output": null
   },
   {
+    "key": "store.wishlist_ids",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main"
+    },
+    "output": [
+      "lantern-2"
+    ]
+  },
+  {
+    "key": "store.rescan_local",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main"
+    },
+    "output": [
+      {
+        "app_name": "lantern",
+        "title": "Lantern Trail",
+        "installable": false
+      }
+    ]
+  },
+  {
+    "key": "store.client_action",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern",
+      "action": "show"
+    },
+    "output": {
+      "uri": "lantern://show/lantern"
+    }
+  },
+  {
+    "key": "store.launch_options",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern"
+    },
+    "output": [
+      {
+        "type": "basic",
+        "name": "Safe mode",
+        "parameters": "--safe"
+      }
+    ]
+  },
+  {
+    "key": "store.achievements",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern",
+      "language": "en"
+    },
+    "output": [
+      {
+        "id": "first-light",
+        "key": "first-light",
+        "visible": true,
+        "name": "First Light",
+        "description": "Finish the opening puzzle",
+        "image_unlocked": "https://example.org/first-light.png",
+        "image_locked": "https://example.org/first-light-locked.png",
+        "unlocked_at": "2026-01-01T12:00:00Z",
+        "points": 10
+      }
+    ]
+  },
+  {
+    "key": "store.achievement_summaries",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_names": [
+        "lantern"
+      ]
+    },
+    "output": {
+      "lantern": {
+        "unlocked": 1,
+        "total": 10
+      }
+    }
+  },
+  {
+    "key": "store.remote_playtime",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main"
+    },
+    "output": {
+      "lantern": 45
+    }
+  },
+  {
+    "key": "store.remote_last_played",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main"
+    },
+    "output": {
+      "lantern": "2026-01-01T12:00:00Z"
+    }
+  },
+  {
+    "key": "store.extras",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern"
+    },
+    "output": [
+      {
+        "id": "manual-pdf",
+        "name": "Lantern Manual.pdf",
+        "group": "goodie",
+        "category": "manuals",
+        "size": 1024
+      }
+    ]
+  },
+  {
+    "key": "store.extra_url",
+    "grant": "store_adapter",
+    "ms": 5000,
+    "input": {
+      "slot_id": "main",
+      "app_name": "lantern",
+      "file_id": "manual-pdf"
+    },
+    "output": {
+      "url": "https://example.org/manual.pdf",
+      "filename": "Lantern Manual.pdf"
+    }
+  },
+  {
     "key": "game.started",
     "grant": "game_events",
     "ms": 1500,
