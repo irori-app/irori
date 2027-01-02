@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Відкликано",
   "settings.addons.perms.hosts_heading": "Дозволені HTTPS-хости",
   "settings.addons.perms.modal_title": "Дозволи {name}",
+  "settings.addons.perms.undo_heading": "Нещодавні зміни бібліотеки",
   "settings.addons.picker.archive_prompt": "Виберіть пакунок, розширення або стару тему",
   "settings.addons.picker.folder_prompt": "Виберіть теку пакунка або розширення",
   "settings.addons.runtime.create": "Створити розширення",

@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Revocat",
   "settings.addons.perms.hosts_heading": "Gazde HTTPS permise",
   "settings.addons.perms.modal_title": "Permisiuni {name}",
+  "settings.addons.perms.undo_heading": "Editări recente ale bibliotecii",
   "settings.addons.picker.archive_prompt": "Alege un pachet, o extensie sau o temă veche",
   "settings.addons.picker.folder_prompt": "Alege un dosar de pachet sau extensie",
   "settings.addons.runtime.create": "Creează o extensie",

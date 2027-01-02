@@ -8,7 +8,8 @@
   "entry": "index.ts",
   "events": [
     "game.started",
-    "ui.slot"
+    "ui.slot",
+    "ui.surface"
   ],
   "options": {
     "version": 1,
@@ -34,7 +35,16 @@
     "game_events": true,
     "ui_slots": [
       "game_page_section",
-      "bp_overlay"
+      "slot:bp_overlay"
+    ],
+    "data": [
+      {
+        "key": "ra_progress",
+        "scope": "game",
+        "type": "string",
+        "expose": true,
+        "sync": true
+      }
     ]
   }
 }

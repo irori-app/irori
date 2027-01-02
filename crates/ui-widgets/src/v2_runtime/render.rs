@@ -31,6 +31,11 @@ use super::{
 pub(crate) struct ExtDataGlobal(pub Arc<ExtDataMap>);
 impl gpui_kit::Global for ExtDataGlobal {}
 
+/// Update the live extension published-data snapshot consumed by v2 `ext.<id>.<key>` bindings.
+pub fn set_ext_data(data: Arc<ExtDataMap>, cx: &mut App) {
+    cx.set_global(ExtDataGlobal(data));
+}
+
 pub(super) struct RenderCtx<'a> {
     pub(super) input: &'a V2SceneInput,
     pub(super) state: &'a Entity<V2RuntimeState>,

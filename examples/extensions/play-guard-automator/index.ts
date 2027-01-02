@@ -1,6 +1,6 @@
 /// <reference path="../../../crates/extensions/src/irori.d.ts" />
-// Play Guard Automator: pauses active downloads while a game runs,
-// resumes them cleanly on exit, and adds a pre-launch notice.
+// Play Guard Automator: pauses active downloads while a game runs, publishes
+// guard_active via host.data.set for Theme v2 bindings, and resumes cleanly on exit.
 
 let pausedByGuard = false;
 
@@ -21,6 +21,7 @@ irori.registerHook("game.started", async () => {
       const res = await irori.callHost("host.downloads.pause", {});
       if (res.changed) pausedByGuard = true;
     }
+    await irori.callHost("host.data.set", { key: "guard_active", value: pausedByGuard });
   } catch {
     // Graceful no-op when downloads are unavailable or denied.
   }
@@ -32,6 +33,7 @@ irori.registerHook("game.exited", async () => {
   try {
     await irori.callHost("host.downloads.resume", {});
     pausedByGuard = false;
+    await irori.callHost("host.data.set", { key: "guard_active", value: false });
   } catch {
     // Leave flag unchanged so retry or host auto-resume handles it.
   }

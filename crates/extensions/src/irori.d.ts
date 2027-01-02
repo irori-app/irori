@@ -292,6 +292,14 @@ declare namespace irori {
     "host.fs.stat": { params: { root: string; path: string }; result: FsStatResult };
   }
 
+  export interface HostDataCallMap {
+    "host.data.set": { params: { key: string; value: unknown }; result: { ok: boolean } };
+    "host.data.set_game": { params: { key: string; game_key: string; value: unknown }; result: { ok: boolean } };
+    "host.data.set_many": { params: { key: string; values: Record<string, unknown>; replace?: boolean }; result: { ok: boolean } };
+    "host.data.publish_list": { params: { key: string; items: unknown[] }; result: { ok: boolean } };
+    "host.data.read": { params: { extension: string; key: string; game_key?: string; game_keys?: string[] }; result: unknown };
+  }
+
   export interface StoreDescriptorPayload {
     display_name?: string;
     short_name?: string;
@@ -423,10 +431,10 @@ declare namespace irori {
     handler: (payload: TParams) => TResult | Promise<TResult>,
   ): void;
 
-  export function callHost<M extends keyof HostCallMap>(
+  export function callHost<M extends keyof (HostCallMap & HostDataCallMap)>(
     method: M,
-    params: HostCallMap[M]["params"],
-  ): Promise<HostCallMap[M]["result"]>;
+    params: (HostCallMap & HostDataCallMap)[M]["params"],
+  ): Promise<(HostCallMap & HostDataCallMap)[M]["result"]>;
 
   export function callHost<TResult = unknown>(
     method: string,
@@ -518,8 +526,8 @@ declare namespace irori {
 
   export namespace html {
     interface ParsedDocument {
-      text(selector: string): string;
-      attr(selector: string, name: string): string | null;
+      text(selector?: string): string;
+      attr(nameOrSelector: string, name?: string): string | null;
       all(selector: string): ParsedDocument[];
     }
     function parse(markup: string): ParsedDocument;

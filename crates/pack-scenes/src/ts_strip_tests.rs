@@ -75,3 +75,16 @@ irori.registerHook("ui.slot", async (payload: { title: string }): Promise<SlotRe
     assert!(js.contains("const cache") && js.contains("= {};"));
     assert!(js.contains("irori.registerHook(\"ui.slot\", async (payload)"));
 }
+
+#[test]
+fn strips_destructured_parameter_type_annotations() {
+    let ts = r##"
+irori.registerHook("collection.filter", async ({ games }: { games: Array<{ key: string }> }) => {
+  return { collections: games.map(([a, b]: [string, number]) => a) };
+});
+"##;
+    let js = strip_typescript(ts).unwrap();
+    assert!(!js.contains("Array<"));
+    assert!(!js.contains("[string, number]"));
+    assert!(js.contains("async ({ games } ) =>") || js.contains("async ({ games }) =>"));
+}

@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Odvoláno",
   "settings.addons.perms.hosts_heading": "Povolené HTTPS hostitele",
   "settings.addons.perms.modal_title": "Oprávnění: {name}",
+  "settings.addons.perms.undo_heading": "Nedávné úpravy knihovny",
   "settings.addons.picker.archive_prompt": "Vyberte balíček, rozšíření nebo starší motiv",
   "settings.addons.picker.folder_prompt": "Vyberte složku balíčku nebo rozšíření",
   "settings.addons.runtime.create": "Vytvořit rozšíření",

@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Revogado",
   "settings.addons.perms.hosts_heading": "Anfitriões HTTPS permitidos",
   "settings.addons.perms.modal_title": "Permissões de {name}",
+  "settings.addons.perms.undo_heading": "Edições recentes na biblioteca",
   "settings.addons.picker.archive_prompt": "Selecione um pacote, extensão ou tema antigo",
   "settings.addons.picker.folder_prompt": "Selecione a pasta de um pacote ou extensão",
   "settings.addons.runtime.create": "Criar uma extensão",

@@ -1,6 +1,7 @@
 /// <reference path="../../../crates/extensions/src/irori.d.ts" />
-// Live RA Tracker: imports achievements on launch, tracks progress during play,
-// and renders both a Game Page section and a Big Screen Quick Access overlay card.
+// Live RA Tracker: imports achievements on launch, publishes per-game progress
+// via host.data.set_game for Game Page + Theme v2, and renders both ui.slot
+// and unified ui.surface cards (Game Page + Big Screen Quick Access).
 
 interface RaProgress {
   unlocked: number;
@@ -39,14 +40,19 @@ function summarize(title: string, state: RaProgress): { type: string; title: str
 irori.registerHook("game.started", async (payload: { key: string; runner: string; app_name: string }) => {
   try {
     const existing = await irori.callHost("host.achievements.list", { key: payload.key, limit: 20 });
-    if (existing.total === 0) {
+    let unlocked = existing.total;
+    if (unlocked === 0) {
       await irori.callHost("host.achievements.import", {
         key: payload.key,
-        unlocks: [
-          { id: "ra-first-step", name: "First Steps", at: new Date().toISOString() },
-        ],
+        unlocks: [{ id: "ra-first-step", name: "First Steps", at: new Date().toISOString() }],
       });
+      unlocked = 1;
     }
+    await irori.callHost("host.data.set_game", {
+      key: "ra_progress",
+      game_key: payload.key,
+      value: `${unlocked}/10`,
+    });
   } catch {
     // Offline or permission-denied scenarios degrade cleanly without crashing.
   }
@@ -67,6 +73,16 @@ irori.registerHook("ui.slot", async (payload: { slot: string; title?: string; ru
       unlocked = 0;
     }
   }
-  const title = payload.title ?? "Active Game";
-  return summarize(title, { unlocked, total: 10, hardcore });
+  return summarize(payload.title ?? "Active Game", { unlocked, total: 10, hardcore });
 });
+
+irori.registerHook("ui.surface", async (payload: { title?: string }) => ({
+  version: 1,
+  surface: {
+    kind: "widget",
+    body: [
+      { type: "stat", label: payload.title ?? "Active Game", value: "1/10", detail: "Hardcore RA", tone: "accent" },
+      { type: "progress", label: "Mastery", value: 0.1 },
+    ],
+  },
+}));

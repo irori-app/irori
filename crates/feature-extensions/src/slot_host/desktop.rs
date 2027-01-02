@@ -9,93 +9,59 @@ use gpui_kit::component::{
 use gpui_kit::{ObjectFit, StyledImage as _, div};
 use irori_ui::components::ext_slot::{ExtSlotActionFn, ext_slot_action_handler, render_tab_bar};
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnExt as _, ModalShellSpec, art_img, modal_footer, open_modal_shell,
+    CapsuleBtn, CapsuleBtnExt as _, ModalShellSpec, modal_footer, open_modal_shell,
 };
 use irori_ui::theme::UiColors;
 
-/// Render Quick Access (`bp_overlay`) extension cards without spawning any
-/// worker unless an enabled extension subscribes to `slot:bp_overlay`.
-pub(super) fn render_bp_overlay_cards(game: Option<&Arc<GameInfo>>, cx: &App) -> AnyElement {
+fn render_named_slot_widgets(
+    slot_id: &str,
+    scope_key: &str,
+    game_id: Option<&GameId>,
+    prefix: &str,
+    limit: usize,
+    cx: &App,
+) -> Vec<AnyElement> {
+    if is_ext_suppressed(cx) || cx.try_global::<AppState>().is_none() {
+        return Vec::new();
+    }
     let slot = UiSlotKind::Named {
-        slot_id: "bp_overlay".to_owned(),
+        slot_id: slot_id.to_owned(),
     };
     if !has_potential_slot_extension(slot.clone(), cx) {
-        return div().into_any_element();
+        return Vec::new();
     }
-    let game_id = game.map(|g| g.id());
-    let scope_key = game_id.as_ref().map_or_else(
-        || "bp_overlay".to_owned(),
-        |id| format!("bp_overlay:{}", id.key()),
-    );
-    let Some(sections) = cached_or_fetch(slot, game_id.as_ref(), &scope_key, cx) else {
-        return div().into_any_element();
+    let Some(sections) = cached_or_fetch(slot, game_id, scope_key, cx) else {
+        return Vec::new();
     };
-    let cards: Vec<AnyElement> = sections
+    sections
         .iter()
+        .take(limit)
         .filter_map(|sec| {
             let widget = ui_slot_node_to_widget(&sec.node)?;
             Some(render_ext_slot_widget(
-                &format!("bp-ov-{}", sec.ext_id),
+                &format!("{prefix}-{}", sec.ext_id),
                 &widget,
                 None,
                 cx,
             ))
         })
-        .collect();
-    if cards.is_empty() {
-        return div().into_any_element();
-    }
-    v_flex().w_full().gap_2().children(cards).into_any_element()
+        .collect()
 }
 
-/// Render a bounded persistent shell region (`"toolbar"` or `"footer"`)
-/// contributed via `slot:region_<region>`. Returns `None` with zero worker
-/// spawns when suppressed or no enabled extension subscribes.
-pub(crate) fn render_shell_region(
-    region: &str,
-    max_height_px: f32,
-    cx: &App,
-) -> Option<AnyElement> {
-    if is_ext_suppressed(cx) || cx.try_global::<AppState>().is_none() {
-        return None;
+/// Render Quick Access (`bp_overlay`) extension cards with zero worker spawns
+/// unless an enabled extension subscribes to `slot:bp_overlay`.
+pub(super) fn render_bp_overlay_cards(game: Option<&Arc<GameInfo>>, cx: &App) -> AnyElement {
+    let game_id = game.map(|g| g.id());
+    let scope = game_id.as_ref().map_or_else(
+        || "bp_overlay".into(),
+        |id| format!("bp_overlay:{}", id.key()),
+    );
+    let cards = render_named_slot_widgets("bp_overlay", &scope, game_id.as_ref(), "bp-ov", 8, cx);
+    if cards.is_empty() {
+        div().into_any_element()
+    } else {
+        v_flex().w_full().gap_2().children(cards).into_any_element()
     }
-    let slot_id = format!("region_{region}");
-    let slot = UiSlotKind::Named {
-        slot_id: slot_id.clone(),
-    };
-    if !has_potential_slot_extension(slot.clone(), cx) {
-        return None;
-    }
-    let sections = cached_or_fetch(slot, None, &slot_id, cx)?;
-    let items: Vec<AnyElement> = sections
-        .iter()
-        .take(3)
-        .filter_map(|sec| {
-            let widget = ui_slot_node_to_widget(&sec.node)?;
-            Some(render_ext_slot_widget(
-                &format!("reg-{region}-{}", sec.ext_id),
-                &widget,
-                None,
-                cx,
-            ))
-        })
-        .collect();
-    if items.is_empty() {
-        return None;
-    }
-    Some(
-        h_flex()
-            .w_full()
-            .max_h(gpui_kit::px(max_height_px))
-            .overflow_hidden()
-            .flex_shrink_0()
-            .px_3()
-            .py_1()
-            .gap_2()
-            .items_center()
-            .children(items)
-            .into_any_element(),
-    )
 }
 
 /// Wrap `content` with bounded persistent extension `toolbar` and `footer`
@@ -104,9 +70,26 @@ pub fn wrap_shell_regions(content: AnyElement, vis_h: f32, allowed: bool, cx: &A
     if !allowed || vis_h < 384.0 {
         return content;
     }
-    let max_h = (vis_h * 0.15).min(144.0);
-    let top = render_shell_region("toolbar", max_h, cx);
-    let foot = render_shell_region("footer", max_h, cx);
+    let max_h = gpui_kit::px((vis_h * 0.15).min(144.0));
+    let region = |name: &str| {
+        let slot_id = format!("region_{name}");
+        let items =
+            render_named_slot_widgets(&slot_id, &slot_id, None, &format!("reg-{name}"), 3, cx);
+        (!items.is_empty()).then(|| {
+            h_flex()
+                .w_full()
+                .max_h(max_h)
+                .overflow_hidden()
+                .flex_shrink_0()
+                .px_3()
+                .py_1()
+                .gap_2()
+                .items_center()
+                .children(items)
+                .into_any_element()
+        })
+    };
+    let (top, foot) = (region("toolbar"), region("footer"));
     if top.is_none() && foot.is_none() {
         return content;
     }
@@ -119,45 +102,20 @@ pub fn wrap_shell_regions(content: AnyElement, vis_h: f32, allowed: bool, cx: &A
 }
 
 /// Render up to 3 compact extension actions in the title bar (`slot:header_actions`).
-/// Returns `None` with zero worker spawns when suppressed or unsubscribed.
 pub fn render_header_actions(cx: &App) -> Option<AnyElement> {
-    if is_ext_suppressed(cx)
-        || irori_ui::models::viewer_mode(cx)
-        || cx.try_global::<AppState>().is_none()
-    {
+    if irori_ui::models::viewer_mode(cx) {
         return None;
     }
-    let slot = UiSlotKind::Named {
-        slot_id: "header_actions".to_owned(),
-    };
-    if !has_potential_slot_extension(slot.clone(), cx) {
-        return None;
-    }
-    let sections = cached_or_fetch(slot, None, "header_actions", cx)?;
-    let items: Vec<AnyElement> = sections
-        .iter()
-        .take(3)
-        .filter_map(|sec| {
-            let widget = ui_slot_node_to_widget(&sec.node)?;
-            Some(render_ext_slot_widget(
-                &format!("hdr-act-{}", sec.ext_id),
-                &widget,
-                None,
-                cx,
-            ))
-        })
-        .collect();
-    if items.is_empty() {
-        return None;
-    }
-    Some(
+    let items =
+        render_named_slot_widgets("header_actions", "header_actions", None, "hdr-act", 3, cx);
+    (!items.is_empty()).then(|| {
         h_flex()
             .flex_shrink_0()
             .items_center()
             .gap_1()
             .children(items)
-            .into_any_element(),
-    )
+            .into_any_element()
+    })
 }
 
 pub(crate) fn bars(values: &[u16], cx: &App) -> AnyElement {
@@ -259,22 +217,15 @@ fn summary(owner: &str, source: &str, id: &str, cx: &App) -> AnyElement {
 
 fn cover(source: &str, id: &str, index: u8, hero: bool, cx: &mut App) -> Option<AnyElement> {
     let (_, data) = crate::ext_collections::current_with_rev(cx);
-    let entry = data.iter().find(|c| c.ext_id == source && c.id == id)?;
-    let key = entry.thumbnails.get(usize::from(index))?;
-    let (store, name) = key.split_once(':')?;
-    let id = GameId::new(irori_core::Runner::from_id(store)?, name);
-    let lib = models(cx).library.read(cx);
-    let game = lib.snapshot.get(&id)?.clone();
-    if game.store_hidden || lib.user.hidden.contains(key) {
-        return None;
-    }
-    let url = if hero {
-        game.hero_art()
-    } else {
-        game.cover_art()
-    };
+    let key = data
+        .iter()
+        .find(|c| c.ext_id == source && c.id == id)?
+        .thumbnails
+        .get(usize::from(index))?
+        .clone();
+    let (title, img) = super::surface_bridge::resolve_game(&key, hero, cx)?;
     let mut tile = v_flex().w_full().min_w_0().gap_1();
-    if let Some(img) = url.and_then(|url| art_img(url, if hero { 480 } else { 200 }, false, cx)) {
+    if let Some(img) = img {
         let frame = if hero {
             div().w_full()
         } else {
@@ -293,21 +244,17 @@ fn cover(source: &str, id: &str, index: u8, hero: bool, cx: &mut App) -> Option<
         );
     }
     Some(
-        tile.child(div().text_sm().truncate().child(game.title.clone()))
+        tile.child(div().text_sm().truncate().child(title))
             .into_any_element(),
     )
 }
 
 fn panel_columns(node: &N, children: usize, width: f32) -> usize {
-    let limit = if width < 42.0 {
-        1
-    } else if width < 57.0 {
-        2
-    } else if width < 74.0 {
-        3
-    } else {
-        4
-    };
+    let limit = [42.0, 57.0, 74.0]
+        .into_iter()
+        .filter(|&bp| width >= bp)
+        .count()
+        + 1;
     let requested = match node {
         N::Grid { columns, .. } => usize::from(*columns),
         _ => children,
@@ -552,8 +499,10 @@ fn show_guide(ext: &str, node: &N, w: &mut Window, cx: &mut App) {
             let (id, expected, source, index) =
                 (id.clone(), expected.clone(), source.clone(), index.clone());
             let last = index.get() + 1 == len;
-            let cancel = CapsuleBtn::ghost("guide-cancel", t("settings.addons.action.cancel"))
-                .on_press(|_, w, cx| w.close_dialog(cx));
+            let cancel = irori_ui::components::close_modal_button(
+                "guide-cancel",
+                t("settings.addons.action.cancel"),
+            );
             let next = CapsuleBtn::primary(
                 "guide-next",
                 if last {
@@ -582,11 +531,7 @@ fn show_guide(ext: &str, node: &N, w: &mut Window, cx: &mut App) {
                     );
                 }
             });
-            modal_footer(
-                None,
-                vec![cancel.into_any_element(), next.into_any_element()],
-                cx,
-            )
+            modal_footer(None, vec![cancel, next.into_any_element()], cx)
         })),
         w,
         cx,

@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Ingetrokken",
   "settings.addons.perms.hosts_heading": "Toegestane HTTPS-hosts",
   "settings.addons.perms.modal_title": "Rechten van {name}",
+  "settings.addons.perms.undo_heading": "Recente bibliotheekwijzigingen",
   "settings.addons.picker.archive_prompt": "Kies een pakket, extensie of oud thema",
   "settings.addons.picker.folder_prompt": "Kies een map met een pakket of extensie",
   "settings.addons.runtime.create": "Extensie maken",

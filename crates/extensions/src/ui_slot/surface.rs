@@ -1,6 +1,14 @@
 //! Unified 6-surface declarative UI AST (`page`, `widget`, `dialog`, `wizard`,
 //! `sheet`, `overlay`) and 14 host-executed declarative effects.
 
+macro_rules! camel_struct {
+    ($($name:ident { $($f:ident : $t:ty),+ $(,)? })+) => {$(
+        #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        pub struct $name { $(pub $f: $t),+ }
+    )+};
+}
+
 #[path = "surface_effects.rs"]
 mod effects;
 #[path = "surface_nodes.rs"]
@@ -17,8 +25,11 @@ pub use self::effects::{
     MAX_MOVES, MAX_ROUTE_CHARS, MAX_SCHEDULE_MS, MAX_SCHEDULES, MAX_TOAST_CHARS, MIN_SCHEDULE_MS,
     SurfaceEffect,
 };
-pub use self::nodes::{ChoiceNode, PickerNode, SurfaceNode, SurfaceNodeKind, ToggleNode};
-pub(crate) use self::validate::has_forbidden_format_char;
+pub use self::nodes::{
+    BoxNode, CalloutNode, ChoiceNode, MediaNode, PickerNode, SurfaceNode, SurfaceNodeKind,
+    TextFieldNode, ToggleNode,
+};
+pub(crate) use self::validate::{bad_char, check_filters, id_ok};
 pub use self::validate::{parse_surface_frame, sanitize_clean_text};
 
 pub const SURFACE_VERSION: u32 = 1;
@@ -40,22 +51,19 @@ home image inbox info key layers library link list lock log-in log-out menu minu
 package palette pause pin play plus puzzle refresh rss save search server settings share shield \
 sliders sparkle star stop sync tag terminal trash trophy undo unlock upload user wifi wrench x";
 
-/// Returns `true` when `name` is in the allowlisted declarative surface icon set.
+const KNOWN_NODE_TYPES: &str = "layout disclosure stack row section card tabs divider spacer text \
+rich image video icon badge kv stat banner empty progress list table gameGrid externalGrid chart \
+diff textInput search number switch select segmented checkbox folderPicker filePicker button link \
+unsupported";
+
 pub(crate) fn is_allowed_surface_icon(name: &str) -> bool {
     ALLOWED_ICONS.split_ascii_whitespace().any(|k| k == name)
 }
 
-/// Feature capability descriptor returned in `irori ext capabilities` and `app.capabilities`.
 pub(crate) fn surface_capabilities() -> Value {
     json!({
         "surfaces": ["dialog", "wizard", "page", "sheet", "widget", "overlay"],
-        "nodes": [
-            "layout", "disclosure", "stack", "row", "section", "card", "tabs", "divider", "spacer",
-            "text", "rich", "image", "video", "icon", "badge", "kv", "stat", "banner", "empty",
-            "progress", "list", "table", "gameGrid", "externalGrid", "chart", "diff", "textInput",
-            "search", "number", "switch", "select", "segmented", "checkbox", "folderPicker",
-            "filePicker", "button", "link"
-        ],
+        "nodes": KNOWN_NODE_TYPES.split_ascii_whitespace().filter(|k| *k != "unsupported").collect::<Vec<_>>(),
         "effects": [
             "http", "pickFolder", "pickFile", "schedule", "startJob", "toast", "close", "navigate",
             "openMetadataEditor", "openCovers", "openGameSettings", "openSurface", "authWebSignIn",
@@ -76,26 +84,28 @@ pub(crate) fn surface_capabilities() -> Value {
 }
 
 macro_rules! surface_enum {
-    ($name:ident, default $def:ident, $($v:ident),+ $(,)?) => {
+    ($($name:ident: $def:ident $(, $v:ident)+);+ $(;)?) => {$(
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
         #[serde(rename_all = "lowercase")]
         pub enum $name { #[default] $def, $($v),+ }
-    };
+    )+};
 }
 
-surface_enum!(SurfaceTone, default Neutral, Accent, Success, Warning, Danger, Muted);
-surface_enum!(SurfaceSize, default Md, Sm, Lg);
-surface_enum!(SurfaceGap, default Normal, Tight, Loose);
-surface_enum!(DialogWidth, default Normal, Narrow, Wide);
-surface_enum!(ButtonVariant, default Secondary, Primary, Outline, Danger, Ghost);
-surface_enum!(ChartKind, default Bar, Line, Donut, Sparkline);
-surface_enum!(SegmentVariant, default Default, Compact, Scale);
-surface_enum!(VideoFit, default Contain, Cover);
-surface_enum!(LayoutDirection, default Column, Row);
-surface_enum!(LayoutAlign, default Stretch, Start, Center, End);
-surface_enum!(LayoutJustify, default Start, Center, End, Between);
-surface_enum!(LayoutBackground, default None, Panel, Card, Accent);
-surface_enum!(BackgroundFit, default Cover, Contain, Fill);
+surface_enum!(
+    SurfaceTone: Neutral, Accent, Success, Warning, Danger, Muted;
+    SurfaceSize: Md, Sm, Lg;
+    SurfaceGap: Normal, Tight, Loose;
+    DialogWidth: Normal, Narrow, Wide;
+    ButtonVariant: Secondary, Primary, Outline, Danger, Ghost;
+    ChartKind: Bar, Line, Donut, Sparkline;
+    SegmentVariant: Default, Compact, Scale;
+    VideoFit: Contain, Cover;
+    LayoutDirection: Column, Row;
+    LayoutAlign: Stretch, Start, Center, End;
+    LayoutJustify: Start, Center, End, Between;
+    LayoutBackground: None, Panel, Card, Accent;
+    BackgroundFit: Cover, Contain, Fill;
+);
 
 impl SurfaceGap {
     pub const fn pixels(self) -> u16 {
@@ -107,17 +117,8 @@ impl SurfaceGap {
     }
 }
 
-fn d_opacity() -> f32 {
-    0.25
-}
-fn d_half() -> f32 {
-    0.5
-}
 fn d_true() -> bool {
     true
-}
-fn d_gap() -> u16 {
-    SurfaceGap::Normal.pixels()
 }
 
 pub(super) fn de_opt_bg<'de, D: Deserializer<'de>>(
@@ -133,10 +134,7 @@ pub(super) fn de_opt_bg<'de, D: Deserializer<'de>>(
         None => None,
         Some(RawBg::Str(src)) => Some(BackgroundImage {
             src,
-            fit: BackgroundFit::Cover,
-            opacity: d_opacity(),
-            position_x: d_half(),
-            position_y: d_half(),
+            ..Default::default()
         }),
         Some(RawBg::Obj(bg)) => Some(bg),
     })
@@ -156,50 +154,66 @@ fn de_gap<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct BackgroundImage {
     pub src: String,
-    #[serde(default)]
     pub fit: BackgroundFit,
-    #[serde(default = "d_opacity")]
     pub opacity: f32,
-    #[serde(default = "d_half")]
     pub position_x: f32,
-    #[serde(default = "d_half")]
     pub position_y: f32,
 }
 
+impl Default for BackgroundImage {
+    fn default() -> Self {
+        Self {
+            src: String::new(),
+            fit: BackgroundFit::Cover,
+            opacity: 0.25,
+            position_x: 0.5,
+            position_y: 0.5,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct LayoutStyle {
-    #[serde(default)]
     pub direction: LayoutDirection,
-    #[serde(default)]
     pub align: LayoutAlign,
-    #[serde(default)]
     pub justify: LayoutJustify,
-    #[serde(default)]
     pub wrap: bool,
-    #[serde(default)]
     pub min_item_width: Option<u16>,
-    #[serde(default = "d_gap", deserialize_with = "de_gap")]
+    #[serde(deserialize_with = "de_gap")]
     pub gap: u16,
-    #[serde(default)]
     pub padding: u16,
-    #[serde(default)]
     pub max_width: Option<u16>,
-    #[serde(default)]
     pub min_height: Option<u16>,
-    #[serde(default)]
     pub grow: u16,
-    #[serde(default)]
     pub basis: Option<u16>,
-    #[serde(default)]
     pub background: LayoutBackground,
-    #[serde(default)]
     pub border: bool,
-    #[serde(default)]
     pub radius: Option<u16>,
+}
+
+impl Default for LayoutStyle {
+    fn default() -> Self {
+        Self {
+            direction: LayoutDirection::Column,
+            align: LayoutAlign::Stretch,
+            justify: LayoutJustify::Start,
+            wrap: false,
+            min_item_width: None,
+            gap: SurfaceGap::Normal.pixels(),
+            padding: 0,
+            max_width: None,
+            min_height: None,
+            grow: 0,
+            basis: None,
+            background: LayoutBackground::None,
+            border: false,
+            radius: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -263,116 +277,18 @@ pub struct SurfaceFrame {
     pub effects: Vec<SurfaceEffect>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WizardStep {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub body: Vec<SurfaceNode>,
-    #[serde(default)]
-    pub footer: Vec<SurfaceNode>,
+camel_struct! {
+    WizardStep { id: String, title: String, body: Vec<SurfaceNode>, footer: Vec<SurfaceNode> }
+    TabItem { id: String, label: String, icon: Option<String>, body: Vec<SurfaceNode> }
+    KvPair { label: String, value: String, tone: SurfaceTone }
+    ListItem { id: String, title: String, subtitle: Option<String>, badge: Option<String>, tone: SurfaceTone, icon: Option<String>, action: Option<String> }
+    TableColumn { key: String, label: String }
+    TableRow { id: String, cells: Vec<String>, action: Option<String> }
+    ExternalGridItem { id: String, title: String, subtitle: Option<String>, image: Option<String>, badge: Option<String> }
+    ChartSeries { label: String, points: Vec<(String, f64)>, tone: SurfaceTone }
+    DiffItem { label: String, before: String, after: String }
+    SelectOption { value: String, label: String, icon: Option<String>, tone: SurfaceTone }
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TabItem {
-    pub id: String,
-    pub label: String,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub body: Vec<SurfaceNode>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KvPair {
-    pub label: String,
-    pub value: String,
-    #[serde(default)]
-    pub tone: SurfaceTone,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ListItem {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub subtitle: Option<String>,
-    #[serde(default)]
-    pub badge: Option<String>,
-    #[serde(default)]
-    pub tone: SurfaceTone,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub action: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableColumn {
-    pub key: String,
-    pub label: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableRow {
-    pub id: String,
-    #[serde(default)]
-    pub cells: Vec<String>,
-    #[serde(default)]
-    pub action: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExternalGridItem {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub subtitle: Option<String>,
-    #[serde(default)]
-    pub image: Option<String>,
-    #[serde(default)]
-    pub badge: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChartSeries {
-    pub label: String,
-    pub points: Vec<(String, f64)>,
-    #[serde(default)]
-    pub tone: SurfaceTone,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiffItem {
-    pub label: String,
-    pub before: String,
-    pub after: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SelectOption {
-    pub value: String,
-    pub label: String,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub tone: SurfaceTone,
-}
-
-const KNOWN_NODE_TYPES: &str = "layout disclosure stack row section card tabs divider spacer text \
-rich image video icon badge kv stat banner empty progress list table gameGrid externalGrid chart \
-diff textInput search number switch select segmented checkbox folderPicker filePicker button link \
-unsupported";
 
 fn snake_to_camel(k: &str) -> String {
     let mut out = String::with_capacity(k.len());
@@ -397,7 +313,7 @@ pub(super) fn normalize_json(v: &mut Value, depth: usize) {
     match v {
         Value::Array(arr) => arr.iter_mut().for_each(|x| normalize_json(x, depth + 1)),
         Value::Object(map) => {
-            let renames: Vec<(String, String)> = map
+            let renames: Vec<_> = map
                 .keys()
                 .filter(|k| k.contains('_'))
                 .map(|k| (k.clone(), snake_to_camel(k)))
@@ -439,9 +355,7 @@ pub(super) fn normalize_json(v: &mut Value, depth: usize) {
                     return;
                 }
             }
-            for child in map.values_mut() {
-                normalize_json(child, depth + 1);
-            }
+            map.values_mut().for_each(|c| normalize_json(c, depth + 1));
         }
         _ => {}
     }

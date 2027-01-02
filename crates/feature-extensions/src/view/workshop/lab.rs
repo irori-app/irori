@@ -28,6 +28,17 @@ impl Lab {
         updated.files[1] = Some(path);
         updated
     }
+    fn run_cli_json(args: &[String]) -> Result<Value> {
+        let result = dx::run_ext_cli(args)?;
+        ensure!(!result.stdout.is_empty(), "{}", result.stderr);
+        let data: Value = serde_json::from_str(&result.stdout)?;
+        ensure!(
+            result.exit_code == 0,
+            "{}",
+            data["error"].as_str().unwrap_or_default()
+        );
+        Ok(data)
+    }
     pub(super) fn run(&self, path: &Path) -> Result<Value> {
         let mut args = vec![
             "test".into(),
@@ -60,15 +71,7 @@ impl Lab {
                 ]);
             }
         }
-        let result = dx::run_ext_cli(&args)?;
-        ensure!(!result.stdout.is_empty(), "{}", result.stderr);
-        let data: Value = serde_json::from_str(&result.stdout)?;
-        ensure!(
-            result.exit_code == 0,
-            "{}",
-            data["error"].as_str().unwrap_or_default()
-        );
-        Ok(data)
+        Self::run_cli_json(&args)
     }
     pub(super) fn test(&self, path: &Path) -> Result<Report> {
         let data = self.run(path)?;
@@ -105,20 +108,12 @@ impl Lab {
         })
     }
     pub(super) fn test_matrix(&self, path: &Path) -> Result<Report> {
-        let args = vec![
+        let data = Self::run_cli_json(&[
             "test".into(),
             path.to_str().context("select a UTF-8 project path")?.into(),
             "--matrix".into(),
             "--json".into(),
-        ];
-        let result = dx::run_ext_cli(&args)?;
-        ensure!(!result.stdout.is_empty(), "{}", result.stderr);
-        let data: Value = serde_json::from_str(&result.stdout)?;
-        ensure!(
-            result.exit_code == 0,
-            "{}",
-            data["error"].as_str().unwrap_or_default()
-        );
+        ])?;
         Ok(Report {
             display: serde_json::to_string_pretty(&data)?,
             measurement: Sample::from_report(&data),
@@ -214,18 +209,27 @@ impl Studio {
         .detach();
     }
     pub(super) fn test_controls(&self, project: &Project, cx: &mut Context<Self>) -> AnyElement {
-        let mut controls = h_flex().flex_wrap().gap_1();
-        for (i, (_, key)) in MODES.into_iter().enumerate() {
-            let b = Button::new(ElementId::Name(format!("case-{i}").into()))
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .label(t(key))
-                .disabled(self.busy);
-            let b = if self.lab.mode == i {
+        let chip = |id: ElementId, label: gpui_kit::SharedString, on: bool, pill: bool| {
+            let mut b = Button::new(id).small().label(label).disabled(self.busy);
+            if pill {
+                b = b.rounded(CAPSULE_RADIUS);
+            }
+            if on && pill {
                 b.primary()
+            } else if on {
+                b.outline()
             } else {
                 b.ghost()
-            };
+            }
+        };
+        let mut controls = h_flex().flex_wrap().gap_1();
+        for (i, (_, key)) in MODES.into_iter().enumerate() {
+            let b = chip(
+                ElementId::Name(format!("case-{i}").into()),
+                t(key),
+                self.lab.mode == i,
+                true,
+            );
             controls = controls.child(b.on_click(cx.listener(move |s, _, _, cx| {
                 s.lab.mode = i;
                 s.result = None;
@@ -239,16 +243,13 @@ impl Studio {
         {
             let label = event
                 .clone()
-                .unwrap_or_else(|| t("settings.addons.workshop.all").to_string());
-            let b = Button::new(ElementId::Name(format!("event-{i}").into()))
-                .small()
-                .label(label)
-                .disabled(self.busy);
-            let b = if self.lab.event == event {
-                b.outline()
-            } else {
-                b.ghost()
-            };
+                .map_or_else(|| t("settings.addons.workshop.all"), Into::into);
+            let b = chip(
+                ElementId::Name(format!("event-{i}").into()),
+                label,
+                self.lab.event == event,
+                false,
+            );
             options = options.child(b.on_click(cx.listener(move |s, _, _, cx| {
                 s.lab.event = event.clone();
                 s.lab.preset = 0;
@@ -266,12 +267,7 @@ impl Studio {
                 if (project.id == "irori.insights" && preset <= 2)
                     || (project.id == "irori.pulse" && preset == 3)
                 {
-                    let b = Button::new(name).small().label(name).disabled(self.busy);
-                    let b = if self.lab.preset == preset {
-                        b.primary()
-                    } else {
-                        b.outline()
-                    };
+                    let b = chip(name.into(), name.into(), self.lab.preset == preset, true);
                     options = options.child(b.on_click(cx.listener(move |s, _, _, cx| {
                         s.lab.preset = preset;
                         s.lab.files[0] = None;

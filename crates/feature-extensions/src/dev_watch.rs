@@ -9,6 +9,21 @@ use std::time::Duration;
 
 const SETTLE: Duration = Duration::from_millis(160);
 
+async fn next_settled(
+    rx: &mut tokio::sync::watch::Receiver<()>,
+    cx: &gpui_kit::AsyncWindowContext,
+) -> bool {
+    if rx.changed().await.is_err() {
+        return false;
+    }
+    cx.background_executor().timer(SETTLE).await;
+    if rx.has_changed().is_err() {
+        return false;
+    }
+    rx.borrow_and_update();
+    true
+}
+
 pub fn watch_pack_edits(window: &mut Window, cx: &mut App) {
     let b = backend(cx);
     let mut stamp = b.packs.preview_stamp();
@@ -43,12 +58,7 @@ pub fn watch_pack_edits(window: &mut Window, cx: &mut App) {
                     return;
                 }
             };
-            while rx.changed().await.is_ok() {
-                cx.background_executor().timer(SETTLE).await;
-                if rx.has_changed().is_err() {
-                    break;
-                }
-                rx.borrow_and_update();
+            while next_settled(&mut rx, cx).await {
                 let path = dir.clone();
                 let Ok(Some(task)) = cx.update(|_, cx| {
                     let b = backend(cx);
@@ -177,12 +187,7 @@ pub(super) fn extension(id: String, w: &mut Window, cx: &mut App) {
                 return;
             }
         };
-        while rx.changed().await.is_ok() {
-            cx.background_executor().timer(SETTLE).await;
-            if rx.has_changed().is_err() {
-                break;
-            }
-            rx.borrow_and_update();
+        while next_settled(&mut rx, cx).await {
             let Ok(read) =
                 cx.update(|_, cx| irori_ui::run(cx, Edit::review_update(id.clone(), backend(cx))))
             else {

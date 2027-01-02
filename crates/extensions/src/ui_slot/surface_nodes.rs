@@ -8,42 +8,54 @@ use super::{
     TabItem, TableColumn, TableRow, VideoFit, de_opt_bg,
 };
 
-fn d_one() -> f32 {
-    1.0
+camel_struct! {
+    BoxNode { gap: SurfaceGap, wrap: bool, children: Vec<SurfaceNode> }
+    CalloutNode { title: Option<String>, text: String, detail: Option<String>, tone: SurfaceTone, icon: Option<String>, action_label: Option<String>, action: Option<String> }
+    TextFieldNode { name: String, label: Option<String>, value: String, placeholder: Option<String>, disabled: bool, on_change: Option<String>, on_submit: Option<String> }
+    ToggleNode { name: String, label: String, checked: bool, disabled: bool, on_change: Option<String> }
+    ChoiceNode { variant: SegmentVariant, name: String, label: Option<String>, value: Option<String>, options: Vec<SelectOption>, disabled: bool, on_change: Option<String> }
+    PickerNode { name: String, label: Option<String>, pick_id: String, handle_id: Option<String>, display: Option<String>, filters: Vec<String>, on_pick: Option<String> }
+    DisclosureNode { title: String, open: bool, children: Vec<SurfaceNode> }
+    SectionNode { title: String, description: Option<String>, children: Vec<SurfaceNode> }
+    TextNode { text: String, tone: SurfaceTone, size: SurfaceSize, bold: bool }
+    IconNode { name: String, tone: SurfaceTone, size: SurfaceSize }
+    BadgeNode { size: SurfaceSize, preview_for: Option<String>, text: String, tone: SurfaceTone, icon: Option<String> }
+    StatNode { label: String, value: String, detail: Option<String>, tone: SurfaceTone }
+    ProgressNode { label: Option<String>, value: Option<f64>, indeterminate: bool }
+    NumberNode { name: String, label: Option<String>, value: f64, min: Option<f64>, max: Option<f64>, step: Option<f64>, disabled: bool, on_change: Option<String> }
+    ButtonNode { label: String, variant: ButtonVariant, icon: Option<String>, disabled: bool, action: String, confirm: Option<String> }
+    LinkNode { label: String, url: String, icon: Option<String> }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub struct ToggleNode {
-    pub name: String,
-    pub label: String,
-    pub checked: bool,
-    pub disabled: bool,
-    pub on_change: Option<String>,
+pub struct MediaNode {
+    pub src: String,
+    pub alt: Option<String>,
+    pub size: SurfaceSize,
+    pub autoplay: bool,
+    #[serde(alias = "loop")]
+    pub looped: bool,
+    pub muted: bool,
+    pub volume: f32,
+    pub fit: VideoFit,
+    pub on_end: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ChoiceNode {
-    pub variant: SegmentVariant,
-    pub name: String,
-    pub label: Option<String>,
-    pub value: Option<String>,
-    pub options: Vec<SelectOption>,
-    pub disabled: bool,
-    pub on_change: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct PickerNode {
-    pub name: String,
-    pub label: Option<String>,
-    pub pick_id: String,
-    pub handle_id: Option<String>,
-    pub display: Option<String>,
-    pub filters: Vec<String>,
-    pub on_pick: Option<String>,
+impl Default for MediaNode {
+    fn default() -> Self {
+        Self {
+            src: String::new(),
+            alt: None,
+            size: SurfaceSize::Md,
+            autoplay: false,
+            looped: false,
+            muted: false,
+            volume: 1.0,
+            fit: VideoFit::Contain,
+            on_end: None,
+        }
+    }
 }
 
 /// Validated semantic node in a unified declarative surface.
@@ -72,34 +84,10 @@ pub enum SurfaceNodeKind {
         #[serde(default)]
         children: Vec<SurfaceNode>,
     },
-    Disclosure {
-        title: String,
-        #[serde(default)]
-        open: bool,
-        #[serde(default)]
-        children: Vec<SurfaceNode>,
-    },
-    Stack {
-        #[serde(default)]
-        gap: SurfaceGap,
-        #[serde(default)]
-        children: Vec<SurfaceNode>,
-    },
-    Row {
-        #[serde(default)]
-        gap: SurfaceGap,
-        #[serde(default)]
-        wrap: bool,
-        #[serde(default)]
-        children: Vec<SurfaceNode>,
-    },
-    Section {
-        title: String,
-        #[serde(default)]
-        description: Option<String>,
-        #[serde(default)]
-        children: Vec<SurfaceNode>,
-    },
+    Disclosure(DisclosureNode),
+    Stack(BoxNode),
+    Row(BoxNode),
+    Section(SectionNode),
     Card {
         #[serde(default)]
         title: Option<String>,
@@ -120,99 +108,21 @@ pub enum SurfaceNodeKind {
         #[serde(default)]
         size: SurfaceSize,
     },
-    Text {
-        text: String,
-        #[serde(default)]
-        tone: SurfaceTone,
-        #[serde(default)]
-        size: SurfaceSize,
-        #[serde(default)]
-        bold: bool,
-    },
+    Text(TextNode),
     Rich {
         markdown: String,
     },
-    Image {
-        src: String,
-        #[serde(default)]
-        alt: Option<String>,
-        #[serde(default)]
-        size: SurfaceSize,
-    },
-    Video {
-        src: String,
-        #[serde(default)]
-        size: SurfaceSize,
-        #[serde(default)]
-        autoplay: bool,
-        #[serde(default, alias = "loop")]
-        looped: bool,
-        #[serde(default)]
-        muted: bool,
-        #[serde(default = "d_one")]
-        volume: f32,
-        #[serde(default)]
-        fit: VideoFit,
-        #[serde(default)]
-        on_end: Option<String>,
-    },
-    Icon {
-        name: String,
-        #[serde(default)]
-        tone: SurfaceTone,
-        #[serde(default)]
-        size: SurfaceSize,
-    },
-    Badge {
-        #[serde(default)]
-        size: SurfaceSize,
-        #[serde(default)]
-        preview_for: Option<String>,
-        text: String,
-        #[serde(default)]
-        tone: SurfaceTone,
-        #[serde(default)]
-        icon: Option<String>,
-    },
+    Image(MediaNode),
+    Video(MediaNode),
+    Icon(IconNode),
+    Badge(BadgeNode),
     Kv {
         items: Vec<KvPair>,
     },
-    Stat {
-        label: String,
-        value: String,
-        #[serde(default)]
-        detail: Option<String>,
-        #[serde(default)]
-        tone: SurfaceTone,
-    },
-    Banner {
-        #[serde(default)]
-        title: Option<String>,
-        text: String,
-        #[serde(default)]
-        tone: SurfaceTone,
-        #[serde(default)]
-        icon: Option<String>,
-    },
-    Empty {
-        title: String,
-        #[serde(default)]
-        detail: Option<String>,
-        #[serde(default)]
-        icon: Option<String>,
-        #[serde(default)]
-        action_label: Option<String>,
-        #[serde(default)]
-        action: Option<String>,
-    },
-    Progress {
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(default)]
-        value: Option<f64>,
-        #[serde(default)]
-        indeterminate: bool,
-    },
+    Stat(StatNode),
+    Banner(CalloutNode),
+    Empty(CalloutNode),
+    Progress(ProgressNode),
     List {
         items: Vec<ListItem>,
     },
@@ -240,70 +150,17 @@ pub enum SurfaceNodeKind {
     Diff {
         items: Vec<DiffItem>,
     },
-    TextInput {
-        name: String,
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(default)]
-        value: String,
-        #[serde(default)]
-        placeholder: Option<String>,
-        #[serde(default)]
-        disabled: bool,
-        #[serde(default)]
-        on_change: Option<String>,
-    },
-    Search {
-        name: String,
-        #[serde(default)]
-        value: String,
-        #[serde(default)]
-        placeholder: Option<String>,
-        #[serde(default)]
-        on_change: Option<String>,
-        #[serde(default)]
-        on_submit: Option<String>,
-    },
-    Number {
-        name: String,
-        #[serde(default)]
-        label: Option<String>,
-        value: f64,
-        #[serde(default)]
-        min: Option<f64>,
-        #[serde(default)]
-        max: Option<f64>,
-        #[serde(default)]
-        step: Option<f64>,
-        #[serde(default)]
-        disabled: bool,
-        #[serde(default)]
-        on_change: Option<String>,
-    },
+    TextInput(TextFieldNode),
+    Search(TextFieldNode),
+    Number(NumberNode),
     Switch(ToggleNode),
     Select(ChoiceNode),
     Segmented(ChoiceNode),
     Checkbox(ToggleNode),
     FolderPicker(PickerNode),
     FilePicker(PickerNode),
-    Button {
-        label: String,
-        #[serde(default)]
-        variant: ButtonVariant,
-        #[serde(default)]
-        icon: Option<String>,
-        #[serde(default)]
-        disabled: bool,
-        action: String,
-        #[serde(default)]
-        confirm: Option<String>,
-    },
-    Link {
-        label: String,
-        url: String,
-        #[serde(default)]
-        icon: Option<String>,
-    },
+    Button(ButtonNode),
+    Link(LinkNode),
     Unsupported {
         raw_type: String,
     },

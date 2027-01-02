@@ -35,12 +35,22 @@ const CLOCK: &str = r#"(() => {
 })();
 "#;
 
+fn make_test_host() -> ExtHostManager {
+    match irori_helper_ipc::bin_locate::find_workspace_binary(
+        "irori-ext-host",
+        option_env!("CARGO_BIN_EXE_irori-ext-host"),
+    ) {
+        Ok(path) => ExtHostManager::with_binary_path(path),
+        Err(_) => ExtHostManager::new(),
+    }
+}
+
 pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
     let json = args.iter().any(|arg| arg == "--json");
     if args.iter().any(|arg| arg == "--matrix") {
         return run_matrix(args, json);
     }
-    let result = execute(args, ExtHostManager::new());
+    let result = execute(args, make_test_host());
     let (exit_code, report) = match result {
         Ok(report) => (0, report),
         Err(err) => (1, json!({"ok":false,"error":format!("{err:#}")})),
@@ -81,24 +91,18 @@ fn run_matrix(args: &[String], json_mode: bool) -> Result<ExtCliOutput> {
         .cloned()
         .collect();
     let started = std::time::Instant::now();
-    let mut scenarios = serde_json::Map::new();
-    let mut all_ok = true;
+    let (mut scenarios, mut all_ok) = (serde_json::Map::new(), true);
     for mode in ["normal", "empty", "unavailable", "denied"] {
         let mut run_args = base.clone();
-        run_args.push("--scenario".into());
-        run_args.push(mode.into());
-        match execute(&run_args, ExtHostManager::new()) {
-            Ok(report) => {
-                scenarios.insert(mode.into(), report);
-            }
+        run_args.extend(["--scenario".into(), mode.into()]);
+        let entry = match execute(&run_args, make_test_host()) {
+            Ok(report) => report,
             Err(err) => {
                 all_ok = false;
-                scenarios.insert(
-                    mode.into(),
-                    json!({ "ok": false, "error": format!("{err:#}") }),
-                );
+                json!({ "ok": false, "error": format!("{err:#}") })
             }
-        }
+        };
+        scenarios.insert(mode.into(), entry);
     }
     let report = json!({
         "ok": all_ok,
@@ -109,20 +113,17 @@ fn run_matrix(args: &[String], json_mode: bool) -> Result<ExtCliOutput> {
     let stdout = if json_mode {
         format!("{}\n", serde_json::to_string_pretty(&report)?)
     } else {
-        let mut s = format!(
-            "Matrix test ({} ms): {}\n",
+        let lines = report["scenarios"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| format!("  {k}: {}\n", if v["ok"] == true { "ok" } else { "fail" }))
+            .collect::<String>();
+        format!(
+            "Matrix test ({} ms): {}\n{lines}",
             report["elapsed_ms"],
             if all_ok { "PASS" } else { "FAIL" }
-        );
-        if let Some(map) = report["scenarios"].as_object() {
-            for (k, v) in map {
-                s.push_str(&format!(
-                    "  {k}: {}\n",
-                    if v["ok"] == true { "ok" } else { "fail" }
-                ));
-            }
-        }
-        s
+        )
     };
     Ok(ExtCliOutput {
         exit_code: i32::from(!all_ok),
@@ -343,6 +344,14 @@ fn mock(
             }
             Ok(json!({"state":"unavailable"}))
         }
+        "host.data.set"
+        | "host.data.set_game"
+        | "host.data.set_many"
+        | "host.data.publish_list"
+            if !ctx.manifest.permissions.data.is_empty() =>
+        {
+            Ok(json!({"ok":true}))
+        }
         method if crate::host_api::library::authorized(&ctx.manifest.permissions, method) => {
             crate::host_api::library::fixture(method, &req.params, scenario)
         }
@@ -419,6 +428,14 @@ async fn exercise(
         let started = std::time::Instant::now();
         let value = host.invoke_hook_for_slot(&key,event,payload,slot_str.as_deref(),Some(timeout),CancellationToken::new())
             .await.with_context(||format!("{} {event}: check registerHook, fixture data and the installed irori-ext-host helper",manifest.entry))?;
+        if event == "ui.surface" && !value.is_null() {
+            crate::ui_slot::surface::parse_surface_frame(
+                &manifest.id,
+                "test",
+                value.clone(),
+                &manifest.permissions.hosts,
+            )?;
+        }
         if let Some(slot) = slot
             && !value.is_null()
         {

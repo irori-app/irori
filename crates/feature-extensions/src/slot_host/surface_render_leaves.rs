@@ -5,33 +5,40 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Hsla, Img, InteractiveElement as _, IntoElement as _, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    AnyElement, App, Div, Hsla, Img, InteractiveElement as _, IntoElement as _, ObjectFit,
+    ParentElement as _, Rems, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, div, px, relative, rems,
 };
 use irori_extensions::ui_slot::surface::{
-    ChartKind, ChartSeries, DiffItem, ExternalGridItem, KvPair, ListItem, SurfaceNode,
-    SurfaceNodeKind as K, SurfaceSize, SurfaceTone, TableColumn, TableRow,
+    ChartKind, ChartSeries, DiffItem, ExternalGridItem, KvPair, ListItem, MediaNode, SurfaceNode,
+    SurfaceNodeKind as K, SurfaceSize, TableColumn, TableRow,
 };
 use irori_ui::components::action_button::{CapsuleBtnVariant, cap_btn_xs};
 use irori_ui::components::ext_slot::normalized_progress;
 use irori_ui::components::layout::{heading_xs, muted_xs, row_between};
-use irori_ui::components::{Pill, PillTone};
+use irori_ui::components::{Pill, PillTone, status_banner};
 use irori_ui::surface::hairline_color;
 
 use super::{
-    ExtSurfaceEvent, RenderCtx, controls, hrow, on_emit, resolve_game_card, resolve_image,
-    slot_eid, surface_icon_name, tone_pill, txt_sm, vcol,
+    ExtSurfaceEvent, RenderCtx, controls, hrow, icon_el, on_emit, resolve_game, resolve_image,
+    slot_eid, surface_icon_name, tone_fg, tone_pill, txt_sm, vcol,
 };
 
-fn shell(cx: &App) -> gpui_kit::Div {
+fn size_rems(s: SurfaceSize, sm: f32, md: f32, lg: f32) -> Rems {
+    rems(match s {
+        SurfaceSize::Sm => sm,
+        SurfaceSize::Md => md,
+        SurfaceSize::Lg => lg,
+    })
+}
+fn shell(cx: &App) -> Div {
     vcol(0.0)
         .rounded(rems(0.5))
         .border_1()
         .border_color(hairline_color(cx))
+        .overflow_hidden()
 }
-
-fn media_box(h: gpui_kit::Rems, icon: IconName, label: String, cx: &App) -> AnyElement {
+fn media_box(h: Rems, icon: IconName, label: String, cx: &App) -> AnyElement {
     let t = cx.theme();
     hrow(0.4)
         .h(h)
@@ -41,17 +48,11 @@ fn media_box(h: gpui_kit::Rems, icon: IconName, label: String, cx: &App) -> AnyE
         .border_color(hairline_color(cx))
         .items_center()
         .justify_center()
-        .child(
-            Icon::new(icon)
-                .small()
-                .flex_shrink_0()
-                .text_color(t.muted_foreground),
-        )
+        .child(icon_el(icon, true, t.muted_foreground))
         .child(muted_xs(label, cx))
         .into_any_element()
 }
-
-fn art_frame(h: gpui_kit::Rems, img: Img) -> gpui_kit::Div {
+fn art_frame(h: Rems, img: Img) -> Div {
     div()
         .w_full()
         .h(h)
@@ -59,27 +60,70 @@ fn art_frame(h: gpui_kit::Rems, img: Img) -> gpui_kit::Div {
         .overflow_hidden()
         .child(img.size_full().object_fit(ObjectFit::Cover))
 }
-
-fn grid_tile(id: String, w_rem: f32, border: Hsla, bg: Hsla) -> gpui_kit::Stateful<gpui_kit::Div> {
-    v_flex()
+fn tile_caption(text: impl Into<SharedString>, color: Hsla, bold: bool) -> Div {
+    let d = div()
+        .w_full()
+        .truncate()
+        .text_xs()
+        .text_color(color)
+        .child(text.into());
+    if bold {
+        d.font_semibold()
+    } else {
+        d.font_medium()
+    }
+}
+fn clickable_tile(
+    id: String,
+    w_rem: f32,
+    ev: Option<ExtSurfaceEvent>,
+    rctx: &RenderCtx,
+    cx: &App,
+) -> Stateful<Div> {
+    let t = cx.theme();
+    let mut tile = v_flex()
         .id(slot_eid(id))
         .w(rems(w_rem))
         .gap(rems(0.25))
         .p(rems(0.32))
         .rounded(rems(0.55))
         .border_1()
-        .border_color(border)
-        .bg(bg)
+        .border_color(hairline_color(cx))
+        .bg(t.secondary.opacity(0.65));
+    if let Some(ev) = ev {
+        let primary = t.primary;
+        tile = tile
+            .cursor_pointer()
+            .hover(move |s| s.border_color(primary))
+            .on_click(on_emit(rctx, ev));
+    }
+    tile
 }
 
-fn act_ev(act: &str) -> ExtSurfaceEvent {
-    ExtSurfaceEvent::Action {
-        action: act.to_owned(),
-        confirm: None,
+fn render_media(m: &MediaNode, is_video: bool, rctx: &RenderCtx, cx: &mut App) -> AnyElement {
+    let h = if is_video {
+        size_rems(m.size, 6.0, 10.5, 15.0)
+    } else {
+        size_rems(m.size, 5.0, 9.5, 14.0)
+    };
+    if !is_video && let Some(img) = resolve_image(&m.src, rctx, cx) {
+        return art_frame(h, img).rounded(rems(0.5)).into_any_element();
     }
+    let ic = if is_video {
+        IconName::Play
+    } else {
+        IconName::Image
+    };
+    let lbl = if is_video {
+        m.src.clone()
+    } else {
+        m.alt.clone().unwrap_or_else(|| m.src.clone())
+    };
+    media_box(h, ic, lbl, cx)
 }
 
 pub(super) fn render_leaf(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement {
+    let t = cx.theme();
     match &node.kind {
         K::Divider => div()
             .w_full()
@@ -87,195 +131,100 @@ pub(super) fn render_leaf(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) ->
             .bg(hairline_color(cx))
             .into_any_element(),
         K::Spacer { size } => div()
-            .h(rems(match size {
-                SurfaceSize::Sm => 0.35,
-                SurfaceSize::Md => 0.75,
-                SurfaceSize::Lg => 1.25,
-            }))
+            .h(size_rems(*size, 0.35, 0.75, 1.25))
             .into_any_element(),
-        K::Text {
-            text,
-            tone,
-            size,
-            bold,
-        } => {
-            let t = cx.theme();
-            let color = if *tone == SurfaceTone::Muted {
-                t.muted_foreground
-            } else {
-                tone_pill(*tone).accent(cx).unwrap_or(t.foreground)
-            };
-            let el = match size {
+        K::Text(tx) => {
+            let el = match tx.size {
                 SurfaceSize::Sm => div().text_xs(),
                 SurfaceSize::Md => div().text_sm(),
                 SurfaceSize::Lg => div().text_base(),
             }
             .min_w_0()
-            .text_color(color)
-            .child(text.clone());
-            (if *bold { el.font_semibold() } else { el }).into_any_element()
+            .text_color(tone_fg(tx.tone, cx))
+            .child(tx.text.clone());
+            (if tx.bold { el.font_semibold() } else { el }).into_any_element()
         }
         K::Rich { markdown } => {
             irori_ui_dialogs::rich_text::rich_text_keyed(node.id.clone(), markdown)
         }
-        K::Image { src, alt, size } => {
-            let h = rems(match size {
-                SurfaceSize::Sm => 5.0,
-                SurfaceSize::Md => 9.5,
-                SurfaceSize::Lg => 14.0,
-            });
-            if let Some(img) = resolve_image(src, rctx, cx) {
-                return art_frame(h, img).rounded(rems(0.5)).into_any_element();
+        K::Image(m) | K::Video(m) => render_media(m, matches!(node.kind, K::Video(_)), rctx, cx),
+        K::Icon(ic) => {
+            icon_el(surface_icon_name(&ic.name), true, tone_fg(ic.tone, cx)).into_any_element()
+        }
+        K::Badge(b) => {
+            let p = Pill::tonal(b.text.clone().into(), tone_pill(b.tone));
+            match &b.icon {
+                Some(ic) => p.icon(surface_icon_name(ic)),
+                None => p,
             }
-            media_box(
-                h,
-                IconName::Image,
-                alt.clone().unwrap_or_else(|| src.clone()),
+            .into_any_element()
+        }
+        K::Stat(s) => v_flex()
+            .min_w_0()
+            .p(rems(0.55))
+            .rounded(rems(0.5))
+            .bg(t.muted.opacity(0.32))
+            .gap(rems(0.15))
+            .child(muted_xs(s.label.clone(), cx))
+            .child(
+                div()
+                    .text_base()
+                    .font_semibold()
+                    .text_color(tone_fg(s.tone, cx))
+                    .child(s.value.clone()),
+            )
+            .when_some(s.detail.clone(), |c, d| c.child(muted_xs(d, cx)))
+            .into_any_element(),
+        K::Banner(c) => {
+            let ic = c.icon.as_deref().map_or(IconName::Info, surface_icon_name);
+            let msg = c
+                .title
+                .as_ref()
+                .map_or_else(|| c.text.clone(), |ttl| format!("{ttl} · {}", c.text));
+            status_banner(
+                node.id.clone().into(),
+                ic,
+                tone_pill(c.tone),
+                msg.into(),
+                None,
                 cx,
             )
         }
-        K::Video { src, size, .. } => {
-            let h = rems(match size {
-                SurfaceSize::Sm => 6.0,
-                SurfaceSize::Md => 10.5,
-                SurfaceSize::Lg => 15.0,
-            });
-            media_box(h, IconName::Play, src.clone(), cx)
-        }
-        K::Icon { name, tone, .. } => Icon::new(surface_icon_name(name))
-            .small()
-            .text_color(tone_pill(*tone).accent(cx).unwrap_or(cx.theme().foreground))
-            .into_any_element(),
-        K::Badge {
-            text, tone, icon, ..
-        } => {
-            let mut p = Pill::tonal(text.clone().into(), tone_pill(*tone));
-            if let Some(ic) = icon {
-                p = p.icon(surface_icon_name(ic));
-            }
-            p.into_any_element()
-        }
-        K::Stat {
-            label,
-            value,
-            detail,
-            tone,
-        } => {
-            let t = cx.theme();
-            v_flex()
-                .min_w_0()
-                .p(rems(0.55))
-                .rounded(rems(0.5))
-                .bg(t.muted.opacity(0.32))
-                .gap(rems(0.15))
-                .child(muted_xs(label.clone(), cx))
-                .child(
-                    div()
-                        .text_base()
-                        .font_semibold()
-                        .text_color(tone_pill(*tone).accent(cx).unwrap_or(t.foreground))
-                        .child(value.clone()),
-                )
-                .when_some(detail.clone(), |c, d| c.child(muted_xs(d, cx)))
-                .into_any_element()
-        }
-        K::Banner { .. } | K::Empty { .. } | K::Progress { .. } => render_status(node, rctx, cx),
-        _ => render_data(node, rctx, cx),
-    }
-}
-
-fn render_status(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement {
-    let t = cx.theme();
-    match &node.kind {
-        K::Banner {
-            title,
-            text,
-            tone,
-            icon,
-        } => {
-            let accent = tone_pill(*tone).accent(cx).unwrap_or(t.primary);
-            hrow(0.5)
-                .p(rems(0.6))
-                .rounded(rems(0.55))
-                .items_start()
-                .bg(accent.opacity(0.12))
-                .border_1()
-                .border_color(accent.opacity(0.35))
-                .child(
-                    Icon::new(icon.as_deref().map_or(IconName::Info, surface_icon_name))
-                        .small()
-                        .flex_shrink_0()
-                        .text_color(accent),
-                )
-                .child(
-                    vcol(0.15)
-                        .flex_1()
-                        .when_some(title.clone(), |c, ttl| {
-                            c.child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(t.foreground)
-                                    .child(ttl),
-                            )
-                        })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_sm()
-                                .text_color(t.foreground)
-                                .child(text.clone()),
-                        ),
-                )
-                .into_any_element()
-        }
-        K::Empty {
-            title,
-            detail,
-            icon,
-            action_label,
-            action,
-        } => {
+        K::Empty(c) => {
+            let ic = c
+                .icon
+                .as_deref()
+                .map_or(IconName::Puzzle, surface_icon_name);
             let mut col = vcol(0.35)
                 .py(rems(1.2))
                 .px(rems(0.75))
                 .items_center()
-                .child(
-                    Icon::new(icon.as_deref().map_or(IconName::Puzzle, surface_icon_name))
-                        .small()
-                        .text_color(t.muted_foreground),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(t.foreground)
-                        .child(title.clone()),
-                )
-                .when_some(detail.clone(), |c, d| c.child(muted_xs(d, cx)));
-            if let (Some(lbl), Some(act)) = (action_label, action) {
+                .child(icon_el(ic, true, t.muted_foreground))
+                .child(txt_sm(
+                    c.title.clone().unwrap_or_default(),
+                    t.foreground,
+                    true,
+                ))
+                .when_some(c.detail.clone(), |el, d| el.child(muted_xs(d, cx)));
+            if let (Some(lbl), Some(act)) = (&c.action_label, &c.action) {
                 col = col.child(cap_btn_xs(
                     slot_eid(format!("empty-{}", node.id)),
                     CapsuleBtnVariant::Outline,
                     None,
                     lbl.clone().into(),
-                    on_emit(rctx, act_ev(act)),
+                    on_emit(rctx, ExtSurfaceEvent::Action(act.clone(), None)),
                 ));
             }
             col.into_any_element()
         }
-        K::Progress {
-            label,
-            value,
-            indeterminate,
-        } => {
-            let frac = if *indeterminate {
+        K::Progress(p) => {
+            let frac = if p.indeterminate {
                 0.35
             } else {
-                normalized_progress(value.unwrap_or(0.0) as f32)
+                normalized_progress(p.value.unwrap_or(0.0) as f32)
             };
             vcol(0.25)
-                .when_some(label.clone(), |c, l| c.child(muted_xs(l, cx)))
+                .when_some(p.label.clone(), |c, l| c.child(muted_xs(l, cx)))
                 .child(
                     div()
                         .w_full()
@@ -293,7 +242,7 @@ fn render_status(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyEleme
                 )
                 .into_any_element()
         }
-        _ => div().into_any_element(),
+        _ => render_data(node, rctx, cx),
     }
 }
 
@@ -309,7 +258,7 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                         div()
                             .min_w_0()
                             .text_sm()
-                            .text_color(tone_pill(p.tone).accent(cx).unwrap_or(t.foreground))
+                            .text_color(tone_fg(p.tone, cx))
                             .child(p.value.clone()),
                     )
             }))
@@ -321,14 +270,7 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                     .py(rems(0.35))
                     .gap(rems(0.5))
                     .when(i > 0, |r| r.border_t_1().border_color(hairline_color(cx)))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(t.foreground)
-                            .child(d.label.clone()),
-                    )
+                    .child(tile_caption(d.label.clone(), t.foreground, false))
                     .child(
                         h_flex()
                             .gap(rems(0.35))
@@ -364,7 +306,6 @@ fn render_data(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
 fn render_list(items: &[ListItem], rctx: &RenderCtx, cx: &App) -> AnyElement {
     let t = cx.theme();
     shell(cx)
-        .overflow_hidden()
         .children(items.iter().enumerate().map(|(i, it)| {
             let mut row = hrow(0.5)
                 .id(slot_eid(format!("list-{}", it.id)))
@@ -373,11 +314,11 @@ fn render_list(items: &[ListItem], rctx: &RenderCtx, cx: &App) -> AnyElement {
                 .items_center()
                 .justify_between()
                 .when(i > 0, |r| r.border_t_1().border_color(hairline_color(cx)));
-            if let Some(act) = &it.action {
+            if let Some(a) = &it.action {
                 row = row
                     .cursor_pointer()
-                    .hover(|s| s.bg(t.muted.opacity(0.35)))
-                    .on_click(on_emit(rctx, act_ev(act)));
+                    .hover(|s| s.bg(t.muted.opacity(0.32)))
+                    .on_click(on_emit(rctx, ExtSurfaceEvent::Action(a.clone(), None)));
             }
             row.child(
                 h_flex()
@@ -404,44 +345,23 @@ fn render_list(items: &[ListItem], rctx: &RenderCtx, cx: &App) -> AnyElement {
 }
 
 fn render_table(cols: &[TableColumn], rows: &[TableRow], rctx: &RenderCtx, cx: &App) -> AnyElement {
-    let t = cx.theme();
-    let cell = |txt: String, bold: bool, col: Hsla| {
-        let d = div()
-            .flex_1()
-            .w_0()
-            .min_w_0()
-            .truncate()
-            .text_xs()
-            .text_color(col)
-            .child(txt);
-        if bold { d.font_semibold() } else { d }
-    };
+    let headers: Vec<String> = cols.iter().map(|c| c.label.clone()).collect();
+    let hover = cx.theme().muted.opacity(0.3);
     shell(cx)
-        .overflow_hidden()
-        .child(
-            hrow(0.5)
-                .px(rems(0.55))
-                .py(rems(0.35))
-                .bg(t.muted.opacity(0.45))
-                .children(
-                    cols.iter()
-                        .map(|c| cell(c.label.clone(), true, t.muted_foreground)),
-                ),
-        )
+        .child(crate::slot_host::desktop::table_line(&headers, true, cx))
         .children(rows.iter().map(|r| {
-            let mut line = hrow(0.5)
-                .id(slot_eid(format!("tbl-{}", r.id)))
-                .px(rems(0.55))
-                .py(rems(0.35))
-                .border_t_1()
-                .border_color(hairline_color(cx));
-            if let Some(act) = &r.action {
-                line = line
+            let line = crate::slot_host::desktop::table_line(&r.cells, false, cx);
+            match &r.action {
+                Some(a) => div()
+                    .id(slot_eid(format!("tbl-{}", r.id)))
+                    .w_full()
                     .cursor_pointer()
-                    .hover(|s| s.bg(t.muted.opacity(0.3)))
-                    .on_click(on_emit(rctx, act_ev(act)));
+                    .hover(move |s| s.bg(hover))
+                    .on_click(on_emit(rctx, ExtSurfaceEvent::Action(a.clone(), None)))
+                    .child(line)
+                    .into_any_element(),
+                None => line,
             }
-            line.children(r.cells.iter().map(|c| cell(c.clone(), false, t.foreground)))
         }))
         .into_any_element()
 }
@@ -452,54 +372,27 @@ fn render_game_grid(
     rctx: &RenderCtx,
     cx: &mut App,
 ) -> AnyElement {
-    let cards: Vec<(&String, SharedString, Option<Img>)> = keys
+    let cards: Vec<_> = keys
         .iter()
         .map(|k| {
-            let (title, cover) =
-                resolve_game_card(k, cx).unwrap_or_else(|| (k.clone().into(), None));
-            (k, title, cover)
+            (
+                k,
+                resolve_game(k, false, cx).unwrap_or_else(|| (k.clone().into(), None)),
+            )
         })
         .collect();
-    let (t, border) = (cx.theme(), hairline_color(cx));
+    let t = cx.theme();
     hrow(0.5)
         .flex_wrap()
-        .children(cards.into_iter().map(|(k, title, cover)| {
-            let mut tile = grid_tile(format!("gg-{k}"), 6.8, border, t.secondary.opacity(0.65));
-            if let Some(act) = on_select {
-                tile = tile
-                    .cursor_pointer()
-                    .hover(|s| s.border_color(t.primary))
-                    .on_click(on_emit(
-                        rctx,
-                        ExtSurfaceEvent::GameSelected {
-                            action: act.to_owned(),
-                            game_key: k.clone(),
-                        },
-                    ));
-            }
+        .children(cards.into_iter().map(|(k, (title, cover))| {
+            let ev = on_select.map(|a| ExtSurfaceEvent::GameSelected(a.to_owned(), k.clone()));
             let art = cover.map_or_else(
-                || {
-                    div()
-                        .w_full()
-                        .h(rems(8.5))
-                        .rounded(rems(0.35))
-                        .bg(t.muted.opacity(0.35))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(Icon::new(IconName::Gamepad2).small())
-                },
-                |img| art_frame(rems(8.5), img),
+                || media_box(rems(8.5), IconName::Gamepad2, String::new(), cx),
+                |img| art_frame(rems(8.5), img).into_any_element(),
             );
-            tile.child(art).child(
-                div()
-                    .w_full()
-                    .truncate()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(t.foreground)
-                    .child(title),
-            )
+            clickable_tile(format!("gg-{k}"), 6.8, ev, rctx, cx)
+                .child(art)
+                .child(tile_caption(title, t.foreground, false))
         }))
         .into_any_element()
 }
@@ -510,7 +403,7 @@ fn render_external_grid(
     rctx: &RenderCtx,
     cx: &mut App,
 ) -> AnyElement {
-    let cards: Vec<(&ExternalGridItem, Option<Img>)> = items
+    let cards: Vec<_> = items
         .iter()
         .map(|it| {
             (
@@ -519,38 +412,15 @@ fn render_external_grid(
             )
         })
         .collect();
-    let (t, border) = (cx.theme(), hairline_color(cx));
+    let fg = cx.theme().foreground;
     hrow(0.5)
         .flex_wrap()
         .children(cards.into_iter().map(|(it, img)| {
-            let mut tile = grid_tile(
-                format!("eg-{}", it.id),
-                7.6,
-                border,
-                t.secondary.opacity(0.65),
-            );
-            if let Some(act) = on_select {
-                tile = tile
-                    .cursor_pointer()
-                    .hover(|s| s.border_color(t.primary))
-                    .on_click(on_emit(
-                        rctx,
-                        ExtSurfaceEvent::ExternalSelected {
-                            action: act.to_owned(),
-                            item_id: it.id.clone(),
-                        },
-                    ));
-            }
-            tile.when_some(img, |d, img| d.child(art_frame(rems(5.0), img)))
-                .child(
-                    div()
-                        .w_full()
-                        .truncate()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(t.foreground)
-                        .child(it.title.clone()),
-                )
+            let ev =
+                on_select.map(|a| ExtSurfaceEvent::ExternalSelected(a.to_owned(), it.id.clone()));
+            clickable_tile(format!("eg-{}", it.id), 7.6, ev, rctx, cx)
+                .when_some(img, |d, img| d.child(art_frame(rems(5.0), img)))
+                .child(tile_caption(it.title.clone(), fg, true))
                 .when_some(it.subtitle.clone(), |c, s| c.child(muted_xs(s, cx)))
                 .when_some(it.badge.clone(), |c, b| {
                     c.child(Pill::tonal(b.into(), PillTone::Neutral))
@@ -569,89 +439,74 @@ fn render_chart(
     let Some(first) = series.first() else {
         return div().into_any_element();
     };
-    let max_val = first
-        .points
-        .iter()
-        .map(|(_, v)| v.abs())
-        .fold(0.0_f64, f64::max)
-        .max(1.0);
-    let accent = tone_pill(first.tone).accent(cx).unwrap_or(t.primary);
     let body: AnyElement =
-        match kind {
-            ChartKind::Donut => {
-                let total = first
-                    .points
-                    .iter()
-                    .map(|(_, v)| v.max(0.0))
-                    .sum::<f64>()
-                    .max(1.0);
-                let pal = [t.chart_1, t.chart_2, t.chart_3, t.chart_4, t.chart_5];
-                let bar = h_flex()
-                    .w_full()
-                    .h(rems(0.75))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .children(first.points.iter().enumerate().map(|(i, (_, v))| {
-                        div()
-                            .h_full()
-                            .w(relative((v.max(0.0) / total) as f32))
-                            .bg(pal[i % pal.len()])
-                    }));
-                let legend = hrow(0.45)
-                    .flex_wrap()
-                    .children(first.points.iter().enumerate().map(|(i, (l, v))| {
-                        h_flex()
-                            .gap(rems(0.25))
-                            .items_center()
-                            .child(div().size(rems(0.45)).rounded_full().bg(pal[i % pal.len()]))
-                            .child(muted_xs(
-                                format!("{l}: {:.0}%", (v.max(0.0) / total) * 100.0),
-                                cx,
-                            ))
-                    }));
-                vcol(0.4).child(bar).child(legend).into_any_element()
-            }
-            ChartKind::Sparkline => h_flex()
+        if kind == ChartKind::Donut {
+            let total = first
+                .points
+                .iter()
+                .map(|(_, v)| v.max(0.0))
+                .sum::<f64>()
+                .max(1.0);
+            let pal = [t.chart_1, t.chart_2, t.chart_3, t.chart_4, t.chart_5];
+            let bar = h_flex()
                 .w_full()
-                .h(rems(2.0))
-                .items_end()
-                .gap(px(2.0))
-                .children(first.points.iter().take(48).map(|(_, v)| {
+                .h(rems(0.75))
+                .rounded_full()
+                .overflow_hidden()
+                .children(first.points.iter().enumerate().map(|(i, (_, v))| {
                     div()
-                        .flex_1()
-                        .min_w(px(2.0))
-                        .h(rems(0.15 + 1.8 * (v.abs() / max_val) as f32))
-                        .rounded_sm()
-                        .bg(accent)
-                }))
-                .into_any_element(),
-            ChartKind::Bar | ChartKind::Line => {
-                let (h_rem, fill) = if kind == ChartKind::Line {
-                    (4.2, accent.opacity(0.65))
-                } else {
-                    (5.0, accent)
-                };
-                let bars = hrow(0.25).h(rems(h_rem)).items_end().children(
-                    first.points.iter().take(24).map(|(_, v)| {
+                        .h_full()
+                        .w(relative((v.max(0.0) / total) as f32))
+                        .bg(pal[i % pal.len()])
+                }));
+            let legend = hrow(0.45)
+                .flex_wrap()
+                .children(first.points.iter().enumerate().map(|(i, (l, v))| {
+                    h_flex()
+                        .gap(rems(0.25))
+                        .items_center()
+                        .child(div().size(rems(0.45)).rounded_full().bg(pal[i % pal.len()]))
+                        .child(muted_xs(
+                            format!("{l}: {:.0}%", (v.max(0.0) / total) * 100.0),
+                            cx,
+                        ))
+                }));
+            vcol(0.4).child(bar).child(legend).into_any_element()
+        } else {
+            let max_val = first
+                .points
+                .iter()
+                .map(|(_, v)| v.abs())
+                .fold(0.0_f64, f64::max)
+                .max(1.0);
+            let accent = tone_pill(first.tone).accent(cx).unwrap_or(t.primary);
+            let (h_rem, cap, fill, show_lbls) = match kind {
+                ChartKind::Sparkline => (2.0, 48, accent, false),
+                ChartKind::Line => (4.2, 24, accent.opacity(0.65), true),
+                _ => (5.0, 24, accent, true),
+            };
+            let bars =
+                hrow(0.2)
+                    .h(rems(h_rem))
+                    .items_end()
+                    .children(first.points.iter().take(cap).map(|(_, v)| {
                         div()
                             .flex_1()
-                            .min_w_0()
-                            .h(rems(0.2 + (h_rem - 0.3) * (v.abs() / max_val) as f32))
+                            .min_w(px(2.0))
+                            .h(rems(0.15 + (h_rem - 0.25) * (v.abs() / max_val) as f32))
                             .rounded_t_sm()
                             .bg(fill)
-                    }),
-                );
-                let labels = hrow(0.25).children(first.points.iter().take(24).map(|(l, _)| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(t.muted_foreground)
-                        .child(l.clone())
-                }));
-                vcol(0.2).child(bars).child(labels).into_any_element()
-            }
+                    }));
+            vcol(0.2)
+                .child(bars)
+                .when(show_lbls, |col| {
+                    col.child(hrow(0.2).children(
+                        first.points.iter().take(cap).map(|(l, _)| {
+                            tile_caption(l.clone(), t.muted_foreground, false).flex_1()
+                        }),
+                    ))
+                })
+                .into_any_element()
         };
     vcol(0.4)
         .when_some(title, |c, ttl| c.child(heading_xs(ttl.to_owned(), cx)))

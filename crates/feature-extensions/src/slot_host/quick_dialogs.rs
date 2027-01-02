@@ -14,7 +14,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, BorrowAppContext as _, ClipboardItem, ElementId, IntoElement,
+    AnyElement, App, AppContext as _, BorrowAppContext as _, ClipboardItem, ElementId, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window,
 };
 use irori_core::cmd_spec::CancellationToken;
@@ -52,87 +52,66 @@ pub(crate) struct NotifyPayload {
 }
 
 #[derive(Default)]
-pub(crate) struct QuickDialogGate {
-    open: HashMap<String, CancellationToken>,
-}
+pub(crate) struct QuickDialogGate(HashMap<String, CancellationToken>);
 
 impl QuickDialogGate {
     pub fn acquire(&mut self, ext_id: &str) -> Result<CancellationToken> {
-        if self.open.contains_key(ext_id) {
+        if self.0.contains_key(ext_id) {
             bail!("extension `{ext_id}` already has an open dialog");
         }
         let tok = CancellationToken::new();
-        self.open.insert(ext_id.to_owned(), tok.clone());
+        self.0.insert(ext_id.to_owned(), tok.clone());
         Ok(tok)
     }
-
     pub fn release(&mut self, ext_id: &str) {
-        self.open.remove(ext_id);
+        self.0.remove(ext_id);
     }
-
     pub fn cancel_for_extension(&mut self, ext_id: &str) {
-        if let Some(tok) = self.open.remove(ext_id) {
+        if let Some(tok) = self.0.remove(ext_id) {
             tok.cancel();
         }
     }
-
+    #[cfg(test)]
     pub fn is_open(&self, ext_id: &str) -> bool {
-        self.open.contains_key(ext_id)
+        self.0.contains_key(ext_id)
     }
 }
 
 #[derive(Default)]
-pub(crate) struct NotifyLimiter {
-    buckets: HashMap<String, Bucket>,
-}
-
-struct Bucket {
-    tokens: f64,
-    last_refill: Instant,
-    last_system: Option<Instant>,
-}
+pub(crate) struct NotifyLimiter(HashMap<String, (f64, Instant, Option<Instant>)>);
 
 impl NotifyLimiter {
-    fn bucket(&mut self, ext_id: &str, now: Instant) -> &mut Bucket {
-        self.buckets.entry(ext_id.to_owned()).or_insert(Bucket {
-            tokens: 5.0,
-            last_refill: now,
-            last_system: None,
-        })
-    }
-
     pub fn check_in_app(&mut self, ext_id: &str, now: Instant) -> bool {
-        let b = self.bucket(ext_id, now);
-        b.tokens =
-            (b.tokens + now.saturating_duration_since(b.last_refill).as_secs_f64() * 0.5).min(5.0);
-        b.last_refill = now;
-        let ok = b.tokens >= 1.0;
+        let (tokens, last, _) = self.0.entry(ext_id.to_owned()).or_insert((5.0, now, None));
+        *tokens = (*tokens + now.saturating_duration_since(*last).as_secs_f64() * 0.5).min(5.0);
+        *last = now;
+        let ok = *tokens >= 1.0;
         if ok {
-            b.tokens -= 1.0;
+            *tokens -= 1.0;
         }
         ok
     }
-
     pub fn check_system(&mut self, ext_id: &str, window_focused: bool, now: Instant) -> bool {
         if window_focused {
             return false;
         }
-        let b = self.bucket(ext_id, now);
-        if b.last_system
-            .is_some_and(|p| now.saturating_duration_since(p) < Duration::from_secs(30))
-        {
+        let (_, _, last_sys) = self.0.entry(ext_id.to_owned()).or_insert((5.0, now, None));
+        if last_sys.is_some_and(|p| now.saturating_duration_since(p) < Duration::from_secs(30)) {
             return false;
         }
-        b.last_system = Some(now);
+        *last_sys = Some(now);
         true
     }
 }
 
-fn opt_clean(field: &str, raw: Option<&str>, max: usize) -> Result<Option<String>> {
+fn opt_clean(f: &str, raw: Option<&str>, max: usize) -> Result<Option<String>> {
     raw.map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| sanitize_clean_text(field, s, max, false))
+        .map(|s| sanitize_clean_text(f, s, max, false))
         .transpose()
+}
+fn sf<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+    v.get(k).and_then(Value::as_str)
 }
 
 pub(crate) fn validate_copy_request(
@@ -141,46 +120,33 @@ pub(crate) fn validate_copy_request(
     has_gesture: bool,
 ) -> Result<(String, Option<String>)> {
     ensure!(has_gesture, "ui.copy requires a live user gesture");
-    let clean = sanitize_clean_text("ui.copy.text", text, MAX_COPY_CHARS, true)?;
-    Ok((clean, opt_clean("ui.copy.label", label, MAX_LABEL_CHARS)?))
-}
-
-pub(crate) fn run_ext_copy(
-    text: &str,
-    label: Option<&str>,
-    has_gesture: bool,
-    window: &mut Window,
-    cx: &mut App,
-) -> Result<()> {
-    let (clean, lbl) = validate_copy_request(text, label, has_gesture)?;
-    cx.write_to_clipboard(ClipboardItem::new_string(clean));
-    let notice = match lbl {
-        Some(l) => t_args("settings.addons.ext.copied_named", &[("label", &l)]),
-        None => t("settings.addons.ext.copied"),
-    };
-    toast::notify_success(notice, window, cx);
-    Ok(())
+    Ok((
+        sanitize_clean_text("ui.copy.text", text, MAX_COPY_CHARS, true)?,
+        opt_clean("ui.copy.label", label, MAX_LABEL_CHARS)?,
+    ))
 }
 
 pub(crate) fn validate_choose_options(raw: Vec<ChooseOption>) -> Result<Vec<ChooseOption>> {
     ensure!(
-        !raw.is_empty() && raw.len() <= MAX_CHOOSE_ITEMS,
+        (1..=MAX_CHOOSE_ITEMS).contains(&raw.len()),
         "ui.choose requires 1..={MAX_CHOOSE_ITEMS} items"
     );
     let mut seen = HashSet::new();
-    let mut out = Vec::with_capacity(raw.len());
-    for opt in raw {
-        let id = sanitize_clean_text("ui.choose.id", opt.id.trim(), 128, false)?;
-        ensure!(
-            !id.is_empty() && seen.insert(id.clone()),
-            "duplicate or empty choose id"
-        );
-        let label = sanitize_clean_text("ui.choose.label", opt.label.trim(), 120, false)?;
-        ensure!(!label.is_empty(), "choose label must not be empty");
-        let detail = opt_clean("ui.choose.detail", opt.detail.as_deref(), 240)?;
-        out.push(ChooseOption { id, label, detail });
-    }
-    Ok(out)
+    raw.into_iter()
+        .map(|o| {
+            let id = sanitize_clean_text("ui.choose.id", o.id.trim(), 128, false)?;
+            let label = sanitize_clean_text("ui.choose.label", o.label.trim(), 120, false)?;
+            ensure!(
+                !id.is_empty() && !label.is_empty() && seen.insert(id.clone()),
+                "invalid choose item"
+            );
+            Ok(ChooseOption {
+                id,
+                label,
+                detail: opt_clean("ui.choose.detail", o.detail.as_deref(), 240)?,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn validate_notify_payload(
@@ -194,27 +160,22 @@ pub(crate) fn validate_notify_payload(
         MAX_NOTIFY_BODY_CHARS,
         true,
     )?;
-    ensure!(
-        !message.trim().is_empty(),
-        "ui.notify message must not be empty"
-    );
     let action_label = opt_clean(
         "ui.notify.action.label",
         raw.action_label.as_deref(),
         MAX_LABEL_CHARS,
     )?;
-    if let Some(cmd) = &raw.action_command {
-        ensure!(
-            own_commands.contains(cmd),
-            "ui.notify action.command `{cmd}` is not in contributes.commands"
-        );
-    }
-    if let Some(args) = &raw.action_args {
-        ensure!(
-            serde_json::to_vec(args)?.len() <= MAX_ACTION_ARGS_BYTES,
-            "ui.notify action.args exceeds 2 KiB"
-        );
-    }
+    ensure!(
+        !message.trim().is_empty()
+            && raw
+                .action_command
+                .as_ref()
+                .is_none_or(|c| own_commands.contains(c))
+            && raw.action_args.as_ref().is_none_or(
+                |a| serde_json::to_vec(a).is_ok_and(|b| b.len() <= MAX_ACTION_ARGS_BYTES)
+            ),
+        "invalid ui.notify payload"
+    );
     Ok(NotifyPayload {
         title,
         message,
@@ -223,183 +184,19 @@ pub(crate) fn validate_notify_payload(
     })
 }
 
-pub(crate) type ConfirmCallback = Rc<dyn Fn(bool, &mut Window, &mut App)>;
-pub(crate) type PromptCallback = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
-
-pub(crate) fn open_ext_confirm(
-    ext_name: &str,
-    title: &str,
-    body: &str,
-    danger: bool,
-    on_result: ConfirmCallback,
-    window: &mut Window,
-    cx: &mut App,
-) -> Result<()> {
-    let title = sanitize_clean_text("ui.confirm.title", title, 120, false)?;
-    let body = sanitize_clean_text("ui.confirm.body", body, 1000, true)?;
-    let icon = if danger {
-        IconName::TriangleAlert
-    } else {
-        IconName::CircleQuestionMark
-    };
-    let spec = ConfirmModalSpec::new(
-        "ext-quick-confirm",
-        icon,
-        format!("{ext_name} · {title}").into(),
-        body.into(),
-        t("settings.addons.action.cancel"),
-        t("settings.addons.ext.confirm"),
-    )
-    .danger(danger);
-    open_confirm_modal(
-        spec,
-        Rc::new(move |w, cx| on_result(true, w, cx)),
-        window,
-        cx,
-    );
-    Ok(())
-}
-
-pub(crate) fn open_ext_prompt(
-    ext_name: &str,
-    title: &str,
-    placeholder: Option<&str>,
-    initial: Option<&str>,
-    on_result: PromptCallback,
-    window: &mut Window,
-    cx: &mut App,
-) -> Result<()> {
-    let title = sanitize_clean_text("ui.prompt.title", title, 120, false)?;
-    let (ph, init) = (
-        opt_clean("ui.prompt.placeholder", placeholder, 120)?,
-        opt_clean("ui.prompt.initial", initial, 1000)?,
-    );
-    let input = cx.new(|cx| {
-        let mut st = InputState::new(window, cx);
-        if let Some(p) = ph {
-            st = st.placeholder(p);
-        }
-        if let Some(v) = init {
-            st.set_value(v, window, cx);
-        }
-        st
-    });
-    let done = Rc::new(Cell::new(false));
-    let (done_c, cancel_cb, body_in, ok_in) = (
-        Rc::clone(&done),
-        Rc::clone(&on_result),
-        input.clone(),
-        input,
-    );
-    open_modal_shell(
-        ModalShellSpec {
-            title: format!("{ext_name} · {title}").into(),
-            width_rems: 32.0,
-            on_close: Some(Rc::new(move |w, cx| {
-                if !done_c.get() {
-                    cancel_cb(None, w, cx);
-                }
-            })),
-            ..Default::default()
-        },
-        Rc::new(move |_, _| Input::new(&body_in).into_any_element()),
-        Some(Rc::new(move |_, cx| {
-            let (ok_cb, flag, inp) = (Rc::clone(&on_result), Rc::clone(&done), ok_in.clone());
-            modal_footer(
-                None,
-                vec![
-                    close_modal_button("ext-prompt-cancel", t("settings.addons.action.cancel")),
-                    CapsuleBtn::primary("ext-prompt-ok", t("settings.addons.ext.confirm"))
-                        .debug("ext-prompt-ok")
-                        .on_press(move |_, w, cx| {
-                            flag.set(true);
-                            let val = inp.read(cx).value().to_string();
-                            w.close_dialog(cx);
-                            ok_cb(Some(val), w, cx);
-                        })
-                        .into_any_element(),
-                ],
-                cx,
-            )
-        })),
-        window,
-        cx,
-    );
-    Ok(())
-}
-
-pub(crate) fn open_ext_choose(
-    ext_name: &str,
-    title: &str,
-    options: Vec<ChooseOption>,
-    on_result: PromptCallback,
-    window: &mut Window,
-    cx: &mut App,
-) -> Result<()> {
-    let title = sanitize_clean_text("ui.choose.title", title, 120, false)?;
-    let validated = validate_choose_options(options)?;
-    let done = Rc::new(Cell::new(false));
-    let (done_c, cancel_cb) = (Rc::clone(&done), Rc::clone(&on_result));
-    open_modal_shell(
-        ModalShellSpec {
-            title: format!("{ext_name} · {title}").into(),
-            width_rems: 34.0,
-            scroll: Some(("ext-choose-scroll".into(), 26.0)),
-            on_close: Some(Rc::new(move |w, cx| {
-                if !done_c.get() {
-                    cancel_cb(None, w, cx);
-                }
-            })),
-            ..Default::default()
-        },
-        Rc::new(move |_, cx| {
-            v_flex()
-                .w_full()
-                .gap_2()
-                .children(validated.iter().enumerate().map(|(i, opt)| {
-                    let (id, cb, flag) = (opt.id.clone(), Rc::clone(&on_result), Rc::clone(&done));
-                    let btn = cap_btn(
-                        ElementId::Name(SharedString::from(format!("ext-choose-opt-{i}"))),
-                        CapsuleBtnVariant::Outline,
-                        None,
-                        opt.label.clone().into(),
-                        move |_, w, cx| {
-                            flag.set(true);
-                            w.close_dialog(cx);
-                            cb(Some(id.clone()), w, cx);
-                        },
-                    );
-                    v_flex()
-                        .w_full()
-                        .gap_0p5()
-                        .child(btn)
-                        .children(opt.detail.as_ref().map(|d| muted_xs(d.clone(), cx)))
-                }))
-                .into_any_element()
-        }),
-        Some(Rc::new(|_, cx| {
-            modal_footer(
-                None,
-                vec![close_modal_button(
-                    "ext-choose-cancel",
-                    t("settings.addons.action.cancel"),
-                )],
-                cx,
-            )
-        })),
-        window,
-        cx,
-    );
-    Ok(())
-}
-
 #[derive(Default)]
-struct QuickDialogGateGlobal(QuickDialogGate);
-impl gpui_kit::Global for QuickDialogGateGlobal {}
+struct QuickUiGlobal {
+    gate: QuickDialogGate,
+    limiter: NotifyLimiter,
+}
+impl gpui_kit::Global for QuickUiGlobal {}
 
-#[derive(Default)]
-struct NotifyLimiterGlobal(NotifyLimiter);
-impl gpui_kit::Global for NotifyLimiterGlobal {}
+fn with_quick<R>(cx: &mut App, f: impl FnOnce(&mut QuickUiGlobal) -> R) -> R {
+    if cx.try_global::<QuickUiGlobal>().is_none() {
+        cx.set_global(QuickUiGlobal::default());
+    }
+    cx.update_global::<QuickUiGlobal, _>(|g, _| f(g))
+}
 
 pub(crate) struct UiOpCtx<'a> {
     pub(crate) ext_id: &'a str,
@@ -408,8 +205,185 @@ pub(crate) struct UiOpCtx<'a> {
     pub(crate) has_gesture: bool,
 }
 
-fn sfield<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
-    v.get(k).and_then(Value::as_str)
+fn render_quick_body(
+    op: &str,
+    done: Rc<Cell<bool>>,
+    rel: Rc<dyn Fn(&mut App)>,
+    inp: Option<gpui_kit::Entity<InputState>>,
+    opts: &[ChooseOption],
+    cx: &mut App,
+) -> AnyElement {
+    if op == "ui.prompt"
+        && let Some(inp) = inp
+    {
+        return Input::new(&inp).into_any_element();
+    }
+    v_flex()
+        .w_full()
+        .gap_2()
+        .children(opts.iter().enumerate().map(|(i, o)| {
+            let (fl, r) = (Rc::clone(&done), Rc::clone(&rel));
+            v_flex()
+                .w_full()
+                .gap_0p5()
+                .child(cap_btn(
+                    ElementId::Name(format!("ext-choose-opt-{i}").into()),
+                    CapsuleBtnVariant::Outline,
+                    None,
+                    o.label.clone().into(),
+                    move |_, w, cx| {
+                        fl.set(true);
+                        w.close_dialog(cx);
+                        r(cx);
+                    },
+                ))
+                .children(o.detail.as_ref().map(|d| muted_xs(d.clone(), cx)))
+        }))
+        .into_any_element()
+}
+
+fn open_quick_dialog(
+    ext_id: &str,
+    ext_name: &str,
+    op: &str,
+    payload: &Value,
+    w: &mut Window,
+    cx: &mut App,
+) -> Result<()> {
+    let title = sanitize_clean_text(
+        "ui.dialog.title",
+        sf(payload, "title").unwrap_or(ext_name),
+        120,
+        false,
+    )?;
+    let full_title: SharedString = format!("{ext_name} · {title}").into();
+    let eid = ext_id.to_owned();
+    if op == "ui.confirm" {
+        let body = sanitize_clean_text(
+            "ui.confirm.body",
+            sf(payload, "body").unwrap_or(""),
+            1000,
+            true,
+        )?;
+        let danger = payload
+            .get("danger")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let spec = ConfirmModalSpec::new(
+            "ext-quick-confirm",
+            if danger {
+                IconName::TriangleAlert
+            } else {
+                IconName::CircleQuestionMark
+            },
+            full_title,
+            body.into(),
+            t("settings.addons.action.cancel"),
+            t("settings.addons.ext.confirm"),
+        )
+        .danger(danger);
+        open_confirm_modal(
+            spec,
+            Rc::new(move |_, cx| with_quick(cx, |g| g.gate.release(&eid))),
+            w,
+            cx,
+        );
+        return Ok(());
+    }
+    let (inp, opts, width, scroll) = if op == "ui.prompt" {
+        let ph = opt_clean("ui.prompt.placeholder", sf(payload, "placeholder"), 120)?;
+        let init = opt_clean("ui.prompt.initial", sf(payload, "initial"), 1000)?;
+        let inp = cx.new(|cx| {
+            let mut st = InputState::new(w, cx);
+            if let Some(p) = ph {
+                st = st.placeholder(p);
+            }
+            if let Some(v) = init {
+                st.set_value(v, w, cx);
+            }
+            st
+        });
+        (Some(inp), Vec::new(), 32.0, None)
+    } else {
+        let items = payload
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|it| ChooseOption {
+                id: sf(it, "id").unwrap_or("").to_owned(),
+                label: sf(it, "label").unwrap_or("").to_owned(),
+                detail: sf(it, "detail").map(str::to_owned),
+            })
+            .collect();
+        (
+            None,
+            validate_choose_options(items)?,
+            34.0,
+            Some(("ext-choose-scroll".into(), 26.0)),
+        )
+    };
+    let done = Rc::new(Cell::new(false));
+    let rel: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| with_quick(cx, |g| g.gate.release(&eid)));
+    let (dc, rc, db, rb, op_owned, inp_b, inp_f) = (
+        Rc::clone(&done),
+        Rc::clone(&rel),
+        Rc::clone(&done),
+        Rc::clone(&rel),
+        op.to_owned(),
+        inp.clone(),
+        inp,
+    );
+    open_modal_shell(
+        ModalShellSpec {
+            title: full_title,
+            width_rems: width,
+            scroll,
+            on_close: Some(Rc::new(move |_, cx| {
+                if !dc.get() {
+                    rc(cx);
+                }
+            })),
+            ..Default::default()
+        },
+        Rc::new(move |_, cx| {
+            render_quick_body(
+                &op_owned,
+                Rc::clone(&db),
+                Rc::clone(&rb),
+                inp_b.clone(),
+                &opts,
+                cx,
+            )
+        }),
+        Some(Rc::new(move |_, cx| {
+            let mut btns = vec![close_modal_button(
+                "ext-quick-cancel",
+                t("settings.addons.action.cancel"),
+            )];
+            if let Some(i) = &inp_f {
+                let (fl, r, i) = (Rc::clone(&done), Rc::clone(&rel), i.clone());
+                btns.push(
+                    CapsuleBtn::primary("ext-prompt-ok", t("settings.addons.ext.confirm"))
+                        .debug("ext-prompt-ok")
+                        .on_press(move |_, w, cx| {
+                            fl.set(true);
+                            tracing::debug!(
+                                len = i.read(cx).value().len(),
+                                "extension prompt submitted"
+                            );
+                            w.close_dialog(cx);
+                            r(cx);
+                        })
+                        .into_any_element(),
+                );
+            }
+            modal_footer(None, btns, cx)
+        })),
+        w,
+        cx,
+    );
+    Ok(())
 }
 
 pub(crate) fn dispatch_ui_op(
@@ -419,128 +393,81 @@ pub(crate) fn dispatch_ui_op(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Option<Value>> {
-    if cx.try_global::<QuickDialogGateGlobal>().is_none() {
-        cx.set_global(QuickDialogGateGlobal::default());
-    }
-    if cx.try_global::<NotifyLimiterGlobal>().is_none() {
-        cx.set_global(NotifyLimiterGlobal::default());
-    }
     let (ext_id, ext_name) = (ctx.ext_id, ctx.ext_name);
     match op {
         "ext.disabled" => {
-            cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.cancel_for_extension(ext_id));
+            with_quick(cx, |g| g.gate.cancel_for_extension(ext_id));
             Ok(None)
         }
         "ui.copy" => {
-            run_ext_copy(
-                sfield(payload, "text").unwrap_or(""),
-                sfield(payload, "label"),
+            let (clean, lbl) = validate_copy_request(
+                sf(payload, "text").unwrap_or(""),
+                sf(payload, "label"),
                 ctx.has_gesture,
+            )?;
+            cx.write_to_clipboard(ClipboardItem::new_string(clean));
+            toast::notify_success(
+                match lbl {
+                    Some(l) => t_args("settings.addons.ext.copied_named", &[("label", &l)]),
+                    None => t("settings.addons.ext.copied"),
+                },
                 window,
                 cx,
-            )?;
+            );
             Ok(Some(Value::Bool(true)))
         }
         "ui.notify" => {
+            let p = |k| {
+                payload
+                    .pointer(k)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            };
             let clean = validate_notify_payload(
                 NotifyPayload {
-                    title: sfield(payload, "title").map(str::to_owned),
-                    message: sfield(payload, "message").unwrap_or("").to_owned(),
+                    title: sf(payload, "title").map(str::to_owned),
+                    message: sf(payload, "message").unwrap_or("").to_owned(),
                     system: payload
                         .get("system")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
-                    action_label: payload
-                        .pointer("/action/label")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    action_command: payload
-                        .pointer("/action/command")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
+                    action_label: p("/action/label"),
+                    action_command: p("/action/command"),
                     action_args: payload.pointer("/action/args").cloned(),
                 },
                 ctx.own_commands,
             )?;
             let now = Instant::now();
-            let allowed = cx.update_global::<NotifyLimiterGlobal, _>(|l, _| {
+            let active = window.is_window_active();
+            let ok = with_quick(cx, |g| {
                 if clean.system {
-                    l.0.check_system(ext_id, window.is_window_active(), now)
+                    g.limiter.check_system(ext_id, active, now)
                 } else {
-                    l.0.check_in_app(ext_id, now)
+                    g.limiter.check_in_app(ext_id, now)
                 }
             });
-            if allowed {
+            if ok {
                 toast::notify_info(clean.message, window, cx);
             }
-            Ok(Some(Value::Bool(allowed)))
+            Ok(Some(Value::Bool(ok)))
         }
         "ui.confirm" | "ui.prompt" | "ui.choose" => {
-            ensure!(
-                !cx.global::<QuickDialogGateGlobal>().0.is_open(ext_id),
-                "extension `{ext_id}` already has an open dialog"
-            );
-            let _tok = cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.acquire(ext_id))?;
-            let title = sfield(payload, "title").unwrap_or(ext_name);
-            let eid = ext_id.to_owned();
-            let rel_p: PromptCallback = Rc::new(move |_, _, cx| {
-                cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.release(&eid))
-            });
-            let eid_c = ext_id.to_owned();
-            let res = match op {
-                "ui.confirm" => open_ext_confirm(
-                    ext_name,
-                    title,
-                    sfield(payload, "body").unwrap_or(""),
-                    payload
-                        .get("danger")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    Rc::new(move |_, _, cx| {
-                        cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.release(&eid_c))
-                    }),
-                    window,
-                    cx,
-                ),
-                "ui.prompt" => open_ext_prompt(
-                    ext_name,
-                    title,
-                    sfield(payload, "placeholder"),
-                    sfield(payload, "initial"),
-                    rel_p,
-                    window,
-                    cx,
-                ),
-                _ => {
-                    let opts = payload
-                        .get("items")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .map(|it| ChooseOption {
-                            id: sfield(it, "id").unwrap_or("").to_owned(),
-                            label: sfield(it, "label").unwrap_or("").to_owned(),
-                            detail: sfield(it, "detail").map(str::to_owned),
-                        })
-                        .collect();
-                    open_ext_choose(ext_name, title, opts, rel_p, window, cx)
-                }
-            };
+            let _tok = with_quick(cx, |g| g.gate.acquire(ext_id))?;
+            let res = open_quick_dialog(ext_id, ext_name, op, payload, window, cx);
             if res.is_err() {
-                cx.update_global::<QuickDialogGateGlobal, _>(|g, _| g.0.release(ext_id));
+                with_quick(cx, |g| g.gate.release(ext_id));
             }
             res?;
             Ok(Some(Value::Bool(true)))
         }
         "ui.open_surface" => {
-            let sid = sfield(payload, "surfaceId").unwrap_or("main");
-            let frame = parse_surface_frame(ext_id, sid, payload.clone(), &[])?;
-            let next = frame.clone();
-            let view =
-                super::surface_bridge::open_surface_modal(frame, HashMap::new(), None, window, cx);
-            if !view.read(cx).pending_effects().is_empty() {
-                view.update(cx, |v, cx| v.update_frame(next, cx));
-            }
+            let frame = parse_surface_frame(
+                ext_id,
+                sf(payload, "surfaceId").unwrap_or("main"),
+                payload.clone(),
+                &[],
+            )?;
+            super::surface_bridge::open_surface_modal(frame, HashMap::new(), None, window, cx);
             Ok(Some(Value::Bool(true)))
         }
         "desk.register_keys" => {

@@ -102,6 +102,41 @@ impl Presets {
 
 type PackChoices = BTreeMap<String, (String, PackAssetFlags)>;
 
+fn pack_choices(
+    packs: &[irori_packs::InstalledPack],
+    assets: &BTreeMap<String, PackAssetFlags>,
+) -> PackChoices {
+    let lang = language();
+    packs
+        .iter()
+        .map(|p| {
+            let id = &p.manifest.id;
+            (
+                id.clone(),
+                (
+                    p.manifest.localized_name(&lang).to_owned(),
+                    assets.get(id).cloned().unwrap_or_default(),
+                ),
+            )
+        })
+        .collect()
+}
+
+fn toggle_btn(id: impl Into<SharedString>, label: SharedString, active: bool) -> CapsuleBtn {
+    let id = id.into();
+    let var = if active {
+        CapsuleBtnVariant::Primary
+    } else {
+        CapsuleBtnVariant::Outline
+    };
+    let mut btn = CapsuleBtn::new(ElementId::Name(id.clone()), var)
+        .md()
+        .debug(id);
+    btn.label = Some(label);
+    btn.toggled = Some(active);
+    btn
+}
+
 struct Dialog {
     list: Presets,
     mixing: Option<String>,
@@ -136,21 +171,7 @@ pub(super) fn button(cx: &Context<PackSlotsPanel>, disabled: bool) -> AnyElement
                         return;
                     }
                     let state = &owner.read(cx).state;
-                    let lang = language();
-                    let packs = state
-                        .installed_packs
-                        .iter()
-                        .map(|p| {
-                            let id = &p.manifest.id;
-                            (
-                                id.clone(),
-                                (
-                                    p.manifest.localized_name(&lang).to_owned(),
-                                    state.pack_assets.get(id).cloned().unwrap_or_default(),
-                                ),
-                            )
-                        })
-                        .collect();
+                    let packs = pack_choices(&state.installed_packs, &state.pack_assets);
                     let view = open_profiles(packs, owner.read(cx).scenes.clone(), w, cx);
                     if quick {
                         view.update(cx, |d, cx| {
@@ -414,30 +435,22 @@ impl Render for Dialog {
                 .map(|(i, p)| (Some(i), p)),
         ) {
             let id = format!("mix-choice-{}", i.map_or(0, |i| i + 1));
-            let label: SharedString = p.name.clone().into();
-            let key = ElementId::Name(id.clone().into());
             let active = i == self.list.selected && self.list.alternate.is_none();
-            let mut btn = CapsuleBtn::new(
-                key,
-                if active {
-                    CapsuleBtnVariant::Primary
-                } else {
-                    CapsuleBtnVariant::Outline
-                },
-            );
-            btn.label = Some(label);
-            btn.toggled = Some(active);
             let owner = cx.entity();
-            chips = chips.child(btn.md().debug(id).off(self.busy).on_press(move |_, w, cx| {
-                owner.update(cx, |d, cx| {
-                    d.expanded = None;
-                    d.list.alternate = None;
-                    d.list.selected = i;
-                    d.name
-                        .update(cx, |input, cx| input.set_value(String::new(), w, cx));
-                    cx.notify();
-                })
-            }));
+            chips = chips.child(
+                toggle_btn(id, p.name.clone().into(), active)
+                    .off(self.busy)
+                    .on_press(move |_, w, cx| {
+                        owner.update(cx, |d, cx| {
+                            d.expanded = None;
+                            d.list.alternate = None;
+                            d.list.selected = i;
+                            d.name
+                                .update(cx, |input, cx| input.set_value(String::new(), w, cx));
+                            cx.notify();
+                        })
+                    }),
+            );
         }
         if self.list.switches_look() {
             chips = chips.child(self.compare_button(cx));
@@ -463,21 +476,8 @@ impl Render for Dialog {
         }
         if self.list.selected.is_some() {
             let owner = cx.entity();
-            let key = "mix-autosave";
-            let mut follow = CapsuleBtn::new(
-                key.into(),
-                if self.autosave {
-                    CapsuleBtnVariant::Primary
-                } else {
-                    CapsuleBtnVariant::Outline
-                },
-            );
-            follow.label = Some(t("addons.mix.autosave"));
-            follow.toggled = Some(self.autosave);
             chips = chips.child(
-                follow
-                    .md()
-                    .debug(key)
+                toggle_btn("mix-autosave", t("addons.mix.autosave"), self.autosave)
                     .off(self.busy)
                     .on_press(move |_, _, cx| {
                         owner.update(cx, |d, cx| {
@@ -595,21 +595,7 @@ pub(crate) fn studio_mix(
                 irori_ui::toast::notify_warning(t("settings.addons.packs.apply_failed"), w, cx);
                 return;
             };
-            let lang = language();
-            let packs = snapshot
-                .packs
-                .iter()
-                .map(|p| {
-                    let key = &p.manifest.id;
-                    (
-                        key.clone(),
-                        (
-                            p.manifest.localized_name(&lang).to_string(),
-                            snapshot.assets.get(key).cloned().unwrap_or_default(),
-                        ),
-                    )
-                })
-                .collect();
+            let packs = pack_choices(&snapshot.packs, &snapshot.assets);
             let view = open_profiles(packs, snapshot.scenes, w, cx);
             view.update(cx, |d, cx| {
                 d.mix();

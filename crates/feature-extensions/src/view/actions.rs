@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::{Context, Window};
 use irori_extensions::InstalledExtensionInfo;
 use irori_packs::InstalledPack;
@@ -21,7 +20,7 @@ use crate::ops::{self, ToggleOutcome};
 
 use super::AddonsView;
 
-fn complete_window<T: 'static>(
+pub(crate) fn complete_window<T: 'static>(
     window: &mut Window,
     cx: &mut gpui_kit::App,
     pending: impl std::future::Future<Output = T> + 'static,
@@ -285,15 +284,13 @@ impl AddonsView {
         let is_store = ext.manifest.permissions.store_adapter;
         let on_done = self.reload_callback(cx);
         open_confirm_modal(
-            ConfirmModalSpec::new(
+            ConfirmModalSpec::destructive(
                 "addon-uninstall-ext",
-                IconName::Trash,
                 t_args("settings.addons.uninstall_ext.title", &[("name", &name)]),
                 t("settings.addons.uninstall_ext.body"),
                 t("settings.addons.action.cancel"),
                 t("settings.addons.action.uninstall"),
-            )
-            .danger(true),
+            ),
             Rc::new(move |window, cx| {
                 let b = backend(cx);
                 let id = ext_id.clone();
@@ -387,15 +384,13 @@ impl AddonsView {
             .into_iter()
             .any(|slot| slot.explicit(&backend(cx).settings.app().ui.pack_slots) == Some(&pack_id));
         open_confirm_modal(
-            ConfirmModalSpec::new(
+            ConfirmModalSpec::destructive(
                 "addon-uninstall-pack",
-                IconName::Trash,
                 t_args("settings.addons.uninstall_pack.title", &[("name", &name)]),
                 t("settings.addons.uninstall_pack.body"),
                 t("settings.addons.action.cancel"),
                 t("settings.addons.action.uninstall"),
-            )
-            .danger(true),
+            ),
             Rc::new(move |window, cx| {
                 let b = backend(cx);
                 let id = pack_id.clone();

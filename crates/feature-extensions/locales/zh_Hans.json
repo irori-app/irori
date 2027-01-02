@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "已撤销",
   "settings.addons.perms.hosts_heading": "允许的 HTTPS 主机",
   "settings.addons.perms.modal_title": "{name} 权限",
+  "settings.addons.perms.undo_heading": "最近的库更改",
   "settings.addons.picker.archive_prompt": "选择资源包、扩展或旧版主题",
   "settings.addons.picker.folder_prompt": "选择资源包或扩展文件夹",
   "settings.addons.runtime.create": "创建扩展",

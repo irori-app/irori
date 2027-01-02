@@ -209,6 +209,7 @@ impl ExtCollectionsDriver {
                         cx.notify();
                     }
                 });
+                cx.defer(crate::slot_host::desk_policy::sync_published_data);
             }) {
                 tracing::debug!("ext_collections UI update dropped: {err:#}");
             }

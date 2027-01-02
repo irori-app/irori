@@ -33,6 +33,14 @@
     "pre_launch_hook": true,
     "game_events": true,
     "downloads_read": true,
-    "downloads_control": true
+    "downloads_control": true,
+    "data": [
+      {
+        "key": "guard_active",
+        "scope": "global",
+        "type": "bool",
+        "expose": true
+      }
+    ]
   }
 }

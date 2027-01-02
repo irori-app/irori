@@ -203,7 +203,6 @@ pub fn restore_library(cx: &mut App) {
 /// Maximum declarative keybindings honored per extension.
 pub const MAX_EXT_KEYBINDINGS: usize = 16;
 
-/// Validated declarative extension keybinding entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeclarativeKeybinding {
     pub ext_id: String,
@@ -213,10 +212,6 @@ pub(crate) struct DeclarativeKeybinding {
     pub label: String,
 }
 
-/// Runtime registry for declarative extension keybindings (`<= 16` per ext),
-/// enforcing reserved shortcuts at BOTH manifest check and runtime keypress,
-/// evaluating global `when` keys against published global data, and supporting
-/// per-binding user enable/disable toggles.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct DeclarativeKeyRegistry {
     bindings: Vec<DeclarativeKeybinding>,
@@ -234,18 +229,17 @@ impl DeclarativeKeyRegistry {
         when_global_key: Option<String>,
         label: String,
     ) -> anyhow::Result<()> {
-        let existing_for_ext = self.bindings.iter().filter(|b| b.ext_id == ext_id).count();
         anyhow::ensure!(
-            existing_for_ext < MAX_EXT_KEYBINDINGS,
+            self.bindings.iter().filter(|b| b.ext_id == ext_id).count() < MAX_EXT_KEYBINDINGS,
             "extension `{ext_id}` exceeds {MAX_EXT_KEYBINDINGS} keybindings"
         );
         let normalized_key = irori_extensions::dx::lint::normalize_keybinding(raw_key)?;
-        if let Some(w) = &when_global_key {
-            anyhow::ensure!(
-                !w.starts_with("game.") && !w.starts_with("selected."),
-                "keybinding `when` must only read global extension data"
-            );
-        }
+        anyhow::ensure!(
+            when_global_key
+                .as_deref()
+                .is_none_or(|w| !w.starts_with("game.") && !w.starts_with("selected.")),
+            "keybinding `when` must only read global extension data"
+        );
         self.bindings.push(DeclarativeKeybinding {
             ext_id: ext_id.to_owned(),
             command: command.to_owned(),
@@ -265,83 +259,56 @@ impl DeclarativeKeyRegistry {
         }
     }
 
-    pub fn bindings(&self) -> &[DeclarativeKeybinding] {
-        &self.bindings
-    }
-
     pub fn is_enabled(&self, ext_id: &str, command: &str) -> bool {
         !self
             .disabled
             .contains(&(ext_id.to_owned(), command.to_owned()))
     }
 
-    /// Match a raw runtime keystroke (e.g. `"Ctrl+Shift+R"`), re-validating
-    /// normalization + reserved-shortcut rejection at keypress time and checking
-    /// optional global `when` truthiness against `global_ext_data`.
     pub fn resolve_keypress(
         &self,
         raw_key: &str,
-        global_ext_data: &std::collections::BTreeMap<
+        global_data: &std::collections::BTreeMap<
             String,
             std::collections::BTreeMap<String, serde_json::Value>,
         >,
     ) -> Option<&DeclarativeKeybinding> {
         let norm = irori_extensions::dx::lint::normalize_keybinding(raw_key).ok()?;
         self.bindings.iter().find(|b| {
-            if b.normalized_key != norm
-                || self
-                    .disabled
-                    .contains(&(b.ext_id.clone(), b.command.clone()))
-            {
-                return false;
-            }
-            match &b.when_global_key {
-                None => true,
-                Some(k) => global_ext_data
-                    .get(&b.ext_id)
-                    .and_then(|m| m.get(k))
-                    .is_some_and(|v| match v {
-                        serde_json::Value::Bool(flag) => *flag,
-                        serde_json::Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-                        serde_json::Value::String(s) => !s.is_empty(),
-                        _ => false,
-                    }),
-            }
+            b.normalized_key == norm
+                && self.is_enabled(&b.ext_id, &b.command)
+                && b.when_global_key.as_deref().is_none_or(|k| {
+                    global_data
+                        .get(&b.ext_id)
+                        .and_then(|m| m.get(k))
+                        .is_some_and(super::desk_policy::is_truthy)
+                })
         })
     }
 }
 
-/// Dispatch a runtime shell keystroke against registered declarative extension
-/// keybindings. Blocks reserved shortcuts and single-key presses at runtime.
 pub fn invoke_declarative_key(ks: &gpui_kit::Keystroke, window: &mut Window, cx: &mut App) -> bool {
     let m = &ks.modifiers;
     if !(m.control || m.alt) || m.platform || m.function || is_ext_suppressed(cx) {
         return false;
     }
-    let Some(reg) = cx.try_global::<DeclarativeKeyRegistry>() else {
+    let Some(reg) = cx
+        .try_global::<DeclarativeKeyRegistry>()
+        .filter(|r| !r.bindings.is_empty())
+    else {
         return false;
     };
-    if reg.bindings.is_empty() {
-        return false;
-    }
-    let mut parts = Vec::with_capacity(4);
-    if m.control {
-        parts.push("ctrl");
-    }
-    if m.alt {
-        parts.push("alt");
-    }
-    if m.shift {
-        parts.push("shift");
-    }
+    let mut parts: Vec<&str> = [(m.control, "ctrl"), (m.alt, "alt"), (m.shift, "shift")]
+        .into_iter()
+        .filter_map(|(on, n)| on.then_some(n))
+        .collect();
     parts.push(ks.key.as_str());
-    let raw = parts.join("+");
     let empty = std::collections::BTreeMap::new();
     let global_data = cx
         .try_global::<super::desk_policy::GameFieldsGlobal>()
         .and_then(|g| g.game_data.get("__global__"))
         .unwrap_or(&empty);
-    let Some(hit) = reg.resolve_keypress(&raw, global_data).cloned() else {
+    let Some(hit) = reg.resolve_keypress(&parts.join("+"), global_data).cloned() else {
         return false;
     };
     let Some(cmd) = palette_commands(cx)
@@ -373,25 +340,14 @@ pub(crate) fn sync_declarative_bindings(
 
 pub(crate) fn render_declarative_keybindings(ext_id: &str, cx: &App) -> Option<AnyElement> {
     let reg = cx.try_global::<DeclarativeKeyRegistry>()?;
-    let rows: Vec<_> = reg
-        .bindings()
+    let items: Vec<AnyElement> = reg
+        .bindings
         .iter()
         .filter(|b| b.ext_id == ext_id)
-        .cloned()
-        .collect();
-    if rows.is_empty() {
-        return None;
-    }
-    let items: Vec<AnyElement> = rows
-        .into_iter()
         .enumerate()
         .map(|(i, b)| {
-            let enabled = reg.is_enabled(&b.ext_id, &b.command);
             let (eid, cmd) = (b.ext_id.clone(), b.command.clone());
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
+            irori_ui::components::layout::row_between()
                 .gap_2()
                 .child(
                     div()
@@ -402,26 +358,25 @@ pub(crate) fn render_declarative_keybindings(ext_id: &str, cx: &App) -> Option<A
                     gpui_kit::component::switch::Switch::new(ElementId::Name(
                         format!("ext-decl-key-{i}").into(),
                     ))
-                    .checked(enabled)
+                    .checked(reg.is_enabled(&b.ext_id, &b.command))
                     .on_click(move |checked: &bool, _, cx| {
                         use gpui_kit::BorrowAppContext as _;
-                        let on = *checked;
-                        let (eid, cmd) = (eid.clone(), cmd.clone());
+                        let (on, eid, cmd) = (*checked, eid.clone(), cmd.clone());
                         cx.update_global::<DeclarativeKeyRegistry, _>(|r, _| {
-                            r.toggle_binding(&eid, &cmd, on);
+                            r.toggle_binding(&eid, &cmd, on)
                         });
                     }),
                 )
                 .into_any_element()
         })
         .collect();
-    Some(
+    (!items.is_empty()).then(|| {
         v_flex()
             .w_full()
             .gap_1p5()
             .children(items)
-            .into_any_element(),
-    )
+            .into_any_element()
+    })
 }
 
 #[cfg(test)]

@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Отозвано",
   "settings.addons.perms.hosts_heading": "Разрешённые HTTPS-хосты",
   "settings.addons.perms.modal_title": "Разрешения {name}",
+  "settings.addons.perms.undo_heading": "Недавние изменения библиотеки",
   "settings.addons.picker.archive_prompt": "Выберите пакет, расширение или старую тему",
   "settings.addons.picker.folder_prompt": "Выберите папку пакета или расширения",
   "settings.addons.runtime.create": "Создать расширение",

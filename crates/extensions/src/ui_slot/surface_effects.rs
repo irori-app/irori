@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use super::{SurfaceTone, sanitize_clean_text};
+use super::{SurfaceTone, check_filters, id_ok, sanitize_clean_text};
 
 pub const MAX_EFFECTS: usize = 32;
 pub const MAX_SCHEDULES: usize = 8;
@@ -22,6 +22,11 @@ pub const MAX_EFFECT_ARGS_BYTES: usize = 64 * 1024;
 pub const MAX_EFFECT_BODY_BYTES: usize = 256 * 1024;
 pub const MAX_EFFECT_HEADERS: usize = 16;
 
+camel_struct! {
+    HttpEffect { request_id: String, method: String, url: String, headers: BTreeMap<String, String>, body: Option<String>, local: bool, redirect: Option<String> }
+    MoveDirEffect { move_id: String, src_handle: String, src_rel: String, dest_handle: String, dest_name: String, on_progress: Option<String>, on_done: String }
+}
+
 /// Declarative side-effect executed by the host outside the GPUI UI thread.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -30,19 +35,7 @@ pub const MAX_EFFECT_HEADERS: usize = 16;
     rename_all_fields = "camelCase"
 )]
 pub enum SurfaceEffect {
-    Http {
-        request_id: String,
-        method: String,
-        url: String,
-        #[serde(default)]
-        headers: BTreeMap<String, String>,
-        #[serde(default)]
-        body: Option<String>,
-        #[serde(default)]
-        local: bool,
-        #[serde(default)]
-        redirect: Option<String>,
-    },
+    Http(HttpEffect),
     PickFolder {
         pick_id: String,
         on_result: String,
@@ -90,24 +83,14 @@ pub enum SurfaceEffect {
         login_id: String,
         on_complete: String,
     },
-    MoveDir {
-        move_id: String,
-        src_handle: String,
-        src_rel: String,
-        dest_handle: String,
-        dest_name: String,
-        #[serde(default)]
-        on_progress: Option<String>,
-        on_done: String,
-    },
+    MoveDir(MoveDirEffect),
 }
 
 impl SurfaceEffect {
-    /// Whether this effect requires a direct user gesture (click/keypress).
     pub const fn needs_gesture(&self) -> bool {
         matches!(
             self,
-            Self::MoveDir { .. }
+            Self::MoveDir(_)
                 | Self::PickFolder { .. }
                 | Self::PickFile { .. }
                 | Self::AuthWebSignIn { .. }
@@ -120,17 +103,6 @@ impl SurfaceEffect {
     }
 }
 
-fn id_ok(what: &str, v: &str) -> Result<()> {
-    ensure!(
-        !v.is_empty()
-            && v.len() <= 128
-            && v.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')),
-        "effect: {what} is not a valid identifier"
-    );
-    Ok(())
-}
-
 fn json_ok(what: &str, v: &Value, max: usize) -> Result<()> {
     ensure!(
         serde_json::to_vec(v)?.len() <= max,
@@ -138,46 +110,39 @@ fn json_ok(what: &str, v: &Value, max: usize) -> Result<()> {
     );
     Ok(())
 }
+fn non_empty_clean(what: &str, s: &str, max: usize) -> Result<()> {
+    ensure!(!s.trim().is_empty(), "effect: {what} is empty");
+    sanitize_clean_text(what, s, max, false).map(|_| ())
+}
 
-fn check_http(
-    request_id: &str,
-    method: &str,
-    url: &str,
-    headers: &BTreeMap<String, String>,
-    body: Option<&str>,
-    local: bool,
-    redirect: Option<&str>,
-) -> Result<()> {
-    id_ok("requestId", request_id)?;
+fn check_http(h: &HttpEffect) -> Result<()> {
+    id_ok("requestId", &h.request_id)?;
+    let parsed =
+        Url::parse(&h.url).map_err(|e| anyhow::anyhow!("effect: invalid HTTP URL: {e}"))?;
+    let scheme_ok = parsed.scheme() == "https" || (h.local && parsed.scheme() == "http");
     ensure!(
-        redirect.is_none_or(|m| matches!(m, "follow" | "manual")),
-        "effect: invalid redirect"
-    );
-    ensure!(
-        matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"),
-        "effect: unsupported HTTP method"
-    );
-    ensure!(
-        url.chars().count() <= 2048 && !url.chars().any(|c| c.is_control() || c.is_whitespace()),
-        "effect: invalid HTTP URL"
-    );
-    let parsed = Url::parse(url).map_err(|e| anyhow::anyhow!("effect: invalid HTTP URL: {e}"))?;
-    let scheme_ok = parsed.scheme() == "https" || (local && parsed.scheme() == "http");
-    ensure!(
-        scheme_ok
+        h.redirect
+            .as_deref()
+            .is_none_or(|m| matches!(m, "follow" | "manual"))
+            && matches!(
+                h.method.as_str(),
+                "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"
+            )
+            && h.url.chars().count() <= 2048
+            && !h.url.chars().any(|c| c.is_control() || c.is_whitespace())
+            && scheme_ok
             && parsed.host_str().is_some()
             && parsed.username().is_empty()
-            && parsed.password().is_none(),
-        "effect: disallowed HTTP URL"
+            && parsed.password().is_none()
+            && h.headers.len() <= MAX_EFFECT_HEADERS
+            && h.body
+                .as_deref()
+                .is_none_or(|b| b.len() <= MAX_EFFECT_BODY_BYTES),
+        "effect: disallowed HTTP parameters"
     );
-    ensure!(
-        headers.len() <= MAX_EFFECT_HEADERS,
-        "effect: too many HTTP headers"
-    );
-    for (k, v) in headers {
+    for (k, v) in &h.headers {
         ensure!(
-            !k.is_empty()
-                && k.len() <= 64
+            (1..=64).contains(&k.len())
                 && k.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
                 && v.len() <= 1024
@@ -185,14 +150,9 @@ fn check_http(
             "effect: invalid HTTP header `{k}`"
         );
     }
-    ensure!(
-        body.is_none_or(|b| b.len() <= MAX_EFFECT_BODY_BYTES),
-        "effect: HTTP body too large"
-    );
     Ok(())
 }
 
-/// Validate every effect returned by a single surface frame.
 pub(crate) fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
     ensure!(
         effects.len() <= MAX_EFFECTS,
@@ -201,28 +161,14 @@ pub(crate) fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
     let (mut sched, mut jobs, mut moves) = (0usize, 0usize, 0usize);
     for effect in effects {
         match effect {
-            SurfaceEffect::Http {
-                request_id,
-                method,
-                url,
-                headers,
-                body,
-                local,
-                redirect,
+            SurfaceEffect::Http(h) => check_http(h)?,
+            SurfaceEffect::PickFolder { pick_id, on_result }
+            | SurfaceEffect::AuthWebSignIn {
+                login_id: pick_id,
+                on_complete: on_result,
             } => {
-                check_http(
-                    request_id,
-                    method,
-                    url,
-                    headers,
-                    body.as_deref(),
-                    *local,
-                    redirect.as_deref(),
-                )?;
-            }
-            SurfaceEffect::PickFolder { pick_id, on_result } => {
-                id_ok("pickId", pick_id)?;
-                id_ok("onResult", on_result)?;
+                id_ok("id", pick_id)?;
+                id_ok("callback", on_result)?;
             }
             SurfaceEffect::PickFile {
                 pick_id,
@@ -231,23 +177,15 @@ pub(crate) fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
             } => {
                 id_ok("pickId", pick_id)?;
                 id_ok("onResult", on_result)?;
-                ensure!(
-                    filters.len() <= 16
-                        && filters.iter().all(|f| (1..=10).contains(&f.len())
-                            && f.bytes().all(|b| b.is_ascii_alphanumeric())),
-                    "effect: invalid pickFile filters"
-                );
+                ensure!(check_filters(filters), "effect: invalid pickFile filters");
             }
             SurfaceEffect::Schedule { delay_ms, action } => {
                 sched += 1;
-                ensure!(
-                    sched <= MAX_SCHEDULES,
-                    "effect: more than {MAX_SCHEDULES} schedules"
-                );
                 id_ok("action", action)?;
                 ensure!(
-                    (MIN_SCHEDULE_MS..=MAX_SCHEDULE_MS).contains(delay_ms),
-                    "effect: schedule delayMs out of bounds"
+                    sched <= MAX_SCHEDULES
+                        && (MIN_SCHEDULE_MS..=MAX_SCHEDULE_MS).contains(delay_ms),
+                    "effect: invalid schedule"
                 );
             }
             SurfaceEffect::StartJob {
@@ -262,69 +200,43 @@ pub(crate) fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
                 json_ok("startJob.args", args, MAX_EFFECT_ARGS_BYTES)?;
             }
             SurfaceEffect::Toast { message, .. } => {
-                ensure!(!message.trim().is_empty(), "effect: toast message is empty");
-                sanitize_clean_text("toast.message", message, MAX_TOAST_CHARS, false)?;
+                non_empty_clean("toast.message", message, MAX_TOAST_CHARS)?
             }
             SurfaceEffect::Close => {}
             SurfaceEffect::Navigate { route } => {
-                ensure!(!route.trim().is_empty(), "effect: navigate route is empty");
-                sanitize_clean_text("navigate.route", route, MAX_ROUTE_CHARS, false)?;
+                non_empty_clean("navigate.route", route, MAX_ROUTE_CHARS)?
             }
             SurfaceEffect::OpenMetadataEditor { game_key }
             | SurfaceEffect::OpenCovers { game_key }
             | SurfaceEffect::OpenGameSettings { game_key } => {
-                ensure!(!game_key.trim().is_empty(), "effect: gameKey is empty");
-                sanitize_clean_text("gameKey", game_key, 256, false)?;
+                non_empty_clean("gameKey", game_key, 256)?
             }
             SurfaceEffect::OpenSurface { surface, args } => {
                 id_ok("surface", surface)?;
                 json_ok("openSurface.args", args, MAX_EFFECT_ARGS_BYTES)?;
             }
-            SurfaceEffect::AuthWebSignIn {
-                login_id,
-                on_complete,
-            } => {
-                id_ok("loginId", login_id)?;
-                id_ok("onComplete", on_complete)?;
-            }
-            SurfaceEffect::MoveDir {
-                move_id,
-                src_handle,
-                src_rel,
-                dest_handle,
-                dest_name,
-                on_progress,
-                on_done,
-            } => {
+            SurfaceEffect::MoveDir(m) => {
                 moves += 1;
-                ensure!(
-                    moves <= MAX_MOVES,
-                    "effect: more than {MAX_MOVES} moveDir effects"
-                );
+                ensure!(moves <= MAX_MOVES, "effect: more than {MAX_MOVES} moveDir");
                 for (k, v) in [
-                    ("moveId", move_id),
-                    ("srcHandle", src_handle),
-                    ("destHandle", dest_handle),
-                    ("onDone", on_done),
+                    ("moveId", &m.move_id),
+                    ("srcHandle", &m.src_handle),
+                    ("destHandle", &m.dest_handle),
+                    ("onDone", &m.on_done),
                 ] {
                     id_ok(k, v)?;
                 }
-                if let Some(p) = on_progress {
+                if let Some(p) = &m.on_progress {
                     id_ok("onProgress", p)?;
                 }
-                if src_rel.contains("..")
-                    || dest_name.contains("..")
-                    || dest_name.contains('/')
-                    || dest_name.contains('\\')
+                if m.src_rel.contains("..")
+                    || m.dest_name.contains("..")
+                    || m.dest_name.contains(['/', '\\'])
                 {
                     bail!("effect: moveDir paths must stay relative without traversal");
                 }
-                sanitize_clean_text("moveDir.srcRel", src_rel, 1024, false)?;
-                ensure!(
-                    !dest_name.trim().is_empty(),
-                    "effect: moveDir.destName is empty"
-                );
-                sanitize_clean_text("moveDir.destName", dest_name, 1024, false)?;
+                sanitize_clean_text("moveDir.srcRel", &m.src_rel, 1024, false)?;
+                non_empty_clean("moveDir.destName", &m.dest_name, 1024)?;
             }
         }
     }

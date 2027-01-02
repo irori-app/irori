@@ -167,26 +167,14 @@ pub fn slot_icon(slot: PackSlotKind) -> IconName {
 /// Responsive column count for the 6-slot visual picker across narrow
 /// (`960x600`), `16:10` Steam Deck (`1280x800`), `16:9`, `21:9`, and `32:9`.
 pub fn slot_grid_columns(viewport_width_rems: f32) -> u16 {
-    if viewport_width_rems < 46.0 {
-        1
-    } else if viewport_width_rems < 88.0 {
-        2
-    } else {
-        3
-    }
+    1 + u16::from(viewport_width_rems >= 46.0) + u16::from(viewport_width_rems >= 88.0)
 }
 
 /// Responsive column count for installed pack cards.
 pub fn pack_cards_columns(viewport_width_rems: f32) -> u16 {
-    if viewport_width_rems < 46.0 {
-        1
-    } else if viewport_width_rems < 80.0 {
-        2
-    } else if viewport_width_rems < 112.0 {
-        3
-    } else {
-        4
-    }
+    1 + u16::from(viewport_width_rems >= 46.0)
+        + u16::from(viewport_width_rems >= 80.0)
+        + u16::from(viewport_width_rems >= 112.0)
 }
 
 /// Visible window width in `rem` (subtracting Linux CSD shadow via `visible_size`).
@@ -289,24 +277,20 @@ pub fn open_pack_uninstall_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let spec = ConfirmModalSpec::new(
-        "addons-uninstall-pack",
-        IconName::Trash,
-        t_args(
-            "settings.addons.uninstall.pack_title",
-            &[("name", &pack_name)],
-        ),
-        t_args(
-            "settings.addons.uninstall.pack_body",
-            &[("name", &pack_name)],
-        ),
-        t("settings.addons.uninstall.cancel"),
-        t("settings.addons.uninstall.confirm"),
-    )
-    .danger(true);
-
     open_confirm_modal(
-        spec,
+        ConfirmModalSpec::destructive(
+            "addons-uninstall-pack",
+            t_args(
+                "settings.addons.uninstall.pack_title",
+                &[("name", &pack_name)],
+            ),
+            t_args(
+                "settings.addons.uninstall.pack_body",
+                &[("name", &pack_name)],
+            ),
+            t("settings.addons.uninstall.cancel"),
+            t("settings.addons.uninstall.confirm"),
+        ),
         Rc::new(move |window, cx| on_confirm(pack_id.clone(), pack_name.clone(), window, cx)),
         window,
         cx,

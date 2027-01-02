@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "İptal edildi",
   "settings.addons.perms.hosts_heading": "İzinli HTTPS sunucuları",
   "settings.addons.perms.modal_title": "{name} izinleri",
+  "settings.addons.perms.undo_heading": "Son kütüphane düzenlemeleri",
   "settings.addons.picker.archive_prompt": "Paket, uzantı veya eski tema seçin",
   "settings.addons.picker.folder_prompt": "Paket veya uzantı klasörü seçin",
   "settings.addons.runtime.create": "Eklenti oluştur",

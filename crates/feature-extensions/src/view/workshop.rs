@@ -198,14 +198,14 @@ pub(super) fn open_studio(
         },
         Rc::new(move |_, _| view.clone().into_any_element()),
         Some(Rc::new(|_, cx| {
-            let close = CapsuleBtn::outline("studio-close", t("settings.addons.action.close"))
-                .debug("studio-close")
-                .on_press(|_, w, cx| w.close_dialog(cx));
             modal_footer(
                 None,
                 vec![
                     crate::help::button(crate::help::Topic::Badge),
-                    close.into_any_element(),
+                    irori_ui::components::close_modal_button(
+                        "studio-close",
+                        t("settings.addons.action.close"),
+                    ),
                 ],
                 cx,
             )
@@ -408,12 +408,8 @@ impl Render for Studio {
                             Kind::StoreAdapter => "store-adapter",
                             Kind::General => "general",
                         };
-                        let args = [
-                            "ai-context".to_owned(),
-                            "--kind".to_owned(),
-                            kind.to_owned(),
-                        ];
-                        if let Ok(out) = dx::run_ext_cli(&args)
+                        if let Ok(out) =
+                            dx::run_ext_cli(&["ai-context".into(), "--kind".into(), kind.into()])
                             && !out.stdout.is_empty()
                         {
                             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(out.stdout));

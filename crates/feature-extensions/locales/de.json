@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Widerrufen",
   "settings.addons.perms.hosts_heading": "Erlaubte HTTPS-Hosts",
   "settings.addons.perms.modal_title": "Berechtigungen: {name}",
+  "settings.addons.perms.undo_heading": "Letzte Bibliotheksänderungen",
   "settings.addons.picker.archive_prompt": "Paket, Erweiterung oder altes Design auswählen",
   "settings.addons.picker.folder_prompt": "Paket- oder Erweiterungsordner auswählen",
   "settings.addons.runtime.create": "Erweiterung erstellen",

@@ -1,6 +1,5 @@
-//! Headless policy, privacy, and zero-cost evaluation helpers for extension
-//! desktop/Big Screen hooks (`game_fields`, `ui.view/set_view/run_action`,
-//! `app.info`, `replaces`, `hide`, and `moments` preflight).
+//! Headless policy, privacy, live `PublishedDataStore` sync, and zero-cost
+//! evaluation helpers for extension desktop/Big Screen hooks.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -39,21 +38,11 @@ pub(crate) struct ResolvedGameField {
 }
 
 fn format_grouped_i64(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + usize::from(n < 0));
-    if n < 0 {
-        out.push('-');
-    }
-    for (idx, ch) in digits.chars().enumerate() {
-        if idx > 0 && (digits.len() - idx).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
+    let abs = irori_ui::i18n::format_int(n.unsigned_abs());
+    if n < 0 { format!("-{abs}") } else { abs }
 }
 
-fn truthy(v: &Value) -> bool {
+pub(super) fn is_truthy(v: &Value) -> bool {
     match v {
         Value::Bool(b) => *b,
         Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
@@ -70,33 +59,32 @@ pub(crate) fn resolve_game_fields(
     specs
         .iter()
         .filter(|s| s.surface == surface_filter || s.surface == "both")
-        .filter_map(|spec| {
-            let ext = ext_data.get(&spec.ext_id)?;
-            let value = match ext.get(&spec.data_key)? {
+        .filter_map(|s| {
+            let ext = ext_data.get(&s.ext_id)?;
+            let value = match ext.get(&s.data_key)? {
                 Value::Null | Value::Array(_) | Value::Object(_) => return None,
                 Value::Bool(b) => b.to_string(),
-                Value::Number(n) => match (spec.format.as_deref(), n.as_i64()) {
+                Value::Number(n) => match (s.format.as_deref(), n.as_i64()) {
                     (Some("grouped"), Some(i)) => format_grouped_i64(i),
                     _ => n.to_string(),
                 },
-                Value::String(s) => {
-                    let clean = sanitize_clean_text("game_field", s, 120, false).ok()?;
-                    (!clean.trim().is_empty()).then_some(clean)?
-                }
+                Value::String(raw) => sanitize_clean_text("game_field", raw, 120, false)
+                    .ok()
+                    .filter(|c| !c.trim().is_empty())?,
             };
-            let tooltip = spec
+            let tooltip = s
                 .tooltip_from
                 .as_deref()
                 .and_then(|tk| ext.get(tk)?.as_str())
-                .and_then(|s| sanitize_clean_text("game_field.tooltip", s, 240, false).ok());
+                .and_then(|raw| sanitize_clean_text("game_field.tooltip", raw, 240, false).ok());
             Some(ResolvedGameField {
-                ext_id: spec.ext_id.clone(),
-                id: spec.id.clone(),
-                label: spec.label.clone(),
+                ext_id: s.ext_id.clone(),
+                id: s.id.clone(),
+                label: s.label.clone(),
                 value,
                 tooltip,
-                tone: spec.tone.clone(),
-                command: spec.command.clone(),
+                tone: s.tone.clone(),
+                command: s.command.clone(),
             })
         })
         .take(MAX_GAME_FIELDS)
@@ -131,13 +119,93 @@ pub(super) fn render_game_field_rows(
         .collect()
 }
 
+type ExtScopeMap = BTreeMap<String, BTreeMap<String, Value>>;
+
 #[derive(Default, Clone)]
 pub(crate) struct GameFieldsGlobal {
     pub specs: Vec<GameFieldSpec>,
-    pub game_data: BTreeMap<String, BTreeMap<String, BTreeMap<String, Value>>>,
+    pub game_data: BTreeMap<String, ExtScopeMap>,
+    pub last_ver: (u64, u64, u64),
+}
+impl gpui_kit::Global for GameFieldsGlobal {}
+
+fn put_val(m: &mut ExtScopeMap, ext_id: &str, key: &str, val: Value) {
+    m.entry(ext_id.to_owned())
+        .or_default()
+        .insert(key.to_owned(), val);
 }
 
-impl gpui_kit::Global for GameFieldsGlobal {}
+/// O(1) epoch-checked sync from [`irori_extensions::PublishedDataStore`] and
+/// public `ext_collections` into `GameFieldsGlobal` and Theme v2 `ExtDataGlobal`.
+pub(crate) fn sync_published_data(cx: &mut gpui_kit::App) {
+    if cx.try_global::<irori_ui::state::AppState>().is_none() {
+        return;
+    }
+    let b = irori_ui::backend(cx);
+    if b.ext_host.is_suppressed() {
+        irori_ui_widgets::v2_runtime::set_ext_data(std::sync::Arc::default(), cx);
+        return;
+    }
+    let caps = b.ext_host.host_capabilities();
+    let (coll_rev, colls) = crate::ext_collections::current_with_rev(cx);
+    let ver = (
+        caps.as_ref().map_or(0, |c| c.data_store().epoch()),
+        b.ext_host.extension_revision(),
+        coll_rev,
+    );
+    if cx
+        .try_global::<GameFieldsGlobal>()
+        .is_some_and(|g| g.last_ver == ver)
+    {
+        return;
+    }
+    let (mut v2_global, mut game_data) =
+        (ExtScopeMap::new(), BTreeMap::<String, ExtScopeMap>::new());
+    if let Some(store) = caps.as_ref().map(|c| c.data_store()) {
+        for m in b.ext_host.enabled_manifests() {
+            for spec in &m.permissions.data {
+                if spec.scope == irori_addon_options::DataScope::Global {
+                    if let Some(v) = store.read_global(&m.id, &spec.key) {
+                        put_val(&mut v2_global, &m.id, &spec.key, v);
+                    }
+                } else {
+                    for (gk, v) in store.read_game_map(&m.id, &spec.key) {
+                        put_val(game_data.entry(gk).or_default(), &m.id, &spec.key, v);
+                    }
+                }
+            }
+        }
+    }
+    for c in colls.iter().filter(|c| c.public) {
+        if let Some(v) = c
+            .value
+            .as_ref()
+            .map(|s| Value::String(s.clone()))
+            .or_else(|| c.metric.map(Value::from))
+        {
+            put_val(&mut v2_global, &c.ext_id, &c.id, v);
+        }
+        for (gk, val) in &c.values {
+            put_val(
+                game_data.entry(gk.clone()).or_default(),
+                &c.ext_id,
+                &c.id,
+                Value::String(val.clone()),
+            );
+        }
+    }
+    game_data.insert("__global__".to_owned(), v2_global.clone());
+    irori_ui_widgets::v2_runtime::set_ext_data(std::sync::Arc::new(v2_global), cx);
+    let specs = cx
+        .try_global::<GameFieldsGlobal>()
+        .map(|g| g.specs.clone())
+        .unwrap_or_default();
+    cx.set_global(GameFieldsGlobal {
+        specs,
+        game_data,
+        last_ver: ver,
+    });
+}
 
 fn own_or_native(caller: &str, val: Option<&str>, owner: Option<&str>) -> Value {
     match (val, owner) {
@@ -148,18 +216,18 @@ fn own_or_native(caller: &str, val: Option<&str>, owner: Option<&str>) -> Value 
 }
 
 pub(crate) fn sanitize_view_for_ext(
-    caller_ext_id: &str,
-    view_mode: &str,
-    active_sort: Option<&str>,
-    active_sort_owner: Option<&str>,
-    active_filter: Option<&str>,
-    active_filter_owner: Option<&str>,
+    caller: &str,
+    mode: &str,
+    sort: Option<&str>,
+    sort_owner: Option<&str>,
+    filter: Option<&str>,
+    filter_owner: Option<&str>,
     selected_count: usize,
 ) -> Value {
     serde_json::json!({
-        "mode": view_mode,
-        "sort": own_or_native(caller_ext_id, active_sort, active_sort_owner),
-        "filter": own_or_native(caller_ext_id, active_filter, active_filter_owner),
+        "mode": mode,
+        "sort": own_or_native(caller, sort, sort_owner),
+        "filter": own_or_native(caller, filter, filter_owner),
         "selectedCount": selected_count,
     })
 }
@@ -200,19 +268,12 @@ pub(crate) struct AppInfoSnapshot<'a> {
     pub active_ext_route_owner: Option<&'a str>,
 }
 
-pub(crate) fn build_sanitized_app_info(caller_ext_id: &str, snap: &AppInfoSnapshot<'_>) -> Value {
-    let safe_route = match snap.active_ext_route_owner {
-        Some(owner) if owner != caller_ext_id => "extension",
+pub(crate) fn build_sanitized_app_info(caller: &str, snap: &AppInfoSnapshot<'_>) -> Value {
+    let route = match snap.active_ext_route_owner {
+        Some(owner) if owner != caller => "extension",
         _ => snap.active_route,
     };
-    serde_json::json!({
-        "version": snap.version,
-        "language": snap.language,
-        "mode": snap.mode,
-        "scheme": snap.scheme,
-        "os": snap.os,
-        "route": safe_route,
-    })
+    serde_json::json!({ "version": snap.version, "language": snap.language, "mode": snap.mode, "scheme": snap.scheme, "os": snap.os, "route": route })
 }
 
 pub(crate) fn may_hide_surface(target: &str, user_recovered: &HashSet<String>) -> bool {
@@ -237,26 +298,26 @@ pub(crate) struct MomentCandidate {
 
 pub(crate) fn preflight_moments(
     candidates: &[MomentCandidate],
-    enabled_extensions: &HashSet<String>,
-    ext_settings: &BTreeMap<String, BTreeMap<String, Value>>,
+    enabled: &HashSet<String>,
+    settings: &BTreeMap<String, BTreeMap<String, Value>>,
     trigger: &str,
-    current_mode: &str,
+    mode: &str,
     safe_mode: bool,
 ) -> Vec<MomentCandidate> {
-    if safe_mode || enabled_extensions.is_empty() {
+    if safe_mode || enabled.is_empty() {
         return Vec::new();
     }
     candidates
         .iter()
         .filter(|m| {
-            enabled_extensions.contains(&m.ext_id)
+            enabled.contains(&m.ext_id)
                 && m.on == trigger
-                && (m.modes.is_empty() || m.modes.iter().any(|md| md == current_mode))
+                && (m.modes.is_empty() || m.modes.iter().any(|md| md == mode))
                 && m.when_setting.as_deref().is_none_or(|k| {
-                    ext_settings
+                    settings
                         .get(&m.ext_id)
                         .and_then(|s| s.get(k))
-                        .is_some_and(truthy)
+                        .is_some_and(is_truthy)
                 })
         })
         .cloned()
@@ -310,22 +371,17 @@ pub(crate) fn handle_desk_policy(
                 },
             ))
         }
-        "hide.check" => {
-            let empty = HashSet::new();
-            let rec = cx
-                .try_global::<HiddenSurfacesGlobal>()
-                .map_or(&empty, |g| &g.recovered);
-            Ok(Value::Bool(may_hide_surface(
-                s("target").unwrap_or(""),
-                rec,
-            )))
-        }
+        "hide.check" => Ok(Value::Bool(may_hide_surface(
+            s("target").unwrap_or(""),
+            cx.try_global::<HiddenSurfacesGlobal>()
+                .map_or(&HashSet::new(), |g| &g.recovered),
+        ))),
         "replace.check" => Ok(Value::Bool(is_authorized_replacement(
             s("target").unwrap_or(""),
         ))),
         "moments.preflight" => {
             let b = irori_ui::backend(cx);
-            let enabled: HashSet<String> = b
+            let enabled = b
                 .settings
                 .app()
                 .enabled_extensions
@@ -339,16 +395,17 @@ pub(crate) fn handle_desk_policy(
                 modes: Vec::new(),
                 when_setting: s("whenSetting").map(str::to_owned),
             };
-            let ok = !preflight_moments(
-                &[cand],
-                &enabled,
-                &BTreeMap::new(),
-                "boot",
-                "desktop",
-                b.ext_host.is_suppressed(),
-            )
-            .is_empty();
-            Ok(Value::Bool(ok))
+            Ok(Value::Bool(
+                !preflight_moments(
+                    &[cand],
+                    &enabled,
+                    &BTreeMap::new(),
+                    "boot",
+                    "desktop",
+                    b.ext_host.is_suppressed(),
+                )
+                .is_empty(),
+            ))
         }
         _ => Ok(Value::Null),
     }
@@ -359,19 +416,13 @@ pub(crate) struct HiddenSurfacesGlobal {
     pub hidden: HashSet<String>,
     pub recovered: HashSet<String>,
 }
-
 impl gpui_kit::Global for HiddenSurfacesGlobal {}
 
 pub(crate) fn render_hidden_recovery_banner(cx: &gpui_kit::App) -> Option<gpui_kit::AnyElement> {
-    use gpui_kit::{BorrowAppContext as _, IntoElement as _, ParentElement as _, Styled as _};
+    use gpui_kit::{BorrowAppContext as _, IntoElement as _};
     use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, PillTone, status_banner};
     let g = cx.try_global::<HiddenSurfacesGlobal>()?;
-    let active: usize = g
-        .hidden
-        .iter()
-        .filter(|t| may_hide_surface(t, &g.recovered))
-        .count();
-    if active == 0 {
+    if !g.hidden.iter().any(|t| may_hide_surface(t, &g.recovered)) {
         return None;
     }
     let btn = CapsuleBtn::outline(
@@ -380,26 +431,18 @@ pub(crate) fn render_hidden_recovery_banner(cx: &gpui_kit::App) -> Option<gpui_k
     )
     .on_press(|_, _, cx| {
         cx.update_global::<HiddenSurfacesGlobal, _>(|g, _| {
-            g.recovered.extend(g.hidden.iter().cloned());
+            g.recovered.extend(g.hidden.iter().cloned())
         });
         cx.refresh_windows();
     });
-    Some(
-        gpui_kit::component::h_flex()
-            .w_full()
-            .items_center()
-            .gap_2()
-            .child(status_banner(
-                "addons-hidden-surfaces-banner".into(),
-                gpui_kit::assets::IconName::Eye,
-                PillTone::Info,
-                irori_ui::i18n::t("settings.addons.packs.reset_done"),
-                None,
-                cx,
-            ))
-            .child(btn)
-            .into_any_element(),
-    )
+    Some(status_banner(
+        "addons-hidden-surfaces-banner".into(),
+        gpui_kit::assets::IconName::Eye,
+        PillTone::Info,
+        irori_ui::i18n::t("settings.addons.packs.reset_done"),
+        Some(btn.into_any_element()),
+        cx,
+    ))
 }
 
 #[cfg(test)]

@@ -86,47 +86,14 @@ fn matches(task: &str, entry: Edition, caption: &str) -> bool {
             "release notes news updates notícias noticias novidades atualizações atualizacoes github"
         }
     };
+    const STOPWORDS: &str = "os as de dos da que eu para meus jogos jogo the my games game i have ve to an a and e com ainda não nao em ver find show me played";
     let index = format!("{} {} {caption} {words}", entry.name, entry.id).to_lowercase();
     let mut meaningful = false;
     for word in task
         .split(|c: char| !c.is_alphanumeric())
         .filter(|s| !s.is_empty())
     {
-        if matches!(
-            word,
-            "os" | "as"
-                | "de"
-                | "dos"
-                | "da"
-                | "que"
-                | "eu"
-                | "para"
-                | "meus"
-                | "jogos"
-                | "jogo"
-                | "the"
-                | "my"
-                | "games"
-                | "game"
-                | "i"
-                | "have"
-                | "ve"
-                | "to"
-                | "an"
-                | "a"
-                | "and"
-                | "e"
-                | "com"
-                | "ainda"
-                | "não"
-                | "nao"
-                | "em"
-                | "ver"
-                | "find"
-                | "show"
-                | "me"
-                | "played"
-        ) {
+        if STOPWORDS.split_ascii_whitespace().any(|w| w == word) {
             continue;
         }
         meaningful = true;

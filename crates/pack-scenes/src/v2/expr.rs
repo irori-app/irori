@@ -345,29 +345,21 @@ pub fn expand_template(template: &str, ctx: &EvalContext<'_>) -> String {
     }
     let mut out = String::with_capacity(template.len().min(MAX_OUT));
     let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        let Some(prefix) = rest.get(..open) else {
-            break;
-        };
+    while let Some((prefix, after_open)) = rest.split_once('{') {
         out.push_str(prefix);
-        let Some(after_open) = rest.get(open + 1..) else {
-            break;
-        };
-        let Some(close) = after_open.find('}') else {
+        let Some((raw_tok, tail)) = after_open.split_once('}') else {
             out.push('{');
-            out.push_str(after_open);
-            rest = "";
+            rest = after_open;
             break;
         };
-        let token = after_open.get(..close).unwrap_or_default().trim();
-        let (path, fmt) = match token.split_once('|') {
-            Some((p, f)) => (p.trim(), Some(f.trim())),
-            None => (token, None),
-        };
+        let (path, fmt) = raw_tok
+            .trim()
+            .split_once('|')
+            .map_or((raw_tok.trim(), None), |(p, f)| (p.trim(), Some(f.trim())));
         if let Ok(field) = FieldRef::parse(path) {
             out.push_str(&ctx.resolve(&field).format_with(fmt));
         }
-        rest = after_open.get(close + 1..).unwrap_or_default();
+        rest = tail;
         if out.len() >= MAX_OUT {
             break;
         }

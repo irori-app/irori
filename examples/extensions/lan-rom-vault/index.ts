@@ -1,6 +1,6 @@
 /// <reference path="../../../crates/extensions/src/irori.d.ts" />
 // LAN ROM Vault: offline-safe store adapter demonstrating local/NAS ROM
-// catalog integration with emulator launch profiles and SHA-256 verification.
+// catalog integration with irori.html.parse HTML scraping and ROM entries.
 
 interface VaultEntry {
   app_name: string;
@@ -9,20 +9,22 @@ interface VaultEntry {
   installable: boolean;
 }
 
-const SAMPLE_VAULT: VaultEntry[] = [
-  {
-    app_name: "snes-chrono",
-    title: "Chrono Vault Demo",
-    genres: ["RPG", "Retro"],
+const SAMPLE_HTML = `
+  <ul class="roms">
+    <li data-id="snes-chrono" data-genre="RPG">Chrono Vault Demo</li>
+    <li data-id="gba-lantern" data-genre="Strategy">Lantern Tactics Demo</li>
+  </ul>
+`;
+
+function parseCatalog(html: string): VaultEntry[] {
+  const doc = irori.html.parse(html);
+  return doc.all("li[data-id]").map((el) => ({
+    app_name: el.attr("data-id") ?? "rom-unknown",
+    title: el.text().trim(),
+    genres: [el.attr("data-genre") ?? "Retro", "Retro"],
     installable: true,
-  },
-  {
-    app_name: "gba-lantern",
-    title: "Lantern Tactics Demo",
-    genres: ["Strategy", "Retro"],
-    installable: true,
-  },
-];
+  }));
+}
 
 irori.registerHook("store.descriptor", () => ({
   display_name: "LAN ROM Vault",
@@ -34,4 +36,4 @@ irori.registerHook("store.descriptor", () => ({
   refreshes_offline: true,
 }));
 
-irori.registerHook("store.games", () => SAMPLE_VAULT);
+irori.registerHook("store.games", () => parseCatalog(SAMPLE_HTML));

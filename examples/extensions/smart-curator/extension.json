@@ -9,7 +9,8 @@
   "events": [
     "collection.filter",
     "ui.slot",
-    "ui.action"
+    "ui.action",
+    "ui.surface"
   ],
   "permissions": {
     "library_read": true,

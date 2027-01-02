@@ -204,6 +204,9 @@ fn is_annotation(toks: &[Tok], idx: usize, optional: bool) -> bool {
     if name.text == ")" {
         return !optional && looks_like_return_type(toks, idx + 1);
     }
+    if matches!(name.text.as_str(), "}" | "]") {
+        return !optional && inside_fn_params(toks, pos);
+    }
     if name.kind != TokKind::Ident {
         return false;
     }
@@ -253,12 +256,23 @@ fn looks_like_return_type(toks: &[Tok], start: usize) -> bool {
 }
 
 fn inside_fn_params(toks: &[Tok], ident_idx: usize) -> bool {
-    let mut depth = 0usize;
+    let (mut depth, mut brace, mut bracket) = (0usize, 0usize, 0usize);
+    if let Some(tok) = toks.get(ident_idx) {
+        if tok.text == "}" {
+            brace = 1;
+        } else if tok.text == "]" {
+            bracket = 1;
+        }
+    }
     for (open, t) in before(toks, ident_idx) {
         match t.text.as_str() {
+            "}" => brace += 1,
+            "{" if brace > 0 => brace -= 1,
+            "]" => bracket += 1,
+            "[" if bracket > 0 => bracket -= 1,
             ")" => depth += 1,
             "(" if depth > 0 => depth -= 1,
-            "(" => {
+            "(" if brace == 0 && bracket == 0 => {
                 let mut previous = before(toks, open);
                 if let Some((_, name)) = previous.next()
                     && (name.text == "function"
@@ -268,10 +282,11 @@ fn inside_fn_params(toks: &[Tok], ident_idx: usize) -> bool {
                     return true;
                 }
                 // Arrow functions can start with a bare parameter list.
+                let mut p_depth = 0usize;
                 for (i, t) in toks.iter().enumerate().skip(open + 1) {
                     match t.text.as_str() {
-                        "(" => depth += 1,
-                        ")" if depth > 0 => depth -= 1,
+                        "(" => p_depth += 1,
+                        ")" if p_depth > 0 => p_depth -= 1,
                         ")" => {
                             return toks
                                 .get(skip_ws(toks, i + 1))
@@ -282,7 +297,7 @@ fn inside_fn_params(toks: &[Tok], ident_idx: usize) -> bool {
                 }
                 return false;
             }
-            "{" | ";" => return false,
+            "{" | ";" if brace == 0 && bracket == 0 => return false,
             _ => {}
         }
     }
@@ -311,7 +326,10 @@ fn skip(toks: &[Tok], mut i: usize, mode: Skip, out: &mut String) -> usize {
         if mode == Skip::Type
             && top
             && consumed
-            && matches!(text, "=" | "," | ")" | ";" | "=>" | "]" | "}" | "{")
+            && matches!(
+                text,
+                "=" | "," | ")" | ";" | "=>" | "]" | "}" | "{" | "as" | "satisfies"
+            )
         {
             break;
         }

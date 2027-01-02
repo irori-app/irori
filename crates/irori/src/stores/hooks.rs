@@ -311,6 +311,7 @@ fn manage_hooks(_backend: &irori_services::Backend) -> Hooks {
 
 #[cfg(feature = "feature-extensions")]
 fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHooks {
+    irori_extensions_ui::bind_host_capabilities(&backend.ext_host);
     let arm_b = backend.clone();
     let clear_b = backend.clone();
     #[cfg(feature = "services-media-tuning")]

@@ -50,6 +50,23 @@ pub fn init(cx: &mut App) {
     irori_ui::theme_registry::register::<model::AddonsTab>(cx);
 }
 
+/// Wire live extension host callbacks (`settings_resolver`) onto `ext_host`.
+pub fn bind_host_capabilities(ext_host: &Arc<irori_extensions::ExtHostManager>) {
+    if let Some(caps) = ext_host.host_capabilities() {
+        let host = Arc::clone(ext_host);
+        caps.set_settings_resolver(Arc::new(move |ext_id| {
+            let key = irori_extensions::WorkerKey::default_slot(ext_id);
+            let Some(m) = host.registered_manifest(&key) else {
+                return Default::default();
+            };
+            m.options
+                .as_deref()
+                .and_then(|s| host.load_options(&m).ok().map(|sel| sel.values(s)))
+                .unwrap_or_default()
+        }));
+    }
+}
+
 /// Build the [`AddonsHooks`] bundle wired into [`irori_ui::hooks::Hooks`] by
 /// `crates/irori`.
 pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {

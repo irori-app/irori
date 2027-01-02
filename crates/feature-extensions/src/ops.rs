@@ -225,6 +225,42 @@ pub(crate) async fn install_candidate(
     Ok(grant)
 }
 
+async fn activate_installed(
+    ext_id: &str,
+    is_store_adapter: bool,
+    backend: &Backend,
+    port: Option<ExtensionStoreBuilder>,
+) -> Result<()> {
+    let manifest = verified_manifest(ext_id, backend).await?;
+    backend.ext_host.reset_kill_switch(ext_id);
+    if is_store_adapter && !backend.ext_host.is_suppressed() {
+        register_installed_store(ext_id, backend, port).await?;
+    }
+    enable_in_settings(backend, ext_id, true);
+    backend.ext_host.index_installed_subscriptions(manifest);
+    Ok(())
+}
+
+async fn unregister_store_if_idle(
+    ext_id: &str,
+    is_store_adapter: bool,
+    backend: &Backend,
+) -> Result<Option<Vec<String>>> {
+    if is_store_adapter
+        && let Some(runner) = Runner::extension(ext_id)
+        && let UnregisterStoreResult::DeferredRunningGames(running) =
+            backend.stores_registry().unregister_store(&runner).await?
+    {
+        return Ok(Some(
+            running
+                .into_iter()
+                .map(|g| g.app_name.to_string())
+                .collect(),
+        ));
+    }
+    Ok(None)
+}
+
 /// Enable or disable an installed extension live.
 pub async fn toggle_extension(
     ext_id: String,
@@ -235,24 +271,10 @@ pub async fn toggle_extension(
 ) -> Result<ToggleOutcome> {
     let _edit = backend.ext_host.dev_edit().await;
     if enable {
-        let manifest = verified_manifest(&ext_id, &backend).await?;
-        backend.ext_host.reset_kill_switch(&ext_id);
-        if is_store_adapter && !backend.ext_host.is_suppressed() {
-            register_installed_store(&ext_id, &backend, port).await?;
-        }
-        enable_in_settings(&backend, &ext_id, true);
-        backend.ext_host.index_installed_subscriptions(manifest);
+        activate_installed(&ext_id, is_store_adapter, &backend, port).await?;
         Ok(ToggleOutcome::Enabled)
     } else {
-        if is_store_adapter
-            && let Some(runner) = Runner::extension(&ext_id)
-            && let UnregisterStoreResult::DeferredRunningGames(running) =
-                backend.stores_registry().unregister_store(&runner).await?
-        {
-            let names = running
-                .into_iter()
-                .map(|g| g.app_name.to_string())
-                .collect();
+        if let Some(names) = unregister_store_if_idle(&ext_id, is_store_adapter, &backend).await? {
             return Ok(ToggleOutcome::DeferredRunningGames(names));
         }
         enable_in_settings(&backend, &ext_id, false);
@@ -404,14 +426,7 @@ pub async fn reset_kill_switch(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<()> {
-    let manifest = verified_manifest(&ext_id, &backend).await?;
-    backend.ext_host.reset_kill_switch(&ext_id);
-    if is_store_adapter && !backend.ext_host.is_suppressed() {
-        register_installed_store(&ext_id, &backend, port).await?;
-    }
-    enable_in_settings(&backend, &ext_id, true);
-    backend.ext_host.index_installed_subscriptions(manifest);
-    Ok(())
+    activate_installed(&ext_id, is_store_adapter, &backend, port).await
 }
 
 /// Uninstall an extension cleanly via [`HostCapabilities::uninstall_extension`],
@@ -423,15 +438,7 @@ pub async fn uninstall_extension(
     backend: Backend,
 ) -> Result<ToggleOutcome> {
     let _edit = backend.ext_host.dev_edit().await;
-    if is_store_adapter
-        && let Some(runner) = Runner::extension(&ext_id)
-        && let UnregisterStoreResult::DeferredRunningGames(running) =
-            backend.stores_registry().unregister_store(&runner).await?
-    {
-        let names = running
-            .into_iter()
-            .map(|g| g.app_name.to_string())
-            .collect();
+    if let Some(names) = unregister_store_if_idle(&ext_id, is_store_adapter, &backend).await? {
         return Ok(ToggleOutcome::DeferredRunningGames(names));
     }
     let was_dev_session = backend.ext_host.dev_session_grant(&ext_id).is_some();

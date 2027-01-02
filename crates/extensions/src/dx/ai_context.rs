@@ -7,13 +7,20 @@ use serde_json::{Value, json};
 use super::{ExtCliOutput, ExtensionKind, flag_value, irori_d_ts};
 use crate::ui_slot::surface::surface_capabilities;
 
+const META_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ai_context_meta.json.zst"));
+
+fn push_unique(events: &mut Vec<&'static str>, ev: &'static str) {
+    if !events.contains(&ev) {
+        events.push(ev);
+    }
+}
+
 /// Infer minimal suggested manifest permissions and starter events from `kind`
 /// and a plain-language `goal` description.
 pub(crate) fn infer_minimal_manifest(kind: ExtensionKind, goal: &str) -> Value {
     let lower = goal.to_ascii_lowercase();
     let mut perms = serde_json::Map::new();
-    let mut events: Vec<&str> = Vec::new();
-
+    let mut events: Vec<&'static str> = Vec::new();
     match kind {
         ExtensionKind::General => {
             perms.insert("library_read".into(), json!(true));
@@ -36,41 +43,31 @@ pub(crate) fn infer_minimal_manifest(kind: ExtensionKind, goal: &str) -> Value {
             events.push("artwork.search");
         }
     }
-
-    if lower.contains("achievement") || lower.contains("trophy") || lower.contains("conquista") {
+    let has = |terms: &[&str]| terms.iter().any(|k| lower.contains(k));
+    if has(&["achievement", "trophy", "conquista"]) {
         perms.insert("achievements_read".into(), json!(true));
         perms.insert("achievements_write".into(), json!(true));
-        if !events.contains(&"game.started") {
-            events.push("game.started");
-        }
+        push_unique(&mut events, "game.started");
     }
-    if lower.contains("download") || lower.contains("queue") || lower.contains("pause") {
+    if has(&["download", "queue", "pause"]) {
         perms.insert("downloads_read".into(), json!(true));
         perms.insert("downloads_control".into(), json!(true));
     }
-    if lower.contains("launch") || lower.contains("veto") || lower.contains("before") {
+    if has(&["launch", "veto", "before"]) {
         perms.insert("pre_launch_hook".into(), json!(true));
-        if !events.contains(&"launch.before") {
-            events.push("launch.before");
-        }
+        push_unique(&mut events, "launch.before");
     }
-    if (lower.contains("wizard")
-        || lower.contains("dialog")
-        || lower.contains("surface")
-        || lower.contains("overlay"))
-        && !events.contains(&"ui.surface")
-    {
-        events.push("ui.surface");
+    if has(&["wizard", "dialog", "surface", "overlay"]) {
+        push_unique(&mut events, "ui.surface");
     }
-    if lower.contains("http") || lower.contains("api") || lower.contains("web") {
+    if has(&["http", "api", "web"]) {
         perms
             .entry("hosts")
             .or_insert_with(|| json!(["https://example.org"]));
     }
-    if lower.contains("save") || lower.contains("cache") || lower.contains("state") {
+    if has(&["save", "cache", "state"]) {
         perms.insert("kv".into(), json!(true));
     }
-
     json!({
         "$schema": "./extension-v1.schema.json",
         "manifest_version": 1,
@@ -86,32 +83,24 @@ pub(crate) fn infer_minimal_manifest(kind: ExtensionKind, goal: &str) -> Value {
 
 /// Generate a closed-loop AI authoring context packet (`--kind`, `--goal`, `--json`).
 pub(crate) fn build_ai_context(kind: ExtensionKind, goal: &str) -> Value {
-    let manifest = infer_minimal_manifest(kind, goal);
-    json!({
-        "schema": "irori.ext.ai_context.v1",
-        "api_version": "1",
-        "typescript_zero_node": true,
-        "kind": format!("{kind:?}"),
-        "goal": goal,
-        "suggested_manifest": manifest,
-        "security_invariants": [
-            "Default-deny permissions: declare only the minimum permissions required.",
-            "Never hardcode secrets or personal paths; use host.secrets or files.pick handles.",
-            "Return validated declarative UI nodes (depth <= 24, nodes <= 4000, state <= 256 KiB).",
-            "Interactive operations (files.pick, launch.start, ui.open_surface, set_view) require a user gesture.",
-            "Avoid control characters and invisible/bidi Unicode format characters in UI strings."
-        ],
-        "surfaces": surface_capabilities(),
-        "verification_commands": [
-            "irori ext check --hub <dir>",
-            "irori ext test --matrix <dir> --json"
-        ],
-        "sdk_dts": irori_d_ts()
-    })
+    let mut packet: Value = zstd::stream::decode_all(META_ZST)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({}));
+    if let Some(obj) = packet.as_object_mut() {
+        obj.insert("kind".into(), json!(format!("{kind:?}")));
+        obj.insert("goal".into(), json!(goal));
+        obj.insert(
+            "suggested_manifest".into(),
+            infer_minimal_manifest(kind, goal),
+        );
+        obj.insert("surfaces".into(), surface_capabilities());
+        obj.insert("sdk_dts".into(), json!(irori_d_ts()));
+    }
+    packet
 }
 
 pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
-    let json_mode = args.iter().any(|a| a == "--json");
     let kind = match flag_value(args, "--kind") {
         Some(raw) => raw.parse::<ExtensionKind>()?,
         None => ExtensionKind::default(),
@@ -120,7 +109,7 @@ pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
         .map(String::as_str)
         .unwrap_or("Build a sandboxed Irori extension");
     let packet = build_ai_context(kind, goal);
-    let stdout = if json_mode {
+    let stdout = if args.iter().any(|a| a == "--json") {
         format!("{}\n", serde_json::to_string_pretty(&packet)?)
     } else {
         format!(

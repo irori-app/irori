@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Cofnięto",
   "settings.addons.perms.hosts_heading": "Dozwolone hosty HTTPS",
   "settings.addons.perms.modal_title": "Uprawnienia: {name}",
+  "settings.addons.perms.undo_heading": "Ostatnie zmiany w bibliotece",
   "settings.addons.picker.archive_prompt": "Wybierz pakiet, rozszerzenie lub starszy motyw",
   "settings.addons.picker.folder_prompt": "Wybierz folder pakietu lub rozszerzenia",
   "settings.addons.runtime.create": "Utwórz rozszerzenie",

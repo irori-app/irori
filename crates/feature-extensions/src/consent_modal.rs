@@ -267,43 +267,58 @@ fn perm_row_with_new(
         .into_any_element()
 }
 
+pub(crate) fn extra_perm_entries(
+    perms: &irori_extensions::ExtensionPermissions,
+    include_peers: bool,
+) -> Vec<(IconName, SharedString)> {
+    let mut out = Vec::new();
+    if include_peers && !perms.peers.is_empty() {
+        out.push((
+            IconName::ExternalLink,
+            t_args(
+                "settings.addons.perm.peers",
+                &[("peers", &perms.peers.join(", "))],
+            ),
+        ));
+    }
+    if !perms.fs_read_roots.is_empty() {
+        out.push((
+            IconName::FolderOpen,
+            t_args(
+                "settings.addons.perm.fs_roots",
+                &[("roots", &perms.fs_read_roots.join(", "))],
+            ),
+        ));
+    }
+    if !perms.launch_uri_schemes.is_empty() {
+        out.push((
+            IconName::ExternalLink,
+            t_args(
+                "settings.addons.perm.uri_schemes",
+                &[("schemes", &perms.launch_uri_schemes.join(", "))],
+            ),
+        ));
+    }
+    if !perms.ui_slots.is_empty() {
+        out.push((
+            IconName::LayoutGrid,
+            t_args(
+                "settings.addons.perm.ui_slots",
+                &[("slots", &perms.ui_slots.join(", "))],
+            ),
+        ));
+    }
+    out
+}
+
 fn push_extra_perm_rows(
     rows: &mut Vec<AnyElement>,
     perms: &irori_extensions::ExtensionPermissions,
     include_peers: bool,
     cx: &App,
 ) {
-    if include_peers && !perms.peers.is_empty() {
-        let peers = perms.peers.join(", ");
-        rows.push(simple_perm_row(
-            IconName::ExternalLink,
-            t_args("settings.addons.perm.peers", &[("peers", &peers)]),
-            cx,
-        ));
-    }
-    if !perms.fs_read_roots.is_empty() {
-        let roots = perms.fs_read_roots.join(", ");
-        rows.push(simple_perm_row(
-            IconName::FolderOpen,
-            t_args("settings.addons.perm.fs_roots", &[("roots", &roots)]),
-            cx,
-        ));
-    }
-    if !perms.launch_uri_schemes.is_empty() {
-        let schemes = perms.launch_uri_schemes.join(", ");
-        rows.push(simple_perm_row(
-            IconName::ExternalLink,
-            t_args("settings.addons.perm.uri_schemes", &[("schemes", &schemes)]),
-            cx,
-        ));
-    }
-    if !perms.ui_slots.is_empty() {
-        let slots = perms.ui_slots.join(", ");
-        rows.push(simple_perm_row(
-            IconName::LayoutGrid,
-            t_args("settings.addons.perm.ui_slots", &[("slots", &slots)]),
-            cx,
-        ));
+    for (icon, label) in extra_perm_entries(perms, include_peers) {
+        rows.push(simple_perm_row(icon, label, cx));
     }
     if rows.is_empty() {
         rows.push(simple_perm_row(
@@ -393,23 +408,35 @@ fn render_consent_permission_rows(report: &ExtensionConsentReport, cx: &App) -> 
 }
 
 fn simple_perm_row(icon: IconName, label: SharedString, cx: &App) -> AnyElement {
-    let c = UiColors::of(cx);
-    h_flex()
-        .w_full()
-        .px_3()
-        .py_2()
-        .items_center()
-        .gap_2()
-        .child(Icon::new(icon).xsmall().flex_shrink_0().text_color(c.muted))
-        .child(div().text_xs().flex_1().min_w_0().child(label))
-        .into_any_element()
+    perm_row_with_new(icon, UiColors::of(cx).muted, label, false, false)
 }
 
-/// Interactive permissions inspection and per-host revocation view.
+/// Interactive permissions inspection, per-host revocation, and undo ledger view.
 struct PermissionsModalView {
     info: InstalledExtensionInfo,
     busy_host: Option<String>,
+    undo_labels: Vec<String>,
     on_changed: OnAddonsChanged,
+}
+
+async fn load_undo_labels(ext_id: String) -> Vec<String> {
+    let path = irori_core::Paths::get()
+        .config
+        .join("extensions")
+        .join(irori_core::paths::sanitize(&ext_id))
+        .join("undo.json");
+    let Ok(raw) = tokio::fs::read_to_string(path).await else {
+        return Vec::new();
+    };
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v.get("entries")?.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter_map(|e| e.get("label")?.as_str().map(str::to_owned))
+        .take(10)
+        .collect()
 }
 
 impl PermissionsModalView {
@@ -563,11 +590,20 @@ impl Render for PermissionsModalView {
             .collect();
         push_extra_perm_rows(&mut cap_rows, perms, false, cx);
 
+        let undo_section = (!self.undo_labels.is_empty()).then(|| {
+            let rows = self
+                .undo_labels
+                .iter()
+                .map(|lbl| simple_perm_row(IconName::Undo2, lbl.clone().into(), cx))
+                .collect();
+            boxed_section("settings.addons.perms.undo_heading", rows, cx)
+        });
         col.child(boxed_section(
             "settings.addons.perms.capabilities_heading",
             cap_rows,
             cx,
         ))
+        .children(undo_section)
         .children(crate::slot_host::desk_keys::render_declarative_keybindings(
             &self.info.manifest.id,
             cx,
@@ -586,10 +622,25 @@ pub fn open_permissions_modal(
         "settings.addons.perms.modal_title",
         &[("name", &info.manifest.name)],
     );
+    let ext_id = info.manifest.id.clone();
     let view = cx.new(|_| PermissionsModalView {
         info,
         busy_host: None,
+        undo_labels: Vec::new(),
         on_changed,
+    });
+    let task = irori_ui::run(cx, async move { Ok(load_undo_labels(ext_id).await) });
+    let weak = view.downgrade();
+    crate::view::actions::complete_window(window, cx, task, move |res, _, cx| {
+        if let Ok(labels) = res
+            && !labels.is_empty()
+            && let Err(e) = weak.update(cx, |this, cx| {
+                this.undo_labels = labels;
+                cx.notify();
+            })
+        {
+            tracing::debug!("permissions modal closed before undo load: {e:#}");
+        }
     });
     open_modal_shell(
         ModalShellSpec {
@@ -636,26 +687,18 @@ pub(crate) fn open_pending_upgrade_consent(
                 ),
             );
             let done = done.clone();
-            w.spawn(cx, async move |cx| {
-                let result = task.await;
-                if let Err(e) = cx.update(|w, cx| {
-                    match result {
-                        Ok(()) if approve => {
-                            notify_success(t("settings.addons.toast.upgrade_applied"), w, cx)
-                        }
-                        Ok(()) => {}
-                        Err(e) => {
-                            notify_error(t("settings.addons.toast.install_failed"), &e, w, cx)
-                        }
+            crate::view::actions::complete_window(w, cx, task, move |result, w, cx| {
+                match result {
+                    Ok(()) if approve => {
+                        notify_success(t("settings.addons.toast.upgrade_applied"), w, cx)
                     }
-                    if let Some(done) = done {
-                        done(w, cx);
-                    }
-                }) {
-                    tracing::debug!("extension review window closed: {e:#}");
+                    Ok(()) => {}
+                    Err(e) => notify_error(t("settings.addons.toast.install_failed"), &e, w, cx),
                 }
-            })
-            .detach();
+                if let Some(done) = done {
+                    done(w, cx);
+                }
+            });
         })
     };
     let approve = handler(true);

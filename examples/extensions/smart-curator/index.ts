@@ -1,6 +1,6 @@
 /// <reference path="../../../crates/extensions/src/irori.d.ts" />
-// Smart Curator: builds ranked "Quick Sessions" and "Backlog Picks" collections
-// and offers a one-click curation review panel with Undo support.
+// Smart Curator: builds ranked "Quick Sessions" and "Top Played" collections
+// and renders both a sidebar slot and a unified ui.surface review page.
 
 interface CuratedGame {
   key: string;
@@ -10,9 +10,7 @@ interface CuratedGame {
 }
 
 irori.registerHook("collection.filter", async ({ games }: { games: CuratedGame[] }) => {
-  const quick = games
-    .filter((g) => g.is_installed && g.playtime_mins < 120)
-    .map((g) => g.key);
+  const quick = games.filter((g) => g.is_installed && g.playtime_mins < 120).map((g) => g.key);
   const favorites = games
     .filter((g) => g.playtime_mins >= 120)
     .sort((a, b) => b.playtime_mins - a.playtime_mins)
@@ -59,8 +57,19 @@ irori.registerHook("ui.slot", async () => {
   };
 });
 
-irori.registerHook("ui.action", async ({ action_id }: { action_id: string }) => {
-  return {
-    notice: action_id === "refresh" ? "Smart Curator refreshed" : `Handled ${action_id}`,
-  };
-});
+irori.registerHook("ui.surface", async () => ({
+  version: 1,
+  surface: {
+    kind: "page",
+    title: "Smart Curator",
+    body: [
+      { type: "banner", tone: "accent", text: "Preview proposed collection changes before applying." },
+      { type: "diff", items: [{ label: "Quick Sessions", before: "0", after: "2" }] },
+      { type: "button", label: "Apply batch", variant: "primary", action: "refresh" },
+    ],
+  },
+}));
+
+irori.registerHook("ui.action", async ({ action_id }: { action_id: string }) => ({
+  notice: action_id === "refresh" ? "Smart Curator refreshed" : `Handled ${action_id}`,
+}));

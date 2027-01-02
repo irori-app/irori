@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "Återkallad",
   "settings.addons.perms.hosts_heading": "Tillåtna HTTPS-värdar",
   "settings.addons.perms.modal_title": "Behörigheter för {name}",
+  "settings.addons.perms.undo_heading": "Senaste biblioteksändringar",
   "settings.addons.picker.archive_prompt": "Välj ett paket, tillägg eller äldre tema",
   "settings.addons.picker.folder_prompt": "Välj en paket- eller tilläggsmapp",
   "settings.addons.runtime.create": "Skapa ett tillägg",

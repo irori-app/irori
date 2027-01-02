@@ -201,7 +201,6 @@
   "crates/extensions/src/boot_sentinel.rs::BootDecision": 1,
   "crates/extensions/src/consent.rs::DevConsentDecision": 1,
   "crates/extensions/src/dx.rs::handle_ext_build": 1,
-  "crates/extensions/src/dx.rs::handle_ext_check": 1,
   "crates/extensions/src/dx.rs::handle_ext_new": 1,
   "crates/extensions/src/dx.rs::irori_d_ts": 1,
   "crates/extensions/src/dx/validate.rs::ExtDiagnostic": 1,

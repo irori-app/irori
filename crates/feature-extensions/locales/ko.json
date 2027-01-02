@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "철회됨",
   "settings.addons.perms.hosts_heading": "허용된 HTTPS 호스트",
   "settings.addons.perms.modal_title": "{name} 권한",
+  "settings.addons.perms.undo_heading": "최근 라이브러리 편집",
   "settings.addons.picker.archive_prompt": "팩, 확장 기능 또는 이전 테마 선택",
   "settings.addons.picker.folder_prompt": "팩 또는 확장 기능 폴더 선택",
   "settings.addons.runtime.create": "확장 기능 만들기",

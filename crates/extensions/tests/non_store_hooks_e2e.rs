@@ -8,6 +8,8 @@ mod compat_v1;
 mod peers;
 #[path = "e2e/pr1_e2e.rs"]
 mod pr1_e2e;
+#[path = "e2e/pr3_demos_e2e.rs"]
+mod pr3_demos_e2e;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

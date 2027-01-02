@@ -1,0 +1,16 @@
+{
+  "schema": "irori.ext.ai_context.v1",
+  "api_version": "1",
+  "typescript_zero_node": true,
+  "security_invariants": [
+    "Default-deny permissions: declare only the minimum permissions required.",
+    "Never hardcode secrets or personal paths; use host.secrets or files.pick handles.",
+    "Return validated declarative UI nodes (depth <= 24, nodes <= 4000, state <= 256 KiB).",
+    "Interactive operations (files.pick, launch.start, ui.open_surface, set_view) require a user gesture.",
+    "Avoid control characters and invisible/bidi Unicode format characters in UI strings."
+  ],
+  "verification_commands": [
+    "irori ext check --hub <dir>",
+    "irori ext test --matrix <dir> --json"
+  ]
+}

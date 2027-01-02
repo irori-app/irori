@@ -34,8 +34,9 @@ pub(crate) fn match_palette_search<'a>(
     providers: &'a [ExtSearchProvider],
 ) -> Option<(&'a ExtSearchProvider, String)> {
     let (kw, rest) = raw_input.trim_start().split_once(char::is_whitespace)?;
-    let kw_lower = kw.to_ascii_lowercase();
-    let provider = providers.iter().find(|p| p.keyword == kw_lower)?;
+    let provider = providers
+        .iter()
+        .find(|p| p.keyword == kw.to_ascii_lowercase())?;
     let q = rest.trim();
     if q.is_empty() {
         return None;
@@ -54,9 +55,6 @@ fn parse_item(
 ) -> Option<ValidatedSearchItem> {
     let obj = item.as_object()?;
     let id = sanitize_clean_text("search.id", obj.get("id")?.as_str()?.trim(), 128, false).ok()?;
-    if id.is_empty() || !seen.insert(id.clone()) {
-        return None;
-    }
     let title = sanitize_clean_text(
         "search.title",
         obj.get("title")?.as_str()?.trim(),
@@ -64,26 +62,23 @@ fn parse_item(
         false,
     )
     .ok()?;
-    if title.is_empty() {
+    let cmd = obj.get("command")?.as_str()?;
+    if id.is_empty() || title.is_empty() || !own_commands.contains(cmd) || !seen.insert(id.clone())
+    {
         return None;
     }
     let subtitle = match obj.get("subtitle") {
         None | Some(Value::Null) => None,
-        Some(Value::String(s)) if !s.trim().is_empty() => {
+        Some(Value::String(s)) if s.trim().is_empty() => None,
+        Some(Value::String(s)) => {
             Some(sanitize_clean_text("search.subtitle", s.trim(), 240, false).ok()?)
         }
-        Some(Value::String(_)) => None,
         Some(_) => return None,
     };
-    let cmd = obj.get("command")?.as_str()?;
-    if !own_commands.contains(cmd) {
-        return None;
-    }
     let args = match obj.get("args") {
         None | Some(Value::Null) => None,
-        Some(v) => {
-            Some((serde_json::to_vec(v).ok()?.len() <= MAX_SEARCH_ARGS_BYTES).then(|| v.clone())?)
-        }
+        Some(v) if serde_json::to_vec(v).ok()?.len() <= MAX_SEARCH_ARGS_BYTES => Some(v.clone()),
+        Some(_) => return None,
     };
     Some(ValidatedSearchItem {
         ext_id: ext_id.to_owned(),
@@ -111,7 +106,7 @@ pub(crate) fn validate_search_items(
 }
 
 pub(crate) fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearchProvider> {
-    let mut seen: HashMap<String, ()> = HashMap::new();
+    let mut seen = HashMap::new();
     providers
         .into_iter()
         .filter(|p| seen.insert(p.keyword.clone(), ()).is_none())
@@ -122,7 +117,6 @@ pub(crate) fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearc
 pub(crate) struct ExtSearchGlobal {
     pub providers: Vec<ExtSearchProvider>,
 }
-
 impl gpui_kit::Global for ExtSearchGlobal {}
 
 pub(crate) fn set_search_providers(providers: Vec<ExtSearchProvider>, cx: &mut gpui_kit::App) {
@@ -138,8 +132,8 @@ pub(crate) fn match_registered_search(
     if super::is_ext_suppressed(cx) || irori_ui::models::viewer_mode(cx) {
         return None;
     }
-    let reg = cx.try_global::<ExtSearchGlobal>()?;
-    let (provider, query) = match_palette_search(raw_input, &reg.providers)?;
+    let (provider, query) =
+        match_palette_search(raw_input, &cx.try_global::<ExtSearchGlobal>()?.providers)?;
     Some((provider.clone(), query))
 }
 
@@ -158,20 +152,19 @@ pub(crate) async fn query_provider(
     }
     let payload = serde_json::json!({ "keyword": provider.keyword, "query": query });
     let key = irori_extensions::WorkerKey::default_slot(&provider.ext_id);
-    match host
-        .invoke_hook_for_slot(
-            &key,
-            "search.query",
-            payload,
-            None,
-            Some(SEARCH_TIMEOUT_SECS * 1000),
-            cancel,
-        )
-        .await
-    {
-        Ok(raw) => validate_search_items(&provider.ext_id, &raw, &provider.own_commands),
-        Err(_) => Vec::new(),
-    }
+    host.invoke_hook_for_slot(
+        &key,
+        "search.query",
+        payload,
+        None,
+        Some(SEARCH_TIMEOUT_SECS * 1000),
+        cancel,
+    )
+    .await
+    .map_or_else(
+        |_| Vec::new(),
+        |raw| validate_search_items(&provider.ext_id, &raw, &provider.own_commands),
+    )
 }
 
 pub fn run_search_item_command(

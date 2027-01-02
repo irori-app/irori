@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "取り消し済み",
   "settings.addons.perms.hosts_heading": "許可された HTTPS ホスト",
   "settings.addons.perms.modal_title": "{name} の権限",
+  "settings.addons.perms.undo_heading": "最近のライブラリ編集",
   "settings.addons.picker.archive_prompt": "パック、拡張機能、旧形式のテーマを選択",
   "settings.addons.picker.folder_prompt": "パックまたは拡張機能のフォルダーを選択",
   "settings.addons.runtime.create": "拡張機能を作成",

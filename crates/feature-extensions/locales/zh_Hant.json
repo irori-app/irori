@@ -266,6 +266,7 @@
   "settings.addons.perms.host_revoked_badge": "已撤銷",
   "settings.addons.perms.hosts_heading": "允許的 HTTPS 主機",
   "settings.addons.perms.modal_title": "{name} 權限",
+  "settings.addons.perms.undo_heading": "最近的遊戲庫變更",
   "settings.addons.picker.archive_prompt": "選擇資源包、擴充功能或舊版佈景主題",
   "settings.addons.picker.folder_prompt": "選擇資源包或擴充功能資料夾",
   "settings.addons.runtime.create": "建立擴充功能",

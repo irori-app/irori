@@ -16,6 +16,20 @@
     "ui_slots": [
       "game_page_section",
       "slot:pulse_score"
+    ],
+    "data": [
+      {
+        "key": "momentum",
+        "scope": "global",
+        "type": "number",
+        "expose": true
+      },
+      {
+        "key": "pulse_score",
+        "scope": "game",
+        "type": "number",
+        "expose": true
+      }
     ]
   }
 }
