@@ -1209,6 +1209,120 @@ fn resolve_launch_target_covers_default_host_standalone_wine_and_0_5_7_native() 
 }
 
 #[test]
+fn host_steam_blocked_in_sandbox_guards_only_sandboxed_flatpak_host_targets() {
+    use super::launch::{
+        ResolvedLaunchTarget, format_launch_summary, host_steam_blocked_in_sandbox,
+    };
+    use irori_settings_schema::AureliaSteamMode;
+
+    let standalone = ResolvedLaunchTarget {
+        flags: vec![
+            "--platform".into(),
+            "windows".into(),
+            "--steam-mode".into(),
+            "none".into(),
+        ],
+        is_windows: true,
+    };
+    let host_win = ResolvedLaunchTarget {
+        flags: vec![
+            "--platform".into(),
+            "windows".into(),
+            "--steam-mode".into(),
+            "host".into(),
+        ],
+        is_windows: true,
+    };
+    let host_linux = ResolvedLaunchTarget {
+        flags: vec!["--platform".into(), "linux".into(), "--steam".into()],
+        is_windows: false,
+    };
+    let host_short = ResolvedLaunchTarget {
+        flags: vec!["-m".into(), "HOST".into()],
+        is_windows: true,
+    };
+    let host_short_flag = ResolvedLaunchTarget {
+        flags: vec!["-s".into()],
+        is_windows: false,
+    };
+    let host_eq_upper = ResolvedLaunchTarget {
+        flags: vec!["--steam-mode=HOST".into()],
+        is_windows: true,
+    };
+
+    assert!(!host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Auto,
+        &standalone,
+        true,
+        false
+    ));
+    assert!(host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Host,
+        &standalone,
+        true,
+        false
+    ));
+    assert!(host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Auto,
+        &host_win,
+        true,
+        false
+    ));
+    assert!(host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Auto,
+        &host_linux,
+        true,
+        false
+    ));
+    assert!(host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Auto,
+        &host_short,
+        true,
+        false
+    ));
+    assert!(host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Auto,
+        &host_short_flag,
+        true,
+        false
+    ));
+    assert!(host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Auto,
+        &host_eq_upper,
+        true,
+        false
+    ));
+    assert!(!host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Host,
+        &host_win,
+        true,
+        true
+    ));
+    assert!(!host_steam_blocked_in_sandbox(
+        AureliaSteamMode::Host,
+        &host_win,
+        false,
+        false
+    ));
+
+    assert_eq!(
+        format_launch_summary(&standalone, Some(Path::new("/opt/GE-Proton")), true),
+        "Aurelia launch target: --platform windows --steam-mode none (runner: /opt/GE-Proton, sandboxed Flatpak)\n"
+    );
+    assert_eq!(
+        format_launch_summary(
+            &ResolvedLaunchTarget {
+                flags: Vec::new(),
+                is_windows: false
+            },
+            None,
+            false
+        ),
+        "Aurelia launch target: default\n"
+    );
+}
+
+#[test]
 fn build_aurelia_launch_options_composes_env_wrappers_args_quoting_and_redaction() {
     use super::launch::{AureliaLaunchHost, build_aurelia_launch_options};
     use irori_core::{DllOverride, GameInfo, Runner};
@@ -1445,6 +1559,10 @@ async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton
     assert!(
         game_log_text
             .contains("Aurelia launch options: PULSE_SINK=Game game-wrapper %command% -novid"),
+        "{game_log_text}"
+    );
+    assert!(
+        game_log_text.contains("Aurelia launch target: --platform windows --steam-mode host"),
         "{game_log_text}"
     );
 
@@ -2204,5 +2322,357 @@ fn aurelia_libraries_reject_relative_parent_dir_and_symlink_escapes_and_canonica
                 == irori_runtime::vdf::library_dedup_key(&second_lib)
         }),
         "prune_and_save must preserve newly recorded custom library"
+    );
+}
+
+#[tokio::test]
+async fn flatpak_live_sandbox_fallback_compat_and_watch_behavior() {
+    use irori_core_io::host;
+    use irori_settings_schema::AureliaSteamMode;
+
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("steam");
+    let steamapps = steam_dir.join("steamapps");
+    std::fs::create_dir_all(steamapps.join("common/HITMAN3")).unwrap();
+    std::fs::create_dir_all(steam_dir.join("config")).unwrap();
+    std::fs::write(
+        steam_dir.join("config/config.vdf"),
+        "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t}\n\t\t}\n\t}\n}\n",
+    )
+    .unwrap();
+    let manifest = steamapps.join("appmanifest_1659040.acf");
+    std::fs::write(
+        &manifest,
+        "\"AppState\"\n{\n\"appid\" \"1659040\"\n\"name\" \"HITMAN\"\n\"installdir\" \"HITMAN3\"\n\"StateFlags\" \"4\"\n\"SizeOnDisk\" \"1024\"\n}\n",
+    )
+    .unwrap();
+
+    let server = TestServer::start(|_| {
+        Resp::json(serde_json::json!({
+            "1659040": { "success": true, "data": { "name": "HITMAN", "categories": [] } }
+        }))
+    });
+    let argv_log = dir.path().join("aurelia-argv.log");
+    let mock_bin = write_mock_aurelia(dir.path(), &argv_log);
+
+    let settings_state = Arc::new(parking_lot::RwLock::new(AppSettings {
+        steam_use_aurelia: true,
+        steam_aurelia_launch: true,
+        ..AppSettings::default()
+    }));
+    let settings_ref = settings_state.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings_ref.read().clone())),
+        steam_dir,
+        &dir.path().join("data"),
+        Endpoints {
+            api: server.url(""),
+            store: server.url(""),
+            login: server.url(""),
+            assets: server.url(""),
+        },
+    );
+    store.init().await.unwrap();
+    let located = super::download::located_for(mock_bin.clone(), AureliaSource::Managed).await;
+    store.set_located_aurelia(Some(located.clone()));
+
+    let is_flatpak = cfg!(target_os = "linux") && host::is_flatpak();
+    let can_spawn = is_flatpak && host::can_spawn_host().await;
+    store.set_aurelia_in_flatpak(is_flatpak);
+
+    // 1. Managed binary under a shared host home path routes via flatpak-spawn only when host-spawn is granted.
+    let shared_home =
+        PathBuf::from("/home/test/.var/app/app.irori.Irori/data/irori/tools/aurelia/aurelia");
+    let home_loc = super::download::located_for(shared_home, AureliaSource::Managed).await;
+    assert_eq!(home_loc.on_host, is_flatpak && can_spawn);
+    // Tempdir binary under `/tmp` is sandbox-private and must stay in-sandbox.
+    assert!(!located.on_host);
+
+    // 2. `compat_tools` fails fast with a clear message in sandboxed Flatpak, succeeds otherwise.
+    let compat_res = store.compat_tools("1659040").await;
+    if is_flatpak && !can_spawn {
+        let err = compat_res.expect_err("sandboxed Flatpak cannot inspect host Steam processes");
+        let msg = format!("{err:#}");
+        assert!(msg.contains("org.freedesktop.Flatpak"), "{msg}");
+    } else {
+        compat_res.expect("compat_tools should succeed natively or with host-spawn");
+    }
+
+    // 3. `AureliaSteamMode::Host` falls back cleanly to official Steam in sandboxed Flatpak
+    //    and writes an explanatory note to the launch log.
+    let host_log = dir.path().join("host-mode.log");
+    let host_req = LaunchRequest {
+        settings: GameSettings {
+            aurelia_steam_mode: AureliaSteamMode::Host,
+            ..GameSettings::default()
+        },
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: host_log.clone(),
+    };
+    let host_plan = store
+        .launch("1659040", &host_req, OpContext::detached())
+        .await
+        .unwrap();
+    let host_log_text = std::fs::read_to_string(&host_log).unwrap_or_default();
+    if is_flatpak {
+        // `located.on_host` is false because `mock_bin` is under `/tmp`, so Host mode falls back.
+        assert!(
+            host_plan.watch.is_some(),
+            "expected official Steam fallback"
+        );
+        assert!(
+            host_log_text.contains("falling back to the official Steam client"),
+            "{host_log_text}"
+        );
+    } else {
+        assert!(host_plan.watch.is_none());
+        assert!(
+            host_log_text.contains("Aurelia launch target: --platform windows --steam-mode host"),
+            "{host_log_text}"
+        );
+    }
+
+    // 4. `AureliaSteamMode::Auto` (windows-standalone for 1659040) still launches via Aurelia
+    //    and records `sandboxed Flatpak` in the log when inside Flatpak without on_host.
+    let auto_log = dir.path().join("auto-mode.log");
+    let auto_req = LaunchRequest {
+        settings: GameSettings {
+            aurelia_steam_mode: AureliaSteamMode::Auto,
+            ..GameSettings::default()
+        },
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: auto_log.clone(),
+    };
+    let auto_plan = store
+        .launch("1659040", &auto_req, OpContext::detached())
+        .await
+        .unwrap();
+    assert!(auto_plan.watch.is_none());
+    let auto_log_text = std::fs::read_to_string(&auto_log).unwrap_or_default();
+    assert!(
+        auto_log_text.contains("Aurelia launch target: --platform windows --steam-mode none"),
+        "{auto_log_text}"
+    );
+    if is_flatpak {
+        assert!(
+            auto_log_text.contains("sandboxed Flatpak"),
+            "{auto_log_text}"
+        );
+    }
+
+    // 5. Official Steam launch without Aurelia tracks manifest flags cleanly in sandboxed Flatpak.
+    settings_state.write().steam_aurelia_launch = false;
+    let steam_plan = store
+        .launch("1659040", &auto_req, OpContext::detached())
+        .await
+        .unwrap();
+    let watch = steam_plan.watch.expect("official Steam launch has watch");
+    std::fs::write(
+        &manifest,
+        "\"AppState\" { \"appid\" \"1659040\" \"StateFlags\" \"68\" }",
+    )
+    .unwrap();
+    let w = watch.clone();
+    assert!(
+        tokio::task::spawn_blocking(move || w.running())
+            .await
+            .unwrap()
+    );
+    if is_flatpak && !can_spawn {
+        assert!(watch.started());
+    }
+    std::fs::write(
+        &manifest,
+        "\"AppState\" { \"appid\" \"1659040\" \"StateFlags\" \"4\" }",
+    )
+    .unwrap();
+    let w = watch.clone();
+    assert!(
+        !tokio::task::spawn_blocking(move || w.running())
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn install_dir_anticheat_triggers_automatic_official_steam_fallback() {
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("steam");
+    let game_dir = steam_dir.join("steamapps/common/NTE");
+    // Large sibling asset and generic folders with 600+ files must never starve
+    // BFS from finding nested `Client/Binaries/Win64/AntiCheatExpert`.
+    let paks_dir = game_dir.join("Client/Content/Paks");
+    let big_sibling = game_dir.join("AlphaAssets");
+    std::fs::create_dir_all(&paks_dir).unwrap();
+    std::fs::create_dir_all(&big_sibling).unwrap();
+    for i in 0..600 {
+        std::fs::write(paks_dir.join(format!("chunk_{i:04}.pak")), b"").unwrap();
+        std::fs::write(big_sibling.join(format!("file_{i:04}.dat")), b"").unwrap();
+    }
+    std::fs::create_dir_all(game_dir.join("Client/Binaries/Win64/AntiCheatExpert")).unwrap();
+    std::fs::write(
+        game_dir.join("Client/Binaries/Win64/AntiCheatExpert/SGuard64.exe"),
+        b"stub",
+    )
+    .unwrap();
+    std::fs::write(
+        steam_dir.join("steamapps/appmanifest_3999999.acf"),
+        "\"AppState\"\n{\n\"appid\" \"3999999\"\n\"name\" \"Neverness to Everness\"\n\"installdir\" \"NTE\"\n\"StateFlags\" \"4\"\n\"SizeOnDisk\" \"1024\"\n}\n",
+    )
+    .unwrap();
+
+    // Direct bounded scanner matches nested Anti-Cheat Expert despite large siblings,
+    // and ignores clean dirs.
+    assert_eq!(
+        super::safety::detect_install_dir_anticheat(&game_dir),
+        Some("Anti-Cheat Expert")
+    );
+    let clean_dir = dir.path().join("clean-indie");
+    std::fs::create_dir_all(clean_dir.join("Binaries")).unwrap();
+    std::fs::write(clean_dir.join("Binaries/Game.exe"), b"stub").unwrap();
+    assert_eq!(
+        super::safety::detect_install_dir_anticheat(&clean_dir),
+        None
+    );
+
+    // End-to-end SteamStore::launch with Aurelia enabled falls back to official Steam
+    // even when Steam store metadata has no VAC flag and AreWeAntiCheatYet has no entry.
+    let server = TestServer::start(|_| {
+        Resp::json(serde_json::json!({
+            "3999999": { "success": true, "data": { "name": "Neverness to Everness", "categories": [] } }
+        }))
+    });
+    let argv_log = dir.path().join("aurelia-argv.log");
+    let mock_bin = write_mock_aurelia(dir.path(), &argv_log);
+    let settings_state = Arc::new(parking_lot::RwLock::new(AppSettings {
+        steam_use_aurelia: true,
+        steam_aurelia_launch: true,
+        ..AppSettings::default()
+    }));
+    let settings_ref = settings_state.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings_ref.read().clone())),
+        steam_dir,
+        &dir.path().join("data"),
+        Endpoints {
+            api: server.url(""),
+            store: server.url(""),
+            login: server.url(""),
+            assets: server.url(""),
+        },
+    );
+    store.init().await.unwrap();
+    store.set_located_aurelia(Some(LocatedAurelia {
+        path: mock_bin.clone(),
+        source: AureliaSource::Managed,
+        on_host: false,
+    }));
+
+    let log_file = dir.path().join("nte.log");
+    let req = LaunchRequest {
+        settings: GameSettings::default(),
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: log_file.clone(),
+    };
+    let plan = store
+        .launch("3999999", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_ne!(plan.command.program, mock_bin);
+    assert!(
+        plan.watch.is_some(),
+        "ACE game must automatically fall back to official Steam"
+    );
+    let log_text = std::fs::read_to_string(&log_file).unwrap();
+    assert!(
+        log_text.contains("Anti-Cheat Expert detected; falling back to the official Steam client"),
+        "{log_text}"
+    );
+}
+
+#[tokio::test]
+async fn try_aurelia_launch_host_mode_falls_back_in_sandboxed_flatpak() {
+    use irori_settings_schema::AureliaSteamMode;
+
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("steam");
+    std::fs::create_dir_all(steam_dir.join("steamapps/common/HITMAN3")).unwrap();
+    std::fs::write(
+        steam_dir.join("steamapps/appmanifest_1659040.acf"),
+        "\"AppState\"\n{\n\"appid\" \"1659040\"\n\"name\" \"HITMAN\"\n\"installdir\" \"HITMAN3\"\n\"StateFlags\" \"4\"\n\"SizeOnDisk\" \"1024\"\n}\n",
+    )
+    .unwrap();
+
+    let server = TestServer::start(|_| {
+        Resp::json(serde_json::json!({
+            "1659040": { "success": true, "data": { "name": "HITMAN", "categories": [] } }
+        }))
+    });
+    let argv_log = dir.path().join("aurelia-argv.log");
+    let mock_bin = write_mock_aurelia(dir.path(), &argv_log);
+    let settings_state = Arc::new(parking_lot::RwLock::new(AppSettings {
+        steam_use_aurelia: true,
+        steam_aurelia_launch: true,
+        ..AppSettings::default()
+    }));
+    let settings_ref = settings_state.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings_ref.read().clone())),
+        steam_dir,
+        &dir.path().join("data"),
+        Endpoints {
+            api: server.url(""),
+            store: server.url(""),
+            login: server.url(""),
+            assets: server.url(""),
+        },
+    );
+    store.init().await.unwrap();
+    store.set_aurelia_in_flatpak(true);
+    store.set_located_aurelia(Some(LocatedAurelia {
+        path: mock_bin.clone(),
+        source: AureliaSource::Managed,
+        on_host: false,
+    }));
+
+    // Explicit Host mode in sandboxed Flatpak falls back to official Steam unconditionally.
+    let host_log = dir.path().join("flatpak-host.log");
+    let host_req = LaunchRequest {
+        settings: GameSettings {
+            aurelia_steam_mode: AureliaSteamMode::Host,
+            ..GameSettings::default()
+        },
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: host_log.clone(),
+    };
+    let plan = store
+        .launch("1659040", &host_req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_ne!(plan.command.program, mock_bin);
+    assert!(plan.watch.is_some());
+    let log_text = std::fs::read_to_string(&host_log).unwrap();
+    assert!(
+        log_text.contains("falling back to the official Steam client"),
+        "{log_text}"
     );
 }

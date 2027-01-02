@@ -518,6 +518,7 @@
   "manage.steam.aurelia.enable_toggle": "Aurelia を使用",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia を有効にしました。Steam のインストール、更新、クラウドセーブ、ワークショップを使うには Aurelia にログインしてください。",
   "manage.steam.aurelia.enabled_notice": "Aurelia をダウンロード・検証し、Steam で有効にしました。",
+  "manage.steam.aurelia.flatpak_launch_note": "ホスト起動権限のない Flatpak 内では、Aurelia はホスト側の Steam クライアントに接続できません。Steam やアンチチートが必要なゲームは公式の Steam 起動を使用してください。",
   "manage.steam.aurelia.launch_hint": "Valve Anti-Cheat (VAC) または有効なアンチチートを持つゲームは、常に自動で公式 Steam クライアントから起動されます。",
   "manage.steam.aurelia.launch_title": "VAC 非対応ゲームを Aurelia で起動",
   "manage.steam.aurelia.learn_more": "GitHub で Aurelia について詳しく見る",

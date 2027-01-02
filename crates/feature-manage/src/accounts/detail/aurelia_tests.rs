@@ -128,6 +128,7 @@ fn aurelia_risk_strings_match_copy_and_have_no_em_or_en_dashes() {
         "manage.steam.aurelia.qr_retry",
         "manage.steam.aurelia.launch_title",
         "manage.steam.aurelia.launch_hint",
+        "manage.steam.aurelia.flatpak_launch_note",
     ] {
         let text = t(key);
         assert!(

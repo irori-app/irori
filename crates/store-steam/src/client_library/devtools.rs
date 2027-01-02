@@ -108,6 +108,11 @@ where
 /// Look at the running processes (the host's, inside a Flatpak).
 pub(crate) async fn probe() -> Result<Probe> {
     if cfg!(target_os = "linux") && host::is_flatpak() {
+        if !host::can_spawn_host().await {
+            anyhow::bail!(
+                "Cannot check whether Steam is running from Flatpak without org.freedesktop.Flatpak host-spawn access."
+            );
+        }
         let processes = host::processes(None)
             .await
             .context("Couldn't tell whether Steam is running")?;

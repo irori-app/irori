@@ -518,6 +518,7 @@
   "manage.steam.aurelia.enable_toggle": "使用 Aurelia",
   "manage.steam.aurelia.enabled_login_needed_notice": "已启用 Aurelia。请登录 Aurelia 以启用 Steam 安装、更新、云存档和创意工坊。",
   "manage.steam.aurelia.enabled_notice": "已下载、校验并为 Steam 启用 Aurelia。",
+  "manage.steam.aurelia.flatpak_launch_note": "在没有宿主机启动权限的 Flatpak 中，Aurelia 无法连接到宿主机上的 Steam 客户端。需要 Steam 或反作弊的游戏请使用官方 Steam 启动。",
   "manage.steam.aurelia.launch_hint": "带有 Valve 反作弊 (VAC) 或启用反作弊的游戏始终会自动通过官方 Steam 客户端启动。",
   "manage.steam.aurelia.launch_title": "使用 Aurelia 启动非 VAC 游戏",
   "manage.steam.aurelia.learn_more": "在 GitHub 上了解 Aurelia",

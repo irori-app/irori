@@ -29,15 +29,15 @@ use irori_ui::surface::{hairline, icon_halo};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::common::{backend_op, info_tip, notify_error, notify_success};
+use crate::common::{backend_op, notify_error, notify_success};
 
 use super::super::model::shorten_home_path;
 use super::super::widgets::{card, card_title, inner_box, tip_wrap};
 use super::AccountsView;
 pub(crate) use super::aurelia_session::refresh_discovery;
 use super::aurelia_session::{
-    AureliaBadgeState, badge_state, enable_existing_and_check_session, render_session_row,
-    render_status_badge,
+    AureliaBadgeState, badge_state, enable_existing_and_check_session,
+    render_flatpak_launch_notice, render_launch_row, render_session_row, render_status_badge,
 };
 
 /// Official GitHub repository URL for Aurelia so users can review the project
@@ -90,6 +90,8 @@ pub(crate) struct AureliaOps {
     pub logging_out: bool,
     /// Session-local risk acknowledgment required before enabling Aurelia.
     pub risk_acknowledged: bool,
+    /// True when running inside a Linux Flatpak without `org.freedesktop.Flatpak` host-spawn.
+    pub flatpak_sandboxed: bool,
 }
 
 struct AureliaOpsHandle(Entity<AureliaOps>);
@@ -143,11 +145,7 @@ fn download_and_enable(window: &mut Window, cx: &mut App) {
 
     let task = irori_ui::run(cx, async move {
         let path = irori_runtime::aurelia::install(&progress, &cancel).await?;
-        let located = LocatedAurelia {
-            path,
-            source: AureliaSource::Managed,
-            on_host: false,
-        };
+        let located = irori_runtime::aurelia::located_for(path, AureliaSource::Managed).await;
         if let Some(ref store) = steam {
             store.set_located_aurelia(Some(located.clone()));
         }
@@ -300,7 +298,7 @@ fn set_use_aurelia(on: bool, window: &mut Window, cx: &mut App) {
     refresh_discovery(cx);
 }
 
-fn set_aurelia_launch(on: bool, cx: &mut App) {
+pub(super) fn set_aurelia_launch(on: bool, cx: &mut App) {
     backend_op(cx, move |b| {
         b.settings.update_app(|s| s.steam_aurelia_launch = on);
     });
@@ -449,6 +447,7 @@ impl AccountsView {
         let checking_session = ops_state.checking_session;
         let logging_out = ops_state.logging_out;
         let risk_acknowledged = ops_state.risk_acknowledged;
+        let flatpak_sandboxed = ops_state.flatpak_sandboxed;
         let enabled = app.steam_use_aurelia;
         let launch_enabled = app.steam_aurelia_launch;
         let has_custom_path = app.aurelia_path.is_some();
@@ -621,40 +620,10 @@ impl AccountsView {
                         .child(hairline(cx))
                         .child(session_row)
                         .child(hairline(cx))
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w(rems(14.))
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_medium()
-                                                .text_color(c.fg)
-                                                .child(t("manage.steam.aurelia.launch_title")),
-                                        )
-                                        .child(info_tip(
-                                            "steam-aurelia-launch-tip",
-                                            t("manage.steam.aurelia.launch_hint"),
-                                            cx,
-                                        )),
-                                )
-                                .child(
-                                    Switch::new("steam-aurelia-launch-switch")
-                                        .checked(launch_enabled)
-                                        .on_click(|checked, _, cx| {
-                                            set_aurelia_launch(*checked, cx)
-                                        }),
-                                ),
-                        )
+                        .child(render_launch_row(launch_enabled, cx))
+                        .when(launch_enabled && flatpak_sandboxed, |panel| {
+                            panel.child(render_flatpak_launch_notice(cx))
+                        })
                 })
                 .into_any_element()
         } else {

@@ -518,6 +518,7 @@
   "manage.steam.aurelia.enable_toggle": "Aurelia gebruiken",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia ingeschakeld. Meld je aan bij Aurelia om Steam-installaties, updates, cloudopslag en Workshop te activeren.",
   "manage.steam.aurelia.enabled_notice": "Aurelia is gedownload, geverifieerd en ingeschakeld voor Steam.",
+  "manage.steam.aurelia.flatpak_launch_note": "Binnen Flatpak zonder toegang tot host-start kan Aurelia geen verbinding maken met de Steam-client op de host. Games die Steam of anti-cheat vereisen, moeten via de officiële Steam-client starten.",
   "manage.steam.aurelia.launch_hint": "Games met Valve Anti-Cheat (VAC) of actieve anti-cheat starten altijd automatisch via de officiële Steam-client.",
   "manage.steam.aurelia.launch_title": "Niet-VAC-games starten met Aurelia",
   "manage.steam.aurelia.learn_more": "Meer over Aurelia op GitHub",

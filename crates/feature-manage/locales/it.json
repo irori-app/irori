@@ -518,6 +518,7 @@
   "manage.steam.aurelia.enable_toggle": "Usa Aurelia",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia attivato. Accedi ad Aurelia per abilitare installazioni, aggiornamenti, salvataggi cloud e Workshop Steam.",
   "manage.steam.aurelia.enabled_notice": "Aurelia scaricato, verificato e attivato per Steam.",
+  "manage.steam.aurelia.flatpak_launch_note": "In Flatpak senza accesso all'avvio sull'host, Aurelia non può connettersi al client Steam dell'host. I giochi che richiedono Steam o anti-cheat dovrebbero usare l'avvio ufficiale di Steam.",
   "manage.steam.aurelia.launch_hint": "I giochi con Valve Anti-Cheat (VAC) o anti-cheat attivo si avviano sempre automaticamente tramite il client Steam ufficiale.",
   "manage.steam.aurelia.launch_title": "Avvia giochi senza VAC con Aurelia",
   "manage.steam.aurelia.learn_more": "Scopri di più su Aurelia su GitHub",

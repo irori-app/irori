@@ -518,6 +518,7 @@
   "manage.steam.aurelia.enable_toggle": "Использовать Aurelia",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia включена. Войдите в Aurelia, чтобы включить установку игр, обновления, облачные сохранения и Мастерскую Steam.",
   "manage.steam.aurelia.enabled_notice": "Aurelia загружен, проверен и включён для Steam.",
+  "manage.steam.aurelia.flatpak_launch_note": "Внутри Flatpak без доступа к запуску на хосте Aurelia не может подключиться к клиенту Steam на хосте. Игры, требующие Steam или античит, лучше запускать через официальный клиент Steam.",
   "manage.steam.aurelia.launch_hint": "Игры с Valve Anti-Cheat (VAC) или активным античитом всегда автоматически запускаются через официальный клиент Steam.",
   "manage.steam.aurelia.launch_title": "Запускать игры без VAC через Aurelia",
   "manage.steam.aurelia.learn_more": "Узнать больше об Aurelia на GitHub",

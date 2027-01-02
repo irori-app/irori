@@ -342,6 +342,58 @@ pub fn resolve_launch_target(
     )
 }
 
+/// Whether `resolved` (or the requested `mode`) requires connecting to the host
+/// Steam client, which is unreachable when Aurelia runs inside a Linux Flatpak
+/// sandbox without `org.freedesktop.Flatpak` host-spawn access.
+pub(crate) fn host_steam_blocked_in_sandbox(
+    mode: AureliaSteamMode,
+    resolved: &ResolvedLaunchTarget,
+    is_flatpak: bool,
+    on_host: bool,
+) -> bool {
+    if !is_flatpak || on_host {
+        return false;
+    }
+    if mode == AureliaSteamMode::Host {
+        return true;
+    }
+    let flags = &resolved.flags;
+    flags.iter().any(|f| {
+        matches!(f.as_str(), "-s" | "--steam")
+            || f.strip_prefix("--steam-mode=")
+                .or_else(|| f.strip_prefix("-m="))
+                .is_some_and(|v| v.eq_ignore_ascii_case("host"))
+    }) || flags.windows(2).any(|pair| {
+        matches!(pair[0].as_str(), "--steam-mode" | "-m") && pair[1].eq_ignore_ascii_case("host")
+    })
+}
+
+/// Format a concise launch log line describing the resolved Aurelia target,
+/// runner, and Flatpak sandbox state.
+pub(crate) fn format_launch_summary(
+    resolved: &ResolvedLaunchTarget,
+    proton: Option<&Path>,
+    sandboxed_flatpak: bool,
+) -> String {
+    let target = if resolved.flags.is_empty() {
+        "default".to_string()
+    } else {
+        resolved.flags.join(" ")
+    };
+    let mut details: Vec<String> = Vec::new();
+    if let Some(runner) = proton {
+        details.push(format!("runner: {}", runner.display()));
+    }
+    if sandboxed_flatpak {
+        details.push("sandboxed Flatpak".into());
+    }
+    if details.is_empty() {
+        format!("Aurelia launch target: {target}\n")
+    } else {
+        format!("Aurelia launch target: {target} ({})\n", details.join(", "))
+    }
+}
+
 fn pick_for_mode<'a>(
     targets: &'a [AureliaLaunchTarget],
     preferred_platform: &str,

@@ -10,6 +10,7 @@ pub mod launch;
 pub(crate) mod libraries;
 pub mod ops;
 mod parse;
+pub(crate) mod safety;
 pub mod types;
 pub mod workshop;
 

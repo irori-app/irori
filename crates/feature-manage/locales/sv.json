@@ -518,6 +518,7 @@
   "manage.steam.aurelia.enable_toggle": "Använd Aurelia",
   "manage.steam.aurelia.enabled_login_needed_notice": "Aurelia aktiverad. Logga in på Aurelia för att aktivera Steam-installationer, uppdateringar, molnsparningar och Workshop.",
   "manage.steam.aurelia.enabled_notice": "Aurelia laddades ned, verifierades och aktiverades för Steam.",
+  "manage.steam.aurelia.flatpak_launch_note": "Inuti Flatpak utan åtkomst att starta processer på värden kan Aurelia inte ansluta till värdens Steam-klient. Spel som kräver Steam eller anti-cheat bör startas via den officiella Steam-klienten.",
   "manage.steam.aurelia.launch_hint": "Spel med Valve Anti-Cheat (VAC) eller aktivt antifusk startar alltid automatiskt via den officiella Steam-klienten.",
   "manage.steam.aurelia.launch_title": "Starta icke-VAC-spel med Aurelia",
   "manage.steam.aurelia.learn_more": "Läs mer om Aurelia på GitHub",
