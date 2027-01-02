@@ -5,6 +5,7 @@
 pub mod install;
 pub mod launch;
 mod pages;
+mod parity;
 pub mod records;
 pub mod rom_download;
 mod store_impl;
@@ -413,6 +414,8 @@ impl ExtensionStoreAdapter {
             .game(app_name)
             .map(|g| g.title.clone())
             .unwrap_or_else(|| app_name.to_owned());
+        let prev = self.state.read().installed.get(app_name).cloned();
+        let pinned_version = prev.as_ref().is_some_and(|r| r.pinned_version);
         let record = if let Some(rom) = &plan.rom {
             let origins = self
                 .ctx
@@ -447,12 +450,14 @@ impl ExtensionStoreAdapter {
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 executable: String::new(),
+                pinned_version,
                 version: plan.version,
                 platform,
                 install_size_bytes: dl.bytes,
                 files: BTreeMap::from([(dl.rel_path.clone(), Some(dl.sha256))]),
                 rom_file: Some(dl.rel_path),
                 rom_handle_id: Some(rom.handle_id.clone()),
+                ..Default::default()
             }
         } else {
             let app_settings = (self.settings)();
@@ -477,10 +482,23 @@ impl ExtensionStoreAdapter {
             let disk_size = blocking(move || store_helpers::dir_size(&dir))
                 .await
                 .unwrap_or(0);
+            let chosen = self
+                .resolve_post_download_executable(
+                    &install_dir,
+                    &title,
+                    platform,
+                    plan.executable.as_deref(),
+                    prev.as_ref(),
+                )
+                .await;
             InstalledRecord {
                 title,
                 install_path: install_dir.to_string_lossy().into_owned(),
-                executable: plan.executable.unwrap_or_default(),
+                executable: chosen.path,
+                executable_source: chosen.source,
+                executable_ambiguous: chosen.ambiguous,
+                executable_user_chosen: chosen.user_chosen,
+                pinned_version,
                 version: plan.version,
                 platform,
                 install_size_bytes: disk_size,

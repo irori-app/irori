@@ -202,7 +202,21 @@ impl Backend {
         let store = self
             .store(&item.game.runner)
             .context("This store is not available")?;
-        let (url, name) = store.extra_url(&item.game.app_name, &item.file).await?;
+        let (url, raw_name) = store.extra_url(&item.game.app_name, &item.file).await?;
+        let (client, name, strict) = if let Some(id) = item.game.runner.extension_id() {
+            let (c, n) = self.ext_host.prepare_extension_extra_download(
+                id,
+                &item.folder,
+                item.file.size,
+                &url,
+                &raw_name,
+            )?;
+            (c, n, true)
+        } else if item.game.runner.is_extension() {
+            anyhow::bail!("invalid extension runner id");
+        } else {
+            (irori_core_io::http::download_client(), raw_name, false)
+        };
         {
             let mut files = self.files.lock();
             if let Some(f) = files.list.iter_mut().find(|f| f.key == item.key) {
@@ -210,10 +224,14 @@ impl Backend {
             }
         }
         let entry = FileEntry::whole(name, item.file.size, None, vec![url]);
-        let opts = Options {
+        let mut opts = Options {
             rate_limiter: Some(self.rate_limiter.clone()),
             ..Options::default()
         };
+        if strict {
+            opts.allow_unknown_size = false;
+            opts.strict_budget = true;
+        }
         let (b, key) = (self.clone(), item.key.clone());
         let progress = Arc::new(move |p: irori_depot::Progress| {
             {
@@ -226,7 +244,7 @@ impl Backend {
             b.bus.emit(Event::DownloadQueueChanged);
         });
         irori_depot::download(
-            &irori_core_io::http::download_client(),
+            &client,
             Job {
                 root: &item.folder,
                 files: &[entry],
@@ -239,3 +257,7 @@ impl Backend {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod tests;

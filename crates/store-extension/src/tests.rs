@@ -540,6 +540,7 @@ async fn local_init_loads_disk_caches_with_zero_worker_spawn() {
             files: BTreeMap::new(),
             rom_file: None,
             rom_handle_id: None,
+            ..Default::default()
         },
     );
     save_installed(&layout, &installed).expect("save installed");

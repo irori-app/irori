@@ -5,7 +5,8 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use irori_core::{
-    GameInfo, InstallPlatform, InstalledInfo, LoginFlow, Runner, StoreCapabilities, UserInfo,
+    ExecutableSource, GameInfo, InstallPlatform, InstalledInfo, LoginFlow, Runner,
+    StoreCapabilities, UserInfo,
 };
 use irori_core_io::{
     json_store,
@@ -25,6 +26,14 @@ pub struct InstalledRecord {
     pub title: String,
     pub install_path: String,
     pub executable: String,
+    #[serde(default, skip_serializing_if = "ExecutableSource::is_unknown")]
+    pub executable_source: ExecutableSource,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_ambiguous: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_user_chosen: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned_version: bool,
     pub version: String,
     pub platform: InstallPlatform,
     pub install_size_bytes: u64,
@@ -41,6 +50,10 @@ impl InstalledRecord {
         InstalledInfo {
             install_path: self.install_path.clone(),
             executable: self.executable.clone(),
+            executable_source: self.executable_source,
+            executable_ambiguous: self.executable_ambiguous,
+            executable_user_chosen: self.executable_user_chosen,
+            pinned_version: self.pinned_version,
             install_size_bytes: self.install_size_bytes,
             version: self.version.clone(),
             platform: self.platform,
@@ -114,7 +127,7 @@ impl DescriptorCache {
             multi_account,
             refreshes_offline: self.refreshes_offline.unwrap_or(!manages_installs),
             auto_group_copies: self.auto_group_copies.unwrap_or(true),
-            cloud_saves: self.cloud_saves.unwrap_or(false),
+            cloud_saves: false,
             executable_picker: self.executable_picker.unwrap_or(false),
             store_prepare: false,
         }
@@ -201,6 +214,8 @@ pub struct ExtensionGameRecord {
     pub release_date: Option<String>,
     pub date_added: Option<String>,
     pub folder_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u32>,
     pub installed: Option<InstalledRecord>,
 }
 
@@ -365,6 +380,18 @@ pub struct ExtensionCoverFetch {
     pub auth: Option<ExtensionDownloadAuth>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ExtensionClientActionPayload {
+    pub(crate) uri: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ExtensionExtraUrlPayload {
+    pub(crate) url: String,
+    #[serde(default)]
+    pub(crate) filename: String,
+}
+
 pub(crate) fn descriptor_file(layout: &StoreLayout) -> std::path::PathBuf {
     layout.cache.join("descriptor.json")
 }
@@ -425,4 +452,20 @@ fn creator_examples_decode_into_store_contracts() {
     assert_eq!(plan.files[0].path, "notice.txt");
     let spec: ExtensionLaunchSpec = serde_json::from_value(output("store.launch_plan")).unwrap();
     assert!(matches!(spec, ExtensionLaunchSpec::Executable{path,..} if path=="lantern"));
+    let _: Vec<String> = serde_json::from_value(output("store.wishlist_ids")).unwrap();
+    let _: Vec<ExtensionGameRecord> = serde_json::from_value(output("store.rescan_local")).unwrap();
+    let _: ExtensionClientActionPayload =
+        serde_json::from_value(output("store.client_action")).unwrap();
+    let _: Vec<irori_core::LaunchOption> =
+        serde_json::from_value(output("store.launch_options")).unwrap();
+    let _: Vec<irori_core::Achievement> =
+        serde_json::from_value(output("store.achievements")).unwrap();
+    let _: std::collections::HashMap<String, irori_core::AchievementSummary> =
+        serde_json::from_value(output("store.achievement_summaries")).unwrap();
+    let _: std::collections::HashMap<String, u64> =
+        serde_json::from_value(output("store.remote_playtime")).unwrap();
+    let _: std::collections::HashMap<String, String> =
+        serde_json::from_value(output("store.remote_last_played")).unwrap();
+    let _: Vec<irori_core::ExtraFile> = serde_json::from_value(output("store.extras")).unwrap();
+    let _: ExtensionExtraUrlPayload = serde_json::from_value(output("store.extra_url")).unwrap();
 }

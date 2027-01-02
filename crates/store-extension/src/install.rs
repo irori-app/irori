@@ -1,7 +1,6 @@
 //! Mode 1 (`ExtensionDownloadPlan` -> `irori-depot`) download, redirect/SSRF
 //! enforcement, strict budget controls, and bidirectional `fs_guard` checks.
 
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,14 +14,14 @@ use irori_depot::{
 use irori_settings_schema::{AppSettings, OpContext};
 use reqwest::header::{AUTHORIZATION, COOKIE, HeaderMap, HeaderName, PROXY_AUTHORIZATION};
 use reqwest::redirect::Policy;
-use url::{Host, Url};
+use url::Url;
 
 use crate::records::{ExtensionDownloadCodec, ExtensionDownloadPlan};
 
-pub const MAX_REDIRECT_HOPS: usize = 5;
+pub const MAX_REDIRECT_HOPS: usize = irori_extensions::host_api::MAX_DOWNLOAD_REDIRECT_HOPS;
 
 pub fn validate_allowed_url(allowed: &[String], raw: &str) -> Result<Url> {
-    validate_url(allowed, raw, false)
+    irori_extensions::validate_allowlisted_download_url(allowed, raw)
 }
 pub fn validate_redirect_hop(prev: &[Url], next: &Url, allowed: &[String]) -> Result<()> {
     validate_hop(prev, next, allowed, false)
@@ -49,7 +48,7 @@ pub fn strip_sensitive_headers_if_cross_origin(from: &Url, to: &Url, headers: &m
 }
 
 pub fn ext_download_client(allowed: &[String]) -> Result<reqwest::Client> {
-    build_download_client(allowed, false)
+    irori_extensions::build_allowlisted_download_client(allowed)
 }
 
 #[cfg(test)]
@@ -61,6 +60,9 @@ pub(crate) fn ext_download_client_for_tests(
 }
 
 fn build_download_client(allowed: &[String], loopback: bool) -> Result<reqwest::Client> {
+    if !loopback {
+        return irori_extensions::build_allowlisted_download_client(allowed);
+    }
     let hosts = allowed.to_vec();
     let policy =
         Policy::custom(
@@ -72,13 +74,10 @@ fn build_download_client(allowed: &[String], loopback: bool) -> Result<reqwest::
                 Ok(()) => a.follow(),
             },
         );
-    let mut b = irori_core_io::http::download_builder()
+    irori_core_io::http::download_builder()
         .cookie_store(false)
-        .redirect(policy);
-    if !loopback {
-        b = b.dns_resolver(irori_core_io::http::global_ip_resolver());
-    }
-    b.build()
+        .redirect(policy)
+        .build()
         .map_err(|e| anyhow::anyhow!("download client failed: {}", e.without_url()))
 }
 
@@ -88,27 +87,26 @@ fn validate_hop(prev: &[Url], next: &Url, allowed: &[String], loopback: bool) ->
 }
 
 fn validate_url(allowed: &[String], raw: &str, loopback: bool) -> Result<Url> {
+    if !loopback {
+        return irori_extensions::validate_allowlisted_download_url(allowed, raw);
+    }
     let parsed = Url::parse(raw).map_err(|_| anyhow::anyhow!("malformed download URL"))?;
     validate_parsed_url(allowed, &parsed, loopback)?;
     Ok(parsed)
 }
 
 fn validate_parsed_url(allowed: &[String], u: &Url, loopback: bool) -> Result<()> {
-    let ok_scheme = |s: &str| s == "https" || (loopback && s == "http");
+    if !loopback {
+        irori_extensions::validate_allowlisted_download_url(allowed, u.as_str())?;
+        return Ok(());
+    }
+    let ok_scheme = |s: &str| s == "https" || s == "http";
     ensure!(ok_scheme(u.scheme()), "URL must use https://");
     ensure!(
         u.username().is_empty() && u.password().is_none(),
         "embedded credentials forbidden"
     );
-    let host = u.host().context("missing host")?;
-    if !loopback {
-        let non_global = match host {
-            Host::Ipv4(ip) => !irori_core_io::http::is_global_ip(IpAddr::V4(ip)),
-            Host::Ipv6(ip) => !irori_core_io::http::is_global_ip(IpAddr::V6(ip)),
-            Host::Domain(_) => false,
-        };
-        ensure!(!non_global, "non-global IP address forbidden");
-    }
+    let _host = u.host().context("missing host")?;
     let (rh, rp) = (
         u.host_str().context("missing host")?,
         u.port_or_known_default(),
