@@ -20,10 +20,13 @@ use crate::common::{
 
 use std::rc::Rc;
 
-use super::actions::DisplayGroup;
+use super::actions::{DisplayGroup, host_system};
 use super::folders::{add_recomp_sources, open_recomp_folders_dialog};
 use super::import_dialog::open_external_import_dialog;
-use super::query::{FilterState, ShowcaseKind, StoreSnapshot, filter_and_sort, is_console_entry};
+use super::query::{
+    FilterState, StoreSnapshot, filter_and_sort, group_players, group_trending_rank,
+    is_console_entry,
+};
 use super::{FEATURED_LIMIT, PAGE, RecompsSection, recomp_store};
 
 /// Monospace count pill embedded inside filter chips (toolbar & popovers).
@@ -432,42 +435,6 @@ impl RecompsSection {
         ))
     }
 
-    /// Top showcase heading ("Ready in your library" or "Popular") with expand toggle.
-    pub(super) fn render_featured_header(
-        &self,
-        kind: ShowcaseKind,
-        featured_total: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let (dot_color, heading) = match kind {
-            ShowcaseKind::Compatible => (
-                c.success,
-                t_args(
-                    "manage.recomps.section.compatible",
-                    &[("count", &featured_total.to_string())],
-                ),
-            ),
-            ShowcaseKind::Popular => (c.primary, t("manage.recomps.section.popular")),
-        };
-        row_between()
-            .gap_3()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .w(rems(0.45))
-                            .h(rems(0.45))
-                            .rounded_full()
-                            .bg(dot_color),
-                    )
-                    .child(SectionTitle::new(heading)),
-            )
-            .into_any_element()
-    }
-
     pub(super) fn has_active_filters(&self) -> bool {
         !self.query.trim().is_empty()
             || !self.selected_origins.is_empty()
@@ -524,49 +491,83 @@ impl RecompsSection {
         out
     }
 
-    /// Top showcase picks: library-compatible uninstalled ports, or popular console highlights.
-    pub(super) fn showcase_groups(
-        &self,
-        snap: &StoreSnapshot,
-    ) -> (ShowcaseKind, Vec<&DisplayGroup>) {
-        let mut compatible: Vec<&DisplayGroup> = self
-            .groups
-            .iter()
-            .filter(|g| !snap.group_has_installed(g) && snap.group_has_copy(g))
-            .collect();
-        if !compatible.is_empty() {
-            compatible.sort_by(|a, b| {
-                b.primary
-                    .stars
-                    .unwrap_or(0)
-                    .cmp(&a.primary.stars.unwrap_or(0))
-                    .then_with(|| a.title.cmp(&b.title))
-            });
-            compatible.truncate(12);
-            return (ShowcaseKind::Compatible, compatible);
+    /// Resolve a banner app id into a `DisplayGroup`, promoting a matching
+    /// alternative port to `primary` so the hero slide showcases that exact port.
+    fn resolve_banner_slide(&self, id: &str) -> Option<DisplayGroup> {
+        for group in &self.groups {
+            if group.primary.id == id {
+                return Some(group.clone());
+            }
+            if let Some(pos) = group.alternatives.iter().position(|a| a.id == id) {
+                let mut alts = group.alternatives.clone();
+                let picked = alts.remove(pos);
+                alts.insert(0, std::sync::Arc::clone(&group.primary));
+                return Some(DisplayGroup {
+                    title: group.title.clone(),
+                    why: group.why.clone(),
+                    primary: picked,
+                    alternatives: alts,
+                });
+            }
+        }
+        None
+    }
+
+    /// Top 6 spotlight carousel picks: RecompLauncher's curated per-OS `banners`
+    /// first, then cross-OS `banner` order, then weekly trending / active games.
+    pub(super) fn showcase_groups(&self, snap: &StoreSnapshot) -> Vec<DisplayGroup> {
+        let mut out: Vec<DisplayGroup> = Vec::with_capacity(FEATURED_LIMIT);
+        let mut seen: std::collections::HashSet<String> =
+            std::collections::HashSet::with_capacity(FEATURED_LIMIT);
+
+        let os_ids = self
+            .banners
+            .get(host_system())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for id in os_ids.iter().chain(self.banner_order.iter()) {
+            if out.len() >= FEATURED_LIMIT {
+                break;
+            }
+            if let Some(slide) = self.resolve_banner_slide(id)
+                && seen.insert(slide.primary.id.clone())
+            {
+                out.push(slide);
+            }
         }
 
-        let mut ranked: Vec<&DisplayGroup> = self
-            .groups
-            .iter()
-            .filter(|g| !snap.group_has_installed(g))
-            .collect();
-        ranked.sort_by(|a, b| {
-            is_console_entry(&b.primary)
-                .cmp(&is_console_entry(&a.primary))
-                .then_with(|| b.primary.is_easy_setup().cmp(&a.primary.is_easy_setup()))
-                .then_with(|| {
-                    b.primary
-                        .stars
-                        .unwrap_or(0)
-                        .cmp(&a.primary.stars.unwrap_or(0))
-                })
-                .then_with(|| a.title.cmp(&b.title))
-        });
-        (
-            ShowcaseKind::Popular,
-            ranked.into_iter().take(FEATURED_LIMIT).collect(),
-        )
+        if out.len() < FEATURED_LIMIT {
+            let mut ranked: Vec<&DisplayGroup> = self
+                .groups
+                .iter()
+                .filter(|g| !snap.group_has_installed(g) && !seen.contains(&g.primary.id))
+                .collect();
+            ranked.sort_by(|a, b| {
+                group_trending_rank(a)
+                    .unwrap_or(u32::MAX)
+                    .cmp(&group_trending_rank(b).unwrap_or(u32::MAX))
+                    .then_with(|| is_console_entry(&b.primary).cmp(&is_console_entry(&a.primary)))
+                    .then_with(|| group_players(b).cmp(&group_players(a)))
+                    .then_with(|| b.primary.is_easy_setup().cmp(&a.primary.is_easy_setup()))
+                    .then_with(|| {
+                        b.primary
+                            .stars
+                            .unwrap_or(0)
+                            .cmp(&a.primary.stars.unwrap_or(0))
+                    })
+                    .then_with(|| a.title.cmp(&b.title))
+            });
+            for g in ranked {
+                if out.len() >= FEATURED_LIMIT {
+                    break;
+                }
+                if seen.insert(g.primary.id.clone()) {
+                    out.push(g.clone());
+                }
+            }
+        }
+
+        out
     }
 }
 

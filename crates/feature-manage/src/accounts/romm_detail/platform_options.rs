@@ -3,7 +3,8 @@
 //!
 //! A platform folder is used as-is by `irori-emulation` (no `<system>/`
 //! subfolder), while platforms without one keep downloading into
-//! `<global RomM folder>/<system>/`; the panel shows whichever applies.
+//! `<global RomM folder>/<system>/`; the panel shows whichever applies. PC
+//! games go to the install folder of added games.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::switch::Switch;
@@ -13,6 +14,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, SharedString, Styled as _, Window, div, rems,
 };
+use irori_core::Runner;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::emulation::RommPlatformConfig;
@@ -22,6 +24,7 @@ use crate::common::info_tip;
 
 use super::super::model::shorten_home_path;
 use super::RommDetailPanel;
+use super::sections::PC_GAMES;
 
 impl RommDetailPanel {
     pub(super) fn toggle_platform_options(&mut self, platform_id: u64, cx: &mut Context<Self>) {
@@ -72,7 +75,11 @@ impl RommDetailPanel {
             .filter(|folder| !folder.is_empty())
             .map(irori_core::paths::expand_home);
         let is_custom = custom.is_some();
+        let pc_games = platform.system_id.as_deref() == Some(PC_GAMES);
         let effective = custom.unwrap_or_else(|| {
+            if pc_games {
+                return irori_core::paths::expand_home(&app.install_folder(&Runner::Sideload));
+            }
             let global = app.effective_romm_download_folder();
             match platform.system_id.as_deref() {
                 Some(system) => global.join(system),
@@ -81,6 +88,8 @@ impl RommDetailPanel {
         });
         let source = if is_custom {
             t("manage.romm.platforms.folder_custom")
+        } else if pc_games {
+            t("manage.accounts.folder.default_source")
         } else {
             t("manage.romm.platforms.folder_global")
         };
@@ -207,7 +216,8 @@ impl RommDetailPanel {
             .py_2p5()
             .bg(c.secondary)
             .child(folder_row)
-            .child(extract_row)
+            // PC games are always unpacked.
+            .when(!pc_games, |panel| panel.child(extract_row))
             .into_any_element()
     }
 

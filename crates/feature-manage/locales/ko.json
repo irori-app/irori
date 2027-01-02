@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "RomM 공통 폴더",
   "manage.romm.platforms.folder_prompt": "{platform}의 다운로드 폴더 선택",
   "manage.romm.platforms.options": "플랫폼 옵션",
+  "manage.romm.platforms.pc_games": "PC 게임 (Windows)",
   "manage.romm.platforms.save_failed": "RomM 플랫폼 설정을 저장하지 못했습니다",
   "manage.romm.platforms.tip": "동기화에 포함할 플랫폼을 활성화하고 각 플랫폼을 Irori 에뮬레이션 시스템에 매핑하세요.",
   "manage.romm.platforms.title": "플랫폼",

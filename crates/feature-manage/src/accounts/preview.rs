@@ -43,7 +43,7 @@ impl SourceSelection {
                         .split_once(':')
                         .is_some_and(|(prefix, _)| prefix == kind.id())
             }
-            Self::Romm => game.runner() == Runner::Emulation && game.app_name.starts_with("romm:"),
+            Self::Romm => irori_ui_dialogs::library_model::romm::from_romm(&game.id()),
             // Importers and the Xbox app settings panel do not own store sessions.
             Self::Importer(_) | Self::XboxApp => false,
         }
@@ -322,6 +322,8 @@ mod tests {
         }
         let rom = String::from("romm:1");
         assert!(SourceSelection::Romm.includes(&game(Runner::Emulation, &rom, false)));
+        assert!(SourceSelection::Romm.includes(&game(Runner::Sideload, &rom, false)));
+        assert!(!SourceSelection::Romm.includes(&game(Runner::Sideload, "added", true)));
         assert!(!SourceSelection::Romm.includes(&game(Runner::Emulation, "local", true)));
         assert!(!SourceSelection::Romm.includes(&game(Runner::Steam, &rom, false)));
     }

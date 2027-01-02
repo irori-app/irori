@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Pasta global do RomM",
   "manage.romm.platforms.folder_prompt": "Escolha uma pasta de download para {platform}",
   "manage.romm.platforms.options": "Opções da plataforma",
+  "manage.romm.platforms.pc_games": "Jogos de PC (Windows)",
   "manage.romm.platforms.save_failed": "Não foi possível salvar as configurações de plataformas do RomM",
   "manage.romm.platforms.tip": "Escolha as plataformas para sincronizar e associe cada uma a um sistema no Irori.",
   "manage.romm.platforms.title": "Plataformas",
