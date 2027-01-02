@@ -332,6 +332,14 @@ fn append_extra_platform_commands(b: &mut super::commands::CmdList<'_>, cx: &App
             PaletteTarget::ImportGogInstallers,
         );
     }
+    let active_theme_mode = models(cx).settings.read(cx).app.ui.theme;
+    for (entry, target) in super::quick_toggle::theme_mode_entries(active_theme_mode) {
+        b.push(entry, target);
+    }
+    b.push(
+        super::quick_toggle::open_theme_and_packs_row().entry,
+        PaletteTarget::OpenThemeAndPacks,
+    );
 }
 
 const STORES_TABS: [(&str, &str, &str, IconName); 5] = [

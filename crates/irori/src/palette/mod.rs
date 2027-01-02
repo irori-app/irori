@@ -170,6 +170,24 @@ pub(crate) enum PaletteTarget {
     },
     AppUpdateTerminal,
     OpenAddons,
+    SetThemeMode(irori_settings_schema::ThemePreference),
+    OpenThemeAndPacks,
+    SetBundledTheme(String),
+    #[cfg(feature = "feature-extensions")]
+    TogglePack(String),
+    #[cfg(feature = "feature-extensions")]
+    ResetPacks,
+    #[cfg(feature = "feature-extensions")]
+    OpenPlugins,
+    #[cfg(feature = "feature-extensions")]
+    TogglePlugin {
+        ext_id: String,
+        name: String,
+        enable: bool,
+        is_store_adapter: bool,
+    },
+    #[cfg(feature = "feature-extensions")]
+    PluginBlocked(quick_toggle::PluginToggleGuard),
     #[cfg(feature = "feature-extensions")]
     ToggleTrialCompare,
     #[cfg(feature = "feature-extensions")]
@@ -238,6 +256,7 @@ mod execute;
 mod game;
 mod library;
 mod preview;
+mod quick_toggle;
 mod score;
 mod search;
 mod settings;

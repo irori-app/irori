@@ -171,7 +171,9 @@ pub(super) fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
                 })
                 .collect()
         }
-        Level::Root | Level::Game(_) => Vec::new(),
+        Level::Root | Level::Game(_) | Level::ThemeAndPacks => Vec::new(),
+        #[cfg(feature = "feature-extensions")]
+        Level::Plugins => Vec::new(),
     }
 }
 

@@ -178,6 +178,7 @@ fn brand_rail(
     let hover_bg = palette.highlight;
     let fg = palette.selected_text;
     let toggle_tooltip = t("shell.nav.toggle_sidebar");
+    let on_toggle_sidebar = std::rc::Rc::new(on_toggle_sidebar);
     let target_w = f32::from(width);
 
     let rail = h_flex()
@@ -189,6 +190,7 @@ fn brand_rail(
         .items_center();
 
     if collapsed {
+        let on_collapsed_toggle = on_toggle_sidebar.clone();
         rail.justify_center()
             .child(
                 div()
@@ -210,7 +212,7 @@ fn brand_rail(
                     })
                     .on_click(move |ev, window, cx| {
                         cx.stop_propagation();
-                        on_toggle_sidebar(ev, window, cx);
+                        on_collapsed_toggle(ev, window, cx);
                     })
                     .tooltip(move |window, cx| {
                         Tooltip::new(toggle_tooltip.clone()).build(window, cx)
@@ -249,7 +251,9 @@ fn brand_rail(
             .into_any_element()
     } else {
         let brand_hover = irori_ui::surface::hover_wash(cx);
-        let library_tip = t("shell.nav.library");
+        let brand_tip = toggle_tooltip.clone();
+        let on_brand_toggle = on_toggle_sidebar.clone();
+        let on_btn_toggle = on_toggle_sidebar;
         rail.justify_between()
             .pl_3()
             .pr_2()
@@ -272,11 +276,11 @@ fn brand_rail(
                         window.prevent_default();
                         cx.stop_propagation();
                     })
-                    .on_click(|_, _, cx| {
+                    .on_click(move |ev, window, cx| {
                         cx.stop_propagation();
-                        nav::navigate(Route::Library, cx);
+                        on_brand_toggle(ev, window, cx);
                     })
-                    .tooltip(move |window, cx| Tooltip::new(library_tip.clone()).build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(brand_tip.clone()).build(window, cx))
                     .child(BrandMark::new(rems(1.80)))
                     .child(BrandWordmark::new(rems(1.18), palette.text)),
             )
@@ -286,7 +290,7 @@ fn brand_rail(
                 1.15,
                 toggle_tooltip,
                 true,
-                on_toggle_sidebar,
+                move |ev, window, cx| on_btn_toggle(ev, window, cx),
                 cx,
             ))
             .with_spring(

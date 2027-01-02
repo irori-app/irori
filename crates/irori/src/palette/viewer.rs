@@ -62,6 +62,8 @@ pub(super) fn allowed_in_viewer_mode(target: &PaletteTarget) -> bool {
         PaletteTarget::NewWinePrefix => false,
         #[cfg(feature = "feature-emulators")]
         PaletteTarget::OpenEngine(..) => false,
+        #[cfg(feature = "feature-extensions")]
+        PaletteTarget::OpenPlugins | PaletteTarget::TogglePlugin { .. } => false,
         _ => true,
     }
 }

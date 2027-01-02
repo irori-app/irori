@@ -49,6 +49,62 @@ fn filter_empty(commands: &[Row], kind: EntryKind, quick_only: bool) -> Vec<Row>
 }
 
 impl PaletteView {
+    fn rebuild_sublevel(&mut self, raw_query: &str, cx: &mut Context<Self>) -> bool {
+        if let Level::Game(id) = self.level.clone() {
+            let game = models(cx).library.read(cx).snapshot.get(&id).cloned();
+            let Some(game) = game else {
+                // The game left the library meanwhile.
+                self.level = Level::Root;
+                return false;
+            };
+            let viewer_mode = irori_ui::models::viewer_mode(cx);
+            let facts = game_facts(&game, cx);
+            let rows: Vec<Row> = crate::palette::game::level_rows(&game, &facts)
+                .into_iter()
+                .filter(|(_, target)| {
+                    !viewer_mode || crate::palette::viewer::allowed_in_viewer_mode(target)
+                })
+                .filter(|(entry, _)| entry.matches_text(raw_query))
+                .map(|(entry, target)| Row {
+                    about: Some(game.clone()),
+                    ..Row::command(entry, target)
+                })
+                .collect();
+            self.show_flat(rows, cx);
+            return true;
+        }
+        if matches!(self.level, Level::Random | Level::Picked(..)) {
+            let rows = random_rows(&self.level, cx)
+                .into_iter()
+                .filter(|r| r.entry.matches_text(raw_query))
+                .collect();
+            self.show_flat(rows, cx);
+            return true;
+        }
+        if self.level == Level::ThemeAndPacks {
+            let groups = crate::palette::quick_toggle::theme_and_packs_groups(
+                raw_query,
+                #[cfg(feature = "feature-extensions")]
+                self.addons_snapshot.as_ref(),
+                cx,
+            );
+            self.show_groups(groups, cx);
+            return true;
+        }
+        #[cfg(feature = "feature-extensions")]
+        if self.level == Level::Plugins {
+            let groups = crate::palette::quick_toggle::plugins_groups(
+                raw_query,
+                self.addons_snapshot.as_ref(),
+                self.busy_plugin_id.as_deref(),
+                cx,
+            );
+            self.show_groups(groups, cx);
+            return true;
+        }
+        false
+    }
+
     /// Games matched and scored by `SearchIndex`.
     fn scored_games(&mut self, query: &str, cx: &App) -> Vec<(i64, Arc<GameInfo>)> {
         let library = models(cx).library.read(cx);
@@ -116,34 +172,8 @@ impl PaletteView {
     /// row after a change, so the preview follows it.
     pub(super) fn rebuild(&mut self, cx: &mut Context<Self>) {
         let raw_query = self.query.trim().to_owned();
-        if let Level::Game(id) = self.level.clone() {
-            let game = models(cx).library.read(cx).snapshot.get(&id).cloned();
-            let Some(game) = game else {
-                // The game left the library meanwhile.
-                self.level = Level::Root;
-                return self.rebuild(cx);
-            };
-            let viewer_mode = irori_ui::models::viewer_mode(cx);
-            let facts = game_facts(&game, cx);
-            let rows: Vec<Row> = crate::palette::game::level_rows(&game, &facts)
-                .into_iter()
-                .filter(|(_, target)| {
-                    !viewer_mode || crate::palette::viewer::allowed_in_viewer_mode(target)
-                })
-                .filter(|(entry, _)| entry.matches_text(&raw_query))
-                .map(|(entry, target)| Row {
-                    about: Some(game.clone()),
-                    ..Row::command(entry, target)
-                })
-                .collect();
-            return self.show_flat(rows, cx);
-        }
-        if matches!(self.level, Level::Random | Level::Picked(..)) {
-            let rows = random_rows(&self.level, cx)
-                .into_iter()
-                .filter(|r| r.entry.matches_text(&raw_query))
-                .collect();
-            return self.show_flat(rows, cx);
+        if self.rebuild_sublevel(&raw_query, cx) {
+            return;
         }
 
         let parsed = parse_input(&raw_query);

@@ -4,6 +4,59 @@ use super::*;
 use gpui_kit::KeyDownEvent;
 use irori_ui::i18n::t_args;
 
+impl PaletteView {
+    fn placeholder_for(&self, active_scope: ScopeFilter, cx: &App) -> SharedString {
+        let game_title = |id| {
+            irori_ui::backend(cx)
+                .game(id)
+                .map(|g| g.title.clone())
+                .unwrap_or_default()
+        };
+        match &self.level {
+            Level::Root => match active_scope {
+                ScopeFilter::Settings => t("shell.palette.placeholder.settings"),
+                ScopeFilter::Commands => t("shell.palette.placeholder.commands"),
+                ScopeFilter::Categories => t("shell.palette.placeholder.views"),
+                ScopeFilter::All | ScopeFilter::PlayIntent => t("shell.search.placeholder"),
+            },
+            Level::Game(id) => t_args(
+                "shell.palette.actions_placeholder",
+                &[("title", &game_title(id))],
+            ),
+            Level::Random => t("shell.palette.random_placeholder"),
+            Level::Picked(_, id) => t_args(
+                "shell.palette.picked_placeholder",
+                &[("title", &game_title(id))],
+            ),
+            Level::ThemeAndPacks => t("shell.palette.theme_packs_placeholder"),
+            #[cfg(feature = "feature-extensions")]
+            Level::Plugins => t("shell.palette.plugins_placeholder"),
+        }
+    }
+
+    fn handle_move_right(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.level != Level::Root {
+            return;
+        }
+        let Some(selected) = self.selected(cx).cloned() else {
+            return;
+        };
+        if let Some(game) = selected.game.as_ref() {
+            cx.stop_propagation();
+            self.set_level(Level::Game(game.id()), window, cx);
+        } else if matches!(selected.target, PaletteTarget::OpenThemeAndPacks) {
+            cx.stop_propagation();
+            self.set_level(Level::ThemeAndPacks, window, cx);
+        } else {
+            #[cfg(feature = "feature-extensions")]
+            if matches!(selected.target, PaletteTarget::OpenPlugins) {
+                cx.stop_propagation();
+                self.set_level(Level::Plugins, window, cx);
+            }
+        }
+    }
+}
+
 impl Render for PaletteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
@@ -54,29 +107,7 @@ impl Render for PaletteView {
         let parsed = parse_input(&self.query);
         let active_scope = parsed.scope;
         let has_query = !parsed.text.is_empty();
-        let game_title = |id| {
-            irori_ui::backend(cx)
-                .game(id)
-                .map(|g| g.title.clone())
-                .unwrap_or_default()
-        };
-        let placeholder = match &self.level {
-            Level::Root => match active_scope {
-                ScopeFilter::Settings => t("shell.palette.placeholder.settings"),
-                ScopeFilter::Commands => t("shell.palette.placeholder.commands"),
-                ScopeFilter::Categories => t("shell.palette.placeholder.views"),
-                ScopeFilter::All | ScopeFilter::PlayIntent => t("shell.search.placeholder"),
-            },
-            Level::Game(id) => t_args(
-                "shell.palette.actions_placeholder",
-                &[("title", &game_title(id))],
-            ),
-            Level::Random => t("shell.palette.random_placeholder"),
-            Level::Picked(_, id) => t_args(
-                "shell.palette.picked_placeholder",
-                &[("title", &game_title(id))],
-            ),
-        };
+        let placeholder = self.placeholder_for(active_scope, cx);
 
         let launcher = self.host == Host::Window;
         let rem = window.rem_size();
@@ -161,17 +192,9 @@ impl Render for PaletteView {
             }))
             // In the capture phase, before the search field takes the keys
             // for its cursor and the dialog takes Escape.
-            .capture_action(cx.listener(|this, _: &MoveRight, window, cx| {
-                if this.level == Level::Root
-                    && let Some(id) = this
-                        .selected(cx)
-                        .and_then(|r| r.game.as_ref())
-                        .map(|g| g.id())
-                {
-                    cx.stop_propagation();
-                    this.set_level(Level::Game(id), window, cx);
-                }
-            }))
+            .capture_action(
+                cx.listener(|this, _: &MoveRight, window, cx| this.handle_move_right(window, cx)),
+            )
             .capture_action(cx.listener(|this, _: &MoveLeft, window, cx| {
                 if this.level != Level::Root && this.query.is_empty() {
                     cx.stop_propagation();
