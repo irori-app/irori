@@ -434,7 +434,7 @@ pub fn parse_wrapper_argv(w: &irori_settings_schema::Wrapper) -> Vec<String> {
 }
 
 /// Whether `exe` (matched by basename) is an allowlisted host session/daemon
-/// wrapper that must run outside `bwrap` when per-game sandboxing is enabled.
+/// wrapper that runs outside `bwrap` when per-game sandboxing is enabled.
 pub fn is_outer_sandbox_wrapper(exe: &str) -> bool {
     std::path::Path::new(exe.trim())
         .file_name()
@@ -442,18 +442,24 @@ pub fn is_outer_sandbox_wrapper(exe: &str) -> bool {
         .is_some_and(|name| OUTER_SANDBOX_WRAPPERS.contains(&name))
 }
 
-/// The wrapper chain, outermost first, in Heroic's order: gamescope, user
-/// wrappers, MAKO's launcher (Irori's own), MangoHud (only without
-/// gamescope, which uses `--mangoapp` instead), gamemoderun, then umu-run.
-/// Empty arguments are dropped from non-sandbox wrappers, but preserved in
-/// `parts.sandbox` where positional pairs like `--setenv LANGUAGE ""` need them.
-///
-/// A sandboxed game keeps gamescope, gamemoderun, and allowlisted host
-/// session/daemon wrappers (`game-performance`, `scopebuddy`, `scb`,
-/// `gamescope`, `gamemoderun`) outside `bwrap`, while other user wrappers
-/// (such as `mangohud`, `obs-gamecapture`, `env`, `strace`) stay inside it.
-/// Like [`setup_wrappers`], consuming `parts` by value to avoid cloning
-/// wrapper argv vectors.
+/// Whether user `wrapper_options` include an outer Gamescope wrapper.
+pub(crate) fn has_outer_gamescope_wrapper(gs: &GameSettings) -> bool {
+    gs.wrapper_options.iter().any(|w| {
+        parse_wrapper_argv(w)
+            .first()
+            .is_some_and(|exe| irori_core_io::gamescope_sandbox::is_outer_gamescope_wrapper(exe))
+    })
+}
+
+/// Whether `gs` launches inside Gamescope (built-in or outer user wrapper).
+pub(crate) fn uses_gamescope(gs: &GameSettings) -> bool {
+    gamescope_enabled(&gs.gamescope) || has_outer_gamescope_wrapper(gs)
+}
+
+/// Wrapper chain, outermost first: gamescope, user wrappers, MAKO, MangoHud
+/// (without gamescope), gamemoderun, then umu-run. Preserves empty args in
+/// `parts.sandbox`; keeps gamescope, gamemoderun, and allowlisted host session
+/// wrappers outside `bwrap` while other user wrappers stay inside it.
 pub fn setup_wrappers_owned(gs: &GameSettings, parts: WrapperParts) -> Vec<Vec<String>> {
     let mut chain: Vec<Vec<String>> = Vec::new();
     let push_cleaned = |chain: &mut Vec<Vec<String>>, cmd: Vec<String>| {

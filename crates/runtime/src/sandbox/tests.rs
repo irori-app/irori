@@ -289,14 +289,12 @@ fn gamescope_gets_its_socket() {
     let mut p = plan(true, true, SandboxKind::Native);
     p.gamescope = true;
     let a = args(&host(), &p);
-    assert!(has(
-        &a,
-        &[
-            "--ro-bind-try",
-            "/run/user/1000/gamescope-0",
-            "/run/user/1000/gamescope-0"
-        ]
-    ));
+    assert_eq!(a[0], "/bin/sh");
+    assert_eq!(a[3], "irori-sandbox-gamescope");
+    assert_eq!(a[4], "/run/user/1000");
+    assert!(!a.iter().any(|x| x.contains("wayland-0")));
+    assert!(!a.iter().any(|x| x.contains("/tmp/.X11-unix/X1")));
+    assert!(has(&a, &["--ro-bind-try", "/run/user/1000/pipewire-0"]));
 }
 
 #[test]
