@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori, kurduğu ve değişmemiş dosyaları RenoDX modu da dahil olmak üzere siler. ReShade.ini, ön ayarlarınız ve değiştirdiğiniz dosyalar oyun klasöründe kalır.",
   "settings.reshade.remove.title": "ReShade “{title}” oyunundan kaldırılsın mı?",
   "settings.reshade.removed_notice": "ReShade “{title}” oyunundan kaldırıldı",
-  "settings.reshade.steam.updated": "“{title}” için Steam başlatma seçenekleri artık ReShade’e uyuyor",
   "settings.reshade.step.checking": "Oyun denetleniyor…",
   "settings.reshade.step.compiler": "d3dcompiler_47 indiriliyor…",
   "settings.reshade.step.reshade": "ReShade indiriliyor…",

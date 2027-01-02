@@ -15,9 +15,6 @@ use parking_lot::Mutex;
 use crate::tray_icons::{TrayIconBitmap, render_game_icon, render_game_icon_bytes};
 use crate::{AppHandles, tray};
 
-/// Maximum number of recently played games shown directly at the top of the
-/// system tray context menu.
-pub(crate) const MAX_TRAY_RECENT: usize = 5;
 const MAX_TRAY_TITLE_WORDS: usize = 5;
 const MAX_TRAY_TITLE_CHARS: usize = 26;
 
@@ -81,7 +78,6 @@ pub(crate) fn recent_games_for_tray(b: &Backend) -> Vec<(GameId, String)> {
     }
     b.recent_games(true)
         .iter()
-        .take(MAX_TRAY_RECENT)
         .map(|g| (g.id(), g.title.clone()))
         .collect()
 }
@@ -131,7 +127,6 @@ pub(crate) fn recent_tray_specs(b: &Backend) -> Vec<TrayGameSpec> {
     let paths = Paths::get();
     b.recent_games(true)
         .iter()
-        .take(MAX_TRAY_RECENT)
         .map(|g| game_spec(g, paths))
         .collect()
 }
@@ -212,10 +207,10 @@ pub(crate) fn resolve_tray_pair(
     )
 }
 
-type TrayMenuKey = (Vec<TrayGameSpec>, Vec<TrayGameSpec>);
+pub(crate) type TrayMenuKey = (Vec<TrayGameSpec>, Vec<TrayGameSpec>);
 
 /// Deduplicate `specs` against `last` and decode tray icons only on change.
-fn dedup_and_resolve(
+pub(crate) fn dedup_and_resolve(
     specs: TrayMenuKey,
     last: &Mutex<TrayMenuKey>,
 ) -> Option<(Vec<TrayGameEntry>, Vec<TrayGameEntry>)> {

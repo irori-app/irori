@@ -13,9 +13,9 @@ pub use irori_runtime::prefix::PrefixBackupOptions;
 use irori_runtime::prefix::{
     ExternalSymlinkEntry, PREFIX_BACKUP_FORMAT, PREFIX_BACKUP_VERSION, PrefixBackupEstimate,
     PrefixManifest, PrefixManifestGame, detect_prefix_arch, estimate_prefix_backup,
-    is_prefix_active, pack_prefix, prefix_layout_tag, read_prefix_manifest,
-    recreate_external_symlinks, resolve_restore_link_target, scan_external_symlinks,
-    stop_prefix_servers, unpack_prefix, validate_resolved_prefix_path,
+    is_ignored_external_symlink, is_prefix_active, pack_prefix, prefix_layout_tag,
+    read_prefix_manifest, recreate_external_symlinks, resolve_restore_link_target,
+    scan_external_symlinks, stop_prefix_servers, unpack_prefix, validate_resolved_prefix_path,
 };
 use irori_settings_schema::WineInstallation;
 
@@ -428,19 +428,29 @@ impl Svc {
                 let current_home = dirs::home_dir();
                 manifest_links
                     .into_iter()
-                    .map(|e| {
+                    .filter_map(|e| {
                         let effective_target = resolve_restore_link_target(
                             &e.target,
                             origin_home.as_deref(),
                             current_home.as_deref(),
                         );
-                        let target_exists = effective_target.exists();
-                        RestoreExternalSymlink {
+                        let target_is_dir = std::fs::metadata(&effective_target)
+                            .ok()
+                            .map(|m| m.is_dir());
+                        if is_ignored_external_symlink(
+                            Path::new(&e.rel_path),
+                            &effective_target,
+                            target_is_dir,
+                        ) {
+                            return None;
+                        }
+                        let target_exists = target_is_dir.is_some();
+                        Some(RestoreExternalSymlink {
                             rel_path: e.rel_path,
                             target: e.target,
                             effective_target,
                             target_exists,
-                        }
+                        })
                     })
                     .collect::<Vec<_>>()
             })

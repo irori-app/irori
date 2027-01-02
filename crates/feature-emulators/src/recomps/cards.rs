@@ -8,9 +8,9 @@ use gpui_kit::{
     AnyElement, App, Background, ClickEvent, Context, Div, ElementId, Hsla,
     InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Rems, Rgba,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
-    linear_color_stop, linear_gradient, rems, rgb, rgba,
+    linear_color_stop, linear_gradient, px, rems, rgb, rgba,
 };
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{SystemLogo, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::recomp::CatalogEntry;
 use irori_ui::store_ports::recomp::DetectedCopy;
@@ -23,7 +23,10 @@ use super::actions::{
     toggle_recomp_favorite,
 };
 use super::detail::open_detail_dialog;
-use super::query::{GroupState, StoreSnapshot, original_game_subtitle, short_origin_label};
+use super::query::{
+    GroupState, StoreSnapshot, is_square_badge_logo, origin_logo_id, origin_logo_suffix,
+    original_game_subtitle, short_origin_label,
+};
 use super::{CardStatus, DisplayGroup, compat_tag, format_stars};
 
 pub(super) fn monogram(name: &str) -> String {
@@ -52,21 +55,30 @@ pub(super) fn detail_click_handler(
     move |_, window, cx| open_detail_dialog(g.clone(), orig.clone(), copy.clone(), window, cx)
 }
 
+/// Rounded corner radius shared by Recomp 2:3 catalog covers and the floating
+/// hero carousel cover (`>= 12px` so corners remain visibly rounded across themes).
+pub(super) fn cover_corner_radius(cx: &App) -> Pixels {
+    cx.theme().radius_lg.max(px(12.))
+}
+
 pub(super) fn render_art_or_monogram(
     art_url: Option<&str>,
     name: &str,
     target_w: Rems,
     max_px: u32,
-    large_monogram: bool,
+    radius: Pixels,
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    let large_monogram = target_w.0 >= 5.0;
     match art_url
         .and_then(|url| art_img(url, physical_width(target_w, window).min(max_px), false, cx))
     {
+        // GPUI clips `overflow_hidden()` to a rectangle, so images carry corners directly.
         Some(img) => img
             .size_full()
+            .rounded(radius)
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => div()
@@ -87,7 +99,6 @@ pub(super) fn cover_box(
     entry: &CatalogEntry,
     width: Rems,
     height: Rems,
-    large_monogram: bool,
     radius: Pixels,
     window: &Window,
     cx: &mut App,
@@ -112,11 +123,148 @@ pub(super) fn cover_box(
             &entry.name,
             width,
             480,
-            large_monogram,
+            radius,
             window,
             cx,
         ))
         .into_any_element()
+}
+
+/// Render a bundled console SVG scaled proportionally from its `viewBox`.
+pub(super) fn render_origin_logo(
+    origin_id: &str,
+    wordmark_h: f32,
+    emblem_h: f32,
+    max_w: f32,
+    on_dark_surface: bool,
+    badge_radius: f32,
+) -> Option<AnyElement> {
+    let lid = origin_logo_id(origin_id);
+    let aspect = SystemLogo::aspect_ratio(&lid)?;
+    let is_compact = aspect <= 1.5;
+    let h = if is_compact { emblem_h } else { wordmark_h };
+    let w = (h * aspect).clamp(h, max_w);
+    let mut logo = SystemLogo::of(&lid, rems(w), rems(h))?;
+    logo.on_dark_surface = on_dark_surface;
+    if is_square_badge_logo(&lid) {
+        logo.radius = Some(rems(badge_radius));
+    }
+    Some(logo.into_any_element())
+}
+
+fn origin_fallback_icon(origin_id: &str) -> Option<IconName> {
+    match origin_id.trim().to_ascii_lowercase().as_str() {
+        "pc" => Some(IconName::Monitor),
+        "mobile" => Some(IconName::Smartphone),
+        _ => None,
+    }
+}
+
+/// Console vector logo pill (or icon + short text fallback for `PC` / `Mobile`)
+/// with a full-name tooltip. When `overlay` is true, renders in dark-glass style
+/// suitable for cover artwork in both light and dark themes.
+pub(super) fn origin_logo_pill(
+    id: ElementId,
+    origin_id: Option<&str>,
+    origin_label: Option<&str>,
+    overlay: bool,
+    debug_sel: Option<String>,
+    cx: &App,
+) -> Option<AnyElement> {
+    let short = short_origin_label(origin_id, origin_label)?;
+    let tip: SharedString = origin_label
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| short.clone())
+        .into();
+    let raw_origin = origin_id.map(str::trim).filter(|s| !s.is_empty());
+    let lid = raw_origin.map(origin_logo_id);
+    let suffix = raw_origin.and_then(origin_logo_suffix);
+    let is_square = lid.as_deref().is_some_and(is_square_badge_logo) && suffix.is_none();
+
+    if let Some(orig) = raw_origin
+        && is_square
+        && let Some(logo) = render_origin_logo(
+            orig,
+            if overlay { 1.46 } else { 1.30 },
+            if overlay { 1.46 } else { 1.30 },
+            1.5,
+            overlay,
+            if overlay { 0.30 } else { 0.26 },
+        )
+    {
+        let border_c: Hsla = if overlay {
+            rgba(0xffffff38).into()
+        } else {
+            UiColors::of(cx).hairline
+        };
+        return Some(
+            div()
+                .id(id)
+                .when_some(debug_sel, |d, sel| d.debug_selector(move || sel.clone()))
+                .flex_shrink_0()
+                .rounded(rems(if overlay { 0.30 } else { 0.26 }))
+                .border_1()
+                .border_color(border_c)
+                .tooltip(move |w, cx| wrapped_tooltip(tip.clone(), w, cx))
+                .child(logo)
+                .into_any_element(),
+        );
+    }
+
+    let c = UiColors::of(cx);
+    let (bg, border_c, fg) = if overlay {
+        (
+            Hsla::from(rgba(0x0c0e12cc)),
+            Hsla::from(rgba(0xffffff28)),
+            Hsla::from(rgb(0xf1f3f5)),
+        )
+    } else {
+        (c.secondary, c.hairline, c.fg)
+    };
+    let pill = h_flex()
+        .id(id)
+        .when_some(debug_sel, |d, sel| d.debug_selector(move || sel.clone()))
+        .h(rems(if overlay { 1.50 } else { 1.40 }))
+        .px_2()
+        .gap_1()
+        .items_center()
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border_c)
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+        .flex_shrink_0()
+        .tooltip(move |w, cx| wrapped_tooltip(tip.clone(), w, cx));
+
+    if let Some(orig) = raw_origin
+        && let Some(logo) = render_origin_logo(
+            orig,
+            if overlay { 0.98 } else { 0.88 },
+            if overlay { 1.12 } else { 1.02 },
+            if overlay { 4.6 } else { 4.0 },
+            overlay,
+            0.24,
+        )
+    {
+        return Some(
+            pill.child(logo)
+                .when_some(suffix, |row, tag| row.child(tag))
+                .into_any_element(),
+        );
+    }
+
+    let fallback_ic = raw_origin.and_then(origin_fallback_icon);
+    Some(
+        pill.when_some(fallback_ic, |row, ic| {
+            row.child(Icon::new(ic).size(rems(0.72)).text_color(fg))
+        })
+        .child(short)
+        .into_any_element(),
+    )
 }
 
 /// Dark-glass pill overlaid on cover/hero artwork.
@@ -268,12 +416,19 @@ pub(super) fn card_tags_row(
     alt_count: usize,
     cx: &App,
 ) -> AnyElement {
-    let short_orig = short_origin_label(entry.origin.as_deref(), origin_label.as_deref());
+    let origin_badge = origin_logo_pill(
+        ElementId::Name(format!("card-orig-{}", entry.id).into()),
+        entry.origin.as_deref(),
+        origin_label.as_deref(),
+        false,
+        None,
+        cx,
+    );
     h_flex()
         .flex_wrap()
         .items_center()
         .gap_1()
-        .when_some(short_orig, |row, orig| row.child(neutral_pill(orig, cx)))
+        .when_some(origin_badge, |row, badge| row.child(badge))
         .when_some(compat_tag(entry, cx), |row, tag| row.child(tag))
         .when(alt_count > 0, |row| {
             row.child(neutral_pill(
@@ -317,50 +472,76 @@ pub(super) fn card_context_menu(
     }
 }
 
-/// Library-style 2:3 vertical cover poster tile (default catalog view).
-pub(crate) fn render_poster_card(
-    group: &DisplayGroup,
-    origin_label: Option<String>,
-    snap: &StoreSnapshot,
-    is_hovered: bool,
-    on_hover: impl Fn(&bool, &mut Window, &mut App) + 'static,
-    window: &Window,
-    cx: &mut App,
-) -> AnyElement {
-    let entry = &group.primary;
-    let state = snap.resolve_group(group);
-    let c = UiColors::of(cx);
-    let radius_lg = cx.theme().radius_lg;
-    let art_url = entry
-        .cover
-        .as_deref()
-        .or(entry.hero.as_deref())
-        .or(entry.icon.as_deref());
-    let short_orig = short_origin_label(entry.origin.as_deref(), origin_label.as_deref());
-    let game_sub = original_game_subtitle(&group.title, entry).map(str::to_owned);
-    let alt_count = group.alternatives.len();
-    let pending_setup = state.status == CardStatus::Installed && state.pending_setup;
-    let show_overlay = is_hovered || state.status == CardStatus::Busy;
-    let show_fav = state.is_favorite || is_hovered;
-    let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
-    let on_click = detail_click_handler(group, &origin_label, state.detected_copy);
-    let menu_fn = card_context_menu(group, &origin_label, state);
-    let card_selector = format!("recomp-card-{}", entry.id);
-
-    let meta_left = if entry.soon {
-        meta_dot_label(c.warning, c.warning, t("manage.recomps.badge.coming_soon"))
-    } else if pending_setup {
-        meta_dot_label(c.warning, c.warning, t("manage.recomps.badge.setup_needed"))
-    } else if let Some((native, label)) = runtime_dot_label(entry) {
-        meta_dot_label(if native { c.success } else { c.warning }, c.muted, label)
+/// Compact weekly trending rank pill overlaid on poster covers (`#1`..`#50`).
+fn trending_rank_pill(rank: u32, warning: Hsla) -> Div {
+    let label = format!("#{rank}");
+    if rank <= 3 {
+        tinted_overlay_pill(
+            rgba(0x7c4a08ee),
+            warning.opacity(0.72),
+            rgb(0xfef3c7),
+            None,
+            label,
+        )
     } else {
-        div().flex_1().into_any_element()
-    };
+        dark_overlay_pill(label)
+    }
+}
 
-    let bottom_pill: Option<AnyElement> = if show_overlay {
-        None
-    } else if entry.soon {
+/// Compact week-over-week trending movement pill (`▲ 1`, `▼ 2`, `=`, or `New`).
+fn trending_delta_pill(entry: &CatalogEntry, success: Hsla, danger: Hsla) -> Option<AnyElement> {
+    if entry.trending_is_new {
+        return Some(
+            tinted_overlay_pill(
+                rgba(0x0f3a25e6),
+                success.opacity(0.58),
+                rgb(0x86efac),
+                None,
+                t("manage.recomps.badge.trending_new"),
+            )
+            .into_any_element(),
+        );
+    }
+    let delta = entry.trending_delta?;
+    if delta > 0 {
         Some(
+            tinted_overlay_pill(
+                rgba(0x0f3a25e6),
+                success.opacity(0.58),
+                rgb(0x86efac),
+                None,
+                format!("▲ {delta}"),
+            )
+            .into_any_element(),
+        )
+    } else if delta < 0 {
+        Some(
+            tinted_overlay_pill(
+                rgba(0x45121ae6),
+                danger.opacity(0.55),
+                rgb(0xfca5a5),
+                None,
+                format!("▼ {}", delta.unsigned_abs()),
+            )
+            .into_any_element(),
+        )
+    } else {
+        Some(dark_overlay_pill("=").into_any_element())
+    }
+}
+
+fn poster_bottom_pill(
+    entry: &CatalogEntry,
+    state: GroupState<'_>,
+    pending_setup: bool,
+    show_overlay: bool,
+    c: &UiColors,
+) -> Option<AnyElement> {
+    if show_overlay {
+        return None;
+    }
+    if entry.soon {
+        return Some(
             tinted_overlay_pill(
                 rgba(0x42300ce6),
                 c.warning.opacity(0.55),
@@ -369,8 +550,9 @@ pub(crate) fn render_poster_card(
                 t("manage.recomps.badge.coming_soon"),
             )
             .into_any_element(),
-        )
-    } else if state.status == CardStatus::Installed {
+        );
+    }
+    if state.status == CardStatus::Installed {
         let (bg, border_c, fg, icon, label) = if pending_setup {
             (
                 rgba(0x42300ce6),
@@ -388,12 +570,65 @@ pub(crate) fn render_poster_card(
                 t("manage.recomps.badge.installed"),
             )
         };
-        Some(tinted_overlay_pill(bg, border_c, fg, Some(icon), label).into_any_element())
+        return Some(tinted_overlay_pill(bg, border_c, fg, Some(icon), label).into_any_element());
+    }
+    state
+        .detected_copy
+        .map(|copy| overlay_copy_pill("copy-ok", &entry.id, copy, c.success))
+}
+
+/// Library-style 2:3 vertical cover poster tile (default catalog view).
+pub(crate) fn render_poster_card(
+    group: &DisplayGroup,
+    origin_label: Option<String>,
+    snap: &StoreSnapshot,
+    is_hovered: bool,
+    on_hover: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    let entry = &group.primary;
+    let state = snap.resolve_group(group);
+    let c = UiColors::of(cx);
+    let cover_radius = cover_corner_radius(cx);
+    let art_url = entry
+        .cover
+        .as_deref()
+        .or(entry.hero.as_deref())
+        .or(entry.icon.as_deref());
+    let origin_badge = origin_logo_pill(
+        ElementId::Name(format!("poster-orig-{}", entry.id).into()),
+        entry.origin.as_deref(),
+        origin_label.as_deref(),
+        true,
+        Some(format!("recomp-origin-badge-{}", entry.id)),
+        cx,
+    );
+    let game_sub = original_game_subtitle(&group.title, entry).map(str::to_owned);
+    let alt_count = group.alternatives.len();
+    let pending_setup = state.status == CardStatus::Installed && state.pending_setup;
+    let show_overlay = is_hovered || state.status == CardStatus::Busy;
+    let show_fav = state.is_favorite || is_hovered;
+    let trending_rank = entry.trending_rank.filter(|&r| r > 0);
+    let trending_delta = (!show_overlay)
+        .then(|| trending_rank.and_then(|_| trending_delta_pill(entry, c.success, c.danger)))
+        .flatten();
+    let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
+    let on_click = detail_click_handler(group, &origin_label, state.detected_copy);
+    let menu_fn = card_context_menu(group, &origin_label, state);
+    let card_selector = format!("recomp-card-{}", entry.id);
+
+    let meta_left = if entry.soon {
+        meta_dot_label(c.warning, c.warning, t("manage.recomps.badge.coming_soon"))
+    } else if pending_setup {
+        meta_dot_label(c.warning, c.warning, t("manage.recomps.badge.setup_needed"))
+    } else if let Some((native, label)) = runtime_dot_label(entry) {
+        meta_dot_label(if native { c.success } else { c.warning }, c.muted, label)
     } else {
-        state
-            .detected_copy
-            .map(|copy| overlay_copy_pill("copy-ok", &entry.id, copy, c.success))
+        div().flex_1().into_any_element()
     };
+
+    let bottom_pill = poster_bottom_pill(entry, state, pending_setup, show_overlay, &c);
 
     v_flex()
         .id(ElementId::Name(card_selector.clone().into()))
@@ -408,7 +643,7 @@ pub(crate) fn render_poster_card(
                 .relative()
                 .w_full()
                 .aspect_ratio(2. / 3.)
-                .rounded(radius_lg)
+                .rounded(cover_radius)
                 .overflow_hidden()
                 .bg(c.muted_bg)
                 .border_1()
@@ -422,7 +657,7 @@ pub(crate) fn render_poster_card(
                     &entry.name,
                     rems(13.),
                     480,
-                    true,
+                    cover_radius,
                     window,
                     cx,
                 ))
@@ -433,16 +668,22 @@ pub(crate) fn render_poster_card(
                         .left_0()
                         .right_0()
                         .h(rems(3.))
+                        .rounded_t(cover_radius)
                         .bg(v_scrim(rgba(0x0a0c10a8), rgba(0x0a0c1000))),
                 )
-                .when_some(short_orig, |cover, orig| {
+                .when(trending_rank.is_some() || origin_badge.is_some(), |cover| {
                     cover.child(
-                        dark_overlay_pill(orig)
+                        h_flex()
                             .absolute()
                             .top_2()
                             .left_2()
-                            .max_w(gpui_kit::relative(0.60))
-                            .truncate(),
+                            .max_w(gpui_kit::relative(0.68))
+                            .items_center()
+                            .gap_1()
+                            .when_some(trending_rank, |row, rank| {
+                                row.child(trending_rank_pill(rank, c.warning).flex_shrink_0())
+                            })
+                            .when_some(origin_badge, |row, badge| row.child(badge)),
                     )
                 })
                 .child(
@@ -468,6 +709,9 @@ pub(crate) fn render_poster_card(
                 .when_some(bottom_pill, |cover, pill| {
                     cover.child(div().absolute().left_2().bottom_2().child(pill))
                 })
+                .when_some(trending_delta, |cover, pill| {
+                    cover.child(div().absolute().right_2().bottom_2().child(pill))
+                })
                 .when(show_overlay, |cover| {
                     cover.child(
                         div()
@@ -476,7 +720,7 @@ pub(crate) fn render_poster_card(
                             .left_0()
                             .right_0()
                             .h(rems(4.5))
-                            .rounded_b(radius_lg)
+                            .rounded_b(cover_radius)
                             .bg(v_scrim(rgba(0x0a0c1000), rgba(0x0a0c10e8)))
                             .flex()
                             .items_end()

@@ -182,15 +182,19 @@ impl MetadataService {
                     continue;
                 }
                 "ScreenScraper" => self.fill_from_screenscraper(id, &mut part),
-                "SteamGridDB"
-                    if selected.fields.art_cover.is_none()
-                        || selected.fields.art_background.is_none()
-                        || selected.fields.art_logo.is_none()
-                        || selected.fields.art_icon.is_none()
-                        || selected.fields.art_square.is_none()
-                        || selected.fields.art_wide.is_none() =>
-                {
-                    self.fill_missing_art_from_steamgrid(id, &mut part).await
+                "SteamGridDB" => {
+                    let needed = irori_extras::steamgrid::NeededArt {
+                        cover: selected.fields.art_cover.is_none(),
+                        square: selected.fields.art_square.is_none(),
+                        wide: selected.fields.art_wide.is_none(),
+                        background: selected.fields.art_background.is_none(),
+                        logo: selected.fields.art_logo.is_none(),
+                        icon: selected.fields.art_icon.is_none(),
+                    };
+                    if !needed.any() {
+                        continue;
+                    }
+                    self.fill_art_from_steamgrid(id, needed, &mut part).await;
                 }
                 _ => continue,
             }

@@ -1302,7 +1302,7 @@ impl Render for BigPictureView {
                             .inset_0()
                             .size_full()
                             .when(show_chrome, |d| {
-                                d.child(self.render_top_bar(c, metrics, cx))
+                                d.child(self.render_top_bar(c, metrics, window, cx))
                             })
                             .child(
                                 v_flex()

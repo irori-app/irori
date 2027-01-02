@@ -345,3 +345,19 @@ fn links_name_the_app() {
         "steam://nav/games/details/70"
     );
 }
+
+#[test]
+fn launch_args_match_complete_groups_only_after_the_command() {
+    let args = vec!["-title".into(), "two words".into()];
+    assert!(contains_launch_args(
+        "MANGOHUD=1 %command% -title \"two words\" -novid",
+        &args,
+        false
+    ));
+    assert!(!contains_launch_args(
+        "wrapper -title \"two words\" %command% -novid",
+        &args,
+        false
+    ));
+    assert!(!contains_launch_args("-title two words", &args, false));
+}

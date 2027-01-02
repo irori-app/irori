@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "{title} 的模組仍在其資料夾中",
   "shell.notice.move_leftover": "已移動 {title}，但舊資料夾仍在 {path}",
   "shell.notice.moved": "已將 {title} 移至 {path}",
+  "shell.notice.pc_installer": "{title} 附帶安裝程式",
+  "shell.notice.pc_installer_message": "按「開始遊戲」會開啟安裝程式。安裝完成後，使用「變更執行檔」選擇已安裝的遊戲。",
   "shell.notice.power_off_failed": "無法關閉電腦",
   "shell.notice.power_off_skipped": "有遊戲正在執行，因此電腦保持開啟。",
   "shell.notice.power_off_soon": "電腦將在一分鐘後關機。",

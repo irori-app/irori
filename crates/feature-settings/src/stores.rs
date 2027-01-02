@@ -72,12 +72,17 @@ pub(crate) fn test_steam_port(store: Arc<irori_steam::SteamStore>) -> Arc<dyn St
     #[irori_core::async_trait]
     impl SteamPort for TestSteamPort {
         async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState> {
-            let s = self.0.launch_options(app_name).await?;
-            Ok(LaunchOptionsState {
-                line: s.line,
-                steam_running: s.steam_running,
-                can_close_steam: s.can_close_steam,
-            })
+            self.0.launch_options(app_name).await
+        }
+        async fn apply_edit(
+            &self,
+            app: &str,
+            edit: irori_settings_schema::steam_sync::SteamEdit,
+            restart: bool,
+        ) -> Result<bool> {
+            self.0
+                .apply_checked_launch_options(app, edit, restart)
+                .await
         }
         async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()> {
             self.0

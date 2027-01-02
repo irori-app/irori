@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "显示 / 隐藏 HUD",
   "settings.hud.toggle_preset.help": "在游戏中按下此快捷键组合以循环切换 Irori 的 HUD 预设。",
   "settings.hud.toggle_preset.label": "切换预设",
-  "settings.hud.unsupported": "当前平台不支持 FPS 叠加层。",
-  "settings.steam_launch.save": "保存到 Steam"
+  "settings.hud.unsupported": "当前平台不支持 FPS 叠加层。"
 }

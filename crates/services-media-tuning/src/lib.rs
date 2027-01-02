@@ -37,7 +37,7 @@ pub use irori_reshade::ExistingDllKind;
 pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus};
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
-pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
+pub use reshade::{ReshadeStatus, supports_reshade};
 pub use sound_pack::{
     SoundCacheTarget, ensure_scaled_wav_cache, flush_all_installed_scaled_caches,
     flush_scaled_sound_cache, invalidate_sound_pack_cache, read_bounded_sound_file,

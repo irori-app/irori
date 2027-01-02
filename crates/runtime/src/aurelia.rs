@@ -10,7 +10,7 @@
 //! not match the downloaded binary's SHA-256 digest.
 
 use std::cmp::Ordering;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -150,29 +150,56 @@ pub fn locate_sync(custom_path: Option<&Path>) -> Option<LocatedAurelia> {
     locate_from(custom_path, Some(&managed), &|name| which::which(name).ok())
 }
 
+const SANDBOX_PRIVATE_PREFIXES: &[&str] = &[
+    "/app", "/usr", "/tmp", "/var/tmp", "/etc", "/proc", "/sys", "/dev", "/bin", "/sbin", "/lib",
+    "/lib64",
+];
+
+pub(crate) fn should_run_on_host(
+    path: &Path,
+    is_linux: bool,
+    is_flatpak: bool,
+    can_spawn_host: bool,
+) -> bool {
+    is_linux
+        && is_flatpak
+        && can_spawn_host
+        && matches!(path.components().next(), Some(Component::RootDir))
+        && !path.components().any(|c| c == Component::ParentDir)
+        && !SANDBOX_PRIVATE_PREFIXES.iter().any(|p| path.starts_with(p))
+        && (!path.starts_with("/run") || path.starts_with("/run/media"))
+}
+
+/// Build a [`LocatedAurelia`] with `on_host` resolved for the current Flatpak sandbox.
+pub async fn located_for(path: PathBuf, source: AureliaSource) -> LocatedAurelia {
+    let flatpak = cfg!(target_os = "linux") && host::is_flatpak();
+    let on_host = flatpak && should_run_on_host(&path, true, true, host::can_spawn_host().await);
+    LocatedAurelia {
+        path,
+        source,
+        on_host,
+    }
+}
+
 /// Locate `aurelia`, checking the host `PATH` inside a Linux Flatpak.
 pub async fn locate(custom_path: Option<&Path>) -> Option<LocatedAurelia> {
     let custom = custom_path.map(Path::to_path_buf);
     let managed = managed_binary();
     if let Some(found) = locate_from(custom.as_deref(), Some(&managed), &|_| None) {
-        return Some(found);
+        return Some(located_for(found.path, found.source).await);
     }
     if cfg!(target_os = "linux") && host::is_flatpak() {
-        if let Some(path) = host::find_program("aurelia").await {
-            return Some(LocatedAurelia {
-                path,
-                source: AureliaSource::Path,
-                on_host: true,
-            });
-        }
-        return None;
+        let path = host::find_program("aurelia").await?;
+        return Some(LocatedAurelia {
+            path,
+            source: AureliaSource::Path,
+            on_host: true,
+        });
     }
-    irori_core::task::spawn_blocking(move || {
-        locate_from(None, None, &|name| which::which(name).ok())
-    })
-    .await
-    .ok()
-    .flatten()
+    irori_core::task::spawn_blocking(move || locate_from(None, None, &|n| which::which(n).ok()))
+        .await
+        .ok()
+        .flatten()
 }
 
 #[doc(hidden)]
@@ -335,6 +362,14 @@ pub async fn check_update(app: &AppSettings, check: CheckKind) -> Result<Option<
     .await
 }
 
+fn release_cache_path(state_path: &Path) -> PathBuf {
+    if state_path.file_name().and_then(|n| n.to_str()) == Some("github-release-checks.json") {
+        state_path.with_file_name("aurelia-release-cache.json")
+    } else {
+        state_path.with_extension("aurelia-cache.json")
+    }
+}
+
 #[doc(hidden)]
 pub async fn check_update_from_api(
     api_url: &str,
@@ -345,21 +380,21 @@ pub async fn check_update_from_api(
     state_path: &Path,
     verify_host: bool,
 ) -> Result<Option<AureliaUpdate>> {
-    let body = match fetch_guarded_json_with(
-        api_url,
-        None,
-        "aurelia-release-check",
-        false,
-        check,
-        state_path,
-        None,
-        verify_host,
-    )
-    .await
-    .context("Couldn't check the latest Aurelia release")?
-    {
-        GuardedFetch::Updated(body) => body,
-        GuardedFetch::Unchanged | GuardedFetch::NotFound => return Ok(None),
+    let cache_path = release_cache_path(state_path);
+    let Some(body) =
+        crate::release_checks::fetch_cached_json(crate::release_checks::CachedReleaseRequest {
+            api_url,
+            cache_key: "aurelia-release-check",
+            cache_path: &cache_path,
+            state_path,
+            check,
+            treat_as_github: verify_host,
+            fresh_secs: crate::release_checks::RELEASE_CACHE_FRESH_SECS,
+        })
+        .await
+        .context("Couldn't check the latest Aurelia release")?
+    else {
+        return Ok(None);
     };
 
     let release: Release = irori_core_io::json_store::from_str(&body)
@@ -617,43 +652,40 @@ async fn fetch_checksums_file(url: &str, cancel: &CancellationToken) -> Result<S
     String::from_utf8(buf).context("Aurelia SHA256SUMS is not valid UTF-8")
 }
 
-/// Ask an existing managed Aurelia executable to stop its background daemon
-/// before replacing the binary in-place (avoids Windows `ERROR_ACCESS_DENIED`
-/// os error 5 and prevents an outdated daemon from lingering on Unix).
+/// Stop an existing managed Aurelia daemon before replacing the binary in-place.
 async fn stop_managed_daemon(program: &Path) {
-    let spec = CommandSpec::new(program).arg("daemon").arg("stop");
+    let mut spec = CommandSpec::new(program).arg("daemon").arg("stop");
+    if located_for(program.to_path_buf(), AureliaSource::Managed)
+        .await
+        .on_host
+    {
+        spec = host::flatpak_spawn(spec, true);
+    }
     let opts = RunOptions {
         capture_limit: Some(CAPABILITIES_CAPTURE_LIMIT),
         ..Default::default()
     };
     match process::run_with_timeout(&spec, opts, DAEMON_STOP_TIMEOUT).await {
-        Ok((output, timed_out)) => {
-            if timed_out {
-                tracing::warn!(
-                    path = %program.display(),
-                    "timed out waiting for `aurelia daemon stop` before update"
-                );
-            } else if output.code != Some(0) {
-                // `daemon stop` may exit non-zero when no daemon is running.
-                tracing::debug!(
-                    path = %program.display(),
-                    code = ?output.code,
-                    stderr = %output.stderr.trim(),
-                    "aurelia daemon stop returned non-zero before update"
-                );
-            } else {
-                tracing::debug!(
-                    path = %program.display(),
-                    "stopped Aurelia background daemon before binary update"
-                );
-            }
+        Ok((_, true)) => {
+            tracing::warn!(path = %program.display(), "timed out waiting for `aurelia daemon stop` before update")
+        }
+        Ok((out, false)) if out.code != Some(0) => {
+            tracing::debug!(path = %program.display(), code = ?out.code, stderr = %out.stderr.trim(), "aurelia daemon stop returned non-zero before update")
+        }
+        Ok(_) => {
+            tracing::debug!(path = %program.display(), "stopped Aurelia background daemon before binary update")
         }
         Err(err) => {
-            tracing::warn!(
-                path = %program.display(),
-                "failed to invoke `aurelia daemon stop` before update: {err:#}"
-            );
+            tracing::warn!(path = %program.display(), "failed to invoke `aurelia daemon stop` before update: {err:#}")
         }
+    }
+}
+
+async fn cleanup_part_async(partial: &Path) {
+    if let Err(e) = tokio::fs::remove_file(partial).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("cleaning Aurelia part file {}: {e}", partial.display());
     }
 }
 
@@ -712,11 +744,7 @@ async fn finalize_binary_async(
         if let Err(err) =
             tokio::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o755)).await
         {
-            if let Err(rm_err) = tokio::fs::remove_file(&partial).await
-                && rm_err.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!("cleaning Aurelia part file {}: {rm_err}", partial.display());
-            }
+            cleanup_part_async(&partial).await;
             return Err(err).context("Couldn't make Aurelia executable");
         }
     }
@@ -728,12 +756,7 @@ async fn finalize_binary_async(
 
     if replacing_existing && is_binary_locked_error(&last_err) {
         for (attempt, delay_ms) in DAEMON_EXIT_RETRY_DELAYS_MS.iter().copied().enumerate() {
-            tracing::debug!(
-                path = %program.display(),
-                attempt = attempt + 1,
-                delay_ms,
-                "waiting for Aurelia daemon to release executable lock: {last_err}"
-            );
+            tracing::debug!(path = %program.display(), attempt = attempt + 1, delay_ms, "waiting for Aurelia daemon to release executable lock: {last_err}");
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
             match irori_core_io::fs_part::finalize_part_async(&partial, program).await {
                 Ok(()) => return Ok(()),
@@ -747,11 +770,7 @@ async fn finalize_binary_async(
         }
     }
 
-    if let Err(rm_err) = tokio::fs::remove_file(&partial).await
-        && rm_err.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!("cleaning Aurelia part file {}: {rm_err}", partial.display());
-    }
+    cleanup_part_async(&partial).await;
     Err(format_finalize_error(last_err, replacing_existing))
 }
 

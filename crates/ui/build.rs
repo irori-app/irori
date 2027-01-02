@@ -80,6 +80,11 @@ const STORE_LOGO_FILES: &[&str] = &[
     "../../assets/brand/stores/humblebundle.svg",
     "../../assets/brand/stores/indiegala.svg",
     "../../assets/brand/stores/taptap.svg",
+    "../../assets/brand/stores/zoomplatform.svg",
+    "../../assets/brand/stores/steamgriddb.svg",
+    "../../assets/brand/stores/launchbox.svg",
+    "../../assets/brand/stores/igdb.svg",
+    "../../assets/brand/stores/screenscraper.svg",
 ];
 
 const SYSTEM_LOGO_IDS: &[&str] = &[
@@ -102,6 +107,7 @@ const SYSTEM_LOGO_IDS: &[&str] = &[
     "dos",
     "dreamcast",
     "dreamm",
+    "gameandwatch",
     "gamecube",
     "gamegear",
     "gb",
@@ -112,6 +118,7 @@ const SYSTEM_LOGO_IDS: &[&str] = &[
     "intellivision",
     "jaguar",
     "lynx",
+    "model3",
     "msx",
     "n64",
     "naomi",
@@ -120,6 +127,7 @@ const SYSTEM_LOGO_IDS: &[&str] = &[
     "nes",
     "ngp",
     "odyssey2",
+    "pc98",
     "pce",
     "pcecd",
     "pcfx",
@@ -131,6 +139,7 @@ const SYSTEM_LOGO_IDS: &[&str] = &[
     "psp",
     "psvita",
     "psx",
+    "rpgmaker",
     "saturn",
     "scummvm",
     "segacd",
@@ -141,6 +150,7 @@ const SYSTEM_LOGO_IDS: &[&str] = &[
     "switch2",
     "vectrex",
     "virtualboy",
+    "vsmile",
     "wii",
     "wiiu",
     "win3x",
@@ -172,6 +182,10 @@ fn compress_assets() -> Result<(), Box<dyn std::error::Error>> {
     write_bundle(&dst_dir.join("brand.zst"), BRAND_FILES, level)?;
     write_bundle(&dst_dir.join("store_logos.zst"), STORE_LOGO_FILES, level)?;
 
+    fs::write(
+        out_dir.join("system_logo_ids.rs"),
+        format!("{SYSTEM_LOGO_IDS:?}"),
+    )?;
     let system_paths: Vec<String> = SYSTEM_LOGO_IDS
         .iter()
         .map(|id| format!("../../assets/brand/systems/{id}.svg"))

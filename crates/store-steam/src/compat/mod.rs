@@ -41,16 +41,7 @@ pub struct SteamGuideOverlayState {
     pub can_close_steam: bool,
 }
 
-/// What a game's launch options in Steam show.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LaunchOptionsState {
-    /// The line Steam starts the game with; `None` when there is none.
-    pub line: Option<String>,
-    /// Steam runs now, so the line can't be written.
-    pub steam_running: bool,
-    /// Irori may close Steam (not in Steam's Game Mode).
-    pub can_close_steam: bool,
-}
+pub use irori_settings_schema::steam_sync::LaunchOptionsState;
 
 /// What the compatibility tool choice of one game shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +150,10 @@ pub(crate) fn edit_file(
     }
     irori_core_io::json_store::write_bytes(backup, text.as_bytes())
         .with_context(|| format!("Couldn't keep a copy of {}", file.display()))?;
+    anyhow::ensure!(
+        std::fs::read(file)? == text.as_bytes(),
+        "Steam settings changed during edit"
+    );
     irori_core_io::json_store::write_bytes(file, edited.as_bytes())
         .with_context(|| format!("Couldn't save {}", file.display()))?;
     Ok(true)
@@ -172,26 +167,8 @@ fn localconfig_file(steam_dir: &Path, steamid: Option<&str>) -> Result<PathBuf> 
         .context("Steam has no account on this computer yet. Sign in to Steam once and try again.")
 }
 
-/// The launch options of `app_id` and whether they can be written now.
-pub(crate) async fn launch_options_state(
-    steam_dir: &Path,
-    steamid: Option<String>,
-    app_id: &str,
-) -> Result<LaunchOptionsState> {
-    let dir = steam_dir.to_path_buf();
-    let id = app_id.to_string();
-    let line = irori_core::task::spawn_blocking(move || -> Result<Option<String>> {
-        let file = localconfig_file(&dir, steamid.as_deref())?;
-        let text = std::fs::read_to_string(file).context("Reading Steam localconfig.vdf")?;
-        Ok(launch_options::launch_options(&text, &id))
-    })
-    .await??;
-    Ok(LaunchOptionsState {
-        line,
-        steam_running: steam_running().await?,
-        can_close_steam: !irori_core::platform::in_steam_gamepad_ui(),
-    })
-}
+mod checked;
+pub(crate) use checked::{launch_options_state, persist_launch};
 
 /// Set the launch options of `app_id` to `line`, or clear them for `None`.
 /// Fails with [`SteamRunning`] while Steam runs.
@@ -339,6 +316,11 @@ pub(crate) async fn close_steam(steam_dir: &Path) -> Result<()> {
 /// Whether the Steam client runs, on the host when Irori is a Flatpak.
 async fn steam_running() -> Result<bool> {
     if cfg!(target_os = "linux") && host::is_flatpak() {
+        if !host::can_spawn_host().await {
+            bail!(
+                "Cannot check whether Steam is running from Flatpak without org.freedesktop.Flatpak host-spawn access."
+            );
+        }
         let processes = host::processes(None)
             .await
             .context("Couldn't tell whether Steam is running")?;

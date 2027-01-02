@@ -18,6 +18,18 @@ on:
         required: false
         default: ''
         type: string
+      target:
+        description: Platform subset to build on workflow_dispatch (ignored on v* release tags)
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - linux
+          - appimage
+          - flatpak
+          - macos
+          - windows
 
 concurrency:
   group: release-${{ github.ref }}
@@ -37,6 +49,7 @@ jobs:
     outputs:
       version: ${{ steps.read.outputs.version }}
       repackage_tag: ${{ steps.read.outputs.repackage_tag }}
+      target: ${{ steps.read.outputs.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,34 +58,55 @@ jobs:
         name: Read the version and preflight release metadata and signing config
         env:
           REPACKAGE_TAG: ${{ inputs.repackage_tag }}
+          REQUESTED_TARGET: ${{ inputs.target }}
           SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           HAS_SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
         run: |
           python3 - <<'PY'
-          import os, re, sys, tomllib, xml.etree.ElementTree as ET
+          import os, re, subprocess, sys, tomllib, xml.etree.ElementTree as ET
           from pathlib import Path
 
+          valid_targets = {"all", "linux", "appimage", "flatpak", "macos", "windows"}
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
           repackage_tag = os.environ.get("REPACKAGE_TAG", "").strip()
+          requested_target = os.environ.get("REQUESTED_TARGET", "").strip()
+
+          if ref.startswith("refs/tags/v"):
+              if repackage_tag or requested_target not in ("", "all"):
+                  print("::error::Release tags must build all targets without repackage_tag")
+                  sys.exit(1)
+              effective_target = "all"
+              repackage_tag = ""
+          else:
+              effective_target = requested_target or "all"
+              if effective_target not in valid_targets:
+                  print(f"::error::Unsupported release target {effective_target!r}")
+                  sys.exit(1)
+              if repackage_tag:
+                  effective_target = "appimage"
+
           if repackage_tag:
               if not re.fullmatch(r"v\d+\.\d+\.\d+", repackage_tag):
                   print(f"::error::repackage_tag {repackage_tag!r} must match vX.Y.Z")
                   sys.exit(1)
               version = repackage_tag.removeprefix("v")
+              metainfo = ET.parse("packaging/linux/app.irori.Irori.metainfo.xml").getroot()
+              releases = [el.get("version") for el in metainfo.findall("./releases/release")]
+              if version not in releases:
+                  print(
+                      f"::error::packaging/linux/app.irori.Irori.metainfo.xml is missing <release version=\"{version}\">"
+                  )
+                  sys.exit(1)
           else:
               version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
-          ref = os.environ.get("GITHUB_REF", "")
-          ref_name = os.environ.get("GITHUB_REF_NAME", "")
-          if ref.startswith("refs/tags/v") and ref_name.removeprefix("v") != version:
-              print(f"::error::Tag {ref_name} does not match the workspace version {version}")
-              sys.exit(1)
-
-          metainfo = ET.parse("packaging/linux/app.irori.Irori.metainfo.xml").getroot()
-          releases = [el.get("version") for el in metainfo.findall("./releases/release")]
-          if version not in releases:
-              print(
-                  f"::error::packaging/linux/app.irori.Irori.metainfo.xml is missing <release version=\"{version}\">"
+              if ref.startswith("refs/tags/v") and ref_name.removeprefix("v") != version:
+                  print(f"::error::Tag {ref_name} does not match the workspace version {version}")
+                  sys.exit(1)
+              subprocess.run(
+                  [sys.executable, "scripts/prepare_release.py", version, "--check"],
+                  check=True,
               )
-              sys.exit(1)
 
           org_id = os.environ.get("SIGNPATH_ORGANIZATION_ID", "").strip()
           has_token = os.environ.get("HAS_SIGNPATH_TOKEN", "").lower() == "true"
@@ -87,14 +121,18 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"version={version}\n")
               fh.write(f"repackage_tag={repackage_tag}\n")
-          print(f"Preflight OK: version={version}, repackage_tag={repackage_tag or '(none)'}, metainfo release present, signpath_org_configured={bool(org_id)}")
+              fh.write(f"target={effective_target}\n")
+          print(
+              f"Preflight OK: version={version}, target={effective_target}, "
+              f"repackage_tag={repackage_tag or '(none)'}, signpath_org_configured={bool(org_id)}"
+          )
           PY
 
   # Lightweight Windows x64 build of the Battle.net DPAPI/Registry auto-login
   # helper so Linux and macOS packages can bundle it for Wine/Proton prefixes
   # without waiting for the full Windows desktop build.
   bnet-gamelogin:
-    if: needs.version.outputs.repackage_tag == ''
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux","appimage","macos"]'), needs.version.outputs.target)
     needs: version
     runs-on: windows-2022
     steps:
@@ -111,7 +149,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: needs.version.outputs.repackage_tag == ''
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux","appimage"]'), needs.version.outputs.target)
     needs: [version, bnet-gamelogin]
     # The oldest glibc Irori supports: these packages run on Ubuntu 22.04+,
     # Debian 12+, Fedora and openSUSE. Each architecture builds natively.
@@ -158,7 +196,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-deb,cargo-generate-rpm,sccache
       - name: Configure ephemeral local sccache for host build artifacts
@@ -166,6 +204,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sccache"
           echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
           echo "SCCACHE_CACHE_SIZE=6G" >> "$GITHUB_ENV"
+          echo "SCCACHE_IDLE_TIMEOUT=0" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
       # Safety margin for 16 GiB Linux runners during stage-3 fat-LTO linking.
       - name: Swap for the release link
         run: |
@@ -192,16 +233,25 @@ jobs:
       - name: Build sign-in, extension host, and session helper binaries
         env:
           RUSTC_WRAPPER: sccache
-        run: cargo build --locked --release -p irori-sign-in -p irori-session -p irori-ext-host
+        run: |
+          host_triple="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo build --locked --release --target "$host_triple" -p irori-sign-in -p irori-session -p irori-ext-host
+          mkdir -p target/release
+          cp "target/$host_triple/release/irori-sign-in" \
+             "target/$host_triple/release/irori-session" \
+             "target/$host_triple/release/irori-ext-host" \
+             target/release/
+          rm -rf "target/$host_triple"
       - name: Build PGO-optimized irori binary
         run: |
           # Instrumented fat-LTO IR peaks higher than 16 GiB RAM on 16 GiB Linux runners;
           # stage 3 still links the shipped binary with fat LTO and lld PGO sorting.
-          # Ephemeral local sccache reuses host proc-macros and build scripts across
-          # helpers, stage 1, and stage 3 without touching the 10 GiB repo cache.
+          # Explicit `--target <host_triple>` keeps host proc-macros/build.rs clean
+          # under `target/release/` while ephemeral local sccache reuses shared host
+          # and C/C++ objects across helpers, stage 1, and stage 3 without touching
+          # the 10 GiB repo cache.
           python3 scripts/pgo_build.py \
             --target-dir target \
-            --gen-target-dir "$RUNNER_TEMP/target-pgo-gen" \
             --gen-lto thin \
             --rustc-wrapper sccache \
             --games 300 \
@@ -232,22 +282,26 @@ jobs:
         with:
           name: bnet-gamelogin
           path: target/release
-      - name: Tarball
+      - name: Package Linux tarball, Debian, and RPM archives in parallel
         run: |
           test -f target/release/irori-bnet-gamelogin.exe
-          python packaging/package.py --platform linux --binary-dir target/release --output dist --bnet-gamelogin target/release/irori-bnet-gamelogin.exe
-          ls -l dist/*.tar.gz
-      - name: Debian packages
-        run: |
-          cargo deb -p irori --no-build --output dist/
-          cargo deb -p irori-sign-in --no-build --output dist/
-          cargo deb -p irori-session --no-build --output dist/
+          mkdir -p dist
+          pids=()
+          python packaging/package.py --platform linux --binary-dir target/release --output dist --bnet-gamelogin target/release/irori-bnet-gamelogin.exe &
+          pids+=($!)
+          for pkg in irori irori-sign-in irori-session; do
+            cargo deb -p "$pkg" --no-build --output dist/ &
+            pids+=($!)
+          done
+          for crate_dir in crates/irori crates/sign-in crates/session; do
+            cargo generate-rpm -p "$crate_dir" --output dist/ &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
+          ls -l dist/*.tar.gz dist/*.deb dist/*.rpm
           for deb in dist/*.deb; do echo "$deb: $(dpkg-deb -f "$deb" Depends)"; done
-      - name: RPM packages
-        run: |
-          cargo generate-rpm -p crates/irori --output dist/
-          cargo generate-rpm -p crates/sign-in --output dist/
-          cargo generate-rpm -p crates/session --output dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
@@ -265,7 +319,7 @@ jobs:
   # rewriting, while Ubuntu 22.04, Debian 12, Alpine musl, and non-FHS hosts
   # fall back to `sharun` + bundled glibc 2.39 + `cross-libc-dlopen`.
   linux-appimage:
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.version.outputs.repackage_tag != '' || needs.linux.result == 'success') }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.version.outputs.repackage_tag != '' || (contains(fromJSON('["all","linux","appimage"]'), needs.version.outputs.target) && needs.linux.result == 'success')) }}
     needs: [version, linux]
     strategy:
       fail-fast: false
@@ -354,44 +408,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/irori-aria2c/1.37.0
-          key: aria2c-1.37.0-${{ matrix.runner }}-${{ matrix.arch }}
+          key: aria2c-1.37.0-${{ matrix.runner }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.runner }}-
       - name: Build bundled aria2c (opt-in BitTorrent engine)
-        run: |
-          cache_dir="$HOME/.cache/irori-aria2c/1.37.0"
-          cache_bin="$cache_dir/aria2c"
-          if [ ! -x "$cache_bin" ]; then
-            aria2_dir="$RUNNER_TEMP/aria2-build"
-            mkdir -p "$aria2_dir" "$cache_dir"
-            curl -fsSLo "$aria2_dir/aria2-1.37.0.tar.xz" \
-              "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz"
-            printf '%s  %s\n' "60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b" \
-              "$aria2_dir/aria2-1.37.0.tar.xz" | sha256sum -c
-            tar -xf "$aria2_dir/aria2-1.37.0.tar.xz" -C "$aria2_dir"
-            cd "$aria2_dir/aria2-1.37.0"
-            ./configure \
-              --enable-bittorrent \
-              --disable-metalink \
-              --disable-nls \
-              --without-gnutls \
-              --without-libnettle \
-              --without-libgmp \
-              --without-libgcrypt \
-              --without-libcares \
-              --without-libssh2 \
-              --without-sqlite3 \
-              --without-libuv \
-              --without-libxml2 \
-              --without-libexpat \
-              --with-openssl \
-              --with-libz
-            make -j"$(nproc)"
-            strip src/aria2c
-            cp src/aria2c "$cache_bin"
-            chmod +x "$cache_bin"
-          fi
-          "$cache_bin" --version | grep -q 'BitTorrent'
-          "$cache_bin" --version | grep -q 'HTTPS'
-          echo "IRORI_ARIA2_BIN=$cache_bin" >> "$GITHUB_ENV"
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
       - name: AppImage
         run: |
           python packaging/package.py --platform linux --appimage-only \
@@ -452,7 +472,8 @@ jobs:
           if-no-files-found: error
 
   linux-install:
-    needs: linux
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux"]'), needs.version.outputs.target)
+    needs: [version, linux]
     strategy:
       fail-fast: false
       matrix:
@@ -509,7 +530,8 @@ jobs:
   # must run via sharun's bundled dynamic linker while irori-sign-in stays on
   # host WebKitGTK (failing to load so Irori falls back to the browser).
   appimage-run:
-    needs: linux-appimage
+    if: ${{ !cancelled() && needs.linux-appimage.result == 'success' }}
+    needs: [version, linux-appimage]
     strategy:
       fail-fast: false
       matrix:
@@ -715,7 +737,7 @@ jobs:
   # The Flatpak builds offline, so every crate is listed as a source first.
   # This runs outside the builder image, which has no package manager.
   cargo-sources:
-    if: needs.version.outputs.repackage_tag == ''
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","flatpak"]'), needs.version.outputs.target)
     needs: version
     runs-on: ubuntu-24.04
     steps:
@@ -739,6 +761,7 @@ jobs:
 
   # Arch Linux itself is x86-64 only (Arch Linux ARM is a separate project).
   arch:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux"]'), needs.version.outputs.target)
     needs: [version, linux]
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
@@ -761,6 +784,7 @@ jobs:
   # The COPR source package, rebuilt as a COPR chroot does and installed. It
   # repackages both Linux tarballs, so it waits for both builds.
   copr:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux"]'), needs.version.outputs.target)
     needs: [version, linux]
     runs-on: ubuntu-24.04
     container: fedora:42
@@ -777,7 +801,8 @@ jobs:
         run: bash packaging/copr/build.sh "${{ needs.version.outputs.version }}" dist dist-copr "$GITHUB_REPOSITORY"
 
   flatpak-lint:
-    needs: cargo-sources
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","flatpak"]'), needs.version.outputs.target)
+    needs: [version, cargo-sources]
     runs-on: ubuntu-24.04
     container: ghcr.io/flathub/flatpak-builder-lint:latest
     steps:
@@ -796,6 +821,7 @@ jobs:
           flatpak-builder-lint manifest packaging/flatpak/app.irori.Irori.yml
 
   flatpak:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","flatpak"]'), needs.version.outputs.target)
     needs: [version, cargo-sources]
     strategy:
       fail-fast: false
@@ -866,7 +892,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    if: needs.version.outputs.repackage_tag == ''
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","macos"]'), needs.version.outputs.target)
     needs: [version, bnet-gamelogin]
     strategy:
       fail-fast: false
@@ -904,52 +930,9 @@ jobs:
         with:
           path: ~/.cache/irori-aria2c/1.37.0
           key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.os }}-
       - name: Build bundled aria2c (opt-in BitTorrent engine)
-        run: |
-          cache_dir="$HOME/.cache/irori-aria2c/1.37.0"
-          cache_bin="$cache_dir/aria2c"
-          host_arch="$(uname -m)"
-          if [ -x "$cache_bin" ] && ! lipo -archs "$cache_bin" 2>/dev/null | grep -qw "$host_arch"; then
-            echo "Cached aria2c does not match $host_arch; rebuilding"
-            rm -f "$cache_bin"
-          fi
-          if [ ! -x "$cache_bin" ]; then
-            aria2_dir="$RUNNER_TEMP/aria2-build"
-            mkdir -p "$aria2_dir" "$cache_dir"
-            curl -fsSLo "$aria2_dir/aria2-1.37.0.tar.xz" \
-              "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz"
-            printf '%s  %s\n' "60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b" \
-              "$aria2_dir/aria2-1.37.0.tar.xz" | shasum -a 256 -c
-            tar -xf "$aria2_dir/aria2-1.37.0.tar.xz" -C "$aria2_dir"
-            cd "$aria2_dir/aria2-1.37.0"
-            PKG_CONFIG=/usr/bin/false \
-            CFLAGS="-O2 -mmacosx-version-min=12.0" \
-            CXXFLAGS="-O2 -mmacosx-version-min=12.0" \
-            ./configure \
-              --with-appletls \
-              --enable-bittorrent \
-              --disable-metalink \
-              --disable-nls \
-              --without-openssl \
-              --without-gnutls \
-              --without-libnettle \
-              --without-libgmp \
-              --without-libgcrypt \
-              --without-libcares \
-              --without-libssh2 \
-              --without-sqlite3 \
-              --without-libuv \
-              --without-libxml2 \
-              --without-libexpat \
-              --with-libz
-            make -j"$(sysctl -n hw.ncpu)"
-            strip src/aria2c
-            cp src/aria2c "$cache_bin"
-            chmod +x "$cache_bin"
-          fi
-          "$cache_bin" --version | grep -q 'BitTorrent'
-          "$cache_bin" --version | grep -q 'HTTPS'
-          echo "IRORI_ARIA2_BIN=$cache_bin" >> "$GITHUB_ENV"
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
       - name: Import the Developer ID certificate
         if: env.SIGNED == 'true'
         env:
@@ -1018,6 +1001,19 @@ jobs:
           test -f "$RUNNER_TEMP/irori/Irori.app/Contents/Resources/irori-bnet-gamelogin.exe"
           test ! -e "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori-bnet-gamelogin.exe"
           hdiutil detach "$RUNNER_TEMP/irori"
+      - name: Record macOS package sizes
+        continue-on-error: true
+        run: |
+          {
+            echo "### macOS ${{ matrix.os }} release package sizes"
+            echo ""
+            for f in target/release/irori dist/*.dmg dist/*.zip; do
+              [ -f "$f" ] || continue
+              bytes=$(stat -f '%z' "$f")
+              mib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
+              echo "- \`$f\`: \`$mib MiB\` (\`$bytes\` bytes)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.os }}
@@ -1027,7 +1023,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    if: needs.version.outputs.repackage_tag == ''
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","windows"]'), needs.version.outputs.target)
     needs: version
     strategy:
       fail-fast: false
@@ -1041,6 +1037,11 @@ jobs:
             artifact: windows-arm64
     runs-on: ${{ matrix.runner }}
     env:
+      # Parallelize LLVM LTO across all 4 runner cores (matching macOS and
+      # official Flatpak profiles) while keeping all opt-level = 3 hot-crate
+      # overrides, opt-level = "s", panic = "abort", strip = true, and rust-lld.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
       SIGNPATH_TEST_CERTIFICATE: ${{ vars.SIGNPATH_TEST_CERTIFICATE == 'true' }}
       IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
@@ -1246,6 +1247,16 @@ jobs:
           if (!(Test-Path $key)) { throw "winget's ProductCode does not match the uninstall key" }
           $process = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw 'Uninstall failed' }
+      - name: Record Windows binary and package sizes
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $lines = @("### Windows ${{ matrix.arch }} release package sizes", "")
+          foreach ($item in @(Get-Item target\release\irori.exe, dist\*-setup.exe, dist\*-portable.zip, dist\Irori-*.zip -ErrorAction SilentlyContinue | Sort-Object FullName -Unique)) {
+            $mib = [Math]::Round($item.Length / 1MB, 2)
+            $lines += "- ``$($item.Name)``: ``$mib MiB`` (``$($item.Length)`` bytes)"
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}

@@ -123,3 +123,165 @@ fn restore_rejects_traversal_in_raw_or_remapped_targets() {
     assert!(std::fs::symlink_metadata(prefix.join("drive_c/BadRaw")).is_err());
     assert!(std::fs::symlink_metadata(prefix.join("drive_c/BadRemap")).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn scan_ignores_file_symlinks_and_wine_proton_runtime_trees() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("flat-pfx");
+    let proton_prefix = dir.path().join("proton-pfx");
+    let host_mods = dir.path().join("host-mods");
+    let host_saves = dir.path().join("host-saves");
+    let fake_proton = dir.path().join("GE-Proton/files");
+    let host_dll = fake_proton.join("lib64/wine/x86_64-windows/kernel32.dll");
+    let host_share = fake_proton.join("share/wine/foo");
+    let host_custom_file = dir.path().join("outside-file.dll");
+
+    std::fs::create_dir_all(prefix.join("drive_c/windows/system32")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c/windows/syswow64")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c/windows/mono")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c/Program Files/Common Files/System/ado")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c/openxr")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c/Games")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c/users/steamuser/Documents/My Games")).unwrap();
+    std::fs::create_dir_all(&host_mods).unwrap();
+    std::fs::create_dir_all(&host_saves).unwrap();
+    std::fs::create_dir_all(host_dll.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(&host_share).unwrap();
+    std::fs::write(&host_dll, b"dll").unwrap();
+    std::fs::write(&host_custom_file, b"custom").unwrap();
+
+    // Live external file symlinks inside and outside drive_c/windows must be skipped.
+    std::os::unix::fs::symlink(
+        &host_dll,
+        prefix.join("drive_c/windows/system32/kernel32.dll"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&host_dll, prefix.join("drive_c/windows/syswow64/ntdll.dll"))
+        .unwrap();
+    std::os::unix::fs::symlink(
+        &host_dll,
+        prefix.join("drive_c/Program Files/Common Files/System/ado/msado15.dll"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        &host_custom_file,
+        prefix.join("drive_c/openxr/wineopenxr64.json"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&host_custom_file, prefix.join("drive_c/Games/custom.dll")).unwrap();
+
+    // Live Wine/Proton directory symlinks must also be skipped.
+    std::os::unix::fs::symlink(&host_share, prefix.join("drive_c/windows/mono/mono-2.0")).unwrap();
+    std::os::unix::fs::symlink(
+        &host_share,
+        prefix.join("drive_c/Program Files/RuntimeShare"),
+    )
+    .unwrap();
+
+    // Broken Wine/Proton/NixOS/DLL symlinks must be skipped even when target metadata is absent.
+    std::os::unix::fs::symlink(
+        Path::new("/nix/store/fake-hash-wine/lib/wine/x86_64-windows/user32.dll"),
+        prefix.join("drive_c/Program Files/user32.dll"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        dir.path()
+            .join("deleted-proton/files/lib64/wine/x86_64-windows/d3d11.dll"),
+        prefix.join("drive_c/Games/d3d11.dll"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        dir.path().join("deleted-custom/overlay.dll"),
+        prefix.join("drive_c/Games/overlay.dll"),
+    )
+    .unwrap();
+
+    // Genuine user-created directory links (live, nested under real Documents, and broken).
+    std::os::unix::fs::symlink(&host_mods, prefix.join("drive_c/Games/Mods")).unwrap();
+    std::os::unix::fs::symlink(
+        &host_saves,
+        prefix.join("drive_c/users/steamuser/Documents/My Games/Skyrim"),
+    )
+    .unwrap();
+    let missing_saves = dir.path().join("unmounted-drive/Saves");
+    std::os::unix::fs::symlink(&missing_saves, prefix.join("drive_c/Games/UnmountedSaves"))
+        .unwrap();
+
+    let scanned = scan_external_symlinks(&prefix);
+    let rels: Vec<&str> = scanned.iter().map(|l| l.rel_path.as_str()).collect();
+    assert_eq!(
+        rels,
+        vec![
+            "drive_c/Games/Mods",
+            "drive_c/Games/UnmountedSaves",
+            "drive_c/users/steamuser/Documents/My Games/Skyrim",
+        ]
+    );
+    assert!(!scanned[0].broken);
+    assert!(scanned[1].broken);
+    assert!(!scanned[2].broken);
+
+    // Proton pfx/ layout skips pfx/drive_c/windows while reporting pfx/drive_c/Games/Mods.
+    std::fs::create_dir_all(proton_prefix.join("pfx/drive_c/windows/system32")).unwrap();
+    std::fs::create_dir_all(proton_prefix.join("pfx/drive_c/Games")).unwrap();
+    std::os::unix::fs::symlink(
+        &host_dll,
+        proton_prefix.join("pfx/drive_c/windows/system32/d3d11.dll"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&host_mods, proton_prefix.join("pfx/drive_c/Games/Mods")).unwrap();
+    let proton_scanned = scan_external_symlinks(&proton_prefix);
+    assert_eq!(proton_scanned.len(), 1);
+    assert_eq!(proton_scanned[0].rel_path, "pfx/drive_c/Games/Mods");
+}
+
+#[test]
+fn is_ignored_external_symlink_classifies_legacy_entries() {
+    let user_dir = Path::new("/home/alice/Mods/v1.2");
+    assert!(is_ignored_external_symlink(
+        Path::new("drive_c/Games/some.dll"),
+        Path::new("/home/alice/some.dll"),
+        Some(false),
+    ));
+    assert!(is_ignored_external_symlink(
+        Path::new("drive_c/windows/system32/kernel32.dll"),
+        Path::new("/nix/store/abc-wine/lib/wine/x86_64-windows/kernel32.dll"),
+        None,
+    ));
+    assert!(is_ignored_external_symlink(
+        Path::new("pfx/drive_c/windows/mono/mono-2.0"),
+        user_dir,
+        Some(true),
+    ));
+    assert!(is_ignored_external_symlink(
+        Path::new("drive_c/Program Files/app"),
+        Path::new("/home/alice/.local/share/irori/tools/GE-Proton/files/share/default_pfx/foo"),
+        None,
+    ));
+    assert!(is_ignored_external_symlink(
+        Path::new("drive_c/Games/dinput8.dll"),
+        Path::new("/home/alice/missing/dinput8.dll"),
+        None,
+    ));
+    assert!(!is_ignored_external_symlink(
+        Path::new("drive_c/Games/Mods"),
+        user_dir,
+        Some(true),
+    ));
+    assert!(!is_ignored_external_symlink(
+        Path::new("drive_c/Games/Mods"),
+        user_dir,
+        None,
+    ));
+    assert!(!is_ignored_external_symlink(
+        Path::new("drive_c/users/steamuser/Saved Games"),
+        Path::new("/mnt/nas/Saved Games"),
+        Some(true),
+    ));
+    assert!(!is_ignored_external_symlink(
+        Path::new("drive_c/users/steamuser/Documents/My Games/Fallout"),
+        Path::new("/mnt/nas/Fallout"),
+        Some(true),
+    ));
+}

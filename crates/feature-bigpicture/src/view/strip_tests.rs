@@ -58,10 +58,15 @@ fn drawn_shape(
 fn cinema_draws_each_wide_cover_in_the_shape_of_its_art(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("temp dir");
     let (handle, view) = open_with_backend(cx, start_backend());
+    // Wait for BigPictureView::load_user_themes to finish before mutating `look`,
+    // and set `cover_shape` so any later `look.resolve()` keeps Landscape covers
+    // instead of resetting `theme.covers.shape` to Portrait (2:3).
+    wait_for(cx, |cx| view.read(cx).look.loaded);
     let games = games(dir.path());
     view.update(cx, |v, cx| {
         v.look.layout = HomeLayout::Cinema;
-        v.look.theme.covers.shape = CoverShape::Landscape;
+        v.look.cover_shape = Some(CoverShape::Landscape);
+        v.look.resolve();
         v.rows.truncate(1);
         v.rows[0].games = games.clone();
         cx.notify();
@@ -72,7 +77,20 @@ fn cinema_draws_each_wide_cover_in_the_shape_of_its_art(cx: &mut TestAppContext)
     wait_for(cx, |cx| {
         (wide_ratio(&games[0], cx) - 430.0 / 920.0).abs() < 0.01
     });
-    assert!((drawn_shape(handle, &view, "banner", cx) - 920.0 / 430.0).abs() < 0.02);
+    // Wait for the foreground LruImageCache notification to mark BigPictureView
+    // dirty and redraw the cover at the probed art ratio instead of racing the
+    // background aspect write against the foreground notify().
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut banner_shape = drawn_shape(handle, &view, "banner", cx);
+    while (banner_shape - 920.0 / 430.0).abs() >= 0.02 && std::time::Instant::now() < deadline {
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        banner_shape = drawn_shape(handle, &view, "banner", cx);
+    }
+    assert!(
+        (banner_shape - 920.0 / 430.0).abs() < 0.02,
+        "banner_shape={banner_shape}"
+    );
     assert!((drawn_shape(handle, &view, "still", cx) - still).abs() < 0.02);
 
     // The narrower neighbour still takes the focus and leads.

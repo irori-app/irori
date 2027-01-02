@@ -103,6 +103,8 @@ pub struct Lookup {
     pub app_name: String,
     pub title: String,
     pub release_year: Option<u32>,
+    /// Official IGDB platform IDs known for this game; empty falls back to runner scope.
+    pub platforms: Vec<u64>,
     pub own_store_id: Option<OwnStoreId>,
     /// Pinned GameDB/IGDB ID (`iroriGameDbId`), or [`GAMEDB_NONE`].
     pub chosen: Option<String>,
@@ -418,7 +420,19 @@ pub(super) async fn save_json<T: Serialize>(path: &Path, val: &T) {
 struct MatchRecord {
     title: String,
     year: Option<u32>,
+    #[serde(default)]
+    platforms: Vec<u64>,
     id: Option<u64>,
+}
+
+fn effective_platforms(lookup: &Lookup) -> Vec<u64> {
+    if lookup.own_store_id.is_some() || lookup.platforms.is_empty() {
+        return Vec::new();
+    }
+    let mut ids = lookup.platforms.clone();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 fn match_file(dir: &Path, lookup: &Lookup) -> PathBuf {
@@ -488,9 +502,11 @@ pub async fn game_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<Op
 
     let mpath = match_file(dir, lookup);
     let norm_title = normalize_title(&lookup.title);
+    let platforms = effective_platforms(lookup);
     if let Some(rec) = fresh_json::<MatchRecord>(&mpath, GAME_TTL).await
         && rec.title == norm_title
         && rec.year == lookup.release_year
+        && rec.platforms == platforms
     {
         return match rec.id {
             Some(id) => client.game(dir, id).await,
@@ -498,11 +514,11 @@ pub async fn game_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<Op
                 if fresh_json::<MatchRecord>(&mpath, MISS_TTL).await.is_some() {
                     return Ok(None);
                 }
-                resolve_and_cache(client, dir, lookup, &mpath, norm_title).await
+                resolve_and_cache(client, dir, lookup, &mpath, norm_title, platforms).await
             }
         };
     }
-    resolve_and_cache(client, dir, lookup, &mpath, norm_title).await
+    resolve_and_cache(client, dir, lookup, &mpath, norm_title, platforms).await
 }
 
 async fn resolve_and_cache(
@@ -511,6 +527,7 @@ async fn resolve_and_cache(
     lookup: &Lookup,
     mpath: &Path,
     norm_title: String,
+    platforms: Vec<u64>,
 ) -> Result<Option<GameDbGame>> {
     let mut candidate_rows: Vec<RawGame> = Vec::new();
     let mut store_absent = false;
@@ -560,6 +577,7 @@ async fn resolve_and_cache(
     let rec = MatchRecord {
         title: norm_title,
         year: lookup.release_year,
+        platforms,
         id: chosen.as_ref().map(|g| g.id),
     };
     save_json(mpath, &rec).await;
@@ -583,34 +601,49 @@ fn pick_best_raw(lookup: &Lookup, rows: &[RawGame]) -> Option<RawGame> {
     let wanted = normalize_title(&lookup.title);
     let wanted_num = normalize_romans(&wanted);
 
-    let pc_only = lookup.runner != Runner::Emulation;
+    let require_platform = !lookup.platforms.is_empty();
+    let pc_only = !matches!(lookup.runner, Runner::Emulation | Runner::Psn);
     let eligible: Vec<&RawGame> = rows
         .iter()
         .filter(not_conflicting)
-        .filter(|r| !pc_only || r.is_pc())
+        .filter(|r| {
+            if require_platform {
+                r.has_any_platform(&lookup.platforms)
+            } else {
+                !pc_only || r.is_pc()
+            }
+        })
         .filter(year_ok)
         .collect();
 
-    let mut exact = eligible
+    let exact: Vec<&RawGame> = eligible
         .iter()
-        .filter(|r| normalize_title(&r.name) == wanted);
-    if let Some(first) = exact.next()
-        && exact.next().is_none()
-    {
-        return Some((*first).clone());
+        .copied()
+        .filter(|r| normalize_title(&r.name) == wanted)
+        .collect();
+    if !exact.is_empty() {
+        return exact.first().copied().filter(|_| exact.len() == 1).cloned();
     }
-    let mut by_numeral = eligible
+    let by_numeral: Vec<&RawGame> = eligible
         .iter()
-        .filter(|r| normalize_romans(&normalize_title(&r.name)) == wanted_num);
-    if let Some(first) = by_numeral.next()
-        && by_numeral.next().is_none()
-    {
-        return Some((*first).clone());
+        .copied()
+        .filter(|r| normalize_romans(&normalize_title(&r.name)) == wanted_num)
+        .collect();
+    if !by_numeral.is_empty() {
+        return by_numeral
+            .first()
+            .copied()
+            .filter(|_| by_numeral.len() == 1)
+            .cloned();
     }
-    eligible
+    let same: Vec<&RawGame> = eligible
         .into_iter()
-        .find(|r| title_match::same_game(&lookup.title, lookup.release_year, &r.name, r.year()))
-        .cloned()
+        .filter(|r| title_match::same_game(&lookup.title, lookup.release_year, &r.name, r.year()))
+        .collect();
+    if require_platform && same.len() > 1 {
+        return None;
+    }
+    same.first().copied().cloned()
 }
 
 fn normalize_title(title: &str) -> String {

@@ -131,6 +131,14 @@ impl MetadataService {
         changed
     }
 
+    pub(super) fn is_pc_score_eligible(&self, game: &GameInfo) -> bool {
+        match game.runner() {
+            Runner::Emulation => false,
+            Runner::Psn => matches!(self.steam_link(game), crate::SteamLink::Chosen(_)),
+            _ => true,
+        }
+    }
+
     async fn harvest_one_game(
         &self,
         game: &GameInfo,
@@ -139,7 +147,7 @@ impl MetadataService {
         steam_lang: &str,
     ) -> ReviewScores {
         let mut scores = ReviewScores::default();
-        if game.runner() != Runner::Emulation {
+        if self.is_pc_score_eligible(game) {
             let wiki_ids = self.wiki_ids(game);
             if let Some(info) = wiki::cached(&wiki_ids).await
                 && let Some(pcgw) = info.pcgamingwiki.as_ref()
@@ -222,6 +230,7 @@ impl MetadataService {
             self.steam_link(&game).app_id()
         };
 
+        let pc_eligible = self.is_pc_score_eligible(&game);
         match provider {
             ScoreProvider::Default => {
                 if let Some(app) = steam_app
@@ -229,7 +238,7 @@ impl MetadataService {
                 {
                     scores.metacritic = ReviewScores::normalize(mc);
                 }
-                if scores.is_empty() && game.runner() != Runner::Emulation {
+                if scores.is_empty() && pc_eligible {
                     scores.update_from(fetch_pcgamingwiki_scores(&game).await);
                 }
                 if scores.is_empty()
@@ -254,12 +263,12 @@ impl MetadataService {
                         }
                     }
                 }
-                if scores.metacritic.is_none() && game.runner() != Runner::Emulation {
+                if scores.metacritic.is_none() && pc_eligible {
                     scores.update_from(fetch_pcgamingwiki_scores(&game).await);
                 }
             }
             ScoreProvider::OpenCritic => {
-                if game.runner() != Runner::Emulation {
+                if pc_eligible {
                     scores.update_from(fetch_pcgamingwiki_scores(&game).await);
                 }
             }
@@ -276,7 +285,7 @@ impl MetadataService {
                         tracing::debug!("IGDB score fetch for {}: {e:#}", game.id().key());
                     }
                 }
-                if scores.igdb.is_none() && game.runner() != Runner::Emulation {
+                if scores.igdb.is_none() && pc_eligible {
                     scores.update_from(fetch_pcgamingwiki_scores(&game).await);
                 }
             }

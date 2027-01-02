@@ -210,7 +210,7 @@ impl GameSettingsView {
             }
             GameSection::Wine => {
                 if self.official_proton(cx) {
-                    self.refresh_proton(false, false, window, cx);
+                    self.refresh_proton(window, cx);
                 }
                 if self.wine_tabs(cx).iter().any(|tab| tab.id == "tools") {
                     self.refresh_destination(window, cx);

@@ -97,17 +97,49 @@ impl Backend {
     }
 
     /// Safely minimize a running game to Big Picture without freezing its
-    /// processes. Applies configured background mute, temporary MangoHud FPS
-    /// cap, and playtime pause.
-    pub async fn minimize_game_to_background(&self, id: &GameId) -> Result<Minimized> {
-        self.minimize_background(id, None).await
+    /// processes.
+    ///
+    /// When `apply_effects` is `false`, only asks the compositor/WM to minimize
+    /// the game window without muting audio, capping FPS, or pausing playtime.
+    /// Call again with `apply_effects = true` only after Irori's window has
+    /// actually gained foreground focus so a compositor that refuses window
+    /// activation never leaves the game muted in the foreground.
+    pub async fn minimize_game_to_background(
+        &self,
+        id: &GameId,
+        apply_effects: bool,
+    ) -> Result<Minimized> {
+        if !apply_effects {
+            return self.minimize_game_window(id).await;
+        }
+        self.apply_background_effects(id, None).await?;
+        Ok(Minimized::Minimized)
     }
 
+    #[cfg(windows)]
     pub(crate) async fn minimize_background(
         &self,
         id: &GameId,
         already_minimized: Option<Instant>,
     ) -> Result<Minimized> {
+        let applied = self.apply_background_effects(id, already_minimized).await?;
+        if !applied {
+            return Ok(Minimized::NoWindow);
+        }
+        if already_minimized.is_some() {
+            return Ok(Minimized::Minimized);
+        }
+        Ok(self
+            .minimize_game_window(id)
+            .await
+            .unwrap_or(Minimized::Unsupported))
+    }
+
+    async fn apply_background_effects(
+        &self,
+        id: &GameId,
+        already_minimized: Option<Instant>,
+    ) -> Result<bool> {
         let prefs = self.settings.app().big_picture.clone();
         let now = Instant::now();
         let entered = {
@@ -116,22 +148,15 @@ impl Backend {
                 anyhow::bail!("The game isn't running");
             };
             if already_minimized.is_some_and(|start| start != game.started || game.stopping) {
-                return Ok(Minimized::NoWindow);
+                return Ok(false);
             }
             game.background
                 .enter_minimized(prefs.pause_playtime_when_minimized, now)
         };
 
-        let minimized = if already_minimized.is_some() {
-            Minimized::Minimized
-        } else {
-            self.minimize_game_window(id)
-                .await
-                .unwrap_or(Minimized::Unsupported)
-        };
-
         if entered
             && prefs.mute_background_game
+            && !self.isolated
             && let Ok(audio) = self.hw.audio(id).await
             && audio.game.is_some_and(|v| !v.muted)
             && self.hw.toggle_mute(id, VolumeTarget::Game).await.is_ok()
@@ -142,6 +167,7 @@ impl Backend {
 
         if entered
             && prefs.background_fps_cap > 0
+            && !self.isolated
             && let Some(mut state) = self.mangohud(id).await
             && state.limits
         {
@@ -157,7 +183,7 @@ impl Backend {
             }
         }
 
-        Ok(minimized)
+        Ok(true)
     }
 
     /// Restore audio mute, MangoHud FPS cap, and playtime tracking for a
@@ -274,5 +300,65 @@ mod tests {
         assert!(bg.update_saved_fps_limit(Some(0)));
         let (_, restored_unlimited) = bg.leave_minimized(t0 + Duration::from_secs(15));
         assert_eq!(restored_unlimited, Some(None));
+    }
+
+    #[tokio::test]
+    async fn minimize_window_stage_does_not_mark_background_state_until_effects_applied() {
+        crate::tests::isolate_paths();
+        let backend = Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
+        backend
+            .settings
+            .update_app(|s| s.big_picture.pause_playtime_when_minimized = true);
+        let id = GameId::new(irori_core::Runner::Sideload, "bg-stage-test");
+        backend.running.lock().insert(
+            id.clone(),
+            crate::games::RunningGame {
+                pid: 4242,
+                started: Instant::now(),
+                stopping: false,
+                watch: None,
+                sandbox: None,
+                sandbox_job: None,
+                elevated: false,
+                handoff: None,
+                wine_prefix: None,
+                background: BackgroundState::default(),
+                auto_play_revert: None,
+            },
+        );
+
+        let res = backend
+            .minimize_game_to_background(&id, false)
+            .await
+            .expect("window-only minimize");
+        assert_eq!(res, Minimized::Unsupported);
+        {
+            let guard = backend.running.lock();
+            let game = guard.get(&id).expect("running entry");
+            assert!(
+                !game.background.minimized,
+                "window-only minimize must not enter minimized state before focus"
+            );
+            assert!(game.background.paused_since.is_none());
+            assert!(!game.background.muted_by_background);
+        }
+
+        let res = backend
+            .minimize_game_to_background(&id, true)
+            .await
+            .expect("apply background effects");
+        assert_eq!(res, Minimized::Minimized);
+        {
+            let guard = backend.running.lock();
+            let game = guard.get(&id).expect("running entry");
+            assert!(game.background.minimized);
+            assert!(game.background.paused_since.is_some());
+        }
+
+        backend.restore_minimized_games_on_blur().await;
+        let guard = backend.running.lock();
+        let game = guard.get(&id).expect("running entry");
+        assert!(!game.background.minimized);
+        assert!(game.background.paused_since.is_none());
     }
 }

@@ -60,6 +60,7 @@ impl ActionInputs {
             launch_pending: false,
             relocatable: game.runner() == Runner::Sideload
                 && !game.is_installed
+                && !game.installable
                 && game.browser_url.is_none(),
             read_only: game.runner().is_read_only(),
         }

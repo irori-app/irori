@@ -2,6 +2,7 @@
 //! helpers for the `Stores > Steam` Aurelia card.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, rems,
@@ -12,10 +13,10 @@ use irori_ui::store_ports::steam::AureliaSessionState;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::common::{notify_error, notify_success};
+use crate::common::{info_tip, notify_error, notify_success};
 
 use super::super::widgets::tip_wrap;
-use super::aurelia::{AureliaOps, aurelia_ops};
+use super::aurelia::{AureliaOps, aurelia_ops, set_aurelia_launch};
 use super::aurelia_login::open_aurelia_login_dialog;
 
 /// Visual status badge for the Aurelia card header.
@@ -64,6 +65,9 @@ pub(crate) fn refresh_discovery(cx: &mut App) {
         });
     }
     let task = irori_ui::state::run_infallible(cx, async move {
+        let flatpak_sandboxed = cfg!(target_os = "linux")
+            && irori_core_io::host::is_flatpak()
+            && !irori_core_io::host::can_spawn_host().await;
         let found = if let Some(ref store) = steam {
             store.refresh_aurelia_binary().await
         } else if app.steam_use_aurelia || app.aurelia_path.is_some() {
@@ -80,15 +84,16 @@ pub(crate) fn refresh_discovery(cx: &mut App) {
         } else {
             AureliaSessionState::Unknown
         };
-        (found, session)
+        (found, session, flatpak_sandboxed)
     });
     cx.spawn(async move |cx| {
         let result = task.await;
         cx.update(|cx| {
             ops.update(cx, |state, cx| {
-                if let Some((found, session)) = result {
+                if let Some((found, session, flatpak_sandboxed)) = result {
                     state.located = found;
                     state.session = session;
+                    state.flatpak_sandboxed = flatpak_sandboxed;
                 }
                 state.checked = true;
                 state.checking_session = false;
@@ -381,4 +386,70 @@ pub(super) fn render_session_row(
             )
             .into_any_element(),
     }
+}
+
+/// Launch toggle row inside the Aurelia control panel.
+pub(super) fn render_launch_row(launch_enabled: bool, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w(rems(14.))
+                .items_center()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(c.fg)
+                        .child(t("manage.steam.aurelia.launch_title")),
+                )
+                .child(info_tip(
+                    "steam-aurelia-launch-tip",
+                    t("manage.steam.aurelia.launch_hint"),
+                    cx,
+                )),
+        )
+        .child(
+            Switch::new("steam-aurelia-launch-switch")
+                .checked(launch_enabled)
+                .on_click(|checked, _, cx| set_aurelia_launch(*checked, cx)),
+        )
+        .into_any_element()
+}
+
+/// Inline notice shown under the Aurelia launch switch inside a sandboxed Linux
+/// Flatpak without `org.freedesktop.Flatpak` host-spawn access.
+pub(super) fn render_flatpak_launch_notice(cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap_2()
+        .p_2p5()
+        .rounded(cx.theme().radius)
+        .bg(c.warning.opacity(0.09))
+        .border_1()
+        .border_color(c.warning.opacity(0.30))
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .xsmall()
+                .text_color(c.warning)
+                .flex_shrink_0(),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .text_color(c.fg)
+                .child(t("manage.steam.aurelia.flatpak_launch_note")),
+        )
+        .into_any_element()
 }

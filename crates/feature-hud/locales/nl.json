@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "HUD tonen / verbergen",
   "settings.hud.toggle_preset.help": "Druk in-game op deze toetscombinatie om door de HUD-presets van Irori te bladeren.",
   "settings.hud.toggle_preset.label": "Preset wisselen",
-  "settings.hud.unsupported": "FPS-overlay is niet beschikbaar op dit platform.",
-  "settings.steam_launch.save": "Opslaan in Steam"
+  "settings.hud.unsupported": "FPS-overlay is niet beschikbaar op dit platform."
 }

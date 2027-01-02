@@ -24,8 +24,13 @@ use irori_ui::nav::{self, Route, navigator};
 use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, caption};
 use irori_ui::theme::UiColors;
 
-/// How many unpinned recently played games are listed.
-const RECENT_GAMES: usize = 5;
+/// Capacity of the sidebar thumbnail cache: covers the maximum configurable
+/// `max_recent_games` (20) plus pinned games and context-menu art.
+const SIDEBAR_IMAGE_CACHE_CAPACITY: usize = 64;
+
+fn max_recent_games(cx: &App) -> usize {
+    models(cx).settings.read(cx).app.max_recent_games.max(1) as usize
+}
 
 fn resolve_game(key: &str, library: &irori_ui::models::LibraryModel) -> Option<Arc<GameInfo>> {
     let (runner, app) = key.split_once(':')?;
@@ -38,13 +43,14 @@ fn resolve_game(key: &str, library: &irori_ui::models::LibraryModel) -> Option<A
 /// Recently played games, newest first: merges Irori's launch history with
 /// synced store `last_played` timestamps.
 pub(crate) fn recent_games(cx: &App) -> Vec<Arc<GameInfo>> {
+    let limit = max_recent_games(cx);
     let library = models(cx).library.read(cx);
     let user = &library.user;
     user.recent_keys()
         .iter()
         .filter(|k| !user.hidden.contains(*k))
         .filter_map(|k| resolve_game(k, library))
-        .take(RECENT_GAMES)
+        .take(limit)
         .collect()
 }
 
@@ -87,8 +93,10 @@ fn make_row(game: Arc<GameInfo>, pinned: bool) -> CachedRecentRow {
 
 fn build_recent_cache(cx: &App) -> (Vec<CachedRecentRow>, bool) {
     let show_recent = models(cx).settings.read(cx).app.ui.sidebar_recent_games;
+    let max_recent = max_recent_games(cx);
     let pinned = pinned_games(cx);
-    let mut seen: HashSet<GameId> = HashSet::with_capacity(pinned.len() + RECENT_GAMES);
+    let mut seen: HashSet<GameId> =
+        HashSet::with_capacity(pinned.len() + max_recent.min(SIDEBAR_IMAGE_CACHE_CAPACITY));
     let mut rows: Vec<CachedRecentRow> = pinned
         .into_iter()
         .filter(|g| seen.insert(g.id()))
@@ -128,7 +136,7 @@ impl RecentGames {
             cx.notify();
         };
         Self {
-            images: LruImageCache::new(RECENT_GAMES * 4, cx),
+            images: LruImageCache::new(SIDEBAR_IMAGE_CACHE_CAPACITY, cx),
             cached,
             has_unpinned_recent,
             collapsed: false,

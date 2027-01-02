@@ -74,7 +74,7 @@ impl ArtPicker {
                         .hover(move |s| s.bg(c.secondary.opacity(0.8)).text_color(c.fg))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.set_source(option, cx)))
-                .child(source_icon(option, text_col))
+                .child(source_icon(option).xsmall().text_color(text_col))
                 .child(option.name())
                 .when(option == ArtSource::SteamGridDb, |pill| {
                     pill.child(div().size(rems(0.375)).rounded_full().bg(if sgdb_ready {
@@ -116,6 +116,7 @@ impl ArtPicker {
                 .dropdown_caret(true);
             menu_btn = if specific_active {
                 menu_btn
+                    .icon(source_icon(source))
                     .bg(c.primary.opacity(0.16))
                     .border_color(c.primary.opacity(0.55))
                     .text_color(primary_ink)
@@ -130,10 +131,13 @@ impl ArtPicker {
                     .id("art-source-menu")
                     .debug_selector(|| "art-source-menu".to_string())
                     .child(menu_btn.dropdown_menu(move |mut menu, _, _| {
+                        // The left side holds each source's mark.
+                        menu = menu.check_side(gpui_kit::component::Side::Right);
                         for &opt in &specifics {
                             let entity = entity.clone();
                             menu = menu.item(
                                 PopupMenuItem::new(opt.name())
+                                    .icon(source_icon(opt))
                                     .checked(source == opt)
                                     .on_click(move |_, _, cx| {
                                         entity

@@ -288,7 +288,11 @@ impl GamePage {
                     .into_any_element(),
             );
         }
-        if game.runner() == Runner::Sideload && !game.is_installed && game.browser_url.is_none() {
+        if game.runner() == Runner::Sideload
+            && !game.is_installed
+            && !game.installable
+            && game.browser_url.is_none()
+        {
             return Some(render_sideload_uninstalled_status(game, c));
         }
         if !self.files_available && game.is_installed {

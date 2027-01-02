@@ -615,3 +615,218 @@ fn merge_into_steam_line_is_idempotent_with_anti_lag_glthread_and_next_hud() {
     assert!(first.contains("FOO=bar"));
     assert!(first.ends_with("%command% --windowed"));
 }
+
+#[test]
+fn steam_next_wrapper_prefers_appimage_env_over_current_exe() {
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    let resolved = ResolvedHud::MangoHudProfile(Box::default());
+    let wrapper = steam_next_wrapper_for(
+        true,
+        false,
+        &resolved,
+        true,
+        Some(OsStr::new("/home/u/Apps/Irori's.AppImage")),
+        Some(Path::new("/tmp/.mount_Irori123/usr/bin/irori")),
+    );
+    assert_eq!(
+        wrapper.as_deref(),
+        Some("'/home/u/Apps/Irori'\\''s.AppImage' --steam-next-hud")
+    );
+
+    // Empty APPIMAGE falls back to current_exe.
+    let fallback = steam_next_wrapper_for(
+        true,
+        false,
+        &resolved,
+        true,
+        Some(OsStr::new("")),
+        Some(Path::new("/usr/bin/irori")),
+    );
+    assert_eq!(
+        fallback.as_deref(),
+        Some("'/usr/bin/irori' --steam-next-hud")
+    );
+
+    // Disabled under gamescope or when unsupported.
+    assert_eq!(
+        steam_next_wrapper_for(
+            true,
+            true,
+            &resolved,
+            true,
+            None,
+            Some(Path::new("/usr/bin/irori"))
+        ),
+        None
+    );
+    assert_eq!(
+        steam_next_wrapper_for(
+            true,
+            false,
+            &resolved,
+            false,
+            None,
+            Some(Path::new("/usr/bin/irori"))
+        ),
+        None
+    );
+}
+
+#[test]
+fn resolve_steam_frame_limit_honors_next_hud_without_classic_bin_and_profile_cap() {
+    let mut app = AppSettings::default();
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
+    app.hud.use_next = true;
+    app.hud.mangohud.fps_limit = Some(72);
+
+    let mut game = GameSettings::default();
+    let cx = LimitContext {
+        linux: true,
+        gamescope: false,
+        mangohud: true, // Next active even without Classic binary
+        mangohud_shown: true,
+        wine: true,
+    };
+    // Profile FPS limit is honored when unified DXVK switch is off.
+    let limit = resolve_steam_frame_limit_with_context(&app, &game, cx, false);
+    assert_eq!(
+        limit,
+        Some(irori_runtime::frame_limit::FrameLimit {
+            limiter: Limiter::MangoHud,
+            fps: 72,
+        })
+    );
+
+    // Deliberate Off (`enable_dxvk_fps_limit = false` + `dxvk_fps_cap = "0"`) overrides profile cap.
+    game.dxvk_fps_cap = "0".into();
+    assert_eq!(
+        resolve_steam_frame_limit_with_context(&app, &game, cx, false),
+        None
+    );
+
+    // Stale custom_mangohud.fps_limit is ignored when game_hud.mode is InheritGlobal.
+    game.dxvk_fps_cap.clear();
+    game.game_hud.mode = irori_settings_schema::GameHudMode::InheritGlobal;
+    game.game_hud.custom_mangohud = Some(MangoHudProfile {
+        fps_limit: Some(30),
+        ..Default::default()
+    });
+    assert_eq!(
+        resolve_steam_frame_limit_with_context(&app, &game, cx, false).map(|l| l.fps),
+        Some(72)
+    );
+
+    // Custom mode uses custom_mangohud.fps_limit.
+    game.game_hud.mode = irori_settings_schema::GameHudMode::Custom;
+    assert_eq!(
+        resolve_steam_frame_limit_with_context(&app, &game, cx, false).map(|l| l.fps),
+        Some(30)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn next_hud_steam_compose_uses_mangohud_limiter_without_classic_bin() {
+    if !irori_runtime::next_hud::supported() {
+        return;
+    }
+    let mut app = AppSettings::default();
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
+    app.hud.use_next = true;
+    let game = GameSettings {
+        enable_dxvk_fps_limit: true,
+        dxvk_fps_cap: "60".into(),
+        fps_limiter: FpsLimiter::Auto,
+        ..Default::default()
+    };
+    let extras = SteamGameLaunchExtras {
+        is_proton_build: true,
+        ..Default::default()
+    };
+    let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
+    let comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        false,
+        None,
+        &extras,
+    );
+    let cmd = comp.command.as_deref().expect("composed command");
+    assert!(cmd.contains("--steam-next-hud"), "{cmd}");
+    assert!(!cmd.contains("DXVK_FRAME_RATE"), "{cmd}");
+    assert!(!cmd.contains("VKD3D_FRAME_RATE"), "{cmd}");
+    assert!(!cmd.contains("DXVK_CONFIG"), "{cmd}");
+    assert!(comp.features.contains(&SteamLaunchFeature::FpsCap(60)));
+}
+
+#[test]
+fn no_irori_features_preserves_a_hand_written_steam_command() {
+    let line = "MANGOHUD=1 gamescope -W 2560 -H 1440 -f -- %command% -novid";
+    let state = irori_settings_schema::steam_sync::LaunchOptionsState {
+        line: Some(line.into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        propose_steam_line(&state, &Default::default(), &Default::default()),
+        SteamProposal::Current
+    );
+}
+
+#[test]
+fn managed_changes_restore_original_and_external_changes_require_review() {
+    use irori_settings_schema::steam_sync::{LaunchOptionsState, LaunchRecord};
+    let mut state = LaunchOptionsState {
+        line: Some("-novid".into()),
+        ..Default::default()
+    };
+    let comp = SteamLaunchComposition {
+        command: Some("MANGOHUD=1 %command%".into()),
+        env_vars: vec![("MANGOHUD".into(), "1".into())],
+        ..Default::default()
+    };
+    let extras = SteamGameLaunchExtras::default();
+    let applied = Some("MANGOHUD=1 %command% -novid".to_owned());
+    assert_eq!(
+        propose_steam_line(&state, &comp, &extras),
+        SteamProposal::Apply(applied.clone())
+    );
+    state.record = Some(LaunchRecord {
+        version: 1,
+        original: state.line.clone(),
+        applied: applied.clone(),
+    });
+    state.line = applied;
+    assert_eq!(
+        propose_steam_line(&state, &comp, &extras),
+        SteamProposal::Current
+    );
+    assert_eq!(
+        propose_steam_line(&state, &Default::default(), &extras),
+        SteamProposal::Apply(Some("-novid".into()))
+    );
+    state.line = Some("-novid -new".into());
+    assert!(matches!(
+        propose_steam_line(&state, &comp, &extras),
+        SteamProposal::Review(_)
+    ));
+    state.record = None;
+    for line in [
+        "MANGOHUD=0 %command%",
+        "gamescope -f -- %command%",
+        "sh -c '%command% && echo ok'",
+        "%command% %command%",
+    ] {
+        state.line = Some(line.into());
+        assert!(
+            matches!(
+                propose_steam_line(&state, &comp, &extras),
+                SteamProposal::Review(_)
+            ),
+            "{line}"
+        );
+    }
+}

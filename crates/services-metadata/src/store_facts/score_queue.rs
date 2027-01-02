@@ -309,17 +309,18 @@ impl MetadataService {
         let mut sources = vec![];
         let key = g.id().key();
         let settings = self.settings.game(&g.id());
-        let pc = g.runner() != Runner::Emulation;
+        let pc = self.is_pc_score_eligible(g);
+        let platform_db_ok = pc || g.runner() == Runner::Psn;
         if pc {
             sources.push((Source::Wiki, format!("{key}:wiki:{}", g.title)));
             if let Some(id) = self.steam_link(g).app_id() {
                 sources.push((Source::Steam(id), format!("{key}:steam:{id}")));
             }
-            if self.settings.app().gamedb && settings.gamedb_id != "none" {
-                sources.push((Source::GameDb, format!("{key}:db:{}", settings.gamedb_id)));
-            }
         }
-        if igdb && settings.igdb_id != "none" && (pc || !settings.igdb_id.is_empty()) {
+        if platform_db_ok && self.settings.app().gamedb && settings.gamedb_id != "none" {
+            sources.push((Source::GameDb, format!("{key}:db:{}", settings.gamedb_id)));
+        }
+        if igdb && settings.igdb_id != "none" && (platform_db_ok || !settings.igdb_id.is_empty()) {
             sources.push((Source::Igdb, format!("{key}:igdb:{}", settings.igdb_id)));
         }
         sources

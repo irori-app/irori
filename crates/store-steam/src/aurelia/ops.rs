@@ -51,7 +51,7 @@ impl AureliaSessionState {
 pub enum VacFallbackReason {
     /// Steam store metadata lists Valve Anti-Cheat (category 8).
     VacProtected,
-    /// AreWeAntiCheatYet lists active anti-cheat product(s) for this game.
+    /// AreWeAntiCheatYet or local install-folder markers list active anti-cheat product(s).
     AntiCheat(Vec<String>),
 }
 
@@ -237,6 +237,12 @@ impl SteamStore {
         *self.aurelia_binary.write() = located;
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_aurelia_in_flatpak(&self, in_flatpak: bool) {
+        self.aurelia_in_flatpak
+            .store(in_flatpak, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Active [`AureliaClient`] when `iroriSteamUseAurelia` is enabled and a
     /// binary is available.
     pub fn aurelia_client(&self) -> Option<AureliaClient> {
@@ -275,7 +281,25 @@ impl SteamStore {
         }
 
         let db = anticheat::database().await;
-        evaluate_launch_safety(has_vac, &game.title, &game.app_name, db.as_deref())
+        let guard = evaluate_launch_safety(has_vac, &game.title, &game.app_name, db.as_deref());
+        if guard != AureliaLaunchGuard::AllowAurelia {
+            return guard;
+        }
+        if let Some(install_path) = game
+            .install
+            .as_ref()
+            .map(|i| PathBuf::from(i.install_path.trim()))
+            .filter(|p| !p.as_os_str().is_empty())
+            && let Ok(Some(product)) = irori_core::task::spawn_blocking(move || {
+                super::safety::detect_install_dir_anticheat(&install_path)
+            })
+            .await
+        {
+            return AureliaLaunchGuard::FallbackToOfficialSteam(VacFallbackReason::AntiCheat(
+                vec![product.to_string()],
+            ));
+        }
+        AureliaLaunchGuard::AllowAurelia
     }
 
     /// Cached Steam library folders from `libraryfolders.vdf` (memory-only, safe
@@ -545,6 +569,16 @@ impl SteamStore {
                     ?reason,
                     "VAC or anti-cheat detected; falling back to official Steam client for launch"
                 );
+                let label = match &reason {
+                    VacFallbackReason::VacProtected => "VAC".to_string(),
+                    VacFallbackReason::AntiCheat(items) => items.join(", "),
+                };
+                append_launch_log(
+                    &request.log_file,
+                    &format!(
+                        "Aurelia: {label} detected; falling back to the official Steam client\n"
+                    ),
+                );
                 return Ok(None);
             }
         }
@@ -573,6 +607,24 @@ impl SteamStore {
             &targets,
             game.installed_platform(),
         );
+        let is_flatpak = self
+            .aurelia_in_flatpak
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if super::launch::host_steam_blocked_in_sandbox(
+            request.settings.aurelia_steam_mode,
+            &resolved,
+            is_flatpak,
+            client.runs_on_host(),
+        ) {
+            let msg = "Aurelia: host Steam mode cannot reach the host Steam client from inside the Flatpak sandbox; falling back to the official Steam client\n";
+            tracing::info!(
+                app_id,
+                title = %game.title,
+                "Aurelia host Steam mode unavailable in sandboxed Flatpak; falling back to official Steam client"
+            );
+            append_launch_log(&request.log_file, msg);
+            return Ok(None);
+        }
 
         let host = super::launch::AureliaLaunchHost::detect(&request.settings).await;
         let built = super::launch::build_aurelia_launch_options(
@@ -641,6 +693,12 @@ impl SteamStore {
         } else {
             None
         };
+        let summary = super::launch::format_launch_summary(
+            &resolved,
+            proton.as_deref(),
+            is_flatpak && !client.runs_on_host(),
+        );
+        append_launch_log(&request.log_file, &summary);
         let command = client.play_command_with_flags(app_id, &resolved.flags, proton.as_deref());
         Ok(Some(LaunchPlan {
             command,

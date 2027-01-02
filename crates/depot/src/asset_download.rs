@@ -58,7 +58,7 @@ pub async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
 
 /// GET an API address with a short timeout, leaving the status and headers
 /// to the caller (rate limits are read from them).
-pub async fn api_get(url: &str) -> Result<reqwest::Response> {
+async fn api_get(url: &str) -> Result<reqwest::Response> {
     let req = irori_core_io::http::client()
         .get(url)
         .timeout(api_timeout())

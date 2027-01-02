@@ -142,6 +142,8 @@ pub(crate) struct PaletteView {
     commands: Vec<Row>,
     live: Vec<(GameId, StatusKind)>,
     revision: u64,
+    max_recent: u32,
+    viewer_mode: bool,
     query: String,
     shown: Rc<Vec<ShownGroup>>,
     _subscriptions: Vec<Subscription>,
@@ -170,7 +172,17 @@ impl PaletteView {
                     this.rebuild(cx);
                 }
             }),
-            cx.observe(&m.settings, |_, _, cx| cx.notify()),
+            cx.observe(&m.settings, |this, settings, cx| {
+                let app = &settings.read(cx).app;
+                if this.max_recent != app.max_recent_games || this.viewer_mode != app.ui.viewer_mode
+                {
+                    this.max_recent = app.max_recent_games;
+                    this.viewer_mode = app.ui.viewer_mode;
+                    this.rebuild(cx);
+                } else {
+                    cx.notify();
+                }
+            }),
         ];
         if host == Host::Window {
             // Only once it had the focus: some desktops report the new
@@ -217,6 +229,8 @@ impl PaletteView {
             commands: super::command_rows(window, cx),
             live: live_games(cx),
             revision: 0,
+            max_recent: m.settings.read(cx).app.max_recent_games,
+            viewer_mode: m.settings.read(cx).app.ui.viewer_mode,
             query: String::new(),
             shown: Rc::default(),
             _subscriptions: subscriptions,

@@ -1,6 +1,6 @@
 //! ReShade for one game: install, toggle, update, remove, shader packs,
 //! and `ReShade.ini` config. Removing ReShade removes RenoDX too. Steam games
-//! under Proton also keep `WINEDLLOVERRIDES` in step.
+//! under Proton use the common launch composer via GraphicsModsChanged.
 
 use irori_services_media_tuning::MediaTuningServiceExt as _;
 pub(crate) mod card;
@@ -8,7 +8,6 @@ mod key_capture;
 mod packs_card;
 mod prompts;
 mod render;
-mod steam;
 
 use std::path::PathBuf;
 
@@ -23,17 +22,13 @@ use irori_core::GameId;
 #[cfg(test)]
 use irori_reshade::Manifest;
 use irori_reshade::{GraphicsMod, ReshadeConfigPatch, ReshadeError, ReshadeKey};
-use irori_services_media_tuning::{ReshadeStatus, reshade_needs_steam_overrides};
+use irori_services_media_tuning::ReshadeStatus;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
 use irori_ui::settings_widgets::ChoiceItem;
-use irori_ui::store_ports::steam_port;
 
 use self::key_capture::{ReshadeKeyCapture, ReshadeKeyCaptured};
-use self::steam::SteamLine;
-#[cfg(test)]
-use self::steam::wanted_line;
 use crate::graphics_mods::{
     self, GraphicsModsChanged, ModBusy, ModLoad, ModState, confirm_panel_action, confirm_spec,
     game_supports_reshade, game_title, notify_install_result, notify_remove_result,
@@ -44,7 +39,6 @@ pub struct ReshadePanel {
     id: GameId,
     pub(super) state: ModState<ReshadeStatus>,
     pub(super) saving_config: bool,
-    steam: Option<SteamLine>,
     overlay_key: Entity<ReshadeKeyCapture>,
     effects_key: Entity<ReshadeKeyCapture>,
     preset_select: Entity<SelectState<Vec<ChoiceItem>>>,
@@ -68,11 +62,6 @@ impl EventEmitter<GraphicsModsChanged> for ReshadePanel {}
 
 impl ReshadePanel {
     pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let steam = backend(cx)
-            .game(&id)
-            .filter(|g| reshade_needs_steam_overrides(g))
-            .and_then(|_| steam_port(cx))
-            .map(SteamLine::new);
         let overlay_key = cx.new(|cx| {
             ReshadeKeyCapture::new("reshade-overlay-key", None, Some(ReshadeKey::HOME), cx)
         });
@@ -131,7 +120,6 @@ impl ReshadePanel {
             id,
             state: ModState::default(),
             saving_config: false,
-            steam,
             overlay_key,
             effects_key,
             preset_select,
@@ -247,7 +235,6 @@ impl ReshadePanel {
                     }
                     Err(e) => ModLoad::Failed(error_text(&e)),
                 };
-                this.read_steam_line(w, cx);
                 cx.notify();
             },
         );
@@ -365,7 +352,6 @@ impl ReshadePanel {
 
     fn finish_op(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.finish();
-        self.follow_in_steam();
         self.reload(window, cx);
         cx.emit(GraphicsModsChanged);
     }
@@ -486,14 +472,6 @@ impl ReshadePanel {
             return;
         }
         self.state.busy = Some(ModBusy::Removing);
-        if let Some(overrides) = self
-            .status()
-            .and_then(|s| s.manifest.as_ref())
-            .map(|m| m.overrides.clone())
-            && let Some(steam) = &mut self.steam
-        {
-            steam.removed = overrides;
-        }
         let (b, id, title) = (backend(cx), self.id.clone(), self.title(cx));
         spawn_task(
             window,

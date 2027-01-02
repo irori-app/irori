@@ -8,7 +8,8 @@ use irori_core::Event;
 use irori_core_io::archive_guard;
 use irori_runtime::LinkedFolderInfo;
 use irori_runtime::prefix::{
-    normalize_rel_inside_prefix, scan_external_symlinks, validate_resolved_prefix_path,
+    is_ignored_external_symlink, normalize_rel_inside_prefix, scan_external_symlinks,
+    validate_resolved_prefix_path,
 };
 
 use crate::Svc;
@@ -45,6 +46,12 @@ pub fn create_linked_folder(
     }
     if !host_target.is_dir() {
         bail!("Target folder not found: {}", host_target.display());
+    }
+    if is_ignored_external_symlink(&rel, host_target, Some(true)) {
+        bail!(
+            "Cannot link a Wine-managed path or runtime folder: {}",
+            rel_to_slash_string(&rel)
+        );
     }
     archive_guard::ensure_no_symlinks(prefix, &rel)?;
 

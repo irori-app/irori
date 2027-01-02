@@ -98,6 +98,9 @@ impl GameSettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let wide = self.wide_header(window);
+        let controls = self.render_header_steam_controls(cx);
+        let compact = controls.is_some()
+            && irori_ui::style::visible_size(window).width < window.rem_size() * 88.;
         let title = if wide && self.section == GameSection::Wine {
             self.wine_tabs(cx)
                 .iter()
@@ -132,7 +135,7 @@ impl GameSettingsView {
                     .child(
                         h_flex()
                             .flex_1()
-                            .min_w(rems(16.))
+                            .min_w(rems(if compact { 10. } else { 16. }))
                             .max_w_full()
                             .items_center()
                             .gap_2()
@@ -170,7 +173,7 @@ impl GameSettingsView {
                             .when(wide, |row| {
                                 row.child(div().w(rems(13.5)).child(self.search_box(cx)))
                             })
-                            .children(self.render_header_steam_controls(cx))
+                            .children(controls)
                             .when(self.on_close.is_none(), |row| {
                                 let page = match self.section {
                                     GameSection::DisplayPerformance
@@ -203,7 +206,16 @@ impl GameSettingsView {
                                     .small()
                                     .rounded(CAPSULE_RADIUS)
                                     .icon(IconName::RotateCcw)
-                                    .label(t("settings.game.reset_all.action"))
+                                    .when_else(
+                                        compact,
+                                        |b| {
+                                            b.tooltip(t("settings.game.reset_all.action"))
+                                                .accessibility_label(t(
+                                                    "settings.game.reset_all.action",
+                                                ))
+                                        },
+                                        |b| b.label(t("settings.game.reset_all.action")),
+                                    )
                                     .disabled(overridden == 0)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.confirm_reset_all(window, cx)

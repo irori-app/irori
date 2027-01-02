@@ -73,8 +73,12 @@ impl FactsGuard<'_> {
         &self,
         key: &str,
         game: &GameInfo,
+        steam_app: Option<u32>,
         overlay: &mut crate::library::GameEnrichment,
     ) {
+        if *game.runner_ref() == Runner::Psn && steam_app.is_none() {
+            return;
+        }
         if game.release_date.is_some() && game.rating.is_some() {
             return;
         }

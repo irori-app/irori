@@ -9,6 +9,34 @@ async fn hltb_rom_never_uses_pc_review_providers() {
         ..Default::default()
     };
     assert!(backend.score_sources(&g, true).is_empty());
+
+    // Unlinked PSN skips PCGamingWiki/Steam and uses platform-aware IGDB/GameDB.
+    let psn = GameInfo {
+        runner: Some(Runner::Psn),
+        app_name: "PPSA08329_00".into(),
+        title: "God of War".into(),
+        tags: vec!["PS5".into()],
+        ..Default::default()
+    };
+    let unlinked: Vec<Source> = backend
+        .score_sources(&psn, true)
+        .into_iter()
+        .map(|(s, _)| s)
+        .collect();
+    assert!(!unlinked.contains(&Source::Wiki));
+    assert!(!unlinked.iter().any(|s| matches!(s, Source::Steam(_))));
+    assert!(unlinked.contains(&Source::Igdb));
+    assert!(unlinked.contains(&Source::GameDb));
+
+    // Manually Steam-linked PSN enables Steam and PCGamingWiki sources.
+    backend.set_steam_link(&psn.id(), Some("1593500".into()));
+    let linked: Vec<Source> = backend
+        .score_sources(&psn, true)
+        .into_iter()
+        .map(|(s, _)| s)
+        .collect();
+    assert!(linked.contains(&Source::Wiki));
+    assert!(linked.contains(&Source::Steam(1593500)));
 }
 #[tokio::test]
 async fn grouped_progress_matches_all_and_retains_secondary_sources() {

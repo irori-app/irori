@@ -5,7 +5,6 @@
 //! backdrop path/cache globals) stay in `irori-ui::surface`, which re-exports
 //! everything from this module.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, v_flex};
 use gpui_kit::{
     AnyElement, App, BoxShadow, Div, ElementId, Global, Hsla, InteractiveElement as _, IntoElement,
@@ -199,7 +198,7 @@ pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
 
 /// Circular colored icon halo (`tone.opacity(0.16)` circle + contrast-checked icon)
 /// shared by toasts, tour balloons, popovers, and status banners.
-pub fn icon_halo(icon: IconName, tone: Hsla, diameter: Rems, cx: &App) -> Div {
+pub fn icon_halo(icon: impl Into<Icon>, tone: Hsla, diameter: Rems, cx: &App) -> Div {
     let theme = cx.theme();
     let fg = legible(tone, &[theme.popover, theme.secondary], ICON_CONTRAST, cx);
     let icon_size = diameter * 0.52;

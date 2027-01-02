@@ -224,42 +224,75 @@ impl MetadataService {
     /// own personal SteamGridDB API key. Never overwrites existing store or
     /// user artwork.
     pub(crate) async fn fill_missing_art_from_steamgrid(&self, id: &GameId, info: &mut ExtraInfo) {
+        self.fill_steamgrid_slots(id, None, info).await;
+    }
+
+    /// Fill the requested artwork slots in `info` from SteamGridDB when the
+    /// user has saved their own personal API key, skipping slots that were
+    /// explicitly cleared or customized by the user.
+    pub(crate) async fn fill_art_from_steamgrid(
+        &self,
+        id: &GameId,
+        requested: NeededArt,
+        info: &mut ExtraInfo,
+    ) {
+        if !requested.any() {
+            return;
+        }
+        self.fill_steamgrid_slots(id, Some(requested), info).await;
+    }
+
+    async fn fill_steamgrid_slots(
+        &self,
+        id: &GameId,
+        requested: Option<NeededArt>,
+        info: &mut ExtraInfo,
+    ) {
         if self.isolated && !self.steamgrid.custom_endpoint.load(Ordering::Acquire) {
             return;
         }
         let Some(key) = self.steamgrid_api_key().await else {
             return;
         };
-        let Some(game) = self.library().get(id).cloned() else {
+        let Some(game) = self.game(id) else {
             return;
         };
-        let cleared = self
-            .userdata
-            .snapshot()
-            .overrides
-            .get(&id.key())
-            .map(|o| o.cleared_art.clone())
-            .unwrap_or_default();
-        let allow = |slot: irori_core::ArtSlotKind| !cleared.contains(&slot);
+        let overrides = self.userdata.snapshot().overrides.get(&id.key()).cloned();
+        let ov = overrides.as_ref();
+        let allow = |slot: irori_core::ArtSlotKind, custom: bool| {
+            !custom && ov.is_none_or(|o| !o.cleared_art.contains(&slot))
+        };
         let needed = NeededArt {
-            cover: allow(irori_core::ArtSlotKind::Cover)
-                && game.art_cover.is_none()
-                && info.art_cover.is_none(),
-            square: allow(irori_core::ArtSlotKind::Square)
-                && game.art_square.is_none()
-                && info.art_square.is_none(),
-            wide: allow(irori_core::ArtSlotKind::Wide)
-                && game.art_wide.is_none()
-                && info.art_wide.is_none(),
-            background: allow(irori_core::ArtSlotKind::Background)
-                && game.art_background.is_none()
-                && info.art_background.is_none(),
-            logo: allow(irori_core::ArtSlotKind::Logo)
-                && game.art_logo.is_none()
-                && info.art_logo.is_none(),
-            icon: allow(irori_core::ArtSlotKind::Icon)
-                && game.art_icon.is_none()
-                && info.art_icon.is_none(),
+            cover: allow(
+                irori_core::ArtSlotKind::Cover,
+                ov.is_some_and(|o| o.art_cover.is_some()),
+            ) && info.art_cover.is_none()
+                && requested.map_or(game.art_cover.is_none(), |r| r.cover),
+            square: allow(
+                irori_core::ArtSlotKind::Square,
+                ov.is_some_and(|o| o.art_square.is_some()),
+            ) && info.art_square.is_none()
+                && requested.map_or(game.art_square.is_none(), |r| r.square),
+            wide: allow(
+                irori_core::ArtSlotKind::Wide,
+                ov.is_some_and(|o| o.art_wide.is_some()),
+            ) && info.art_wide.is_none()
+                && requested.map_or(game.art_wide.is_none(), |r| r.wide),
+            background: allow(
+                irori_core::ArtSlotKind::Background,
+                ov.is_some_and(|o| o.art_background.is_some()),
+            ) && info.art_background.is_none()
+                && requested.map_or(game.art_background.is_none(), |r| r.background),
+            logo: allow(
+                irori_core::ArtSlotKind::Logo,
+                ov.is_some_and(|o| o.art_logo.is_some()),
+            ) && info.art_logo.is_none()
+                && requested.map_or(game.art_logo.is_none(), |r| r.logo),
+            icon: allow(
+                irori_core::ArtSlotKind::Icon,
+                ov.is_some_and(|o| o.art_icon.is_some()),
+            ) && info.art_icon.is_none()
+                && requested.map_or(game.art_icon.is_none(), |r| r.icon),
         };
         if !needed.any() {
             return;

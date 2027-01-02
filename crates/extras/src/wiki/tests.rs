@@ -6,6 +6,7 @@ fn title_cleaning() {
         clean_title("Tom Clancy's: R6™ <Siege>!"),
         "Tom Clancys R6 Siege"
     );
+    assert_eq!(clean_title("Game© 2024™ Edition®"), "Game 2024 Edition");
     assert_eq!(
         clean_title("S.T.A.L.K.E.R. - Shadow"),
         "S.T.A.L.K.E.R. - Shadow"
@@ -293,6 +294,50 @@ async fn compat_cache_persists_positive_and_negative_results() {
     util::cache_write(&cache_file(&plain), &wiki).await.unwrap();
     assert_eq!(cached_compat(&plain).await, Some(Some(compat)));
     forget(&plain).await;
+}
+
+#[tokio::test]
+async fn unlinked_psn_skips_pc_compat_and_invalidates_stale_pcgw_cache() {
+    let tmp = tempfile::tempdir().unwrap();
+    irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+
+    let psn = StoreIds {
+        runner: Runner::Psn,
+        app_name: "PPSA08329_00".into(),
+        store_url: None,
+        hltb_id: Some(HLTB_NONE.into()),
+        release_year: None,
+        steam_link: None,
+        steam_guess: None,
+        platform: Some("PlayStation 5".into()),
+    };
+
+    // Unlinked PSN resolves locally with zero network calls and no compat badge.
+    assert_eq!(cached_compat(&psn).await, Some(None));
+    assert_eq!(fetch_compat("God of War", &psn).await, None);
+    assert!(!compat_cache_file(&psn).exists());
+
+    // Pre-fix cached WikiInfo containing PCGamingWiki data is invalidated for unlinked PSN.
+    let stale = WikiInfo {
+        pcgamingwiki: Some(PcGamingWikiInfo {
+            page_id: 99,
+            steam_id: "1593500".into(),
+            version: pcgamingwiki::PARSE_VERSION,
+            ..Default::default()
+        }),
+        steam: Some(SteamCompat {
+            protondb: Some(ProtonDbTier::Gold),
+            steam_deck: Some(SteamDeckCompat::Verified),
+        }),
+        ..Default::default()
+    };
+    util::cache_write(&cache_file(&psn), &stale).await.unwrap();
+    assert_eq!(cached_compat(&psn).await, Some(None));
+
+    let fresh = game_info_with_igdb("God of War", &psn, None).await.unwrap();
+    assert!(fresh.pcgamingwiki.is_none());
+    assert!(fresh.steam.is_none());
+    assert!(fresh.howlongtobeat.is_none());
 }
 
 #[test]
@@ -675,6 +720,7 @@ async fn resolve_hltb_with_igdb_falls_back_on_error_or_none_and_preserves_hltb_w
             app_name: "1145360".into(),
             title: "Hades".into(),
             release_year: None,
+            platforms: Vec::new(),
             steam_app_id: None,
             chosen: None,
         },
@@ -733,6 +779,7 @@ async fn resolve_hltb_with_igdb_falls_back_on_error_or_none_and_preserves_hltb_w
             app_name: "99999".into(),
             title: "Unmatched Game".into(),
             release_year: None,
+            platforms: Vec::new(),
             steam_app_id: None,
             chosen: Some(crate::igdb::IGDB_NONE.into()),
         },

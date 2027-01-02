@@ -602,15 +602,18 @@ impl MetadataService {
 
         // 2. Steam CDN assets (linked app ID or strict title match for PC games).
         if game.runner() != Runner::Emulation && !self.isolated {
-            used_network = true;
             let steam_app = if game.runner() == Runner::Steam {
                 game.app_name.parse::<u32>().ok()
             } else {
                 self.steam_link(game).app_id()
             };
             let steam_art = if let Some(app_id) = steam_app {
+                used_network = true;
                 Some(wiki::resolve_steam_artwork_in(u64::from(app_id), &ui_lang).await)
-            } else if !matches!(self.steam_link(game), crate::SteamLink::NoneChosen) {
+            } else if game.runner() != Runner::Psn
+                && !matches!(self.steam_link(game), crate::SteamLink::NoneChosen)
+            {
+                used_network = true;
                 wiki::resolve_steam_artwork_for_title_in(&game.title, &ui_lang)
                     .await
                     .map(|(_, art)| art)
@@ -649,8 +652,13 @@ impl MetadataService {
                 .await;
         }
 
-        if ((needed[0] && found.art_cover.is_none())
-            || (needed[3] && found.art_background.is_none()))
+        let lutris_pinned = !self.settings.game(&id).lutris_slug.trim().is_empty();
+        let lutris_allowed = game.runner() != Runner::Psn
+            || lutris_pinned
+            || matches!(self.steam_link(game), crate::SteamLink::Chosen(_));
+        if lutris_allowed
+            && ((needed[0] && found.art_cover.is_none())
+                || (needed[3] && found.art_background.is_none()))
             && self.settings.app().lutris
         {
             used_network = true;

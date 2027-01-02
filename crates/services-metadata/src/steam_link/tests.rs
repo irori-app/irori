@@ -262,3 +262,37 @@ fn on_demand_title_match_handles_trademarks_and_caches_misses() {
     // Renaming the title invalidates the cached miss immediately.
     assert!(!svc.has_fresh_title_lookup("sideload:wow", "World of Warcraft Classic", now));
 }
+
+#[test]
+fn psn_ignores_automatic_steam_links_and_honours_manual_choices() {
+    crate::tests::isolate_paths();
+    let svc = SteamLinkService::empty();
+    let psn = game(Runner::Psn, "PPSA08329_00", "God of War");
+    let key = psn.id().key();
+    let now = 1_000_000_000;
+
+    // Stale pre-fix wiki and title matches are ignored for PSN.
+    assert!(svc.note_wiki(&key, Some(1593500)));
+    assert!(svc.note_title(&key, "God of War", Some(1593500), now));
+    assert_eq!(svc.linked(&psn), SteamLink::Unknown);
+
+    // Background title search skips PSN games.
+    let games = vec![
+        Arc::new(psn.clone()),
+        Arc::new(game(Runner::Gog, "gog-1", "Hades")),
+    ];
+    let wanting: Vec<String> = svc
+        .wanting_title(&games, now)
+        .iter()
+        .map(|g| g.id().key())
+        .collect();
+    assert_eq!(wanting, ["gog:gog-1"]);
+
+    // Manual Steam choices still have highest priority.
+    assert!(svc.note_choice(&key, "1593500"));
+    assert_eq!(svc.linked(&psn), SteamLink::Chosen(1593500));
+    assert!(svc.note_choice(&key, STEAM_NONE));
+    assert_eq!(svc.linked(&psn), SteamLink::NoneChosen);
+    assert!(svc.note_choice(&key, ""));
+    assert_eq!(svc.linked(&psn), SteamLink::Unknown);
+}

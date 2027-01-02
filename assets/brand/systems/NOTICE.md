@@ -2,7 +2,7 @@
 
 The SVG files in this folder are vector marks for the consoles and platforms listed in `assets/engines/systems.json`. They belong to their respective trademark owners; showing them identifies each emulated platform inside Irori and implies no endorsement.
 
-All files except `scummvm.svg`, `dreamm.svg`, `if.svg`, `naomi.svg`, `odyssey2.svg`, and `x68000.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`) or CC0 (`ngp.svg`, `pcecd.svg`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later). `dreamm.svg`, `if.svg`, `naomi.svg`, `odyssey2.svg`, and `x68000.svg` are original monochrome vector glyphs created for Irori (GPL-3.0-or-later), because Commons has no public-domain mark for them.
+All files except `scummvm.svg`, `dreamm.svg`, `if.svg`, and `vsmile.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`) or CC0 (`ngp.svg`, `pcecd.svg`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later). `dreamm.svg` and `if.svg` are original vector marks created for Irori (GPL-3.0-or-later), because Commons has no public-domain mark for them. `naomi.svg`, `rpgmaker.svg`, and `x68000.svg` are vector tracings of the listed raster files, and the red numeral in `odyssey2.svg` is redrawn from the nameplate in the listed console photo. `vsmile.svg` traces only the plain lettering of the V.Smile logo, without its mascot or tagline, and `model3.svg` sets the board name in plain type under the Sega logo, because Commons has no mark for either.
 
 Each file has its root `viewBox` and intrinsic raster dimensions normalized for crisp GPUI rendering, and monochrome dark lettering is mapped to `currentColor` so marks remain legible across both light and dark themes.
 
@@ -27,22 +27,23 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `nes.svg` | Nintendo Entertainment System | Wikimedia Commons (`File:NES_logo.svg`) | Public domain |
 | `pce.svg` | PC Engine / TurboGrafx-16 | Wikimedia Commons (`File:PC_engine_logo_red.svg`) | Public domain |
 | `ps2.svg` | PlayStation 2 | Wikimedia Commons (`File:PlayStation_2_logo.svg`) | Public domain |
-| `ps3.svg` | PlayStation 3 | Wikimedia Commons (`File:PlayStation_3_Logo.svg`) | Public domain |
+| `ps3.svg` | PlayStation 3 | Wikimedia Commons (`File:PlayStation_3_logo_(2009).svg`) | Public domain |
 | `ps4.svg` | PlayStation 4 | Wikimedia Commons (`File:PlayStation_4_-_Logo.svg`) | Public domain |
 | `ps5.svg` | PlayStation 5 | Wikimedia Commons (`File:PlayStation_5_logo_and_wordmark.svg`) | Public domain |
 | `psp.svg` | PlayStation Portable | Wikimedia Commons (`File:PSP_Logo.svg`) | Public domain |
 | `psvita.svg` | PlayStation Vita | Wikimedia Commons (`File:PlayStation_Vita_logo.svg`) | Public domain |
-| `psx.svg` | PlayStation | Wikimedia Commons (`File:Playstation_logo_colour.svg`) | Public domain |
+| `psx.svg` | PlayStation | Wikimedia Commons (`File:Playstation_logo_colour.svg`, `File:PlayStation_wordmark_(1994-2009).svg`) | Public domain |
 | `scummvm.svg` | ScummVM | `scummvm/scummvm` (`icons/scummvm.svg`) | GPL-3.0-or-later |
 | `segacd.svg` | Mega-CD / Sega CD | Wikimedia Commons (`File:Sega_CD_Logo.svg`) | Public domain |
 | `sms.svg` | Master System | Wikimedia Commons (`File:Master_System_Logo.svg`) | Public domain |
 | `snes.svg` | Super Nintendo | Wikimedia Commons (`File:Super_Nintendo_Entertainment_System_logo.svg`) | Public domain |
 | `switch.svg` | Nintendo Switch | Wikimedia Commons (`File:Nintendo_Switch_logo.svg`) | Public domain |
+| `switch2.svg` | Nintendo Switch 2 | Wikimedia Commons (`File:Nintendo_Switch_2_logo.svg`) | Public domain |
 | `wii.svg` | Wii | Wikimedia Commons (`File:Wii.svg`) | Public domain |
 | `wiiu.svg` | Wii U | Wikimedia Commons (`File:WiiU.svg`) | Public domain |
 | `win3x.svg` | Windows 3.x | Wikimedia Commons (`File:Windows_logo_-_1992.svg`) | Public domain |
 | `win9x.svg` | Windows 9x | Wikimedia Commons (`File:Microsoft_Windows_95_logo_with_wordmark.svg`) | Public domain |
-| `xbox.svg` | Xbox | Wikimedia Commons (`File:Xbox_Logo.svg`) | Public domain |
+| `xbox.svg` | Xbox | Wikimedia Commons (`File:Xbox_Logo_2001.svg`) | Public domain |
 | `32x.svg` | Sega 32X | Wikimedia Commons (`File:Sega_32X_logo.svg`) | Public domain |
 | `3do.svg` | 3DO Interactive Multiplayer | Wikimedia Commons (`File:3DO_Logo.svg`) | Public domain |
 | `atari2600.svg` | Atari 2600 | Wikimedia Commons (`File:Atari_2600_logo.svg`) | Public domain |
@@ -61,9 +62,9 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `wonderswan.svg` | WonderSwan / Color | Wikimedia Commons (`File:WonderSwan_logo.svg`) | Public domain |
 | `amstradcpc.svg` | Amstrad CPC / GX4000 | Wikimedia Commons (`File:Amstrad_CPC_logo.svg`) | Public domain |
 | `atari5200.svg` | Atari 5200 | Wikimedia Commons (`File:Atari_5200_logo.svg`) | Public domain |
-| `naomi.svg` | NAOMI / Atomiswave | Original Irori vector mark | GPL-3.0-or-later |
+| `naomi.svg` | NAOMI / Atomiswave | Wikimedia Commons (`File:Sega_NAOMI_logo.png`) | Public domain |
 | `vectrex.svg` | Vectrex | Wikimedia Commons (`File:Vectrex_vector_logo.svg`) | Public domain |
-| `x68000.svg` | Sharp X68000 | Original Irori vector mark | GPL-3.0-or-later |
+| `x68000.svg` | Sharp X68000 | Wikimedia Commons (`File:Logo_X68000.png`) | Public domain |
 | `xbox360.svg` | Xbox 360 | Wikimedia Commons (`File:X_Box_360_logo.svg`) | Public domain |
 | `zxspectrum.svg` | ZX Spectrum | Wikimedia Commons (`File:Sinclair_ZX_Spectrum-03.svg`) | Public domain |
 | `amiga.svg` | Commodore Amiga | Wikimedia Commons (`File:Commodore_Amiga_logo-03.svg`) | Public domain |
@@ -71,6 +72,11 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `atarist.svg` | Atari ST | Wikimedia Commons (`File:Atari_ST_logo-01.svg`) | Public domain |
 | `c64.svg` | Commodore 64 | Wikimedia Commons (`File:Commodore_64_logo-05.svg`) | Public domain |
 | `intellivision.svg` | Mattel Intellivision | Wikimedia Commons (`File:Intellivision-logo.svg`) | Public domain |
-| `odyssey2.svg` | Magnavox Odyssey² | Original Irori vector mark | GPL-3.0-or-later |
+| `odyssey2.svg` | Magnavox Odyssey² | Wikimedia Commons (`File:Magnavox_Odyssey_Logo.svg`, `File:Magnavox-Odyssey2-Console-FL.jpg`) | Public domain |
 | `pcfx.svg` | NEC PC-FX | Wikimedia Commons (`File:PC-FX_textlogo.svg`) | Public domain |
 | `pokemini.svg` | Nintendo Pokémon mini | Wikimedia Commons (`File:Pokemon_mini_logo.svg`) | Public domain |
+| `gameandwatch.svg` | Game & Watch | Wikimedia Commons (`File:Game_and_watch_logo.svg`) | Public domain |
+| `model3.svg` | Sega Model 3 | Wikimedia Commons (`File:SEGA_logo.svg`) with plain text | Public domain |
+| `pc98.svg` | NEC PC-98 | Wikimedia Commons (`File:PC9800_logo_1982.svg`), first line only | Public domain |
+| `rpgmaker.svg` | RPG Maker 2000/2003 | Wikimedia Commons (`File:Program-logo-rpg-maker-2003en.png`), without the year | Public domain |
+| `vsmile.svg` | VTech V.Smile | Lettering traced from the VTech V.Smile logo on English Wikipedia | Trademark of VTech; the full logo is listed there as non-free, so only the plain lettering is used |

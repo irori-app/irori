@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "Mostrar / ocultar HUD",
   "settings.hud.toggle_preset.help": "Prima esta combinação de teclas no jogo para alternar entre as predefinições do HUD do Irori.",
   "settings.hud.toggle_preset.label": "Alternar predefinições",
-  "settings.hud.unsupported": "O overlay de FPS não está disponível nesta plataforma.",
-  "settings.steam_launch.save": "Guardar no Steam"
+  "settings.hud.unsupported": "O overlay de FPS não está disponível nesta plataforma."
 }

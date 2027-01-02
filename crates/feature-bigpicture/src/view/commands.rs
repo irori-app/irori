@@ -17,7 +17,7 @@ use irori_ui::models;
 
 use super::{BigPictureView, Overlay};
 use crate::model::{
-    GameAction, GameState, default_install_request, default_platform, install_dir_for, is_romm_game,
+    GameAction, GameState, default_install_request, default_platform, install_dir_for,
 };
 use crate::text::store_name;
 
@@ -78,7 +78,8 @@ impl BigPictureView {
             external: !irori_ui::backend(cx).store_manages_installs(&id.runner),
             read_only: id.runner.is_read_only(),
             needs_prepare: false,
-            sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
+            sync_romm: irori_ui_dialogs::library_model::romm::from_romm(&id)
+                && irori_ui::hooks::romm_configured(cx),
         }
     }
 
@@ -94,21 +95,9 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let b = irori_ui::backend(cx);
         let id = game.id();
         if matches!(action, GameAction::Play | GameAction::PlayWithLog) {
-            let other_running = b
-                .running_games()
-                .into_iter()
-                .find(|r| r != &id)
-                .or_else(|| {
-                    models(cx)
-                        .statuses
-                        .read(cx)
-                        .playing()
-                        .find(|r| *r != &id)
-                        .cloned()
-                });
+            let other_running = irori_ui_dialogs::perf::steam_play::running(cx, |r| r != &id);
             if let Some(running) = other_running {
                 self.open_picker(
                     super::PickerKind::SwitchRunningGame {
@@ -122,10 +111,27 @@ impl BigPictureView {
                 );
                 return;
             }
-        }
-        self.run_game_action_direct(action, game, platform, vanilla, window, cx);
-    }
 
+            if !vanilla
+                && let Some(gate) = irori_ui_dialogs::perf::steam_play::check(&id, window, cx)
+            {
+                self.pending.insert(id.clone());
+                cx.spawn_in(window, async move |this, cx| {
+                    let proceed = gate.await;
+                    drop(this.update_in(cx, |this, w, cx| {
+                        this.pending.remove(&id);
+                        if proceed {
+                            this.run_checked_action(action, game, platform, vanilla, w, cx);
+                        }
+                        cx.notify();
+                    }));
+                })
+                .detach();
+                return;
+            }
+        }
+        self.run_checked_action(action, game, platform, vanilla, window, cx);
+    }
     /// Stop `running`, wait briefly for it to exit cleanly, then launch `next`.
     #[allow(
         clippy::too_many_arguments,
@@ -169,13 +175,13 @@ impl BigPictureView {
                 } else {
                     GameAction::Play
                 };
-                this.run_game_action_direct(action, next_game, platform, vanilla, window, cx);
+                this.run_game_action(action, next_game, platform, vanilla, window, cx);
             });
         })
         .detach();
     }
 
-    fn run_game_action_direct(
+    fn run_checked_action(
         &mut self,
         action: GameAction,
         game: Arc<GameInfo>,
@@ -198,8 +204,7 @@ impl BigPictureView {
                     return;
                 }
                 irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
-                let with_log = action == GameAction::PlayWithLog;
-                if with_log {
+                if retry.verbose {
                     self.show_log = true;
                 } else {
                     self.emit_cue(crate::nav_sound::Cue::Launch, cx);
@@ -212,11 +217,10 @@ impl BigPictureView {
                 let params = retry.clone();
                 (
                     irori_ui::run(cx, async move {
-                        match (with_log, vanilla) {
-                            (false, true) => b.launch_game_vanilla(&id).await,
-                            (false, false) => b.launch(&id, None, Vec::new()).await,
-                            (true, true) => b.launch_game_vanilla_with(&id, params).await,
-                            (true, false) => b.launch_with(&id, params).await,
+                        if vanilla {
+                            b.launch_game_vanilla_with(&id, params).await
+                        } else {
+                            b.launch_with(&id, params).await
                         }
                     }),
                     error("bigpicture.error.launch"),
@@ -544,19 +548,14 @@ impl BigPictureView {
             let _ = this.update_in(cx, |this, window, cx| match res {
                 Ok(()) => {
                     if let Some(verbose) = retry_verbose {
-                        let params = LaunchParams {
-                            verbose,
-                            ..Default::default()
-                        };
-                        let (b, launch_id, launch_params) =
-                            (irori_ui::backend(cx), id.clone(), params.clone());
-                        let title = this.game_title_or_id(&id);
-                        let error_title =
-                            t_args("bigpicture.error.launch", &[("title", title.as_str())]);
-                        let launch_task = irori_ui::run(cx, async move {
-                            b.launch_with(&launch_id, launch_params).await
-                        });
-                        this.track(id, launch_task, error_title, params, window, cx);
+                        if let Some(game) = this.find_game(&id).cloned() {
+                            let action = if verbose {
+                                GameAction::PlayWithLog
+                            } else {
+                                GameAction::Play
+                            };
+                            this.run_game_action(action, game, None, false, window, cx);
+                        }
                     } else {
                         window.push_notification(
                             Notification::success(t("bigpicture.exe_picker.saved")),

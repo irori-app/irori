@@ -66,15 +66,11 @@ pub fn play(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
-    play_with(
-        id,
-        LaunchParams {
-            option,
-            ..Default::default()
-        },
-        window,
-        cx,
-    )
+    let params = LaunchParams {
+        option,
+        ..Default::default()
+    };
+    play_with(id, params, window, cx)
 }
 
 /// Notification key shared between the install-complete toast and the
@@ -128,18 +124,13 @@ pub(crate) fn play_with_direct(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
-    irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
-    let b = backend(cx);
     let failure = t_args("game.ops.start_failed", &[("title", &title_of(id, cx))]);
+    let task = irori_ui_dialogs::perf::steam_play::launch(id, params.clone(), window, cx);
     let id = id.clone();
-    let task = {
-        let (id, params) = (id.clone(), params.clone());
-        irori_ui::run(cx, async move { b.launch_with(&id, params).await })
-    };
     window.spawn(cx, async move |cx| {
         let result = task.await;
         cx.update(|window, cx| match result {
-            Ok(()) => true,
+            Ok(launched) => launched,
             Err(e) => {
                 // Guided Recomp BYOD / executable pickers and save-conflict prompts.
                 if !crate::recomp_setup::resolve_launch_error(&id, params.clone(), &e, window, cx)

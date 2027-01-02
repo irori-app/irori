@@ -289,15 +289,56 @@ async fn kwin_minimize_via_scripting(
     Ok(Some(ran))
 }
 
-fn find_x11_window(
+/// Order all deduplicated X11 windows belonging to `pids`, placing `active`
+/// first when it matches so multi-window game trees (for example a launcher
+/// plus a fullscreen game) target the active game window first.
+fn matching_x11_windows(
+    windows: &[(u32, u32)],
+    active: Option<u32>,
+    pids: &HashSet<u32>,
+) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(active_win) = active
+        && windows
+            .iter()
+            .any(|&(win, pid)| win == active_win && pids.contains(&pid))
+        && seen.insert(active_win)
+    {
+        out.push(active_win);
+    }
+    for &(win, pid) in windows {
+        if pids.contains(&pid) && seen.insert(win) {
+            out.push(win);
+        }
+    }
+    out
+}
+
+struct X11WindowInventory {
+    owned: Vec<(u32, u32)>,
+    active: Option<u32>,
+}
+
+fn owned_x11_windows(
     conn: &x11rb::rust_connection::RustConnection,
     root: u32,
-    pids: &HashSet<u32>,
-) -> Result<Option<u32>> {
+) -> Result<X11WindowInventory> {
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
 
     let client_list = conn.intern_atom(false, b"_NET_CLIENT_LIST")?.reply()?.atom;
     let wm_pid = conn.intern_atom(false, b"_NET_WM_PID")?.reply()?.atom;
+    let active = conn
+        .intern_atom(false, b"_NET_ACTIVE_WINDOW")
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .and_then(|a| {
+            conn.get_property(false, root, a.atom, AtomEnum::WINDOW, 0, 1)
+                .ok()
+        })
+        .and_then(|c| c.reply().ok())
+        .and_then(|r| r.value32().and_then(|mut v| v.next()))
+        .filter(|&w| w != 0);
     let list = conn
         .get_property(false, root, client_list, AtomEnum::WINDOW, 0, 4096)?
         .reply()?;
@@ -314,7 +355,16 @@ fn find_x11_window(
             owned.push((window, pid));
         }
     }
-    Ok(first_window_of(&owned, pids))
+    Ok(X11WindowInventory { owned, active })
+}
+
+fn find_x11_window(
+    conn: &x11rb::rust_connection::RustConnection,
+    root: u32,
+    pids: &HashSet<u32>,
+) -> Result<Option<u32>> {
+    let inventory = owned_x11_windows(conn, root)?;
+    Ok(first_window_of(&inventory.owned, pids))
 }
 
 /// Ask the X server's window manager to make the game's window active, as
@@ -343,25 +393,30 @@ fn raise_x11(pids: &HashSet<u32>) -> Result<Raised> {
     Ok(Raised::Raised)
 }
 
-/// Ask the X server's window manager to iconify (minimize) the game's window
-/// (`WM_CHANGE_STATE` with `IconicState = 3`).
+/// Ask the X server's window manager to iconify (minimize) all matching
+/// game windows (`WM_CHANGE_STATE` with `IconicState = 3`), prioritizing the
+/// active window first so multi-window launchers do not shield the game.
 fn minimize_x11(pids: &HashSet<u32>) -> Result<Minimized> {
     use x11rb::connection::Connection as _;
     use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask};
 
     let (conn, screen) = x11rb::connect(None).context("connecting to the X server")?;
     let root = conn.setup().roots[screen].root;
-    let Some(window) = find_x11_window(&conn, root, pids)? else {
+    let inventory = owned_x11_windows(&conn, root)?;
+    let targets = matching_x11_windows(&inventory.owned, inventory.active, pids);
+    if targets.is_empty() {
         return Ok(Minimized::NoWindow);
-    };
+    }
     let change_state = conn.intern_atom(false, b"WM_CHANGE_STATE")?.reply()?.atom;
-    let event = ClientMessageEvent::new(32, window, change_state, [3u32, 0, 0, 0, 0]);
-    conn.send_event(
-        false,
-        root,
-        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-        event,
-    )?;
+    for window in targets {
+        let event = ClientMessageEvent::new(32, window, change_state, [3u32, 0, 0, 0, 0]);
+        conn.send_event(
+            false,
+            root,
+            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+            event,
+        )?;
+    }
     conn.flush()?;
     Ok(Minimized::Minimized)
 }
@@ -499,5 +554,26 @@ mod tests {
             pick_kwin_window_match(&candidates, &HashSet::from([777])),
             None
         );
+    }
+
+    #[test]
+    fn matching_x11_windows_prefers_active_game_and_includes_all_matching_windows() {
+        let owned = vec![
+            (100, 10), // unrelated app
+            (200, 42), // launcher (for example Rockstar Launcher or REDlauncher)
+            (300, 43), // active fullscreen game window
+            (200, 42), // duplicate entry
+        ];
+        let pids = HashSet::from([42, 43]);
+        assert_eq!(
+            matching_x11_windows(&owned, Some(300), &pids),
+            vec![300, 200]
+        );
+        assert_eq!(
+            matching_x11_windows(&owned, Some(100), &pids),
+            vec![200, 300]
+        );
+        assert_eq!(matching_x11_windows(&owned, None, &pids), vec![200, 300]);
+        assert!(matching_x11_windows(&owned, Some(300), &HashSet::from([999])).is_empty());
     }
 }

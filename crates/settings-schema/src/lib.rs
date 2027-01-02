@@ -13,6 +13,7 @@ pub mod launch_extras;
 pub mod merged_lists;
 pub mod prefix_profiles;
 pub mod settings;
+pub mod steam_sync;
 pub mod user_actions;
 
 pub use hud::{

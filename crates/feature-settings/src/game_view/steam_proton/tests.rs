@@ -1,6 +1,6 @@
 use super::*;
 #[test]
-fn pending_running_steam_offers_close_instead_of_retry() {
+fn pending_proton_only_retries_failed_reads() {
     let mut state = SteamProton {
         pending: Some(None),
         saved: Some(CompatTools {
@@ -10,12 +10,12 @@ fn pending_running_steam_offers_close_instead_of_retry() {
         }),
         ..Default::default()
     };
-    assert!(!state.show_save());
+    assert!(!state.retry_read());
     state.failed = true;
-    assert!(state.show_save());
+    assert!(state.retry_read());
     state.failed = false;
     state.saved = Some(CompatTools::default());
-    assert!(state.show_save());
+    assert!(!state.retry_read());
 }
 #[test]
 fn steam_default_is_not_a_named_build() {

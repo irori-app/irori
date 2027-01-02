@@ -206,10 +206,8 @@ pub(crate) fn dispatch_input(input: GamepadInput, cx: &mut App) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn acquire_input(cx: &App) -> Rc<RefCell<Option<InputLease>>> {
-    Rc::new(RefCell::new(
-        irori_ui::gamepad::input_router(cx).map(|router| router.acquire(InputOwner::OverlayDrawer)),
-    ))
+fn acquire_input_lease(cx: &App) -> Option<InputLease> {
+    irori_ui::gamepad::input_router(cx).map(|router| router.acquire(InputOwner::OverlayDrawer))
 }
 
 #[cfg(any(target_os = "linux", windows))]

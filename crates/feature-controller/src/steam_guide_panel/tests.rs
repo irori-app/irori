@@ -34,6 +34,7 @@ impl SteamPort for FakeSteamPort {
             line: None,
             steam_running: self.running.load(Ordering::Relaxed),
             can_close_steam: true,
+            ..Default::default()
         })
     }
     async fn set_launch_options(&self, _: &str, _: Option<String>) -> Result<()> {

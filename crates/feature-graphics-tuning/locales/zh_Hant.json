@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori 會刪除它安裝且未被變更的檔案，包括 RenoDX 模組。ReShade.ini、你的預設和你變更過的檔案會保留在遊戲資料夾中。",
   "settings.reshade.remove.title": "要從「{title}」移除 ReShade 嗎？",
   "settings.reshade.removed_notice": "已從「{title}」移除 ReShade",
-  "settings.reshade.steam.updated": "Steam 中「{title}」的啟動選項已與 ReShade 同步",
   "settings.reshade.step.checking": "正在檢查遊戲…",
   "settings.reshade.step.compiler": "正在下載 d3dcompiler_47…",
   "settings.reshade.step.reshade": "正在下載 ReShade…",

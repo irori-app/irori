@@ -156,14 +156,10 @@ pub fn hooks(backend: &irori_services::Backend) -> Hooks {
         })),
         #[cfg(feature = "store-steam")]
         steam_launch_state: Some(Arc::new(|app_id, cx| {
-            irori_ui::run(cx, async move {
-                let st = steam_store()?.launch_options(&app_id).await?;
-                Ok(irori_ui::hooks::SteamLaunchState {
-                    line: st.line,
-                    steam_running: st.steam_running,
-                    can_close_steam: st.can_close_steam,
-                })
-            })
+            irori_ui::run(
+                cx,
+                async move { steam_store()?.launch_options(&app_id).await },
+            )
         })),
         #[cfg(feature = "store-steam")]
         apply_steam_launch: Some(Arc::new(apply_steam_launch_hook)),

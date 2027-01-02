@@ -432,7 +432,38 @@ pub(crate) fn bottle_link_commands(
     )])
 }
 
+fn contains_launch_args(line: &str, args: &[String], windows: bool) -> bool {
+    let tail = line.split_once("%command%").map_or(line, |(_, tail)| tail);
+    let saved = irori_core::cmd_spec::split_program_args(windows, tail);
+    !args.is_empty() && saved.windows(args.len()).any(|w| w == args)
+}
+
 impl crate::SteamStore {
+    /// Do not pass an argument sequence twice after it was applied to Steam.
+    pub(crate) async fn launch_args_once(
+        &self,
+        app: &str,
+        configured: &str,
+        extra: &[String],
+        windows: bool,
+    ) -> Vec<String> {
+        let args = game_args(configured, extra, windows);
+        let count = args.len().saturating_sub(extra.len());
+        if count > 0
+            && let Ok(state) = self.launch_options(app).await
+            && let Some(line) = state.line.as_deref()
+            && state
+                .record
+                .as_ref()
+                .is_some_and(|r| r.applied == state.line)
+            && let Some(prefix) = args.get(..count)
+            && contains_launch_args(line, prefix, windows)
+        {
+            return extra.to_vec();
+        }
+        args
+    }
+
     /// Effective extra arguments configured for the Steam client executable,
     /// combining the dedicated Steam China toggle and freeform launch flags.
     pub(crate) fn steam_client_args(&self) -> Vec<String> {
@@ -444,33 +475,60 @@ impl crate::SteamStore {
     pub async fn apply_checked_launch_options(
         &self,
         app_id: &str,
-        expected: Option<String>,
-        line: Option<String>,
+        edit: irori_settings_schema::steam_sync::SteamEdit,
         restart: bool,
     ) -> Result<bool> {
+        let _guard = self
+            .account_ops
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Steam is busy"))?;
         let current = self.launch_options(app_id).await?;
         anyhow::ensure!(
-            current.line == expected,
+            current.matches_source(&edit.expected),
             "Steam launch options changed before apply"
         );
         let close = current.steam_running && restart;
-        if close {
-            anyhow::ensure!(current.can_close_steam, "Steam manages this session");
+        if current.steam_running {
+            anyhow::ensure!(
+                close && current.can_close_steam,
+                "Steam must be closed first"
+            );
+            anyhow::ensure!(
+                self.active_watches
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    == 0,
+                "Steam game running"
+            );
             self.close_steam().await?;
         }
-        let write: anyhow::Result<()> = async {
-            // Steam may flush new personal arguments when closing.
+        let write: Result<()> = async {
             let before = self.launch_options(app_id).await?;
             anyhow::ensure!(
-                before.line == expected,
-                "Steam launch options changed during exit"
+                !before.steam_running && before.matches_source(&edit.expected),
+                "Steam settings changed during exit"
             );
-            self.set_launch_options(app_id, line.clone()).await?;
-            let observed = self.launch_options(app_id).await?;
-            anyhow::ensure!(
-                observed.line == line,
-                "Steam launch options changed during apply"
-            );
+            if let Some(line) = edit.launch {
+                crate::compat::persist_launch(
+                    &self.files.config_root,
+                    app_id,
+                    before,
+                    line.clone(),
+                    edit.managed,
+                )
+                .await?;
+                let observed = self.launch_options(app_id).await?;
+                anyhow::ensure!(
+                    observed.account_file == current.account_file && observed.line == line,
+                    "Steam launch options changed during apply"
+                );
+            }
+            if let Some(compat) = edit.compat {
+                self.set_compat_tool(app_id, compat.as_deref()).await?;
+                anyhow::ensure!(
+                    self.compat_tools(app_id).await?.current == compat,
+                    "Steam compatibility tool changed during apply"
+                );
+            }
             Ok(())
         }
         .await;

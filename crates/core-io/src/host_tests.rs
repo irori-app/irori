@@ -40,6 +40,151 @@ fn wraps_a_command_for_the_host() {
 }
 
 #[test]
+fn flatpak_spawn_merges_existing_host_wrapper_without_double_wrapping() {
+    let mut spec = CommandSpec::new("flatpak-spawn")
+        .args([
+            "--host",
+            "--watch-bus",
+            "--unset-env=MANGOHUD",
+            "--env=FOO=1",
+            "/usr/bin/gamescope",
+            "-f",
+            "--",
+            "flatpak",
+            "run",
+            "com.hypixel.HytaleLauncher",
+        ])
+        .cwd("/home/u")
+        .env("FOO", "1")
+        .env("BAR", "2");
+    spec.env_remove.push("MANGOHUD".into());
+    spec.env_remove.push("LD_PRELOAD".into());
+    spec.env_remove.push("LD_PRELOAD".into());
+
+    let merged = flatpak_spawn(spec, true);
+    assert_eq!(
+        argv(&merged),
+        [
+            "flatpak-spawn",
+            "--host",
+            "--watch-bus",
+            "--unset-env=MANGOHUD",
+            "--env=FOO=1",
+            "--directory=/home/u",
+            "--env=BAR=2",
+            "--unset-env=LD_PRELOAD",
+            "/usr/bin/gamescope",
+            "-f",
+            "--",
+            "flatpak",
+            "run",
+            "com.hypixel.HytaleLauncher",
+        ]
+    );
+    assert!(merged.cwd.is_none());
+    assert!(merged.env.is_empty());
+    assert!(merged.env_remove.is_empty());
+}
+
+#[test]
+fn flatpak_spawn_syncs_watch_bus_and_preserves_target_args() {
+    let with_watch = CommandSpec::new("flatpak-spawn").args([
+        "--host",
+        "--watch-bus",
+        "/usr/bin/gamescope",
+        "--",
+        "app",
+        "--watch-bus",
+    ]);
+    let detached = flatpak_spawn(with_watch, false);
+    assert_eq!(
+        argv(&detached),
+        [
+            "flatpak-spawn",
+            "--host",
+            "/usr/bin/gamescope",
+            "--",
+            "app",
+            "--watch-bus",
+        ]
+    );
+
+    let without_watch =
+        CommandSpec::new("flatpak-spawn").args(["--host", "/usr/bin/gamescope", "--", "app"]);
+    let tied = flatpak_spawn(without_watch, true);
+    assert_eq!(
+        argv(&tied),
+        [
+            "flatpak-spawn",
+            "--host",
+            "--watch-bus",
+            "/usr/bin/gamescope",
+            "--",
+            "app",
+        ]
+    );
+}
+
+#[test]
+fn flatpak_spawn_handles_absolute_path_option_terminator_and_spaced_flags() {
+    let mut spec = CommandSpec::new("/usr/bin/flatpak-spawn")
+        .args([
+            "--host",
+            "--directory",
+            "/existing",
+            "--env",
+            "FOO=old",
+            "--unset-env",
+            "BAZ",
+            "--",
+            "/usr/bin/env",
+        ])
+        .cwd("/ignored")
+        .env("FOO", "new");
+    spec.env_remove.push("BAZ".into());
+
+    let merged = flatpak_spawn(spec, true);
+    assert_eq!(
+        argv(&merged),
+        [
+            "/usr/bin/flatpak-spawn",
+            "--host",
+            "--directory",
+            "/existing",
+            "--env",
+            "FOO=old",
+            "--unset-env",
+            "BAZ",
+            "--watch-bus",
+            "--env=FOO=new",
+            "--",
+            "/usr/bin/env",
+        ]
+    );
+    assert!(merged.cwd.is_none());
+    assert!(merged.env.is_empty());
+    assert!(merged.env_remove.is_empty());
+}
+
+#[test]
+fn flatpak_spawn_does_not_treat_sandbox_mode_as_host_spawn() {
+    let sandbox =
+        CommandSpec::new("flatpak-spawn").args(["--sandbox", "--no-network", "/app/bin/worker"]);
+    let wrapped = flatpak_spawn(sandbox, false);
+    assert_eq!(
+        argv(&wrapped),
+        [
+            "flatpak-spawn",
+            "--host",
+            "flatpak-spawn",
+            "--sandbox",
+            "--no-network",
+            "/app/bin/worker",
+        ]
+    );
+}
+
+#[test]
 fn preferred_command_uses_sandbox_when_host_spawn_is_unavailable() {
     let local = CommandSpec::new("xdg-open").arg("steam://rungameid/620");
     assert_eq!(

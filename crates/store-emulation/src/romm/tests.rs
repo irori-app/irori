@@ -65,9 +65,9 @@ fn check_auth(req: &irori_test_server::Req) -> bool {
 }
 
 #[test]
-fn maps_all_67_systems_and_common_romm_igdb_slugs() {
+fn maps_all_72_systems_and_common_romm_igdb_slugs() {
     let all_systems = systems::all();
-    assert_eq!(all_systems.len(), 67);
+    assert_eq!(all_systems.len(), 72);
 
     // Every single system in `systems.json` must map cleanly from its own id
     // (and from its libretro name when present, except `win3x` which shares

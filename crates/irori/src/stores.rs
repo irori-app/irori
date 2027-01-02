@@ -9,6 +9,8 @@ use irori_ui::hooks::ImportSummary;
 use once_cell::sync::OnceCell;
 
 mod hooks;
+#[cfg(feature = "store-emulation")]
+pub(crate) mod romm_pc;
 pub use hooks::hooks;
 pub(crate) use hooks::{deals_steam_hooks, import_dialog_hooks};
 
@@ -200,6 +202,10 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         settings: settings.clone(),
     };
     register_builtin_stores(&mut b);
+    #[cfg(feature = "store-emulation")]
+    if let (Some(emulation), Some(sideload)) = (EMULATION.get(), SIDELOAD.get()) {
+        romm_pc::connect(emulation, sideload);
+    }
     let enabled_extensions = settings().enabled_extensions.clone();
     let suppressed: irori_store_extension::SuppressionCheck =
         Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|check| check()));
@@ -267,7 +273,16 @@ fn apply_steam_launch_hook(
             return Ok(SteamLaunchResult::Complete);
         };
         if steam
-            .apply_checked_launch_options(&app_id, expected, line, restart)
+            .apply_checked_launch_options(
+                &app_id,
+                irori_settings_schema::steam_sync::SteamEdit {
+                    expected,
+                    launch: Some(line),
+                    managed: true,
+                    compat: None,
+                },
+                restart,
+            )
             .await?
         {
             Ok(SteamLaunchResult::Complete)
@@ -373,6 +388,8 @@ impl irori_services_backups::SideloadSyncBridge for SideloadBridgeImpl {
         self.store
             .all_apps()
             .into_iter()
+            // Each computer lists these from the RomM server itself.
+            .filter(|(app_name, _)| !irori_sideload::is_catalog_app(app_name))
             .map(|(app_name, app)| irori_services_backups::LocalSideloadApp {
                 app_name,
                 title: app.title,

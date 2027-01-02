@@ -172,3 +172,24 @@ fn launch_preset_selection_only_opens_a_review(cx: &mut TestAppContext) {
         vcx.read(|cx| serde_json::to_value(&irori_ui::backend(cx).settings.app().game).unwrap())
     );
 }
+
+#[gpui_kit::test]
+fn steam_launch_search_reveals_advanced_options(cx: &mut TestAppContext) {
+    let (h, form) = open(cx, |w, cx| {
+        let mut form =
+            SettingsForm::new(FormTarget::Game(GameId::new(Runner::Steam, "620")), w, cx);
+        form.set_sections(vec![FieldSection::Launch], cx);
+        form
+    });
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    resize(&mut vcx, 1280.);
+    vcx.update(|w, cx| {
+        form.update(cx, |f, cx| {
+            let spec = crate::registry::find("panel.steamLaunchOptions").unwrap();
+            assert_eq!(super::area(spec), super::STEAM);
+            assert!(!f.pref_open.contains(super::STEAM));
+            assert!(f.reveal_field(spec, w, cx));
+            assert!(f.pref_open.contains(super::STEAM));
+        });
+    });
+}

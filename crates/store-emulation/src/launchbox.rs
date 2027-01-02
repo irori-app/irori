@@ -34,8 +34,8 @@ use crate::RomEntry;
 use crate::names;
 
 /// Systems whose games are MAME machines named by their short name, as
-/// ES-DE names those of its `arcade` platform. `naomi` once Irori has it.
-const MACHINE_SYSTEMS: &[&str] = &["arcade", "naomi"];
+/// ES-DE names those of its `arcade` platform.
+const MACHINE_SYSTEMS: &[&str] = &["arcade", "naomi", "model3"];
 
 /// LaunchBox's platform names for Irori's systems; every system has at
 /// least one (a test checks).
@@ -108,6 +108,10 @@ pub const PLATFORMS: &[(&str, &str)] = &[
     ("Sinclair ZX Spectrum", "zxspectrum"),
     ("GCE Vectrex", "vectrex"),
     ("Sharp X68000", "x68000"),
+    ("Sega Model 3", "model3"),
+    ("VTech V.Smile", "vsmile"),
+    ("Nintendo Game & Watch", "gameandwatch"),
+    ("NEC PC-9801", "pc98"),
     ("Sega Naomi", "naomi"),
     ("Sega Naomi 2", "naomi"),
     ("Sammy Atomiswave", "naomi"),
@@ -117,6 +121,7 @@ pub const PLATFORMS: &[(&str, &str)] = &[
     ("Apple IIGS", "apple2gs"),
     ("DREAMM", "dreamm"),
     ("Interactive Fiction", "if"),
+    ("RPG Maker", "rpgmaker"),
     ("ScummVM", "scummvm"),
     ("Arcade", "arcade"),
     ("Windows", "doom"),

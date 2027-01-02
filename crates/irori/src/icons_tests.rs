@@ -89,7 +89,7 @@ fn irori_assets_loads_bundled_lucide_store_system_and_brand_icons() {
         );
     }
 
-    assert_eq!(StoreLogo::ALL.len(), 29);
+    assert_eq!(StoreLogo::ALL.len(), 34);
     for logo in StoreLogo::ALL {
         let path = format!("icons/stores/{}.svg", logo.asset_id());
         let loaded = assets.load(&path).expect("store load");
@@ -97,7 +97,7 @@ fn irori_assets_loads_bundled_lucide_store_system_and_brand_icons() {
     }
 
     let system_ids: Vec<&str> = SystemLogo::all_ids().collect();
-    assert_eq!(system_ids.len(), 67);
+    assert_eq!(system_ids.len(), 72);
     for id in system_ids {
         let path = format!("icons/systems/{id}.svg");
         let loaded = assets.load(&path).expect("system load");

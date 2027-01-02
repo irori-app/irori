@@ -105,6 +105,29 @@ def build_stage3_flags(
     return flags
 
 
+def resolve_host_triple() -> str:
+    """Return the active rustc host target triple (e.g. `x86_64-unknown-linux-gnu`)."""
+    host_info = subprocess.check_output(
+        ["rustc", "-vV"], text=True, stderr=subprocess.DEVNULL
+    )
+    for line in host_info.splitlines():
+        if line.startswith("host:"):
+            triple = line.split(":", 1)[1].strip()
+            if triple:
+                return triple
+    raise RuntimeError("could not determine host target triple from `rustc -vV`")
+
+
+def _configure_compiler_launcher(env: dict[str, str], wrapper: str) -> None:
+    """Configure RUSTC_WRAPPER and CMake launcher without putting spaces in CC/CXX."""
+    env["RUSTC_WRAPPER"] = wrapper
+    if wrapper and "sccache" in Path(wrapper).name.lower():
+        env.setdefault("CMAKE_C_COMPILER_LAUNCHER", wrapper)
+        env.setdefault("CMAKE_CXX_COMPILER_LAUNCHER", wrapper)
+        # Keep the local sccache daemon alive across long single-threaded fat-LTO links.
+        env.setdefault("SCCACHE_IDLE_TIMEOUT", "0")
+
+
 def resolve_lld_link_args(shim_dir: Path) -> list[str]:
     """Return rustc `-C link-arg=...` flags selecting `ld.lld`.
 
@@ -224,40 +247,50 @@ def main(argv: list[str] | None = None) -> int:
         work = Path(tmp)
         lld_args = resolve_lld_link_args(work / "lld-shim")
         llvm_profdata = pgo_train.find_llvm_profdata()
+        host_triple = resolve_host_triple()
+        target_dir = args.target_dir.resolve()
         gen_target_dir = args.gen_target_dir.resolve()
+        triple_dir = target_dir / host_triple
         profraw_dir = work / "pgo-profraw"
         profdata = work / "merged.profdata"
         profraw_dir.mkdir(parents=True, exist_ok=True)
 
-        # Stage 1: Instrumented build with temporal profiling so lld's
-        # `--bp-startup-sort=function` can pack 1-call startup functions too.
+        # Stage 1: Instrumented build with explicit `--target <host_triple>` so Cargo
+        # keeps host proc-macros and build.rs clean (no `-C profile-generate`) under
+        # `<target_dir>/release/` while instrumented target crates live under
+        # `<target_dir>/<host_triple>/release/`.
         gen_env = dict(os.environ)
         gen_env.pop("RUSTFLAGS", None)
-        gen_env["RUSTC_WRAPPER"] = args.rustc_wrapper
+        _configure_compiler_launcher(gen_env, args.rustc_wrapper)
         gen_env["LLVM_PROFILE_FILE"] = os.devnull
-        gen_env["CARGO_TARGET_DIR"] = str(gen_target_dir)
+        gen_env["CARGO_TARGET_DIR"] = str(target_dir)
         gen_env["CARGO_PROFILE_RELEASE_LTO"] = args.gen_lto
+        gen_env["CARGO_PROFILE_RELEASE_STRIP"] = "none"
         if args.gen_lto != "fat":
             gen_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "16"
         gen_env["CARGO_ENCODED_RUSTFLAGS"] = encode_rustflags(
             build_stage1_flags(profraw_dir, lld_args)
         )
 
-        print(f"[1/3] Building instrumented irori (lto={args.gen_lto}, temporal PGO)...")
+        print(
+            f"[1/3] Building instrumented irori (target={host_triple}, lto={args.gen_lto}, temporal PGO)...",
+            flush=True,
+        )
         subprocess.run(
-            ["cargo", "build", "--locked", "--release", "-p", "irori"],
+            ["cargo", "build", "--locked", "--release", "--target", host_triple, "-p", "irori"],
             cwd=ROOT,
             env=gen_env,
             check=True,
         )
 
         # Stage 2: Deterministic offline PGO training.
-        print("[2/3] Running deterministic offline PGO training...")
+        gen_bin = triple_dir / "release" / "irori"
+        print("[2/3] Running deterministic offline PGO training...", flush=True)
         train_cmd = [
             sys.executable,
             str(ROOT / "scripts" / "pgo_train.py"),
             "--binary",
-            str(gen_target_dir / "release" / "irori"),
+            str(gen_bin),
             "--output",
             str(profdata),
             "--llvm-profdata",
@@ -271,33 +304,52 @@ def main(argv: list[str] | None = None) -> int:
             train_cmd.append("--software-vulkan")
         subprocess.run(train_cmd, cwd=ROOT, check=True)
 
-        # Free stage-1 build artifacts (~6-8 GiB) before stage-3 fat-LTO link
-        # so CI runners with limited disk space never hold both target trees at once.
+        # Free stage-1 instrumented target artifacts (~6-8 GiB) before stage-3 fat-LTO
+        # link while preserving `<target_dir>/release/` (pre-built helpers and host
+        # proc-macro/build.rs artifacts).
         if args.keep_gen:
+            gen_target_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(profdata, gen_target_dir / "merged.profdata")
-        elif gen_target_dir.exists():
-            shutil.rmtree(gen_target_dir, ignore_errors=True)
+            keep_triple = gen_target_dir / host_triple
+            if keep_triple.exists():
+                shutil.rmtree(keep_triple, ignore_errors=True)
+            if triple_dir.exists():
+                shutil.move(str(triple_dir), str(keep_triple))
+        else:
+            if triple_dir.exists():
+                shutil.rmtree(triple_dir, ignore_errors=True)
+            if gen_target_dir != target_dir and gen_target_dir.exists():
+                shutil.rmtree(gen_target_dir, ignore_errors=True)
 
         # Stage 3: Final PGO-optimized + lld balanced-partitioning startup sort + cdsort build.
         use_env = dict(os.environ)
         use_env.pop("RUSTFLAGS", None)
-        use_env["RUSTC_WRAPPER"] = args.rustc_wrapper
-        use_env["CARGO_TARGET_DIR"] = str(args.target_dir.resolve())
+        _configure_compiler_launcher(use_env, args.rustc_wrapper)
+        use_env["CARGO_TARGET_DIR"] = str(target_dir)
         use_env["CARGO_ENCODED_RUSTFLAGS"] = encode_rustflags(
             build_stage3_flags(profdata, lld_args, use_dt_relr=use_dt_relr)
         )
 
-        print(f"[3/3] Building final PGO release binary (DT_RELR={use_dt_relr})...")
+        print(
+            f"[3/3] Building final PGO release binary (target={host_triple}, DT_RELR={use_dt_relr})...",
+            flush=True,
+        )
         subprocess.run(
-            ["cargo", "build", "--locked", "--release", "-p", "irori"],
+            ["cargo", "build", "--locked", "--release", "--target", host_triple, "-p", "irori"],
             cwd=ROOT,
             env=use_env,
             check=True,
         )
 
-    final_bin = args.target_dir.resolve() / "release" / "irori"
+        stage3_bin = triple_dir / "release" / "irori"
+        final_bin = target_dir / "release" / "irori"
+        final_bin.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(stage3_bin), str(final_bin))
+        if not args.keep_gen and triple_dir.exists():
+            shutil.rmtree(triple_dir, ignore_errors=True)
+
     size_mib = final_bin.stat().st_size / (1024 * 1024)
-    print(f"Built PGO release binary: {final_bin} ({size_mib:.2f} MiB)")
+    print(f"Built PGO release binary: {final_bin} ({size_mib:.2f} MiB)", flush=True)
     return 0
 
 

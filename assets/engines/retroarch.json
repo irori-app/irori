@@ -50,7 +50,11 @@
     "atari800",
     "amiga",
     "c64",
-    "atarist"
+    "atarist",
+    "gameandwatch",
+    "pc98",
+    "rpgmaker",
+    "vsmile"
   ],
   "sources": [
     {
@@ -151,6 +155,19 @@
       "advanced": true
     }
   ],
+  "biosLayout": {
+    "systemBios": {
+      "vsmile": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "vsmile.zip",
+            "subdir": "mame/bios"
+          }
+        ]
+      }
+    }
+  },
   "portableLayout": {
     "kind": "inPlaceData",
     "linkDirs": [
@@ -332,6 +349,14 @@
       ]
     },
     {
+      "id": "mednafen_psx_hw",
+      "name": "Beetle PSX HW",
+      "license": "GPL-2.0",
+      "systems": [
+        "psx"
+      ]
+    },
+    {
       "id": "ppsspp",
       "name": "PPSSPP",
       "license": "GPL-2.0-or-later",
@@ -362,7 +387,8 @@
       "name": "MAME",
       "license": "GPL-2.0-or-later",
       "systems": [
-        "arcade"
+        "arcade",
+        "vsmile"
       ]
     },
     {
@@ -557,6 +583,30 @@
       "license": "GPL-2.0",
       "systems": [
         "atarist"
+      ]
+    },
+    {
+      "id": "gw",
+      "name": "GW",
+      "license": "Zlib",
+      "systems": [
+        "gameandwatch"
+      ]
+    },
+    {
+      "id": "np2kai",
+      "name": "Neko Project II Kai",
+      "license": "MIT",
+      "systems": [
+        "pc98"
+      ]
+    },
+    {
+      "id": "easyrpg",
+      "name": "EasyRPG Player",
+      "license": "GPL-3.0",
+      "systems": [
+        "rpgmaker"
       ]
     }
   ]

@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "Pokaż / ukryj HUD",
   "settings.hud.toggle_preset.help": "Naciśnij tę kombinację klawiszy w grze, aby przełączać profile HUD w Irori.",
   "settings.hud.toggle_preset.label": "Przełącz profil",
-  "settings.hud.unsupported": "Nakładka FPS nie jest dostępna na tej platformie.",
-  "settings.steam_launch.save": "Zapisz w Steam"
+  "settings.hud.unsupported": "Nakładka FPS nie jest dostępna na tej platformie."
 }

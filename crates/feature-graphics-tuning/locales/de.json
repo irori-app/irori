@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori löscht die installierten Dateien, die unverändert sind, einschließlich des RenoDX-Mods. ReShade.ini, deine Presets und Dateien, die du geändert hast, bleiben im Spielordner.",
   "settings.reshade.remove.title": "ReShade aus „{title}“ entfernen?",
   "settings.reshade.removed_notice": "ReShade aus „{title}“ entfernt",
-  "settings.reshade.steam.updated": "Die Startoptionen von „{title}“ in Steam passen jetzt zu ReShade",
   "settings.reshade.step.checking": "Spiel wird geprüft…",
   "settings.reshade.step.compiler": "d3dcompiler_47 wird heruntergeladen…",
   "settings.reshade.step.reshade": "ReShade wird heruntergeladen…",

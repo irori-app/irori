@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Window};
 use irori_core::GameId;
-use irori_extras::wiki::HLTB_NONE;
+use irori_extras::wiki::{HLTB_NONE, hltb};
 use irori_ui::components::match_dialog::{
     MatchCandidate, MatchDialogLabels, MatchDialogSpec, open_match_dialog,
 };
@@ -32,7 +32,7 @@ pub fn open_hltb_match_dialog(
 
     let spec = MatchDialogSpec {
         id_prefix: "hltb",
-        initial_query: title,
+        initial_query: hltb::sanitize_query(&title),
         width_rems: 32.0,
         intro: None,
         labels: MatchDialogLabels {

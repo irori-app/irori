@@ -1709,3 +1709,90 @@ fn viewer_mode_toggle_entry_and_action_filter() {
         );
     }
 }
+
+#[gpui_kit::test]
+fn palette_recent_games_respect_max_recent_games_and_update_reactively(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+
+    let _tour_lock = crate::shell::title_bar_tests::lock_tour_test();
+    let (backend, store) = crate::shell::title_bar_tests::start(cx);
+
+    let ids: Vec<GameId> = (1..=8)
+        .map(|n| {
+            crate::shell::title_bar_tests::add_titled_game(
+                cx,
+                &backend,
+                &store,
+                &format!("Palette Recent {n}"),
+            )
+        })
+        .collect();
+    let keys: Vec<String> = ids.iter().map(GameId::key).collect();
+    backend.userdata.update(None, |u| {
+        u.hidden.clear();
+        u.recent_dismissed.clear();
+        u.recent = keys.clone();
+    });
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.max_recent_games = 7;
+    });
+    cx.update(|cx| {
+        let user = backend.userdata.snapshot();
+        let lib = irori_ui::models(cx).library.clone();
+        lib.update(cx, |m, cx| {
+            m.user = user;
+            cx.notify();
+        });
+        let settings = irori_ui::models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let app = Arc::make_mut(&mut s.app);
+            app.ui.viewer_mode = false;
+            app.max_recent_games = 7;
+            cx.notify();
+        });
+    });
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1200.), px(800.)),
+        ))),
+        ..Default::default()
+    };
+    let (_handle, palette_view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| PaletteView::new(Host::Dialog, window, cx))
+            })
+        })
+        .expect("palette test window opens");
+    cx.run_until_parked();
+
+    let recent_count = |cx: &mut gpui_kit::TestAppContext| -> usize {
+        cx.read(|cx| {
+            palette_view
+                .read(cx)
+                .shown_groups()
+                .iter()
+                .find(|g| g.kind == super::score::GroupKind::Recent)
+                .map_or(0, |g| g.rows.len())
+        })
+    };
+
+    assert_eq!(recent_count(cx), 7);
+
+    cx.update(|cx| {
+        let settings = irori_ui::models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).max_recent_games = 3;
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(recent_count(cx), 3);
+
+    backend.settings.update_app(|s| s.max_recent_games = 8);
+}

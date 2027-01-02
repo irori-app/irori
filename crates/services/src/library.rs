@@ -272,11 +272,11 @@ impl Backend {
                     // and game-mode overrides) out-of-line so store `Arc<GameInfo>`
                     // allocations remain shared across the snapshot.
                     let mut overlay = GameEnrichment::default();
-                    facts.apply_enrichment(key.as_str(), &final_game, &mut overlay);
-                    store_facts.apply_enrichment(key.as_str(), &final_game, &mut overlay);
                     let app = steam_links
                         .linked_with_key(key.as_str(), &final_game)
                         .app_id();
+                    facts.apply_enrichment(key.as_str(), &final_game, app, &mut overlay);
+                    store_facts.apply_enrichment(key.as_str(), &final_game, &mut overlay);
                     overlay.store_tags =
                         steam_tags.resolve(&final_game, tag_language, app, tag_limit);
                     apply_game_mode_override(override_entry, &final_game, &mut overlay);

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use irori_core::cmd_spec::CancellationToken;
-use irori_settings_schema::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
 use irori_runtime::aurelia::LocatedAurelia;
+use irori_settings_schema::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
 use irori_steam::SteamStore;
 use irori_steam::aurelia::AureliaClient;
 use irori_ui::store_ports::steam::{
@@ -141,14 +141,18 @@ impl SteamPort for SteamPortImpl {
     }
 
     async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState> {
-        let s = self.0.launch_options(app_name).await?;
-        Ok(LaunchOptionsState {
-            line: s.line,
-            steam_running: s.steam_running,
-            can_close_steam: s.can_close_steam,
-        })
+        self.0.launch_options(app_name).await
     }
-
+    async fn apply_edit(
+        &self,
+        app: &str,
+        edit: irori_settings_schema::steam_sync::SteamEdit,
+        restart: bool,
+    ) -> Result<bool> {
+        self.0
+            .apply_checked_launch_options(app, edit, restart)
+            .await
+    }
     async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()> {
         self.0
             .set_launch_options(app_name, line)

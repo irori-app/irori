@@ -41,12 +41,12 @@ Update delivery matches how Irori was installed (`crates/app-update/src/lib.rs`)
 ## Cutting a Release
 
 1. Audit `git log` since the last tag and update `website/` and [README.md](../README.md) whenever features, screens, or install channels changed. Merge before tagging so [irori.app](https://irori.app) stays in sync.
-2. Bump `version` in root `Cargo.toml` and add the matching `<release>` entry in `packaging/linux/app.irori.Irori.metainfo.xml`. Merge to `main`.
-3. Tag `main` and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (`release.yml` preflight checks that the tag, root `Cargo.toml`, `packaging/linux/app.irori.Irori.metainfo.xml`, and SignPath configuration match before starting platform builds).
+2. Run `python3 scripts/prepare_release.py X.Y.Z --summary "<one-sentence summary>"` to update `Cargo.toml`, `Cargo.lock`, `packaging/linux/app.irori.Irori.metainfo.xml`, `packaging/cachyos/PKGBUILD`, and `packaging/nobara-fedora/irori.spec` together, then merge to `main`.
+3. Tag `main` and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (`release.yml` preflight runs `scripts/prepare_release.py --check` across all five files and validates tag parity and SignPath configuration before starting platform builds).
 4. Download the draft artifacts and complete the QA checklist below.
 5. Generate release notes with `git-cliff` (`cliff.toml`): `git-cliff --unreleased --tag vX.Y.Z --strip header` (or `--output CHANGELOG.md`), attach the QA matrix, and publish the draft release to trigger `publish.yml`.
 
-To re-run channel publishing for an existing tag, trigger **Publish** via `workflow_dispatch` with that tag.
+For targeted pre-release dry runs without publishing, trigger **Release** via `workflow_dispatch` with `target` (`all`, `linux`, `appimage`, `flatpak`, `macos`, or `windows`) or `repackage_tag` (repackages Linux AppImages from an already-published tag's tarballs and runs the full `appimage-run` container matrix). Release tags (`v*`) always build all targets. To re-run channel publishing for an existing tag, trigger **Publish** via `workflow_dispatch` with that tag.
 
 ## Release Artifacts
 

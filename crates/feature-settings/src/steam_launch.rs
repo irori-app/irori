@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_services::steam_launch_compose::{
-    SteamGameLaunchExtras, SteamLaunchScope, merge_into_steam_line,
+    SteamGameLaunchExtras, SteamLaunchScope, SteamProposal, propose_steam_line,
 };
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, StoreLogo};
 use irori_ui::i18n::t;
@@ -30,14 +30,15 @@ use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
 use crate::steam_launch_bar::{
-    compose_for_ui_with_extras, feature_badge_label, flush_sidecars, save_to_steam_with_callback,
+    compose_for_ui_with_extras, feature_badge_label, flush_sidecars, save_to_steam_with_compat,
 };
 use crate::user_actions::make_input;
 use crate::widgets::{capsule_input_shell, muted};
 use irori_ui_dialogs::perf::open_steam_launch_guide_dialog;
+use irori_ui_dialogs::perf::steam_launch_bar::SaveStatus;
 
 #[derive(Debug, Clone)]
-pub(crate) struct SteamLaunchSaved(pub(crate) Option<String>);
+pub(crate) struct SteamLaunchSaved(pub(crate) LaunchOptionsState);
 
 enum Load {
     Loading,
@@ -113,13 +114,22 @@ impl SteamLaunchPanel {
 
     pub(crate) fn sync_saved_line(
         &mut self,
-        line: Option<String>,
+        status: SaveStatus,
+        saved: LaunchOptionsState,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Load::Ready(state) = &mut self.load {
-            (state.line, state.steam_running) = (line.clone(), false);
+        if status == SaveStatus::SourceChanged
+            && change(self.current(), &self.input.read(cx).value()).is_some()
+        {
+            // Keep the user's draft alongside the newly read Steam command.
+            self.load = Load::Ready(saved);
+            self.editing = true;
+            cx.notify();
+            return;
         }
+        let line = saved.line.clone();
+        self.load = Load::Ready(saved);
         self.editing = false;
         self.input
             .update(cx, |s, cx| s.set_value(line.unwrap_or_default(), w, cx));
@@ -140,7 +150,7 @@ impl SteamLaunchPanel {
         .detach();
     }
 
-    fn title(&self, cx: &Context<Self>) -> String {
+    fn title(&self, cx: &App) -> String {
         backend(cx)
             .game(&self.id)
             .map(|g| g.title.clone())
@@ -164,7 +174,8 @@ impl SteamLaunchPanel {
                     Ok(state) => {
                         let line = state.line.clone().unwrap_or_default();
                         this.input.update(cx, |s, cx| s.set_value(line, w, cx));
-                        this.load = Load::Ready(state);
+                        this.load = Load::Ready(state.clone());
+                        cx.emit(SteamLaunchSaved(state));
                     }
                     Err(e) => this.load = Load::Failed(format!("{e:#}").into()),
                 }
@@ -174,12 +185,123 @@ impl SteamLaunchPanel {
         .detach();
     }
 
-    fn save_typed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.input.read(cx).value().to_string();
-        self.choose(typed, w, cx);
+    fn guide_button(
+        &self,
+        cmd: &str,
+        comp: &irori_services::steam_launch_compose::SteamLaunchComposition,
+        scope: &SteamLaunchScope,
+        cx: &App,
+    ) -> CapsuleBtn {
+        let (cg, sg) = (comp.clone(), scope.clone());
+        let (cmd_ss, title) = (
+            SharedString::from(cmd.to_owned()),
+            SharedString::from(self.title(cx)),
+        );
+        xs_icon_btn(
+            "steam-launch-guide",
+            IconName::CircleQuestionMark,
+            t("settings.hud.steam.how_to_paste"),
+            move |_, w, cx| {
+                flush_sidecars(&cg, &sg, cx);
+                open_steam_launch_guide_dialog(
+                    None,
+                    cmd_ss.clone(),
+                    Some(title.clone()),
+                    t("settings.common.copy"),
+                    t("settings.hud.steam.copied"),
+                    w,
+                    cx,
+                );
+            },
+        )
     }
 
-    fn choose(&mut self, typed: String, w: &mut Window, cx: &mut Context<Self>) {
+    fn editor(
+        &self,
+        has_compact: bool,
+        session_note: Option<SharedString>,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Div {
+        let saved_norm = self.current().map(str::to_owned);
+        let typed_changed = change(self.current(), &self.input.read(cx).value()).is_some();
+        let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
+        let help_tip = t("settings.steam_launch.help");
+        let cancel_btn = has_compact.then(|| {
+            let reset_val = saved_norm.unwrap_or_default();
+            CapsuleBtn::ghost("steam-launch-cancel-edit", t("settings.common.cancel")).on_press(
+                cx.listener(move |this, _, w, cx| {
+                    this.editing = false;
+                    this.input
+                        .update(cx, |s, cx| s.set_value(reset_val.clone(), w, cx));
+                    cx.notify();
+                }),
+            )
+        });
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .when_some(self.current(), |d, line| {
+                d.child(muted(t("settings.steam_launch.current"), cx))
+                    .child(div().text_xs().child(line.to_owned()))
+            })
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        capsule_input_shell(cx)
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .flex_1()
+                            .min_w_64()
+                            .child(
+                                div()
+                                    .id("steam-launch-brand")
+                                    .flex_shrink_0()
+                                    .tooltip(move |w, cx| {
+                                        irori_ui::tooltip::plain(help_tip.clone(), w, cx)
+                                    })
+                                    .child(StoreLogo::Steam.icon().small().text_color(c.muted)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .font_family(mono)
+                                    .child(Input::new(&self.input).appearance(false)),
+                            ),
+                    )
+                    .child(
+                        CapsuleBtn::primary(
+                            "steam-launch-save",
+                            t("settings.steam_bar.save_to_steam"),
+                        )
+                        .btn_icon(IconName::Check)
+                        .off(!typed_changed)
+                        .on_press(cx.listener(|this, _, w, cx| this.save_typed(w, cx))),
+                    )
+                    .children(cancel_btn),
+            )
+            .when_some(session_note, |body, note| body.child(muted(note, cx)))
+    }
+
+    fn save_typed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.input.read(cx).value().to_string();
+        self.choose(typed, false, w, cx);
+    }
+
+    pub(crate) fn choose(
+        &mut self,
+        typed: String,
+        managed: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Load::Ready(state) = &self.load else {
             return;
         };
@@ -187,13 +309,28 @@ impl SteamLaunchPanel {
             return;
         };
         let weak = cx.entity().downgrade();
-        let on_saved = Arc::new(move |saved: Option<String>, w: &mut Window, cx: &mut App| {
-            let _ = weak.update(cx, |this, cx| {
-                this.sync_saved_line(saved.clone(), w, cx);
-                cx.emit(SteamLaunchSaved(saved));
-            });
+        let on_saved = Arc::new(
+            move |status, saved: LaunchOptionsState, w: &mut Window, cx: &mut App| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.sync_saved_line(status, saved.clone(), w, cx);
+                    cx.emit(SteamLaunchSaved(saved));
+                });
+            },
+        );
+        let edit = irori_settings_schema::steam_sync::SteamEdit {
+            expected: state.clone(),
+            launch: Some(line),
+            managed,
+            compat: None,
+        };
+        let comp = managed.then(|| {
+            compose_for_ui_with_extras(
+                &SteamLaunchScope::PerGame(self.id.clone()),
+                &self.extras,
+                cx,
+            )
         });
-        save_to_steam_with_callback(self.id.clone(), line, Some(on_saved), w, cx);
+        save_to_steam_with_compat(self.id.clone(), edit, comp, Some(on_saved), w, cx);
     }
 
     #[cfg(test)]
@@ -210,17 +347,21 @@ impl Render for SteamLaunchPanel {
         let state = match &self.load {
             Load::Loading => return v_flex().child(muted(t("settings.steam_launch.loading"), cx)),
             Load::Failed(error) => {
-                return v_flex().child(
-                    Alert::error("steam-launch-error", error.clone())
-                        .title(t("settings.steam_launch.load_failed")),
-                );
+                return v_flex()
+                    .child(
+                        CapsuleBtn::outline("steam-retry", t("settings.common.retry"))
+                            .on_press(cx.listener(|this, _, w, cx| this.reload(w, cx))),
+                    )
+                    .child(
+                        Alert::error("steam-launch-error", error.clone())
+                            .title(t("settings.steam_launch.load_failed")),
+                    );
             }
             Load::Ready(state) => state,
         };
         let session_note = (state.steam_running && !state.can_close_steam)
             .then(|| t("settings.steam_launch.session"));
         let has_line = self.current().is_some();
-        let typed_changed = change(self.current(), &self.input.read(cx).value()).is_some();
         let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
         let scope = SteamLaunchScope::PerGame(self.id.clone());
         let comp = compose_for_ui_with_extras(&scope, &self.extras, cx);
@@ -230,71 +371,23 @@ impl Render for SteamLaunchPanel {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let merged = merge_into_steam_line(saved_norm.as_deref(), &comp, &self.extras);
+        let app = &models(cx).settings.read(cx).app;
+        let proposal = if app.steam_use_aurelia && app.steam_aurelia_launch {
+            SteamProposal::Current
+        } else {
+            propose_steam_line(state, &comp, &self.extras)
+        };
+        let review = matches!(proposal, SteamProposal::Review(_));
+        let merged = match proposal {
+            SteamProposal::Current => saved_norm.clone(),
+            SteamProposal::Apply(line) | SteamProposal::Review(line) => line,
+        };
         let dirty = merged != saved_norm;
         let has_compact = !comp.features.is_empty() || dirty || has_line;
         let display_cmd = if dirty { &merged } else { &saved_norm }.clone();
 
         if self.editing || !has_compact {
-            let help_tip = t("settings.steam_launch.help");
-            let cancel_btn = has_compact.then(|| {
-                let reset_val = saved_norm.unwrap_or_default();
-                CapsuleBtn::ghost("steam-launch-cancel-edit", t("settings.common.cancel")).on_press(
-                    cx.listener(move |this, _, w, cx| {
-                        this.editing = false;
-                        this.input
-                            .update(cx, |s, cx| s.set_value(reset_val.clone(), w, cx));
-                        cx.notify();
-                    }),
-                )
-            });
-            return v_flex()
-                .w_full()
-                .min_w_0()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2()
-                        .flex_wrap()
-                        .child(
-                            capsule_input_shell(cx)
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .flex_1()
-                                .min_w_64()
-                                .child(
-                                    div()
-                                        .id("steam-launch-brand")
-                                        .flex_shrink_0()
-                                        .tooltip(move |w, cx| {
-                                            irori_ui::tooltip::plain(help_tip.clone(), w, cx)
-                                        })
-                                        .child(StoreLogo::Steam.icon().small().text_color(c.muted)),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .font_family(mono)
-                                        .child(Input::new(&self.input).appearance(false)),
-                                ),
-                        )
-                        .child(
-                            CapsuleBtn::primary(
-                                "steam-launch-save",
-                                t("settings.steam_bar.save_to_steam"),
-                            )
-                            .btn_icon(IconName::Check)
-                            .off(!typed_changed)
-                            .on_press(cx.listener(|this, _, w, cx| this.save_typed(w, cx))),
-                        )
-                        .children(cancel_btn),
-                )
-                .when_some(session_note, |body, note| body.child(muted(note, cx)));
+            return self.editor(has_compact, session_note, cx);
         }
 
         let status_pill = if dirty {
@@ -307,24 +400,14 @@ impl Render for SteamLaunchPanel {
             .iter()
             .map(|f| Pill::tonal(feature_badge_label(f), PillTone::Primary));
 
-        let save_btn = dirty.then(|| {
-            let (ca, sa, target) = (
-                comp.clone(),
-                scope.clone(),
-                merged.clone().unwrap_or_default(),
-            );
-            let label = if merged.is_some() {
-                t("settings.steam_bar.save_to_steam")
-            } else {
-                t("settings.steam_bar.clear_irori")
-            };
-            CapsuleBtn::primary("steam-launch-apply-irori", label)
-                .xs()
-                .btn_icon(IconName::Check)
-                .on_press(cx.listener(move |this, _, w, cx| {
-                    flush_sidecars(&ca, &sa, cx);
-                    this.choose(target.clone(), w, cx);
-                }))
+        let save_btn = (review && dirty).then(|| {
+            let target = merged.clone().unwrap_or_default();
+            CapsuleBtn::outline(
+                "steam-launch-apply-irori",
+                t("settings.steam_bar.save_to_steam"),
+            )
+            .xs()
+            .on_press(cx.listener(move |this, _, w, cx| this.choose(target.clone(), true, w, cx)))
         });
 
         let copy_btn = display_cmd.as_ref().map(|cmd| {
@@ -339,32 +422,10 @@ impl Render for SteamLaunchPanel {
                 })
         });
 
-        let guide_btn = display_cmd.as_ref().map(|cmd| {
-            let (cg, sg) = (comp.clone(), scope.clone());
-            let (cmd_ss, title) = (
-                SharedString::from(cmd.clone()),
-                SharedString::from(self.title(cx)),
-            );
-            xs_icon_btn(
-                "steam-launch-guide",
-                IconName::CircleQuestionMark,
-                t("settings.hud.steam.how_to_paste"),
-                move |_, w, cx| {
-                    flush_sidecars(&cg, &sg, cx);
-                    open_steam_launch_guide_dialog(
-                        None,
-                        cmd_ss.clone(),
-                        Some(title.clone()),
-                        t("settings.common.copy"),
-                        t("settings.hud.steam.copied"),
-                        w,
-                        cx,
-                    );
-                },
-            )
-        });
-
-        let edit_seed = display_cmd.clone().or(saved_norm).unwrap_or_default();
+        let guide_btn = display_cmd
+            .as_ref()
+            .map(|cmd| self.guide_button(cmd, &comp, &scope, cx));
+        let edit_seed = saved_norm.clone().unwrap_or_default();
         let edit_btn = xs_icon_btn(
             "steam-launch-edit",
             IconName::Pencil,
@@ -376,14 +437,25 @@ impl Render for SteamLaunchPanel {
                 cx.notify();
             }),
         );
-        let clear_btn = has_line.then(|| {
-            xs_icon_btn(
-                "steam-launch-clear",
-                IconName::Trash,
-                t("settings.steam_launch.clear"),
-                cx.listener(|this, _, w, cx| this.choose(String::new(), w, cx)),
-            )
-        });
+        let restore =
+            state
+                .record
+                .as_ref()
+                .filter(|r| r.applied == state.line)
+                .map(|r| {
+                    let target = r.original.clone().unwrap_or_default();
+                    CapsuleBtn::outline("steam-launch-restore", t("settings.backup.restore"))
+                        .xs()
+                        .on_press(cx.listener(move |this, _, w, cx| {
+                            this.choose(target.clone(), false, w, cx)
+                        }))
+                });
+        let refresh = xs_icon_btn(
+            "steam-launch-refresh",
+            IconName::RefreshCw,
+            t("settings.common.refresh"),
+            cx.listener(|this, _, w, cx| this.reload(w, cx)),
+        );
         let cmd_box = display_cmd.map(|cmd| {
             let cmd_ss: SharedString = cmd.into();
             let full = cmd_ss.clone();
@@ -430,10 +502,28 @@ impl Render for SteamLaunchPanel {
                             .children(copy_btn)
                             .children(guide_btn)
                             .child(edit_btn)
-                            .children(clear_btn),
+                            .child(refresh)
+                            .children(restore),
                     ),
             )
+            .when(review, |d| {
+                d.child(muted(t("settings.steam_launch.review"), cx))
+            })
+            .when(dirty, |d| {
+                d.child(muted(t("settings.steam_launch.current"), cx))
+                    .child(
+                        div().text_xs().child(
+                            saved_norm.unwrap_or_else(|| {
+                                t("settings.steam_launch.placeholder").to_string()
+                            }),
+                        ),
+                    )
+                    .child(muted(t("settings.steam_launch.proposed"), cx))
+            })
             .children(cmd_box)
+            .when(dirty && merged.is_none(), |d| {
+                d.child(muted(t("settings.steam_launch.placeholder"), cx))
+            })
             .when_some(session_note, |body, note| body.child(muted(note, cx)))
     }
 }

@@ -267,3 +267,12 @@ fn apply_boot_safety_recovered_from_trial_crash_preserves_discarded_trial_for_sh
     );
     assert!(backend.boot_guard.take_discarded_trial().is_none());
 }
+
+#[test]
+fn prefers_x11_only_for_gamescope_integration_with_x11_display() {
+    assert!(prefer_x11_for_gamescope_overlay(true, true, true));
+    assert!(!prefer_x11_for_gamescope_overlay(true, true, false));
+    assert!(!prefer_x11_for_gamescope_overlay(true, false, true));
+    assert!(!prefer_x11_for_gamescope_overlay(false, true, true));
+    assert!(!prefer_x11_for_gamescope_overlay(false, false, false));
+}

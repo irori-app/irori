@@ -149,7 +149,12 @@ impl MetadataService {
                     None => g,
                 };
                 let mut overlay = GameEnrichment::default();
-                facts.apply_enrichment(key.as_str(), &final_game, &mut overlay);
+                let steam_app = self
+                    .steam_links
+                    .read()
+                    .linked_with_key(key.as_str(), &final_game)
+                    .app_id();
+                facts.apply_enrichment(key.as_str(), &final_game, steam_app, &mut overlay);
                 store_facts.apply_enrichment(key.as_str(), &final_game, &mut overlay);
                 if !overlay.is_empty() {
                     enrichment::insert_enrichment(
@@ -187,5 +192,18 @@ impl MetadataService {
 
     pub(crate) async fn wait_until_stores_ready(&self, _timeout: std::time::Duration) -> bool {
         true
+    }
+}
+
+#[test]
+fn screenscraper_knows_systems_by_iroris_ids() {
+    for (system, id) in [
+        ("lynx", 28),
+        ("jaguar", 27),
+        ("coleco", 48),
+        ("vsmile", 120),
+    ] {
+        assert!(irori_engines::systems::get(system).is_some(), "{system}");
+        assert_eq!(irori_extras::screenscraper::system_id(system), Some(id));
     }
 }
