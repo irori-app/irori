@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "Copiile în cloud au eșuat",
   "settings.sync.copies.find": "Verifică dacă există copii",
   "settings.sync.copies.find_failed": "Nu s-au putut căuta alte computere",
+  "settings.sync.copies.installing_ludusavi": "Se instalează Ludusavi…",
   "settings.sync.copies.last": "{time}: {sent} trimise, {kept} acolo",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "Manual",

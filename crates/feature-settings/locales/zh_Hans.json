@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "云端副本上传失败",
   "settings.sync.copies.find": "检查副本",
   "settings.sync.copies.find_failed": "无法查找其他电脑",
+  "settings.sync.copies.installing_ludusavi": "正在安装 Ludusavi…",
   "settings.sync.copies.last": "{time}：已发送 {sent} 个，共 {kept} 个",
   "settings.sync.copies.legend": "{what}：{size}",
   "settings.sync.copies.manual": "手动",

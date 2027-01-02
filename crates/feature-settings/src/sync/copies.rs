@@ -168,7 +168,7 @@ impl SyncPanel {
                 .into_any_element()
         });
         let last = if preparing && ludusavi_missing {
-            Some(t("ui.backups.installing"))
+            Some(t("settings.sync.copies.installing_ludusavi"))
         } else {
             last
         };

@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "Bulut kopyaları başarısız oldu",
   "settings.sync.copies.find": "Kopyaları kontrol et",
   "settings.sync.copies.find_failed": "Diğer bilgisayarlar aranamadı",
+  "settings.sync.copies.installing_ludusavi": "Ludusavi yükleniyor…",
   "settings.sync.copies.last": "{time}: {sent} gönderildi, {kept} orada",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "Elle",

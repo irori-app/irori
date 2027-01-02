@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "Kopiorna till molnet misslyckades",
   "settings.sync.copies.find": "Sök efter kopior",
   "settings.sync.copies.find_failed": "Det gick inte att leta efter andra datorer",
+  "settings.sync.copies.installing_ludusavi": "Installerar Ludusavi…",
   "settings.sync.copies.last": "{time}: {sent} skickade, {kept} där",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "Manuellt",

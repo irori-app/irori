@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "雲端副本上傳失敗",
   "settings.sync.copies.find": "檢查複本",
   "settings.sync.copies.find_failed": "無法尋找其他電腦",
+  "settings.sync.copies.installing_ludusavi": "正在安裝 Ludusavi…",
   "settings.sync.copies.last": "{time}：已傳送 {sent} 個，共 {kept} 個",
   "settings.sync.copies.legend": "{what}：{size}",
   "settings.sync.copies.manual": "手動",
