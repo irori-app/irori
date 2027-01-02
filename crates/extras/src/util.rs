@@ -188,9 +188,8 @@ pub(crate) async fn load_image_source(source: &str) -> Result<Vec<u8>> {
     if source.starts_with("data:") {
         bail!("inline images are not supported");
     }
-    let path = match source.strip_prefix("file://") {
-        Some(p) => PathBuf::from(decode_component(p).unwrap_or_else(|| p.to_string())),
-        None => irori_core::paths::expand_home(source),
+    let Some(path) = irori_core_io::file_url::local_path_expanding_home(source) else {
+        bail!("unsupported image source: {source}");
     };
     tokio::fs::read(&path)
         .await

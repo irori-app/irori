@@ -92,15 +92,7 @@ pub(crate) fn artwork_backdrop_config(
 
 /// Resolve a `file://` URL or absolute filesystem path to a local [`PathBuf`].
 pub fn local_art_path(url: &str) -> Option<PathBuf> {
-    let trimmed = url.trim();
-    if let Some(rest) = trimmed.strip_prefix("file://") {
-        if let Some(stripped) = rest.strip_prefix("localhost") {
-            return Some(PathBuf::from(stripped));
-        }
-        return Some(PathBuf::from(rest));
-    }
-    let path = Path::new(trimmed);
-    path.is_absolute().then(|| path.to_path_buf())
+    irori_core_io::file_url::local_path(url)
 }
 
 fn probe_local_file(path: PathBuf, allow_symlinks: bool) -> AnimatedArtProbe {

@@ -11,10 +11,10 @@ const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// The bytes of the art at `url`: a web address or a `file://` path.
 pub async fn fetch(url: &str) -> Result<Vec<u8>> {
-    if let Some(path) = url.strip_prefix("file://") {
-        let bytes = tokio::fs::read(path)
+    if let Some(path) = irori_core_io::file_url::parse_file_url(url) {
+        let bytes = tokio::fs::read(&path)
             .await
-            .with_context(|| format!("Could not read the art at {path}"))?;
+            .with_context(|| format!("Could not read the art at {}", path.display()))?;
         return Ok(bytes);
     }
     if !(url.starts_with("https://") || url.starts_with("http://")) {

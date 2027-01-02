@@ -101,9 +101,12 @@ impl Learned {
         game: &GameInfo,
         cleared: Option<&BTreeSet<ArtSlotKind>>,
     ) -> bool {
-        if self.automatic_fields.keys().any(|k| {
-            k.starts_with("art_") || matches!(k.as_str(), "developer" | "publisher" | "genres")
-        }) {
+        let allow_auto_overwrite = game.runner() != irori_core::Runner::Sideload;
+        if allow_auto_overwrite
+            && self.automatic_fields.keys().any(|k| {
+                k.starts_with("art_") || matches!(k.as_str(), "developer" | "publisher" | "genres")
+            })
+        {
             return true;
         }
         let allowed = |slot: ArtSlotKind| cleared.is_none_or(|c| !c.contains(&slot));
@@ -131,61 +134,59 @@ impl Learned {
     /// verified store values or explicitly cleared artwork slots.
     pub(super) fn apply_gaps(&self, game: &mut GameInfo, cleared: Option<&BTreeSet<ArtSlotKind>>) {
         let allowed = |slot: ArtSlotKind| cleared.is_none_or(|c| !c.contains(&slot));
+        let allow_auto_overwrite = game.runner() != irori_core::Runner::Sideload;
+        let auto_override =
+            |field: &str| allow_auto_overwrite && self.automatic_fields.contains_key(field);
         let cover_replaceable = game.art_cover.is_none() || is_speculative_libretro_cover(game);
         if allowed(ArtSlotKind::Cover)
-            && (cover_replaceable || self.automatic_fields.contains_key("art_cover"))
+            && (cover_replaceable || auto_override("art_cover"))
             && let Some(ref v) = self.art_cover
         {
             game.art_cover = Some(v.clone());
         }
         if allowed(ArtSlotKind::Square)
-            && (game.art_square.is_none() || self.automatic_fields.contains_key("art_square"))
+            && (game.art_square.is_none() || auto_override("art_square"))
             && let Some(ref v) = self.art_square
         {
             game.art_square = Some(v.clone());
         }
         if allowed(ArtSlotKind::Wide)
-            && (game.art_wide.is_none() || self.automatic_fields.contains_key("art_wide"))
+            && (game.art_wide.is_none() || auto_override("art_wide"))
             && let Some(ref v) = self.art_wide
         {
             game.art_wide = Some(v.clone());
         }
         if allowed(ArtSlotKind::Background)
-            && (game.art_background.is_none()
-                || self.automatic_fields.contains_key("art_background"))
+            && (game.art_background.is_none() || auto_override("art_background"))
             && let Some(ref v) = self.art_background
         {
             game.art_background = Some(v.clone());
         }
         if allowed(ArtSlotKind::Logo)
-            && (game.art_logo.is_none() || self.automatic_fields.contains_key("art_logo"))
+            && (game.art_logo.is_none() || auto_override("art_logo"))
             && let Some(ref v) = self.art_logo
         {
             game.art_logo = Some(v.clone());
         }
         if allowed(ArtSlotKind::Icon)
-            && (game.art_icon.is_none() || self.automatic_fields.contains_key("art_icon"))
+            && (game.art_icon.is_none() || auto_override("art_icon"))
             && let Some(ref v) = self.art_icon
         {
             game.art_icon = Some(v.clone());
         }
-        if (!non_empty(game.developer.as_deref())
-            || self.automatic_fields.contains_key("developer"))
+        if (!non_empty(game.developer.as_deref()) || auto_override("developer"))
             && let Some(ref v) = self.developer
             && !v.trim().is_empty()
         {
             game.developer = Some(v.clone());
         }
-        if (!non_empty(game.publisher.as_deref())
-            || self.automatic_fields.contains_key("publisher"))
+        if (!non_empty(game.publisher.as_deref()) || auto_override("publisher"))
             && let Some(ref v) = self.publisher
             && !v.trim().is_empty()
         {
             game.publisher = Some(v.clone());
         }
-        if (game.genres.is_empty() || self.automatic_fields.contains_key("genres"))
-            && !self.genres.is_empty()
-        {
+        if (game.genres.is_empty() || auto_override("genres")) && !self.genres.is_empty() {
             game.genres = self.genres.clone();
         }
     }

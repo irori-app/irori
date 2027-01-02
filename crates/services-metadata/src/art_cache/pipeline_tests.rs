@@ -416,3 +416,41 @@ async fn resolve_thumb_passthroughs_smaller_bigger_thumb_without_reencode() {
     );
     forget_files(&[url.to_string()]);
 }
+
+#[tokio::test]
+async fn resolve_thumb_and_cover_accept_rfc8089_file_url_with_spaces_and_hash() {
+    crate::tests::isolate_paths();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let nested = dir.path().join("My Covers #1");
+    std::fs::create_dir_all(&nested).expect("mkdir");
+    let jpg_path = nested.join("box art.jpg");
+    image::RgbImage::from_pixel(300, 450, image::Rgb([60, 120, 210]))
+        .save_with_format(&jpg_path, image::ImageFormat::Jpeg)
+        .expect("write jpeg");
+
+    // SideloadStore emits RFC 8089 `file://` URLs via `Url::from_file_path`
+    // (percent-encoded spaces/`#`, and `/C:/...` on Windows).
+    let file_url = reqwest::Url::from_file_path(&jpg_path)
+        .expect("file url")
+        .to_string();
+    assert!(file_url.contains("%20"));
+    assert!(file_url.contains("%23"));
+
+    let width = bucket(240);
+    let thumb = resolve_thumb(&file_url, width, false, no_download_expected)
+        .await
+        .expect("resolve_thumb must decode RFC 8089 file:// URL");
+    assert!(thumb.path.is_file());
+
+    let cover = super::pipeline::resolve_cover(&file_url, 240, 360, false, no_download_expected)
+        .await
+        .expect("resolve_cover must decode RFC 8089 file:// URL");
+    assert!(cover.path.is_file());
+    let aspect = cover.aspect.expect("aspect read");
+    assert!(
+        (aspect - 1.5).abs() < 0.05,
+        "expected ~1.5 aspect, got {aspect}"
+    );
+
+    forget_files(std::slice::from_ref(&file_url));
+}

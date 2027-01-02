@@ -799,3 +799,67 @@ fn metadata_priority_orders_manual_and_automatic_sources() {
         Some("chosen")
     );
 }
+
+#[test]
+fn store_facts_automatic_fields_do_not_overwrite_populated_sideload_fields() {
+    let mut learned = Learned {
+        art_cover: Some("https://cdn.example/auto-cover.jpg".into()),
+        art_background: Some("https://cdn.example/auto-bg.jpg".into()),
+        developer: Some("Auto Dev".into()),
+        genres: vec!["Auto Genre".into()],
+        ..Default::default()
+    };
+    learned
+        .automatic_fields
+        .insert("art_cover".into(), "SteamGridDB".into());
+    learned
+        .automatic_fields
+        .insert("art_background".into(), "SteamGridDB".into());
+    learned
+        .automatic_fields
+        .insert("developer".into(), "IGDB".into());
+    learned
+        .automatic_fields
+        .insert("genres".into(), "IGDB".into());
+
+    // For a sideloaded app, populated fields come directly from user edits in SideloadStore.
+    let mut sideload = GameInfo {
+        runner: Some(Runner::Sideload),
+        app_name: "local-1".into(),
+        title: "Custom Local Game".into(),
+        art_cover: Some("file:///C:/Users/me/cover.jpg".into()),
+        art_background: None,
+        developer: Some("My Studio".into()),
+        genres: vec!["Action".into()],
+        ..Default::default()
+    };
+    assert!(learned.would_fill_gaps(&sideload, None));
+    learned.apply_gaps(&mut sideload, None);
+    assert_eq!(
+        sideload.art_cover.as_deref(),
+        Some("file:///C:/Users/me/cover.jpg"),
+        "automatic_fields must not overwrite populated sideload art_cover"
+    );
+    assert_eq!(
+        sideload.art_background.as_deref(),
+        Some("https://cdn.example/auto-bg.jpg"),
+        "empty sideload slots still gap-fill normally"
+    );
+    assert_eq!(sideload.developer.as_deref(), Some("My Studio"));
+    assert_eq!(sideload.genres, vec!["Action"]);
+
+    // Non-sideload store games keep priority-provider automatic_fields replacement.
+    let mut steam = GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "42".into(),
+        title: "Store Game".into(),
+        art_cover: Some("https://store/original-cover.jpg".into()),
+        ..Default::default()
+    };
+    assert!(learned.would_fill_gaps(&steam, None));
+    learned.apply_gaps(&mut steam, None);
+    assert_eq!(
+        steam.art_cover.as_deref(),
+        Some("https://cdn.example/auto-cover.jpg")
+    );
+}
