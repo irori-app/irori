@@ -360,6 +360,7 @@ impl Render for AddonsView {
             ));
         }
 
+        body = body.children(crate::slot_host::desk_policy::render_hidden_recovery_banner(cx));
         let wide = crate::slots_prefs::viewport_width_rems(window) >= 67.;
         let show = !self.loading && !self.snapshot.suppressed && self.tab != AddonsTab::Packs;
         let picks = if show {

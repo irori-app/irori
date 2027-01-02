@@ -310,10 +310,16 @@ pub(crate) fn handle_desk_policy(
                 },
             ))
         }
-        "hide.check" => Ok(Value::Bool(may_hide_surface(
-            s("target").unwrap_or(""),
-            &HashSet::new(),
-        ))),
+        "hide.check" => {
+            let empty = HashSet::new();
+            let rec = cx
+                .try_global::<HiddenSurfacesGlobal>()
+                .map_or(&empty, |g| &g.recovered);
+            Ok(Value::Bool(may_hide_surface(
+                s("target").unwrap_or(""),
+                rec,
+            )))
+        }
         "replace.check" => Ok(Value::Bool(is_authorized_replacement(
             s("target").unwrap_or(""),
         ))),
@@ -346,6 +352,54 @@ pub(crate) fn handle_desk_policy(
         }
         _ => Ok(Value::Null),
     }
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct HiddenSurfacesGlobal {
+    pub hidden: HashSet<String>,
+    pub recovered: HashSet<String>,
+}
+
+impl gpui_kit::Global for HiddenSurfacesGlobal {}
+
+pub(crate) fn render_hidden_recovery_banner(cx: &gpui_kit::App) -> Option<gpui_kit::AnyElement> {
+    use gpui_kit::{BorrowAppContext as _, IntoElement as _, ParentElement as _, Styled as _};
+    use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, PillTone, status_banner};
+    let g = cx.try_global::<HiddenSurfacesGlobal>()?;
+    let active: usize = g
+        .hidden
+        .iter()
+        .filter(|t| may_hide_surface(t, &g.recovered))
+        .count();
+    if active == 0 {
+        return None;
+    }
+    let btn = CapsuleBtn::outline(
+        "addons-restore-hidden",
+        irori_ui::i18n::t("settings.addons.action.reset"),
+    )
+    .on_press(|_, _, cx| {
+        cx.update_global::<HiddenSurfacesGlobal, _>(|g, _| {
+            g.recovered.extend(g.hidden.iter().cloned());
+        });
+        cx.refresh_windows();
+    });
+    Some(
+        gpui_kit::component::h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .child(status_banner(
+                "addons-hidden-surfaces-banner".into(),
+                gpui_kit::assets::IconName::Eye,
+                PillTone::Info,
+                irori_ui::i18n::t("settings.addons.packs.reset_done"),
+                None,
+                cx,
+            ))
+            .child(btn)
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]
