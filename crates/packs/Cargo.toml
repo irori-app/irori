@@ -29,6 +29,10 @@ tracing.workspace = true
 uuid.workspace = true
 tempfile = "3"
 zip.workspace = true
+zstd.workspace = true
+
+[build-dependencies]
+zstd.workspace = true
 
 [lints]
 workspace = true

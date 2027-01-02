@@ -502,13 +502,13 @@ pub fn handle_pack_build(opts: &PackBuildOptions) -> Result<CliOutput> {
 /// Keep the canonical schema ID inside the document, but resolve the editor
 /// hint from the project folder and the unpacked ZIP, even without a network.
 fn install_editor_schema(dir: &std::path::Path, url: &str) -> Result<String> {
-    use std::io::Write as _;
     let (_, name) = url
         .rsplit_once('/')
         .context("missing editor schema filename")?;
     let target = dir.join(name);
     let mut file = tempfile::NamedTempFile::new_in(dir).context("stage theme editor schema")?;
-    file.write_all(include_bytes!("pack-v2.schema.json"))?;
+    let schema = include_bytes!(concat!(env!("OUT_DIR"), "/pack-v2.schema.json.zst"));
+    zstd::stream::copy_decode(&schema[..], &mut file)?;
     file.persist_noclobber(&target).with_context(|| {
         format!(
             "cannot create {} without overwriting existing files",

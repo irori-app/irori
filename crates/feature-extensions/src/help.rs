@@ -16,76 +16,50 @@ use irori_ui::{
 use serde_json::Value;
 use std::{cell::Cell, rc::Rc};
 
-const BOOK: &str = include_str!("../../../assets/docs/handbook.json");
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Topic {
-    Install,
-    Studio,
-    Badge,
-    Recovery,
-    Trust,
-    Permissions,
-    Build,
-    Colors,
-    Layout,
-    Icons,
-    Overlay,
-    Options,
-    Changes,
-    Events,
-    Release,
-    Terminal,
-    Legacy,
-    Covers,
-    Cards,
+fn handbook() -> anyhow::Result<Value> {
+    let data = include_bytes!(concat!(env!("OUT_DIR"), "/handbook.json.zst"));
+    Ok(serde_json::from_slice(&zstd::stream::decode_all(
+        &data[..],
+    )?)?)
+}
+
+macro_rules! topics {
+    ($($topic:ident => $anchor:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub(crate) enum Topic { $($topic),+ }
+        const ORDER: &[Topic] = &[$(Topic::$topic),+];
+        impl Topic {
+            fn anchor(self) -> &'static str {
+                match self { $(Self::$topic => $anchor),+ }
+            }
+        }
+    };
+}
+
+topics! {
+    Install => "install",
+    Studio => "aurora",
+    Badge => "badge",
+    Recovery => "recovery",
+    Trust => "trust",
+    Permissions => "permissions",
+    Build => "build",
+    Colors => "colors",
+    Layout => "layout",
+    Icons => "icons",
+    Overlay => "overlay",
+    Options => "options",
+    Changes => "unchanged",
+    Events => "events",
+    Release => "release",
+    Terminal => "terminal",
+    Legacy => "legacy",
+    Covers => "covers",
+    Cards => "cards",
 }
 use Topic::*;
-const ORDER: [Topic; 19] = [
-    Install,
-    Studio,
-    Badge,
-    Recovery,
-    Trust,
-    Permissions,
-    Build,
-    Colors,
-    Layout,
-    Icons,
-    Overlay,
-    Options,
-    Changes,
-    Events,
-    Release,
-    Terminal,
-    Legacy,
-    Covers,
-    Cards,
-];
 
 impl Topic {
-    fn anchor(self) -> &'static str {
-        match self {
-            Install => "install",
-            Studio => "aurora",
-            Badge => "badge",
-            Recovery => "recovery",
-            Trust => "trust",
-            Permissions => "permissions",
-            Build => "build",
-            Colors => "colors",
-            Layout => "layout",
-            Icons => "icons",
-            Overlay => "overlay",
-            Options => "options",
-            Changes => "unchanged",
-            Events => "events",
-            Release => "release",
-            Terminal => "terminal",
-            Legacy => "legacy",
-            Covers => "covers",
-            Cards => "cards",
-        }
-    }
     fn url(self, pt: bool) -> String {
         let path = if pt { "pt-br/" } else { "" };
         format!("https://irori.app/docs/addons/{path}#{}", self.anchor())
@@ -202,7 +176,7 @@ fn content(book: &Value, pt: bool, selected: &Rc<Cell<Topic>>) -> AnyElement {
             .child(div().whitespace_normal().child(field(entry, key)));
     }
     let mut links = h_flex().flex_wrap().gap_2();
-    for next in ORDER {
+    for &next in ORDER {
         if next == topic {
             continue;
         }
@@ -226,7 +200,7 @@ fn content(book: &Value, pt: bool, selected: &Rc<Cell<Topic>>) -> AnyElement {
 
 pub(crate) fn show_guide(topic: Topic, window: &mut Window, cx: &mut App) {
     let pt = language() == "pt_BR";
-    let book = match serde_json::from_str::<Value>(BOOK) {
+    let book = match handbook() {
         Ok(book) => book,
         Err(err) => {
             tracing::warn!("bundled guide unavailable: {err}");
@@ -281,14 +255,19 @@ mod tests {
     use super::*;
     #[test]
     fn every_offline_topic_has_one_public_fragment_and_a_recovery_path() {
-        let book: Value = serde_json::from_str(BOOK).unwrap();
+        let book: Value = handbook().unwrap();
+        assert_eq!(
+            book,
+            serde_json::from_str::<Value>(include_str!("../../../assets/docs/handbook.json"))
+                .unwrap()
+        );
         for (pt, lang) in [(true, "pt-BR"), (false, "en")] {
             assert_eq!(book[lang].as_array().unwrap().len(), ORDER.len());
             for key in ["title", "check", "fix", "more"] {
                 assert!(!field(chrome(&book, pt), key).is_empty());
             }
             let mut ids = std::collections::HashSet::new();
-            for topic in ORDER {
+            for &topic in ORDER {
                 assert!(ids.insert(topic.anchor()));
                 let page = topic.find(&book, pt).unwrap();
                 for key in ["title", "check", "fix"] {

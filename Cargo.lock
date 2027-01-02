@@ -5932,6 +5932,7 @@ dependencies = [
  "tracing",
  "uuid 1.30.0",
  "zip",
+ "zstd",
 ]
 
 [[package]]
