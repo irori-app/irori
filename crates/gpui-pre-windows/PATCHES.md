@@ -194,3 +194,11 @@ Now:
 `Tiff`, and `src/window.rs` / `src/directx_renderer.rs` use only
 `image::RgbaImage`. Removed unused `dds`, `exr`, `ff`, `hdr`, `pnm`, `qoi`,
 `rayon`, and `tga` features from the Windows `image` dependency.
+
+### Circular images
+
+The polychrome sprite shader decodes the reserved word from
+`Img::circle_transform` only for transformed images. It rotates the texture
+coordinates in the vertex stage and clips the tilted circle in the fragment
+stage. Half-texel clamping keeps samples inside the sprite's atlas tile.
+Keep this mapping in sync with the other two renderers on upgrades.

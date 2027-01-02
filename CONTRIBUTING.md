@@ -69,7 +69,7 @@ New optional capabilities default to out-of-process extensions (`irori-ext-host`
 To keep the workspace maintainable and binary size predictable over time:
 
 - Store integrations (all 12 non-sideload stores) are wired behind optional Cargo features in `crates/irori/Cargo.toml` and route feature-crate access through `irori-services`, `irori-core`, or narrow capability ports in `crates/ui/src/store_ports/` (wired in `crates/irori/src/store_ports/`) instead of adding dependencies from `crates/feature-*` to store or protocol crates (enforced at zero by `.github/scripts/check_architecture.py`).
-- Vendored forks excluded from workspace lints (`crates/gpui-pre`, `crates/gpui-pre-linux`, `crates/gpui-pre-windows`, `crates/gpui-pre-wgpu`, `crates/gilrs`, `crates/gilrs-core`, `crates/zed-xim`, `crates/xim-ctext`, and `crates/comet`) must document every local modification in their `PATCHES.md`, keep version parity with `Cargo.lock`, and drop local patches once an upstream release includes the fix.
+- Vendored forks excluded from workspace lints (`crates/gpui-pre`, `crates/gpui-pre-apple`, `crates/gpui-pre-linux`, `crates/gpui-pre-windows`, `crates/gpui-pre-wgpu`, `crates/gilrs`, `crates/gilrs-core`, `crates/zed-xim`, `crates/xim-ctext`, and `crates/comet`) must document every local modification in their `PATCHES.md`, keep version parity with `Cargo.lock`, and drop local patches once an upstream release includes the fix.
 
 ## Local Setup
 

@@ -143,3 +143,11 @@ Now:
 - Trimmed the optional `image` dependency features to match `gpui-pre`
   (`bmp`, `gif`, `ico`, `jpeg`, `png`, `qoi`, `webp`), avoiding unused
   `exr`/`tiff`/`rayon` codecs in test and bench builds.
+
+### Circular images
+
+The polychrome sprite shader decodes the reserved word from
+`Img::circle_transform` only for transformed images. It rotates the texture
+coordinates in the vertex stage and clips the tilted circle in the fragment
+stage. Half-texel clamping keeps samples inside the sprite's atlas tile.
+Keep this mapping in sync with the other two renderers on upgrades.
