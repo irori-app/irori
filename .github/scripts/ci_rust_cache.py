@@ -257,16 +257,20 @@ def compute_cache_keys(
         )
         deps_hasher.update(b"\0")
 
+    # Cargo sees normalized source mtimes older than restored artifacts.
+    # Even a prefix hit must therefore match the vendored source tree.
+    vendor_hasher = hashlib.sha256()
     for vendored_dir in _vendored_exclude_dirs(resolved_root, root_manifest):
         _hash_tree(
-            deps_hasher,
+            vendor_hasher,
             resolved_root,
             vendored_dir,
             normalize_mtimes=normalize_vendored_mtimes,
         )
 
     deps_hash = deps_hasher.hexdigest()[:DEPS_HASH_LEN]
-    restore_key = f"{CACHE_VERSION}-{runner_os}-{runner_arch}-{env_hash}-"
+    vendor_hash = vendor_hasher.hexdigest()[:DEPS_HASH_LEN]
+    restore_key = f"{CACHE_VERSION}-{runner_os}-{runner_arch}-{env_hash}-v{vendor_hash}-"
     key = f"{restore_key}{deps_hash}"
     return key, restore_key
 
