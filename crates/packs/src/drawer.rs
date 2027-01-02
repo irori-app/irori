@@ -1,5 +1,5 @@
 //! Optional, independently versioned requests for the native Quick Access drawer.
-use super::{DesktopPackConfig, DiagnosticSeverity, PackDiagnostic};
+use super::{DesktopPackConfig, PackDiagnostic};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -95,14 +95,11 @@ pub(crate) fn diagnose(d: &DesktopPackConfig, out: &mut Vec<PackDiagnostic>) {
         ("desktop.transitions", Transitions::read(d).err()),
     ] {
         if let Some(err) = problem {
-            out.push(PackDiagnostic {
-                severity: DiagnosticSeverity::Warning,
-                code: field.into(),
-                field_path: field.into(),
-                message: format!("Using the native drawer default for {field}. {err}"),
-                contrast: None,
-                fix: None,
-            });
+            out.push(PackDiagnostic::warning(
+                field,
+                field,
+                format!("Using the native drawer default for {field}. {err}"),
+            ));
         }
     }
 }

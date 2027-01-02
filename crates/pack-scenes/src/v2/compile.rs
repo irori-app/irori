@@ -24,134 +24,85 @@ impl CompositionV2 {
         }
 
         let mut seen_ids = BTreeSet::new();
-        let mut node_count = 0usize;
-        let mut walk_steps = 0usize;
-        let root = compile_node(
-            &self.root,
-            1,
-            &self.state,
-            &mut seen_ids,
-            &mut node_count,
-            &mut walk_steps,
-        )?;
-
+        let root = compile_node(&self.root, 1, &self.state, &mut seen_ids)?;
         validate_focus_neighbors(&root, &seen_ids)?;
 
         Ok(PreparedV2 {
             root,
             state: self.state.clone(),
             drawer: self.drawer.clone(),
-            node_count,
+            node_count: seen_ids.len(),
         })
     }
 }
 
-fn compile_node(
-    node: &NodeV2,
+fn compile_node<'a>(
+    node: &'a NodeV2,
     depth: usize,
     state_decls: &BTreeMap<String, StateDecl>,
-    seen_ids: &mut BTreeSet<String>,
-    node_count: &mut usize,
-    walk_steps: &mut usize,
+    seen_ids: &mut BTreeSet<&'a str>,
 ) -> Result<CompiledNodeV2> {
-    *walk_steps += 1;
+    // V2 is a tree with no expansion: every visit admits one unique ID.
+    let id = node.id.as_str();
     ensure!(
-        *walk_steps <= MAX_WALK_STEPS_V2,
+        seen_ids.len() < MAX_WALK_STEPS_V2,
         "scene v2 traversal exceeded {MAX_WALK_STEPS_V2} steps"
     );
     ensure!(
         depth <= MAX_DEPTH_V2,
-        "scene v2 depth exceeds {MAX_DEPTH_V2} at `{}`",
-        node.id
+        "scene v2 depth exceeds {MAX_DEPTH_V2} at `{id}`"
     );
-    *node_count += 1;
     ensure!(
-        *node_count <= MAX_NODES_V2,
+        seen_ids.len() < MAX_NODES_V2,
         "scene v2 exceeds {MAX_NODES_V2} nodes"
     );
-    ensure!(valid_id(&node.id), "invalid node id `{}`", node.id);
-    ensure!(
-        seen_ids.insert(node.id.clone()),
-        "duplicate scene v2 node id `{}`",
-        node.id
-    );
+    ensure!(valid_id(id), "invalid node id `{id}`");
+    ensure!(seen_ids.insert(id), "duplicate scene v2 node id `{id}`");
 
     validate_node_fields(node, state_decls)?;
 
-    let when_expr = node
-        .when
-        .as_deref()
-        .map(Expr::parse)
-        .transpose()
-        .with_context(|| format!("node `{}`.when", node.id))?;
-
+    let parse_when = |when: &Option<String>| when.as_deref().map(Expr::parse).transpose();
+    let when_expr = parse_when(&node.when).with_context(|| format!("node `{id}`.when"))?;
     ensure!(
         node.variants.len() <= MAX_VARIANTS_PER_NODE,
-        "node `{}` exceeds {MAX_VARIANTS_PER_NODE} variants",
-        node.id
+        "node `{id}` exceeds {MAX_VARIANTS_PER_NODE} variants"
     );
     let mut variants = Vec::with_capacity(node.variants.len());
     for (idx, rule) in node.variants.iter().enumerate() {
-        validate_variant_rule(rule, &node.id, idx)?;
-        let v_when = rule
-            .when
-            .as_deref()
-            .map(Expr::parse)
-            .transpose()
-            .with_context(|| format!("node `{}`.variants[{idx}].when", node.id))?;
+        validate_variant_rule(rule, id, idx)?;
         variants.push(CompiledVariant {
             rule: rule.clone(),
-            when_expr: v_when,
+            when_expr: parse_when(&rule.when)
+                .with_context(|| format!("node `{id}`.variants[{idx}].when"))?,
         });
     }
 
-    let raw_children = if node.kind == KindV2::Stack && !node.layers.is_empty() {
-        ensure!(
-            node.children.is_empty(),
-            "stack `{}` must use either `layers` or `children`, not both",
-            node.id
-        );
-        ensure!(
-            node.layers.len() <= MAX_LAYERS_V2,
-            "stack `{}` exceeds {MAX_LAYERS_V2} layers",
-            node.id
-        );
-        &node.layers
+    let raw_children = if node.layers.is_empty() {
+        &node.children
     } else {
         ensure!(
-            node.layers.is_empty(),
-            "node `{}` only supports `layers` on kind `stack`",
-            node.id
+            node.kind == KindV2::Stack,
+            "node `{id}` only supports `layers` on kind `stack`"
         );
-        if node.kind == KindV2::Stack {
-            ensure!(
-                node.children.len() <= MAX_LAYERS_V2,
-                "stack `{}` exceeds {MAX_LAYERS_V2} layers",
-                node.id
-            );
-        }
-        &node.children
-    };
-
-    if !node.kind.is_container() {
         ensure!(
-            raw_children.is_empty(),
-            "leaf node `{}` ({:?}) cannot have children",
-            node.id,
-            node.kind
+            node.children.is_empty(),
+            "stack `{id}` must use either `layers` or `children`, not both"
         );
-    }
+        &node.layers
+    };
+    ensure!(
+        node.kind != KindV2::Stack || raw_children.len() <= MAX_LAYERS_V2,
+        "stack `{id}` exceeds {MAX_LAYERS_V2} layers"
+    );
+    ensure!(
+        node.kind.is_container() || raw_children.is_empty(),
+        "leaf node `{id}` ({:?}) cannot have children",
+        node.kind
+    );
 
     let mut children = Vec::with_capacity(raw_children.len());
     for child in raw_children {
-        children.push(compile_node(
-            child,
-            depth + 1,
-            state_decls,
-            seen_ids,
-            node_count,
-            walk_steps,
-        )?);
+        children.push(compile_node(child, depth + 1, state_decls, seen_ids)?);
     }
 
     Ok(CompiledNodeV2 {
@@ -163,18 +114,17 @@ fn compile_node(
 }
 
 fn validate_node_fields(node: &NodeV2, state_decls: &BTreeMap<String, StateDecl>) -> Result<()> {
+    let id = &node.id;
+    let context = || format!("node `{id}`");
     if let Some(inset) = node.inset {
-        inset
-            .check()
-            .with_context(|| format!("node `{}`", node.id))?;
+        inset.check().with_context(context)?;
     }
     ensure!(
         node.columns.len() <= MAX_GRID_TRACKS && node.rows.len() <= MAX_GRID_TRACKS,
-        "grid `{}` exceeds {MAX_GRID_TRACKS} tracks",
-        node.id
+        "grid `{id}` exceeds {MAX_GRID_TRACKS} tracks"
     );
     for t in node.columns.iter().chain(node.rows.iter()) {
-        t.check().with_context(|| format!("grid `{}`", node.id))?;
+        t.check().with_context(|| format!("grid `{id}`"))?;
     }
     for (name, val) in [
         ("gap_rem", node.gap_rem),
@@ -189,54 +139,44 @@ fn validate_node_fields(node: &NodeV2, state_decls: &BTreeMap<String, StateDecl>
         if let Some(v) = val {
             ensure!(
                 v.is_finite() && (0.0..=256.0).contains(&v),
-                "node `{}`.{name} must be within 0..=256 rem",
-                node.id
+                "node `{id}`.{name} must be within 0..=256 rem"
             );
         }
     }
     if let Some(g) = node.grow {
         ensure!(
             g.is_finite() && (0.0..=16.0).contains(&g),
-            "node `{}`.grow must be within 0..=16",
-            node.id
+            "node `{id}`.grow must be within 0..=16"
         );
     }
     if let Some(q) = &node.query {
-        q.check().with_context(|| format!("node `{}`", node.id))?;
+        q.check().with_context(context)?;
     }
     if let Some(o) = node.orbit {
-        o.check().with_context(|| format!("node `{}`", node.id))?;
+        o.check().with_context(context)?;
     }
     if node.kind == KindV2::ExtensionSlot {
-        let spec = node.extension_slot.as_ref().with_context(|| {
-            format!(
-                "extension_slot node `{}` requires `extension_slot`",
-                node.id
-            )
-        })?;
-        spec.check()
-            .with_context(|| format!("node `{}`", node.id))?;
+        let spec = node
+            .extension_slot
+            .as_ref()
+            .with_context(|| format!("extension_slot node `{id}` requires `extension_slot`"))?;
+        spec.check().with_context(context)?;
     }
     if let Some(action) = &node.on_press {
         match action {
             StateAction::SetState { key, value } => {
                 let decl = state_decls.get(key).with_context(|| {
-                    format!(
-                        "node `{}` references undeclared scene.state key `{key}`",
-                        node.id
-                    )
+                    format!("node `{id}` references undeclared scene.state key `{key}`")
                 })?;
                 ensure!(
                     decl.accepts(value),
-                    "node `{}` sets invalid value for scene.state key `{key}`",
-                    node.id
+                    "node `{id}` sets invalid value for scene.state key `{key}`"
                 );
             }
             StateAction::ToggleState { key } => {
                 ensure!(
                     state_decls.contains_key(key),
-                    "node `{}` toggles undeclared scene.state key `{key}`",
-                    node.id
+                    "node `{id}` toggles undeclared scene.state key `{key}`"
                 );
             }
             StateAction::ToggleAllGames | StateAction::OpenSearch | StateAction::OpenAppearance => {
@@ -253,28 +193,20 @@ fn validate_variant_rule(rule: &VariantRule, node_id: &str, idx: usize) -> Resul
             "node `{node_id}`.variants[{idx}]: invalid rem range"
         );
     }
-    if let Some(a) = rule.aspect_min {
+    for (field, value, range) in [
+        ("aspect_min", rule.aspect_min, 0.25..=6.0),
+        ("opacity", rule.opacity, 0.0..=1.0),
+        ("scale", rule.scale, 0.5..=2.0),
+    ] {
         ensure!(
-            a.is_finite() && (0.25..=6.0).contains(&a),
-            "node `{node_id}`.variants[{idx}]: aspect_min must be within 0.25..=6.0"
-        );
-    }
-    if let Some(op) = rule.opacity {
-        ensure!(
-            op.is_finite() && (0.0..=1.0).contains(&op),
-            "node `{node_id}`.variants[{idx}]: opacity must be within 0.0..=1.0"
-        );
-    }
-    if let Some(sc) = rule.scale {
-        ensure!(
-            sc.is_finite() && (0.5..=2.0).contains(&sc),
-            "node `{node_id}`.variants[{idx}]: scale must be within 0.5..=2.0"
+            value.is_none_or(|v| range.contains(&v)),
+            "node `{node_id}`.variants[{idx}]: {field} must be within {range:?}"
         );
     }
     Ok(())
 }
 
-fn validate_focus_neighbors(node: &CompiledNodeV2, seen_ids: &BTreeSet<String>) -> Result<()> {
+fn validate_focus_neighbors(node: &CompiledNodeV2, seen_ids: &BTreeSet<&str>) -> Result<()> {
     if let Some(neighbors) = &node.node.focus_neighbors {
         for (dir, target) in [
             ("up", &neighbors.up),
@@ -284,7 +216,7 @@ fn validate_focus_neighbors(node: &CompiledNodeV2, seen_ids: &BTreeSet<String>) 
         ] {
             if let Some(target_id) = target {
                 ensure!(
-                    seen_ids.contains(target_id),
+                    seen_ids.contains(target_id.as_str()),
                     "node `{}`.focus_neighbors.{dir} references unknown node `{target_id}`",
                     node.node.id
                 );

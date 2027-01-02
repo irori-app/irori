@@ -3,11 +3,12 @@
 mod widgets;
 use super::*;
 use crate::surfaces::{Template, template};
-use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, PackTarget};
+use crate::{PackDiagnostic, PackManifest, PackTarget};
 use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize as _;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub fn target(id: &str) -> PackTarget {
     if id.starts_with("screen.") || id.starts_with("overlay.") {
@@ -21,19 +22,19 @@ pub fn target(id: &str) -> PackTarget {
 pub struct Compiled(pub BTreeMap<String, Prepared>);
 
 fn issue(out: &mut Vec<PackDiagnostic>, path: &str, reason: &str) {
-    out.push(PackDiagnostic {
-        severity: DiagnosticSeverity::Warning,
-        code: "scenes".into(),
-        field_path: path.into(),
-        message: reason.into(),
-        contrast: None,
-        fix: None,
-    });
+    out.push(PackDiagnostic::warning("scenes", path, reason.into()));
 }
 
-fn layout_v2(raw: &Value, template: Template) -> Result<std::sync::Arc<v2::PreparedV2>> {
+pub(crate) fn known_field(name: &str) -> bool {
+    matches!(
+        name,
+        "composition" | "motion" | "options" | "cards" | "widgets"
+    )
+}
+
+pub(crate) fn layout_v2(raw: &Value, template: Template) -> Result<v2::PreparedV2> {
     let doc = v2::CompositionV2::deserialize(raw)?;
-    Ok(std::sync::Arc::new(doc.compile(template)?))
+    doc.compile(template)
 }
 
 fn layout(raw: &Value, template: Template, id: &str) -> Result<(Node, BTreeSet<String>)> {
@@ -42,10 +43,25 @@ fn layout(raw: &Value, template: Template, id: &str) -> Result<(Node, BTreeSet<S
     value.expand(template)
 }
 
-fn movement(raw: &Value, template: Template, ids: &BTreeSet<String>) -> Result<motion::Motion> {
+// A declared capability must pass the same target checks used by playback.
+fn movement(
+    raw: &Value,
+    template: Template,
+    id: &str,
+    root: Option<&Node>,
+    ids: &BTreeSet<String>,
+) -> Result<motion::Motion> {
     let value = motion::Motion::deserialize(raw)?;
     value.check(template, ids)?;
+    value.check_desktop(id)?;
+    value.check_targets(root)?;
     Ok(value)
+}
+
+fn card_book(raw: &Value, id: &str, root: Option<&Node>) -> Result<Arc<templates::Templates>> {
+    let book = templates::read(raw, id)?;
+    templates::targets(&book, root)?;
+    Ok(book)
 }
 
 impl Compiled {
@@ -79,65 +95,46 @@ impl Compiled {
                 issue(out, &path, "Use a scene object with composition or motion.");
                 continue;
             };
-            for name in fields.keys().filter(|k| {
-                !matches!(
-                    k.as_str(),
-                    "composition" | "motion" | "options" | "cards" | "widgets"
-                )
-            }) {
+            for name in fields.keys().filter(|k| !known_field(k)) {
                 issue(
                     out,
                     &format!("{path}.{name}"),
                     "Unrecognized scene field. Update the reader or remove the optional field.",
                 );
             }
+            let mut warn = |key: &str, message: String| {
+                out.push(PackDiagnostic::warning(
+                    "scenes",
+                    &format!("{path}.{key}"),
+                    message,
+                ));
+            };
             let mut ids = BTreeSet::new();
             let mut root = None;
             let mut prepared_v2 = None;
             if let Some(value) = fields.get("composition") {
-                let is_v2 = value.get("version").and_then(Value::as_u64)
-                    == Some(u64::from(v2::COMPOSITION_VERSION_V2));
-                if is_v2 {
-                    match layout_v2(value, template) {
-                        Ok(compiled) => prepared_v2 = Some(compiled),
-                        Err(error) => issue(
-                            out,
-                            &format!("{path}.composition"),
-                            &format!("Using native layout. {error:#}"),
-                        ),
-                    }
+                let result = if value.get("version").and_then(Value::as_u64)
+                    == Some(u64::from(v2::COMPOSITION_VERSION_V2))
+                {
+                    layout_v2(value, template).map(|v| prepared_v2 = Some(Arc::new(v)))
                 } else {
-                    match layout(value, template, id) {
-                        Ok((node, keys)) => {
-                            ids = keys;
-                            root = Some(node);
-                        }
-                        Err(error) => issue(
-                            out,
-                            &format!("{path}.composition"),
-                            &format!("Using native layout. {error:#}"),
-                        ),
-                    }
+                    layout(value, template, id).map(|(node, keys)| {
+                        ids = keys;
+                        root = Some(node);
+                    })
+                };
+                if let Err(e) = result {
+                    warn("composition", format!("Using native layout. {e:#}"));
                 }
             }
             let motion = fields.get("motion").map(|value| {
-                movement(value, template, &ids)
-                    .and_then(|m| {
-                        m.check_desktop(id)?;
-                        m.check_targets(root.as_ref())?;
-                        Ok(m)
-                    })
-                    .unwrap_or_else(|error| {
-                        issue(
-                            out,
-                            &format!("{path}.motion"),
-                            &format!("Using immediate changes. {error:#}"),
-                        );
-                        motion::Motion {
-                            version: 1,
-                            rules: vec![],
-                        }
-                    })
+                movement(value, template, id, root.as_ref(), &ids).unwrap_or_else(|e| {
+                    warn("motion", format!("Using immediate changes. {e:#}"));
+                    motion::Motion {
+                        version: 1,
+                        rules: vec![],
+                    }
+                })
             });
             let options = fields
                 .get("options")
@@ -147,26 +144,16 @@ impl Compiled {
                     Ok(o)
                 })
                 .transpose()
-                .unwrap_or_else(|e| {
-                    issue(
-                        out,
-                        &format!("{path}.options"),
-                        &format!("Using original defaults. {e:#}"),
-                    );
-                    None
+                .inspect_err(|e| {
+                    warn("options", format!("Using original defaults. {e:#}"));
                 })
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             let cards = fields.get("cards").and_then(|v| {
-                match templates::read(v, id).and_then(|b| {
-                    templates::targets(&b, root.as_ref())?;
-                    Ok(b)
-                }) {
-                    Ok(b) => Some(b),
-                    Err(e) => {
-                        issue(out, &format!("{path}.cards"), &format!("{e:#}"));
-                        None
-                    }
-                }
+                card_book(v, id, root.as_ref())
+                    .inspect_err(|e| warn("cards", format!("{e:#}")))
+                    .ok()
             });
             let widgets = fields.get("widgets").and_then(|raw| {
                 if id == "desktop.library" {
@@ -229,29 +216,21 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
         .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
-        "stage" if id == "desktop.library" => Some(scene.get("widgets").is_some_and(|raw| {
-            irori_settings_schema::settings::widgets::Panel::deserialize(raw)
-                .is_ok_and(|panel| panel.desk.stage.is_some())
-        })),
-        "widgets" | "author" if id == "desktop.library" => {
+        "stage" | "widgets" | "author" if id == "desktop.library" => {
             Some(scene.get("widgets").is_some_and(|raw| {
-                irori_settings_schema::settings::widgets::Panel::deserialize(raw).is_ok()
+                irori_settings_schema::settings::widgets::Panel::deserialize(raw)
+                    .is_ok_and(|panel| field != "stage" || panel.desk.stage.is_some())
             }))
         }
-        "cards" => Some(scene.get("cards").is_some_and(|v| {
-            templates::read(v, id)
-                .is_ok_and(|b| templates::targets(&b, root.as_ref().map(|r| &r.0)).is_ok())
-        })),
+        "cards" => Some(
+            scene
+                .get("cards")
+                .is_some_and(|v| card_book(v, id, root.as_ref().map(|r| &r.0)).is_ok()),
+        ),
         "motion" => {
             let (node, ids) = root.unzip();
-            let ids = ids.unwrap_or_default();
             Some(scene.get("motion").is_some_and(|v| {
-                movement(v, template, &ids)
-                    .and_then(|m| {
-                        m.check_desktop(id)?;
-                        m.check_targets(node.as_ref())
-                    })
-                    .is_ok()
+                movement(v, template, id, node.as_ref(), &ids.unwrap_or_default()).is_ok()
             }))
         }
         _ => None,

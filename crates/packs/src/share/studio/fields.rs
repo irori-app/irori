@@ -4,7 +4,7 @@ use irori_settings_schema::settings::Density;
 
 use crate::{ThemeModePref, ThemeSeed};
 
-use super::Design;
+use super::{Design, editing::cycle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKey {
@@ -31,28 +31,18 @@ impl FieldKey {
             Background => "settings.art.background",
             Panel => "addons.studio.panel",
             Text => "addons.studio.text",
-            Accent => "bigpicture.editor.accent",
+            Accent | Expose(Target::Accent) => "bigpicture.editor.accent",
             Font => "settings.field.ui_font_family.label",
-            Size => "addons.label.font_scale",
-            Border => "settings.addons.layout.border",
-            Opacity => "settings.addons.layout.opacity",
-            Sidebar => "settings.pair.sidebar",
-            Radius => "settings.addons.layout.radius",
-            Lift => "addons.studio.lift",
-            Density => "settings.field.ui_density.label",
-            Remix => "addons.studio.remix",
-            Expose(target) => match target {
-                Target::Lift => Lift,
-                Target::Sidebar => Sidebar,
-                Target::Typography => Size,
-                Target::Opacity => Opacity,
-                Target::Border => Border,
-                Target::Density => Density,
-                Target::Radius => Radius,
-                Target::Accent => Accent,
-                Target::Setting | Target::Home | Target::GameAccent => Remix,
+            Size | Expose(Target::Typography) => "addons.label.font_scale",
+            Border | Expose(Target::Border) => "settings.addons.layout.border",
+            Opacity | Expose(Target::Opacity) => "settings.addons.layout.opacity",
+            Sidebar | Expose(Target::Sidebar) => "settings.pair.sidebar",
+            Radius | Expose(Target::Radius) => "settings.addons.layout.radius",
+            Lift | Expose(Target::Lift) => "addons.studio.lift",
+            Density | Expose(Target::Density) => "settings.field.ui_density.label",
+            Remix | Expose(Target::Setting | Target::Home | Target::GameAccent) => {
+                "addons.studio.remix"
             }
-            .title_key(),
         }
     }
 
@@ -94,14 +84,6 @@ impl FieldKey {
         expose_label: impl FnOnce() -> String,
     ) {
         let orig = reset.map(|o| &o.draft);
-        let cycle = |s: &str, values: &[&str]| {
-            let pos = values.iter().position(|x| *x == s).unwrap_or(0);
-            values
-                .get((pos as i32 + delta).rem_euclid(values.len() as i32) as usize)
-                .copied()
-                .unwrap_or_default()
-                .to_owned()
-        };
         let number = |n: f32, step: f32, min: f32, max: f32| {
             ((n / step).round() + delta as f32)
                 .mul_add(step, 0.)
@@ -111,7 +93,7 @@ impl FieldKey {
             let next = orig
                 .and_then(|o| self.color(&o.desktop.seed))
                 .map(str::to_owned)
-                .unwrap_or_else(|| cycle(raw, palette_colors));
+                .unwrap_or_else(|| cycle(palette_colors, raw, delta).to_owned());
             self.set_color(design, next);
             if self == Self::Background
                 && let Some(o) = orig
@@ -125,9 +107,9 @@ impl FieldKey {
         match self {
             Self::Font => {
                 let font = &mut a.font;
-                *font = da
-                    .map(|o| o.font.clone())
-                    .unwrap_or_else(|| cycle(font, &["irori", "system", "serif", "mono"]));
+                *font = da.map(|o| o.font.clone()).unwrap_or_else(|| {
+                    cycle(&["irori", "system", "serif", "mono"], font.as_str(), delta).to_owned()
+                });
             }
             Self::Size => {
                 a.typography =
@@ -151,25 +133,13 @@ impl FieldKey {
                 a.lift = da.map_or_else(|| number(a.lift, 1., 0., max), |o| o.lift);
             }
             Self::Sidebar => {
-                a.sidebar = da
-                    .map(|o| o.sidebar.clone())
-                    .unwrap_or_else(|| cycle(&a.sidebar, &["compact", "standard", "wide"]));
+                a.sidebar = da.map(|o| o.sidebar.clone()).unwrap_or_else(|| {
+                    cycle(&["compact", "standard", "wide"], a.sidebar.as_str(), delta).to_owned()
+                });
             }
             Self::Density => {
-                a.density = da.map_or_else(
-                    || {
-                        let values = [Density::Compact, Density::Comfortable, Density::Spacious];
-                        let pos = values
-                            .iter()
-                            .position(|x| *x == a.density)
-                            .unwrap_or_default() as i32;
-                        values
-                            .get((pos + delta).rem_euclid(3) as usize)
-                            .copied()
-                            .unwrap_or_default()
-                    },
-                    |o| o.density,
-                );
+                let values = [Density::Compact, Density::Comfortable, Density::Spacious];
+                a.density = da.map_or_else(|| cycle(&values, a.density, delta), |o| o.density);
             }
             Self::Remix => {
                 design.allow_remix = reset.map_or(!design.allow_remix, |o| o.allow_remix);

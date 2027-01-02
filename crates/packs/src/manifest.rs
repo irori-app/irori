@@ -100,7 +100,7 @@ pub enum ColoringMode {
 }
 
 /// Vivaldi-inspired derivation controls shared by desktop and Big Picture.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DerivationControls {
     pub prioritize_system_scheme: bool,
@@ -112,122 +112,96 @@ pub struct DerivationControls {
     pub contrast_boost: f32,
 }
 
-impl Default for DerivationControls {
-    fn default() -> Self {
-        Self {
-            prioritize_system_scheme: false,
-            coloring_mode: ColoringMode::NeutralChrome,
-            accent_from_game_art: false,
-            accent_saturation_cap: None,
-            contrast_boost: 0.0,
+// Optional override fields must disappear when absent. Only extensible
+// sections retain unknown keys, preserving the original v1/v2 round trip.
+macro_rules! overrides {
+    ($(#[$doc:meta])* $name:ident $(+ $trait:ident)? {
+        $($(#[$attr:meta])* $field:ident: $ty:ty,)+
+    } $(with $extra:ident)?) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize $(, $trait)?)]
+        #[serde(default)]
+        pub struct $name {
+            $(
+                $(#[$attr])*
+                #[serde(skip_serializing_if = "Option::is_none")]
+                pub $field: Option<$ty>,
+            )+
+            $(
+                #[serde(flatten)]
+                pub $extra: BTreeMap<String, Value>,
+            )?
         }
+    };
+}
+
+overrides! {
+    /// Optional button color overrides in `desktop.buttons`.
+    ButtonOverrides + Eq {
+        primary_background: String,
+        primary_foreground: String,
+        secondary_background: String,
+        secondary_foreground: String,
     }
 }
 
-/// Optional button color overrides in `desktop.buttons`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ButtonOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub primary_background: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub primary_foreground: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub secondary_background: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub secondary_foreground: Option<String>,
+overrides! {
+    /// Optional surface color overrides in `desktop.surfaces`.
+    SurfaceOverrides + Eq {
+        panel: String,
+        popover: String,
+        muted: String,
+        border: String,
+    }
 }
 
-/// Optional surface color overrides in `desktop.surfaces`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SurfaceOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub panel: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub popover: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub muted: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub border: Option<String>,
+overrides! {
+    /// Optional corner radius and typography geometry tokens in `desktop.geometry`.
+    GeometryOverrides {
+        radius: f32,
+        radius_lg: f32,
+        border_width: f32,
+        typography_scale: f32,
+    } with extra
 }
 
-/// Optional corner radius and typography geometry tokens in `desktop.geometry`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GeometryOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub radius: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub radius_lg: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub border_width: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub typography_scale: Option<f32>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
+overrides! {
+    /// Optional translucency / frosted glass tokens in `desktop.glass`.
+    GlassOverrides {
+        opacity: f32,
+        blur_px: f32,
+        tint: String,
+    } with extra
 }
 
-/// Optional translucency / frosted glass tokens in `desktop.glass`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GlassOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub opacity: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub blur_px: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tint: Option<String>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
+overrides! {
+    /// Optional sidebar styling tokens in `desktop.sidebar`.
+    SidebarOverrides {
+        style: String,
+        background: String,
+        foreground: String,
+        border: String,
+    } with extra
 }
 
-/// Optional sidebar styling tokens in `desktop.sidebar`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SidebarOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub style: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub background: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub foreground: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub border: Option<String>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
+overrides! {
+    /// Optional hero banner styling tokens in `desktop.hero`.
+    HeroOverrides {
+        backdrop: String,
+        dim: f32,
+        blur_px: f32,
+        fit: String,
+    } with extra
 }
 
-/// Optional hero banner styling tokens in `desktop.hero`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HeroOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub backdrop: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dim: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub blur_px: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fit: Option<String>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
-}
-
-/// Optional game-card styling tokens in `desktop.card`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CardOverrides {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub density: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub radius: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub border: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hover_lift: Option<f32>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
+overrides! {
+    /// Optional game-card styling tokens in `desktop.card`.
+    CardOverrides {
+        density: String,
+        radius: f32,
+        border: String,
+        hover_lift: f32,
+    } with extra
 }
 
 /// Declarative wallpaper/background specification (solid, 2..=8 stop gradient,
@@ -267,21 +241,15 @@ fn default_gradient_angle() -> u16 {
     180
 }
 
-/// Legacy v1 desktop layout section (preserved for full v1 manifest compatibility).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct DesktopLayoutConfig {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sidebar_style: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub card_density: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hero_backdrop: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub corner_radius_scale: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub typography_scale: Option<f32>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
+overrides! {
+    /// Legacy v1 desktop layout section (preserved for full v1 manifest compatibility).
+    DesktopLayoutConfig {
+        sidebar_style: String,
+        card_density: String,
+        hero_backdrop: String,
+        corner_radius_scale: f32,
+        typography_scale: f32,
+    } with extra
 }
 
 /// Desktop customization block in `manifest.json` (v1 and v2 compatible).
@@ -333,70 +301,47 @@ pub enum BpAutoAccent {
     FullVivaldi,
 }
 
-/// Big Picture cover presentation options.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BpCoverStyle {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shape: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub corners: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expand_focused_cover: Option<bool>,
+overrides! {
+    /// Big Picture cover presentation options.
+    BpCoverStyle + Eq {
+        shape: String,
+        size: String,
+        corners: String,
+        expand_focused_cover: bool,
+    }
 }
 
-/// Big Picture focus indicator style knobs.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BpFocusStyle {
-    /// `"ring"`, `"glow"`, or `"both"`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub style: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scale: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub border_width_px: Option<f32>,
+overrides! {
+    /// Big Picture focus indicator style knobs.
+    BpFocusStyle {
+        /// `"ring"`, `"glow"`, or `"both"`.
+        style: String,
+        scale: f32,
+        border_width_px: f32,
+    }
 }
 
-/// Big Picture customization block in `manifest.json` (v1 and v2 compatible).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct BigPicturePackConfig {
-    /// Optional independent Big Screen palette. The shared seed remains the fallback.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seed: Option<ThemeSeed>,
-    /// v1 external theme JSON path.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub theme: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layout_preset: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub carousel_density: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spotlight_height: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub glass_opacity: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accent: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub surface: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub osk_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_accent: Option<BpAutoAccent>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub font: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub background: Option<WallpaperSpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub covers: Option<BpCoverStyle>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub focus: Option<BpFocusStyle>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shelves: Option<Vec<String>>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
+overrides! {
+    /// Big Picture customization block in `manifest.json` (v1 and v2 compatible).
+    BigPicturePackConfig {
+        /// Optional independent Big Screen palette. The shared seed remains the fallback.
+        seed: ThemeSeed,
+        /// v1 external theme JSON path.
+        theme: String,
+        layout_preset: String,
+        carousel_density: String,
+        spotlight_height: String,
+        glass_opacity: f32,
+        accent: String,
+        surface: String,
+        osk_key: String,
+        auto_accent: BpAutoAccent,
+        font: String,
+        background: WallpaperSpec,
+        covers: BpCoverStyle,
+        focus: BpFocusStyle,
+        shelves: Vec<String>,
+    } with extra
 }
 
 /// Explicit asset overrides (optional; folder conventions auto-discover assets).
@@ -791,5 +736,24 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.id, "local.deck-clicks");
         assert_eq!(parsed.targets, vec![PackTarget::Bigpicture]);
+    }
+
+    #[test]
+    fn overrides_keep_explicit_values_and_preserve_only_extensible_extras() {
+        use serde_json::{from_value, json, to_value};
+        let desktop = json!({
+            "layout":{"future":true}, "card":{"radius":0.0,"future":1},
+            "glass":{"opacity":0.5}, "buttons":{"primary_background":"#123456"}
+        });
+        let config: DesktopPackConfig = from_value(desktop.clone()).unwrap();
+        assert_eq!(to_value(config).unwrap(), desktop);
+        let screen = json!({
+            "covers":{"expand_focused_cover":false}, "focus":{"scale":1.0},
+            "shelves":[], "future":{"active":true}
+        });
+        let config: BigPicturePackConfig = from_value(screen.clone()).unwrap();
+        assert_eq!(to_value(config).unwrap(), screen);
+        let buttons: ButtonOverrides = from_value(json!({"future":true})).unwrap();
+        assert_eq!(to_value(buttons).unwrap(), json!({}));
     }
 }

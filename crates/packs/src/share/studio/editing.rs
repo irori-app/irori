@@ -193,25 +193,22 @@ pub fn dependency_entries(
     {
         for (i, tile) in panel.tiles.iter().enumerate() {
             for (j, part) in tile.parts.iter().enumerate() {
-                let place = format!(
-                    "#{}.{} · {}",
-                    i + 1,
-                    j + 1,
-                    if part.title.is_empty() {
-                        tile.id.as_str()
-                    } else {
-                        &part.title
-                    }
-                );
-                let target = Some(DependencyTarget::Part(i, j));
-                if part.source == Source::Extension {
+                let title = if part.title.is_empty() {
+                    &tile.id
+                } else {
+                    &part.title
+                };
+                let mut record = |kind, value: &str| {
                     entries.push(DependencyEntry {
-                        kind: DependencyKind::Collection,
-                        location: place.clone(),
+                        kind,
+                        location: format!("#{}.{} · {title}", i + 1, j + 1),
                         location_key: None,
-                        value: part.value.clone(),
-                        target: target.clone(),
+                        value: value.into(),
+                        target: Some(DependencyTarget::Part(i, j)),
                     });
+                };
+                if part.source == Source::Extension {
+                    record(DependencyKind::Collection, &part.value);
                 }
                 if part.filter == Filter::Category
                     || part.source == Source::Media
@@ -219,22 +216,10 @@ pub fn dependency_entries(
                         && !part.value.is_empty()
                         && !matches!(part.value.as_str(), "Tide" | "Summit" | "Dawn"))
                 {
-                    entries.push(DependencyEntry {
-                        kind: DependencyKind::Local,
-                        location: place.clone(),
-                        location_key: None,
-                        value: String::new(),
-                        target: target.clone(),
-                    });
+                    record(DependencyKind::Local, "");
                 }
                 if part.binding.as_ref().is_some_and(|b| !b.png.is_empty()) {
-                    entries.push(DependencyEntry {
-                        kind: DependencyKind::Included,
-                        location: place,
-                        location_key: None,
-                        value: "PNG".into(),
-                        target,
-                    });
+                    record(DependencyKind::Included, "PNG");
                 }
             }
         }
@@ -256,19 +241,13 @@ pub fn dependency_entries(
         }
         if let Some(kit) = &panel.desk.kit {
             for (node, id) in &kit.components {
-                let (location, location_key) = if recipes.contains(id.as_str()) {
-                    (node.clone(), None)
-                } else {
-                    (node.clone(), Some("addons.studio.unlinked"))
-                };
+                let linked = recipes.contains(id.as_str());
                 entries.push(DependencyEntry {
                     kind: DependencyKind::Recipe,
-                    location,
-                    location_key,
+                    location: node.clone(),
+                    location_key: (!linked).then_some("addons.studio.unlinked"),
                     value: id.clone(),
-                    target: recipes
-                        .contains(id.as_str())
-                        .then(|| DependencyTarget::Image(id.clone())),
+                    target: linked.then(|| DependencyTarget::Image(id.clone())),
                 });
             }
         }
@@ -323,12 +302,13 @@ pub enum PageField {
     Stack,
 }
 
-fn next3<T: Copy + PartialEq>(values: [T; 3], current: T, forward: bool) -> T {
-    let i = values.iter().position(|v| *v == current).unwrap_or(0);
-    values
-        .get((i + if forward { 1 } else { 2 }) % 3)
-        .copied()
-        .unwrap_or(current)
+pub(super) fn cycle<T: Copy + PartialEq>(values: &[T], current: T, delta: i32) -> T {
+    if values.is_empty() {
+        return current;
+    }
+    let index = values.iter().position(|v| *v == current).unwrap_or(0);
+    let next = (index as i64 + i64::from(delta)).rem_euclid(values.len() as i64);
+    values.get(next as usize).copied().unwrap_or(current)
 }
 
 impl PageField {
@@ -348,7 +328,11 @@ impl PageField {
             }
             Self::Banner => p.banner = !p.banner,
             Self::Align => {
-                p.align = next3([Align::Start, Align::Center, Align::End], p.align, forward);
+                p.align = cycle(
+                    &[Align::Start, Align::Center, Align::End],
+                    p.align,
+                    i32::from(amount),
+                );
             }
             Self::Column => {
                 p.inspector_percent = p
@@ -473,22 +457,14 @@ pub fn arrange_plan(
     }
     let a = i.min(j);
     let b = i.max(j);
-    if b != a + 1 {
-        return;
-    }
-    let (Some(start), Some(end)) = (
-        plan.nodes.get(a).map(|n| n.rect.y),
-        plan.nodes.get(b).map(|n| n.rect.y + n.rect.height),
-    ) else {
+    let Some([first, second]) = plan.nodes.get_mut(a..=b) else {
         return;
     };
-    plan.nodes.swap(a, b);
-    if let Some(na) = plan.nodes.get_mut(a) {
-        na.rect.y = start;
-    }
-    if let Some(nb) = plan.nodes.get_mut(b) {
-        nb.rect.y = end - nb.rect.height;
-    }
+    let start = first.rect.y;
+    let end = second.rect.y + second.rect.height;
+    std::mem::swap(first, second);
+    first.rect.y = start;
+    second.rect.y = end - second.rect.height;
 }
 
 pub fn unfiltered_layout(
@@ -539,17 +515,7 @@ pub fn project_board<'a>(
     }
     let space = (f32::from(height) / unit - 6. - if horizontal { 3.25 } else { 0. }).max(6.);
     if let Some(mut plan) = doc.board(viewport, space, facts, choices, board::Sources::SAMPLE) {
-        let layout = doc.cards.as_ref().and_then(|b| {
-            b.layouts.iter().find(|l| {
-                let s = &l.when;
-                s.platform.is_none()
-                    && s.collection.is_none()
-                    && s.category.is_none()
-                    && s.min_width
-                        .is_none_or(|n| viewport.usable_rem() >= f32::from(n))
-            })
-        });
-        if let Some(layout) = layout {
+        if let Some(layout) = unfiltered_layout(doc, viewport.usable_rem()) {
             plan.arrange(layout, viewport.usable_rem());
         }
         return Some((plan, false));

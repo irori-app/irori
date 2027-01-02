@@ -213,6 +213,22 @@ fn apply_stage(
     }
 }
 
+fn update_slot<T>(
+    slots: &mut BTreeMap<String, T>,
+    key: String,
+    value: Option<T>,
+) -> Result<(), &'static str> {
+    if let Some(value) = value {
+        if slots.len() >= 32 && !slots.contains_key(&key) {
+            return Err("addons.widgets.limit");
+        }
+        slots.insert(key, value);
+    } else {
+        slots.remove(&key);
+    }
+    Ok(())
+}
+
 /// Apply a desktop widget option mutation, returning `Err(i18n_key)` when a limit is hit.
 pub fn apply_desk(
     panel: &mut Panel,
@@ -232,14 +248,8 @@ pub fn apply_desk(
             let images = &mut panel.desk.images;
             if k.is_empty() {
                 images.source = source.unwrap_or_default();
-            } else if let Some(v) = source {
-                if images.slots.len() < 32 || images.slots.contains_key(&k) {
-                    images.slots.insert(k, v);
-                } else {
-                    return Err("addons.widgets.limit");
-                }
             } else {
-                images.slots.remove(&k);
+                update_slot(&mut images.slots, k, source)?;
             }
         }
         DeskSet::Clear => panel.desk.images.transparent = !panel.desk.images.transparent,
@@ -270,13 +280,11 @@ pub fn apply_desk(
             panel.snapshots.remove(i);
         }
         DeskSet::Frame(key, frame) => {
-            if frame == Frame::Off {
-                panel.desk.frames.remove(&key);
-            } else if panel.desk.frames.len() < 32 || panel.desk.frames.contains_key(&key) {
-                panel.desk.frames.insert(key, frame);
-            } else {
-                return Err("addons.widgets.limit");
-            }
+            update_slot(
+                &mut panel.desk.frames,
+                key,
+                (frame != Frame::Off).then_some(frame),
+            )?;
         }
         _ => {
             if let Some(t) = tile {
@@ -437,25 +445,25 @@ pub fn apply_panel_mutation(
     append: &mut bool,
     op: PanelMutation,
 ) -> Result<(), &'static str> {
+    use PanelMutation::*;
+    const LIMIT_ERROR: &str = "addons.widgets.limit";
     let i = *selection;
     let len = panel.tiles.len();
+    let tile = panel.tiles.get_mut(i);
     match op {
-        PanelMutation::Add(source)
-            if *append && panel.tiles.get(i).is_some_and(|t| t.parts.len() < PARTS) =>
-        {
-            if let Some(tile) = panel.tiles.get_mut(i) {
-                *layer = tile.parts.len();
-                tile.parts.push(Part::new(source));
-            }
+        Add(source) if *append => {
+            let tile = tile.filter(|t| t.parts.len() < PARTS).ok_or(LIMIT_ERROR)?;
+            *layer = tile.parts.len();
+            tile.parts.push(Part::new(source));
             *append = false;
         }
-        PanelMutation::Add(source) if len < LIMIT && !*append => {
+        Add(source) if len < LIMIT => {
             panel.tiles.push(Tile::new(source));
             *selection = len;
             *layer = 0;
         }
-        PanelMutation::Rows(rows) => panel.rows = rows,
-        PanelMutation::Remove if i < len => {
+        Rows(rows) => panel.rows = rows,
+        Remove if i < len => {
             let removed = panel.tiles.remove(i);
             if let Some(stage) = panel.desk.stage.as_mut() {
                 stage
@@ -465,58 +473,51 @@ pub fn apply_panel_mutation(
             *layer = 0;
             *append = false;
         }
-        PanelMutation::RemovePart
-            if panel
-                .tiles
-                .get(i)
-                .is_some_and(|t| t.parts.len() > 1 && *layer < t.parts.len()) =>
-        {
-            if let Some(tile) = panel.tiles.get_mut(i) {
-                tile.parts.remove(*layer);
-            }
+        RemovePart => {
+            let tile = tile
+                .filter(|t| t.parts.len() > 1 && *layer < t.parts.len())
+                .ok_or(LIMIT_ERROR)?;
+            tile.parts.remove(*layer);
             *layer = 0;
         }
-        PanelMutation::Clone if i < len && len < LIMIT => {
-            if let Some(mut copy) = panel.tiles.get(i).cloned() {
-                copy.id.clear();
-                copy.layout.locked = false;
-                copy.layout.cell = None;
-                panel.tiles.insert(i + 1, copy);
-                *selection += 1;
-                *append = false;
-            }
+        Clone if len < LIMIT => {
+            let mut copy = tile.ok_or(LIMIT_ERROR)?.clone();
+            copy.id.clear();
+            copy.layout.locked = false;
+            copy.layout.cell = None;
+            panel.tiles.insert(i + 1, copy);
+            *selection += 1;
+            *append = false;
         }
-        PanelMutation::Move(j) if j < len => {
+        Move(j) if j < len => {
             move_tile(&mut panel.tiles, i, j);
             *selection = j;
         }
-        PanelMutation::Span(n) => {
-            if let Some(tile) = panel.tiles.get_mut(i) {
-                tile.span = n;
+        Add(_) | Remove | Clone | Move(_) => return Err(LIMIT_ERROR),
+        Span(n) => {
+            if let Some(t) = tile {
+                t.span = n;
             }
         }
-        PanelMutation::Finish(f) => {
-            if let Some(tile) = panel.tiles.get_mut(i) {
-                tile.finish = f;
+        Finish(f) => {
+            if let Some(t) = tile {
+                t.finish = f;
             }
         }
-        PanelMutation::Filter(f) => {
-            if let Some(p) = panel.tiles.get_mut(i).and_then(|t| t.parts.get_mut(*layer)) {
-                p.filter = f;
-                p.value.clear();
+        Filter(_) | Value(_) | Hide => {
+            let Some(part) = tile.and_then(|t| t.parts.get_mut(*layer)) else {
+                return Ok(());
+            };
+            match op {
+                Filter(f) => {
+                    part.filter = f;
+                    part.value.clear();
+                }
+                Value(v) => part.value = v,
+                Hide => part.hide_empty = !part.hide_empty,
+                _ => {}
             }
         }
-        PanelMutation::Value(v) => {
-            if let Some(p) = panel.tiles.get_mut(i).and_then(|t| t.parts.get_mut(*layer)) {
-                p.value = v;
-            }
-        }
-        PanelMutation::Hide => {
-            if let Some(p) = panel.tiles.get_mut(i).and_then(|t| t.parts.get_mut(*layer)) {
-                p.hide_empty = !p.hide_empty;
-            }
-        }
-        _ => return Err("addons.widgets.limit"),
     }
     Ok(())
 }

@@ -51,6 +51,17 @@ pub fn apply(m: &mut PackManifest, selection: &Selection) {
     };
     for field in &schema.fields {
         let value = selection.get(field);
+        let number = value.as_i64().map(|n| n as f32);
+        let ratio = number.map(|n| n / 100.);
+        // Create a desktop block lazily, only for targets that actually use it.
+        macro_rules! desktop {
+            ($part:ident) => {
+                m.desktop
+                    .get_or_insert_default()
+                    .$part
+                    .get_or_insert_default()
+            };
+        }
         match field.target {
             Target::Accent => {
                 if let (Some(seed), Value::String(color)) = (&mut m.seed, value) {
@@ -62,62 +73,20 @@ pub fn apply(m: &mut PackManifest, selection: &Selection) {
                     value.as_str().map(str::to_owned)
             }
             Target::GameAccent => {
-                m.bigpicture.get_or_insert_default().auto_accent =
-                    Some(if value.as_bool() == Some(true) {
-                        BpAutoAccent::AccentOnly
-                    } else {
-                        BpAutoAccent::Off
-                    })
+                let mode = if value.as_bool() == Some(true) {
+                    BpAutoAccent::AccentOnly
+                } else {
+                    BpAutoAccent::Off
+                };
+                m.bigpicture.get_or_insert_default().auto_accent = Some(mode);
             }
-            Target::Density => {
-                m.desktop
-                    .get_or_insert_default()
-                    .card
-                    .get_or_insert_default()
-                    .density = value.as_str().map(str::to_owned)
-            }
-            Target::Lift => {
-                m.desktop
-                    .get_or_insert_default()
-                    .card
-                    .get_or_insert_default()
-                    .hover_lift = value.as_i64().map(|n| n as f32)
-            }
-            Target::Radius => {
-                m.desktop
-                    .get_or_insert_default()
-                    .card
-                    .get_or_insert_default()
-                    .radius = value.as_i64().map(|n| n as f32)
-            }
-            Target::Sidebar => {
-                m.desktop
-                    .get_or_insert_default()
-                    .sidebar
-                    .get_or_insert_default()
-                    .style = value.as_str().map(str::to_owned)
-            }
-            Target::Typography => {
-                m.desktop
-                    .get_or_insert_default()
-                    .geometry
-                    .get_or_insert_default()
-                    .typography_scale = value.as_i64().map(|n| n as f32 / 100.)
-            }
-            Target::Opacity => {
-                m.desktop
-                    .get_or_insert_default()
-                    .glass
-                    .get_or_insert_default()
-                    .opacity = value.as_i64().map(|n| n as f32 / 100.)
-            }
-            Target::Border => {
-                m.desktop
-                    .get_or_insert_default()
-                    .geometry
-                    .get_or_insert_default()
-                    .border_width = value.as_i64().map(|n| n as f32 / 100.)
-            }
+            Target::Density => desktop!(card).density = value.as_str().map(str::to_owned),
+            Target::Lift => desktop!(card).hover_lift = number,
+            Target::Radius => desktop!(card).radius = number,
+            Target::Sidebar => desktop!(sidebar).style = value.as_str().map(str::to_owned),
+            Target::Typography => desktop!(geometry).typography_scale = ratio,
+            Target::Opacity => desktop!(glass).opacity = ratio,
+            Target::Border => desktop!(geometry).border_width = ratio,
             Target::Setting => {}
         }
     }

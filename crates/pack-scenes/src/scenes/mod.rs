@@ -30,21 +30,17 @@ pub const MAX_DEPTH: usize = 6;
 pub const MAX_NODES: usize = 64;
 pub const MAX_LAYERS: usize = 3;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Conditions {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub below_rem: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_rem: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub media: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub installed: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub achievements: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<bool>,
+sparse_fields! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    Conditions {
+        below_rem: u16,
+        from_rem: u16,
+        media: bool,
+        installed: bool,
+        achievements: bool,
+        provider: bool,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -94,60 +90,78 @@ impl Conditions {
     }
 }
 
-/// A list is always one virtualized host role regardless of its item count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Row,
-    Column,
-    Grid,
-    Stack,
-    Layer,
-    Instance,
-    Banner,
-    Cover,
-    Title,
-    Logo,
-    Actions,
-    Information,
-    Media,
-    Achievements,
-    Extensions,
-    Hero,
-    ContinuePlaying,
-    Installed,
-    Collections,
-    Cards,
-    Filters,
-    Badges,
-    Links,
-    Shortcuts,
-    Groups,
-    Rows,
-    Notice,
-    Artwork,
-    Widget,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BlockRole {
+    Container,
+    Decoration,
+    Static,
+    Interactive,
+}
+
+// Every new kind needs an explicit focus policy as well as a stable block ID.
+// IDs use kebab-case; the kind in serialized documents uses snake_case.
+macro_rules! kinds {
+    ($($kind:ident: $id:literal => $role:ident,)+) => {
+        /// A list is always one virtualized host role regardless of its item count.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Kind { $($kind,)+ }
+
+        impl Kind {
+            pub fn id(self) -> &'static str {
+                match self { $(Self::$kind => $id,)+ }
+            }
+
+            fn role(self) -> BlockRole {
+                match self { $(Self::$kind => BlockRole::$role,)+ }
+            }
+        }
+    };
+}
+
+kinds! {
+    Row: "row" => Container,
+    Column: "column" => Container,
+    Grid: "grid" => Container,
+    Stack: "stack" => Container,
+    Layer: "layer" => Decoration,
+    Instance: "instance" => Interactive,
+    Banner: "banner" => Decoration,
+    Cover: "cover" => Static,
+    Title: "title" => Static,
+    Logo: "logo" => Decoration,
+    Actions: "actions" => Interactive,
+    Information: "information" => Interactive,
+    Media: "media" => Interactive,
+    Achievements: "achievements" => Interactive,
+    Extensions: "extensions" => Interactive,
+    Hero: "hero" => Interactive,
+    ContinuePlaying: "continue-playing" => Interactive,
+    Installed: "installed" => Interactive,
+    Collections: "collections" => Interactive,
+    Cards: "cards" => Interactive,
+    Filters: "filters" => Interactive,
+    Badges: "badges" => Static,
+    Links: "links" => Interactive,
+    Shortcuts: "shortcuts" => Interactive,
+    Groups: "groups" => Interactive,
+    Rows: "rows" => Interactive,
+    Notice: "notice" => Static,
+    Artwork: "artwork" => Decoration,
+    Widget: "widget" => Interactive,
 }
 
 impl Kind {
     pub fn container(self) -> bool {
-        matches!(self, Self::Row | Self::Column | Self::Grid | Self::Stack)
+        self.role() == BlockRole::Container
     }
 
     pub fn decoration(self) -> bool {
-        matches!(
-            self,
-            Self::Layer | Self::Banner | Self::Logo | Self::Artwork
-        )
+        self.role() == BlockRole::Decoration
     }
 
     pub fn interactive(self) -> bool {
-        !self.container()
-            && !self.decoration()
-            && !matches!(
-                self,
-                Self::Title | Self::Notice | Self::Badges | Self::Cover
-            )
+        self.role() == BlockRole::Interactive
     }
 }
 

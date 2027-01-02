@@ -380,13 +380,12 @@ impl Expr {
         let tokens = tokenize(input)?;
         ensure!(!tokens.is_empty(), "empty data-binding expression");
         let mut parser = Parser {
-            tokens: &tokens,
-            pos: 0,
+            tokens: tokens.into_iter().peekable(),
             depth: 0,
         };
         let expr = parser.parse_or()?;
         ensure!(
-            parser.pos == tokens.len(),
+            parser.tokens.peek().is_none(),
             "unexpected trailing token in expression `{input}`"
         );
         Ok(expr)
@@ -458,13 +457,7 @@ enum Token {
     And,
     Or,
     Not,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    In,
+    Compare(CmpOp),
     LParen,
     RParen,
 }
@@ -483,19 +476,19 @@ fn tokenize(input: &str) -> Result<Vec<Token>> {
         let token = match ch {
             '(' => Token::LParen,
             ')' => Token::RParen,
-            '!' if chars.next_if_eq(&'=').is_some() => Token::Ne,
+            '!' if chars.next_if_eq(&'=').is_some() => Token::Compare(CmpOp::Ne),
             '!' => Token::Not,
-            '<' if chars.next_if_eq(&'=').is_some() => Token::Le,
-            '<' => Token::Lt,
-            '>' if chars.next_if_eq(&'=').is_some() => Token::Ge,
-            '>' => Token::Gt,
+            '<' if chars.next_if_eq(&'=').is_some() => Token::Compare(CmpOp::Le),
+            '<' => Token::Compare(CmpOp::Lt),
+            '>' if chars.next_if_eq(&'=').is_some() => Token::Compare(CmpOp::Ge),
+            '>' => Token::Compare(CmpOp::Gt),
             '=' | '&' | '|' => {
                 ensure!(
                     chars.next_if_eq(&ch).is_some(),
                     "expected `{ch}{ch}` in expression"
                 );
                 match ch {
-                    '=' => Token::Eq,
+                    '=' => Token::Compare(CmpOp::Eq),
                     '&' => Token::And,
                     _ => Token::Or,
                 }
@@ -543,7 +536,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>> {
                 match buf.as_str() {
                     "true" => Token::Bool(true),
                     "false" => Token::Bool(false),
-                    "in" => Token::In,
+                    "in" => Token::Compare(CmpOp::In),
                     _ => Token::Ident(buf),
                 }
             }
@@ -554,23 +547,12 @@ fn tokenize(input: &str) -> Result<Vec<Token>> {
     Ok(out)
 }
 
-struct Parser<'a> {
-    tokens: &'a [Token],
-    pos: usize,
+struct Parser {
+    tokens: std::iter::Peekable<std::vec::IntoIter<Token>>,
     depth: usize,
 }
 
-impl Parser<'_> {
-    fn peek(&self) -> Option<&Token> {
-        self.tokens.get(self.pos)
-    }
-
-    fn bump(&mut self) -> Option<&Token> {
-        let t = self.tokens.get(self.pos)?;
-        self.pos += 1;
-        Some(t)
-    }
-
+impl Parser {
     fn enter(&mut self) -> Result<()> {
         self.depth += 1;
         ensure!(
@@ -583,8 +565,7 @@ impl Parser<'_> {
     fn parse_or(&mut self) -> Result<Expr> {
         self.enter()?;
         let mut lhs = self.parse_and()?;
-        while matches!(self.peek(), Some(Token::Or)) {
-            self.bump();
+        while self.tokens.next_if_eq(&Token::Or).is_some() {
             let rhs = self.parse_and()?;
             lhs = Expr::Or(Box::new(lhs), Box::new(rhs));
         }
@@ -595,8 +576,7 @@ impl Parser<'_> {
     fn parse_and(&mut self) -> Result<Expr> {
         self.enter()?;
         let mut lhs = self.parse_cmp()?;
-        while matches!(self.peek(), Some(Token::And)) {
-            self.bump();
+        while self.tokens.next_if_eq(&Token::And).is_some() {
             let rhs = self.parse_cmp()?;
             lhs = Expr::And(Box::new(lhs), Box::new(rhs));
         }
@@ -607,18 +587,9 @@ impl Parser<'_> {
     fn parse_cmp(&mut self) -> Result<Expr> {
         self.enter()?;
         let lhs = self.parse_unary()?;
-        let op = match self.peek() {
-            Some(Token::Eq) => Some(CmpOp::Eq),
-            Some(Token::Ne) => Some(CmpOp::Ne),
-            Some(Token::Lt) => Some(CmpOp::Lt),
-            Some(Token::Le) => Some(CmpOp::Le),
-            Some(Token::Gt) => Some(CmpOp::Gt),
-            Some(Token::Ge) => Some(CmpOp::Ge),
-            Some(Token::In) => Some(CmpOp::In),
-            _ => None,
-        };
-        let out = if let Some(op) = op {
-            self.bump();
+        let out = if let Some(Token::Compare(op)) = self.tokens.peek() {
+            let op = *op;
+            self.tokens.next();
             let rhs = self.parse_unary()?;
             Expr::Cmp(op, Box::new(lhs), Box::new(rhs))
         } else {
@@ -630,8 +601,7 @@ impl Parser<'_> {
 
     fn parse_unary(&mut self) -> Result<Expr> {
         self.enter()?;
-        let out = if matches!(self.peek(), Some(Token::Not)) {
-            self.bump();
+        let out = if self.tokens.next_if_eq(&Token::Not).is_some() {
             Expr::Not(Box::new(self.parse_unary()?))
         } else {
             self.parse_primary()?
@@ -641,19 +611,20 @@ impl Parser<'_> {
     }
 
     fn parse_primary(&mut self) -> Result<Expr> {
-        match self.bump() {
-            Some(Token::Bool(b)) => Ok(Expr::Lit(Literal::Bool(*b))),
-            Some(Token::Num(n)) => Ok(Expr::Lit(Literal::Number(*n))),
-            Some(Token::Str(s)) => Ok(Expr::Lit(Literal::Str(s.clone()))),
-            Some(Token::Ident(path)) => Ok(Expr::Field(FieldRef::parse(path)?)),
+        match self.tokens.next() {
+            Some(Token::Bool(b)) => Ok(Expr::Lit(Literal::Bool(b))),
+            Some(Token::Num(n)) => Ok(Expr::Lit(Literal::Number(n))),
+            Some(Token::Str(s)) => Ok(Expr::Lit(Literal::Str(s))),
+            Some(Token::Ident(path)) => Ok(Expr::Field(FieldRef::parse(&path)?)),
             Some(Token::LParen) => {
                 let inner = self.parse_or()?;
                 ensure!(
-                    matches!(self.bump(), Some(Token::RParen)),
+                    matches!(self.tokens.next(), Some(Token::RParen)),
                     "missing closing `)` in expression"
                 );
                 Ok(inner)
             }
+            Some(Token::Compare(op)) => bail!("unexpected token `Some({op:?})` in expression"),
             other => bail!("unexpected token `{other:?}` in expression"),
         }
     }

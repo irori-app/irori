@@ -10,4 +10,4 @@ mod read;
 mod tests;
 
 pub use read::{Compiled, check_project, target};
-pub(crate) use read::{diagnose, requirement};
+pub(crate) use read::{diagnose, known_field, layout_v2, requirement};

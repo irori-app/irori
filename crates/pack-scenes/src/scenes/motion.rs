@@ -16,17 +16,36 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Event {
-    Page,
-    Move,
-    Select,
-    Switch,
-    Menu,
-    QuickAccess,
-    Achievement,
-    Launch,
+// Keep the editor's list, time limits and runtime effect allowlist together.
+macro_rules! events {
+    ($($event:ident: $limit:literal => [$($effect:ident),+],)+) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Event { $($event,)+ }
+
+        impl Event {
+            pub const ALL: [Self; 8] = [$(Self::$event,)+];
+
+            pub fn limit_ms(self) -> u16 {
+                match self { $(Self::$event => $limit,)+ }
+            }
+
+            pub fn effects(self) -> &'static [Effect] {
+                match self { $(Self::$event => &[Effect::None, $(Effect::$effect),+],)+ }
+            }
+        }
+    };
+}
+
+events! {
+    Page: 320 => [Fade, Rise, Slide, Sequence],
+    Move: 200 => [Shift],
+    Select: 140 => [Tint, Lift, Scale],
+    Switch: 240 => [Dissolve, Fade],
+    Menu: 180 => [Slide, Fade],
+    QuickAccess: 100 => [Fade, Tint],
+    Achievement: 300 => [Fade, Rise, Spring],
+    Launch: 320 => [Dissolve, Cinema],
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -107,45 +126,6 @@ impl Node {
                 .children
                 .iter()
                 .any(|child| child.receives(template, event))
-    }
-}
-
-impl Event {
-    pub const ALL: [Self; 8] = [
-        Self::Page,
-        Self::Move,
-        Self::Select,
-        Self::Switch,
-        Self::Menu,
-        Self::QuickAccess,
-        Self::Achievement,
-        Self::Launch,
-    ];
-
-    pub fn limit_ms(self) -> u16 {
-        match self {
-            Self::Page | Self::Launch => 320,
-            Self::Move => 200,
-            Self::Select => 140,
-            Self::Switch => 240,
-            Self::Menu => 180,
-            Self::QuickAccess => 100,
-            Self::Achievement => 300,
-        }
-    }
-
-    pub fn effects(self) -> &'static [Effect] {
-        use Effect::*;
-        match self {
-            Self::Page => &[None, Fade, Rise, Slide, Sequence],
-            Self::Move => &[None, Shift],
-            Self::Select => &[None, Tint, Lift, Scale],
-            Self::Switch => &[None, Dissolve, Fade],
-            Self::Menu => &[None, Slide, Fade],
-            Self::QuickAccess => &[None, Fade, Tint],
-            Self::Achievement => &[None, Fade, Rise, Spring],
-            Self::Launch => &[None, Dissolve, Cinema],
-        }
     }
 }
 

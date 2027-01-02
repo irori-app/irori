@@ -137,44 +137,38 @@ impl Screen {
             PRESETS.contains(&self.layout.as_str()),
             "bigpicture.layout_preset"
         );
-        ensure!(
-            matches!(
-                self.covers.shape.as_deref(),
-                None | Some("auto" | "portrait" | "square" | "landscape")
-            ),
-            "bigpicture.covers.shape"
-        );
-        ensure!(
-            matches!(
-                self.covers.size.as_deref(),
-                None | Some("small" | "medium" | "large")
-            ),
-            "bigpicture.covers.size"
-        );
-        ensure!(
-            matches!(
-                self.covers.corners.as_deref(),
-                None | Some("sharp" | "rounded" | "round")
-            ),
-            "bigpicture.covers.corners"
-        );
-        ensure!(
-            matches!(
-                self.focus.style.as_deref(),
-                None | Some("ring" | "glow" | "both")
-            ),
-            "bigpicture.focus.style"
-        );
-        ensure!(
-            self.focus.scale.is_none_or(|n| (1.0..=1.35).contains(&n)),
-            "bigpicture.focus.scale"
-        );
-        ensure!(
-            self.focus
-                .border_width_px
-                .is_none_or(|n| (1.0..=8.).contains(&n)),
-            "bigpicture.focus.border_width_px"
-        );
+        let check = |field: &str, value: &Option<String>, allowed: &[&str]| -> Result<()> {
+            ensure!(
+                value.as_deref().is_none_or(|v| allowed.contains(&v)),
+                "bigpicture.{field}"
+            );
+            Ok(())
+        };
+        check(
+            "covers.shape",
+            &self.covers.shape,
+            &["auto", "portrait", "square", "landscape"],
+        )?;
+        check(
+            "covers.size",
+            &self.covers.size,
+            &["small", "medium", "large"],
+        )?;
+        check(
+            "covers.corners",
+            &self.covers.corners,
+            &["sharp", "rounded", "round"],
+        )?;
+        check("focus.style", &self.focus.style, &["ring", "glow", "both"])?;
+        for (field, value, max) in [
+            ("scale", self.focus.scale, 1.35),
+            ("border_width_px", self.focus.border_width_px, 8.),
+        ] {
+            ensure!(
+                value.is_none_or(|n| (1.0..=max).contains(&n)),
+                "bigpicture.focus.{field}"
+            );
+        }
         Ok(())
     }
 }
@@ -279,21 +273,15 @@ impl Draft {
             "assets":{"preview":"preview.png"}
         }))?;
         if let Some(config) = &mut manifest.desktop {
-            if let Some(o) = d.overlay {
-                config
-                    .extra
-                    .insert("overlay".into(), serde_json::to_value(o)?);
+            for (key, value) in [
+                ("overlay", serde_json::to_value(d.overlay)?),
+                ("transitions", serde_json::to_value(d.transitions)?),
+                ("game_page", serde_json::to_value(d.game_page)?),
+            ] {
+                if !value.is_null() {
+                    config.extra.insert(key.into(), value);
+                }
             }
-            if let Some(t) = d.transitions {
-                config
-                    .extra
-                    .insert("transitions".into(), serde_json::to_value(t)?);
-            }
-        }
-        if let (Some(config), Some(page)) = (&mut manifest.desktop, d.game_page) {
-            config
-                .extra
-                .insert("game_page".into(), serde_json::to_value(page)?);
         }
         if let (Some(config), Some(home)) = (&mut manifest.bigpicture, b.home) {
             config

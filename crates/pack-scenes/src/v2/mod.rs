@@ -74,18 +74,16 @@ pub enum Anchor {
     BottomRight,
 }
 
-/// Explicit inset offsets in `rem` inside a `Stack` layer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Inset {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub top_rem: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub right_rem: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bottom_rem: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub left_rem: Option<f32>,
+sparse_fields! {
+    /// Explicit inset offsets in `rem` inside a `Stack` layer.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    Inset {
+        top_rem: f32,
+        right_rem: f32,
+        bottom_rem: f32,
+        left_rem: f32,
+    }
 }
 
 impl Inset {
@@ -116,57 +114,37 @@ pub enum GridTrack {
 
 impl GridTrack {
     fn check(&self) -> Result<()> {
+        let bounded = |field: &str, v: f32, range: std::ops::RangeInclusive<f32>| {
+            ensure!(range.contains(&v), "{field} out of range");
+            Ok(())
+        };
+        let fr = 0.1..=64.0;
+        let rem = 0.5..=256.0;
         match *self {
-            Self::Fr { value } => {
-                ensure!(
-                    value.is_finite() && (0.1..=64.0).contains(&value),
-                    "fr track out of range"
-                );
-            }
-            Self::Rem { value } => {
-                ensure!(
-                    value.is_finite() && (0.5..=256.0).contains(&value),
-                    "rem track out of range"
-                );
-            }
-            Self::Percent { value } => {
-                ensure!(
-                    value.is_finite() && (1.0..=100.0).contains(&value),
-                    "percent track out of range"
-                );
-            }
-            Self::Auto => {}
+            Self::Fr { value } => bounded("fr track", value, fr),
+            Self::Rem { value } => bounded("rem track", value, rem),
+            Self::Percent { value } => bounded("percent track", value, 1.0..=100.0),
+            Self::Auto => Ok(()),
             Self::MinMax { min_rem, max_fr } => {
-                ensure!(
-                    min_rem.is_finite() && (0.5..=256.0).contains(&min_rem),
-                    "minmax min_rem out of range"
-                );
-                ensure!(
-                    max_fr.is_finite() && (0.1..=64.0).contains(&max_fr),
-                    "minmax max_fr out of range"
-                );
+                bounded("minmax min_rem", min_rem, rem)?;
+                bounded("minmax max_fr", max_fr, fr)
             }
         }
-        Ok(())
     }
 }
 
-/// Collection source backing `VirtualGrid`, `VirtualList`, `VirtualRail`, and `VirtualOrbit`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct CollectionQuery {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub filter_tag: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub filter_platform: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub filter_collection: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extension_provider: Option<String>,
+sparse_fields! {
+    /// Collection source backing `VirtualGrid`, `VirtualList`, `VirtualRail`, and `VirtualOrbit`.
+    #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    CollectionQuery {
+        source: String,
+        sort: String,
+        filter_tag: String,
+        filter_platform: String,
+        filter_collection: String,
+        extension_provider: String,
+    }
 }
 
 impl CollectionQuery {
@@ -302,75 +280,52 @@ pub struct ExtensionSlotSpec {
 
 impl ExtensionSlotSpec {
     fn check(&self) -> Result<()> {
-        ensure!(
-            !self.provider.is_empty()
-                && self.provider.len() <= 64
-                && self.provider.bytes().all(|b| b.is_ascii_lowercase()
-                    || b.is_ascii_digit()
-                    || matches!(b, b'.' | b'-' | b'_')),
-            "extension_slot.provider `{}` is invalid",
-            self.provider
-        );
-        ensure!(
-            !self.slot.is_empty()
-                && self.slot.len() <= 48
-                && self.slot.bytes().all(|b| b.is_ascii_lowercase()
-                    || b.is_ascii_digit()
-                    || matches!(b, b'_' | b'.' | b'-')),
-            "extension_slot.slot `{}` is invalid",
-            self.slot
-        );
+        for (field, value, max) in [("provider", &self.provider, 64), ("slot", &self.slot, 48)] {
+            ensure!(
+                (1..=max).contains(&value.len())
+                    && value.bytes().all(|b| b.is_ascii_lowercase()
+                        || b.is_ascii_digit()
+                        || matches!(b, b'.' | b'-' | b'_')),
+                "extension_slot.{field} `{value}` is invalid"
+            );
+        }
         Ok(())
     }
 }
 
-/// Optional explicit 2D gamepad/keyboard focus overrides between scene node IDs.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct FocusNeighbors {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub up: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub down: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub left: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub right: Option<String>,
+sparse_fields! {
+    /// Optional explicit 2D gamepad/keyboard focus overrides between scene node IDs.
+    #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    FocusNeighbors {
+        up: String,
+        down: String,
+        left: String,
+        right: String,
+    }
 }
 
-/// Reactive style/visibility override applied when interaction, viewport,
-/// input mode, or expression predicates match.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct VariantRule {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub focused: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hovered: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub selected: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub running: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub installed: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_rem: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub below_rem: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub aspect_min: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub input_mode: Option<InputMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub when: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub visible: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub opacity: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scale: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub blur_rem: Option<f32>,
+sparse_fields! {
+    /// Reactive style/visibility override applied when interaction, viewport,
+    /// input mode, or expression predicates match.
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    VariantRule {
+        focused: bool,
+        hovered: bool,
+        selected: bool,
+        running: bool,
+        installed: bool,
+        from_rem: u16,
+        below_rem: u16,
+        aspect_min: f32,
+        input_mode: InputMode,
+        when: String,
+        visible: bool,
+        opacity: f32,
+        scale: f32,
+        blur_rem: f32,
+    }
 }
 
 /// Runtime interaction + viewport state passed when matching `VariantRule`s.
@@ -460,70 +415,51 @@ impl KindV2 {
     }
 }
 
-/// Declarative v2 scene node mapped directly to Taffy/GPUI at runtime.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NodeV2 {
-    pub id: String,
-    pub kind: KindV2,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub children: Vec<NodeV2>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub layers: Vec<NodeV2>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub columns: Vec<GridTrack>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rows: Vec<GridTrack>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub z_index: Option<i8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub anchor: Option<Anchor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inset: Option<Inset>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backdrop_blur_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vignette: Option<GradientMask>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pointer_events: Option<PointerEvents>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gap_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub padding_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub width_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub height_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_width_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_height_rem: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub grow: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fallback: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub primary_only: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub query: Option<CollectionQuery>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub orbit: Option<OrbitConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub extension_slot: Option<ExtensionSlotSpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on_press: Option<StateAction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub when: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub variants: Vec<VariantRule>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub focus_neighbors: Option<FocusNeighbors>,
+sparse_fields! {
+    /// Declarative v2 scene node mapped directly to Taffy/GPUI at runtime.
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    NodeV2 before {
+        pub id: String,
+        pub kind: KindV2,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub children: Vec<NodeV2>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub layers: Vec<NodeV2>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub columns: Vec<GridTrack>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub rows: Vec<GridTrack>,
+    } {
+        z_index: i8,
+        anchor: Anchor,
+        inset: Inset,
+        backdrop_blur_rem: f32,
+        blur_rem: f32,
+        vignette: GradientMask,
+        pointer_events: PointerEvents,
+        gap_rem: f32,
+        padding_rem: f32,
+        width_rem: f32,
+        height_rem: f32,
+        max_width_rem: f32,
+        max_height_rem: f32,
+        grow: f32,
+        source: String,
+        fallback: String,
+        primary_only: bool,
+        query: CollectionQuery,
+        orbit: OrbitConfig,
+        extension_slot: ExtensionSlotSpec,
+        on_press: StateAction,
+        label: String,
+        when: String,
+    } after {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub variants: Vec<VariantRule>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub focus_neighbors: Option<FocusNeighbors>,
+    }
 }
 
 /// Top-level `composition.version: 2` document.

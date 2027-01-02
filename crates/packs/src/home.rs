@@ -1,5 +1,5 @@
 //! Home presets and legacy sizing keys shared by pack inspection and Big Screen.
-use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, manifest::BigPicturePackConfig};
+use crate::{PackDiagnostic, PackManifest, manifest::BigPicturePackConfig};
 
 pub use irori_addon_options::HOME_PRESETS as PRESETS;
 
@@ -200,25 +200,19 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
 pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
     let Some(bp) = &m.bigpicture else { return };
     if let Err(err) = crate::regions::Home::read(bp) {
-        out.push(PackDiagnostic {
-            severity: DiagnosticSeverity::Warning,
-            code: "bigpicture.home".into(),
-            field_path: "bigpicture.home".into(),
-            message: format!("Using standard shelf settings. {err}"),
-            contrast: None,
-            fix: None,
-        });
+        out.push(PackDiagnostic::warning(
+            "bigpicture.home",
+            "bigpicture.home",
+            format!("Using standard shelf settings. {err}"),
+        ));
     }
     for ((key, hint), ok) in KEYS.into_iter().zip(values(bp)) {
         if ok == Some(false) {
-            out.push(PackDiagnostic {
-                severity: DiagnosticSeverity::Warning,
-                code: "bigpicture.layout".into(),
-                field_path: key.into(),
-                message: format!("{key}: {hint}"),
-                contrast: None,
-                fix: None,
-            });
+            out.push(PackDiagnostic::warning(
+                "bigpicture.layout",
+                key,
+                format!("{key}: {hint}"),
+            ));
         }
     }
 }
