@@ -317,6 +317,9 @@ jobs:
             target/ci
           key: ${{ steps.rust_cache_key.outputs.key }}
           restore-keys: ${{ steps.rust_cache_key.outputs.restore_key }}
+      - name: Invalidate cached vendored crates on cache-key fallback
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux') && steps.rust_cache.outputs.cache-hit != 'true'
+        run: python .github/scripts/ci_rust_cache.py clean-vendored --target-dir target/ci
       - name: Packaging regression tests
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
         run: python -m unittest discover -s packaging -p "test_*.py"

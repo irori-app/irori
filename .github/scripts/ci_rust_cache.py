@@ -271,8 +271,19 @@ def compute_cache_keys(
     return key, restore_key
 
 
-def load_kept_packages(root: Path, *, host_triple: str | None = None) -> list[dict]:
-    """Return metadata for every non-workspace package (external + vendored exclude)."""
+def load_kept_packages(
+    root: Path,
+    *,
+    host_triple: str | None = None,
+    drop_vendored: bool = False,
+) -> list[dict]:
+    """Return metadata for every non-workspace package (external + vendored exclude).
+
+    When ``drop_vendored`` is True, local path-patched crates (``source is None``)
+    and any external packages that transitively depend on them are omitted so a
+    ``restore-keys`` fallback always recompiles modified vendored crates instead
+    of linking stale cached ``.rlib``s.
+    """
     clean_env = dict(os.environ)
     clean_env.pop("CARGO_ENCODED_RUSTFLAGS", None)
     clean_env.pop("RUSTFLAGS", None)
@@ -308,11 +319,37 @@ def load_kept_packages(root: Path, *, host_triple: str | None = None) -> list[di
             encoding="utf-8",
         )
     )
-    return [
+    packages = [
         pkg
         for pkg in (full_meta.get("packages") or ())
         if isinstance(pkg, dict) and pkg.get("id") not in active_ids
     ]
+    if not drop_vendored:
+        return packages
+
+    tainted: set[str] = {
+        str(pkg["id"])
+        for pkg in packages
+        if pkg.get("id") and pkg.get("source") is None
+    }
+    rev_deps: dict[str, set[str]] = {}
+    for node in (full_meta.get("resolve") or {}).get("nodes") or ():
+        if not isinstance(node, dict):
+            continue
+        node_id = node.get("id")
+        if not isinstance(node_id, str):
+            continue
+        for dep in node.get("dependencies") or ():
+            if isinstance(dep, str):
+                rev_deps.setdefault(dep, set()).add(node_id)
+    stack = list(tainted)
+    while stack:
+        cur = stack.pop()
+        for dependent in rev_deps.get(cur, ()):
+            if dependent not in tainted:
+                tainted.add(dependent)
+                stack.append(dependent)
+    return [pkg for pkg in packages if str(pkg.get("id", "")) not in tainted]
 
 
 def _entry_size(path: Path) -> int:
@@ -556,6 +593,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Cargo home directory to clean (default: $CARGO_HOME or ~/.cargo).",
     )
 
+    clean_vendored_parser = sub.add_parser(
+        "clean-vendored",
+        help="Prune cached vendored crates and their dependents on a cache-key fallback.",
+    )
+    clean_vendored_parser.add_argument(
+        "--target-dir",
+        type=Path,
+        default=Path("target/ci"),
+        help="Cargo profile directory to prune (default: target/ci).",
+    )
+
     args = parser.parse_args(argv)
     root = args.root.resolve()
 
@@ -573,8 +621,22 @@ def main(argv: list[str] | None = None) -> int:
                 fh.write(f"restore_key={restore_key}\n")
         return 0
 
-    kept_packages = load_kept_packages(root)
     target_profile = args.target_dir if args.target_dir.is_absolute() else (root / args.target_dir)
+    if args.command == "clean-vendored":
+        if not target_profile.is_dir():
+            print("Skipping vendored cache invalidation (target dir absent).")
+            return 0
+        kept_packages = load_kept_packages(root, drop_vendored=True)
+        t_stats = clean_target_profile(target_profile, kept_packages)
+        removed_mib = t_stats["removed_bytes"] / (1024 * 1024)
+        print(
+            f"Invalidated vendored CI Rust cache ({len(kept_packages)} kept external packages): "
+            f"kept {t_stats['kept_entries']} target entries, "
+            f"removed {t_stats['removed_entries']} target entries ({removed_mib:.1f} MiB freed)."
+        )
+        return 0
+
+    kept_packages = load_kept_packages(root)
     cargo_home = (
         args.cargo_home
         if args.cargo_home is not None
