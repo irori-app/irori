@@ -22,24 +22,29 @@ impl ModStoreSection {
                 ModDeployMethod::Symlinks,
             ]
         };
-        let method_btns = methods.into_iter().map(|m| {
-            let active = view.list.method == m;
-            let disabled = running || (m == ModDeployMethod::Vfs && !view.overlay_available);
-            CapsuleBtn {
-                disabled,
-                ..cap_btn(
-                    gpui_kit::ElementId::Name(format!("mod-inst-deploy-{m:?}").into()),
-                    if active {
-                        CapsuleBtnVariant::Primary
-                    } else {
-                        CapsuleBtnVariant::Outline
-                    },
-                    None,
-                    crate::mod_tools_modal::deploy_method_label(m),
-                    cx.listener(move |this, _, w, cx| this.set_installed_deploy_method(m, w, cx)),
-                )
-            }
-        });
+        let method_btns: Vec<CapsuleBtn> = methods
+            .into_iter()
+            .map(|m| {
+                let active = view.list.method == m;
+                let disabled = running || (m == ModDeployMethod::Vfs && !view.overlay_available);
+                CapsuleBtn {
+                    disabled,
+                    ..cap_btn(
+                        gpui_kit::ElementId::Name(format!("mod-inst-deploy-{m:?}").into()),
+                        if active {
+                            CapsuleBtnVariant::Primary
+                        } else {
+                            CapsuleBtnVariant::Outline
+                        },
+                        None,
+                        crate::mod_tools_modal::deploy_method_label(m),
+                        cx.listener(move |this, _, w, cx| {
+                            this.set_installed_deploy_method(m, w, cx)
+                        }),
+                    )
+                }
+            })
+            .collect();
         let alias_btn = cfg!(target_os = "linux").then(|| {
             let next = !view.list.case_alias_symlinks;
             CapsuleBtn {
@@ -57,6 +62,74 @@ impl ModStoreSection {
                 )
             }
         });
+        let extender_btn = view.script_extender.as_ref().map(|se| {
+            let next = !se.in_use;
+            let disabled = running || se.steam || (!se.available && !se.in_use);
+            CapsuleBtn {
+                disabled,
+                ..cap_btn(
+                    "mod-inst-script-extender",
+                    if se.in_use {
+                        CapsuleBtnVariant::Primary
+                    } else {
+                        CapsuleBtnVariant::Outline
+                    },
+                    None,
+                    t_args("manage.mod_store.deploy.extender", &[("name", se.name)]),
+                    cx.listener(move |this, _, w, cx| {
+                        this.set_installed_script_extender(next, w, cx)
+                    }),
+                )
+            }
+        });
+        let unity_bar = view.unity_loader.as_ref().map(|ul| {
+            use irori_services_mods::UnityModLoader;
+            let active = ul.active;
+            let opts: [(&'static str, gpui_kit::SharedString, UnityModLoader); 3] = [
+                (
+                    "mod-inst-unity-off",
+                    t("game.mods.unity_loader_off"),
+                    UnityModLoader::Off,
+                ),
+                (
+                    "mod-inst-unity-bepinex",
+                    "BepInEx".into(),
+                    UnityModLoader::BepInEx,
+                ),
+                (
+                    "mod-inst-unity-melonloader",
+                    "MelonLoader".into(),
+                    UnityModLoader::MelonLoader,
+                ),
+            ];
+            let mut row = h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(muted_sm(t("manage.mod_store.deploy.unity_loader"), cx));
+            for (id, label, choice) in opts {
+                let selected = active == choice;
+                row = row.child(CapsuleBtn {
+                    disabled: running,
+                    ..cap_btn(
+                        id,
+                        if selected {
+                            CapsuleBtnVariant::Primary
+                        } else {
+                            CapsuleBtnVariant::Outline
+                        },
+                        None,
+                        label,
+                        cx.listener(move |this, _, w, cx| {
+                            if !selected {
+                                this.set_installed_unity_loader(choice, w, cx);
+                            }
+                        }),
+                    )
+                });
+            }
+            row
+        });
         surface_box(cx)
             .id("mod-installed-deploy-bar")
             .debug_selector(|| "mod-installed-deploy-bar".into())
@@ -71,6 +144,8 @@ impl ModStoreSection {
             .child(muted_sm(t("manage.mod_store.deploy.label"), cx))
             .children(method_btns)
             .children(alias_btn)
+            .children(extender_btn)
+            .children(unity_bar)
             .into_any_element()
     }
 

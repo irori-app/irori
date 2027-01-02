@@ -38,17 +38,7 @@ impl LaunchHook for ModsLaunchHook {
         };
         let mut mods_env = BTreeMap::new();
         Svc(backend).mods_launch_env(id, game, &mut mods_env).await;
-        if let Some(raw) = mods_env.get("WINEDLLOVERRIDES") {
-            for entry in raw.split(';') {
-                let names = entry.split('=').next().unwrap_or("");
-                for dll in names.split(',') {
-                    if let Some(norm) = normalize_dll_name(dll) {
-                        extras.active_dll_overrides.push(norm);
-                        extras.has_mod_dlls = true;
-                    }
-                }
-            }
-        }
+        apply_mods_env_to_steam_extras(&mods_env, extras);
     }
 
     async fn deploy_before_launch(
@@ -63,6 +53,43 @@ impl LaunchHook for ModsLaunchHook {
 
     async fn restore_after_launch(&self, backend: &Backend, id: &GameId, title: &str) {
         Svc(backend).restore_mods(id, title).await;
+    }
+}
+
+/// Split mod `WINEDLLOVERRIDES` entries into active (`n` / `n,b`) and inactive
+/// (`b` / `d`) Steam Launch Options DLL lists.
+pub(crate) fn apply_mods_env_to_steam_extras(
+    mods_env: &BTreeMap<String, String>,
+    extras: &mut SteamGameLaunchExtras,
+) {
+    let Some(raw) = mods_env
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("WINEDLLOVERRIDES"))
+        .map(|(_, v)| v.as_str())
+    else {
+        return;
+    };
+    for entry in raw.split(';') {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let (names, mode) = match entry.split_once('=') {
+            Some((n, m)) => (n, m.trim().to_ascii_lowercase()),
+            None => (entry, String::new()),
+        };
+        let is_suppressed = matches!(mode.as_str(), "b" | "d" | "builtin" | "disabled");
+        for dll in names.split(',') {
+            let Some(norm) = normalize_dll_name(dll) else {
+                continue;
+            };
+            if is_suppressed {
+                extras.inactive_dll_overrides.push(norm);
+            } else {
+                extras.active_dll_overrides.push(norm);
+                extras.has_mod_dlls = true;
+            }
+        }
     }
 }
 

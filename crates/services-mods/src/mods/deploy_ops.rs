@@ -81,12 +81,19 @@ impl Svc<'_> {
         // A deployment a crash left behind comes out first.
         self.take_out(&lib).await?;
         let list = lib.load()?;
-        if !list.any_enabled() {
-            return Ok(false);
-        }
         let Some(game_dir) = game.install_path().filter(|d| d.is_dir()) else {
             return Ok(false);
         };
+        if !list.any_enabled() {
+            if list.unity_loader.is_some()
+                && self
+                    .sync_steam_mod_proxy_dlls(id, &lib, &game_dir, true)
+                    .await
+            {
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         let layers = lib.layers(&list)?;
         let count = list.mods.iter().filter(|m| m.enabled).count();
         let has_exclusions = layers.iter().any(|l| !l.excluded.is_empty());

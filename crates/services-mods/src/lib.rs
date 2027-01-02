@@ -32,6 +32,7 @@ pub mod mods;
 mod nexus_download_watch;
 pub mod workshop;
 
+pub use irori_mods::UnityModLoader;
 pub use irori_mods::fomod as mod_fomod;
 pub use irori_mods::profiles::preview_profile_json;
 pub use launch_hook::register;
@@ -42,8 +43,8 @@ pub use mods::{
     CollectionRemovalMod, CollectionReport, CollectionRevision, CollectionRun, CollectionSort,
     CollectionSummary, ExternalResource, FomodPrompt, InstallOutcome, InstalledCollectionSummary,
     ModProgress, ModToolPrefixStatus, ModsView, NxmCollectionLink, RecompLoaderKind, RecompModHint,
-    ScriptExtender, can_handle_nxm_links, parse_collection_url, pe_version_matches_any,
-    supports_mods,
+    ScriptExtender, UnityLoader, can_handle_nxm_links, parse_collection_url,
+    pe_version_matches_any, supports_mods,
 };
 
 /// Thin wrapper around `&Backend` enabling modular inherent `impl Svc<'_>`
@@ -100,6 +101,11 @@ pub trait ModsServiceExt {
     ) -> impl Future<Output = Result<()>> + Send;
     fn set_script_extender(&self, id: &GameId, on: bool)
     -> impl Future<Output = Result<()>> + Send;
+    fn set_unity_mod_loader(
+        &self,
+        id: &GameId,
+        loader: UnityModLoader,
+    ) -> impl Future<Output = Result<()>> + Send;
     fn set_mod_method(
         &self,
         id: &GameId,

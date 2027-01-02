@@ -506,6 +506,87 @@ fn mods_quick_panel_renders_standalone_and_embedded(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn mods_quick_loader_card_is_context_aware(cx: &mut TestAppContext) {
+    use irori_services_mods::{ModsView, ScriptExtender, UnityLoader, UnityModLoader};
+
+    let _guard = crate::lock_test_settings();
+    let id = GameId::new(Runner::Sideload, "mods-quick-loader-ctx");
+    let (handle, panel) = open_at(1024., 768., cx, move |_, _| ModsQuickPanel::new(id, false));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+
+    // 1. Generic game: neither Script Extender nor Unity loader card is shown.
+    vcx.update(|_, cx| {
+        panel.update(cx, |p, cx| p.set_view_for_test(ModsView::default(), cx));
+    });
+    draw_twice(&mut vcx);
+    assert!(vcx.debug_bounds("mq-loader-card").is_none());
+    assert!(vcx.debug_bounds("mq-script-extender-row").is_none());
+    assert!(vcx.debug_bounds("mq-unity-loader-row").is_none());
+
+    // 2. Bethesda game: Script Extender card only.
+    let bethesda_view = ModsView {
+        script_extender: Some(ScriptExtender {
+            name: "SKSE",
+            loader: "skse64_loader.exe".into(),
+            available: true,
+            in_use: false,
+            steam: false,
+        }),
+        ..Default::default()
+    };
+    vcx.update(|_, cx| {
+        panel.update(cx, |p, cx| p.set_view_for_test(bethesda_view, cx));
+    });
+    draw_twice(&mut vcx);
+    let se_row = vcx
+        .debug_bounds("mq-script-extender-row")
+        .expect("script extender row should render for Bethesda game");
+    assert_bounds_in_viewport("mq-script-extender-row", se_row, 1024., 768.);
+    assert!(vcx.debug_bounds("mq-unity-loader-row").is_none());
+
+    // 3. Unity game: equal-width Off | BepInEx | MelonLoader segmented rail only.
+    let unity_view = ModsView {
+        unity_loader: Some(UnityLoader {
+            active: UnityModLoader::BepInEx,
+            bepinex_installed: true,
+            melonloader_installed: false,
+            bepinex_in_game_dir: true,
+            melonloader_in_game_dir: false,
+        }),
+        ..Default::default()
+    };
+    vcx.update(|_, cx| {
+        panel.update(cx, |p, cx| p.set_view_for_test(unity_view, cx));
+    });
+    draw_twice(&mut vcx);
+    assert!(vcx.debug_bounds("mq-script-extender-row").is_none());
+    let off = vcx
+        .debug_bounds("mq-unity-loader-off")
+        .expect("Off segment");
+    let bep = vcx
+        .debug_bounds("mq-unity-loader-bepinex")
+        .expect("BepInEx segment");
+    let melon = vcx
+        .debug_bounds("mq-unity-loader-melonloader")
+        .expect("MelonLoader segment");
+    for (name, bounds) in [
+        ("mq-unity-loader-off", off),
+        ("mq-unity-loader-bepinex", bep),
+        ("mq-unity-loader-melonloader", melon),
+    ] {
+        assert_bounds_in_viewport(name, bounds, 1024., 768.);
+    }
+    assert!(
+        (f32::from(off.size.width) - f32::from(bep.size.width)).abs() <= 2.0
+            && (f32::from(bep.size.width) - f32::from(melon.size.width)).abs() <= 2.0,
+        "Unity segmented rail options must have equal widths: off={:?} bep={:?} melon={:?}",
+        off.size.width,
+        bep.size.width,
+        melon.size.width
+    );
+}
+
+#[gpui_kit::test]
 fn frame_gen_exposes_installed_anr_without_leaving_the_page(cx: &mut TestAppContext) {
     if !cfg!(target_os = "linux") {
         return;

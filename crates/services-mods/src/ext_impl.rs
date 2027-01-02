@@ -13,7 +13,7 @@ use irori_mods::nexus::{self, NexusUser, NxmLink};
 use irori_mods::thunderstore::{Community, Ecosystem, ModManagerLink, SearchPage};
 use irori_mods::{
     DeployMethod, ModEntry, ModProfile, ModProviderKind, ModSort, ModTool, ModUpdateInfo,
-    StoreModCard, StoreModDetail, StoreSearchPage,
+    StoreModCard, StoreModDetail, StoreSearchPage, UnityModLoader,
 };
 use irori_services::{Backend, LaunchParams};
 
@@ -62,6 +62,9 @@ impl ModsServiceExt for Backend {
     }
     async fn set_script_extender(&self, id: &GameId, on: bool) -> Result<()> {
         Svc(self).set_script_extender(id, on).await
+    }
+    async fn set_unity_mod_loader(&self, id: &GameId, loader: UnityModLoader) -> Result<()> {
+        Svc(self).set_unity_mod_loader(id, loader).await
     }
     async fn set_mod_method(&self, id: &GameId, method: DeployMethod) -> Result<()> {
         Svc(self).set_mod_method(id, method).await

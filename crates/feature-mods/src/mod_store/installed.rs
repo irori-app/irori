@@ -410,6 +410,34 @@ impl ModStoreSection {
         );
     }
 
+    pub(super) fn set_installed_script_extender(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.spawn_game_ok(
+            move |b, gid| async move { b.set_script_extender(&gid, on).await },
+            |this, (), w, cx| this.load_installed(w, cx),
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn set_installed_unity_loader(
+        &mut self,
+        loader: irori_services_mods::UnityModLoader,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.spawn_game_ok(
+            move |b, gid| async move { b.set_unity_mod_loader(&gid, loader).await },
+            |this, (), w, cx| this.load_installed(w, cx),
+            window,
+            cx,
+        );
+    }
+
     pub(super) fn set_installed_deploy_to_root(
         &mut self,
         mod_id: String,

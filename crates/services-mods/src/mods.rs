@@ -52,40 +52,10 @@ pub struct ModsView {
     pub rar_missing: bool,
     /// The command that installs 7-Zip on this system, when known.
     pub seven_zip_command: Option<&'static str>,
-    /// For a Bethesda game: its script extender and whether it is used.
+    /// For a Bethesda / Elder Scrolls / Fallout game: its script extender and whether it is used.
     pub script_extender: Option<ScriptExtender>,
-}
-
-/// A Bethesda game's script extender (SKSE, F4SE…).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScriptExtender {
-    pub name: &'static str,
-    /// Its loader's file name, as the game folder or the mod spells it.
-    pub loader: String,
-    /// The loader is in the game folder or an enabled mod.
-    pub available: bool,
-    /// The game starts through the loader (its `targetExe`).
-    pub in_use: bool,
-    /// Steam starts the game's own program, whatever `targetExe` says.
-    pub steam: bool,
-}
-
-/// The loader `name` as the game folder or an enabled mod spells it, when
-/// either has it at the game folder's root.
-fn find_loader(game_dir: &Path, enabled: &[(String, Vec<String>)], name: &str) -> Option<String> {
-    let in_game = std::fs::read_dir(game_dir).ok().and_then(|entries| {
-        entries
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .find(|n| n.eq_ignore_ascii_case(name))
-    });
-    in_game.or_else(|| {
-        enabled
-            .iter()
-            .flat_map(|(_, files)| files)
-            .find(|f| f.eq_ignore_ascii_case(name))
-            .cloned()
-    })
+    /// For a Unity game: its BepInEx / MelonLoader selection and presence.
+    pub unity_loader: Option<UnityLoader>,
 }
 
 /// An archive install that needs the user's choices first.
@@ -339,6 +309,12 @@ impl Svc<'_> {
                     plugin_sort::plugin_numbers(&lib, &list, &data).ok()
                 })
                 .unwrap_or_default();
+            let script_extender =
+                loaders::detect_script_extender(&game_dir, &enabled, &target_exe, steam);
+            let unity_loader = script_extender
+                .is_none()
+                .then(|| loaders::detect_unity_loader(&game_dir, &lib, &list, &target_exe))
+                .flatten();
             Ok(ModsView {
                 plugin_numbers,
                 conflicts,
@@ -352,18 +328,8 @@ impl Svc<'_> {
                 list,
                 rar_missing: !irori_mods::archive::can_unpack_rar(),
                 seven_zip_command: irori_mods::archive::seven_zip_command(),
-                script_extender: irori_mods::bethesda::detect(&game_dir).map(|game| {
-                    let name = game.extender_loader();
-                    let found = find_loader(&game_dir, &enabled, name);
-                    let target = target_exe.trim().rsplit(['/', '\\']).next().unwrap_or("");
-                    ScriptExtender {
-                        name: game.extender_name(),
-                        available: found.is_some(),
-                        loader: found.unwrap_or_else(|| name.to_string()),
-                        in_use: target.eq_ignore_ascii_case(name),
-                        steam,
-                    }
-                }),
+                script_extender,
+                unity_loader,
             })
         })
         .await?
@@ -390,9 +356,18 @@ impl Svc<'_> {
     }
 
     pub async fn set_mod_enabled(&self, id: &GameId, mod_id: &str, enabled: bool) -> Result<()> {
+        let game_dir = self.game(id).and_then(|g| g.install_path());
+        let lib = ModLibrary::for_game(id);
         self.edit_mods(id, |list| match list.get_mut(mod_id) {
             Some(m) if m.enabled != enabled => {
                 m.enabled = enabled;
+                loaders::sync_unity_loader_after_toggle(
+                    &lib,
+                    game_dir.as_deref(),
+                    list,
+                    Some(mod_id),
+                    enabled,
+                );
                 true
             }
             _ => false,
@@ -402,6 +377,8 @@ impl Svc<'_> {
 
     /// Enable or disable every installed mod atomically in one save and event.
     pub async fn set_all_mods_enabled(&self, id: &GameId, enabled: bool) -> Result<()> {
+        let game_dir = self.game(id).and_then(|g| g.install_path());
+        let lib = ModLibrary::for_game(id);
         self.edit_mods(id, |list| {
             let mut changed = false;
             for m in &mut list.mods {
@@ -409,6 +386,15 @@ impl Svc<'_> {
                     m.enabled = enabled;
                     changed = true;
                 }
+            }
+            if changed {
+                loaders::sync_unity_loader_after_toggle(
+                    &lib,
+                    game_dir.as_deref(),
+                    list,
+                    None,
+                    enabled,
+                );
             }
             changed
         })
@@ -423,47 +409,6 @@ impl Svc<'_> {
             list.mods.iter().map(|m| &m.id).ne(before.iter())
         })
         .await
-    }
-
-    /// Start a Bethesda game through its script extender's loader (its
-    /// `targetExe`), or again through its own program. Turning it off leaves
-    /// a program the user chose themselves alone.
-    pub async fn set_script_extender(&self, id: &GameId, on: bool) -> Result<()> {
-        let (_, game_dir) = self.mod_game_idle(id)?;
-        let lib = ModLibrary::for_game(id);
-        let dir = game_dir.clone();
-        let loader = self
-            .spawn_blocking(move || -> Result<Option<String>> {
-                let Some(game) = irori_mods::bethesda::detect(&dir) else {
-                    return Ok(None);
-                };
-                let list = lib.load()?;
-                let enabled: Vec<(String, Vec<String>)> = list
-                    .mods
-                    .iter()
-                    .filter(|m| m.enabled)
-                    .map(|m| Ok((m.id.clone(), lib.index(&m.id)?)))
-                    .collect::<Result<_>>()?;
-                let name = game.extender_loader();
-                Ok(Some(
-                    find_loader(&dir, &enabled, name).unwrap_or_else(|| name.to_string()),
-                ))
-            })
-            .await??
-            .context("Irori doesn't know a script extender for this game")?;
-        if on {
-            let path = game_dir.join(&loader).to_string_lossy().into_owned();
-            self.settings
-                .set_game_value(id, "targetExe", Some(serde_json::Value::String(path)));
-        } else {
-            let current = self.settings.game(id).target_exe;
-            let file = current.trim().rsplit(['/', '\\']).next().unwrap_or("");
-            if file.eq_ignore_ascii_case(&loader) {
-                self.settings.set_game_value(id, "targetExe", None);
-            }
-        }
-        self.mods_changed(id);
-        Ok(())
     }
 
     pub async fn remove_mod(&self, id: &GameId, mod_id: &str) -> Result<()> {
@@ -1073,67 +1018,6 @@ impl Svc<'_> {
             .await
     }
 
-    /// Before a launch under Wine: prefer the game folder's copy of each
-    /// proxy DLL the enabled mods put beside a program (`winhttp.dll` of
-    /// BepInEx…), merged into the user's own `WINEDLLOVERRIDES`.
-    pub(crate) async fn mods_launch_env(
-        &self,
-        id: &GameId,
-        game: &GameInfo,
-        env: &mut std::collections::BTreeMap<String, String>,
-    ) {
-        if !supports_mods(game) {
-            return;
-        }
-        let Some(game_dir) = game.install_path() else {
-            return;
-        };
-        let lib = ModLibrary::for_game(id);
-        let dlls = self
-            .spawn_blocking(move || {
-                if !lib.root().exists() {
-                    return Ok(Vec::new());
-                }
-                irori_mods::proxy::enabled_proxy_dlls(&lib, &game_dir)
-            })
-            .await;
-        match dlls {
-            Ok(Ok(dlls)) => add_proxy_overrides(&dlls, env),
-            Ok(Err(e)) => tracing::warn!("proxy DLLs of the mods of {id}: {e:#}"),
-            Err(e) => tracing::warn!("proxy DLLs of the mods of {id}: {e:#}"),
-        }
-    }
-
-    /// Sync mod proxy DLLs (`winhttp.dll` for BepInEx, `dinput8.dll`, etc.) into
-    /// a Steam Proton prefix's `user.reg` so Steam games load mods automatically
-    /// without touching Steam Launch Options.
-    async fn sync_steam_mod_proxy_dlls(
-        &self,
-        id: &GameId,
-        lib: &ModLibrary,
-        game_dir: &Path,
-        enable: bool,
-    ) {
-        if id.runner != Runner::Steam || !cfg!(target_os = "linux") {
-            return;
-        }
-        let (lib_c, dir_c) = (lib.clone(), game_dir.to_path_buf());
-        let dlls = self
-            .spawn_blocking(move || irori_mods::proxy::enabled_proxy_dlls(&lib_c, &dir_c))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_default();
-        if dlls.is_empty() {
-            return;
-        }
-        if enable {
-            self.sync_steam_user_reg_hook(id, &dlls, &[]).await;
-        } else {
-            self.sync_steam_user_reg_hook(id, &[], &dlls).await;
-        }
-    }
-
     /// After the game exits: take its mods back out of the game folder.
     pub(crate) async fn restore_mods(&self, id: &GameId, title: &str) {
         let lib = ModLibrary::for_game(id);
@@ -1390,22 +1274,6 @@ fn plugin_record(lib: &ModLibrary) -> PathBuf {
     lib.root().join("bethesda.json")
 }
 
-/// `<dll>=n,b` for each of `dlls` in `WINEDLLOVERRIDES`, replacing only
-/// what the variable said about those DLLs.
-fn add_proxy_overrides(dlls: &[String], env: &mut std::collections::BTreeMap<String, String>) {
-    if dlls.is_empty() {
-        return;
-    }
-    let key = env
-        .keys()
-        .find(|k| k.eq_ignore_ascii_case("WINEDLLOVERRIDES"))
-        .cloned()
-        .unwrap_or_else(|| "WINEDLLOVERRIDES".to_string());
-    let add: Vec<(&str, &str)> = dlls.iter().map(|d| (d.as_str(), "n,b")).collect();
-    let value = irori_runtime::env::add_dll_overrides(env.get(&key).map(String::as_str), &add);
-    env.insert(key, value);
-}
-
 /// Prefix applied to files built by a FOMOD installer: Bethesda FOMODs always
 /// target `Data`, while other games fall back to [`layout::target_prefix_with_mods`]
 /// so loose `.psarc`, Unreal packages, or loader subfolders land in place.
@@ -1417,6 +1285,7 @@ fn fomod_target_prefix(built: &Path, game_dir: &Path, existing_mod_files: &[Stri
 pub mod collection;
 mod deploy_ops;
 mod fomod_helpers;
+mod loaders;
 mod nxm;
 pub mod recomp;
 pub mod tools;
@@ -1428,6 +1297,7 @@ pub use collection::{
     parse_collection_url, pe_version_matches_any,
 };
 use fomod_helpers::{effective_mod_files, enabled_files, enabled_mod_paths, present_files};
+pub use loaders::{ScriptExtender, UnityLoader};
 pub use nxm::can_handle_nxm_links;
 #[cfg(test)]
 use nxm::nxm_windows_command;
