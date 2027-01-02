@@ -35,6 +35,8 @@ pub struct RtssAppTelemetry {
     pub pid: u32,
     pub fps: f32,
     pub frametime_ms: f32,
+    /// Available only on a fresh, PID-bound game reading.
+    pub fps_1_low: Option<f32>,
     pub graphics_api: String,
     pub resolution_w: u32,
     pub resolution_h: u32,
@@ -112,63 +114,10 @@ pub(crate) fn encode_rtss_ansi(text: &str) -> Vec<u8> {
     out
 }
 
-/// Prefix of `RTSS_SHARED_MEMORY_APP_ENTRY` covering PID, graphics API flags,
-/// timing counters, and viewport resolution.
-#[cfg(target_os = "windows")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct RtssAppEntryPrefix {
-    pub dw_process_id: u32,
-    pub sz_name: [u8; 260],
-    pub dw_flags: u32,
-    pub dw_time0: u32,
-    pub dw_time1: u32,
-    pub dw_frames: u32,
-    pub dw_frame_time: u32,
-    pub dw_stat_flags: u32,
-    pub dw_stat_time0: u32,
-    pub dw_stat_time1: u32,
-    pub dw_stat_frames: u32,
-    pub dw_stat_count: u32,
-    pub dw_stat_framerate_min: u32,
-    pub dw_stat_framerate_avg: u32,
-    pub dw_stat_framerate_max: u32,
-    pub dw_osd_x: u32,
-    pub dw_osd_y: u32,
-    pub dw_osd_pixel: u32,
-    pub dw_osd_color: u32,
-    pub dw_osd_frame: u32,
-    pub dw_screen_capture_flags: u32,
-    pub sz_screen_capture_path: [u8; 260],
-    pub dw_osd_bgnd_color: u32,
-    pub dw_video_capture_flags: u32,
-    pub sz_video_capture_path: [u8; 260],
-    pub dw_video_framerate: u32,
-    pub dw_video_framesize: u32,
-    pub dw_video_format: u32,
-    pub dw_video_quality: u32,
-    pub dw_video_capture_threads: u32,
-    pub dw_screen_capture_quality: u32,
-    pub dw_screen_capture_threads: u32,
-    pub dw_audio_capture_flags: u32,
-    pub dw_video_capture_flags_ex: u32,
-    pub dw_audio_capture_flags2: u32,
-    pub dw_stat_frame_time_min: u32,
-    pub dw_stat_frame_time_avg: u32,
-    pub dw_stat_frame_time_max: u32,
-    pub dw_stat_frame_time_count: u32,
-    pub dw_stat_frame_time_buf: [u32; 1024],
-    pub dw_stat_frame_time_buf_pos: u32,
-    pub dw_stat_frame_time_buf_framerate: u32,
-    pub qw_audio_capture_ptt_event_push: i64,
-    pub qw_audio_capture_ptt_event_release: i64,
-    pub qw_audio_capture_ptt_event_push2: i64,
-    pub qw_audio_capture_ptt_event_release2: i64,
-    pub dw_process_affinity_mask: u32,
-    pub dw_process_priority: u32,
-    pub dw_resolution_x: u32,
-    pub dw_resolution_y: u32,
-}
+#[cfg(any(windows, test))]
+mod app;
+#[cfg(windows)]
+pub use app::GameFrameReader;
 
 #[cfg(target_os = "windows")]
 pub(crate) const RTSS_SIGNATURE: u32 = 0x5254_5353; // 'RTSS'
@@ -440,59 +389,33 @@ impl Drop for MappedRtss {
 /// does not match).
 #[cfg(target_os = "windows")]
 pub fn read_active_app_entry(foreground_pid: Option<u32>) -> Option<RtssAppTelemetry> {
-    use windows_sys::Win32::System::Memory::FILE_MAP_READ;
+    read_app(foreground_pid, None)
+}
+
+#[cfg(windows)]
+fn read_app(pid: Option<u32>, tracker: Option<&mut GameFrameReader>) -> Option<RtssAppTelemetry> {
+    use windows_sys::Win32::System::Memory::{
+        FILE_MAP_READ, MEMORY_BASIC_INFORMATION, VirtualQuery,
+    };
 
     let mapped = MappedRtss::open(FILE_MAP_READ).ok()?;
-    let hdr = mapped.header();
-    let count = hdr.dw_app_arr_size.min(256) as usize;
-    let entry_size = hdr.dw_app_entry_size as usize;
-    if entry_size < std::mem::size_of::<RtssAppEntryPrefix>() {
+    let mut region = MEMORY_BASIC_INFORMATION::default();
+    // SAFETY: the mapping stays alive and region is a writable query result.
+    let bytes = unsafe {
+        VirtualQuery(
+            mapped.ptr.cast(),
+            &mut region,
+            size_of::<MEMORY_BASIC_INFORMATION>(),
+        )
+    };
+    if bytes == 0 || region.BaseAddress != mapped.ptr.cast() {
         return None;
     }
-
-    let mut fallback: Option<RtssAppTelemetry> = None;
-    let mut best_time = 0u32;
-
-    for i in 0..count {
-        let offset = (hdr.dw_app_arr_offset as usize) + i * entry_size;
-        // SAFETY: RTSS guarantees `dwAppArrOffset + dwAppArrSize * dwAppEntrySize`
-        // resides within the mapped shared memory section.
-        let entry = unsafe {
-            std::ptr::read_unaligned(mapped.ptr.add(offset).cast::<RtssAppEntryPrefix>())
-        };
-        if entry.dw_process_id == 0 {
-            continue;
-        }
-        let ft_ms = if entry.dw_frame_time > 0 {
-            (entry.dw_frame_time as f32) / 1000.0
-        } else {
-            0.0
-        };
-        let dt_ms = entry.dw_time1.saturating_sub(entry.dw_time0);
-        let fps = if dt_ms > 0 && entry.dw_frames > 0 {
-            (entry.dw_frames as f32) * 1000.0 / (dt_ms as f32)
-        } else if ft_ms > 0.05 {
-            1000.0 / ft_ms
-        } else {
-            0.0
-        };
-        let tel = RtssAppTelemetry {
-            pid: entry.dw_process_id,
-            fps,
-            frametime_ms: ft_ms,
-            graphics_api: decode_rtss_api_label(entry.dw_flags).to_string(),
-            resolution_w: entry.dw_resolution_x,
-            resolution_h: entry.dw_resolution_y,
-        };
-        if foreground_pid == Some(entry.dw_process_id) {
-            return Some(tel);
-        }
-        if entry.dw_time1 >= best_time {
-            best_time = entry.dw_time1;
-            fallback = Some(tel);
-        }
-    }
-    fallback
+    app::select(mapped.header(), region.RegionSize, pid, tracker, |offset| {
+        // SAFETY: select only passes DWORD-aligned offsets inside the checked
+        // application array. A volatile read observes the other process's updates.
+        unsafe { mapped.ptr.add(offset).cast::<u32>().read_volatile() }
+    })
 }
 
 #[cfg(not(target_os = "windows"))]

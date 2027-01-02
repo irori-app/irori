@@ -515,7 +515,13 @@ pub trait BpTuningController {
     fn effective_game_settings(&self, id: &GameId, cx: &App) -> Option<GameSettings>;
     fn sync_mutated_game_settings(&self, id: &GameId, gs: &GameSettings, cx: &mut App);
     fn perf_studio_input(&self, input: GamepadInput, window: &mut Window, cx: &mut App);
-    fn render_perf_studio(&self, c: Colors, m: Metrics, cx: &mut App) -> AnyElement;
+    fn render_perf_studio(
+        &self,
+        c: Colors,
+        m: Metrics,
+        hz: Option<u32>,
+        cx: &mut App,
+    ) -> AnyElement;
 
     // --- HUD Customizer ---
     fn open_hud_customizer(&self, cx: &mut App);

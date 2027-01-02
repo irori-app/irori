@@ -1334,7 +1334,7 @@ impl Render for BigPictureView {
                     .when_some(self.render_editor(c, metrics, window, cx), |d, editor| {
                         d.child(editor)
                     })
-                    .when_some(self.render_overlay(c, metrics, cx), |d, overlay| {
+                    .when_some(self.render_overlay(c, metrics, window, cx), |d, overlay| {
                         d.child(overlay)
                     })
                     .when_some(self.render_osk(c, metrics, cx), |d, osk| d.child(osk)),

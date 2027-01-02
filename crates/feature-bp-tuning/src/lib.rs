@@ -212,6 +212,9 @@ impl BpTuningView {
 
         match overlay {
             Overlay::PerfStudio => {
+                if self.perf_studio.as_ref().is_some_and(|s| s.preview_only) {
+                    return Some(vec![back()]);
+                }
                 let mut out = vec![select()];
                 if self
                     .perf_studio
@@ -526,9 +529,15 @@ impl BpTuningController for BpTuningHandle {
             .update(cx, |this, cx| this.perf_studio_input(input, window, cx));
     }
 
-    fn render_perf_studio(&self, c: Colors, m: Metrics, cx: &mut App) -> AnyElement {
+    fn render_perf_studio(
+        &self,
+        c: Colors,
+        m: Metrics,
+        hz: Option<u32>,
+        cx: &mut App,
+    ) -> AnyElement {
         self.0
-            .update(cx, |this, cx| this.render_perf_studio(c, m, cx))
+            .update(cx, |this, cx| this.render_perf_studio(c, m, hz, cx))
     }
 
     fn open_hud_customizer(&self, cx: &mut App) {

@@ -108,6 +108,14 @@ impl BpTuningView {
         });
         state._load_task = Some(cx.spawn(async move |this, cx| {
             let Ok((vk_status, fg_status, game_settings)) = task.await else {
+                if let Err(err) = this.update(cx, |this, cx| {
+                    if let Some(st) = this.perf_studio.as_mut() {
+                        st.layer_check = Some(false);
+                        cx.notify();
+                    }
+                }) {
+                    tracing::debug!(?err, "studio closed before availability check finished");
+                }
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -121,7 +129,10 @@ impl BpTuningView {
                     return;
                 }
                 st.vkbasalt_status = vk_status;
-                st.frame_gen_status = fg_status;
+                st.layer_check = Some(fg_status.is_some());
+                if let Some(status) = fg_status {
+                    st.frame_gen_status = status;
+                }
                 if let Some(gs) = game_settings
                     && st.game_settings.is_none()
                 {
@@ -186,6 +197,10 @@ impl BpTuningView {
                     {
                         rows.push(PerfRow::HudPosition);
                     }
+                    rows.push(PerfRow::BgAlpha);
+                    if irori_settings_schema::HudBackend::current().uses_rich_profile() {
+                        rows.push(PerfRow::HudTextColor);
+                    }
                     rows.push(PerfRow::HudOrientation);
                     if !cfg!(target_os = "windows") {
                         rows.push(PerfRow::FpsLimit);
@@ -196,14 +211,9 @@ impl BpTuningView {
                     }
                     rows.extend([
                         PerfRow::FontScale,
-                        PerfRow::BgAlpha,
                         PerfRow::MetricFps,
                         PerfRow::MetricFrametimeGraph,
-                        PerfRow::MetricFps1Low,
-                        PerfRow::MetricGpu,
-                        PerfRow::MetricCpu,
-                        PerfRow::MetricRam,
-                        PerfRow::MetricBattery,
+                        PerfRow::HudCustomize,
                     ]);
                 }
                 rows
@@ -211,6 +221,20 @@ impl BpTuningView {
             PerfTab::FrameGen => {
                 if cfg!(target_os = "linux") {
                     rows.extend(frame_gen_rows(&snap.lsfg, &snap.afmf, &st.frame_gen_status));
+                    if st.layer_check != Some(true) {
+                        rows.retain(|row| !matches!(row, PerfRow::FgInstall(_)));
+                    }
+                    if snap.lsfg.enabled || snap.afmf.enabled {
+                        let ix = rows
+                            .iter()
+                            .position(|r| {
+                                matches!(r, PerfRow::LsfgMultiplier | PerfRow::MakoTargetFps)
+                            })
+                            .or_else(|| rows.iter().position(|r| matches!(r, PerfRow::FgMethod)));
+                        if let Some(ix) = ix {
+                            rows.insert(ix + 1, PerfRow::SampleFps);
+                        }
+                    }
                 }
                 rows
             }
@@ -469,7 +493,7 @@ impl BpTuningView {
     pub(crate) fn perf_studio_input(
         &mut self,
         input: GamepadInput,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self
@@ -505,6 +529,30 @@ impl BpTuningView {
             cx.notify();
             return;
         }
+        if input == GamepadInput::NextTrigger
+            || self.perf_studio.as_ref().is_some_and(|s| s.preview_only)
+        {
+            if let Some(st) = self.perf_studio.as_ref()
+                && matches!(input, GamepadInput::Up | GamepadInput::Down)
+            {
+                let handle = &st.preview_scroll;
+                let step = window.rem_size() * if input == GamepadInput::Down { -5. } else { 5. };
+                let mut offset = handle.offset();
+                offset.y = (offset.y + step).clamp(-handle.max_offset().y, Default::default());
+                handle.set_offset(offset);
+                cx.notify();
+            }
+            if matches!(
+                input,
+                GamepadInput::NextTrigger
+                    | GamepadInput::Back
+                    | GamepadInput::Menu
+                    | GamepadInput::Confirm
+            ) {
+                self.toggle_perf_preview(cx);
+            }
+            return;
+        }
         let rows = self.perf_studio_rows(cx);
         let last = rows.len().saturating_sub(1);
         match input {
@@ -530,6 +578,27 @@ impl BpTuningView {
                         (st.ix + 1).min(last)
                     };
                     st.scroll.scroll_to_item(st.ix);
+                }
+            }
+            GamepadInput::Left | GamepadInput::Right => {
+                let ix = self.perf_studio.as_ref().map_or(0, |s| s.ix).min(last);
+                if let Some(
+                    row @ (PerfRow::HudPreset
+                    | PerfRow::HudPosition
+                    | PerfRow::HudTextColor
+                    | PerfRow::BgAlpha
+                    | PerfRow::LsfgModel
+                    | PerfRow::LsfgMultiplier
+                    | PerfRow::LsfgFlowScale
+                    | PerfRow::MakoTargetFps
+                    | PerfRow::SampleFps),
+                ) = rows.get(ix)
+                {
+                    self.perf_studio_apply_row(
+                        row.clone(),
+                        if input == GamepadInput::Right { 1 } else { -1 },
+                        cx,
+                    );
                 }
             }
             GamepadInput::Confirm => {

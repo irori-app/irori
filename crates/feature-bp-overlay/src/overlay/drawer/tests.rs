@@ -10,6 +10,10 @@ use irori_settings_schema::settings::OverlaySide;
 use super::state::OskPurpose;
 use super::*;
 
+mod performance;
+mod v4;
+mod v5;
+
 struct TestDrawerHarness {
     handle: gpui_kit::WindowHandle<OverlayDrawerView>,
     lease_events: Rc<RefCell<Vec<InputOwner>>>,
@@ -159,7 +163,7 @@ fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppCon
             assert_eq!(v.stack.current(), DrawerPane::Root(DrawerTab::Performance));
             v.step_perf_row(&DrawerRow::PerfFpsLimit, 1, cx);
             assert!(
-                !v.restart_needed,
+                !v.restart_needed(),
                 "live MangoHud FPS cap must not require restart"
             );
         })
@@ -172,7 +176,7 @@ fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppCon
             assert_eq!(v.stack.current(), DrawerPane::OptiScaler);
             v.step_perf_row(&DrawerRow::OptiReflex, 1, cx);
             assert!(
-                v.restart_needed,
+                v.restart_needed(),
                 "OptiScaler change must light up Save & Restart"
             );
             let items = v.current_items(cx);
@@ -281,7 +285,7 @@ fn session_has_safe_first_action_and_preserves_focus_across_pin_edits(cx: &mut T
     let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
     handle
         .update(cx, |view, _, cx| {
-            view.favorites = Favorite::from_saved(None);
+            view.favorites = vec![Favorite::Fps, Favorite::Hud, Favorite::Volume];
             view.live.hud = Some(MangoState {
                 limits: true,
                 visible: false,
@@ -296,20 +300,23 @@ fn session_has_safe_first_action_and_preserves_focus_across_pin_edits(cx: &mut T
                 .current_items(cx)
                 .into_iter()
                 .map(|item| item.row)
-                .take(5)
+                .take(3)
                 .collect::<Vec<_>>();
             assert_eq!(
                 rows,
                 [
                     DrawerRow::Resume,
-                    DrawerRow::SessionFps,
-                    DrawerRow::SessionHud,
-                    DrawerRow::GameVolume,
-                    DrawerRow::OpenCaptures
+                    DrawerRow::QuickBar,
+                    DrawerRow::Panel(panel::Control::Open)
                 ]
             );
             assert_eq!(view.focused_item(cx), Some(DrawerRow::Resume));
+            assert_eq!(
+                view.visible_pins(),
+                [Favorite::Fps, Favorite::Hud, Favorite::Volume]
+            );
             view.open_trial(cx);
+            view.on_gamepad_input(GamepadInput::Down, cx);
             view.on_gamepad_input(GamepadInput::Right, cx);
             view.on_gamepad_input(GamepadInput::Down, cx);
             view.on_gamepad_input(GamepadInput::Confirm, cx);
@@ -325,12 +332,7 @@ fn session_has_safe_first_action_and_preserves_focus_across_pin_edits(cx: &mut T
             assert!(!view.trial_allowed());
             view.gamescope_live.available = false;
             view.game_audio.game = None;
-            assert!(
-                !view
-                    .current_items(cx)
-                    .iter()
-                    .any(|i| matches!(i.row, DrawerRow::GameVolume | DrawerRow::SystemVolume))
-            );
+            assert!(!view.visible_pins().contains(&Favorite::Volume));
             view.activate_row(DrawerRow::EditFavorites, cx);
             view.on_gamepad_input(GamepadInput::Right, cx);
             assert_eq!(
@@ -401,7 +403,7 @@ fn gamescope_live_controls_render_and_update_without_requiring_restart(cx: &mut 
             confirmed.scaling_filter = GamescopeScalingFilter::Fsr;
             v.accept_gamescope(confirmed, cx);
             assert_eq!(v.gamescope_live.scaling_filter, GamescopeScalingFilter::Fsr);
-            assert!(!v.restart_needed);
+            assert!(!v.restart_needed());
             assert!(
                 v.current_items(cx)
                     .iter()
@@ -420,7 +422,7 @@ fn gamescope_live_controls_render_and_update_without_requiring_restart(cx: &mut 
             confirmed.allow_tearing = true;
             v.accept_gamescope(confirmed.clone(), cx);
             assert_eq!(v.gamescope_live, confirmed);
-            assert!(!v.restart_needed);
+            assert!(!v.restart_needed());
         })
         .unwrap();
 
@@ -762,6 +764,8 @@ fn end_game_and_restart_open_with_cancel_selected(cx: &mut TestAppContext) {
     let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
     handle
         .update(cx, |v, _, cx| {
+            v.game_settings.vkbasalt.enabled = !v.game_settings.vkbasalt.enabled;
+            assert!(v.can_restart());
             for row in [
                 DrawerRow::StopGame,
                 DrawerRow::SaveAndRestart(v.game_id.clone()),
@@ -863,7 +867,7 @@ fn hud_toggle_warns_when_steam_launch_options_or_session_lack_mangohud(cx: &mut 
                 "enabling HUD without Steam Launch Options must surface a warning"
             );
             assert!(
-                !v.restart_needed,
+                !v.restart_needed(),
                 "Steam Launch Options cannot be applied by Save & Restart alone"
             );
             cx.notify();
@@ -909,11 +913,10 @@ fn hud_toggle_warns_when_steam_launch_options_or_session_lack_mangohud(cx: &mut 
             v.steam_hud = SteamHudProbe::NotApplicable;
             v.session_launched = true;
             v.hud_active_at_open = false;
-            v.restart_needed = false;
             v.game_settings.show_mangohud = false;
             v.status_banner = None;
             v.step_perf_row(&DrawerRow::PerfHudToggle, 1, cx);
-            assert!(v.restart_needed);
+            assert!(v.restart_needed());
             assert!(v.status_banner.as_ref().is_some_and(|(_, err)| *err));
             assert!(
                 v.current_items(cx)

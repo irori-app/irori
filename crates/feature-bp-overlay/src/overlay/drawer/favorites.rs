@@ -13,16 +13,32 @@ pub enum Favorite {
     Volume,
     Brightness,
     Captures,
+    HudSettings,
+    FrameGen,
+    Audio,
+    Mic,
+    Display,
+    Controller,
+    Profile,
+    Power,
 }
 
-const MAX_FAVORITES: usize = 3;
+const MAX_FAVORITES: usize = 5;
 impl Favorite {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 13] = [
         Self::Fps,
         Self::Hud,
         Self::Volume,
         Self::Brightness,
         Self::Captures,
+        Self::HudSettings,
+        Self::FrameGen,
+        Self::Audio,
+        Self::Mic,
+        Self::Display,
+        Self::Controller,
+        Self::Profile,
+        Self::Power,
     ];
 
     pub(super) fn key(self) -> &'static str {
@@ -32,22 +48,48 @@ impl Favorite {
             Self::Volume => "volume",
             Self::Brightness => "brightness",
             Self::Captures => "capture",
+            Self::HudSettings => "hud-settings",
+            Self::FrameGen => "frame-gen",
+            Self::Audio => "audio",
+            Self::Mic => "mic",
+            Self::Display => "display",
+            Self::Controller => "controller",
+            Self::Profile => "profile",
+            Self::Power => "power",
         }
     }
 
     pub(super) fn label(self) -> SharedString {
         match self {
             Self::Fps => t("bigpicture.overlay.drawer.session_cap"),
-            Self::Hud => SharedString::new_static("MangoHud"),
+            Self::Hud => super::panel::external(),
             Self::Volume => t("bigpicture.overlay.drawer.game_volume"),
             Self::Brightness => t("bigpicture.system.brightness"),
+            Self::HudSettings => t("bigpicture.perf.tab.hud"),
+            Self::FrameGen => t("bigpicture.perf.tab.framegen"),
+            Self::Audio => t("bigpicture.quick.tab.audio"),
+            Self::Mic => t("bigpicture.overlay.drawer.microphone"),
+            Self::Display => t("bigpicture.overlay.drawer.tab.system"),
+            Self::Controller => t("bigpicture.quick.tab.controllers"),
+            Self::Power => t("bigpicture.dock.power"),
+            Self::Profile => t("bigpicture.overlay.drawer.quick_trial"),
             Self::Captures => t("bigpicture.overlay.drawer.captures"),
         }
     }
 
     pub(super) fn from_saved(settings: Option<&[String]>) -> Vec<Self> {
         let Some(keys) = settings else {
-            return vec![Self::Fps, Self::Hud, Self::Volume];
+            return vec![
+                Self::Hud,
+                Self::Fps,
+                if cfg!(target_os = "linux") {
+                    Self::FrameGen
+                } else {
+                    Self::Profile
+                },
+                Self::Audio,
+                Self::Captures,
+            ];
         };
         let mut pins = Vec::new();
         for key in keys {
@@ -88,32 +130,21 @@ impl OverlayDrawerView {
     pub(super) fn favorite_items(&self) -> Vec<DrawerItem> {
         self.favorites
             .iter()
-            .chain(Favorite::ALL.iter().filter(|f| !self.favorites.contains(f)))
+            .chain(Favorite::ALL.iter().filter(|f| {
+                !self.favorites.contains(f)
+                    && (cfg!(target_os = "linux")
+                        || !matches!(f, Favorite::FrameGen | Favorite::Power))
+            }))
             .map(|&f| DrawerItem::plain(DrawerRow::Favorite(f)))
             .collect()
     }
 
-    pub(super) fn session_shortcuts(&self) -> Vec<DrawerItem> {
-        let live = self.live_items();
-        self.favorites
-            .iter()
-            .filter_map(|f| {
-                Some(DrawerItem::plain(match f {
-                    Favorite::Fps => live
-                        .iter()
-                        .find(|item| {
-                            matches!(item.row, DrawerRow::SessionFps | DrawerRow::GsFpsLimit)
-                        })?
-                        .row
-                        .clone(),
-                    Favorite::Hud if self.live.hud.is_some() => DrawerRow::SessionHud,
-                    Favorite::Volume if self.game_audio.game.is_some() => DrawerRow::GameVolume,
-                    Favorite::Brightness if self.brightness.is_some() => DrawerRow::Brightness,
-                    Favorite::Captures => DrawerRow::OpenCaptures,
-                    _ => return None,
-                }))
-            })
-            .collect()
+    pub(super) fn save_pins(&self, cx: &mut Context<Self>) {
+        let game = self.game_id.key();
+        let keys = self.favorites.iter().map(|f| f.key().to_owned()).collect();
+        irori_ui_dialogs::controller_ui::overlay_shortcuts::save_overlay(cx, move |overlay| {
+            overlay.game_favorites.insert(game, keys);
+        });
     }
 
     pub(super) fn edit_favorite(
@@ -123,10 +154,7 @@ impl OverlayDrawerView {
         cx: &mut Context<Self>,
     ) {
         if favorite.edit(&mut self.favorites, step) {
-            let keys = self.favorites.iter().map(|f| f.key().to_string()).collect();
-            irori_ui_dialogs::controller_ui::overlay_shortcuts::save_overlay(cx, |overlay| {
-                overlay.favorites = Some(keys);
-            });
+            self.save_pins(cx);
             self.restore_focus(Some(DrawerRow::Favorite(favorite)), cx);
             cx.notify();
         } else if step == 0 {
@@ -173,8 +201,8 @@ mod tests {
 
     #[test]
     fn favorites_survive_reorder_removal_and_adding_the_first_pin() {
-        let mut pins = Favorite::from_saved(None);
-        assert!(!Captures.edit(&mut pins, 0));
+        let mut pins = vec![Fps, Hud, Volume];
+        assert!(!Brightness.edit(&mut Favorite::from_saved(None), 0));
         assert!(Volume.edit(&mut pins, 1));
         assert_eq!(pins, [Volume, Hud, Fps]);
         assert!(Hud.edit(&mut pins, 0));
@@ -193,6 +221,9 @@ mod tests {
     #[test]
     fn stale_and_repeated_pins_do_not_duplicate_menu_actions() {
         let keys = ["missing", "hud", "hud", "fps", "capture", "volume"].map(str::to_owned);
-        assert_eq!(Favorite::from_saved(Some(&keys)), [Hud, Fps, Captures]);
+        assert_eq!(
+            Favorite::from_saved(Some(&keys)),
+            [Hud, Fps, Captures, Volume]
+        );
     }
 }

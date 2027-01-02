@@ -28,8 +28,8 @@ pub(crate) use irori_ui_bigpicture::types::{
 pub(crate) use irori_ui_dialogs::perf::perf_domain::{
     AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
     HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS, HUD_PRESETS_ALL as STUDIO_HUD_PRESETS,
-    LSFG_MULTIPLIERS, MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode,
-    active_opti_fsr4, apply_opti_fsr4, fps_cap_options, step_bg_alpha, step_flow_scale,
+    MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode, active_opti_fsr4,
+    apply_opti_fsr4, fps_cap_options, frame_multipliers, step_bg_alpha, step_flow_scale,
     step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
     step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
     step_perf_fps_limit as step_studio_fps_limit, step_slice, step_str_slice, step_vsync,
@@ -44,6 +44,10 @@ pub fn perf_conflicts(snap: &actions::PerfSnapshot, st: &PerfStudioState) -> Vec
 
 /// Live state for `Overlay::PerfStudio`.
 pub struct PerfStudioState {
+    pub(crate) sample_fps: u32,
+    pub(crate) preview_only: bool,
+    pub(crate) preview_scroll: ScrollHandle,
+    pub(crate) layer_check: Option<bool>,
     pub tab: PerfTab,
     pub ix: usize,
     pub scope: PerfScope,
@@ -100,6 +104,70 @@ pub struct PerfStudioState {
 }
 
 impl PerfStudioState {
+    pub(crate) fn readiness(
+        &self,
+        snap: &actions::PerfSnapshot,
+    ) -> irori_ui_bigpicture::performance::Readiness {
+        self.method_readiness(
+            irori_ui_dialogs::perf::perf_domain::active_frame_gen_method(
+                &snap.lsfg,
+                &snap.afmf,
+                snap.smooth_motion,
+            ),
+        )
+    }
+
+    fn method_readiness(
+        &self,
+        method: FrameGenMethod,
+    ) -> irori_ui_bigpicture::performance::Readiness {
+        irori_ui_bigpicture::performance::Readiness::for_method(
+            method,
+            (self.layer_check == Some(true)).then_some(&self.frame_gen_status),
+            self.layer_check.is_none() || self.busy_fg.is_some(),
+        )
+    }
+
+    pub(crate) fn restart_available(&self, cx: &gpui_kit::App) -> bool {
+        use irori_services_media_tuning::{
+            performance::launch_performance, tuning_controller::restart_target_game,
+        };
+        use irori_ui_bigpicture::performance::Readiness;
+        let backend = irori_ui::backend(cx);
+        let Some(id) = restart_target_game(self.scope.game_id(), &backend.running_games()) else {
+            return false;
+        };
+        let Some(launch) = launch_performance(&backend, &id) else {
+            return false;
+        };
+        // A single game can inherit edits from the global editor. Respect its
+        // cached overrides and never read a settings file during rendering.
+        let effective;
+        let gs = if self.scope.game_id().is_some() {
+            let Some(gs) = self.game_settings.as_ref() else {
+                return false;
+            };
+            gs
+        } else {
+            let defaults = &irori_ui::models(cx).settings.read(cx).app.game;
+            if let Some(overrides) = backend.settings.cached_overrides(&id) {
+                effective = overrides.apply(defaults);
+                &effective
+            } else {
+                defaults
+            }
+        };
+        launch.other_changed(gs)
+            || (launch.generator_changed(gs)
+                && self.method_readiness(
+                    irori_ui_dialogs::perf::perf_domain::active_frame_gen_method(
+                        &gs.lsfg,
+                        &gs.afmf,
+                        gs.smooth_motion,
+                    ),
+                ) == Readiness::Ready)
+    }
+
     pub(crate) fn new(
         tab: PerfTab,
         scope: PerfScope,
@@ -108,6 +176,10 @@ impl PerfStudioState {
     ) -> Self {
         Self {
             tab,
+            sample_fps: 30,
+            preview_only: false,
+            preview_scroll: ScrollHandle::new(),
+            layer_check: None,
             ix: 0,
             scope,
             candidate_game,
@@ -164,11 +236,7 @@ impl PerfStudioState {
     }
 }
 
-pub(crate) const LSFG_MODELS: [&str; 3] = [
-    "",
-    irori_settings_schema::LSFG_MODEL_4_0,
-    irori_settings_schema::LSFG_MODEL_3_1,
-];
+pub(crate) use irori_ui_bigpicture::performance::LSFG_MODELS;
 
 pub(crate) const LSFG_COLOR_SPACES: [&str; 4] = [
     "",
@@ -205,7 +273,9 @@ pub(crate) fn frame_gen_rows(
         FrameGenMethod::Mako => {
             rows.push(PerfRow::MakoAdaptive);
             if lsfg.adaptive_mode {
-                rows.push(PerfRow::MakoTargetFps);
+                if !lsfg.adaptive_target_refresh_rate {
+                    rows.push(PerfRow::MakoTargetFps);
+                }
             } else {
                 rows.push(PerfRow::LsfgMultiplier);
             }

@@ -1,41 +1,39 @@
-//! Contextual right-hand live preview, Steam/non-Steam launch integration card,
+//! Contextual performance previews, Steam/non-Steam launch integration card,
 //! and tool-status column for `Overlay::PerfStudio`.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, IntoElement, ParentElement as _, SharedString, Styled as _, div, rems};
-use irori_services::frame_gen::FrameGenToolStatus;
+use gpui_kit::{App, InteractiveElement as _, StatefulInteractiveElement as _};
 use irori_services_media_tuning::vkbasalt_packs::VkBasaltStatus;
 use irori_ui::i18n::t;
 
 use super::actions::PerfSnapshot;
 use super::rows::{
     fps_or_uncapped, gamescope_resolution_label, on_off_label, opti_lflex_label, opti_reflex_label,
-    upscaler_label, vsync_label,
+    upscaler_label,
 };
 use super::steam_sync::SteamSyncStatus;
-use super::{
-    FrameGenMethod, OptiFsr4Mode, PerfScope, PerfStudioState, PerfTab, active_frame_gen_method,
-    active_opti_fsr4,
-};
+use super::{FrameGenMethod, OptiFsr4Mode, PerfScope, PerfStudioState, PerfTab, active_opti_fsr4};
 use irori_ui_bigpicture::Colors;
-use irori_ui_bigpicture::row_helpers::{bp_muted, bp_muted_xs, bp_v_box};
+use irori_ui_bigpicture::row_helpers::{bp_h_box, bp_muted, bp_muted_xs, bp_v_box};
 use irori_ui_bigpicture::tab_rail::{bp_bordered_pill, bp_icon_cap};
 
-mod hud_stage;
-
-pub(crate) use hud_stage::render_hud_preview_stage;
+pub(crate) use irori_ui_bigpicture::performance::render_hud_preview_stage;
 
 pub(crate) fn render_perf_preview(
     st: &PerfStudioState,
     snap: &PerfSnapshot,
     c: Colors,
+    hz: Option<u32>,
+    hint: Option<SharedString>,
+    cx: &mut App,
 ) -> AnyElement {
     let is_dark = c.background.l < 0.5;
     let body = match st.tab {
-        PerfTab::Hud => render_hud_preview(st, snap, c, is_dark),
-        PerfTab::FrameGen => render_framegen_preview(snap, &st.frame_gen_status, c, is_dark),
+        PerfTab::Hud => render_hud_preview(st, snap, c, is_dark, cx),
+        PerfTab::FrameGen => render_framegen_preview(st, snap, c, is_dark, hz, cx),
         PerfTab::PostFx => render_postfx_preview(snap, &st.vkbasalt_status, c, is_dark),
         PerfTab::Upscaling => {
             render_upscaling_preview(snap, &st.scope, st.optiscaler_installed, c, is_dark)
@@ -49,17 +47,42 @@ pub(crate) fn render_perf_preview(
             is_dark,
         ),
     };
+    let warning = (st.tab == PerfTab::FrameGen)
+        .then(|| st.readiness(snap).warning())
+        .flatten();
+    let integration = st.tab != PerfTab::FrameGen
+        || (warning.is_none() && (snap.lsfg.enabled || snap.afmf.enabled || snap.smooth_motion));
     bp_v_box(
         0.95,
         c.background.opacity(if is_dark { 0.42 } else { 0.65 }),
         c.foreground.opacity(0.09),
     )
+    .id("bp-preview-details")
+    .track_scroll(&st.preview_scroll)
     .h_full()
-    .p_4()
+    .overflow_y_scroll()
+    .p_3()
     .gap_3()
     .justify_between()
-    .child(v_flex().w_full().min_w_0().gap_3().child(body))
-    .child(render_launch_integration_card(st, c, is_dark))
+    .child(
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_3()
+            .when_some(warning, |d, text| d.child(requirement(text, c)))
+            .child(body)
+            .when_some(hint, |d, text| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(c.foreground.opacity(0.86))
+                        .child(text),
+                )
+            }),
+    )
+    .when(integration, |d| {
+        d.child(render_launch_integration_card(st, c, is_dark))
+    })
     .into_any_element()
 }
 
@@ -157,20 +180,14 @@ fn render_hud_preview(
     snap: &PerfSnapshot,
     c: Colors,
     is_dark: bool,
+    cx: &mut App,
 ) -> AnyElement {
-    let p = &snap.hud_profile;
-    let summary_rows: Vec<(SharedString, SharedString)> = if cfg!(target_os = "windows") {
-        let (rtss_label, _, _, _) = super::rows::rtss_status_card_copy(&st.rtss_status);
-        vec![("RTSS".into(), rtss_label)]
-    } else {
-        vec![
-            (
-                t("bigpicture.perf.fps_limit"),
-                fps_or_uncapped(p.fps_limit.unwrap_or(0)),
-            ),
-            ("VSync".into(), vsync_label(p.vsync)),
-        ]
-    };
+    let profile = &snap.hud_profile;
+    let count = super::hud_customizer::active_hud_metric_count(profile);
+    let metrics = irori_ui::i18n::t_args(
+        "bigpicture.perf.hud_metric_count",
+        &[("count", &count.to_string())],
+    );
     v_flex()
         .gap_3()
         .child(bp_icon_cap(
@@ -178,21 +195,44 @@ fn render_hud_preview(
             t("bigpicture.perf.preview"),
             c,
         ))
-        .child(render_hud_preview_stage(snap, c, is_dark, 12.5))
-        .child(kv_list(summary_rows, c, is_dark))
-        .child(bp_muted_xs(t("bigpicture.perf.live_reload_note"), c))
+        .child(render_hud_preview_stage(
+            snap,
+            c,
+            st.scope.game_id(),
+            if st.preview_only { 18. } else { 15.0 },
+            cx,
+        ))
+        .when(snap.hud_enabled, |d| {
+            d.child(pill_kv(
+                super::hud_preset_label(profile.preset),
+                metrics,
+                c,
+                is_dark,
+            ))
+        })
+        .when(cfg!(target_os = "windows"), |d| {
+            let (label, ..) = super::rows::rtss_status_card_copy(&st.rtss_status);
+            d.child(pill_kv("RTSS", label, c, is_dark))
+        })
         .into_any_element()
 }
 
 fn render_framegen_preview(
+    st: &PerfStudioState,
     snap: &PerfSnapshot,
-    status: &FrameGenToolStatus,
     c: Colors,
     is_dark: bool,
+    hz: Option<u32>,
+    cx: &mut App,
 ) -> AnyElement {
-    let method = active_frame_gen_method(&snap.lsfg, &snap.afmf);
+    let status = &st.frame_gen_status;
+    let method = irori_ui_dialogs::perf::perf_domain::active_frame_gen_method(
+        &snap.lsfg,
+        &snap.afmf,
+        snap.smooth_motion,
+    );
     let summary: SharedString = match method {
-        FrameGenMethod::Off => t("bigpicture.toggle.off"),
+        FrameGenMethod::Off => t("bigpicture.perf.inactive"),
         FrameGenMethod::LsfgVk => {
             let flow = if snap.lsfg.flow_scale == 0 {
                 100
@@ -205,16 +245,21 @@ fn render_framegen_preview(
                 ""
             };
             format!(
-                "LSFG-VK · {}x · {}%{hdr_suffix}",
-                snap.lsfg.multiplier.max(2),
+                "LSFG-VK · {}× · {}%{hdr_suffix}",
+                snap.lsfg.multiplier.clamp(2, 20),
                 flow
             )
             .into()
         }
-        FrameGenMethod::Mako if snap.lsfg.adaptive_mode => {
-            format!("MAKO · {} FPS", snap.lsfg.target_fps.max(60)).into()
+        FrameGenMethod::Mako
+            if snap.lsfg.adaptive_mode && snap.lsfg.adaptive_target_refresh_rate =>
+        {
+            format!("MAKO · {}", t("bigpicture.perf.auto")).into()
         }
-        FrameGenMethod::Mako => format!("MAKO · {}x", snap.lsfg.multiplier.max(2)).into(),
+        FrameGenMethod::Mako if snap.lsfg.adaptive_mode => {
+            format!("MAKO · {} FPS", snap.lsfg.target_fps.clamp(30, 480)).into()
+        }
+        FrameGenMethod::Mako => format!("MAKO · {}×", snap.lsfg.multiplier.clamp(2, 5)).into(),
         FrameGenMethod::Afmf => "AFMF".into(),
         FrameGenMethod::SmoothMotion => "Smooth Motion".into(),
     };
@@ -236,53 +281,63 @@ fn render_framegen_preview(
 
     v_flex()
         .gap_3()
-        .child(bp_icon_cap(
-            IconName::Scaling,
-            t("bigpicture.perf.pipeline"),
-            c,
-        ))
+        .when(st.preview_only || method != FrameGenMethod::Off, |d| {
+            d.child(irori_ui_bigpicture::performance::frame_stage(
+                st.scope.game_id(),
+                snap,
+                st.sample_fps,
+                hz,
+                c,
+                cx,
+            ))
+        })
+        .when(
+            method != FrameGenMethod::Off && st.readiness(snap).warning().is_none(),
+            |d| d.child(bp_muted_xs(t("bigpicture.perf.next_launch_note"), c)),
+        )
         .child(
             v_flex()
                 .gap_1p5()
                 .child(pill_kv(t("bigpicture.perf.method"), summary, c, is_dark))
                 .children(scaling_badge),
         )
-        .child(bp_icon_cap(
-            IconName::Layers,
-            t("bigpicture.perf.layers"),
-            c,
-        ))
-        .children(
-            [
-                (
-                    status
-                        .lsfg_vk_version
-                        .as_deref()
-                        .map(|v| format!("LSFG-VK v{v}"))
-                        .unwrap_or_else(|| "LSFG-VK".to_string()),
-                    status.lsfg_vk_installed,
-                ),
-                (
-                    status
-                        .mako_version
-                        .as_deref()
-                        .map(|v| format!("MAKO v{v}"))
-                        .unwrap_or_else(|| "MAKO".to_string()),
-                    status.mako_installed,
-                ),
-                (
-                    status
-                        .afmf_version
-                        .as_deref()
-                        .map(|v| format!("AFMF v{v}"))
-                        .unwrap_or_else(|| "AFMF".to_string()),
-                    status.afmf_installed,
-                ),
-            ]
-            .into_iter()
-            .map(|(name, ok)| tool_status_row(&name, ok, c, is_dark)),
-        )
-        .child(bp_muted_xs(t("bigpicture.perf.next_launch_note"), c))
+        .when(st.preview_only && st.layer_check == Some(true), |d| {
+            d.child(bp_icon_cap(
+                IconName::Layers,
+                t("bigpicture.perf.layers"),
+                c,
+            ))
+            .children(
+                [
+                    (
+                        status
+                            .lsfg_vk_version
+                            .as_deref()
+                            .map(|v| format!("LSFG-VK v{v}"))
+                            .unwrap_or_else(|| "LSFG-VK".to_string()),
+                        status.lsfg_vk_installed,
+                    ),
+                    (
+                        status
+                            .mako_version
+                            .as_deref()
+                            .map(|v| format!("MAKO v{v}"))
+                            .unwrap_or_else(|| "MAKO".to_string()),
+                        status.mako_installed,
+                    ),
+                    (
+                        status
+                            .afmf_version
+                            .as_deref()
+                            .map(|v| format!("AFMF v{v}"))
+                            .unwrap_or_else(|| "AFMF".to_string()),
+                        status.afmf_installed,
+                    ),
+                ]
+                .into_iter()
+                .map(|(name, ok)| tool_status_row(&name, ok, c, is_dark)),
+            )
+        })
         .into_any_element()
 }
 
@@ -590,4 +645,62 @@ fn pill_kv(
         .text_sm()
         .child(div().text_color(c.muted_foreground).child(k.into()))
         .child(div().font_semibold().text_color(c.foreground).child(v))
+}
+
+fn requirement(text: SharedString, c: Colors) -> impl IntoElement + use<> {
+    bp_h_box(0.65, c.primary.opacity(0.10), c.primary.opacity(0.36))
+        .px_3()
+        .py_2()
+        .gap_2()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .small()
+                .text_color(c.primary),
+        )
+        .child(div().flex_1().text_sm().font_semibold().child(text))
+}
+
+pub(super) fn compact_summary(
+    st: &PerfStudioState,
+    snap: &PerfSnapshot,
+    hz: Option<u32>,
+    c: Colors,
+) -> AnyElement {
+    use irori_ui_dialogs::perf::frame_preview::FramePreview;
+    let summary = match st.tab {
+        PerfTab::FrameGen => {
+            if let Some(warning) = st.readiness(snap).warning() {
+                return requirement(warning, c).into_any_element();
+            }
+            if !(snap.lsfg.enabled || snap.afmf.enabled) {
+                return div().into_any_element();
+            }
+            let p = FramePreview::new(
+                &snap.lsfg,
+                &snap.afmf,
+                snap.smooth_motion,
+                st.sample_fps,
+                hz,
+            );
+            let prefix = if p.adaptive { "≤" } else { "" };
+            format!(
+                "{}  ·  {} → {prefix}{} FPS",
+                t("bigpicture.perf.preview"),
+                st.sample_fps,
+                p.output
+            )
+        }
+        _ if snap.hud_enabled => format!(
+            "{}  ·  {}",
+            super::hud_preset_label(snap.hud_profile.preset),
+            irori_ui_bigpicture::types::hud_position_label(snap.hud_profile.position)
+        ),
+        _ => t("bigpicture.perf.hud_off_preview").to_string(),
+    };
+    div()
+        .text_sm()
+        .font_semibold()
+        .text_color(c.muted_foreground)
+        .child(summary)
+        .into_any_element()
 }

@@ -147,6 +147,9 @@ impl LaunchHook for MediaTuningLaunchHook {
         _pid: u32,
         sound_app: Option<String>,
     ) -> Option<Box<dyn SessionHandle>> {
+        backend
+            .get_or_init_extension(crate::performance::Profiles::default)
+            .record_launch(id, settings);
         Svc(backend.clone()).start_replay(id, &game.title, &settings.replay, sound_app);
         Some(Box::new(ReplaySessionHandle {
             backend: backend.clone(),
@@ -155,6 +158,9 @@ impl LaunchHook for MediaTuningLaunchHook {
     }
 
     async fn on_session_ending(&self, backend: &Backend, id: &GameId) {
+        backend
+            .get_or_init_extension(crate::performance::Profiles::default)
+            .forget_launch(id);
         let svc = Svc(backend.clone());
         #[cfg(feature = "steam-controller")]
         svc.steam_controller().end_game_session(id);

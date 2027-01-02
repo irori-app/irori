@@ -134,7 +134,10 @@ impl BpTuningView {
             },
             move |_, st, (res, fg_status), _| {
                 st.busy_fg = None;
-                st.frame_gen_status = fg_status;
+                st.layer_check = Some(fg_status.is_some());
+                if let Some(status) = fg_status {
+                    st.frame_gen_status = status;
+                }
                 finish_version_toast(st, label, res);
             },
             cx,
@@ -354,6 +357,9 @@ impl BpTuningView {
         let Some(st) = self.perf_studio.as_ref() else {
             return;
         };
+        if !st.restart_available(cx) {
+            return;
+        }
         let running = irori_ui::backend(cx).running_games();
         if let Some(id) = restart_target(st.scope.game_id(), &running) {
             self.close_perf_studio(cx);

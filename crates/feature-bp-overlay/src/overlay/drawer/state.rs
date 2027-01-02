@@ -67,7 +67,9 @@ pub enum OskPurpose {
 pub enum DrawerPane {
     Root(DrawerTab),
     EndSession(bool),
+    NativePanel,
     QuickTrial,
+    Studio(super::studio::Page),
     HudFps,
     OptiScaler,
     FrameGen,
@@ -87,12 +89,14 @@ impl DrawerPane {
         match self {
             Self::Root(tab) => tab.label(),
             Self::EndSession(restart) => t(if restart {
-                "bigpicture.quick.save_and_restart"
+                "bigpicture.perf.relaunch_game"
             } else {
                 "bigpicture.overlay.drawer.stop_game"
             }),
+            Self::NativePanel => t("bigpicture.overlay.drawer.native"),
             Self::QuickTrial => t("bigpicture.overlay.drawer.quick_trial"),
-            Self::HudFps => t("bigpicture.quick.profile"),
+            Self::Studio(page) => page.title(),
+            Self::HudFps => t("bigpicture.perf.tab.hud"),
             Self::OptiScaler => SharedString::new_static("OptiScaler"),
             Self::FrameGen => t("bigpicture.perf.tab.framegen"),
             Self::PostFx => t("bigpicture.perf.tab.postfx"),
@@ -207,6 +211,8 @@ impl DrawerStack {
 pub enum DrawerRow {
     // Menu -> Now playing
     Resume,
+    QuickBar,
+    Panel(super::panel::Control),
     EditFavorites,
     Favorite(super::favorites::Favorite),
     OpenKeyboard,
@@ -219,6 +225,7 @@ pub enum DrawerRow {
     StopGame,
     CancelEnd,
     ConfirmEnd,
+    Plan(super::profiles::Action),
     OpenTrial,
     TrialFps,
     TrialHud,
@@ -249,6 +256,8 @@ pub enum DrawerRow {
     OpenFrameGen,
     FgMethod,
     FgLsfgMultiplier,
+    Studio(super::studio::Control),
+    Quick(super::perf_quick::QuickSetting),
     OpenPostFx,
     VkBasaltToggle,
     VkBasaltCas,
@@ -314,6 +323,7 @@ pub enum SectionHeader {
     Profile,
     Danger,
     RequiresRestart,
+    Simulation,
     Media,
     AudioLevels,
     ControllerSettings,
@@ -323,13 +333,14 @@ pub enum SectionHeader {
 impl SectionHeader {
     pub fn label(self) -> SharedString {
         t(match self {
-            Self::Favorites => "bigpicture.shelf.favourites",
+            Self::Favorites => "bigpicture.overlay.drawer.shortcuts",
             Self::Navigation => "bigpicture.overlay.drawer.section.navigation",
             Self::Tools => "bigpicture.overlay.drawer.tools",
             Self::LiveTuning => "bigpicture.quick.this_session",
             Self::Profile => "bigpicture.quick.profile",
             Self::Danger => "bigpicture.options.section.danger",
             Self::RequiresRestart => "bigpicture.overlay.drawer.section.requires_restart",
+            Self::Simulation => "bigpicture.perf.preview",
             Self::Media => "bigpicture.overlay.drawer.section.media",
             Self::AudioLevels => "bigpicture.overlay.drawer.section.audio",
             Self::ControllerSettings => "bigpicture.quick.tab.controllers",

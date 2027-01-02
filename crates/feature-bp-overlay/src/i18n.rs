@@ -13,6 +13,7 @@ pub(crate) fn register() {
     ONCE.call_once(|| {
         irori_ui::i18n::register_catalog(CATALOGS);
         irori_ui_bigpicture::register_catalogs();
+        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
         irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("ui."));
     });
 }
@@ -132,7 +133,7 @@ mod tests {
     fn every_used_key_is_registered_and_own_keys_are_used() {
         let en = CATALOGS.decode("en").expect("en catalog");
         let mut available: BTreeSet<String> = en.keys().cloned().collect();
-        const SHARED_NAMESPACES: &[&str] = &["bigpicture.", "ui."];
+        const SHARED_NAMESPACES: &[&str] = &["bigpicture.", "ui.", "settings."];
         for &ns in SHARED_NAMESPACES {
             let scoped = irori_ui::i18n::WORKSPACE_CATALOGS
                 .scoped(ns)

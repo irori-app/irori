@@ -91,17 +91,13 @@ pub fn apply_frame_gen_method(
             afmf.enabled = false;
             lsfg.enabled = true;
             lsfg.layer = LAYER_LSFG_VK.into();
-            if lsfg.multiplier < 2 {
-                lsfg.multiplier = 2;
-            }
+            lsfg.multiplier = lsfg.multiplier.clamp(2, 20);
         }
         FrameGenMethod::Mako => {
             afmf.enabled = false;
             lsfg.enabled = true;
             lsfg.layer = LAYER_MAKO.into();
-            if lsfg.multiplier < 2 {
-                lsfg.multiplier = 2;
-            }
+            lsfg.multiplier = lsfg.multiplier.clamp(2, 5);
             if lsfg.target_fps == 0 {
                 lsfg.target_fps = 120;
             }
@@ -283,7 +279,16 @@ pub const HUD_PRESETS_ALL: [HudPreset; 6] = [
     HudPreset::CustomHorizontal,
 ];
 
-pub const LSFG_MULTIPLIERS: [u8; 3] = [2, 3, 4];
+const LSFG_MULTIPLIERS: [u8; 5] = [2, 3, 4, 5, 8];
+
+/// MAKO supports up to 5x. Never offer a value the runtime will silently clamp.
+pub fn frame_multipliers(settings: &LsfgSettings) -> &'static [u8] {
+    if settings.layer.trim() == LAYER_MAKO {
+        &[2, 3, 4, 5]
+    } else {
+        &LSFG_MULTIPLIERS
+    }
+}
 pub const MAKO_TARGET_FPS: [u16; 6] = [60, 90, 120, 144, 165, 240];
 pub const MAKO_SCALERS: [&str; 4] = ["", "fsr", "nis", "sgsm"];
 pub const AFMF_MODES: [&str; 3] = ["", "quality", "performance"];
@@ -327,11 +332,7 @@ pub fn step_slice<T: Copy + PartialEq>(slice: &[T], current: T, delta: isize) ->
 }
 
 pub fn step_str_slice<'a>(slice: &[&'a str], current: &str, delta: isize) -> &'a str {
-    let trimmed = current.trim();
-    let ix = slice
-        .iter()
-        .position(|v| v.eq_ignore_ascii_case(trimmed))
-        .unwrap_or(0) as isize;
+    let ix = str_slice_index(slice, current) as isize;
     let len = slice.len() as isize;
     slice[(ix + delta).rem_euclid(len) as usize]
 }
@@ -379,13 +380,12 @@ pub fn step_font_scale(current: f32, delta: isize) -> f32 {
 }
 
 pub fn step_bg_alpha(current: f32, delta: isize) -> f32 {
-    let pct = (current * 100.0).round() as i32;
-    let next = (pct + (delta as i32) * 10).clamp(0, 100);
-    (next as f32) / 100.0
+    let pct = (current * 100.0).round();
+    (pct + delta as f32 * 10.0).clamp(0.0, 100.0) / 100.0
 }
 
-pub fn step_lsfg_multiplier(current: u8, delta: isize) -> u8 {
-    step_slice(&LSFG_MULTIPLIERS, current.clamp(2, 4), delta)
+pub fn step_lsfg_multiplier(settings: &LsfgSettings, delta: isize) -> u8 {
+    step_slice(frame_multipliers(settings), settings.multiplier, delta)
 }
 
 pub fn step_flow_scale(current: u8, delta: isize) -> u8 {

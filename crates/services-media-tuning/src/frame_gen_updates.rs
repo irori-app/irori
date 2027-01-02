@@ -74,11 +74,12 @@ fn probe_frame_gen_status(app: &AppSettings) -> FrameGenToolStatus {
 
 impl Svc {
     /// Probe installed Linux frame-generation layers and GPU vendors off the UI thread.
-    pub(crate) async fn frame_gen_status(&self) -> FrameGenToolStatus {
+    pub(crate) async fn frame_gen_status(&self) -> Option<FrameGenToolStatus> {
         let app = self.settings.app();
         irori_core::task::spawn_blocking(move || probe_frame_gen_status(&app))
             .await
-            .unwrap_or_default()
+            .inspect_err(|err| tracing::warn!(?err, "frame-generation probe failed"))
+            .ok()
     }
 
     /// Download and install (or update) a Linux frame-generation Vulkan implicit

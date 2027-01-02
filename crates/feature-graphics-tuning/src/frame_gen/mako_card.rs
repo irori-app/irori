@@ -10,44 +10,7 @@ use irori_ui::i18n::t;
 use super::{FrameGenPanel, bento_pair};
 use irori_ui::settings_widgets::{SegmentedOption, capsule_choice};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MakoQuality {
-    Quality,
-    Balanced,
-    Performance,
-    ExtraPerformance,
-    Ultra,
-}
-
-impl MakoQuality {
-    fn from_settings(lsfg: &LsfgSettings) -> Self {
-        if lsfg.ultra_performance {
-            return Self::Ultra;
-        }
-        match lsfg.fg_mode.trim().to_ascii_lowercase().as_str() {
-            "quality" => Self::Quality,
-            "performance" => Self::Performance,
-            "extra-performance" => Self::ExtraPerformance,
-            "balanced" => Self::Balanced,
-            _ if lsfg.performance_mode => Self::Performance,
-            _ => Self::Balanced,
-        }
-    }
-
-    fn apply(self, s: &mut LsfgSettings) {
-        s.ultra_performance = self == Self::Ultra;
-        s.performance_mode = matches!(
-            self,
-            Self::Performance | Self::ExtraPerformance | Self::Ultra
-        );
-        s.fg_mode = match self {
-            Self::Quality => "quality".into(),
-            Self::Performance => "performance".into(),
-            Self::ExtraPerformance => "extra-performance".into(),
-            Self::Balanced | Self::Ultra => String::new(),
-        };
-    }
-}
+use irori_ui_dialogs::perf::MakoQuality;
 
 impl FrameGenPanel {
     pub(super) fn render_mako_cards(

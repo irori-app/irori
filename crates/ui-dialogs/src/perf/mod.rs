@@ -5,6 +5,12 @@
 //! so feature crates stay decoupled from `store-*` and need zero extra
 //! `Cargo.toml` dependencies.
 
+pub mod frame_preview;
+pub mod hud_metrics;
+mod mako_quality;
+pub use mako_quality::MakoQuality;
+
+pub use irori_runtime::hud::mangohud_conf::resolve_palette_colors;
 mod hud_changed;
 pub use hud_changed::{game_hud_overridden, hud_changed};
 pub mod mutate;

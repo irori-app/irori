@@ -63,6 +63,13 @@ fn allowed(cx: &App) -> bool {
 /// Show `unlocks` of the running game `game` over it. Returns false when
 /// they can't show there (see the module docs), so they become a notice.
 pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bool {
+    #[cfg(any(windows, target_os = "linux"))]
+    if cx.has_global::<irori_ui::Models>() {
+        let panel = super::drawer::panel::settings(&game, cx);
+        if panel.compatibility || !panel.notices {
+            return false;
+        }
+    }
     if !allowed(cx) || cx.active_window().is_some() {
         return false;
     }

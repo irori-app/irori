@@ -13,7 +13,7 @@ use tokio::sync::watch;
 use super::{GameWindowSource, WindowRect, platform};
 
 mod x11;
-pub use x11::watch_x11_popup;
+pub use x11::{PresentationStream, watch_x11_popup};
 
 /// Multiple windows from the same launch (e.g. launcher and game) without a
 /// clear foreground owner are ambiguous. Keep the drawer on its own output.

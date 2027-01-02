@@ -55,13 +55,7 @@ pub(super) fn fps_or_uncapped(fps: u32) -> SharedString {
     }
 }
 
-pub(crate) fn lsfg_model_label(raw: &str) -> SharedString {
-    match raw {
-        irori_settings_schema::LSFG_MODEL_4_0 => SharedString::new_static("LSFG 4.0"),
-        irori_settings_schema::LSFG_MODEL_3_1 => SharedString::new_static("LSFG 3.1"),
-        _ => t("bigpicture.perf.auto"),
-    }
-}
+pub(crate) use irori_ui_bigpicture::performance::lsfg_model_label;
 
 pub(crate) fn lsfg_hdr_label(raw: &str) -> SharedString {
     match raw {
@@ -295,27 +289,35 @@ impl BpTuningView {
         )
     }
 
-    #[doc(hidden)]
-    pub fn perf_row_meta(&self, row: &PerfRow, snap: &PerfSnapshot) -> (SharedString, RowControl) {
+    fn descriptor_meta(row: &PerfRow, snap: &PerfSnapshot) -> Option<(SharedString, RowControl)> {
         let p = &snap.hud_profile;
         if let Some(spec) = find_hud_metric_row(row) {
-            return (spec.label(), RowControl::Toggle((spec.get)(p)));
+            return Some((spec.label(), RowControl::Toggle((spec.get)(p))));
         }
         if let Some(spec) = find_bool_row(row) {
-            return (spec.label(), RowControl::Toggle(spec.get(snap)));
+            return Some((spec.label(), RowControl::Toggle(spec.get(snap))));
         }
         if let Some(spec) = find_percent_row(row) {
             let v = spec.get(snap);
             let span = f32::from(100u8.saturating_sub(spec.min).max(1));
-            return (
+            return Some((
                 spec.label(),
                 pct_stepper(u32::from(v), f32::from(v.saturating_sub(spec.min)) / span),
-            );
+            ));
         }
         if let Some(spec) = find_str_choice_by_row(row) {
-            return (spec.label(), stepper((spec.format)(spec.get(snap))));
+            return Some((spec.label(), stepper((spec.format)(spec.get(snap)))));
         }
 
+        None
+    }
+
+    #[doc(hidden)]
+    pub fn perf_row_meta(&self, row: &PerfRow, snap: &PerfSnapshot) -> (SharedString, RowControl) {
+        let p = &snap.hud_profile;
+        if let Some(meta) = Self::descriptor_meta(row, snap) {
+            return meta;
+        }
         let st = self.perf_studio.as_ref();
         match row {
             PerfRow::SteamApply => (
@@ -385,6 +387,14 @@ impl BpTuningView {
                     (p.font_scale - 0.75) / 0.75,
                 ),
             ),
+            PerfRow::SampleFps => (
+                t("bigpicture.perf.sample_fps"),
+                stepper(format!("{} FPS", st.map_or(30, |v| v.sample_fps)).into()),
+            ),
+            PerfRow::HudTextColor => (
+                t("bigpicture.perf.text_color"),
+                stepper(format!("#{}", p.custom_colors.text_color).into()),
+            ),
             PerfRow::BgAlpha => (
                 t("bigpicture.perf.opacity"),
                 pct_stepper(
@@ -394,18 +404,20 @@ impl BpTuningView {
             ),
             PerfRow::FgMethod => (
                 t("bigpicture.perf.method"),
-                stepper(frame_gen_method_label(active_frame_gen_method(
-                    &snap.lsfg, &snap.afmf,
-                ))),
+                stepper(if !snap.lsfg.enabled && !snap.afmf.enabled {
+                    t("bigpicture.perf.inactive")
+                } else {
+                    frame_gen_method_label(active_frame_gen_method(&snap.lsfg, &snap.afmf))
+                }),
             ),
             PerfRow::FgInstall(kind) => self.fg_install_row_meta(*kind),
             PerfRow::LsfgMultiplier => (
                 t("bigpicture.perf.multiplier"),
-                stepper(format!("{}x", snap.lsfg.multiplier.clamp(2, 4)).into()),
+                stepper(format!("{}x", snap.lsfg.multiplier.max(2)).into()),
             ),
             PerfRow::MakoTargetFps => (
                 t("bigpicture.perf.target_fps"),
-                stepper(format!("{} FPS", snap.lsfg.target_fps.max(60)).into()),
+                stepper(format!("{} FPS", snap.lsfg.target_fps.clamp(30, 480)).into()),
             ),
             PerfRow::AfmfMinFps => (
                 t("bigpicture.perf.min_fps"),

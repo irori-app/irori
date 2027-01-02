@@ -38,6 +38,19 @@ impl OverlayDrawerView {
         if self.brightness.is_some() {
             items.push(DrawerItem::plain(DrawerRow::Brightness));
         }
+        if self.game_audio.game.is_none() && irori_services::audio::PER_GAME {
+            items.swap(0, 1);
+        }
+        if let Some(first) = items.first_mut() {
+            first.section = Some(SectionHeader::AudioLevels)
+        }
+        items.push(DrawerItem::headed(
+            SectionHeader::Favorites,
+            DrawerRow::Panel(super::panel::Control::VolumeNotice),
+        ));
+        items.push(DrawerItem::plain(DrawerRow::Panel(
+            super::panel::Control::VolumeStep,
+        )));
         let np = &models(cx).now_playing.read(cx).state;
         if np.active_player().is_some() {
             items.push(DrawerItem::headed(
@@ -149,6 +162,19 @@ impl OverlayDrawerView {
                         None => {}
                     }
                 }
+                let focus = match focus {
+                    Some(DrawerRow::GameVolume)
+                        if this.game_audio.game.is_none() && this.game_audio.system.is_some() =>
+                    {
+                        Some(DrawerRow::SystemVolume)
+                    }
+                    Some(DrawerRow::SystemVolume)
+                        if this.game_audio.system.is_none() && this.game_audio.game.is_some() =>
+                    {
+                        Some(DrawerRow::GameVolume)
+                    }
+                    other => other,
+                };
                 this.restore_focus(focus, cx);
                 cx.notify();
             })

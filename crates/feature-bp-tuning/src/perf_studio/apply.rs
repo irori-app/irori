@@ -105,23 +105,22 @@ impl BpTuningView {
         }
     }
 
-    pub fn perf_studio_apply_row(&mut self, row: PerfRow, step: isize, cx: &mut Context<Self>) {
-        self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::Toggle, cx);
-        if let Some(spec) = find_hud_metric_row(&row) {
+    fn apply_descriptor(&mut self, row: &PerfRow, step: isize, cx: &mut Context<Self>) -> bool {
+        if let Some(spec) = find_hud_metric_row(row) {
             self.mutate_hud(spec.toggle, cx);
-            return;
+            return true;
         }
-        if let Some(spec) = find_bool_row(&row) {
-            if row == PerfRow::OptiMlfgRdna3 {
+        if let Some(spec) = find_bool_row(row) {
+            if *row == PerfRow::OptiMlfgRdna3 {
                 self.choose_generator(true, spec.toggle, cx);
             } else if spec.sync_opti {
                 self.mutate_optiscaler_game(spec.toggle, cx);
             } else {
                 self.mutate_perf(spec.toggle, cx);
             }
-            return;
+            return true;
         }
-        if let Some(spec) = find_percent_row(&row) {
+        if let Some(spec) = find_percent_row(row) {
             let cur = spec.get(&self.perf_snapshot(cx));
             let next = if spec.min == 25 {
                 step_flow_scale(cur, step)
@@ -130,25 +129,51 @@ impl BpTuningView {
             };
             let set = spec.set;
             self.mutate_game_perf(true, spec.sync_vkbasalt, move |g| set(g, next), cx);
-            return;
+            return true;
         }
-        if let Some(spec) = find_str_choice_by_row(&row) {
+        if let Some(spec) = find_str_choice_by_row(row) {
             let snap = self.perf_snapshot(cx);
             let next = step_str_slice(spec.options, spec.get(&snap), step);
             let set = spec.set;
-            if row == PerfRow::OptiFgOutput {
+            if *row == PerfRow::OptiFgOutput {
                 self.choose_generator(true, move |g| set(g, next), cx);
             } else if spec.sync_opti {
                 self.mutate_optiscaler_game(move |g| set(g, next), cx);
             } else {
                 self.mutate_perf(move |g| set(g, next), cx);
             }
-            return;
+            return true;
         }
 
+        false
+    }
+
+    pub fn perf_studio_apply_row(&mut self, row: PerfRow, step: isize, cx: &mut Context<Self>) {
+        self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::Toggle, cx);
+        if self.apply_descriptor(&row, step, cx) {
+            return;
+        }
         match row {
             PerfRow::SteamApply => self.trigger_perf_steam_apply(false, cx),
             PerfRow::RtssStatus => self.activate_perf_rtss_status(cx),
+            PerfRow::SampleFps => {
+                if let Some(st) = self.perf_studio.as_mut() {
+                    st.sample_fps = step_slice(
+                        &irori_ui_bigpicture::performance::SAMPLE_RATES,
+                        st.sample_fps,
+                        step,
+                    );
+                    cx.notify();
+                }
+            }
+            PerfRow::HudTextColor => {
+                let apply = irori_ui_bigpicture::performance::edit_text_color(
+                    &self.perf_snapshot(cx).hud_profile,
+                    step,
+                    cx,
+                );
+                self.mutate_hud(apply, cx);
+            }
             PerfRow::HudEnabled => self.apply_hud_enabled_row(cx),
             PerfRow::HudCustomize => self.open_hud_customizer(cx),
             PerfRow::HudPreset => self.mutate_hud_profile(
@@ -200,7 +225,7 @@ impl BpTuningView {
             PerfRow::FgMethod => self.step_generator(step, cx),
             PerfRow::FgInstall(kind) => self.install_perf_fg_tool(kind, cx),
             PerfRow::LsfgMultiplier => self.mutate_perf(
-                move |g| g.lsfg.multiplier = step_lsfg_multiplier(g.lsfg.multiplier, step),
+                move |g| g.lsfg.multiplier = step_lsfg_multiplier(&g.lsfg, step),
                 cx,
             ),
             PerfRow::MakoTargetFps => self.mutate_perf(

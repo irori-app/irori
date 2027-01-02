@@ -323,7 +323,7 @@ pub enum LsfgBlocker {
 /// Hardware PCI adapters and the loaded kernel NVIDIA driver version are
 /// immutable for the lifetime of the process; probe them once via streaming
 /// `BufReader` scans instead of re-reading ~1.5 MiB `pci.ids` on every call.
-fn cached_host_gpus() -> &'static (Vec<GpuAdapter>, Option<String>) {
+pub fn cached_host_gpus() -> &'static (Vec<GpuAdapter>, Option<String>) {
     static CACHED: OnceLock<(Vec<GpuAdapter>, Option<String>)> = OnceLock::new();
     CACHED.get_or_init(|| {
         let mut pci_reader = crate::sysinfo::pci::pci_ids_file()

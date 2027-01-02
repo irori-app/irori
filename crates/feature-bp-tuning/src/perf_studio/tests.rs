@@ -119,6 +119,8 @@ fn frame_gen_method_switching_and_row_filtering() {
     assert!(mako_rows.contains(&PerfRow::MakoTargetFps));
     assert!(!mako_rows.contains(&PerfRow::LsfgMultiplier));
     assert!(mako_rows.contains(&PerfRow::MakoScalingSharpness));
+    lsfg.adaptive_target_refresh_rate = true;
+    assert!(!frame_gen_rows(&lsfg, &afmf, &installed).contains(&PerfRow::MakoTargetFps));
 
     apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::Afmf);
     assert!(!lsfg.enabled && afmf.enabled);
@@ -237,4 +239,19 @@ fn rtss_status_card_copy_covers_all_five_states_without_install_action() {
         assert!(!action.is_empty());
         assert_eq!(healthy, expected_healthy);
     }
+}
+
+#[test]
+fn multiplier_choices_obey_the_chosen_layer() {
+    let mut lsfg = LsfgSettings {
+        multiplier: 5,
+        ..Default::default()
+    };
+    let mut afmf = AfmfSettings::default();
+    apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::LsfgVk);
+    lsfg.multiplier = step_lsfg_multiplier(&lsfg, 1);
+    assert_eq!(lsfg.multiplier, 8);
+    apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::Mako);
+    assert_eq!(lsfg.multiplier, 5);
+    assert_eq!(step_lsfg_multiplier(&lsfg, 1), 2);
 }

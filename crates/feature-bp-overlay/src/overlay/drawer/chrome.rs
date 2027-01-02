@@ -3,7 +3,7 @@ use super::rows::RowAccessory;
 use super::{DrawerPane, DrawerRow, DrawerTab, OverlayDrawerView};
 use crate::gamepad::GamepadInput;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -13,7 +13,7 @@ use irori_ui::i18n::t;
 use irori_ui_bigpicture::{
     Colors,
     glyphs::glyph,
-    row_helpers::{bp_art_box, bp_dot, bp_h_box, bp_tint},
+    row_helpers::{bp_h_box, bp_tint},
 };
 
 impl OverlayDrawerView {
@@ -72,72 +72,6 @@ impl OverlayDrawerView {
                     .on_click(cx.listener(|this, _, _, cx| (this.on_close)(cx)))
                     .child(Icon::new(IconName::Close).small().text_color(c.foreground)),
             )
-            .into_any_element()
-    }
-
-    pub(super) fn render_identity(
-        &self,
-        compact: bool,
-        c: Colors,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let elapsed = irori_ui::backend(cx)
-            .playing_for(&self.game_id)
-            .map(format_session_elapsed);
-        let art = self
-            .cover_url
-            .as_deref()
-            .and_then(|url| irori_ui::components::art_img_cover(url, 96, 132, false, cx));
-        h_flex()
-            .w_full()
-            .flex_shrink_0()
-            .gap_3()
-            .px_1()
-            .pb(rems(if compact { 0.375 } else { 0.8125 }))
-            .border_b_1()
-            .border_color(c.foreground.opacity(0.12))
-            .child(
-                bp_art_box(
-                    art,
-                    IconName::Gamepad2,
-                    c.muted_foreground,
-                    c.foreground.opacity(0.08),
-                    rems(0.375),
-                )
-                .w(rems(if compact { 1.625 } else { 2.4375 }))
-                .h(rems(if compact { 2.125 } else { 3.375 })),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_bold()
-                            .text_color(c.foreground)
-                            .text_size(rems(1.1875))
-                            .child(self.game_title.clone()),
-                    )
-                    .when(!compact, |d| {
-                        d.child(
-                            h_flex().gap_1p5().child(bp_dot(0.44, c.green)).child(
-                                div()
-                                    .truncate()
-                                    .text_color(c.muted_foreground)
-                                    .text_size(rems(0.875))
-                                    .child(t("bigpicture.overlay.drawer.running")),
-                            ),
-                        )
-                    }),
-            )
-            .children(elapsed.map(|time| {
-                div()
-                    .font_semibold()
-                    .text_sm()
-                    .text_color(c.muted_foreground)
-                    .child(time)
-            }))
             .into_any_element()
     }
 
@@ -233,13 +167,23 @@ impl OverlayDrawerView {
         let mut hints = Vec::with_capacity(4);
         if let Some(row) = row {
             match row {
+                DrawerRow::QuickBar => {
+                    hints.push((
+                        GamepadInput::Left,
+                        t(if self.quick.moving {
+                            "bigpicture.overlay.drawer.move"
+                        } else {
+                            "bigpicture.hint.change"
+                        }),
+                    ));
+                    hints.push((GamepadInput::Confirm, t("bigpicture.hint.select")));
+                }
                 DrawerRow::GameVolume
                 | DrawerRow::SystemVolume
                 | DrawerRow::MediaVolume
                 | DrawerRow::InputVolume
                 | DrawerRow::Brightness => {
-                    if let RowAccessory::VolumeBar { muted, .. } = self.row_spec(row, cx).accessory
-                    {
+                    if let RowAccessory::Level { muted, .. } = self.row_spec(row, cx).accessory {
                         if muted && *row == DrawerRow::InputVolume {
                             hints.push((GamepadInput::Confirm, t("bigpicture.hint.select")));
                         } else {
@@ -247,7 +191,12 @@ impl OverlayDrawerView {
                         }
                     }
                 }
-                DrawerRow::SessionFps
+                DrawerRow::Plan(
+                    super::profiles::Action::Choose
+                    | super::profiles::Action::Scaling
+                    | super::profiles::Action::Generation,
+                )
+                | DrawerRow::SessionFps
                 | DrawerRow::TrialFps
                 | DrawerRow::TrialHud
                 | DrawerRow::GsFpsLimit
@@ -269,6 +218,18 @@ impl OverlayDrawerView {
                         hints.push((GamepadInput::Confirm, t("bigpicture.overlay.drawer.pin")));
                     }
                 }
+                _ if matches!(
+                    pane,
+                    DrawerPane::HudFps | DrawerPane::FrameGen | DrawerPane::Studio(_)
+                ) && matches!(
+                    self.row_spec(row, cx).accessory,
+                    RowAccessory::Level { .. }
+                        | RowAccessory::Stepper(_)
+                        | RowAccessory::Choices(_)
+                ) =>
+                {
+                    hints.push((GamepadInput::Left, t("bigpicture.hint.change")))
+                }
                 _ => hints.push((GamepadInput::Confirm, t("bigpicture.hint.select"))),
             }
         } else if pane.is_keyboard() {
@@ -276,13 +237,18 @@ impl OverlayDrawerView {
         }
         hints.push((
             GamepadInput::Back,
-            if pane.is_root() {
+            if pane.is_root() && !self.quick.moving {
                 t("bigpicture.hint.close")
             } else {
                 t("bigpicture.hint.back")
             },
         ));
-        if pane == DrawerPane::Root(DrawerTab::Performance) && self.live.undo.is_some() {
+        if row == Some(&DrawerRow::QuickBar) {
+            if !self.quick.moving {
+                hints.push((GamepadInput::Search, t("bigpicture.quick.customize")));
+                hints.push((GamepadInput::Alt, t("bigpicture.overlay.drawer.move")));
+            }
+        } else if pane == DrawerPane::Root(DrawerTab::Performance) && self.live.undo.is_some() {
             hints.push((GamepadInput::Alt, t("bigpicture.hint.undo")));
         } else if pane == DrawerPane::Root(DrawerTab::Menu) && kind.is_some() {
             if let Some(state) = self.live.hud {
@@ -328,7 +294,7 @@ impl OverlayDrawerView {
     }
 }
 
-fn format_session_elapsed(dur: std::time::Duration) -> SharedString {
+pub(super) fn format_session_elapsed(dur: std::time::Duration) -> SharedString {
     let mins = dur.as_secs() / 60;
     let hours = mins / 60;
     let rem = mins % 60;

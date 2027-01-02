@@ -3009,3 +3009,75 @@ fn top_bar_pieces_never_overlap(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn performance_preview_on_deck_handles_clicks_and_dpad_without_setting_a_cap(
+    cx: &mut TestAppContext,
+) {
+    use irori_ui_bigpicture::types::RowControl;
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+    view.update(cx, |v, cx| v.open_perf_studio(PerfTab::Hud, cx));
+    draw_window(cx, handle);
+    assert!(
+        VisualTestContext::from_window(handle, cx)
+            .debug_bounds("bp-hud-sample")
+            .is_some()
+    );
+
+    cx.dispatch_action(handle, gamepad::NextPage);
+    draw_window(cx, handle);
+    // Off is quiet until the player explicitly requests a simulation.
+    let original = cx.read(|cx| view.read(cx).perf_snapshot(cx));
+    assert!(!original.lsfg.enabled);
+    assert!(
+        VisualTestContext::from_window(handle, cx)
+            .debug_bounds("bp-frame-sample")
+            .is_none()
+    );
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    draw_window(cx, handle);
+    assert!(
+        VisualTestContext::from_window(handle, cx)
+            .debug_bounds("bp-frame-sample")
+            .is_some()
+    );
+    cx.dispatch_action(handle, gamepad::Back);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.overlay, Some(Overlay::PerfStudio));
+        assert_eq!(v.perf_snapshot(cx).lsfg, original.lsfg);
+    });
+    view.update(cx, |v, cx| {
+        v.perf_studio_apply_row(PerfRow::FgMethod, 1, cx)
+    });
+    wait_for(cx, |cx| view.read(cx).perf_snapshot(cx).lsfg.enabled);
+    draw_window(cx, handle);
+    let before = cx.read(|cx| view.read(cx).perf_snapshot(cx));
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    let preview = visual
+        .debug_bounds("bp-frame-sample")
+        .expect("cadence preview");
+    let choice = visual
+        .debug_bounds("bp-quick-sample-2")
+        .expect("60 FPS quick choice");
+    assert!(preview.right() <= choice.left());
+    assert!(choice.bottom() <= px(800.));
+    visual.simulate_click(choice.center(), Modifiers::default());
+    let check = |cx: &mut TestAppContext, expected: &str| {
+        cx.read(|cx| {
+            let v = view.read(cx);
+            let snapshot = v.perf_snapshot(cx);
+            assert_eq!(snapshot.lsfg, before.lsfg);
+            assert_eq!(snapshot.hud_profile.fps_limit, before.hud_profile.fps_limit);
+            let (_, control) = v.perf_row_meta(&PerfRow::SampleFps, &snapshot, cx);
+            assert!(
+                matches!(control, RowControl::Stepper { label, .. } if label.as_ref() == expected)
+            );
+        });
+    };
+    check(cx, "60 FPS");
+    cx.dispatch_action(handle, gamepad::Left);
+    check(cx, "45 FPS");
+}
