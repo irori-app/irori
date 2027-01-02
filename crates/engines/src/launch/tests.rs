@@ -390,6 +390,11 @@ fn dreamcast_vita_and_switch_engines_follow_their_templates() {
         ),
         ["--installed-path", "PCSE00000"]
     );
+    let cci = root.join("roms/3ds/Game.cci");
+    assert_eq!(
+        args_of("fusion3ds", "3ds", &cci, &[]),
+        ["-f", cci.to_str().unwrap()]
+    );
     assert_eq!(
         args_of("lichii", "switch", &nsp, &[]),
         ["-f", "-g", nsp.to_str().unwrap()]

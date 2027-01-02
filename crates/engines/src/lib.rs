@@ -434,8 +434,17 @@ mod tests {
     fn choices_put_the_recommended_engine_first() {
         let _ = test_root("choices");
         let psx = choices_for("psx");
-        assert_eq!(psx[0].to_string(), "duckstation");
-        assert!(psx.iter().any(|r| r.to_string() == "retroarch:swanstation"));
+        let psx: Vec<String> = psx.iter().map(|r| r.to_string()).collect();
+        assert_eq!(
+            psx,
+            [
+                "duckstation",
+                "retroarch:swanstation",
+                "retroarch:mednafen_psx_hw"
+            ]
+        );
+        let n3ds: Vec<String> = choices_for("3ds").iter().map(|r| r.to_string()).collect();
+        assert_eq!(n3ds, ["azahar", "fusion3ds"]);
         let gb: Vec<String> = choices_for("gb").iter().map(|r| r.to_string()).collect();
         assert_eq!(
             gb,
@@ -544,6 +553,32 @@ mod tests {
             assert!(
                 regex::Regex::new(pattern).unwrap().is_match(asset),
                 "lichii pattern {pattern} did not match {asset}"
+            );
+        }
+
+        // Fusion3DS's release assets, as published.
+        let fusion3ds_cases: &[(Os, &str, &str)] = &[
+            (Os::Linux, "x86_64", "Fusion3DS-0.2.0-linux-x64.AppImage"),
+            (
+                Os::Macos,
+                "aarch64",
+                "Fusion3DS-0.2.0-mac-apple-silicon.zip",
+            ),
+            (Os::Macos, "x86_64", "Fusion3DS-0.2.0-mac-intel.zip"),
+            (Os::Windows, "x86_64", "Fusion3DS-0.2.0-windows-x64.zip"),
+        ];
+        let fusion3ds = engine("fusion3ds").unwrap();
+        assert!(fusion3ds.experimental);
+        for &(os, arch, asset) in fusion3ds_cases {
+            let host = Host { os, arch };
+            let pattern = fusion3ds
+                .sources
+                .iter()
+                .find_map(|s| s.asset_for(host))
+                .unwrap_or_else(|| panic!("no fusion3ds build for {os:?} {arch}"));
+            assert!(
+                regex::Regex::new(pattern).unwrap().is_match(asset),
+                "fusion3ds pattern {pattern} did not match {asset}"
             );
         }
 

@@ -139,6 +139,10 @@ fn normalize_slug(raw: &str) -> String {
 /// Curated RomM / IGDB / ScreenScraper slugs covering all 67 systems in
 /// `assets/engines/systems.json`.
 fn curated_slug(slug: &str) -> Option<&'static str> {
+    curated_major_console_slug(slug).or_else(|| curated_classic_and_computer_slug(slug))
+}
+
+fn curated_major_console_slug(slug: &str) -> Option<&'static str> {
     let mapped = match slug {
         // Nintendo home consoles
         "nes"
@@ -225,6 +229,13 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         "xbox" | "original-xbox" | "microsoft-xbox" => "xbox",
         "xbox360" | "xbox-360" | "x360" | "microsoft-xbox-360" => "xbox360",
 
+        _ => return None,
+    };
+    Some(mapped)
+}
+
+fn curated_classic_and_computer_slug(slug: &str) -> Option<&'static str> {
+    let mapped = match slug {
         // NEC
         "pce"
         | "pcengine"
@@ -296,7 +307,7 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         // Arcade & computers & specialized systems
         "arcade" | "mame" | "fbneo" | "fba" | "fbalpha" | "neogeo" | "neo-geo" | "neogeo-aes"
         | "neogeo-mvs" | "neo-geo-aes" | "neo-geo-mvs" | "cps" | "cps1" | "cps2" | "cps3"
-        | "capcom-play-system" | "model2" | "model3" => "arcade",
+        | "capcom-play-system" | "model2" => "arcade",
         "dos" | "msdos" | "ms-dos" | "pc-dos" | "ibm-pc-dos" => "dos",
         "win" | "windows" | "pc" | "pc-windows" | "microsoft-windows" | "pc-microsoft-windows" => {
             PC_TARGET
@@ -313,6 +324,11 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         "msx" | "msx1" | "msx2" | "msx2plus" | "msx-turbo-r" | "microsoft-msx"
         | "microsoft-msx2" => "msx",
         "zxspectrum" | "zx-spectrum" | "zxs" | "sinclair-zx-spectrum" | "spectrum" => "zxspectrum",
+        "model3" | "model-3" | "sega-model-3" | "segamodel3" | "sega-model3" => "model3",
+        "vsmile" | "v-smile" | "vtech-vsmile" | "vtech-v-smile" | "vsmile-baby" => "vsmile",
+        "g-and-w" | "game-and-watch" | "game-watch" | "handheld-electronic-lcd" => "gameandwatch",
+        "pc98" | "pc-98" | "pc-9800-series" | "pc-9801" | "nec-pc-98" | "nec-pc-9801" => "pc98",
+        "rpgmaker" | "rpg-maker" | "easyrpg" => "rpgmaker",
         "x68000" | "x68k" | "sharp-x68000" => "x68000",
         "amstradcpc" | "amstrad-cpc" | "acpc" | "cpc" | "gx4000" | "amstrad-gx4000" => "amstradcpc",
         "amiga"

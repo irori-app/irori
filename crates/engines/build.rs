@@ -1,5 +1,5 @@
 //! Build script: packs `assets/engines/*.json` (`systems.json` as entry 0,
-//! followed by all 34 built-in engine manifests as `<id>\0<json>`) into one
+//! followed by all 37 built-in engine manifests as `<id>\0<json>`) into one
 //! solid Zstandard-compressed `IRB1` bundle (`OUT_DIR/engines.zst`) so shipped
 //! binaries avoid ~87 KiB of raw JSON in `.rodata`.
 
@@ -26,6 +26,7 @@ const ENGINE_IDS: &[&str] = &[
     "melonds",
     "mgba",
     "azahar",
+    "fusion3ds",
     "gopher64",
     "cemu",
     "rpcs3",
@@ -43,6 +44,8 @@ const ENGINE_IDS: &[&str] = &[
     "rmg",
     "sameboy",
     "openmsx",
+    "vdream",
+    "supermodel",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

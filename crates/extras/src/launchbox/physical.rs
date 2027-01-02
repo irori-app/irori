@@ -165,7 +165,7 @@ pub fn medium_for_system(system_id: &str) -> Option<PhysicalMedium> {
         "nes" | "snes" | "n64" | "gb" | "gbc" | "gba" | "nds" | "3ds" | "switch" | "switch2"
         | "virtualboy" | "pokemini" | "sms" | "genesis" | "gamegear" | "32x" | "sg1000" | "pce"
         | "ngp" | "wonderswan" | "atari2600" | "atari5200" | "atari7800" | "lynx" | "jaguar"
-        | "coleco" | "intellivision" | "odyssey2" | "vectrex" | "psvita" | "msx" => {
+        | "coleco" | "intellivision" | "odyssey2" | "vsmile" | "vectrex" | "psvita" | "msx" => {
             Some(PhysicalMedium::Cartridge)
         }
         "gamecube" | "wii" | "wiiu" | "segacd" | "saturn" | "dreamcast" | "psx" | "ps2" | "ps3"

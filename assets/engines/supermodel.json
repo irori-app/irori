@@ -1,0 +1,73 @@
+{
+  "id": "supermodel",
+  "name": "Supermodel",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/trzy/Supermodel",
+  "kind": "standalone",
+  "systems": [
+    "model3"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "trzy/Supermodel",
+      "assets": {
+        "linux-x86_64": "^supermodel-[\\w.-]+-linux\\.tar\\.gz$",
+        "macos-aarch64": "^supermodel-[\\w.-]+-macos\\.tar\\.gz$",
+        "windows-x86_64": "^supermodel-[\\w.-]+-windows\\.zip$"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "supermodel"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "supermodel"
+    ],
+    "macos": [
+      "supermodel"
+    ],
+    "windows": [
+      "supermodel.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "-fullscreen"
+        ]
+      },
+      "{rom}"
+    ],
+    "startInProgramDir": true
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "NVRAM",
+      "Saves"
+    ],
+    "preserveFiles": [
+      "Config/Supermodel.ini"
+    ],
+    "hosts": [
+      "linux",
+      "macos",
+      "windows"
+    ]
+  },
+  "exitHotkey": "Esc"
+}

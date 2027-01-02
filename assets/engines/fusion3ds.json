@@ -1,0 +1,69 @@
+{
+  "id": "fusion3ds",
+  "name": "Fusion3DS",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://fusion3ds.app",
+  "kind": "standalone",
+  "systems": [
+    "3ds"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "LinkFarore/Fusion3DS",
+      "assets": {
+        "linux-x86_64": "^Fusion3DS-[\\w.-]+-linux-x64\\.AppImage$",
+        "macos-aarch64": "^Fusion3DS-[\\w.-]+-mac-apple-silicon\\.zip$",
+        "macos-x86_64": "^Fusion3DS-[\\w.-]+-mac-intel\\.zip$",
+        "windows-x86_64": "^Fusion3DS-[\\w.-]+-windows-x64\\.zip$"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "fusion3ds"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "Fusion3DS.app"
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "Fusion3DS-*.AppImage"
+    ],
+    "macos": [
+      "Fusion3DS.app"
+    ],
+    "windows": [
+      "fusion3ds.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "-f"
+        ]
+      },
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "user"
+    ]
+  },
+  "exitHotkey": "Ctrl+Q",
+  "experimental": true
+}
