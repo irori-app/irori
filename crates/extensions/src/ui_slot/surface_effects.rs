@@ -10,38 +10,27 @@ use url::Url;
 
 use super::{SurfaceTone, sanitize_clean_text};
 
-/// Maximum effects requested in a single surface frame.
 pub const MAX_EFFECTS: usize = 32;
-/// Maximum `schedule` effects in a single surface frame.
 pub const MAX_SCHEDULES: usize = 8;
-/// Maximum `startJob` effects in a single surface frame.
 pub const MAX_JOBS: usize = 8;
-/// Maximum `moveDir` effects in a single surface frame.
 pub const MAX_MOVES: usize = 8;
-/// Minimum delay for a `schedule` effect (100 ms).
 pub const MIN_SCHEDULE_MS: u64 = 100;
-/// Maximum delay for a `schedule` effect (1 hour).
 pub const MAX_SCHEDULE_MS: u64 = 3_600_000;
-/// Maximum characters in a toast message.
 pub const MAX_TOAST_CHARS: usize = 500;
-/// Maximum characters in a navigation route.
 pub const MAX_ROUTE_CHARS: usize = 256;
-/// Maximum JSON byte size for effect `args` (64 KiB).
 pub const MAX_EFFECT_ARGS_BYTES: usize = 64 * 1024;
-/// Maximum byte size for `http` effect body (256 KiB).
 pub const MAX_EFFECT_BODY_BYTES: usize = 256 * 1024;
-/// Maximum headers on an `http` effect.
 pub const MAX_EFFECT_HEADERS: usize = 16;
-
-const MAX_URL_CHARS: usize = 2048;
-const MAX_MOVE_PATH_CHARS: usize = 1024;
 
 /// Declarative side-effect executed by the host outside the GPUI UI thread.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "effect", rename_all = "camelCase")]
+#[serde(
+    tag = "effect",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum SurfaceEffect {
     Http {
-        #[serde(rename = "requestId", alias = "request_id")]
         request_id: String,
         method: String,
         url: String,
@@ -51,30 +40,24 @@ pub enum SurfaceEffect {
         body: Option<String>,
         #[serde(default)]
         local: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default)]
         redirect: Option<String>,
     },
     PickFolder {
-        #[serde(rename = "pickId", alias = "pick_id")]
         pick_id: String,
-        #[serde(rename = "onResult", alias = "on_result")]
         on_result: String,
     },
     PickFile {
-        #[serde(rename = "pickId", alias = "pick_id")]
         pick_id: String,
         #[serde(default)]
         filters: Vec<String>,
-        #[serde(rename = "onResult", alias = "on_result")]
         on_result: String,
     },
     Schedule {
-        #[serde(rename = "delayMs", alias = "delay_ms")]
         delay_ms: u64,
         action: String,
     },
     StartJob {
-        #[serde(rename = "jobId", alias = "job_id")]
         job_id: String,
         handler: String,
         #[serde(default)]
@@ -90,15 +73,12 @@ pub enum SurfaceEffect {
         route: String,
     },
     OpenMetadataEditor {
-        #[serde(rename = "gameKey", alias = "game_key")]
         game_key: String,
     },
     OpenCovers {
-        #[serde(rename = "gameKey", alias = "game_key")]
         game_key: String,
     },
     OpenGameSettings {
-        #[serde(rename = "gameKey", alias = "game_key")]
         game_key: String,
     },
     OpenSurface {
@@ -107,37 +87,23 @@ pub enum SurfaceEffect {
         args: Value,
     },
     AuthWebSignIn {
-        #[serde(rename = "loginId", alias = "login_id")]
         login_id: String,
-        #[serde(rename = "onComplete", alias = "on_complete")]
         on_complete: String,
     },
     MoveDir {
-        #[serde(rename = "moveId", alias = "move_id")]
         move_id: String,
-        #[serde(rename = "srcHandle", alias = "src_handle")]
         src_handle: String,
-        #[serde(rename = "srcRel", alias = "src_rel")]
         src_rel: String,
-        #[serde(rename = "destHandle", alias = "dest_handle")]
         dest_handle: String,
-        #[serde(rename = "destName", alias = "dest_name")]
         dest_name: String,
-        #[serde(
-            default,
-            rename = "onProgress",
-            alias = "on_progress",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default)]
         on_progress: Option<String>,
-        #[serde(rename = "onDone", alias = "on_done")]
         on_done: String,
     },
 }
 
 impl SurfaceEffect {
-    /// Whether the host may execute this effect only during a turn initiated
-    /// by a direct user gesture (click/keypress), never from a timer or job.
+    /// Whether this effect requires a direct user gesture (click/keypress).
     pub const fn needs_gesture(&self) -> bool {
         matches!(
             self,
@@ -154,7 +120,7 @@ impl SurfaceEffect {
     }
 }
 
-fn check_ident(what: &str, v: &str) -> Result<()> {
+fn id_ok(what: &str, v: &str) -> Result<()> {
     ensure!(
         !v.is_empty()
             && v.len() <= 128
@@ -165,13 +131,15 @@ fn check_ident(what: &str, v: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_json_size(what: &str, v: &Value, max: usize) -> Result<()> {
-    let bytes = serde_json::to_vec(v)?;
-    ensure!(bytes.len() <= max, "effect: {what} exceeds {max} bytes");
+fn json_ok(what: &str, v: &Value, max: usize) -> Result<()> {
+    ensure!(
+        serde_json::to_vec(v)?.len() <= max,
+        "effect: {what} exceeds {max} bytes"
+    );
     Ok(())
 }
 
-fn validate_http_effect(
+fn check_http(
     request_id: &str,
     method: &str,
     url: &str,
@@ -180,20 +148,17 @@ fn validate_http_effect(
     local: bool,
     redirect: Option<&str>,
 ) -> Result<()> {
-    check_ident("requestId", request_id)?;
-    if let Some(mode) = redirect {
-        ensure!(
-            matches!(mode, "follow" | "manual"),
-            "effect: http redirect must be `follow` or `manual`"
-        );
-    }
+    id_ok("requestId", request_id)?;
     ensure!(
-        matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"),
-        "effect: unsupported HTTP method `{method}`"
+        redirect.is_none_or(|m| matches!(m, "follow" | "manual")),
+        "effect: invalid redirect"
     );
     ensure!(
-        url.chars().count() <= MAX_URL_CHARS
-            && !url.chars().any(|c| c.is_control() || c.is_whitespace()),
+        matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"),
+        "effect: unsupported HTTP method"
+    );
+    ensure!(
+        url.chars().count() <= 2048 && !url.chars().any(|c| c.is_control() || c.is_whitespace()),
         "effect: invalid HTTP URL"
     );
     let parsed = Url::parse(url).map_err(|e| anyhow::anyhow!("effect: invalid HTTP URL: {e}"))?;
@@ -203,28 +168,27 @@ fn validate_http_effect(
             && parsed.host_str().is_some()
             && parsed.username().is_empty()
             && parsed.password().is_none(),
-        "effect: HTTP URL requires an allowed scheme, host, and no credentials"
+        "effect: disallowed HTTP URL"
     );
     ensure!(
         headers.len() <= MAX_EFFECT_HEADERS,
-        "effect: more than {MAX_EFFECT_HEADERS} HTTP headers"
+        "effect: too many HTTP headers"
     );
     for (k, v) in headers {
-        let name_ok = !k.is_empty()
-            && k.len() <= 64
-            && k.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
         ensure!(
-            name_ok && v.len() <= 1024 && !v.chars().any(char::is_control),
+            !k.is_empty()
+                && k.len() <= 64
+                && k.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                && v.len() <= 1024
+                && !v.chars().any(char::is_control),
             "effect: invalid HTTP header `{k}`"
         );
     }
-    if let Some(b) = body {
-        ensure!(
-            b.len() <= MAX_EFFECT_BODY_BYTES,
-            "effect: HTTP body exceeds {MAX_EFFECT_BODY_BYTES} bytes"
-        );
-    }
+    ensure!(
+        body.is_none_or(|b| b.len() <= MAX_EFFECT_BODY_BYTES),
+        "effect: HTTP body too large"
+    );
     Ok(())
 }
 
@@ -232,34 +196,9 @@ fn validate_http_effect(
 pub fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
     ensure!(
         effects.len() <= MAX_EFFECTS,
-        "effect: frame requests {} effects, exceeding limit of {MAX_EFFECTS}",
-        effects.len()
+        "effect: frame exceeds limit of {MAX_EFFECTS}"
     );
-    let schedules = effects
-        .iter()
-        .filter(|e| matches!(e, SurfaceEffect::Schedule { .. }))
-        .count();
-    ensure!(
-        schedules <= MAX_SCHEDULES,
-        "effect: more than {MAX_SCHEDULES} schedules in one frame"
-    );
-    let jobs = effects
-        .iter()
-        .filter(|e| matches!(e, SurfaceEffect::StartJob { .. }))
-        .count();
-    ensure!(
-        jobs <= MAX_JOBS,
-        "effect: more than {MAX_JOBS} jobs in one frame"
-    );
-    let moves = effects
-        .iter()
-        .filter(|e| matches!(e, SurfaceEffect::MoveDir { .. }))
-        .count();
-    ensure!(
-        moves <= MAX_MOVES,
-        "effect: more than {MAX_MOVES} moveDir effects in one frame"
-    );
-
+    let (mut sched, mut jobs, mut moves) = (0usize, 0usize, 0usize);
     for effect in effects {
         match effect {
             SurfaceEffect::Http {
@@ -270,40 +209,45 @@ pub fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
                 body,
                 local,
                 redirect,
-            } => validate_http_effect(
-                request_id,
-                method,
-                url,
-                headers,
-                body.as_deref(),
-                *local,
-                redirect.as_deref(),
-            )?,
+            } => {
+                check_http(
+                    request_id,
+                    method,
+                    url,
+                    headers,
+                    body.as_deref(),
+                    *local,
+                    redirect.as_deref(),
+                )?;
+            }
             SurfaceEffect::PickFolder { pick_id, on_result } => {
-                check_ident("pickId", pick_id)?;
-                check_ident("onResult", on_result)?;
+                id_ok("pickId", pick_id)?;
+                id_ok("onResult", on_result)?;
             }
             SurfaceEffect::PickFile {
                 pick_id,
                 filters,
                 on_result,
             } => {
-                check_ident("pickId", pick_id)?;
-                check_ident("onResult", on_result)?;
+                id_ok("pickId", pick_id)?;
+                id_ok("onResult", on_result)?;
                 ensure!(
                     filters.len() <= 16
-                        && filters.iter().all(|f| {
-                            (1..=10).contains(&f.len())
-                                && f.bytes().all(|b| b.is_ascii_alphanumeric())
-                        }),
-                    "effect: pickFile filters allow at most 16 alphanumeric extensions"
+                        && filters.iter().all(|f| (1..=10).contains(&f.len())
+                            && f.bytes().all(|b| b.is_ascii_alphanumeric())),
+                    "effect: invalid pickFile filters"
                 );
             }
             SurfaceEffect::Schedule { delay_ms, action } => {
-                check_ident("action", action)?;
+                sched += 1;
+                ensure!(
+                    sched <= MAX_SCHEDULES,
+                    "effect: more than {MAX_SCHEDULES} schedules"
+                );
+                id_ok("action", action)?;
                 ensure!(
                     (MIN_SCHEDULE_MS..=MAX_SCHEDULE_MS).contains(delay_ms),
-                    "effect: schedule delayMs must be within {MIN_SCHEDULE_MS}..={MAX_SCHEDULE_MS}"
+                    "effect: schedule delayMs out of bounds"
                 );
             }
             SurfaceEffect::StartJob {
@@ -311,9 +255,11 @@ pub fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
                 handler,
                 args,
             } => {
-                check_ident("jobId", job_id)?;
-                check_ident("handler", handler)?;
-                check_json_size("startJob.args", args, MAX_EFFECT_ARGS_BYTES)?;
+                jobs += 1;
+                ensure!(jobs <= MAX_JOBS, "effect: more than {MAX_JOBS} jobs");
+                id_ok("jobId", job_id)?;
+                id_ok("handler", handler)?;
+                json_ok("startJob.args", args, MAX_EFFECT_ARGS_BYTES)?;
             }
             SurfaceEffect::Toast { message, .. } => {
                 ensure!(!message.trim().is_empty(), "effect: toast message is empty");
@@ -331,15 +277,15 @@ pub fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
                 sanitize_clean_text("gameKey", game_key, 256, false)?;
             }
             SurfaceEffect::OpenSurface { surface, args } => {
-                check_ident("surface", surface)?;
-                check_json_size("openSurface.args", args, MAX_EFFECT_ARGS_BYTES)?;
+                id_ok("surface", surface)?;
+                json_ok("openSurface.args", args, MAX_EFFECT_ARGS_BYTES)?;
             }
             SurfaceEffect::AuthWebSignIn {
                 login_id,
                 on_complete,
             } => {
-                check_ident("loginId", login_id)?;
-                check_ident("onComplete", on_complete)?;
+                id_ok("loginId", login_id)?;
+                id_ok("onComplete", on_complete)?;
             }
             SurfaceEffect::MoveDir {
                 move_id,
@@ -350,12 +296,21 @@ pub fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
                 on_progress,
                 on_done,
             } => {
-                check_ident("moveId", move_id)?;
-                check_ident("srcHandle", src_handle)?;
-                check_ident("destHandle", dest_handle)?;
-                check_ident("onDone", on_done)?;
+                moves += 1;
+                ensure!(
+                    moves <= MAX_MOVES,
+                    "effect: more than {MAX_MOVES} moveDir effects"
+                );
+                for (k, v) in [
+                    ("moveId", move_id),
+                    ("srcHandle", src_handle),
+                    ("destHandle", dest_handle),
+                    ("onDone", on_done),
+                ] {
+                    id_ok(k, v)?;
+                }
                 if let Some(p) = on_progress {
-                    check_ident("onProgress", p)?;
+                    id_ok("onProgress", p)?;
                 }
                 if src_rel.contains("..")
                     || dest_name.contains("..")
@@ -364,12 +319,12 @@ pub fn validate_effects(effects: &[SurfaceEffect]) -> Result<()> {
                 {
                     bail!("effect: moveDir paths must stay relative without traversal");
                 }
-                sanitize_clean_text("moveDir.srcRel", src_rel, MAX_MOVE_PATH_CHARS, false)?;
+                sanitize_clean_text("moveDir.srcRel", src_rel, 1024, false)?;
                 ensure!(
                     !dest_name.trim().is_empty(),
                     "effect: moveDir.destName is empty"
                 );
-                sanitize_clean_text("moveDir.destName", dest_name, MAX_MOVE_PATH_CHARS, false)?;
+                sanitize_clean_text("moveDir.destName", dest_name, 1024, false)?;
             }
         }
     }

@@ -1,72 +1,54 @@
 //! Strict off-UI-thread parser and validator for unified declarative surfaces.
 
-#[path = "surface_validate_nodes.rs"]
-mod items;
-
 use std::collections::HashSet;
 
 use anyhow::{Result, bail, ensure};
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::{
-    ALLOWED_SURFACE_ICONS, ExtSurface, MAX_RICH_CHARS, MAX_SURFACE_DEPTH, MAX_SURFACE_NODES,
-    MAX_SURFACE_STATE_BYTES, MAX_SURFACE_TEXT_CHARS, MAX_TITLE_CHARS, MAX_WIDGET_ACTIONS,
-    MAX_WIZARD_STEPS, SURFACE_VERSION, SurfaceEffect, SurfaceFrame, SurfaceNode, TabItem,
-    WizardStep, validate_effects,
+    BackgroundImage, ExtSurface, LayoutDirection, LayoutStyle, MAX_RICH_CHARS, MAX_SURFACE_DEPTH,
+    MAX_SURFACE_NODES, MAX_SURFACE_STATE_BYTES, MAX_SURFACE_TEXT_CHARS, MAX_TITLE_CHARS,
+    MAX_WIDGET_ACTIONS, MAX_WIZARD_STEPS, SURFACE_VERSION, SelectOption, SurfaceEffect,
+    SurfaceFrame, SurfaceNode, is_allowed_surface_icon, normalize_json, validate_effects,
 };
-use crate::ui_slot::image_url_allowed;
+use crate::ui_slot::{image_url_allowed, validate_https_href};
 
-pub(super) const MAX_URL_CHARS: usize = 2048;
-
-/// Returns `true` for invisible Unicode format/bidi control characters that
-/// must never appear in extension UI text, notifications, or manifests.
+/// Returns `true` for invisible Unicode format/bidi control characters.
 pub fn has_forbidden_format_char(c: char) -> bool {
     matches!(
         c,
-        '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
+        '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
     )
 }
 
-/// Validate a declarative text string against length, control-char, and
-/// invisible/bidi Unicode format-character rules.
-pub fn sanitize_clean_text(
-    field: &str,
-    raw: &str,
-    max_chars: usize,
-    allow_newlines: bool,
-) -> Result<String> {
+/// Validate a declarative text string against length, control-char, and bidi rules.
+pub fn sanitize_clean_text(field: &str, raw: &str, max: usize, nl: bool) -> Result<String> {
     ensure!(
-        raw.chars().count() <= max_chars,
-        "surface field `{field}` exceeds {max_chars} characters"
+        raw.chars().count() <= max,
+        "surface `{field}` exceeds {max} chars"
     );
     for c in raw.chars() {
         if has_forbidden_format_char(c) {
-            bail!("surface field `{field}` contains forbidden invisible/bidi Unicode character");
+            bail!("surface `{field}` contains forbidden invisible/bidi Unicode character");
         }
-        if c.is_control() && !(allow_newlines && matches!(c, '\n' | '\r' | '\t')) {
-            bail!("surface field `{field}` contains forbidden control character");
+        if c.is_control() && !(nl && matches!(c, '\n' | '\r' | '\t')) {
+            bail!("surface `{field}` contains forbidden control character");
         }
     }
     Ok(raw.to_owned())
 }
 
-/// Validate that a serialized surface `state` stays within [`MAX_SURFACE_STATE_BYTES`].
+/// Validate that serialized surface `state` stays within [`MAX_SURFACE_STATE_BYTES`].
 pub fn validate_state_size(state: &Value) -> Result<()> {
-    let bytes = serde_json::to_vec(state)?;
     ensure!(
-        bytes.len() <= MAX_SURFACE_STATE_BYTES,
-        "surface state exceeds {MAX_SURFACE_STATE_BYTES} bytes"
+        serde_json::to_vec(state)?.len() <= MAX_SURFACE_STATE_BYTES,
+        "surface state exceeds limit"
     );
     Ok(())
 }
 
-fn valid_safe_asset_path(rel: &str) -> bool {
+fn safe_rel(rel: &str) -> bool {
     !rel.is_empty()
         && rel.len() <= 256
         && !rel.starts_with('/')
@@ -78,55 +60,87 @@ fn valid_safe_asset_path(rel: &str) -> bool {
 }
 
 /// Check whether `src` is permitted for an `image` node or `backgroundImage`.
-pub fn is_valid_image_src(src: &str, allowed_hosts: &[String]) -> bool {
-    if src.is_empty() || src.chars().count() > MAX_URL_CHARS {
-        return false;
-    }
-    if src
-        .chars()
-        .any(|c| c.is_control() || has_forbidden_format_char(c))
+pub fn is_valid_image_src(src: &str, hosts: &[String]) -> bool {
+    if src.is_empty()
+        || src.chars().count() > 2048
+        || src
+            .chars()
+            .any(|c| c.is_control() || has_forbidden_format_char(c))
     {
         return false;
     }
-    if let Some(key) = src
+    if let Some(k) = src
         .strip_prefix("game-art:")
         .or_else(|| src.strip_prefix("game-hero:"))
     {
-        return !key.trim().is_empty() && key.len() <= 256 && !key.chars().any(char::is_whitespace);
+        return !k.trim().is_empty() && k.len() <= 256 && !k.chars().any(char::is_whitespace);
     }
     if let Some(rel) = src.strip_prefix("ext-asset:") {
-        let lower = rel.to_ascii_lowercase();
-        let raster = lower.ends_with(".png")
-            || lower.ends_with(".jpg")
-            || lower.ends_with(".jpeg")
-            || lower.ends_with(".webp")
-            || lower.ends_with(".gif")
-            || lower.ends_with(".avif");
-        return valid_safe_asset_path(rel) && raster;
+        let low = rel.to_ascii_lowercase();
+        return safe_rel(rel)
+            && [".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"]
+                .iter()
+                .any(|e| low.ends_with(e));
     }
-    if src.starts_with("https://") {
-        if allowed_hosts.is_empty() {
-            return crate::ui_slot::validate_https_href(src).is_ok();
+    src.starts_with("https://")
+        && if hosts.is_empty() {
+            validate_https_href(src).is_ok()
+        } else {
+            image_url_allowed(src, hosts).is_ok()
         }
-        return image_url_allowed(src, allowed_hosts).is_ok();
-    }
-    false
 }
 
 /// Check whether `src` is permitted for a `video` node (`ext-asset:` or `handle:` only).
 pub fn is_valid_video_src(src: &str) -> bool {
     if let Some(rel) = src.strip_prefix("ext-asset:") {
-        let lower = rel.to_ascii_lowercase();
-        let vid = lower.ends_with(".mp4") || lower.ends_with(".webm") || lower.ends_with(".mkv");
-        return valid_safe_asset_path(rel) && vid;
+        let low = rel.to_ascii_lowercase();
+        return safe_rel(rel) && [".mp4", ".webm", ".mkv"].iter().any(|e| low.ends_with(e));
     }
-    if let Some(handle) = src.strip_prefix("handle:") {
-        return (1..=128).contains(&handle.len())
-            && handle
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
-    }
-    false
+    src.strip_prefix("handle:").is_some_and(|h| {
+        (1..=128).contains(&h.len())
+            && h.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    })
+}
+
+fn id_ok(f: &str, v: &str) -> Result<()> {
+    ensure!(
+        !v.is_empty()
+            && v.len() <= 128
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')),
+        "surface `{f}` is not a valid identifier"
+    );
+    Ok(())
+}
+fn oid(f: &str, v: &Option<String>) -> Result<()> {
+    v.as_deref().map_or(Ok(()), |s| id_ok(f, s))
+}
+fn icon_ok(v: &Option<String>) -> Result<()> {
+    v.as_deref().map_or(Ok(()), |ic| {
+        ensure!(
+            is_allowed_surface_icon(ic),
+            "unsupported surface icon `{ic}`"
+        );
+        Ok(())
+    })
+}
+fn txt(f: &str, s: &str, max: usize, nl: bool, req: bool) -> Result<()> {
+    ensure!(
+        !req || !s.trim().is_empty(),
+        "surface `{f}` must not be empty"
+    );
+    sanitize_clean_text(f, s, max, nl)?;
+    Ok(())
+}
+fn otxt(f: &str, s: &Option<String>, max: usize, nl: bool) -> Result<()> {
+    s.as_deref().map_or(Ok(()), |v| txt(f, v, max, nl, false))
+}
+fn rt(f: &str, s: &str) -> Result<()> {
+    txt(f, s, MAX_TITLE_CHARS, false, true)
+}
+fn ot(f: &str, s: &Option<String>) -> Result<()> {
+    otxt(f, s, MAX_TITLE_CHARS, false)
 }
 
 /// Parse and strictly validate a complete `ui.surface` response frame off the UI thread.
@@ -134,39 +148,37 @@ pub fn parse_surface_frame(
     ext_id: &str,
     surface_id: &str,
     value: Value,
-    allowed_hosts: &[String],
+    hosts: &[String],
 ) -> Result<SurfaceFrame> {
     let obj = value
         .as_object()
         .ok_or_else(|| anyhow::anyhow!("surface frame must be a JSON object"))?;
-    let version = match obj.get("version") {
-        None | Some(Value::Null) => SURFACE_VERSION,
-        Some(v) => {
-            let n = v
-                .as_u64()
-                .ok_or_else(|| anyhow::anyhow!("surface version must be an integer"))?;
-            ensure!(
-                n == u64::from(SURFACE_VERSION),
-                "unsupported surface version {n} (expected {SURFACE_VERSION})"
-            );
-            SURFACE_VERSION
-        }
-    };
+    if let Some(v) = obj.get("version").filter(|v| !v.is_null()) {
+        ensure!(
+            v.as_u64() == Some(u64::from(SURFACE_VERSION)),
+            "unsupported surface version"
+        );
+    }
     let state = obj.get("state").cloned().unwrap_or(Value::Null);
     validate_state_size(&state)?;
     let surface_val = obj
         .get("surface")
         .cloned()
-        .ok_or_else(|| anyhow::anyhow!("surface frame is missing `surface`"))?;
-    let surface = parse_surface(ext_id, surface_id, surface_val, allowed_hosts)?;
-    let effects: Vec<SurfaceEffect> = match obj.get("effects") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(v) => serde_json::from_value(v.clone())
-            .map_err(|e| anyhow::anyhow!("invalid surface effects: {e}"))?,
+        .ok_or_else(|| anyhow::anyhow!("missing `surface`"))?;
+    let surface = parse_surface(ext_id, surface_id, surface_val, hosts)?;
+    let mut eff_val = obj
+        .get("effects")
+        .cloned()
+        .unwrap_or(Value::Array(Vec::new()));
+    normalize_json(&mut eff_val, 0);
+    let effects: Vec<SurfaceEffect> = if eff_val.is_null() {
+        Vec::new()
+    } else {
+        serde_json::from_value(eff_val)?
     };
     validate_effects(&effects)?;
     Ok(SurfaceFrame {
-        version,
+        version: SURFACE_VERSION,
         surface,
         state,
         effects,
@@ -177,596 +189,584 @@ pub fn parse_surface_frame(
 pub fn parse_surface(
     ext_id: &str,
     surface_id: &str,
-    value: Value,
-    allowed_hosts: &[String],
+    mut value: Value,
+    hosts: &[String],
 ) -> Result<ExtSurface> {
-    let obj = value
-        .as_object()
-        .ok_or_else(|| anyhow::anyhow!("surface must be a JSON object"))?;
+    let obj: &mut Map<String, Value> = value
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("surface must be an object"))?;
     if let Some(state) = obj.get("state") {
         validate_state_size(state)?;
     }
-    let kind = obj
-        .get("kind")
-        .or_else(|| obj.get("surface"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "surface is missing `kind` (dialog, wizard, page, sheet, widget, overlay)"
-            )
-        })?;
-    let mut v = Validator::new(ext_id, surface_id, allowed_hosts);
-    match kind {
-        "dialog" => Ok(ExtSurface::Dialog {
-            title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
-            width: opt_choice(obj, "width")?,
-            body: v.parse_nodes(obj.get("body"), 1)?,
-            footer: v.parse_nodes(obj.get("footer"), 1)?,
-        }),
-        "wizard" => {
-            let raw_steps = obj
-                .get("steps")
-                .and_then(Value::as_array)
-                .ok_or_else(|| anyhow::anyhow!("wizard requires a non-empty `steps` array"))?;
-            ensure!(
-                !raw_steps.is_empty() && raw_steps.len() <= MAX_WIZARD_STEPS,
-                "wizard must have 1..={MAX_WIZARD_STEPS} steps"
-            );
-            let mut steps = Vec::with_capacity(raw_steps.len());
-            let mut step_ids = HashSet::new();
-            for s in raw_steps {
-                let so = s
-                    .as_object()
-                    .ok_or_else(|| anyhow::anyhow!("wizard step must be an object"))?;
-                let sid = req_ident(so, "id")?;
-                ensure!(
-                    step_ids.insert(sid.clone()),
-                    "duplicate wizard step id `{sid}`"
-                );
-                steps.push(WizardStep {
-                    id: sid,
-                    title: req_text(so, "title", MAX_TITLE_CHARS, false)?,
-                    body: v.parse_nodes(so.get("body"), 1)?,
-                    footer: v.parse_nodes(so.get("footer"), 1)?,
-                });
-            }
-            let current_step = field_any(obj, "currentStep", "current_step")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as usize;
-            ensure!(
-                current_step < steps.len(),
-                "wizard currentStep {current_step} is out of range"
-            );
-            Ok(ExtSurface::Wizard {
-                title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
-                steps,
-                current_step,
-            })
-        }
-        "page" => Ok(ExtSurface::Page {
-            title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
-            max_width: bounded_u16(obj, "maxWidth", "max_width", 320, 4096)?,
-            body: v.parse_nodes(obj.get("body"), 1)?,
-        }),
-        "sheet" => Ok(ExtSurface::Sheet {
-            title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
-            body: v.parse_nodes(obj.get("body"), 1)?,
-        }),
-        "widget" => {
-            let body = v.parse_nodes(obj.get("body"), 1)?;
-            let actions = v.parse_nodes(obj.get("actions"), 1)?;
-            ensure!(
-                actions.len() <= MAX_WIDGET_ACTIONS,
-                "widget allows at most {MAX_WIDGET_ACTIONS} actions"
-            );
-            ensure!(
-                actions.iter().all(|a| matches!(
-                    a,
-                    SurfaceNode::Button {
-                        icon: Some(_),
-                        confirm: None,
-                        ..
-                    }
-                )),
-                "widget actions must be icon buttons without confirm"
-            );
-            Ok(ExtSurface::Widget { body, actions })
-        }
-        "overlay" => Ok(ExtSurface::Overlay {
-            body: v.parse_nodes(obj.get("body"), 1)?,
-            dismissible: opt_flag(obj, "dismissible", true)?,
-            on_dismiss: opt_ident_any(obj, "onDismiss", "on_dismiss")?,
-        }),
-        other => bail!("unknown surface kind `{other}`"),
+    if !obj.contains_key("kind")
+        && let Some(s) = obj.get("surface").cloned()
+    {
+        obj.insert("kind".into(), s);
     }
-}
-
-pub(super) fn field_any<'a>(
-    obj: &'a Map<String, Value>,
-    camel: &str,
-    snake: &str,
-) -> Option<&'a Value> {
-    obj.get(camel).or_else(|| obj.get(snake))
-}
-
-pub(super) fn opt_flag(obj: &Map<String, Value>, name: &str, default: bool) -> Result<bool> {
-    match obj.get(name) {
-        None | Some(Value::Null) => Ok(default),
-        Some(Value::Bool(b)) => Ok(*b),
-        Some(_) => bail!("surface field `{name}` must be a boolean"),
+    normalize_json(&mut value, 0);
+    let mut surface: ExtSurface =
+        serde_json::from_value(value).map_err(|e| anyhow::anyhow!("invalid surface: {e}"))?;
+    Validator {
+        ext_id,
+        surface_id,
+        hosts,
+        nodes: 0,
+        seq: 0,
+        seen: HashSet::new(),
     }
-}
-
-pub(super) fn opt_choice<T: DeserializeOwned + Default>(
-    obj: &Map<String, Value>,
-    name: &str,
-) -> Result<T> {
-    match obj.get(name) {
-        None | Some(Value::Null) => Ok(T::default()),
-        Some(v @ Value::String(_)) => {
-            T::deserialize(v).map_err(|e| anyhow::anyhow!("invalid `{name}`: {e}"))
-        }
-        Some(_) => bail!("surface field `{name}` must be a string"),
-    }
-}
-
-pub(super) fn bounded_u16(
-    obj: &Map<String, Value>,
-    camel: &str,
-    snake: &str,
-    min: u16,
-    max: u16,
-) -> Result<Option<u16>> {
-    match field_any(obj, camel, snake) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v
-            .as_u64()
-            .and_then(|n| u16::try_from(n).ok())
-            .filter(|n| (min..=max).contains(n))
-            .map(Some)
-            .ok_or_else(|| anyhow::anyhow!("{camel} must be a whole number in {min}..={max}")),
-    }
-}
-
-pub(super) fn req_text(
-    obj: &Map<String, Value>,
-    name: &str,
-    max_chars: usize,
-    allow_newlines: bool,
-) -> Result<String> {
-    let raw = obj
-        .get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow::anyhow!("surface field `{name}` must be a string"))?;
-    ensure!(
-        !raw.trim().is_empty(),
-        "surface field `{name}` must not be empty"
-    );
-    sanitize_clean_text(name, raw, max_chars, allow_newlines)
-}
-
-pub(super) fn opt_text(
-    obj: &Map<String, Value>,
-    camel: &str,
-    snake: &str,
-    max_chars: usize,
-    allow_newlines: bool,
-) -> Result<Option<String>> {
-    match field_any(obj, camel, snake) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(sanitize_clean_text(
-            camel,
-            s,
-            max_chars,
-            allow_newlines,
-        )?)),
-        Some(_) => bail!("surface field `{camel}` must be a string"),
-    }
-}
-
-fn valid_ident_str(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 128
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
-}
-
-pub(super) fn req_ident(obj: &Map<String, Value>, name: &str) -> Result<String> {
-    let raw = obj
-        .get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow::anyhow!("surface field `{name}` must be a string identifier"))?;
-    ensure!(valid_ident_str(raw), "invalid identifier `{name}`");
-    Ok(raw.to_owned())
-}
-
-pub(super) fn opt_ident_any(
-    obj: &Map<String, Value>,
-    camel: &str,
-    snake: &str,
-) -> Result<Option<String>> {
-    match field_any(obj, camel, snake) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => {
-            ensure!(valid_ident_str(s), "invalid identifier `{camel}`");
-            Ok(Some(s.clone()))
-        }
-        Some(_) => bail!("surface field `{camel}` must be a string identifier"),
-    }
-}
-
-pub(super) fn opt_icon(obj: &Map<String, Value>) -> Result<Option<String>> {
-    match obj.get("icon") {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => {
-            ensure!(
-                ALLOWED_SURFACE_ICONS.contains(&s.as_str()),
-                "unknown surface icon `{s}`"
-            );
-            Ok(Some(s.clone()))
-        }
-        Some(_) => bail!("icon must be a string"),
-    }
+    .check_surface(&mut surface)?;
+    Ok(surface)
 }
 
 struct Validator<'a> {
-    prefix: String,
-    allowed_hosts: &'a [String],
+    ext_id: &'a str,
+    surface_id: &'a str,
+    hosts: &'a [String],
     nodes: usize,
-    auto_id: usize,
-    seen_ids: HashSet<String>,
+    seq: usize,
+    seen: HashSet<String>,
 }
 
-impl<'a> Validator<'a> {
-    fn new(ext_id: &str, surface_id: &str, allowed_hosts: &'a [String]) -> Self {
-        Self {
-            prefix: format!("ext:{ext_id}:{surface_id}:"),
-            allowed_hosts,
-            nodes: 0,
-            auto_id: 0,
-            seen_ids: HashSet::new(),
-        }
+impl Validator<'_> {
+    fn assign_id(&mut self, id: &mut String) -> Result<()> {
+        let local = if id.is_empty() {
+            self.seq += 1;
+            format!("n{}", self.seq)
+        } else {
+            id_ok("id", id)?;
+            ensure!(
+                self.seen.insert(id.clone()),
+                "duplicate surface node id `{id}`"
+            );
+            id.clone()
+        };
+        *id = format!("ext:{}:{}:{local}", self.ext_id, self.surface_id);
+        Ok(())
     }
 
-    fn alloc_id(&mut self, obj: &Map<String, Value>) -> Result<String> {
-        let local = match obj.get("id") {
-            Some(Value::String(s)) if !s.is_empty() => {
-                ensure!(valid_ident_str(s), "invalid node id `{s}`");
-                s.clone()
-            }
-            None | Some(Value::Null) => {
-                self.auto_id += 1;
-                format!("n{}", self.auto_id)
-            }
-            Some(_) => bail!("node `id` must be a string"),
-        };
-        let full = format!("{}{local}", self.prefix);
+    fn check_bg(&self, bg: Option<&BackgroundImage>) -> Result<()> {
+        let Some(bg) = bg else { return Ok(()) };
+        sanitize_clean_text("backgroundImage.src", &bg.src, 2048, false)?;
         ensure!(
-            self.seen_ids.insert(full.clone()),
-            "duplicate node id `{full}`"
+            is_valid_image_src(&bg.src, self.hosts),
+            "backgroundImage src not allowed"
         );
-        Ok(full)
-    }
-
-    fn parse_nodes(&mut self, raw: Option<&Value>, depth: usize) -> Result<Vec<SurfaceNode>> {
-        let Some(val) = raw else {
-            return Ok(Vec::new());
-        };
-        if val.is_null() {
-            return Ok(Vec::new());
-        }
-        let arr = val
-            .as_array()
-            .ok_or_else(|| anyhow::anyhow!("surface children/body must be an array"))?;
-        let mut out = Vec::with_capacity(arr.len());
-        for item in arr {
-            out.push(self.parse_node(item, depth)?);
-        }
-        Ok(out)
-    }
-
-    fn parse_node(&mut self, val: &Value, depth: usize) -> Result<SurfaceNode> {
         ensure!(
-            depth <= MAX_SURFACE_DEPTH,
-            "surface exceeds maximum depth of {MAX_SURFACE_DEPTH}"
+            [bg.opacity, bg.position_x, bg.position_y]
+                .into_iter()
+                .all(|x| x.is_finite() && (0.0..=1.0).contains(&x)),
+            "backgroundImage coordinates/opacity out of 0..=1"
+        );
+        Ok(())
+    }
+
+    fn check_layout(s: &LayoutStyle) -> Result<()> {
+        ensure!(
+            s.gap <= 64
+                && s.padding <= 96
+                && s.grow <= 12
+                && s.radius.is_none_or(|r| r <= 64)
+                && s.min_item_width.is_none_or(|w| (32..=2048).contains(&w))
+                && s.max_width.is_none_or(|w| (32..=4096).contains(&w))
+                && s.min_height.is_none_or(|h| h <= 1024)
+                && s.basis.is_none_or(|b| b <= 2048)
+                && (s.min_item_width.is_none() || s.wrap)
+                && (!s.wrap || s.direction == LayoutDirection::Row),
+            "invalid layout style bounds or wrap/direction"
+        );
+        Ok(())
+    }
+
+    fn check_surface(&mut self, surface: &mut ExtSurface) -> Result<()> {
+        match surface {
+            ExtSurface::Overlay {
+                body, on_dismiss, ..
+            } => {
+                oid("onDismiss", on_dismiss)?;
+                self.list(body, 0)
+            }
+            ExtSurface::Dialog {
+                title,
+                body,
+                footer,
+                ..
+            } => {
+                rt("title", title)?;
+                self.list(body, 0)?;
+                self.list(footer, 0)
+            }
+            ExtSurface::Wizard {
+                title,
+                steps,
+                current_step,
+            } => {
+                rt("title", title)?;
+                ensure!(
+                    !steps.is_empty()
+                        && steps.len() <= MAX_WIZARD_STEPS
+                        && *current_step < steps.len(),
+                    "invalid wizard steps"
+                );
+                for step in steps {
+                    id_ok("step.id", &step.id)?;
+                    rt("step.title", &step.title)?;
+                    self.list(&mut step.body, 0)?;
+                    self.list(&mut step.footer, 0)?;
+                }
+                Ok(())
+            }
+            ExtSurface::Page {
+                title,
+                max_width,
+                body,
+            } => {
+                rt("title", title)?;
+                ensure!(
+                    max_width.is_none_or(|w| (320..=2560).contains(&w)),
+                    "page maxWidth out of range"
+                );
+                self.list(body, 0)
+            }
+            ExtSurface::Sheet { title, body } => {
+                rt("title", title)?;
+                self.list(body, 0)
+            }
+            ExtSurface::Widget { body, actions } => {
+                ensure!(
+                    actions.len() <= MAX_WIDGET_ACTIONS,
+                    "widget allows at most {MAX_WIDGET_ACTIONS} actions"
+                );
+                self.list(body, 0)?;
+                self.list(actions, 0)
+            }
+        }
+    }
+
+    fn list(&mut self, nodes: &mut [SurfaceNode], depth: usize) -> Result<()> {
+        for n in nodes {
+            self.node(n, depth)?;
+        }
+        Ok(())
+    }
+
+    fn node(&mut self, node: &mut SurfaceNode, depth: usize) -> Result<()> {
+        ensure!(
+            depth < MAX_SURFACE_DEPTH,
+            "surface nesting exceeds max depth {MAX_SURFACE_DEPTH}"
         );
         self.nodes += 1;
         ensure!(
             self.nodes <= MAX_SURFACE_NODES,
-            "surface exceeds maximum of {MAX_SURFACE_NODES} nodes"
+            "surface exceeds max node count {MAX_SURFACE_NODES}"
         );
-        let obj = val
-            .as_object()
-            .ok_or_else(|| anyhow::anyhow!("surface node must be an object"))?;
-        let ty = obj
-            .get("type")
-            .and_then(Value::as_str)
-            .ok_or_else(|| anyhow::anyhow!("surface node is missing `type`"))?;
-        let id = self.alloc_id(obj)?;
-        if let Some(node) = self.parse_container_node(ty, id.clone(), obj, depth)? {
-            return Ok(node);
-        }
-        if let Some(node) = self.parse_content_node(ty, id.clone(), obj)? {
-            return Ok(node);
-        }
-        items::parse_input_or_action_node(ty, id, obj)
-    }
-
-    fn parse_container_node(
-        &mut self,
-        ty: &str,
-        id: String,
-        obj: &Map<String, Value>,
-        depth: usize,
-    ) -> Result<Option<SurfaceNode>> {
-        let node = match ty {
-            "layout" => SurfaceNode::Layout {
-                id,
-                style: items::parse_layout_style(obj)?,
-                background_image: items::parse_background_image(obj, self.allowed_hosts)?,
-                children: self.parse_nodes(obj.get("children"), depth + 1)?,
-            },
-            "disclosure" => SurfaceNode::Disclosure {
-                id,
-                title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
-                open: opt_flag(obj, "open", false)?,
-                children: self.parse_nodes(obj.get("children"), depth + 1)?,
-            },
-            "stack" | "column" => SurfaceNode::Stack {
-                id,
-                gap: opt_choice(obj, "gap")?,
-                children: self.parse_nodes(obj.get("children"), depth + 1)?,
-            },
-            "row" => SurfaceNode::Row {
-                id,
-                gap: opt_choice(obj, "gap")?,
-                wrap: opt_flag(obj, "wrap", false)?,
-                children: self.parse_nodes(obj.get("children"), depth + 1)?,
-            },
-            "section" => SurfaceNode::Section {
-                id,
-                title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
-                description: opt_text(
-                    obj,
-                    "description",
-                    "description",
-                    MAX_SURFACE_TEXT_CHARS,
-                    false,
-                )?,
-                children: self.parse_nodes(obj.get("children"), depth + 1)?,
-            },
-            "card" => SurfaceNode::Card {
-                id,
-                title: opt_text(obj, "title", "title", MAX_TITLE_CHARS, false)?,
-                tone: opt_choice(obj, "tone")?,
-                background_image: items::parse_background_image(obj, self.allowed_hosts)?,
-                children: self.parse_nodes(obj.get("children"), depth + 1)?,
-            },
-            "tabs" => {
-                let raw_tabs = obj
-                    .get("tabs")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| anyhow::anyhow!("tabs node requires `tabs` array"))?;
-                ensure!(
-                    !raw_tabs.is_empty() && raw_tabs.len() <= 16,
-                    "tabs must have 1..=16 items"
-                );
-                let mut tabs = Vec::with_capacity(raw_tabs.len());
-                let mut tab_ids = HashSet::new();
-                for t in raw_tabs {
-                    let to = t
-                        .as_object()
-                        .ok_or_else(|| anyhow::anyhow!("tab item must be an object"))?;
-                    let tid = req_ident(to, "id")?;
-                    ensure!(tab_ids.insert(tid.clone()), "duplicate tab id `{tid}`");
-                    tabs.push(TabItem {
-                        id: tid,
-                        label: req_text(to, "label", MAX_TITLE_CHARS, false)?,
-                        icon: opt_icon(to)?,
-                        body: self.parse_nodes(to.get("body"), depth + 1)?,
-                    });
-                }
-                SurfaceNode::Tabs {
-                    id,
-                    active: opt_ident_any(obj, "active", "active")?,
-                    tabs,
-                }
+        self.assign_id(node.id_mut())?;
+        match node {
+            SurfaceNode::Layout {
+                style,
+                background_image,
+                children,
+                ..
+            } => {
+                Self::check_layout(style)?;
+                self.check_bg(background_image.as_ref())?;
+                self.list(children, depth + 1)
             }
-            "divider" => SurfaceNode::Divider { id },
-            "spacer" => SurfaceNode::Spacer {
-                id,
-                size: opt_choice(obj, "size")?,
-            },
-            _ => return Ok(None),
-        };
-        Ok(Some(node))
-    }
-
-    fn parse_content_node(
-        &mut self,
-        ty: &str,
-        id: String,
-        obj: &Map<String, Value>,
-    ) -> Result<Option<SurfaceNode>> {
-        let node = match ty {
-            "text" => SurfaceNode::Text {
-                id,
-                text: sanitize_clean_text(
-                    "text",
-                    obj.get("text").and_then(Value::as_str).unwrap_or_default(),
+            SurfaceNode::Disclosure {
+                title, children, ..
+            } => {
+                rt("disclosure.title", title)?;
+                self.list(children, depth + 1)
+            }
+            SurfaceNode::Stack { children, .. } | SurfaceNode::Row { children, .. } => {
+                self.list(children, depth + 1)
+            }
+            SurfaceNode::Section {
+                title,
+                description,
+                children,
+                ..
+            } => {
+                rt("section.title", title)?;
+                otxt(
+                    "section.description",
+                    description,
                     MAX_SURFACE_TEXT_CHARS,
                     true,
-                )?,
-                tone: opt_choice(obj, "tone")?,
-                size: opt_choice(obj, "size")?,
-                bold: opt_flag(obj, "bold", false)?,
-            },
-            "rich" => SurfaceNode::Rich {
-                id,
-                markdown: sanitize_clean_text(
-                    "rich.markdown",
-                    obj.get("markdown")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| anyhow::anyhow!("rich node requires `markdown`"))?,
-                    MAX_RICH_CHARS,
-                    true,
-                )?,
-            },
-            "image" => {
-                let src = req_text(obj, "src", MAX_URL_CHARS, false)?;
+                )?;
+                self.list(children, depth + 1)
+            }
+            SurfaceNode::Card {
+                title,
+                background_image,
+                children,
+                ..
+            } => {
+                ot("card.title", title)?;
+                self.check_bg(background_image.as_ref())?;
+                self.list(children, depth + 1)
+            }
+            SurfaceNode::Tabs { active, tabs, .. } => {
+                oid("tabs.active", active)?;
+                ensure!((1..=16).contains(&tabs.len()), "tabs requires 1..=16 tabs");
+                for t in tabs {
+                    id_ok("tab.id", &t.id)?;
+                    rt("tab.label", &t.label)?;
+                    icon_ok(&t.icon)?;
+                    self.list(&mut t.body, depth + 1)?;
+                }
+                Ok(())
+            }
+            _ => self.leaf(node),
+        }
+    }
+
+    fn leaf(&self, node: &SurfaceNode) -> Result<()> {
+        match node {
+            SurfaceNode::Divider { .. } | SurfaceNode::Spacer { .. } => Ok(()),
+            SurfaceNode::Text { text, .. } => {
+                txt("text", text, MAX_SURFACE_TEXT_CHARS, true, false)
+            }
+            SurfaceNode::Rich { markdown, .. } => {
+                txt("rich.markdown", markdown, MAX_RICH_CHARS, true, false)
+            }
+            SurfaceNode::Image { src, alt, .. } => {
                 ensure!(
-                    is_valid_image_src(&src, self.allowed_hosts),
+                    is_valid_image_src(src, self.hosts),
                     "image src `{src}` is not allowed"
                 );
-                SurfaceNode::Image {
-                    id,
-                    src,
-                    alt: opt_text(obj, "alt", "alt", MAX_TITLE_CHARS, false)?,
-                    size: opt_choice(obj, "size")?,
-                }
+                ot("image.alt", alt)
             }
-            "video" => {
-                let src = req_text(obj, "src", MAX_URL_CHARS, false)?;
+            SurfaceNode::Video {
+                src,
+                volume,
+                on_end,
+                ..
+            } => {
                 ensure!(
-                    is_valid_video_src(&src),
-                    "video src `{src}` must be ext-asset: or handle:"
+                    is_valid_video_src(src),
+                    "video src must use ext-asset: or handle:"
                 );
-                let volume = obj
-                    .get("volume")
-                    .and_then(Value::as_f64)
-                    .map(|n| n.clamp(0.0, 1.0) as f32)
-                    .unwrap_or(1.0);
-                SurfaceNode::Video {
-                    id,
-                    src,
-                    size: opt_choice(obj, "size")?,
-                    autoplay: opt_flag(obj, "autoplay", false)?,
-                    looped: opt_flag(obj, "loop", false)? || opt_flag(obj, "looped", false)?,
-                    muted: opt_flag(obj, "muted", true)?,
-                    volume,
-                    fit: opt_choice(obj, "fit")?,
-                    on_end: opt_ident_any(obj, "onEnd", "on_end")?,
-                }
-            }
-            "icon" => {
-                let name = req_text(obj, "name", 64, false)?;
                 ensure!(
-                    ALLOWED_SURFACE_ICONS.contains(&name.as_str()),
-                    "unknown icon `{name}`"
+                    volume.is_finite() && (0.0..=1.0).contains(volume),
+                    "video volume out of 0..=1"
                 );
-                SurfaceNode::Icon {
-                    id,
-                    name,
-                    tone: opt_choice(obj, "tone")?,
-                    size: opt_choice(obj, "size")?,
-                }
+                oid("video.onEnd", on_end)
             }
-            "badge" => SurfaceNode::Badge {
-                id,
-                size: opt_choice(obj, "size")?,
-                preview_for: opt_ident_any(obj, "previewFor", "preview_for")?,
-                text: req_text(
-                    obj,
-                    if obj.contains_key("text") {
-                        "text"
-                    } else {
-                        "label"
-                    },
-                    MAX_TITLE_CHARS,
-                    false,
-                )?,
-                tone: opt_choice(obj, "tone")?,
-                icon: opt_icon(obj)?,
-            },
-            "kv" => SurfaceNode::Kv {
-                id,
-                items: items::parse_kv_items(obj)?,
-            },
-            "stat" => SurfaceNode::Stat {
-                id,
-                label: req_text(obj, "label", MAX_TITLE_CHARS, false)?,
-                value: req_text(obj, "value", MAX_TITLE_CHARS, false)?,
-                detail: opt_text(obj, "detail", "detail", MAX_TITLE_CHARS, false)?,
-                tone: opt_choice(obj, "tone")?,
-            },
-            "banner" => SurfaceNode::Banner {
-                id,
-                title: opt_text(obj, "title", "title", MAX_TITLE_CHARS, false)?,
-                text: req_text(obj, "text", MAX_SURFACE_TEXT_CHARS, true)?,
-                tone: opt_choice(obj, "tone")?,
-                icon: opt_icon(obj)?,
-            },
-            "empty" => SurfaceNode::Empty {
-                id,
-                title: req_text(obj, "title", MAX_TITLE_CHARS, false)?,
-                detail: opt_text(obj, "detail", "detail", MAX_SURFACE_TEXT_CHARS, false)?,
-                icon: opt_icon(obj)?,
-                action_label: opt_text(obj, "actionLabel", "action_label", MAX_TITLE_CHARS, false)?,
-                action: opt_ident_any(obj, "action", "action")?,
-            },
-            "progress" => {
-                let value = match obj.get("value") {
-                    None | Some(Value::Null) => None,
-                    Some(v) => {
-                        let n = v
-                            .as_f64()
-                            .filter(|n| n.is_finite() && (0.0..=1.0).contains(n))
-                            .ok_or_else(|| {
-                                anyhow::anyhow!("progress value must be in 0.0..=1.0")
-                            })?;
-                        Some(n)
+            SurfaceNode::Icon { name, .. } => icon_ok(&Some(name.clone())),
+            SurfaceNode::Badge {
+                text,
+                icon,
+                preview_for,
+                ..
+            } => {
+                txt("badge.text", text, 64, false, true)?;
+                icon_ok(icon)?;
+                oid("badge.previewFor", preview_for)
+            }
+            SurfaceNode::Stat {
+                label,
+                value,
+                detail,
+                ..
+            } => {
+                rt("stat.label", label)?;
+                rt("stat.value", value)?;
+                ot("stat.detail", detail)
+            }
+            SurfaceNode::Banner {
+                title, text, icon, ..
+            } => {
+                ot("banner.title", title)?;
+                txt("banner.text", text, MAX_SURFACE_TEXT_CHARS, true, true)?;
+                icon_ok(icon)
+            }
+            SurfaceNode::Empty {
+                title,
+                detail,
+                icon,
+                action_label,
+                action,
+                ..
+            } => {
+                rt("empty.title", title)?;
+                otxt("empty.detail", detail, MAX_SURFACE_TEXT_CHARS, true)?;
+                icon_ok(icon)?;
+                ot("empty.actionLabel", action_label)?;
+                oid("empty.action", action)
+            }
+            SurfaceNode::Progress { label, value, .. } => {
+                ot("progress.label", label)?;
+                ensure!(
+                    value.is_none_or(|v| v.is_finite() && (0.0..=1.0).contains(&v)),
+                    "progress out of 0..=1"
+                );
+                Ok(())
+            }
+            _ => self.data_or_control(node),
+        }
+    }
+
+    fn data_or_control(&self, node: &SurfaceNode) -> Result<()> {
+        match node {
+            SurfaceNode::Kv { items, .. } => {
+                ensure!(items.len() <= 64, "kv allows <= 64 items");
+                for p in items {
+                    rt("kv.label", &p.label)?;
+                    txt("kv.value", &p.value, MAX_SURFACE_TEXT_CHARS, false, false)?;
+                }
+                Ok(())
+            }
+            SurfaceNode::List { items, .. } => {
+                ensure!(items.len() <= 200, "list allows <= 200 items");
+                for it in items {
+                    id_ok("list.id", &it.id)?;
+                    rt("list.title", &it.title)?;
+                    ot("list.subtitle", &it.subtitle)?;
+                    otxt("list.badge", &it.badge, 48, false)?;
+                    icon_ok(&it.icon)?;
+                    oid("list.action", &it.action)?;
+                }
+                Ok(())
+            }
+            SurfaceNode::Table { columns, rows, .. } => {
+                ensure!(
+                    (1..=12).contains(&columns.len()) && rows.len() <= 200,
+                    "table exceeds caps"
+                );
+                for c in columns {
+                    id_ok("table.key", &c.key)?;
+                    rt("table.label", &c.label)?;
+                }
+                for r in rows {
+                    id_ok("table.row.id", &r.id)?;
+                    oid("table.row.action", &r.action)?;
+                    for cell in &r.cells {
+                        txt("table.cell", cell, MAX_TITLE_CHARS, false, false)?;
                     }
-                };
-                SurfaceNode::Progress {
-                    id,
-                    label: opt_text(obj, "label", "label", MAX_TITLE_CHARS, false)?,
-                    value,
-                    indeterminate: opt_flag(obj, "indeterminate", value.is_none())?,
                 }
+                Ok(())
             }
-            "list" => SurfaceNode::List {
-                id,
-                items: items::parse_list_items(obj)?,
-            },
-            "table" => {
-                let (columns, rows) = items::parse_table(obj)?;
-                SurfaceNode::Table { id, columns, rows }
-            }
-            "gameGrid" | "game_grid" => {
-                let keys = field_any(obj, "gameKeys", "game_keys")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| anyhow::anyhow!("gameGrid requires `gameKeys` array"))?;
-                ensure!(keys.len() <= 500, "gameGrid exceeds 500 keys");
-                let mut game_keys = Vec::with_capacity(keys.len());
-                for k in keys {
-                    let s = k
-                        .as_str()
-                        .ok_or_else(|| anyhow::anyhow!("gameKey must be a string"))?;
-                    game_keys.push(sanitize_clean_text("gameKey", s, 256, false)?);
+            SurfaceNode::GameGrid {
+                game_keys,
+                on_select,
+                ..
+            } => {
+                ensure!(game_keys.len() <= 100, "gameGrid allows <= 100 games");
+                for k in game_keys {
+                    txt("gameGrid.key", k, 256, false, true)?;
                 }
-                SurfaceNode::GameGrid {
-                    id,
-                    game_keys,
-                    on_select: opt_ident_any(obj, "onSelect", "on_select")?,
-                }
+                oid("gameGrid.onSelect", on_select)
             }
-            "externalGrid" | "external_grid" => SurfaceNode::ExternalGrid {
-                id,
-                items: items::parse_external_grid(obj, self.allowed_hosts)?,
-                on_select: opt_ident_any(obj, "onSelect", "on_select")?,
-            },
-            "chart" => SurfaceNode::Chart {
-                id,
-                kind: opt_choice(obj, "kind")?,
-                title: opt_text(obj, "title", "title", MAX_TITLE_CHARS, false)?,
-                series: items::parse_chart_series(obj)?,
-            },
-            "diff" => SurfaceNode::Diff {
-                id,
-                items: items::parse_diff_items(obj)?,
-            },
-            _ => return Ok(None),
+            SurfaceNode::ExternalGrid {
+                items, on_select, ..
+            } => {
+                ensure!(items.len() <= 100, "externalGrid allows <= 100 items");
+                for it in items {
+                    id_ok("externalGrid.id", &it.id)?;
+                    rt("externalGrid.title", &it.title)?;
+                    ot("externalGrid.subtitle", &it.subtitle)?;
+                    otxt("externalGrid.badge", &it.badge, 48, false)?;
+                    if let Some(img) = &it.image {
+                        ensure!(
+                            is_valid_image_src(img, self.hosts),
+                            "externalGrid image not allowed"
+                        );
+                    }
+                }
+                oid("externalGrid.onSelect", on_select)
+            }
+            SurfaceNode::Chart { title, series, .. } => {
+                ot("chart.title", title)?;
+                ensure!(
+                    (1..=8).contains(&series.len()),
+                    "chart requires 1..=8 series"
+                );
+                for s in series {
+                    rt("chart.label", &s.label)?;
+                    ensure!(s.points.len() <= 120, "chart series exceeds 120 points");
+                    for (lbl, val) in &s.points {
+                        txt("chart.point", lbl, 64, false, false)?;
+                        ensure!(val.is_finite(), "chart value non-finite");
+                    }
+                }
+                Ok(())
+            }
+            SurfaceNode::Diff { items, .. } => {
+                ensure!(items.len() <= 100, "diff allows <= 100 items");
+                for d in items {
+                    rt("diff.label", &d.label)?;
+                    txt(
+                        "diff.before",
+                        &d.before,
+                        MAX_SURFACE_TEXT_CHARS,
+                        false,
+                        false,
+                    )?;
+                    txt("diff.after", &d.after, MAX_SURFACE_TEXT_CHARS, false, false)?;
+                }
+                Ok(())
+            }
+            _ => self.control(node),
+        }
+    }
+
+    fn control(&self, node: &SurfaceNode) -> Result<()> {
+        let opts_ok = |opts: &[SelectOption]| -> Result<()> {
+            ensure!(
+                (1..=64).contains(&opts.len()),
+                "options requires 1..=64 items"
+            );
+            for o in opts {
+                rt("option.value", &o.value)?;
+                rt("option.label", &o.label)?;
+                icon_ok(&o.icon)?;
+            }
+            Ok(())
         };
-        Ok(Some(node))
+        match node {
+            SurfaceNode::TextInput {
+                name,
+                label,
+                value,
+                placeholder,
+                on_change,
+                ..
+            } => {
+                id_ok("name", name)?;
+                ot("label", label)?;
+                txt("value", value, MAX_SURFACE_TEXT_CHARS, false, false)?;
+                ot("placeholder", placeholder)?;
+                oid("onChange", on_change)
+            }
+            SurfaceNode::Search {
+                name,
+                value,
+                placeholder,
+                on_change,
+                on_submit,
+                ..
+            } => {
+                id_ok("name", name)?;
+                txt("value", value, 256, false, false)?;
+                ot("placeholder", placeholder)?;
+                oid("onChange", on_change)?;
+                oid("onSubmit", on_submit)
+            }
+            SurfaceNode::Number {
+                name,
+                label,
+                value,
+                min,
+                max,
+                step,
+                on_change,
+                ..
+            } => {
+                id_ok("name", name)?;
+                ensure!(
+                    value.is_finite()
+                        && min.is_none_or(f64::is_finite)
+                        && max.is_none_or(f64::is_finite)
+                        && step.is_none_or(|s| s.is_finite() && s > 0.0),
+                    "invalid number bounds"
+                );
+                ot("label", label)?;
+                oid("onChange", on_change)
+            }
+            SurfaceNode::Switch {
+                name,
+                label,
+                on_change,
+                ..
+            }
+            | SurfaceNode::Checkbox {
+                name,
+                label,
+                on_change,
+                ..
+            } => {
+                id_ok("name", name)?;
+                rt("label", label)?;
+                oid("onChange", on_change)
+            }
+            SurfaceNode::Select {
+                name,
+                label,
+                value,
+                options,
+                on_change,
+                ..
+            }
+            | SurfaceNode::Segmented {
+                name,
+                label,
+                value,
+                options,
+                on_change,
+                ..
+            } => {
+                id_ok("name", name)?;
+                ot("label", label)?;
+                ot("value", value)?;
+                opts_ok(options)?;
+                oid("onChange", on_change)
+            }
+            SurfaceNode::FolderPicker {
+                name,
+                label,
+                pick_id,
+                handle_id,
+                display,
+                on_pick,
+                ..
+            }
+            | SurfaceNode::FilePicker {
+                name,
+                label,
+                pick_id,
+                handle_id,
+                display,
+                on_pick,
+                ..
+            } => {
+                id_ok("name", name)?;
+                id_ok("pickId", pick_id)?;
+                oid("handleId", handle_id)?;
+                ot("label", label)?;
+                ot("display", display)?;
+                if let SurfaceNode::FilePicker { filters, .. } = node {
+                    ensure!(
+                        filters.len() <= 16
+                            && filters.iter().all(|f| (1..=10).contains(&f.len())
+                                && f.bytes().all(|b| b.is_ascii_alphanumeric())),
+                        "invalid filePicker filters"
+                    );
+                }
+                oid("onPick", on_pick)
+            }
+            SurfaceNode::Button {
+                label,
+                icon,
+                action,
+                confirm,
+                ..
+            } => {
+                rt("button.label", label)?;
+                icon_ok(icon)?;
+                id_ok("button.action", action)?;
+                otxt("button.confirm", confirm, 240, false)
+            }
+            SurfaceNode::Link {
+                label, url, icon, ..
+            } => {
+                rt("link.label", label)?;
+                validate_https_href(url)?;
+                icon_ok(icon)
+            }
+            SurfaceNode::Unsupported { raw_type, .. } => {
+                txt("unsupported.rawType", raw_type, 64, false, false)
+            }
+            _ => Ok(()),
+        }
     }
 }
