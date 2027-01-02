@@ -1,3 +1,5 @@
+mod directional;
+
 use gpui_kit::{
     Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, PlatformInput,
     Render, Styled as _, TestAppContext, Window, div,

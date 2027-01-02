@@ -1,6 +1,9 @@
 //! Desktop directional focus zones, horizontal rows, and 2D card grid helpers
 //! for controller navigation outside Big Picture.
 
+mod recovery;
+mod spatial;
+
 use std::collections::HashMap;
 
 use gpui_kit::{
@@ -50,12 +53,18 @@ struct WindowZones {
     containers: [Option<FocusHandle>; 3],
     default_focus: [Option<FocusHandle>; 3],
     last_focused: [Option<FocusHandle>; 3],
+    vertical_x: Option<Pixels>,
+    last_slot: Option<ZoneSlot>,
+    last_point: [Option<Point<Pixels>>; 3],
     bounds: [Option<Bounds<Pixels>>; 3],
 }
 
 #[derive(Default)]
 struct FocusZonesGlobal {
     windows: HashMap<AnyWindowHandle, WindowZones>,
+    // Modal-only windows may have no registered zones. Keep just the latest
+    // column and invalidate it on any other focus transition.
+    modal_anchor: Option<(AnyWindowHandle, u64, Pixels)>,
 }
 
 impl Global for FocusZonesGlobal {}
@@ -247,12 +256,20 @@ fn resolve_slot(
     window: &Window,
     cx: &App,
 ) -> Option<ZoneSlot> {
+    slot_of(&window.focused(cx)?, containers, window)
+}
+
+fn slot_of(
+    handle: &FocusHandle,
+    containers: &[Option<FocusHandle>; 3],
+    window: &Window,
+) -> Option<ZoneSlot> {
     [ZoneSlot::Content, ZoneSlot::SubNav, ZoneSlot::Sidebar]
         .into_iter()
         .find(|slot| {
             containers[slot.index()]
                 .as_ref()
-                .is_some_and(|h| h.contains_focused(window, cx))
+                .is_some_and(|h| h.contains(handle, window))
         })
 }
 
@@ -274,9 +291,9 @@ fn enter_zone(
     .into_iter()
     .flatten()
     {
-        window.focus(candidate, cx);
-        if resolve_slot(&zones.containers, window, cx) == Some(slot) {
-            return true;
+        if slot_of(candidate, &zones.containers, window) == Some(slot) {
+            window.focus(candidate, cx);
+            return candidate.is_focused(window);
         }
     }
     if focus_first_in_zone(target, window, cx)
@@ -290,15 +307,24 @@ fn enter_zone(
     false
 }
 
-fn remember_focus(slot: ZoneSlot, zones: &WindowZones, window: &Window, cx: &mut App) {
+fn remember_focus(
+    slot: ZoneSlot,
+    zones: &WindowZones,
+    vertical_x: Option<Pixels>,
+    window: &Window,
+    cx: &mut App,
+) {
     if let Some(now) = window.focused(cx)
-        && resolve_slot(&zones.containers, window, cx) == Some(slot)
+        && slot_of(&now, &zones.containers, window) == Some(slot)
     {
-        ensure_global(cx)
+        let state = ensure_global(cx)
             .windows
             .entry(window.window_handle())
-            .or_default()
-            .last_focused[slot.index()] = Some(now);
+            .or_default();
+        state.last_focused[slot.index()] = Some(now);
+        state.last_slot = Some(slot);
+        state.last_point[slot.index()] = window.focused_tab_bounds().map(|b| b.center());
+        state.vertical_x = vertical_x;
     }
 }
 
@@ -347,10 +373,55 @@ pub fn handle_row_arrow(
     }
 }
 
+/// Reveal after a real controller focus change and remember the position
+/// after any inner or outer viewport has scrolled.
+pub fn reveal_controller_focus(window: &mut Window, cx: &mut App) {
+    if let Some(bounds) = window.reveal_focused_tab_stop()
+        && cx.has_global::<FocusZonesGlobal>()
+        && let Some(state) = ensure_global(cx).windows.get_mut(&window.window_handle())
+        && let Some(slot) = state.last_slot
+        && state.last_focused[slot.index()]
+            .as_ref()
+            .is_some_and(|last| last.is_focused(window))
+    {
+        state.last_point[slot.index()] = Some(bounds.center());
+    }
+    window.note_directional_focus(cx);
+}
+
+/// Navigate only the top painted modal. A missing stop during mount or dismissal
+/// consumes the input without probing the underlying page by focusing it.
+pub fn route_modal_direction(dir: Direction, window: &mut Window, cx: &mut App) {
+    let Some(trap) = gpui_kit::base::active_focus_trap(window, cx) else {
+        return;
+    };
+    let win = window.window_handle();
+    let anchor = cx
+        .try_global::<FocusZonesGlobal>()
+        .and_then(|g| g.modal_anchor)
+        .filter(|(w, generation, _)| *w == win && *generation == window.focus_generation())
+        .map(|(_, _, x)| x);
+    if let spatial::Step::Move(target, x) = spatial::modal(dir, anchor, &trap, window) {
+        target.focus(window, cx);
+        ensure_global(cx).modal_anchor = x.map(|x| (win, window.focus_generation(), x));
+    }
+}
+
 /// Route an unhandled cardinal direction through the active window's focus
 /// zones. Returns `false` when a modal dialog/sheet is open or no zones are
-/// registered so dialogs and standalone windows keep default Tab order.
+/// registered. Desktop modal routing is handled separately by the input bridge.
 pub fn route_direction(dir: Direction, window: &mut Window, cx: &mut App) -> bool {
+    route_direction_with_layout(dir, true, window, cx)
+}
+
+/// Set `use_layout` to false for windows with their own spatial navigation,
+/// such as Big Screen, to preserve the original zone and Tab fallback.
+pub fn route_direction_with_layout(
+    dir: Direction,
+    use_layout: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     if has_active_modal(window, cx) {
         return false;
     }
@@ -366,47 +437,62 @@ pub fn route_direction(dir: Direction, window: &mut Window, cx: &mut App) -> boo
         return false;
     }
 
-    let Some(current_slot) = resolve_slot(&zones.containers, window, cx) else {
+    let current = resolve_slot(&zones.containers, window, cx);
+    if use_layout && recovery::restore(current, &zones, window, cx) {
+        return true;
+    }
+    let Some(current_slot) = current else {
         for preferred in [ZoneSlot::Content, ZoneSlot::SubNav, ZoneSlot::Sidebar] {
             if enter_zone(preferred, &zones, None, window, cx) {
+                remember_focus(preferred, &zones, None, window, cx);
                 return true;
             }
         }
         return true;
     };
 
-    match dir {
-        Direction::Up | Direction::Down => {
+    let vertical = matches!(dir, Direction::Up | Direction::Down);
+    let step = if use_layout {
+        spatial::step(dir, current_slot, &zones, window)
+    } else {
+        spatial::Step::Unmeasured
+    };
+    match step {
+        spatial::Step::Move(target, anchor) => {
+            target.focus(window, cx);
+            remember_focus(current_slot, &zones, anchor, window, cx);
+            return true;
+        }
+        spatial::Step::Edge if vertical => {
+            // Never wrap a measured edge into another control on this row.
+            return true;
+        }
+        spatial::Step::Unmeasured if vertical => {
             step_if(
                 dir == Direction::Down,
                 |w, cx| resolve_slot(&zones.containers, w, cx) == Some(current_slot),
                 window,
                 cx,
             );
-            remember_focus(current_slot, &zones, window, cx);
-            true
+            remember_focus(current_slot, &zones, None, window, cx);
+            return true;
         }
-        Direction::Left | Direction::Right => {
-            let previous = window.focused(cx);
-            remember_focus(current_slot, &zones, window, cx);
-            let candidates: Vec<ZoneSlot> = if dir == Direction::Left {
-                ZoneSlot::ORDERED[..current_slot.index()]
-                    .iter()
-                    .rev()
-                    .copied()
-                    .collect()
-            } else {
-                ZoneSlot::ORDERED[current_slot.index() + 1..].to_vec()
-            };
-            for next_slot in candidates {
-                if enter_zone(next_slot, &zones, previous.as_ref(), window, cx) {
-                    remember_focus(next_slot, &zones, window, cx);
-                    return true;
-                }
-            }
-            true
+        _ => {}
+    }
+
+    let previous = window.focused(cx);
+    remember_focus(current_slot, &zones, None, window, cx);
+    let mut slots = ZoneSlot::ORDERED;
+    if dir == Direction::Left {
+        slots.reverse();
+    }
+    for slot in slots.into_iter().skip_while(|s| *s != current_slot).skip(1) {
+        if enter_zone(slot, &zones, previous.as_ref(), window, cx) {
+            remember_focus(slot, &zones, None, window, cx);
+            break;
         }
     }
+    true
 }
 
 /// Sync a pool of per-item [`FocusHandle`]s for a 2D card grid so cards keep

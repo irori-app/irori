@@ -5,6 +5,7 @@ use gpui_kit::{
     TouchPhase, Window, point, px,
 };
 use irori_ui::Route;
+use irori_ui::focus_zones::{self, Direction};
 use irori_ui::gamepad::{
     ControllerKind, GamepadInput, GamepadModel, InputSource, action_for, bindings, capture,
 };
@@ -94,7 +95,7 @@ pub fn scroll_in_window(dx: f32, dy: f32, window: &mut Window, cx: &mut App) {
         return;
     }
     set_last_input_source(InputSource::Controller);
-    let position = irori_ui::focus_zones::scroll_target(window, cx);
+    let position = focus_zones::scroll_target(window, cx);
     let wheel = ScrollWheelEvent {
         position,
         delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
@@ -113,29 +114,54 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
         window.dispatch_action(action, cx);
         return;
     }
+    let desktop = !cx.has_global::<nav::NavigatorHandle>() || in_desktop_mode(cx);
+    let modal = desktop && focus_zones::has_active_modal(window, cx);
     match input {
         GamepadInput::Guide => irori_ui_bigpicture::toggle_big_picture(cx),
         GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right => {
             let (key, dir, forward) = match input {
-                GamepadInput::Up => ("up", irori_ui::focus_zones::Direction::Up, false),
-                GamepadInput::Down => ("down", irori_ui::focus_zones::Direction::Down, true),
-                GamepadInput::Left => ("left", irori_ui::focus_zones::Direction::Left, false),
-                GamepadInput::Right => ("right", irori_ui::focus_zones::Direction::Right, true),
+                GamepadInput::Up => ("up", Direction::Up, false),
+                GamepadInput::Down => ("down", Direction::Down, true),
+                GamepadInput::Left => ("left", Direction::Left, false),
+                GamepadInput::Right => ("right", Direction::Right, true),
                 _ => unreachable!(),
             };
-            if !press(window, key, cx) && !irori_ui::focus_zones::route_direction(dir, window, cx) {
-                if forward {
-                    window.focus_next(cx);
-                } else {
-                    window.focus_prev(cx);
+            // A row may probe Tab, restore its original stop, then propagate
+            // an edge. Only a different final target counts as a handled move.
+            let before = window.focused(cx);
+            if !press(window, key, cx) && before == window.focused(cx) {
+                if modal {
+                    focus_zones::route_modal_direction(dir, window, cx);
+                } else if !focus_zones::route_direction_with_layout(dir, desktop, window, cx) {
+                    if forward {
+                        window.focus_next(cx);
+                    } else {
+                        window.focus_prev(cx);
+                    }
                 }
+            }
+            if desktop
+                && before != window.focused(cx)
+                && (modal || focus_zones::has_zones(window, cx))
+            {
+                focus_zones::reveal_controller_focus(window, cx);
+            }
+        }
+        GamepadInput::PrevPage | GamepadInput::NextPage if modal => {
+            let forward = input == GamepadInput::NextPage;
+            let before = window.focused(cx);
+            if !press(window, if forward { "pagedown" } else { "pageup" }, cx)
+                && before == window.focused(cx)
+            {
+                step_modal_tab(forward, window, cx);
+            }
+            if before != window.focused(cx) {
+                focus_zones::reveal_controller_focus(window, cx);
             }
         }
         GamepadInput::Confirm => activate(window, cx),
         GamepadInput::Back => {
-            if !press(window, "escape", cx)
-                && !irori_ui::focus_zones::close_active_modal(window, cx)
-            {
+            if !press(window, "escape", cx) && !focus_zones::close_active_modal(window, cx) {
                 nav::go_back(cx);
             }
         }
@@ -143,8 +169,8 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
             press(window, "ctrl-enter", cx);
         }
         GamepadInput::Search => {
-            if window.is_action_available(&irori_ui::focus_zones::FocusSearch, cx) {
-                window.dispatch_action(Box::new(irori_ui::focus_zones::FocusSearch), cx);
+            if window.is_action_available(&focus_zones::FocusSearch, cx) {
+                window.dispatch_action(Box::new(focus_zones::FocusSearch), cx);
             } else if !press(window, "ctrl-f", cx) {
                 press(window, "secondary-k", cx);
             }
@@ -153,15 +179,15 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
             press(window, "secondary-k", cx);
         }
         GamepadInput::PrevPage => {
-            if window.is_action_available(&irori_ui::focus_zones::PrevTab, cx) {
-                window.dispatch_action(Box::new(irori_ui::focus_zones::PrevTab), cx);
+            if window.is_action_available(&focus_zones::PrevTab, cx) {
+                window.dispatch_action(Box::new(focus_zones::PrevTab), cx);
             } else if !press(window, "pageup", cx) {
                 window.focus_prev(cx);
             }
         }
         GamepadInput::NextPage => {
-            if window.is_action_available(&irori_ui::focus_zones::NextTab, cx) {
-                window.dispatch_action(Box::new(irori_ui::focus_zones::NextTab), cx);
+            if window.is_action_available(&focus_zones::NextTab, cx) {
+                window.dispatch_action(Box::new(focus_zones::NextTab), cx);
             } else if !press(window, "pagedown", cx) {
                 window.focus_next(cx);
             }
@@ -172,6 +198,37 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
         GamepadInput::NextTrigger => {
             press(window, "pagedown", cx);
         }
+    }
+}
+
+// Keep even irregular or overlapping controls reachable with the shoulders.
+// Do not use window-wide Tab here. Its next stop may be behind the dialog.
+fn step_modal_tab(forward: bool, window: &mut Window, cx: &mut App) {
+    let Some(trap) = gpui_kit::base::active_focus_trap(window, cx) else {
+        return;
+    };
+    let target = {
+        let scoped = || {
+            window
+                .tab_stop_bounds()
+                .filter(|(h, _)| trap.contains(h, window))
+        };
+        let mut stops = scoped();
+        let next = if forward {
+            stops
+                .find(|(h, _)| h.is_focused(window))
+                .and_then(|_| stops.next())
+                .or_else(|| scoped().next())
+        } else {
+            stops
+                .rfind(|(h, _)| h.is_focused(window))
+                .and_then(|_| stops.next_back())
+                .or_else(|| scoped().next_back())
+        };
+        next.map(|(handle, _)| handle.clone())
+    };
+    if let Some(handle) = target {
+        handle.focus(window, cx);
     }
 }
 

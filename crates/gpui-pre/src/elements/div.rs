@@ -2521,7 +2521,20 @@ impl Interactivity {
                 let mut element_state =
                     element_state.map(|element_state| element_state.unwrap_or_default());
 
-                let style = self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
+                let mut style =
+                    self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
+                // Paint only. A focus transition must never move layout or hit targets.
+                if self.focus_visible_style.is_some()
+                    && self
+                        .tracked_focus_handle
+                        .as_ref()
+                        .is_some_and(|h| h.is_focused(window))
+                    && let Some(ring) = style.box_shadow.last_mut()
+                    && !ring.inset
+                    && ring.spread_radius > px(0.)
+                {
+                    window.emphasize_focus_ring(ring, cx);
+                }
 
                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
                 if let Some(debug_selector) = &self.debug_selector {
@@ -2557,7 +2570,19 @@ impl Interactivity {
                                         // every item, and `focus_next` from a container would jump
                                         // to the first item in the whole window instead of its own.
                                         if let Some(focus_handle) = &self.tracked_focus_handle {
-                                            window.next_frame.tab_stops.insert(focus_handle);
+                                            // A splitter spans many rows and consumes arrows
+                                            // for resizing. Keep it in keyboard Tab order only.
+                                            let grip = matches!(
+                                                style.mouse_cursor,
+                                                Some(
+                                                    crate::CursorStyle::ResizeColumn
+                                                        | crate::CursorStyle::ResizeRow
+                                                )
+                                            );
+                                            window
+                                                .next_frame
+                                                .tab_stops
+                                                .insert_at(focus_handle, (!grip).then_some(bounds));
                                         }
                                         if let Some(hitbox) = hitbox {
                                             #[cfg(debug_assertions)]
@@ -2612,7 +2637,16 @@ impl Interactivity {
                                             }
                                         }
 
+                                        let start = window.next_frame.tab_stops.paint_index();
                                         f(&style, window, cx);
+                                        if let Some(offset) = &self.scroll_offset {
+                                            window.next_frame.tab_stops.record_scroll(
+                                                start,
+                                                bounds,
+                                                style.overflow,
+                                                offset,
+                                            );
+                                        }
 
                                         if let Some(_hitbox) = hitbox {
                                             #[cfg(any(feature = "inspector", debug_assertions))]

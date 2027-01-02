@@ -8,8 +8,7 @@ use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 
 use super::super::ControllerInfo;
 use super::super::input::{
-    AxisChange, Chord, ControllerKind, GamepadInput, HoldRelease, PadButton, PadIdentity,
-    SelectStartEvent,
+    Chord, ControllerKind, GamepadInput, HoldRelease, PadButton, PadIdentity, SelectStartEvent,
 };
 use super::super::telemetry::{CIRCULARITY_SECTORS, RumbleCommand, RumblePattern, button_bit};
 use super::probe::{ConnectionProbe, detect_connection_kind, face_fix};
@@ -410,6 +409,17 @@ impl Reader {
 
     pub(super) fn handle(&mut self, ev: gilrs::Event, gilrs: &Gilrs) {
         let (id, event) = (ev.id, ev.event);
+        self.sync_navigation();
+        if let Some((pad, horizontal)) = self.pending_stick {
+            let paired_axis = matches!(
+                event,
+                EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), _, _)
+                    if id == pad && (axis == Axis::LeftStickX) != horizontal
+            );
+            if !paired_axis {
+                self.flush_stick();
+            }
+        }
         #[cfg(target_os = "linux")]
         if self.filter_mirror_event(&ev)
             || self.filter_guide_event(&ev, gilrs)
@@ -513,37 +523,11 @@ impl Reader {
                 }
             }
             EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), value, _) => {
-                let Some(device) = self.devices.get_mut(&id) else {
-                    return;
-                };
-                if device.ignored {
+                if self.desktop {
+                    self.sample_stick(id, axis == Axis::LeftStickX, value);
                     return;
                 }
-                let horizontal = axis == Axis::LeftStickX;
-                let changes = if horizontal {
-                    device.stick_x.update(value)
-                } else {
-                    device.stick_y.update(value)
-                };
-                for change in changes {
-                    let (positive, pressed) = match change {
-                        AxisChange::Press(p) => (p, true),
-                        AxisChange::Release(p) => (p, false),
-                    };
-                    let input = match (horizontal, positive) {
-                        (true, true) => GamepadInput::Right,
-                        (true, false) => GamepadInput::Left,
-                        (false, true) => GamepadInput::Up,
-                        (false, false) => GamepadInput::Down,
-                    };
-                    if pressed {
-                        if self.shared.capturing.load(Ordering::Acquire) == CAPTURE_NONE {
-                            self.press(id, Source::Stick, input);
-                        }
-                    } else {
-                        self.release(id, Source::Stick, input);
-                    }
-                }
+                self.legacy_axis(id, axis == Axis::LeftStickX, value);
             }
             EventType::AxisChanged(axis @ (Axis::RightStickX | Axis::RightStickY), value, _) => {
                 let (x, y, kind) = {
@@ -755,7 +739,7 @@ impl Reader {
         }
     }
 
-    fn press(&mut self, id: GamepadId, source: Source, input: GamepadInput) {
+    pub(super) fn press(&mut self, id: GamepadId, source: Source, input: GamepadInput) {
         let now = Instant::now();
         let kind = self.devices.get(&id).map(|d| d.kind).unwrap_or_default();
         if !self.dedupe.accept(input, usize::from(id), now) {
@@ -771,7 +755,7 @@ impl Reader {
         }
     }
 
-    fn release(&mut self, id: GamepadId, source: Source, input: GamepadInput) {
+    pub(super) fn release(&mut self, id: GamepadId, source: Source, input: GamepadInput) {
         self.held
             .retain(|h| !(h.0 == id && h.1 == source && h.2 == input));
         match self.held.last() {

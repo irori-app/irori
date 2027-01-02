@@ -8,6 +8,7 @@ pub(crate) mod capture;
 mod events;
 #[cfg(target_os = "linux")]
 mod guide;
+mod navigation;
 mod probe;
 #[cfg(target_os = "linux")]
 pub(crate) mod steam;
@@ -94,6 +95,8 @@ pub struct SharedConfig {
     pub hold_ms: AtomicU32,
     /// Big Picture is showing, so holding the button does nothing special.
     pub big_picture: AtomicBool,
+    /// Desktop navigation is enabled and no game is running.
+    pub desktop_navigation: AtomicBool,
     /// Counts the times one of Irori's windows gained or lost the focus: a
     /// Guide held across that may have had its release taken by another
     /// program.
@@ -130,6 +133,7 @@ impl SharedConfig {
             hold_button: AtomicU8::new(0),
             hold_ms: AtomicU32::new(1000),
             big_picture: AtomicBool::new(false),
+            desktop_navigation: AtomicBool::new(false),
             focus_changes: AtomicU64::new(0),
             capturing,
         }
@@ -285,6 +289,7 @@ struct Device {
     identity: PadIdentity,
     ignored: bool,
     route: Route,
+    navigation: navigation::DesktopStick,
     stick_x: StickAxis,
     stick_y: StickAxis,
     right_stick_x: f32,
@@ -351,6 +356,10 @@ struct Reader {
     devices: HashMap<GamepadId, Device>,
     held: Vec<(GamepadId, Source, GamepadInput)>,
     repeater: Repeater,
+    desktop: bool,
+    nav_focus: u64,
+    nav_blocked: bool,
+    pending_stick: Option<(GamepadId, bool)>,
     right_scroll: RightStickScroll,
     dedupe: Deduper,
     guide: GuideTap,
@@ -456,6 +465,8 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
                     reader.record_telemetry_event(&more, &gilrs);
                     reader.handle(more, &gilrs);
                 }
+                reader.sync_navigation();
+                reader.flush_stick();
                 reader.finish_telemetry_batch(&gilrs);
             }
             None if deadline.is_none() && started.elapsed() < Duration::from_millis(1) => {
@@ -521,6 +532,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
             }
         }
         reader.telemetry_was_active = telemetry_active;
+        reader.sync_navigation();
         if reader.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE || !reader.enabled() {
             reader.repeater.reset();
             reader.right_scroll.reset();
@@ -529,11 +541,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
                 reader.send_hold(HoldEvent::Cancelled);
             }
         } else {
-            if let Some(input) = reader.repeater.poll(now)
-                && let Some(&(id, ..)) = reader.held.last()
-            {
-                reader.emit(id, input, reader.held_kind());
-            }
+            reader.poll_navigation(now);
             if let Some((dx, dy, kind)) = reader.right_scroll.poll(now)
                 && let Err(e) = reader.tx.unbounded_send(Message::Scroll { dx, dy, kind })
             {
@@ -594,6 +602,10 @@ impl Reader {
             devices: HashMap::new(),
             held: Vec::new(),
             repeater: Repeater::new(initial, interval),
+            desktop: false,
+            nav_focus: 0,
+            nav_blocked: false,
+            pending_stick: None,
             right_scroll: RightStickScroll::default(),
             dedupe: Deduper::default(),
             guide: GuideTap::default(),
@@ -668,6 +680,7 @@ impl Reader {
                 Route::classify(vendor, product, [name, pad.os_name()], &self.steam_ignored);
             let previous = self.devices.remove(&id);
             let (
+                navigation,
                 stick_x,
                 stick_y,
                 right_stick_x,
@@ -681,6 +694,7 @@ impl Reader {
                 swap_north_west,
             ) = match previous {
                 Some(prev) => (
+                    prev.navigation,
                     prev.stick_x,
                     prev.stick_y,
                     prev.right_stick_x,
@@ -700,6 +714,7 @@ impl Reader {
                         driver.as_deref(),
                     );
                     (
+                        navigation::DesktopStick::default(),
                         StickAxis::default(),
                         StickAxis::default(),
                         0.0,
@@ -725,6 +740,7 @@ impl Reader {
                     },
                     route,
                     ignored: route.ignored(false),
+                    navigation,
                     stick_x,
                     stick_y,
                     right_stick_x,
@@ -762,11 +778,7 @@ impl Reader {
         self.select_start
             .retain(|id, _| self.devices.contains_key(id));
         self.publish_paths(gilrs);
-        let devices = &self.devices;
-        self.held.retain(|(id, ..)| devices.contains_key(id));
-        if self.held.is_empty() {
-            self.repeater.reset();
-        }
+        self.reconcile_directions();
         self.publish_controllers(gilrs);
     }
 
