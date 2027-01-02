@@ -107,7 +107,7 @@ Install supported games directly from **Epic Games**, **Battle.net**, **GOG**, *
 | **Xbox**, **Microsoft Store** and **PC Game Pass** | On Windows, launch games installed through the Xbox app or Microsoft Store. On Linux, install and play supported titles with Proton and the Nexus Runtime. |
 | **EA app**, **Ubisoft Connect**, **Rockstar Games Launcher** and **TapTap** | Find and launch installed games. Each launcher handles its own updates. |
 | **PlayStation Network (PSN)** | See the PS4 and PS5 games you've played and your playtime for each. This connection is read-only. |
-| **RomM** | Sync your catalog and download ROMs from your own server. |
+| **RomM** | Sync your catalog and download ROMs and Windows PC games from your own server. |
 
 Own a game twice? Pick which copy to install this time without changing your usual store preference.
 

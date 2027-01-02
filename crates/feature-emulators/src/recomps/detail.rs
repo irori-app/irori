@@ -29,7 +29,7 @@ use crate::common::{
 };
 
 use super::actions::{badge_pill, inline_fav_button, is_recomp_favorite, neutral_pill};
-use super::cards::render_art_or_monogram;
+use super::cards::{render_art_or_monogram, render_origin_logo};
 use super::query::{
     build_facts_line, clean_why, entry_rating, format_downloads, truncate_ellipsis,
 };
@@ -124,41 +124,35 @@ impl RecompDetailDialog {
             .unwrap_or_else(|| Arc::clone(&self.group.primary))
     }
 
-    fn render_hero_header(
-        &self,
-        entry: &CatalogEntry,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn build_hero_meta_pills(&self, entry: &CatalogEntry, cx: &App) -> Vec<AnyElement> {
         let c = UiColors::of(cx);
-        let raw_desc = entry.best_description();
-        let has_long_port_desc = entry
-            .description
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty());
-        let (desc, desc_truncated) = match raw_desc {
-            Some(text) if self.expanded_desc => (Some(SharedString::from(text.to_owned())), true),
-            Some(text) => {
-                let (short, cut) = truncate_ellipsis(text, 175);
-                (Some(SharedString::from(short)), cut)
-            }
-            None => (None, false),
-        };
-        let game_summary = (!has_long_port_desc)
-            .then(|| {
-                entry
-                    .about
-                    .as_ref()
-                    .and_then(|a| a.summary.as_deref())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty() && raw_desc != Some(*s))
-                    .map(|s| SharedString::from(truncate_ellipsis(s, 135).0))
-            })
-            .flatten();
-
         let mut meta_pills: Vec<AnyElement> = Vec::new();
         if let Some(orig) = &self.origin_label {
-            meta_pills.push(neutral_pill(orig.clone(), cx));
+            let logo = entry
+                .origin
+                .as_deref()
+                .and_then(|id| render_origin_logo(id, 0.85, 1.05, 3.8, false, 0.20));
+            if let Some(logo) = logo {
+                meta_pills.push(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(c.secondary)
+                        .border_1()
+                        .border_color(c.hairline)
+                        .text_xs()
+                        .font_medium()
+                        .text_color(c.fg)
+                        .child(logo)
+                        .child(orig.clone())
+                        .into_any_element(),
+                );
+            } else {
+                meta_pills.push(neutral_pill(orig.clone(), cx));
+            }
         }
         if let Some(tag) = compat_tag(entry, cx) {
             meta_pills.push(tag);
@@ -206,6 +200,42 @@ impl RecompDetailDialog {
                 .flatten()
                 .map(|label| neutral_pill(label, cx)),
         );
+        meta_pills
+    }
+
+    fn render_hero_header(
+        &self,
+        entry: &CatalogEntry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let raw_desc = entry.best_description();
+        let has_long_port_desc = entry
+            .description
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let (desc, desc_truncated) = match raw_desc {
+            Some(text) if self.expanded_desc => (Some(SharedString::from(text.to_owned())), true),
+            Some(text) => {
+                let (short, cut) = truncate_ellipsis(text, 175);
+                (Some(SharedString::from(short)), cut)
+            }
+            None => (None, false),
+        };
+        let game_summary = (!has_long_port_desc)
+            .then(|| {
+                entry
+                    .about
+                    .as_ref()
+                    .and_then(|a| a.summary.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && raw_desc != Some(*s))
+                    .map(|s| SharedString::from(truncate_ellipsis(s, 135).0))
+            })
+            .flatten();
+
+        let meta_pills = self.build_hero_meta_pills(entry, cx);
 
         let facts_line = build_facts_line(entry);
         let adds_line = entry
@@ -220,10 +250,11 @@ impl RecompDetailDialog {
             .as_deref()
             .or(entry.cover.as_deref())
             .or(entry.icon.as_deref());
+        let banner_radius = window.rem_size() * 0.85;
         let banner = div()
             .relative()
             .w_full()
-            .rounded(rems(0.85))
+            .rounded(banner_radius)
             .overflow_hidden()
             .bg(c.secondary)
             .child(
@@ -238,7 +269,7 @@ impl RecompDetailDialog {
                         &entry.name,
                         rems(30.),
                         720,
-                        true,
+                        banner_radius,
                         window,
                         cx,
                     )),

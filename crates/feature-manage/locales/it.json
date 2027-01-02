@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Cartella RomM globale",
   "manage.romm.platforms.folder_prompt": "Scegli una cartella di download per {platform}",
   "manage.romm.platforms.options": "Opzioni piattaforma",
+  "manage.romm.platforms.pc_games": "Giochi PC (Windows)",
   "manage.romm.platforms.save_failed": "Impossibile salvare le impostazioni delle piattaforme RomM",
   "manage.romm.platforms.tip": "Attiva le piattaforme da includere nella sincronizzazione e associa ciascuna a un sistema di emulazione Irori.",
   "manage.romm.platforms.title": "Piattaforme",

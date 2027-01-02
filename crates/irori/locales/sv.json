@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Moddarna för {title} ligger kvar i dess mapp",
   "shell.notice.move_leftover": "{title} har flyttats, men den gamla mappen finns kvar i {path}",
   "shell.notice.moved": "{title} har flyttats till {path}",
+  "shell.notice.pc_installer": "{title} innehåller ett installationsprogram",
+  "shell.notice.pc_installer_message": "Spela öppnar installationsprogrammet. När det är klart väljer du det installerade spelet med ”Byt körbar fil”.",
   "shell.notice.power_off_failed": "Det gick inte att stänga av datorn",
   "shell.notice.power_off_skipped": "Ett spel körs, så datorn lämnades på.",
   "shell.notice.power_off_soon": "Datorn stängs av om en minut.",

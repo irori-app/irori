@@ -532,6 +532,7 @@ impl StoredApp {
             .unwrap_or_default();
         let game = GameInfo {
             runner: Some(Runner::Sideload),
+            installable: crate::catalog::is_catalog_app(&app_name),
             app_name,
             title: app.title,
             description: app.description,
@@ -551,7 +552,6 @@ impl StoredApp {
                 remote_path_hint: app.remote_path_hint,
                 ..Default::default()
             }),
-            installable: false,
             can_run_offline: app.platform != SideloadPlatform::Browser,
             folder_name,
             prefix_name,
