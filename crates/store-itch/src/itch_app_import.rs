@@ -540,9 +540,16 @@ mod tests {
             [],
         )
         .unwrap();
+        let (host_flavor, other_flavor) = if cfg!(target_os = "windows") {
+            ("native-windows", "native-linux")
+        } else if cfg!(target_os = "macos") {
+            ("native-osx", "native-windows")
+        } else {
+            ("native-linux", "native-windows")
+        };
         conn.execute(
-            r#"INSERT INTO caves VALUES ('c1', 10, 50, 88, 'loc1', 'owned-game', NULL, 2048, 7200, '2025-05-01T12:00:00Z', '{"strategy":"native","candidates":[{"path":"bin/play.sh","flavor":"native-linux"}]}')"#,
-            [],
+            "INSERT INTO caves VALUES ('c1', 10, 50, 88, 'loc1', 'owned-game', NULL, 2048, 7200, '2025-05-01T12:00:00Z', ?1)",
+            [format!(r#"{{"strategy":"native","candidates":[{{"path":"bin/play.sh","flavor":"{host_flavor}"}}]}}"#)],
         )
         .unwrap();
 
@@ -599,12 +606,12 @@ mod tests {
         )
         .unwrap();
 
-        // 4. Duplicate cave for game 10 (Windows build) must be deduplicated in favour of host platform on Linux.
-        let dup_dir = apps.join("owned-game-win");
+        // 4. Duplicate cave for game 10 (non-host build) must be deduplicated in favour of host platform.
+        let dup_dir = apps.join("owned-game-alt");
         touch(&dup_dir.join("game.exe"), b"MZ");
         conn.execute(
-            r#"INSERT INTO caves VALUES ('c6', 10, 51, 0, 'loc1', 'owned-game-win', NULL, 1024, 60, '2025-01-01T00:00:00Z', '{"candidates":[{"path":"game.exe","flavor":"native-windows"}]}')"#,
-            [],
+            "INSERT INTO caves VALUES ('c6', 10, 51, 0, 'loc1', 'owned-game-alt', NULL, 1024, 60, '2025-01-01T00:00:00Z', ?1)",
+            [format!(r#"{{"candidates":[{{"path":"game.exe","flavor":"{other_flavor}"}}]}}"#)],
         )
         .unwrap();
         drop(conn);

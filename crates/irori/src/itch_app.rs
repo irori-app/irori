@@ -310,7 +310,8 @@ mod tests {
 
         // OtherLaunchers protects the imported itch cave directory from deletion.
         let protected = OtherLaunchers::load().resolved();
-        let err = check_other_launchers(&game_dir, &protected).unwrap_err();
+        let resolved = std::fs::canonicalize(&game_dir).unwrap();
+        let err = check_other_launchers(&resolved, &protected).unwrap_err();
         assert!(err.to_string().contains("itch"), "{err:#}");
     }
 
