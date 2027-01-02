@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-256 -256 512 512">
+ <defs>
+  <linearGradient id="graphite" x1=".2" y1="0" x2=".8" y2="1">
+   <stop stop-color="#373b44"/><stop offset=".52" stop-color="#1b1d23"/><stop offset="1" stop-color="#141519"/>
+  </linearGradient>
+ </defs>
+ <circle r="256" fill="url(#graphite)"/>
+ <g fill="none" stroke="#ced6e5" stroke-opacity=".14">
+  <circle r="245"/><circle r="239"/><circle r="229"/>
+  <circle r="91"/><circle r="82"/>
+ </g>
+ <path fill="none" stroke="#ff782d" stroke-width="6" d="M-186 121A222 222 0 0 0 186 121"/>
+ <path fill="none" stroke="#ecebe6" stroke-width="4" stroke-dasharray="2 11" d="M-173 112A206 206 0 0 0 173 112"/>
+ <!--wordmark-->
+</svg>

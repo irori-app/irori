@@ -23,7 +23,6 @@
   "crates/feature-downloads/src/downloads/sections.rs::render_current": 377,
   "crates/feature-downloads/src/downloads/updates_irori.rs::render_irori": 247,
   "crates/feature-downloads/src/downloads/web_completed.rs::render_completed_web_row": 292,
-  "crates/feature-downloads/src/downloads/web_section.rs::render_active_web_row": 212,
   "crates/feature-emulators/src/emulators/card.rs::render_platform_card": 225,
   "crates/feature-emulators/src/emulators/platform_dialog/render.rs::render": 222,
   "crates/feature-emulators/src/emulators/setup/render.rs::render": 205,

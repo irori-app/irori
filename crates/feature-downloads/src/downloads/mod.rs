@@ -143,6 +143,7 @@ pub(super) fn section_header(title: irori_ui::components::SectionTitle) -> gpui_
 /// redistributables. Observes downloads, library, components, app updates,
 /// settings, art and status models.
 pub struct DownloadsView {
+    disc_rem: Pixels,
     featured_link: Option<WebDownloadId>,
     detail_open: bool,
     telemetry_open: bool,
@@ -224,6 +225,7 @@ impl DownloadsView {
             }),
         ];
         let mut view = Self {
+            disc_rem: _window.rem_size(),
             featured_link: None,
             detail_open: false,
             telemetry_open: false,
@@ -512,6 +514,7 @@ impl Render for DownloadsView {
         let alerts = self.render_update_alerts(&report, &failed_stores, cx);
         let irori = self.render_irori(cx);
         let web = m.downloads.read(cx).web.clone();
+        self.disc_rem = window.rem_size();
         if self
             .featured_link
             .as_ref()
@@ -773,5 +776,8 @@ impl DownloadsView {
 
 mod artwork;
 mod dialogs;
+mod disc;
+mod paused;
+mod stages;
 use artwork::artwork_result;
 use dialogs::confirm_file_removal;

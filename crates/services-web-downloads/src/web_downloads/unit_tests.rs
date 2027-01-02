@@ -226,3 +226,48 @@ fn load_recovers_interrupted_setup_installer_back_to_finished_without_redownload
         }
     );
 }
+
+#[test]
+fn paused_direct_transfer_keeps_last_sample_on_cancel() {
+    let mut state = super::WebDownloadsState::default();
+    let id = WebDownloadId::new();
+    state.active.push(WebDownload {
+        id: id.clone(),
+        bytes_done: 4096,
+        bytes_total: 8192,
+        ..Default::default()
+    });
+    let mut task = super::RunningWebTask::new(irori_core::CancellationToken::new());
+    task.stop = Some(super::StopReason::Pause {
+        user_initiated: true,
+    });
+    state.running.insert(id.clone(), task);
+    super::worker::record_direct_progress(&mut state, &id, irori_depot::Progress::default(), false);
+    assert_eq!(state.active.first().map(|e| e.bytes_done), Some(4096));
+}
+
+#[test]
+fn direct_resume_skips_only_the_initial_empty_tick() {
+    let mut state = super::WebDownloadsState::default();
+    let id = WebDownloadId::new();
+    state.active.push(WebDownload {
+        id: id.clone(),
+        bytes_done: 4096,
+        bytes_total: 8192,
+        ..Default::default()
+    });
+    for (first, bytes, expected) in [
+        (true, 0, 4096),
+        (false, 0, 0),
+        (false, 1024, 1024),
+        (true, 512, 512),
+    ] {
+        let sample = irori_depot::Progress {
+            bytes_done: bytes,
+            bytes_total: 8192,
+            ..Default::default()
+        };
+        super::worker::record_direct_progress(&mut state, &id, sample, first);
+        assert_eq!(state.active.first().map(|e| e.bytes_done), Some(expected));
+    }
+}

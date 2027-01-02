@@ -20,6 +20,7 @@ use parking_lot::Mutex;
 
 pub mod ambient;
 pub mod aspects;
+pub mod disc;
 pub mod encode;
 pub mod notify;
 pub mod paths;

@@ -190,6 +190,7 @@ impl StyledImage for Stateful<Img> {
 
 /// An image element.
 pub struct Img {
+    circle_transform: u32,
     interactivity: Interactivity,
     source: ImageSource,
     style: ImageStyle,
@@ -200,6 +201,7 @@ pub struct Img {
 #[track_caller]
 pub fn img(source: impl Into<ImageSource>) -> Img {
     Img {
+        circle_transform: 0,
         interactivity: Interactivity::new(),
         source: source.into(),
         style: ImageStyle::default(),
@@ -208,6 +210,20 @@ pub fn img(source: impl Into<ImageSource>) -> Img {
 }
 
 impl Img {
+    /// Apply an orthographic turn to a circular square crop.
+    /// Angles are radians. Other backends retain the untransformed crop.
+    pub fn circle_transform(mut self, rotation: f32, axis: f32, foreshortening: f32) -> Self {
+        // Preserve the existing 96-byte sprite ABI. Zero is the normal,
+        // untransformed path. Keep in sync with vs_poly_sprite.
+        let turn = rotation.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+        let direction = axis.rem_euclid(std::f32::consts::PI) / std::f32::consts::PI;
+        let squeeze = 1. - foreshortening.clamp(0.02, 1.);
+        self.circle_transform = (turn * 65535.).round() as u32
+            | (((direction * 255.).round() as u32) << 16)
+            | (((squeeze * 255.).round() as u32) << 24);
+        self
+    }
+
     /// A list of all format extensions currently supported by this img element
     pub fn extensions() -> &'static [&'static str] {
         // This is the list in [image::ImageFormat::from_extension] + `svg`
@@ -493,13 +509,14 @@ impl Element for Img {
                         .get_bounds(bounds, data.size(layout_state.frame_index));
                     let corner_radii = style.corner_radii.to_pixels(window.rem_size());
                     window
-                        .paint_image(
+                        .paint_image_transformed(
                             bounds,
                             new_bounds,
                             corner_radii,
                             data,
                             layout_state.frame_index,
                             self.style.grayscale,
+                            self.circle_transform,
                         )
                         .log_err();
                 } else if let Some(replacement) = &mut layout_state.replacement {

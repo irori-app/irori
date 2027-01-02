@@ -2,7 +2,6 @@
 //! for [`DownloadsView`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
@@ -17,7 +16,7 @@ use irori_core::{GameId, GameStatus, InstallProgress, StatusKind};
 use irori_services::{DownloadKind, DownloadState};
 use irori_ui::art::ambient;
 use irori_ui::components::{
-    ArtBackdrop, BackdropInk, BrandMark, CapsuleBtn, CapsuleBtnVariant, GameCover, ProgressSummary,
+    ArtBackdrop, BackdropInk, BrandMark, CapsuleBtn, CapsuleBtnVariant, ProgressSummary,
     SectionTitle, StoreBadge,
 };
 use irori_ui::i18n::{t, t_args};
@@ -76,14 +75,20 @@ impl DownloadsView {
         let radius_lg = rems(0.95);
         let border = irori_ui::surface::hairline_color(cx);
         let group_box = theme.group_box;
-        let (top_sheen, cover_edge) = hero_edges(is_dark);
-        let mono = theme.mono_font_family.clone();
+        let top_sheen = hero_sheen(is_dark);
         let install_folder = super::store_menus::store_folder(&current.item.kind);
         let paused_progress = progress.or(current.item.progress);
+        let spinning = !current.paused
+            && current.item.state == DownloadState::Running
+            && paused_progress.is_none_or(|p| p.preparing.is_none())
+            && super::disc::can_spin(cx);
+        let phase = super::stages::Phase::store(status.as_ref(), paused_progress);
         let total = paused_progress
             .and_then(|p| p.bytes_total)
             .filter(|n| *n > 0);
         let estimate = format::size(current.item.download_size);
+        // The progress summary already names the operation while running.
+        let show_meta = current.paused || (total.is_none() && estimate.is_some());
         let meta = [
             Some(queue::kind_label(&current.item.kind).to_string()),
             estimate.clone().filter(|_| total.is_none()),
@@ -106,119 +111,40 @@ impl DownloadsView {
                 }));
         let details = rates || gog_sizes.is_some();
         let progress_block: AnyElement = if current.paused {
-            let left_status = h_flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap_2()
-                .text_sm()
-                .font_medium()
-                .text_color(ink.muted)
-                .child(Icon::new(IconName::CirclePause).small())
-                .child(div().truncate().child(t("manage.downloads.current.paused")));
-            if let Some(p) = paused_progress
-                && let Some(pct) = p.percent
-            {
-                let paused_pct_color = if has_backdrop {
-                    ink.text.opacity(0.85)
-                } else {
-                    theme.foreground.opacity(0.8)
-                };
-                let mut right_parts: Vec<AnyElement> = vec![
-                    div()
-                        .font_family(mono.clone())
-                        .font_bold()
-                        .text_color(paused_pct_color)
-                        .child(format!("{pct:.0}%"))
-                        .into_any_element(),
-                ];
-                match (p.bytes_done, p.bytes_total) {
-                    (Some(d), Some(total)) if total > 0 => {
-                        right_parts.push(div().text_color(ink.muted).child("·").into_any_element());
-                        right_parts.push(
-                            h_flex()
-                                .items_baseline()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .font_semibold()
-                                        .text_color(ink.muted)
-                                        .child(format_bytes(d)),
-                                )
-                                .child(
-                                    div()
-                                        .font_medium()
-                                        .text_color(ink.muted.opacity(0.75))
-                                        .child(format!("/ {}", format_bytes(total))),
-                                )
-                                .into_any_element(),
-                        );
-                        if total > d {
-                            right_parts
-                                .push(div().text_color(ink.muted).child("·").into_any_element());
-                            right_parts.push(
-                                div()
-                                    .font_medium()
-                                    .text_color(ink.muted.opacity(0.75))
-                                    .child(t_args(
-                                        "manage.downloads.pill.left",
-                                        &[("time", &format_bytes(total - d))],
-                                    ))
-                                    .into_any_element(),
-                            );
-                        }
-                    }
-                    (Some(d), _) if d > 0 => {
-                        right_parts.push(div().text_color(ink.muted).child("·").into_any_element());
-                        right_parts.push(
-                            div()
-                                .font_semibold()
-                                .text_color(ink.muted)
-                                .child(format_bytes(d))
-                                .into_any_element(),
-                        );
-                    }
-                    _ => {}
-                }
-                v_flex()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_baseline()
-                            .justify_between()
-                            .gap_4()
-                            .child(left_status)
-                            .child(
-                                h_flex()
-                                    .flex_shrink_0()
-                                    .items_baseline()
-                                    .gap_1p5()
-                                    .text_sm()
-                                    .children(right_parts),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .opacity(0.45)
-                            .child(Progress::new("current-progress-paused").value(pct)),
-                    )
-                    .into_any_element()
-            } else {
-                left_status.into_any_element()
-            }
+            super::paused::summary(paused_progress, ink, has_backdrop, cx)
         } else {
-            let status = status.clone().unwrap_or_else(|| {
+            let mut status = status.clone().unwrap_or_else(|| {
                 let kind = match current.item.kind {
                     DownloadKind::Install(_) => StatusKind::Installing,
                     DownloadKind::Update(_) => StatusKind::Updating,
                 };
                 GameStatus::new(id.clone(), kind)
             });
-            ProgressSummary::new("current-progress", status)
-                .prominent()
+            // The stepper already labels a transfer in the user's language.
+            if let Some(detail) = status.context.as_deref() {
+                match detail.trim() {
+                    "Downloading"
+                    | "Unpacking"
+                    | "Extracting"
+                    | "Checking release"
+                    | "Preparing"
+                    | "Verifying files"
+                    | "Verifying installed files"
+                    | "Running installer"
+                    | "Installing"
+                    | "Finalizing"
+                    | "Finishing" => status.context = None,
+                    _ if phase == super::stages::Phase::Dependencies => {
+                        if let Some(name) = detail.strip_prefix("Downloading ") {
+                            status.context =
+                                Some(name.strip_prefix("the ").unwrap_or(name).to_owned());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            ProgressSummary::new(format!("current-progress-{}", id.key()), status)
+                .prominent(spinning)
                 .when(has_backdrop, |p| p.ink(ink))
                 .into_any_element()
         };
@@ -264,16 +190,24 @@ impl DownloadsView {
                                 div()
                                     .id("hero-cover-open")
                                     .flex_shrink_0()
-                                    .rounded(rems(0.65))
-                                    .overflow_hidden()
-                                    .border_1()
-                                    .border_color(cover_edge)
-                                    .shadow_md()
+                                    .rounded_full()
                                     .cursor_pointer()
                                     .on_click(move |_, _, cx| {
                                         navigate(Route::Game(cover_id.clone()), cx)
                                     })
-                                    .child(GameCover::new(current.game.clone()).width(rems(6.))),
+                                    .child(super::disc::Disc {
+                                        key: format!("store-{}", id.key()),
+                                        label: super::disc::Label::Game(current.game.clone()),
+                                        percent: paused_progress.and_then(|p| p.percent),
+                                        spinning,
+                                        diameter: if self.viewport_width.get()
+                                            < window.rem_size() * 45.
+                                        {
+                                            6.
+                                        } else {
+                                            10.
+                                        },
+                                    }),
                             )
                             .child(
                                 v_flex()
@@ -321,13 +255,15 @@ impl DownloadsView {
                                                                 StoreBadge::new(&id.runner).large(),
                                                             ),
                                                     )
-                                                    .child(
-                                                        div()
-                                                            .text_sm()
-                                                            .truncate()
-                                                            .text_color(ink.muted)
-                                                            .child(meta),
-                                                    ),
+                                                    .when(show_meta, |header| {
+                                                        header.child(
+                                                            div()
+                                                                .text_sm()
+                                                                .truncate()
+                                                                .text_color(ink.muted)
+                                                                .child(meta),
+                                                        )
+                                                    }),
                                             )
                                             .child(
                                                 h_flex()
@@ -352,6 +288,23 @@ impl DownloadsView {
                                                     ))
                                                     .child(self.store_menu(game_id, cx)),
                                             ),
+                                    )
+                                    .when(
+                                        self.viewport_width.get() >= window.rem_size() * 46.,
+                                        |col| {
+                                            col.child(super::stages::Stages {
+                                                key: format!(
+                                                    "store-{}-{}",
+                                                    id.key(),
+                                                    current.item.added_at
+                                                ),
+                                                phase,
+                                                first: super::stages::Phase::Prepare,
+                                                paused,
+                                                ink: ink.text,
+                                                surfaces: ink.surfaces,
+                                            })
+                                        },
                                     )
                                     .child(progress_block)
                                     .when(details, |this| {
@@ -754,16 +707,10 @@ impl Render for DraggedDownload {
     }
 }
 
-fn hero_edges(is_dark: bool) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    let top_sheen = if is_dark {
+fn hero_sheen(is_dark: bool) -> gpui_kit::Hsla {
+    if is_dark {
         gpui_kit::white().opacity(0.09)
     } else {
         gpui_kit::white().opacity(0.45)
-    };
-    let cover_edge = if is_dark {
-        gpui_kit::white().opacity(0.12)
-    } else {
-        gpui_kit::black().opacity(0.08)
-    };
-    (top_sheen, cover_edge)
+    }
 }

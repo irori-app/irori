@@ -142,7 +142,7 @@ fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
             if item.download_speed > 0 {
                 parts.push(format::rate(Some(item.download_speed)));
             }
-            if let Some(eta) = item.eta_secs.filter(|&s| s > 0) {
+            if let Some(eta) = display_eta(item).filter(|&s| s > 0) {
                 parts.push(
                     t_args(
                         "manage.downloads.pill.left",
@@ -159,6 +159,19 @@ fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
         }
         _ => String::new(),
     }
+}
+
+// Recovered chunks advance disk progress immediately after a resume. Only
+// use network throughput for the remaining bytes of direct HTTP transfers.
+fn display_eta(item: &WebDownload) -> Option<u64> {
+    if item.kind == WebDownloadKind::DirectUrl
+        && !item.transport.is_debrid()
+        && item.bytes_total > 0
+    {
+        return (item.download_speed > 0)
+            .then(|| item.remaining_bytes().div_ceil(item.download_speed));
+    }
+    item.eta_secs
 }
 
 fn progress_bytes(item: &WebDownload) -> Option<String> {
@@ -249,6 +262,106 @@ impl DownloadsView {
         )
     }
 
+    fn web_controls(
+        &self,
+        item: &WebDownload,
+        featured: bool,
+        paused: bool,
+        no_details: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = item.id.clone();
+        let pick_id = id.clone();
+        let toggle_id = id.clone();
+        let pausable = can_pause_transfer(item);
+        let extracting = item.state == WebDownloadState::Extracting;
+        let show_details = featured && self.detail_open && !no_details;
+
+        h_flex()
+            .gap_1()
+            .flex_shrink_0()
+            .items_center()
+            .when(featured && no_details, |r| {
+                r.child(super::store_menus::folder_controls(
+                    item.destination.clone(),
+                    false,
+                ))
+            })
+            .when(!featured || !no_details, |r| {
+                r.child(
+                    Button::new(ElementId::Name(format!("focus-web-{}", id.as_str()).into()))
+                        .ghost()
+                        .small()
+                        .icon(if !featured {
+                            IconName::ArrowUp
+                        } else if show_details {
+                            IconName::ChevronUp
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .when(
+                            featured && self.viewport_width.get() > self.disc_rem * 40.,
+                            |b| b.label(t("manage.downloads.details")),
+                        )
+                        .tooltip(if featured {
+                            t("manage.downloads.details")
+                        } else {
+                            t("manage.downloads.feature")
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if featured {
+                                this.detail_open = !this.detail_open;
+                            } else {
+                                this.featured_link = Some(pick_id.clone());
+                                this.detail_open = false;
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
+            .when(pausable, |row| {
+                row.child(CapsuleBtn {
+                    label: featured.then(|| {
+                        if paused {
+                            t("manage.downloads.web.resume_one")
+                        } else {
+                            t("manage.downloads.web.pause_one")
+                        }
+                    }),
+                    icon: Some(if paused {
+                        IconName::Play
+                    } else {
+                        IconName::Pause
+                    }),
+                    tooltip: Some(if paused {
+                        t("manage.downloads.web.resume_one")
+                    } else {
+                        t("manage.downloads.web.pause_one")
+                    }),
+                    on_click: Some(Box::new(move |_, _, cx| {
+                        let id = toggle_id.clone();
+                        if paused {
+                            backend_op(cx, move |b| b.web.resume_web_download(&id));
+                        } else {
+                            backend_op(cx, move |b| b.web.pause_web_download(&id));
+                        }
+                    })),
+                    ..CapsuleBtn::new(
+                        ElementId::Name(format!("web-toggle-{}", id.as_str()).into()),
+                        if featured {
+                            CapsuleBtnVariant::Primary
+                        } else {
+                            CapsuleBtnVariant::Ghost
+                        },
+                    )
+                })
+            })
+            .when(!extracting, |row| {
+                row.child(active_menu(item, pausable, paused))
+            })
+            .into_any_element()
+    }
+
     pub(super) fn render_active_web_row(
         &self,
         item: &WebDownload,
@@ -261,17 +374,16 @@ impl DownloadsView {
         let id = item.id.clone();
         let key = id.as_str().to_string();
         let paused = is_row_paused(item, globally_paused);
-        let pausable = can_pause_transfer(item);
         let featured = self.featured_link.as_ref() == Some(&id);
+        let spinning =
+            featured && !paused && item.state.is_network_active() && super::disc::can_spin(cx);
         let extra = if featured {
             transfer_details(item)
         } else {
             String::new()
         };
         let show_details = featured && self.detail_open && !extra.is_empty();
-        let pick_id = id.clone();
 
-        let extracting = item.state == WebDownloadState::Extracting;
         let show_bar = !matches!(item.state, WebDownloadState::Queued) || item.bytes_done > 0;
         let progress_pct = transfer_progress(item);
         let status_right = active_status_right(item, globally_paused);
@@ -290,37 +402,69 @@ impl DownloadsView {
         } else {
             (c.muted_bg, c.muted)
         };
-        let toggle_id = id.clone();
 
         let title = item.title.clone();
 
+        let mut controls = Some(self.web_controls(item, featured, paused, extra.is_empty(), cx));
+        let wide = featured && self.viewport_width.get() >= self.disc_rem * 41.;
+        let show_bar = show_bar && (!paused || progress_pct.is_some());
         list_row(ElementId::Name(format!("web-active-{key}").into()), ix, &c)
             .debug_selector(move || format!("web-active-{key}"))
             .py_3p5()
             .when(featured, |d| {
-                d.py_6().rounded(radius_lg).bg(c.primary.opacity(0.055))
+                d.py_5()
+                    .gap_5()
+                    .rounded(radius_lg)
+                    .bg(c.primary.opacity(0.045))
             })
-            .child(
+            .child(if featured {
+                let resolving = matches!(
+                    item.state,
+                    WebDownloadState::FetchingMetadata | WebDownloadState::CloudResolving
+                );
+                div().flex_shrink_0().child(super::disc::Disc {
+                    key: format!("link-{}", id.as_str()),
+                    label: super::disc::Label::Link {
+                        title: item.title.clone(),
+                        resolving,
+                    },
+                    percent: progress_pct,
+                    spinning,
+                    diameter: if wide { 10. } else { 5. },
+                })
+            } else {
                 div()
                     .size(rems(2.25))
                     .flex_shrink_0()
                     .rounded(radius_lg)
                     .bg(icon_bg)
-                    .when(featured, |d| d.size(rems(3.25)).bg(c.primary.opacity(0.14)))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Icon::new(web_icon(item)).small().text_color(if featured {
-                        c.primary
-                    } else {
-                        icon_fg
-                    })),
-            )
+                    .child(Icon::new(web_icon(item)).text_color(icon_fg))
+            })
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1p5()
+                    .when(featured, |col| {
+                        col.gap_2().child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .text_xs()
+                                .text_color(c.muted)
+                                .child(Icon::new(web_icon(item)).small())
+                                .child(if paused {
+                                    t("manage.downloads.summary.paused")
+                                } else if item.state == WebDownloadState::Running {
+                                    t("manage.downloads.summary.downloading")
+                                } else {
+                                    active_status_right(item, globally_paused)
+                                }),
+                        )
+                    })
                     .child(
                         h_flex()
                             .items_center()
@@ -335,37 +479,66 @@ impl DownloadsView {
                                     .child(
                                         div()
                                             .text_sm()
-                                            .when(featured, |d| d.text_xl())
+                                            .when(featured, |d| d.text_2xl())
                                             .font_semibold()
                                             .truncate()
                                             .child(title),
                                     )
                                     .children(phase_pill),
                             )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(if paused { c.muted } else { c.fg })
-                                    .child(status_right),
-                            ),
+                            .when(!featured, |row| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(if paused { c.muted } else { c.fg })
+                                        .child(status_right),
+                                )
+                            }),
                     )
+                    .when(wide, |col| {
+                        col.child(super::stages::Stages::web(
+                            item,
+                            paused,
+                            c.fg,
+                            [c.bg, c.secondary],
+                        ))
+                    })
                     .when(show_bar, |col| {
-                        let bar = irori_ui::motion::gliding_progress(
-                            ElementId::Name(format!("web-progress-{}", id.as_str()).into()),
-                            progress_pct,
-                        );
+                        let bar = irori_ui::motion::TransferBar {
+                            id: ElementId::Name(format!("web-progress-{}", id.as_str()).into()),
+                            percent: progress_pct,
+                            moving: spinning,
+                        };
                         col.child(div().w_full().when(paused, |d| d.opacity(0.45)).child(bar))
                     })
                     .child(
-                        div()
-                            .text_xs()
-                            .when(featured, |d| d.text_sm())
-                            .text_color(c.muted)
-                            .truncate()
-                            .child(meta),
+                        h_flex()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .when_some(progress_pct.filter(|_| featured && show_bar), |row, pct| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .text_color(if paused { c.muted } else { c.fg })
+                                        .child(format!("{pct:.0}%")),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .when(featured, |d| d.text_sm())
+                                    .text_color(c.muted)
+                                    .truncate()
+                                    .child(meta),
+                            ),
                     )
+                    .when(featured, |d| d.children(controls.take()))
                     .when(show_details, |d| {
                         d.child(div().text_xs().text_color(c.muted).child(extra.clone()))
                             .child(super::store_menus::folder_controls(
@@ -374,91 +547,7 @@ impl DownloadsView {
                             ))
                     }),
             )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .items_center()
-                    .when(featured && extra.is_empty(), |r| {
-                        r.child(super::store_menus::folder_controls(
-                            item.destination.clone(),
-                            false,
-                        ))
-                    })
-                    .when(!featured || !extra.is_empty(), |r| {
-                        r.child(
-                            Button::new(ElementId::Name(
-                                format!("focus-web-{}", id.as_str()).into(),
-                            ))
-                            .ghost()
-                            .small()
-                            .icon(if !featured {
-                                IconName::ArrowUp
-                            } else if show_details {
-                                IconName::ChevronUp
-                            } else {
-                                IconName::ChevronDown
-                            })
-                            .when(featured, |b| b.label(t("manage.downloads.details")))
-                            .tooltip(if featured {
-                                t("manage.downloads.details")
-                            } else {
-                                t("manage.downloads.feature")
-                            })
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if featured {
-                                        this.detail_open = !this.detail_open;
-                                    } else {
-                                        this.featured_link = Some(pick_id.clone());
-                                        this.detail_open = false;
-                                    }
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    })
-                    .when(pausable, |row| {
-                        row.child(CapsuleBtn {
-                            label: featured.then(|| {
-                                if paused {
-                                    t("manage.downloads.web.resume_one")
-                                } else {
-                                    t("manage.downloads.web.pause_one")
-                                }
-                            }),
-                            icon: Some(if paused {
-                                IconName::Play
-                            } else {
-                                IconName::Pause
-                            }),
-                            tooltip: Some(if paused {
-                                t("manage.downloads.web.resume_one")
-                            } else {
-                                t("manage.downloads.web.pause_one")
-                            }),
-                            on_click: Some(Box::new(move |_, _, cx| {
-                                let id = toggle_id.clone();
-                                if paused {
-                                    backend_op(cx, move |b| b.web.resume_web_download(&id));
-                                } else {
-                                    backend_op(cx, move |b| b.web.pause_web_download(&id));
-                                }
-                            })),
-                            ..CapsuleBtn::new(
-                                ElementId::Name(format!("web-toggle-{}", id.as_str()).into()),
-                                if featured {
-                                    CapsuleBtnVariant::Primary
-                                } else {
-                                    CapsuleBtnVariant::Ghost
-                                },
-                            )
-                        })
-                    })
-                    .when(!extracting, |row| {
-                        row.child(active_menu(item, pausable, paused))
-                    }),
-            )
+            .children(controls)
             .into_any_element()
     }
 }
@@ -619,6 +708,18 @@ mod tests {
             state,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn restored_bytes_are_not_new_network_throughput() {
+        let mut item = sample(WebDownloadState::Running);
+        item.bytes_total = 50000;
+        item.bytes_done = 10000;
+        item.download_speed = 800;
+        item.eta_secs = Some(1);
+        assert_eq!(display_eta(&item), Some(50));
+        item.kind = WebDownloadKind::Magnet;
+        assert_eq!(display_eta(&item), Some(1));
     }
 
     #[test]

@@ -177,3 +177,10 @@ Now:
   `stack_grower::maybe_grow(768 * 1024, 2 * 1024 * 1024, ...)`, switching
   512 KiB macOS worker threads onto a 2 MiB stack segment while leaving 1 MiB
   and 2 MiB worker stacks running in place without allocation.
+
+### Circular images
+
+`Img::circle_transform` in `src/elements/img.rs` packs rotation, tilt axis and
+compression into the existing 32-bit padding word in `PolychromeSprite`.
+`src/window.rs` passes it through while preserving zero for ordinary images.
+Keep this encoding in sync with the WGPU, Direct3D and Metal shaders.

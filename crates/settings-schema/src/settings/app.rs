@@ -109,6 +109,9 @@ serde_flat::define_app_settings! {
     pub hide_window_on_protocol_launch: bool,
     pub library_top_section: LibraryTopSection,
     pub max_recent_games: u32,
+    /// Use static artwork in the desktop download view.
+    #[serde(rename = "iroriDownloadCover")]
+    pub download_cover: bool,
     /// Download workers (0 = store default).
     pub max_workers: u32,
     /// Download bandwidth limit in KiB/s (0 = unlimited).
@@ -687,6 +690,7 @@ impl Default for AppSettings {
             hide_window_on_protocol_launch: false,
             library_top_section: LibraryTopSection::RecentlyPlayed,
             max_recent_games: 8,
+            download_cover: false,
             max_workers: 0,
             max_download_speed: 0,
             minimize_on_launch: false,

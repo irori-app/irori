@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -595,16 +596,10 @@ impl WebDownloadsService {
         };
 
         let (b, id) = (self.clone(), item.id.clone());
+        let first = AtomicBool::new(true);
         let progress = Arc::new(move |p: irori_depot::Progress| {
             let mut state = b.web_downloads.lock();
-            if let Some(entry) = state.active.iter_mut().find(|w| w.id == id) {
-                entry.bytes_done = p.bytes_done;
-                if p.bytes_total > 0 {
-                    entry.bytes_total = p.bytes_total;
-                }
-                entry.download_speed = p.download_speed;
-                entry.eta_secs = p.eta_secs;
-            }
+            record_direct_progress(&mut state, &id, p, first.swap(false, Ordering::Relaxed));
         });
 
         let finished = irori_depot::download(
@@ -762,4 +757,35 @@ fn completed_notice(title: String) -> Notice {
     Notice::new(NoticeLevel::Success, format!("{title} downloaded"))
         .keys("manage.downloads.history.done", None, &[])
         .message(title)
+}
+
+pub(super) fn record_direct_progress(
+    state: &mut WebDownloadsState,
+    id: &WebDownloadId,
+    p: irori_depot::Progress,
+    first: bool,
+) {
+    // Cancelling a segmented request unwinds its in-flight counters. Keep
+    // the last visible sample until the resumed worker reports fresh data.
+    if state
+        .running
+        .get(id)
+        .is_some_and(|task| task.stop.is_some())
+    {
+        return;
+    }
+
+    if let Some(entry) = state.active.iter_mut().find(|w| &w.id == id) {
+        // Depot ticks immediately, before the segment journal is restored.
+        // Ignore only that empty first tick. A real restart can still report zero.
+        if first && entry.bytes_done > 0 && p.bytes_done == 0 && p.download_speed == 0 {
+            return;
+        }
+        entry.bytes_done = p.bytes_done;
+        if p.bytes_total > 0 {
+            entry.bytes_total = p.bytes_total;
+        }
+        entry.download_speed = p.download_speed;
+        entry.eta_secs = p.eta_secs;
+    }
 }

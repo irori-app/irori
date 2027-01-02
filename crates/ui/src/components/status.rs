@@ -59,6 +59,7 @@ pub struct ProgressSummary {
     status: GameStatus,
     ink: Option<BackdropInk>,
     prominent: bool,
+    moving: bool,
 }
 
 impl ProgressSummary {
@@ -68,6 +69,7 @@ impl ProgressSummary {
             status,
             ink: None,
             prominent: false,
+            moving: false,
         }
     }
 
@@ -78,7 +80,8 @@ impl ProgressSummary {
     }
 
     /// Larger centered percentage and details for the Downloads hero card.
-    pub fn prominent(mut self) -> Self {
+    pub fn prominent(mut self, moving: bool) -> Self {
+        self.moving = moving;
         self.prominent = true;
         self
     }
@@ -222,7 +225,11 @@ impl RenderOnce for ProgressSummary {
                             )
                         }),
                 )
-                .child(crate::motion::gliding_progress(self.id, progress.percent));
+                .child(crate::motion::TransferBar {
+                    id: self.id,
+                    percent: progress.percent,
+                    moving: self.moving && progress.preparing.is_none(),
+                });
         }
 
         let detail = progress_text(&progress);
