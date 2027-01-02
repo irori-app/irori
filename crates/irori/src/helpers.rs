@@ -190,6 +190,53 @@ fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvF
     filter
 }
 
+/// Inside a `gamescope -e` session (`IRORI_GAMESCOPE_INTEGRATION=1`), GPUI must
+/// connect over X11 so the overlay drawer gets an X11 window ID for
+/// `STEAM_OVERLAY` / `GAMESCOPE_EXTERNAL_OVERLAY` instead of preferring
+/// Gamescope's nested Wayland socket (which lacks `wlr-layer-shell`).
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn prefer_x11_for_gamescope_overlay(
+    in_gamescope: bool,
+    integration_enabled: bool,
+    has_x11_display: bool,
+) -> bool {
+    in_gamescope && integration_enabled && has_x11_display
+}
+
+/// Apply platform-specific startup windowing configuration to `application`.
+///
+/// Inside `gamescope -e` with an X11 `DISPLAY`, selects X11 via GPUI's
+/// [`gpui_kit::WindowingRequest`] while leaving `WAYLAND_DISPLAY` untouched in
+/// the process environment so child games still inherit it.
+pub(crate) fn configure_application(app: gpui_kit::Application) -> gpui_kit::Application {
+    #[cfg(target_os = "linux")]
+    if let Some(request) = gamescope_overlay_windowing() {
+        return app.with_windowing(request);
+    }
+    app
+}
+
+#[cfg(target_os = "linux")]
+fn gamescope_overlay_windowing() -> Option<gpui_kit::WindowingRequest> {
+    let integration = std::env::var("IRORI_GAMESCOPE_INTEGRATION").is_ok_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    });
+    let mut env = gpui_kit::GraphicalEnvironment::detect();
+    let has_x11 = env.x11_display.as_ref().is_some_and(|v| !v.is_empty());
+    if !prefer_x11_for_gamescope_overlay(
+        irori_core::platform::in_gamescope_session(),
+        integration,
+        has_x11,
+    ) {
+        return None;
+    }
+    env.wayland_display = None;
+    Some(gpui_kit::WindowingRequest::Windowed(env))
+}
+
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "linux")]

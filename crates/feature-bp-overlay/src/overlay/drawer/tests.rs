@@ -995,3 +995,62 @@ fn live_fps_and_layout_edits_keep_hud_visible_even_after_start_hidden_or_off(
         })
         .unwrap();
 }
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn failed_drawer_open_does_not_acquire_input_lease(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
+    let game = GameId::new(Runner::Gog, "gnome-no-layer-shell");
+    backend.statuses.set(&game, irori_core::StatusKind::Playing);
+    let observed_leases_during_open = Arc::new(AtomicUsize::new(usize::MAX));
+    let observed_hook = Arc::clone(&observed_leases_during_open);
+
+    let (opened, leases_after) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        crate::i18n::register();
+        let model = cx.new(|_| crate::gamepad::GamepadModel::default());
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let capture_flag = crate::gamepad::capture::state(cx).active_flag();
+        let shared = Arc::new(crate::gamepad::SharedConfig::new(
+            false,
+            300,
+            50,
+            crate::gamepad::Chords::default(),
+            capture_flag,
+        ));
+        irori_ui::gamepad::install_global(model, shared, tx, None, cx);
+        let router = irori_ui::gamepad::input_router(cx).expect("input router");
+
+        let metrics = metrics::DisplayMetrics::initial(cx);
+        let options = wayland_drawer_options(OverlaySide::Right, false, metrics);
+        let opened = surface::try_open_with(
+            game,
+            OverlaySide::Right,
+            metrics,
+            options,
+            cx,
+            |_, cx, _| {
+                let count = irori_ui::gamepad::input_router(cx)
+                    .map(|r| r.lease_count())
+                    .unwrap_or(0);
+                observed_hook.store(count, Ordering::SeqCst);
+                Err(anyhow::anyhow!("LayerShellNotSupportedError"))
+            },
+        );
+        (opened, router.lease_count())
+    });
+
+    assert!(!opened);
+    assert_eq!(
+        observed_leases_during_open.load(Ordering::SeqCst),
+        0,
+        "overlay must not acquire controller input lease before window creation succeeds"
+    );
+    assert_eq!(leases_after, 0);
+    assert!(!cx.read(is_open));
+}

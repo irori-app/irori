@@ -253,7 +253,7 @@ fn main() -> Result<()> {
     }
 
     let (icon_overlay, assets) = icons::IroriAssets::shared();
-    let application = gpui_kit::application().with_assets(assets);
+    let application = helpers::configure_application(gpui_kit::application().with_assets(assets));
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
         let _ = url_tx.unbounded_send(ShellCommand::Args(urls, None));

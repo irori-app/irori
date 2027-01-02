@@ -122,7 +122,6 @@ pub(super) fn drawer_window_options(
 
 #[cfg(target_os = "linux")]
 pub(super) fn try_open(game: GameId, cx: &mut App) -> bool {
-    use super::{DrawerSurfaceMeta, install_open_drawer, notify_gamescope_overlay};
     if !can_open_drawer_in_compositor(
         cx.compositor_name(),
         irori_core::platform::in_gamescope_session(),
@@ -135,14 +134,61 @@ pub(super) fn try_open(game: GameId, cx: &mut App) -> bool {
     let Some(options) = drawer_window_options(side, false, metrics, cx) else {
         return false;
     };
-    let lease_slot = super::acquire_input(cx);
-    let mut x11_window = None;
-    let opened = super::super::window::open_overlay_window(options, cx, |window, cx| {
-        x11_window = x11_window_id(window);
-        super::live_view(game.clone(), &lease_slot, window, cx)
-    });
+    try_open_with(game, side, metrics, options, cx, |options, cx, build| {
+        super::super::window::open_overlay_window(options, cx, build)
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn try_open_with<F>(
+    game: GameId,
+    side: OverlaySide,
+    metrics: DisplayMetrics,
+    options: WindowOptions,
+    cx: &mut App,
+    open_window: F,
+) -> bool
+where
+    F: FnOnce(
+        WindowOptions,
+        &mut App,
+        Box<
+            dyn FnOnce(
+                &mut gpui_kit::Window,
+                &mut App,
+            ) -> gpui_kit::Entity<super::OverlayDrawerView>,
+        >,
+    ) -> anyhow::Result<(
+        gpui_kit::AnyWindowHandle,
+        gpui_kit::Entity<super::OverlayDrawerView>,
+    )>,
+{
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::{DrawerSurfaceMeta, install_open_drawer, notify_gamescope_overlay};
+
+    // Defer acquiring EVIOCGRAB until the native surface opens so compositors
+    // without wlr-layer-shell (such as GNOME Mutter) do not churn controller
+    // grabs on every Guide press. The lease is still acquired synchronously on
+    // success before the Guide dispatch guard drops.
+    let lease_slot = Rc::new(RefCell::new(None));
+    let x11_window_slot = Rc::new(RefCell::new(None));
+    let build_game = game.clone();
+    let build_lease = Rc::clone(&lease_slot);
+    let build_x11 = Rc::clone(&x11_window_slot);
+    let opened = open_window(
+        options,
+        cx,
+        Box::new(move |window, cx| {
+            *build_x11.borrow_mut() = x11_window_id(window);
+            super::live_view(build_game, &build_lease, window, cx)
+        }),
+    );
     match opened {
         Ok((window, view)) => {
+            *lease_slot.borrow_mut() = super::acquire_input_lease(cx);
+            let x11_window = *x11_window_slot.borrow();
             notify_gamescope_overlay(&game, x11_window, true, cx);
             install_open_drawer(
                 window,
