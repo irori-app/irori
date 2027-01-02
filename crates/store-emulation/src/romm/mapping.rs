@@ -139,6 +139,10 @@ fn normalize_slug(raw: &str) -> String {
 /// Curated RomM / IGDB / ScreenScraper slugs covering all 67 systems in
 /// `assets/engines/systems.json`.
 fn curated_slug(slug: &str) -> Option<&'static str> {
+    curated_major_console_slug(slug).or_else(|| curated_classic_and_computer_slug(slug))
+}
+
+fn curated_major_console_slug(slug: &str) -> Option<&'static str> {
     let mapped = match slug {
         // Nintendo home consoles
         "nes"
@@ -225,6 +229,13 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         "xbox" | "original-xbox" | "microsoft-xbox" => "xbox",
         "xbox360" | "xbox-360" | "x360" | "microsoft-xbox-360" => "xbox360",
 
+        _ => return None,
+    };
+    Some(mapped)
+}
+
+fn curated_classic_and_computer_slug(slug: &str) -> Option<&'static str> {
+    let mapped = match slug {
         // NEC
         "pce"
         | "pcengine"
