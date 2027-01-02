@@ -192,7 +192,7 @@ fn open_sheet_at(
 /// has no sizes either, yet Irori installs it by starting that launcher, so
 /// it never counts (#167).
 pub(crate) fn nothing_to_install(info: &InstallInfo, game: &GameInfo) -> bool {
-    if game.runner() == Runner::Emulation && game.app_name.starts_with("romm:") {
+    if crate::from_romm(&game.id()) {
         return false;
     }
     let launcher = info

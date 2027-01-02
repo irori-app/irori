@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "{title} modları hâlâ oyunun klasöründe",
   "shell.notice.move_leftover": "{title} taşındı ancak eski klasörü hâlâ {path} konumunda",
   "shell.notice.moved": "{title}, {path} konumuna taşındı",
+  "shell.notice.pc_installer": "{title} bir yükleyiciyle geliyor",
+  "shell.notice.pc_installer_message": "Oyna düğmesi yükleyiciyi açar. Bittiğinde yüklenen oyunu seçmek için “Çalıştırılabilir dosyayı değiştir” seçeneğini kullanın.",
   "shell.notice.power_off_failed": "Bilgisayar kapatılamadı",
   "shell.notice.power_off_skipped": "Bir oyun çalıştığı için bilgisayar açık bırakıldı.",
   "shell.notice.power_off_soon": "Bilgisayar bir dakika içinde kapanacak.",

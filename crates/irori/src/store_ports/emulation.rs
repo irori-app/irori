@@ -288,7 +288,10 @@ impl EmulationPort for EmulationPortImpl {
     }
 
     fn romm_status(&self) -> RommStatusSnapshot {
-        from_romm_status(self.0.romm_status())
+        let mut status = from_romm_status(self.0.romm_status());
+        // PC games are installed from the library of added programs.
+        status.installed_games += crate::stores::romm_pc::installed_count();
+        status
     }
 
     fn romm_excluded_games(&self) -> Vec<RommExcludedGame> {

@@ -1,6 +1,7 @@
 //! Disk-cached catalog fetching (`ETag` / `If-Modified-Since`) and rate-limit
 //! guarded GitHub release resolution.
 
+mod trending;
 mod web_release;
 
 use std::io::BufReader;
@@ -15,12 +16,13 @@ use irori_core_io::{
 };
 use irori_recomp_api::{
     Catalog, CatalogEntry, CatalogSource, DEFAULT_CATALOG_URL, DEFAULT_QUIVER_API_URL, FetchStatus,
-    Os, QuiverAsset, QuiverRelease, ReleaseAsset, merge_catalogs,
+    Os, QuiverAsset, QuiverRelease, ReleaseAsset, TrendingFeed, merge_catalogs,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::records::Layout;
 
+pub(crate) use trending::{fetch_or_cached_trending, load_cached_trending, trending_url};
 pub use web_release::{
     resolve_direct_assets_entry, resolve_direct_catalog_asset, resolve_web_release,
 };
@@ -46,6 +48,7 @@ pub struct CatalogWarning {
 #[derive(Debug, Clone)]
 pub struct LoadedCatalog {
     pub catalog: Arc<Catalog>,
+    pub trending: Option<Arc<TrendingFeed>>,
     pub warnings: Vec<CatalogWarning>,
 }
 
@@ -166,21 +169,32 @@ pub fn quiver_api_url(layout: &Layout, configured_rl_url: &str) -> Option<String
     is_default.then(|| DEFAULT_QUIVER_API_URL.to_owned())
 }
 
-/// Refresh RecompLauncher and Quiver catalogs in parallel, merging both feeds
-/// and falling back gracefully if one feed is temporarily unreachable.
+/// Refresh RecompLauncher, weekly trending, and Quiver catalogs in parallel,
+/// merging feeds and falling back gracefully if a feed is temporarily unreachable.
 pub async fn fetch_or_cached_merged(
     layout: &Layout,
     rl_url: &str,
+    trending_url_opt: Option<&str>,
     quiver_url: Option<&str>,
     force: bool,
 ) -> Result<LoadedCatalog> {
-    let (rl_res, quiver_res) = tokio::join!(fetch_or_cached_rl(layout, rl_url, force), async {
-        match quiver_url {
-            Some(url) => Some(fetch_or_cached_quiver(layout, url, force).await),
-            None => None,
+    let (rl_res, trending_res, quiver_res) = tokio::join!(
+        fetch_or_cached_rl(layout, rl_url, force),
+        async {
+            match trending_url_opt {
+                Some(url) => fetch_or_cached_trending(layout, url, force).await,
+                None => load_cached_trending(layout),
+            }
+        },
+        async {
+            match quiver_url {
+                Some(url) => Some(fetch_or_cached_quiver(layout, url, force).await),
+                None => None,
+            }
         }
-    });
+    );
 
+    let trending = trending_res.map(Arc::new);
     let mut warnings = Vec::new();
     let rl_cat = match rl_res {
         Ok(cat) => Some(cat),
@@ -207,10 +221,12 @@ pub async fn fetch_or_cached_merged(
     match (rl_cat, quiver_entries.is_empty()) {
         (Some(primary), _) => Ok(LoadedCatalog {
             catalog: Arc::new(merge_catalogs(primary, quiver_entries)),
+            trending,
             warnings,
         }),
         (None, false) => Ok(LoadedCatalog {
             catalog: Arc::new(merge_catalogs(Catalog::default(), quiver_entries)),
+            trending,
             warnings,
         }),
         (None, true) => {

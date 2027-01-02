@@ -14,6 +14,7 @@ pub mod manifest;
 pub mod match_asset;
 pub mod merge;
 pub mod quiver;
+pub mod trending;
 
 use std::time::Duration;
 
@@ -22,8 +23,9 @@ use reqwest::StatusCode;
 use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
 
 pub use catalog::{
-    AboutInfo, BootFiles, BootKind, BootSpec, Catalog, CatalogEntry, CatalogSource, FileDigest,
-    FileMode, GroupedEntry, HandheldInfo, Origin, QuiverInfo, StartIs, SupportInfo, TitleGroup,
+    AboutInfo, BannerInfo, BootFiles, BootKind, BootSpec, Catalog, CatalogEntry, CatalogSource,
+    FileDigest, FileMode, GroupedEntry, HandheldInfo, Origin, QuiverInfo, StartIs, SupportInfo,
+    TitleGroup,
 };
 pub use external_launchers::{
     ExternalInstallEntry, is_clean_abs_path, parse_quiver_installs, parse_recomplauncher_library,
@@ -33,6 +35,10 @@ pub use match_asset::{Arch, AssetKind, Os, PickedAsset, ReleaseAsset, classify_a
 pub use merge::merge_catalogs;
 pub use quiver::{
     DEFAULT_QUIVER_API_URL, QuiverAsset, QuiverRelease, fetch_quiver_catalog, fetch_quiver_release,
+};
+pub use trending::{
+    DEFAULT_TRENDING_URL, MAX_TRENDING_BYTES, TrendingEntry, TrendingFeed, TrendingFetchStatus,
+    TrendingMove, fetch_trending, parse_trending_reader,
 };
 
 /// Default PC recompilation catalog feed served by RecompLauncher.

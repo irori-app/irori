@@ -474,67 +474,6 @@ impl AccountsView {
             ))
             .child(self.render_steam_launch_controls(app, window, cx));
 
-        let hint = t_args(
-            "manage.accounts.local_hint",
-            &[("store", runner.store_name())],
-        );
-        let local_message = if !card_data.steam_local && card_data.installed == 0 {
-            Some(t("manage.accounts.steam_available_hint"))
-        } else if !found && card_data.installed == 0 {
-            Some(t_args(
-                "manage.accounts.local_missing",
-                &[("store", runner.store_name())],
-            ))
-        } else if card_data.installed == 0 {
-            Some(t_args(
-                "manage.accounts.local_empty",
-                &[("store", runner.store_name())],
-            ))
-        } else {
-            None
-        };
-        let hidden_chip = card_data.steam_hidden.clone().map(|full_text| {
-            let chip_label = card_data
-                .steam_hidden_chip
-                .clone()
-                .unwrap_or_else(|| t("manage.steam_hidden.chip_unknown"));
-            div()
-                .id(ElementId::Name("steam-hidden-note".into()))
-                .debug_selector(|| "steam-hidden-note".into())
-                .tooltip(move |window, cx| plain_tooltip(full_text.clone(), window, cx))
-                .child(Pill::neutral(chip_label).icon(IconName::Info))
-                .into_any_element()
-        });
-
-        let rescan_btn = self.steam_rescan_button(runner, refreshing, cx);
-
-        let local_row = local_message.map(|message| {
-            steam_info_box(
-                icon_halo(
-                    IconName::HardDrive,
-                    if found { c.info } else { c.muted },
-                    rems(1.85),
-                    cx,
-                )
-                .into_any_element(),
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .text_color(c.muted)
-                    .child(message)
-                    .into_any_element(),
-                None,
-                cx,
-            )
-        });
-
-        let reading = self.steam_ops.read(cx).reading;
-        let client_row = card_data
-            .steam_client
-            .as_ref()
-            .filter(|s| s.steam_found)
-            .map(|s| crate::steam_library::render_section(s, reading, cx));
         let bottle_card = super::steam_bottle::bottle_card_visible(cfg!(target_os = "macos"))
             .then(|| self.render_steam_bottle_card(app, cx));
         let importing_collections = self.steam_ops.read(cx).importing_collections;
@@ -610,39 +549,7 @@ impl AccountsView {
                 cx,
             ));
 
-        let local_card = card(cx)
-            .p_4()
-            .gap_3()
-            .child(card_header(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(card_title(
-                        t("manage.accounts.local_source_title"),
-                        Some(("steam-installed-info".into(), hint)),
-                        cx,
-                    ))
-                    .when(card_data.installed > 0, |row| {
-                        row.child(Pill::neutral(card_data.installed.to_string().into()))
-                    })
-                    .children(hidden_chip)
-                    .into_any_element(),
-                Some(rescan_btn),
-            ))
-            .children(card_data.steam_waiting.clone().map(|text| {
-                h_flex()
-                    .debug_selector(|| "steam-shortcuts-waiting".into())
-                    .gap_2()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(c.muted)
-                    .child(Icon::new(IconName::Clock).xsmall())
-                    .child(div().min_w_0().child(text))
-            }))
-            .children(self.installed_shelf(window, cx))
-            .children(local_row)
-            .children(client_row);
+        let local_card = self.render_steam_library_card(card_data, found, refreshing, window, cx);
 
         h_flex()
             .w_full()
@@ -668,6 +575,151 @@ impl AccountsView {
                     .children(bottle_card)
                     .child(self.render_aurelia_card(app, cx)),
             )
+            .into_any_element()
+    }
+
+    fn render_steam_library_card(
+        &self,
+        card_data: &StoreCard,
+        found: bool,
+        refreshing: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let runner = Runner::Steam;
+        let hint = t_args(
+            "manage.accounts.local_hint",
+            &[("store", runner.store_name())],
+        );
+        let local_message = if !card_data.steam_local && card_data.installed == 0 {
+            Some(t("manage.accounts.steam_available_hint"))
+        } else if !found && card_data.installed == 0 {
+            Some(t_args(
+                "manage.accounts.local_missing",
+                &[("store", runner.store_name())],
+            ))
+        } else if card_data.installed == 0 {
+            Some(t_args(
+                "manage.accounts.local_empty",
+                &[("store", runner.store_name())],
+            ))
+        } else {
+            None
+        };
+        let hidden_chip = card_data.steam_hidden.clone().map(|full_text| {
+            let chip_label = card_data
+                .steam_hidden_chip
+                .clone()
+                .unwrap_or_else(|| t("manage.steam_hidden.chip_unknown"));
+            div()
+                .id(ElementId::Name("steam-hidden-note".into()))
+                .debug_selector(|| "steam-hidden-note".into())
+                .tooltip(move |window, cx| plain_tooltip(full_text.clone(), window, cx))
+                .child(Pill::neutral(chip_label).icon(IconName::Info))
+                .into_any_element()
+        });
+        let rescan_btn = self.steam_rescan_button(runner, refreshing, cx);
+        let local_row = local_message.map(|message| {
+            steam_info_box(
+                icon_halo(
+                    IconName::HardDrive,
+                    if found { c.info } else { c.muted },
+                    rems(1.85),
+                    cx,
+                )
+                .into_any_element(),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(c.muted)
+                    .child(message)
+                    .into_any_element(),
+                None,
+                cx,
+            )
+        });
+        let reading = self.steam_ops.read(cx).reading;
+        let client_row = card_data
+            .steam_client
+            .as_ref()
+            .filter(|s| s.steam_found)
+            .map(|s| crate::steam_library::render_section(s, reading, cx));
+
+        let shelf = self.shelf_parts(window, cx);
+        let count = shelf
+            .as_ref()
+            .map(|s| s.count)
+            .unwrap_or(card_data.installed);
+        let (switcher, pager, grid, show_all) = match shelf {
+            Some(parts) => (
+                parts.switcher,
+                parts.pager,
+                Some(parts.grid),
+                parts.show_all,
+            ),
+            None => (None, None, None, false),
+        };
+        let leading = match switcher {
+            Some(tabs) => h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(tabs)
+                .child(info_tip("steam-installed-info", hint, cx))
+                .when(count > 0, |row| {
+                    row.child(Pill::neutral(count.to_string().into()))
+                })
+                .children(hidden_chip)
+                .into_any_element(),
+            None => {
+                let title = if show_all {
+                    t("manage.accounts.library")
+                } else {
+                    t("manage.accounts.local_source_title")
+                };
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(card_title(
+                        title,
+                        Some(("steam-installed-info".into(), hint)),
+                        cx,
+                    ))
+                    .when(count > 0, |row| {
+                        row.child(Pill::neutral(count.to_string().into()))
+                    })
+                    .children(hidden_chip)
+                    .into_any_element()
+            }
+        };
+        let trailing = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .children(pager)
+            .child(rescan_btn)
+            .into_any_element();
+
+        card(cx)
+            .p_4()
+            .gap_3()
+            .child(card_header(leading, Some(trailing)))
+            .children(card_data.steam_waiting.clone().map(|text| {
+                h_flex()
+                    .debug_selector(|| "steam-shortcuts-waiting".into())
+                    .gap_2()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(c.muted)
+                    .child(Icon::new(IconName::Clock).xsmall())
+                    .child(div().min_w_0().child(text))
+            }))
+            .children(grid)
+            .children(local_row)
+            .children(client_row)
             .into_any_element()
     }
 

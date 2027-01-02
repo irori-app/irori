@@ -336,6 +336,7 @@ impl RenodxPanel {
             },
         )
         .xs()
+        .with_debug("renodx-toggle-picker")
         .on_click_fn(cx.listener(|this, _, _, cx| {
             this.show_picker = !this.show_picker;
             cx.notify();

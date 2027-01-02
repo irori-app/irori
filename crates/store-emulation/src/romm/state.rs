@@ -16,6 +16,8 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
 use crate::RomEntry;
+use crate::romm::mapping::PC_TARGET;
+use crate::romm::pc_games::RommPcListener;
 
 /// Sealed RomM credentials stored via `irori_secrets` in `romm-auth.json`.
 ///
@@ -76,8 +78,8 @@ pub struct RommPlatformConfig {
     pub name: String,
     pub rom_count: u64,
     pub enabled: bool,
-    /// Mapped Irori `system.id` from `assets/engines/systems.json`, or `None`
-    /// when unmapped.
+    /// Mapped Irori `system.id` from `assets/engines/systems.json`,
+    /// [`PC_TARGET`] for PC games, or `None` when unmapped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_id: Option<String>,
     /// Folder where this platform's downloads go as-is (no `<system>/`
@@ -155,6 +157,9 @@ pub struct RommState {
     pub(crate) sync_lock: tokio::sync::Mutex<()>,
     pub(crate) syncing: AtomicBool,
     pub(crate) epoch: AtomicU64,
+    /// The saved catalog was read, so an empty one means no games.
+    pub(crate) loaded: AtomicBool,
+    pub(crate) pc_listener: RwLock<Option<RommPcListener>>,
 }
 
 impl RommState {
@@ -168,6 +173,8 @@ impl RommState {
             sync_lock: tokio::sync::Mutex::new(()),
             syncing: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
+            loaded: AtomicBool::new(false),
+            pc_listener: RwLock::new(None),
         }
     }
 
@@ -192,6 +199,7 @@ impl RommState {
             Ok((auth, catalog)) => {
                 *self.auth.write() = auth;
                 *self.catalog.write() = catalog;
+                self.loaded.store(true, Ordering::Release);
             }
             Err(err) => tracing::warn!("loading RomM state stopped: {err:#}"),
         }
@@ -261,6 +269,13 @@ impl RommState {
     pub(crate) fn visible_entries(&self) -> Vec<RomEntry> {
         let catalog = self.catalog.read();
         filter_visible(&catalog)
+    }
+
+    /// The visible entries played with an emulator: all but the PC games.
+    pub(crate) fn rom_entries(&self) -> Vec<RomEntry> {
+        let mut entries = self.visible_entries();
+        entries.retain(|e| e.system != PC_TARGET);
+        entries
     }
 
     /// Removed games, identified ones first by platform then title, followed

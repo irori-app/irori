@@ -16,7 +16,7 @@ use serde::de::value::{MapAccessDeserializer, StrDeserializer};
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serializer};
 
-use super::{CatalogEntry, FileDigest};
+use super::CatalogEntry;
 
 fn drain_seq<'de, A: SeqAccess<'de>>(mut seq: A) -> std::result::Result<(), A::Error> {
     while seq.next_element::<IgnoredAny>()?.is_some() {}
@@ -106,7 +106,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for MaybeStruct<T> {
 }
 
 /// Deserializer that keeps strings and drops any other JSON type to `None`.
-pub(super) fn opt_string_lenient<'de, D>(
+pub(crate) fn opt_string_lenient<'de, D>(
     deserializer: D,
 ) -> std::result::Result<Option<String>, D::Error>
 where
@@ -136,7 +136,7 @@ where
 }
 
 /// Deserializer that keeps strings and converts any other JSON type to `""`.
-pub(super) fn string_lenient<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+pub(crate) fn string_lenient<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -204,14 +204,20 @@ where
     deserializer.deserialize_any(OptU64Visitor)
 }
 
-/// Deserializer that reads a `u32` leniently and defaults invalid types to `0`.
-pub(super) fn u32_lenient<'de, D>(deserializer: D) -> std::result::Result<u32, D::Error>
+/// Deserializer that reads an optional `u32` leniently, dropping invalid types to `None`.
+pub(crate) fn opt_u32_lenient<'de, D>(deserializer: D) -> std::result::Result<Option<u32>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    Ok(opt_u64_lenient(deserializer)?
-        .and_then(|n| u32::try_from(n).ok())
-        .unwrap_or_default())
+    Ok(opt_u64_lenient(deserializer)?.and_then(|n| u32::try_from(n).ok()))
+}
+
+/// Deserializer that reads a `u32` leniently and defaults invalid types to `0`.
+pub(crate) fn u32_lenient<'de, D>(deserializer: D) -> std::result::Result<u32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(opt_u32_lenient(deserializer)?.unwrap_or_default())
 }
 
 /// Deserializer for `Vec<String>` that ignores non-array values and skips any
@@ -283,7 +289,7 @@ where
 
 /// Deserializer for string-tagged enums with a `#[default]` fallback that also
 /// tolerates non-string JSON types.
-pub(super) fn enum_lenient<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+pub(crate) fn enum_lenient<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de> + Default,
@@ -325,7 +331,7 @@ where
 
 /// Deserializer for `Vec<Struct>` that skips non-object elements and treats
 /// non-sequence values as an empty `Vec`.
-pub(super) fn lenient_struct_vec<'de, D, T>(
+pub(crate) fn lenient_struct_vec<'de, D, T>(
     deserializer: D,
 ) -> std::result::Result<Vec<T>, D::Error>
 where
@@ -449,21 +455,30 @@ where
     deserializer.deserialize_any(StringMapVisitor)
 }
 
-/// Deserializer for `files` that accepts a JSON object or PHP's `[]` empty
-/// array and skips non-object metadata fields inside `files`.
-pub(super) fn lenient_digest_map<'de, D>(
+/// Wrapper that delegates to [`vec_string_lenient`] inside map values.
+struct MaybeVecString(Vec<String>);
+
+impl<'de> Deserialize<'de> for MaybeVecString {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        vec_string_lenient(deserializer).map(Self)
+    }
+}
+
+/// Deserializer for `BTreeMap<String, Vec<String>>` (such as `banners`) that
+/// accepts a JSON object or any non-object such as PHP's `[]` empty array.
+pub(super) fn lenient_vec_string_map<'de, D>(
     deserializer: D,
-) -> std::result::Result<BTreeMap<String, FileDigest>, D::Error>
+) -> std::result::Result<BTreeMap<String, Vec<String>>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    struct DigestMapVisitor;
+    struct VecStringMapVisitor;
 
-    impl<'de> Visitor<'de> for DigestMapVisitor {
-        type Value = BTreeMap<String, FileDigest>;
+    impl<'de> Visitor<'de> for VecStringMapVisitor {
+        type Value = BTreeMap<String, Vec<String>>;
 
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a map of file digests (non-object values and non-maps ignored)")
+            f.write_str("a map of string sequences (non-sequence values and non-maps ignored)")
         }
 
         fn visit_map<A: MapAccess<'de>>(
@@ -471,11 +486,11 @@ where
             mut map: A,
         ) -> std::result::Result<Self::Value, A::Error> {
             let mut out = BTreeMap::new();
-            while let Some((k, MaybeStruct(maybe))) =
-                map.next_entry::<String, MaybeStruct<FileDigest>>()?
+            while let Some((k, MaybeVecString(vals))) =
+                map.next_entry::<String, MaybeVecString>()?
             {
-                if let Some(digest) = maybe {
-                    out.insert(k, digest);
+                if !vals.is_empty() {
+                    out.insert(k, vals);
                 }
             }
             Ok(out)
@@ -484,5 +499,43 @@ where
         ignore_unexpected!(BTreeMap::new(); bool, num, str, unit, seq);
     }
 
-    deserializer.deserialize_any(DigestMapVisitor)
+    deserializer.deserialize_any(VecStringMapVisitor)
+}
+
+/// Deserializer for `BTreeMap<String, T>` (such as `files` and `bannerInfo`)
+/// that accepts a JSON object or PHP's `[]` empty array and skips non-object
+/// metadata entries.
+pub(super) fn lenient_struct_map<'de, D, T>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct StructMapVisitor<T>(PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for StructMapVisitor<T> {
+        type Value = BTreeMap<String, T>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map of objects (non-object values and non-maps ignored)")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((k, MaybeStruct(maybe))) = map.next_entry::<String, MaybeStruct<T>>()? {
+                if let Some(item) = maybe {
+                    out.insert(k, item);
+                }
+            }
+            Ok(out)
+        }
+
+        ignore_unexpected!(BTreeMap::new(); bool, num, str, unit, seq);
+    }
+
+    deserializer.deserialize_any(StructMapVisitor(PhantomData))
 }

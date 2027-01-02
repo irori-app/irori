@@ -53,8 +53,8 @@ pub use irori_romm_api::RommError;
 pub use launchbox::LaunchBoxStatus;
 pub use names::{RomName, parse as parse_name};
 pub use romm::{
-    ROMM_APP_PREFIX, RommConnectInput, RommExcludedGame, RommMeta, RommPlatformConfig,
-    RommStatusSnapshot, RommSyncReport, is_romm_app_name,
+    ROMM_APP_PREFIX, RommConnectInput, RommExcludedGame, RommMeta, RommPcGame, RommPcListener,
+    RommPlatformConfig, RommStatusSnapshot, RommSyncReport, is_romm_app_name,
 };
 pub use scan::{FolderScanSummary, RomEntry, UnrecognizedReason, dos_program};
 pub use scummvm::{ScummvmMeta, ScummvmUpsertItem, ScummvmUpsertReport};
@@ -549,7 +549,7 @@ impl EmulationStore {
     /// subscribers.
     fn mutate_state(&self, edit: impl FnOnce(&mut State)) {
         let romm_entries = if (self.settings)().romm {
-            self.romm.visible_entries()
+            self.romm.rom_entries()
         } else {
             Vec::new()
         };
@@ -563,7 +563,7 @@ impl EmulationStore {
 
     fn publish_file(&self, file: LibraryFile, merge: bool) {
         let romm_entries = if (self.settings)().romm {
-            self.romm.visible_entries()
+            self.romm.rom_entries()
         } else {
             Vec::new()
         };
@@ -575,6 +575,7 @@ impl EmulationStore {
 
     pub(crate) fn republish(&self) {
         self.mutate_state(|_| {});
+        self.notify_pc_listener();
     }
 
     async fn save(&self) -> Result<()> {
@@ -641,7 +642,7 @@ impl EmulationStore {
                 .collect()
         };
         if (self.settings)().romm {
-            out.extend(self.romm.visible_entries());
+            out.extend(self.romm.rom_entries());
         }
         out
     }
