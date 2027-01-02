@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "Volume du jeu",
   "bigpicture.overlay.drawer.gs_fps_limit": "Limite FPS Gamescope",
   "bigpicture.overlay.drawer.gs_integration": "Intégration de l’overlay Gamescope",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Taux de rafraîchissement Gamescope",
   "bigpicture.overlay.drawer.gs_scaling": "Mise à l’échelle Gamescope",
   "bigpicture.overlay.drawer.gs_sharpness": "Netteté Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Autoriser le tearing",

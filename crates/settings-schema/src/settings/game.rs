@@ -18,6 +18,9 @@ use super::{
     de_false_or_string, ser_false_or_string,
 };
 
+#[path = "gamescope.rs"]
+mod gamescope;
+pub use gamescope::GamescopeSettings;
 #[path = "wine.rs"]
 mod wine;
 pub use wine::{WineInstallation, WineKind};
@@ -34,90 +37,6 @@ pub struct EnvVar {
 pub struct Wrapper {
     pub exe: String,
     pub args: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct GamescopeSettings {
-    /// The on/off switch. `None` in settings saved before it existed:
-    /// gamescope then runs when one of its options asks for it, as it did.
-    /// Irori-only.
-    #[serde(rename = "iroriEnabled")]
-    pub enabled: Option<bool>,
-    pub enable_upscaling: bool,
-    pub enable_limiter: bool,
-    pub enable_force_grab_cursor: bool,
-    pub enable_hdr: bool,
-    #[serde(default)]
-    pub enable_adaptive_sync: bool,
-    #[serde(default)]
-    pub sharpness: String,
-    #[serde(default)]
-    pub prefer_output: String,
-    #[serde(default)]
-    pub expose_wayland: bool,
-    #[serde(default)]
-    pub steam_integration: bool,
-    /// "fullscreen" | "borderless" | "windowed"
-    pub window_type: String,
-    pub game_width: String,
-    pub game_height: String,
-    pub upscale_width: String,
-    pub upscale_height: String,
-    /// "fsr" | "nis" | "integer" | "stretch" | ""
-    pub upscale_method: String,
-    pub fps_limiter: String,
-    pub fps_limiter_no_focus: String,
-    pub additional_options: String,
-}
-
-impl Default for GamescopeSettings {
-    fn default() -> Self {
-        Self {
-            enabled: None,
-            enable_upscaling: false,
-            enable_limiter: false,
-            enable_force_grab_cursor: false,
-            enable_hdr: false,
-            enable_adaptive_sync: false,
-            sharpness: String::new(),
-            prefer_output: String::new(),
-            expose_wayland: false,
-            steam_integration: false,
-            window_type: "fullscreen".into(),
-            game_width: String::new(),
-            game_height: String::new(),
-            upscale_width: String::new(),
-            upscale_height: String::new(),
-            upscale_method: "fsr".into(),
-            fps_limiter: String::new(),
-            fps_limiter_no_focus: String::new(),
-            additional_options: String::new(),
-        }
-    }
-}
-
-impl GamescopeSettings {
-    /// Whether games run inside gamescope.
-    pub fn is_enabled(&self) -> bool {
-        self.enabled.unwrap_or(
-            self.enable_limiter
-                || self.enable_upscaling
-                || self.enable_force_grab_cursor
-                || self.enable_hdr
-                || self.enable_adaptive_sync
-                || self.expose_wayland
-                || self.steam_integration
-                || !self.prefer_output.trim().is_empty()
-                || !self.additional_options.trim().is_empty(),
-        )
-    }
-
-    /// Whether the window type and resolutions apply. Without the switch
-    /// they only ever applied together with upscaling.
-    pub fn sets_window(&self) -> bool {
-        self.enabled == Some(true) || self.enable_upscaling
-    }
 }
 
 /// Settings that apply to launching a game. Global defaults and per-game

@@ -353,19 +353,30 @@ fn render_upscaling_preview(
     c: Colors,
     is_dark: bool,
 ) -> AnyElement {
-    let gs_state = if !snap.gamescope.is_enabled() {
-        t("bigpicture.toggle.off")
-    } else if snap.gamescope.enable_upscaling && !snap.gamescope.upscale_method.is_empty() {
-        let up = snap.gamescope.upscale_method.to_uppercase();
-        if snap.gamescope.game_width.trim().is_empty() {
-            up.into()
-        } else {
-            let res =
-                gamescope_resolution_label(&snap.gamescope.game_width, &snap.gamescope.game_height);
-            format!("{up} · {res}").into()
+    let mut gs_parts: Vec<String> = Vec::new();
+    if snap.gamescope.is_enabled() {
+        if snap.gamescope.enable_upscaling && !snap.gamescope.upscale_method.is_empty() {
+            gs_parts.push(snap.gamescope.upscale_method.to_uppercase());
+            if !snap.gamescope.game_width.trim().is_empty() {
+                gs_parts.push(
+                    gamescope_resolution_label(
+                        &snap.gamescope.game_width,
+                        &snap.gamescope.game_height,
+                    )
+                    .to_string(),
+                );
+            }
         }
-    } else {
+        if let Some(hz) = snap.gamescope.parsed_refresh_rate() {
+            gs_parts.push(format!("{hz} Hz"));
+        }
+    }
+    let gs_state: SharedString = if !snap.gamescope.is_enabled() {
+        t("bigpicture.toggle.off")
+    } else if gs_parts.is_empty() {
         t("bigpicture.toggle.on")
+    } else {
+        gs_parts.join(" · ").into()
     };
     let fsr4: SharedString = match active_opti_fsr4(
         snap.fsr4_upgrade,

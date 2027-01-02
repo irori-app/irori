@@ -326,23 +326,30 @@ pub fn gamescope_args(gs: &GamescopeSettings, show_mangohud: bool, new_cli: bool
         }
     }
     let extra = split_args(&gs.additional_options);
+    let has_extra_r = extra
+        .iter()
+        .any(|a| a == "-r" || a == "--nested-refresh" || a.starts_with("--nested-refresh="));
+    if let Some(hz) = gs.parsed_refresh_rate()
+        && !has_extra_r
+    {
+        args.extend(["-r".into(), hz.to_string()]);
+    }
     if gs.enable_limiter {
         if set(&gs.fps_limiter) {
             let cap = gs.fps_limiter.trim();
-            args.push("-r".into());
-            args.push(cap.into());
+            if gs.parsed_refresh_rate().is_none() && !has_extra_r {
+                args.extend(["-r".into(), cap.into()]);
+            }
             if new_cli
                 && !extra
                     .iter()
                     .any(|a| a == "--framerate-limit" || a.starts_with("--framerate-limit="))
             {
-                args.push("--framerate-limit".into());
-                args.push(cap.into());
+                args.extend(["--framerate-limit".into(), cap.into()]);
             }
         }
         if set(&gs.fps_limiter_no_focus) {
-            args.push("-o".into());
-            args.push(gs.fps_limiter_no_focus.trim().into());
+            args.extend(["-o".into(), gs.fps_limiter_no_focus.trim().into()]);
         }
     }
     if gs.enable_force_grab_cursor {

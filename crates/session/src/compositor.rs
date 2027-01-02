@@ -236,6 +236,41 @@ pub struct GamescopeLaunchOptions<'a> {
     pub supports_hide_cursor_delay: bool,
     pub integration_mode: bool,
     pub has_mangoapp: bool,
+    pub hdr: bool,
+    pub vrr: bool,
+    pub refresh_hz: Option<u32>,
+}
+
+fn env_bool(env: &BTreeMap<String, String>, key: &str) -> bool {
+    env.get(key).is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// Build [`GamescopeLaunchOptions`] directly from the merged session environment.
+pub fn gamescope_launch_options<'a>(
+    env: &'a BTreeMap<String, String>,
+    supports_hide_cursor_delay: bool,
+    has_mangoapp: bool,
+) -> GamescopeLaunchOptions<'a> {
+    let refresh_hz = env
+        .get("IRORI_GAMESCOPE_REFRESH")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|hz| (24..=500).contains(hz));
+    GamescopeLaunchOptions {
+        user_args: env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
+        vulkan_adapter: env.get("VULKAN_ADAPTER").map(String::as_str),
+        preferred_output: env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+        supports_hide_cursor_delay,
+        integration_mode: gamescope_integration_enabled(env),
+        has_mangoapp,
+        hdr: env_bool(env, "IRORI_GAMESCOPE_HDR"),
+        vrr: env_bool(env, "IRORI_GAMESCOPE_VRR"),
+        refresh_hz,
+    }
 }
 
 /// Build the argument vector passed to `gamescope` before `-- <self> --run-client`.
@@ -259,6 +294,20 @@ pub fn gamescope_args(opts: GamescopeLaunchOptions<'_>) -> Vec<String> {
             args.push("--mangoapp".to_string());
         }
     }
+    if opts.hdr && !args.iter().any(|a| a == "--hdr-enabled") {
+        args.push("--hdr-enabled".to_string());
+    }
+    if opts.vrr && !args.iter().any(|a| a == "--adaptive-sync") {
+        args.push("--adaptive-sync".to_string());
+    }
+    if let Some(hz) = opts.refresh_hz.filter(|hz| (24..=500).contains(hz))
+        && !args
+            .iter()
+            .any(|a| a == "-r" || a == "--nested-refresh" || a.starts_with("--nested-refresh="))
+    {
+        args.push("-r".to_string());
+        args.push(hz.to_string());
+    }
     if let Some(output) = opts
         .preferred_output
         .map(str::trim)
@@ -281,12 +330,20 @@ pub fn gamescope_args(opts: GamescopeLaunchOptions<'_>) -> Vec<String> {
 
 /// Whether `IRORI_GAMESCOPE_INTEGRATION` opts into `gamescope -e` integration mode.
 pub fn gamescope_integration_enabled(env: &BTreeMap<String, String>) -> bool {
-    env.get("IRORI_GAMESCOPE_INTEGRATION").is_some_and(|v| {
-        matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
+    env_bool(env, "IRORI_GAMESCOPE_INTEGRATION")
+}
+
+/// Probe `gamescope --help` for `--hide-cursor-delay` support.
+pub fn probe_gamescope_hide_cursor_delay(gamescope_bin: &Path) -> bool {
+    std::process::Command::new(gamescope_bin)
+        .arg("--help")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+        .is_some_and(|out| {
+            String::from_utf8_lossy(&out.stdout).contains("--hide-cursor-delay")
+                || String::from_utf8_lossy(&out.stderr).contains("--hide-cursor-delay")
+        })
 }
 
 /// Extra environment variables injected for `compositor`.
@@ -474,6 +531,30 @@ mod tests {
         assert_eq!(
             gs_env.get("XDG_CURRENT_DESKTOP").map(String::as_str),
             Some("Irori:gamescope")
+        );
+    }
+
+    #[test]
+    fn hdr_vrr_refresh_flags() {
+        let mut env = BTreeMap::new();
+        env.insert("IRORI_GAMESCOPE_HDR".into(), "1".into());
+        env.insert("IRORI_GAMESCOPE_VRR".into(), "true".into());
+        env.insert("IRORI_GAMESCOPE_REFRESH".into(), "90".into());
+        let opts = gamescope_launch_options(&env, false, false);
+        assert_eq!(
+            gamescope_args(opts),
+            vec!["-f", "--hdr-enabled", "--adaptive-sync", "-r", "90"]
+        );
+
+        // User args already specifying -r / --hdr-enabled are not duplicated.
+        env.insert(
+            "IRORI_GAMESCOPE_ARGS".into(),
+            "-f --hdr-enabled -r 120".into(),
+        );
+        let opts = gamescope_launch_options(&env, false, false);
+        assert_eq!(
+            gamescope_args(opts),
+            vec!["-f", "--hdr-enabled", "-r", "120", "--adaptive-sync"]
         );
     }
 }

@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "游戏音量",
   "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope 帧率上限",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope 叠加层集成",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Gamescope 刷新率",
   "bigpicture.overlay.drawer.gs_scaling": "Gamescope 缩放",
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope 锐度",
   "bigpicture.overlay.drawer.gs_tearing": "允许画面撕裂",

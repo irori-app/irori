@@ -19,9 +19,15 @@ pub const ATOM_GAMESCOPE_SCALING_SHARPNESS: &str = "GAMESCOPE_SCALING_SHARPNESS"
 pub const ATOM_GAMESCOPE_ALLOW_TEARING: &str = "GAMESCOPE_ALLOW_TEARING";
 pub const ATOM_GAMESCOPE_HDR_ENABLED: &str = "GAMESCOPE_HDR_ENABLED";
 pub const ATOM_GAMESCOPE_VRR_ENABLED: &str = "GAMESCOPE_VRR_ENABLED";
+pub const ATOM_GAMESCOPE_DYNAMIC_REFRESH: &str = "GAMESCOPE_DYNAMIC_REFRESH";
+pub const ATOM_GAMESCOPE_SHARPNESS: &str = "GAMESCOPE_SHARPNESS";
+pub const ATOM_GAMESCOPE_FSR_SHARPNESS: &str = "GAMESCOPE_FSR_SHARPNESS";
 
 /// Maximum sharpness value accepted by `GAMESCOPE_SCALING_SHARPNESS` (`0..=20`).
 pub const MAX_SHARPNESS: u32 = 20;
+/// Valid display refresh range (`24..=500` Hz) for `GAMESCOPE_DYNAMIC_REFRESH` (`0` = default).
+pub const MIN_DYNAMIC_REFRESH: u32 = 24;
+pub const MAX_DYNAMIC_REFRESH: u32 = 500;
 
 /// Live upscaling filter values accepted by `GAMESCOPE_SCALING_FILTER`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -99,6 +105,8 @@ pub struct GamescopeLiveState {
     pub display: Option<String>,
     /// Live frame limit (`0` = unlimited).
     pub fps_limit: u32,
+    /// Live dynamic display refresh rate (`GAMESCOPE_DYNAMIC_REFRESH`), if exposed.
+    pub dynamic_refresh: Option<u32>,
     /// Active upscaling filter (`GAMESCOPE_SCALING_FILTER`).
     pub scaling_filter: GamescopeScalingFilter,
     /// Active upscaling sharpness (`0..=20`, higher = sharper).
@@ -117,6 +125,7 @@ pub struct GamescopeLiveState {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GamescopeLiveUpdate {
     pub fps_limit: Option<u32>,
+    pub dynamic_refresh: Option<u32>,
     pub scaling_filter: Option<GamescopeScalingFilter>,
     pub scaling_sharpness: Option<u32>,
     pub allow_tearing: Option<bool>,
@@ -133,6 +142,13 @@ impl GamescopeLiveUpdate {
         if let Some(fps) = self.fps_limit {
             self.fps_limit = Some(fps.min(1000));
         }
+        if let Some(hz) = self.dynamic_refresh {
+            self.dynamic_refresh = Some(if hz == 0 {
+                0
+            } else {
+                hz.clamp(MIN_DYNAMIC_REFRESH, MAX_DYNAMIC_REFRESH)
+            });
+        }
         self
     }
 
@@ -142,6 +158,9 @@ impl GamescopeLiveUpdate {
         let mut writes = Vec::new();
         if let Some(fps) = u.fps_limit {
             writes.push((ATOM_GAMESCOPE_FPS_LIMIT, fps));
+        }
+        if let Some(hz) = u.dynamic_refresh {
+            writes.push((ATOM_GAMESCOPE_DYNAMIC_REFRESH, hz));
         }
         if let Some(filter) = u.scaling_filter {
             writes.push((ATOM_GAMESCOPE_SCALING_FILTER, filter.to_atom_value()));
@@ -242,11 +261,12 @@ mod platform {
     use x11rb::rust_connection::RustConnection;
 
     use super::{
-        ATOM_GAMESCOPE_ALLOW_TEARING, ATOM_GAMESCOPE_EXTERNAL_OVERLAY, ATOM_GAMESCOPE_FOCUSED_APP,
-        ATOM_GAMESCOPE_FPS_LIMIT, ATOM_GAMESCOPE_HDR_ENABLED, ATOM_GAMESCOPE_SCALING_FILTER,
-        ATOM_GAMESCOPE_SCALING_SHARPNESS, ATOM_GAMESCOPE_VRR_ENABLED, ATOM_STEAM_OVERLAY,
-        GamescopeLiveState, GamescopeLiveUpdate, GamescopeScalingFilter, MAX_SHARPNESS,
-        decode_cardinal_u32, is_valid_x11_display, parse_proc_environ_display,
+        ATOM_GAMESCOPE_ALLOW_TEARING, ATOM_GAMESCOPE_DYNAMIC_REFRESH,
+        ATOM_GAMESCOPE_EXTERNAL_OVERLAY, ATOM_GAMESCOPE_FOCUSED_APP, ATOM_GAMESCOPE_FPS_LIMIT,
+        ATOM_GAMESCOPE_FSR_SHARPNESS, ATOM_GAMESCOPE_HDR_ENABLED, ATOM_GAMESCOPE_SCALING_FILTER,
+        ATOM_GAMESCOPE_SCALING_SHARPNESS, ATOM_GAMESCOPE_SHARPNESS, ATOM_GAMESCOPE_VRR_ENABLED,
+        ATOM_STEAM_OVERLAY, GamescopeLiveState, GamescopeLiveUpdate, GamescopeScalingFilter,
+        MAX_SHARPNESS, decode_cardinal_u32, is_valid_x11_display, parse_proc_environ_display,
     };
 
     fn collect_descendant_pids(root_pid: u32, max_depth: usize) -> Vec<u32> {
@@ -389,12 +409,28 @@ mod platform {
         None
     }
 
+    fn resolve_sharpness_atom_name(conn: &RustConnection) -> &'static str {
+        for name in [
+            ATOM_GAMESCOPE_SCALING_SHARPNESS,
+            ATOM_GAMESCOPE_SHARPNESS,
+            ATOM_GAMESCOPE_FSR_SHARPNESS,
+        ] {
+            if intern_existing_atom(conn, name).is_some() {
+                return name;
+            }
+        }
+        ATOM_GAMESCOPE_SCALING_SHARPNESS
+    }
+
     fn read_state(display: String, conn: &RustConnection, root: u32) -> GamescopeLiveState {
         let fps_limit = read_root_u32(conn, root, ATOM_GAMESCOPE_FPS_LIMIT).unwrap_or(0);
+        let dynamic_refresh = read_root_u32(conn, root, ATOM_GAMESCOPE_DYNAMIC_REFRESH);
         let scaling_filter = read_root_u32(conn, root, ATOM_GAMESCOPE_SCALING_FILTER)
             .map(GamescopeScalingFilter::from_atom_value)
             .unwrap_or_default();
         let scaling_sharpness = read_root_u32(conn, root, ATOM_GAMESCOPE_SCALING_SHARPNESS)
+            .or_else(|| read_root_u32(conn, root, ATOM_GAMESCOPE_SHARPNESS))
+            .or_else(|| read_root_u32(conn, root, ATOM_GAMESCOPE_FSR_SHARPNESS))
             .unwrap_or(0)
             .min(MAX_SHARPNESS);
         let allow_tearing =
@@ -406,6 +442,7 @@ mod platform {
             available: true,
             display: Some(display),
             fps_limit,
+            dynamic_refresh,
             scaling_filter,
             scaling_sharpness,
             allow_tearing,
@@ -428,8 +465,14 @@ mod platform {
     ) -> Result<GamescopeLiveState> {
         let (display, conn, root) = connect_gamescope(game_pid)
             .context("No active Gamescope X11 display found for live controls")?;
+        let sharpness_atom = resolve_sharpness_atom_name(&conn);
         for (atom_name, value) in update.into_atom_writes() {
-            write_root_u32(&conn, root, atom_name, value)?;
+            let target = if atom_name == ATOM_GAMESCOPE_SCALING_SHARPNESS {
+                sharpness_atom
+            } else {
+                atom_name
+            };
+            write_root_u32(&conn, root, target, value)?;
         }
         conn.flush().context("flushing Gamescope X11 updates")?;
         Ok(read_state(display, &conn, root))
@@ -488,88 +531,5 @@ mod platform {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scaling_filter_atom_values_round_trip_and_step() {
-        for filter in GamescopeScalingFilter::ALL {
-            assert_eq!(
-                GamescopeScalingFilter::from_atom_value(filter.to_atom_value()),
-                filter
-            );
-        }
-        assert_eq!(
-            GamescopeScalingFilter::from_atom_value(99),
-            GamescopeScalingFilter::Linear
-        );
-        assert!(GamescopeScalingFilter::Fsr.supports_sharpness());
-        assert!(GamescopeScalingFilter::Nis.supports_sharpness());
-        assert!(!GamescopeScalingFilter::Linear.supports_sharpness());
-        assert_eq!(
-            GamescopeScalingFilter::Linear.step(-1),
-            GamescopeScalingFilter::Pixel
-        );
-        assert_eq!(
-            GamescopeScalingFilter::Pixel.step(1),
-            GamescopeScalingFilter::Linear
-        );
-    }
-
-    #[test]
-    fn live_update_clamps_values_and_encodes_expected_atoms() {
-        let writes = GamescopeLiveUpdate {
-            fps_limit: Some(120),
-            scaling_filter: Some(GamescopeScalingFilter::Fsr),
-            scaling_sharpness: Some(99),
-            allow_tearing: Some(true),
-            hdr_enabled: Some(false),
-            vrr_enabled: Some(true),
-        }
-        .into_atom_writes();
-        assert_eq!(
-            writes,
-            vec![
-                (ATOM_GAMESCOPE_FPS_LIMIT, 120),
-                (ATOM_GAMESCOPE_SCALING_FILTER, 2),
-                (ATOM_GAMESCOPE_SCALING_SHARPNESS, MAX_SHARPNESS),
-                (ATOM_GAMESCOPE_ALLOW_TEARING, 1),
-                (ATOM_GAMESCOPE_HDR_ENABLED, 0),
-                (ATOM_GAMESCOPE_VRR_ENABLED, 1),
-            ]
-        );
-    }
-
-    #[test]
-    fn parses_proc_environ_display_and_validates_x11_names() {
-        let raw = b"HOME=/home/u\0GAMESCOPE_WAYLAND_DISPLAY=gamescope-0\0DISPLAY=:1\0";
-        assert_eq!(
-            parse_proc_environ_display(raw),
-            Some((":1".to_owned(), true))
-        );
-        let plain = b"DISPLAY=:0.0\0PATH=/usr/bin\0";
-        assert_eq!(
-            parse_proc_environ_display(plain),
-            Some((":0.0".to_owned(), false))
-        );
-        let evil = b"DISPLAY=evil:0\0GAMESCOPE_WAYLAND_DISPLAY=gamescope-0\0";
-        assert_eq!(parse_proc_environ_display(evil), None);
-        assert!(is_valid_x11_display(":0"));
-        assert!(is_valid_x11_display(":12.0"));
-        assert!(!is_valid_x11_display(""));
-        assert!(!is_valid_x11_display("localhost:0"));
-    }
-
-    #[test]
-    fn decodes_cardinal_u32_bytes() {
-        let raw = 60u32.to_ne_bytes();
-        assert_eq!(decode_cardinal_u32(&raw), Some(60));
-        assert_eq!(decode_cardinal_u32(&[1, 2]), None);
-        assert_eq!(overlay_plane_target_window(None), None);
-        assert_eq!(overlay_plane_target_window(Some(0)), None);
-        assert_eq!(
-            overlay_plane_target_window(Some(0x0040_0001)),
-            Some(0x0040_0001)
-        );
-    }
-}
+#[path = "gamescope_atoms_tests.rs"]
+mod tests;

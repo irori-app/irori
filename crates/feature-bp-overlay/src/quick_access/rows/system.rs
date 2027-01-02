@@ -7,6 +7,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui_bigpicture::hooks::BpHostSnapshot;
 use irori_ui_bigpicture::types::{FrameGenMethod, active_frame_gen_method};
 
+use super::super::gamescope::quick_upscaling_summary;
 use super::super::{QuickAccessDrawer, QuickRow};
 use super::{DotTone, QuickAccessory, RowSpec, door, spec};
 
@@ -84,23 +85,13 @@ impl QuickAccessDrawer {
                     vk.enabled,
                 )
             }
-            QuickRow::OpenPerfUpscaling => {
-                let gs = &settings.game.gamescope;
-                let value: SharedString = if !gs.is_enabled() {
-                    "OptiScaler".into()
-                } else if gs.enable_upscaling && !gs.upscale_method.is_empty() {
-                    format!("Gamescope {}", gs.upscale_method.to_uppercase()).into()
-                } else {
-                    "Gamescope".into()
-                };
-                door(
-                    "bp-qa-perf-upscaling",
-                    I::Monitor,
-                    "bigpicture.perf.card.upscaling",
-                    value,
-                    true,
-                )
-            }
+            QuickRow::OpenPerfUpscaling => door(
+                "bp-qa-perf-upscaling",
+                I::Monitor,
+                "bigpicture.perf.card.upscaling",
+                quick_upscaling_summary(&settings.game.gamescope),
+                true,
+            ),
             QuickRow::OpenPerfSystem => {
                 let mut parts: Vec<String> = Vec::new();
                 if cfg!(target_os = "linux") && settings.game.use_game_mode {

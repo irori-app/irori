@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "ゲーム音量",
   "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS 上限",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope オーバーレイ統合",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Gamescope リフレッシュレート",
   "bigpicture.overlay.drawer.gs_scaling": "Gamescope スケーリング",
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope シャープネス",
   "bigpicture.overlay.drawer.gs_tearing": "ティアリングを許可",

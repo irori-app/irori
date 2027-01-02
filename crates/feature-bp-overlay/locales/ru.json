@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "Громкость игры",
   "bigpicture.overlay.drawer.gs_fps_limit": "Лимит FPS Gamescope",
   "bigpicture.overlay.drawer.gs_integration": "Интеграция оверлея Gamescope",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Частота обновления Gamescope",
   "bigpicture.overlay.drawer.gs_scaling": "Масштабирование Gamescope",
   "bigpicture.overlay.drawer.gs_sharpness": "Резкость Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Разрешить разрыв кадров",

@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "全螢幕",
   "bigpicture.perf.gamemode_missing": "未安裝 GameMode",
   "bigpicture.perf.gamescope_missing": "未安裝 Gamescope",
+  "bigpicture.perf.gs_refresh_rate": "更新率",
   "bigpicture.perf.gs_resolution": "內部解析度",
   "bigpicture.perf.high": "高",
   "bigpicture.perf.hud_compact": "精簡模式",

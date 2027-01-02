@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "Tela cheia",
   "bigpicture.perf.gamemode_missing": "GameMode não instalado",
   "bigpicture.perf.gamescope_missing": "Gamescope não instalado",
+  "bigpicture.perf.gs_refresh_rate": "Taxa de atualização",
   "bigpicture.perf.gs_resolution": "Resolução interna",
   "bigpicture.perf.high": "Alto",
   "bigpicture.perf.hud_compact": "Modo compacto",

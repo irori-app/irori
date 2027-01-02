@@ -6,6 +6,7 @@ mod audio;
 mod chrome;
 mod favorites;
 mod game_panes;
+mod gamescope_rows;
 mod live;
 mod metrics;
 mod navigation;

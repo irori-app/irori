@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "Helskärm",
   "bigpicture.perf.gamemode_missing": "GameMode inte installerat",
   "bigpicture.perf.gamescope_missing": "Gamescope inte installerat",
+  "bigpicture.perf.gs_refresh_rate": "Uppdateringsfrekvens",
   "bigpicture.perf.gs_resolution": "Intern upplösning",
   "bigpicture.perf.high": "Hög",
   "bigpicture.perf.hud_compact": "Kompakt läge",

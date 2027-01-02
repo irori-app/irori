@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "Hlasitost hry",
   "bigpicture.overlay.drawer.gs_fps_limit": "Limit FPS Gamescope",
   "bigpicture.overlay.drawer.gs_integration": "Integrace překrytí Gamescope",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Obnovovací frekvence Gamescope",
   "bigpicture.overlay.drawer.gs_scaling": "Škálování Gamescope",
   "bigpicture.overlay.drawer.gs_sharpness": "Ostrost Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Povolit tearing",

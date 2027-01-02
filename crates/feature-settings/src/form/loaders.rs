@@ -330,25 +330,30 @@ impl SettingsForm {
     }
 
     /// Read the displays for the HDR and gamescope fields' hints, and probe
-    /// `gamescope` and `gamemoderun` availability off the UI thread.
+    /// `gamescope`, `session.conf`, and `gamemoderun` availability off the UI thread.
     pub(super) fn load_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
+        let sess_job = b.spawn_blocking(irori_core_io::session_config::read_session_config);
         let task = irori_ui::run(cx, async move {
-            let (displays, gs_ver, gamemode_bin) = tokio::join!(
+            let (displays, gs_ver, gamemode_bin, sess_res) = tokio::join!(
                 b.hw.displays(false),
                 irori_runtime::wrappers::GamescopeProbe::detect(),
                 irori_core_io::host::find_preferred_program("gamemoderun"),
+                sess_job,
             );
-            Ok((displays, gs_ver, gamemode_bin.is_some()))
+            Ok((displays, gs_ver, gamemode_bin.is_some(), sess_res.ok()))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok((displays, gs_ver, has_gamemode)) = task.await else {
+            let Ok((displays, gs_ver, has_gamemode, sess_cfg)) = task.await else {
                 return;
             };
             this.update(cx, |this, cx| {
                 this.displays.get_or_insert(displays);
                 this.gamescope_probe = Some(gs_ver);
                 this.gamemode_available = Some(has_gamemode);
+                if let Some(cfg) = sess_cfg {
+                    this.session_config = Some(cfg);
+                }
                 cx.notify();
             })
             .ok();

@@ -590,6 +590,8 @@ pub enum PerfRow {
     GamescopeEnabled,
     GamescopeUpscale,
     GamescopeResolution,
+    GamescopeSharpness,
+    GamescopeRefreshRate,
     GamescopeHdr,
     GamescopeWindow,
     OptiInstall,

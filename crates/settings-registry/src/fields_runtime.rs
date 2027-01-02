@@ -406,6 +406,14 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.gamescope_adaptive_sync.tip")
     .keywords(&["gamescope", "vrr", "adaptive sync", "freesync", "gsync"]),
+    gs_digits(
+        "gamescope.iroriRefreshRate",
+        "settings.field.gamescope_refresh_rate.label",
+        3,
+        "120",
+    )
+    .tooltip("settings.field.gamescope_refresh_rate.tip")
+    .keywords(&["gamescope", "refresh", "rate", "hz", "display"]),
     perf(
         "gamescope.sharpness",
         "settings.field.gamescope_sharpness.label",

@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "Volledig scherm",
   "bigpicture.perf.gamemode_missing": "GameMode niet geïnstalleerd",
   "bigpicture.perf.gamescope_missing": "Gamescope niet geïnstalleerd",
+  "bigpicture.perf.gs_refresh_rate": "Verversingsfrequentie",
   "bigpicture.perf.gs_resolution": "Interne resolutie",
   "bigpicture.perf.high": "Hoog",
   "bigpicture.perf.hud_compact": "Compacte modus",

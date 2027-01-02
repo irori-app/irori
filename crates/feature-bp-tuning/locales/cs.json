@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "Celá obrazovka",
   "bigpicture.perf.gamemode_missing": "GameMode není nainstalován",
   "bigpicture.perf.gamescope_missing": "Gamescope není nainstalován",
+  "bigpicture.perf.gs_refresh_rate": "Obnovovací frekvence",
   "bigpicture.perf.gs_resolution": "Vnitřní rozlišení",
   "bigpicture.perf.high": "Vysoká",
   "bigpicture.perf.hud_compact": "Kompaktní režim",

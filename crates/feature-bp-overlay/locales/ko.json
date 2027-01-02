@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "게임 음량",
   "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS 제한",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope 오버레이 통합",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Gamescope 주사율",
   "bigpicture.overlay.drawer.gs_scaling": "Gamescope 스케일링",
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope 선명도",
   "bigpicture.overlay.drawer.gs_tearing": "티어링 허용",

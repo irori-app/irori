@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "Gamevolume",
   "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS-limiet",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope-overlay-integratie",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Gamescope-verversingsfrequentie",
   "bigpicture.overlay.drawer.gs_scaling": "Gamescope-schaling",
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope-scherpte",
   "bigpicture.overlay.drawer.gs_tearing": "Tearing toestaan",

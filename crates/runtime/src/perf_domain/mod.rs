@@ -290,10 +290,12 @@ pub const AFMF_MODES: [&str; 3] = ["", "quality", "performance"];
 pub const AFMF_SEARCH: [&str; 3] = ["", "standard", "high"];
 pub const AFMF_MIN_FPS: [u16; 4] = [0, 30, 40, 60];
 pub const GAMESCOPE_SCALERS: [&str; 5] = ["", "fsr", "nis", "integer", "stretch"];
+pub use irori_core_io::session_config::GAMESCOPE_REFRESH_RATES;
 pub const GAMESCOPE_WINDOWS: [&str; 3] = ["fullscreen", "borderless", "windowed"];
-pub const GAMESCOPE_RESOLUTIONS: [(&str, &str); 5] = [
+pub const GAMESCOPE_RESOLUTIONS: [(&str, &str); 6] = [
     ("", ""),
     ("1280", "720"),
+    ("1280", "800"),
     ("1600", "900"),
     ("1920", "1080"),
     ("2560", "1440"),
@@ -480,6 +482,7 @@ pub fn fg_output_brand(raw: &str) -> Option<&'static str> {
 pub fn gamescope_resolution_preset(width: &str, height: &str) -> Option<&'static str> {
     match (width.trim(), height.trim()) {
         ("1280", "720") => Some("720p (1280×720)"),
+        ("1280", "800") => Some("800p (1280×800)"),
         ("1600", "900") => Some("900p (1600×900)"),
         ("1920", "1080") => Some("1080p (1920×1080)"),
         ("2560", "1440") => Some("1440p (2560×1440)"),

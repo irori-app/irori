@@ -21,6 +21,7 @@ use std::{cell::Cell, rc::Rc};
 pub(super) enum Editor {
     Game,
     Output,
+    Refresh,
     Idle,
     Cap(Option<u32>),
     Args,
@@ -31,6 +32,7 @@ impl Editor {
         match self {
             Self::Game => t("settings.pair.game_resolution"),
             Self::Output => t("settings.pair.output_resolution"),
+            Self::Refresh => t("settings.field.gamescope_refresh_rate.label"),
             Self::Idle => t("settings.field.gamescope_fps_limiter_no_focus.label"),
             Self::Args => t("settings.field.gamescope_additional_options.label"),
             Self::Cap(_) => t("settings.gamescope.active_fps_label"),
@@ -40,6 +42,7 @@ impl Editor {
         match self {
             Self::Game => ("gamescope.gameWidth", Some("gamescope.gameHeight")),
             Self::Output => ("gamescope.upscaleWidth", Some("gamescope.upscaleHeight")),
+            Self::Refresh => ("gamescope.iroriRefreshRate", None),
             Self::Idle => ("gamescope.fpsLimiterNoFocus", None),
             Self::Args => ("gamescope.additionalOptions", None),
             Self::Cap(_) => ("DXVKFpsCap", None),
@@ -49,6 +52,9 @@ impl Editor {
         match self {
             Self::Args => true,
             _ if !text.bytes().all(|b| b.is_ascii_digit()) => false,
+            Self::Refresh => {
+                text.is_empty() || text == "0" || matches!(text.parse::<u32>(), Ok(24..=500))
+            }
             Self::Idle => text.is_empty() || matches!(text.parse::<u32>(), Ok(0..=999)),
             Self::Cap(_) => matches!(text.parse::<u32>(), Ok(0..=999)),
             _ => matches!(text.parse::<u32>(), Ok(1..=16384)),
@@ -72,7 +78,7 @@ impl Editor {
             form.save_resolution(matches!(self, Self::Output), a, b, w, cx);
             return;
         }
-        let first = if matches!(self, Self::Idle) && a.parse::<u32>() == Ok(0) {
+        let first = if matches!(self, Self::Idle | Self::Refresh) && a.parse::<u32>() == Ok(0) {
             ""
         } else {
             a
@@ -125,7 +131,7 @@ impl Editor {
                 );
             }
             let mut body = v_flex().gap_2().child(inputs);
-            if matches!(self, Self::Cap(_) | Self::Idle) {
+            if matches!(self, Self::Cap(_) | Self::Idle | Self::Refresh) {
                 body = body.child(div().text_sm().child(t("settings.gamescope.zero_off")));
             }
             if matches!(self, Self::Cap(_)) {
@@ -142,7 +148,12 @@ impl Editor {
                     div()
                         .text_sm()
                         .text_color(UiColors::of(cx).danger_fg)
-                        .child(if matches!(self, Self::Idle | Self::Cap(_)) {
+                        .child(if matches!(self, Self::Refresh) {
+                            t_args(
+                                "settings.validate.number_range",
+                                &[("min", "24"), ("max", "500")],
+                            )
+                        } else if matches!(self, Self::Idle | Self::Cap(_)) {
                             t_args(
                                 "settings.validate.number_range",
                                 &[("min", "0"), ("max", "999")],

@@ -62,7 +62,8 @@ fn stepping_helpers_clamp_and_wrap() {
     assert_eq!(OptiFsr4Mode::Rdna23.step(1), OptiFsr4Mode::Int8Lite);
     assert_eq!(OptiFsr4Mode::Int8Lite.step(1), OptiFsr4Mode::Off);
     assert_eq!(step_gamescope_resolution("", "", 1), ("1280", "720"));
-    assert_eq!(step_gamescope_resolution("1280", "720", 1), ("1600", "900"));
+    assert_eq!(step_gamescope_resolution("1280", "720", 1), ("1280", "800"));
+    assert_eq!(step_gamescope_resolution("1280", "800", 1), ("1600", "900"));
     assert_eq!(step_gamescope_resolution("2560", "1440", 1), ("", ""));
     assert_eq!(step_gamescope_resolution("", "", -1), ("2560", "1440"));
 }

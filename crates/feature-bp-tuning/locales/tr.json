@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "Tam ekran",
   "bigpicture.perf.gamemode_missing": "GameMode kurulu değil",
   "bigpicture.perf.gamescope_missing": "Gamescope kurulu değil",
+  "bigpicture.perf.gs_refresh_rate": "Yenileme hızı",
   "bigpicture.perf.gs_resolution": "İç çözünürlük",
   "bigpicture.perf.high": "Yüksek",
   "bigpicture.perf.hud_compact": "Kompakt mod",

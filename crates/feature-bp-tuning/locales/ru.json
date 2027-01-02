@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "На весь экран",
   "bigpicture.perf.gamemode_missing": "GameMode не установлен",
   "bigpicture.perf.gamescope_missing": "Gamescope не установлен",
+  "bigpicture.perf.gs_refresh_rate": "Частота обновления",
   "bigpicture.perf.gs_resolution": "Внутреннее разрешение",
   "bigpicture.perf.high": "Высокий",
   "bigpicture.perf.hud_compact": "Компактный режим",

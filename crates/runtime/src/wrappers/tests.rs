@@ -712,3 +712,51 @@ async fn gamescope_version_for_caches_positive_results_and_invalidates_on_change
         None
     );
 }
+
+#[test]
+fn gamescope_args_decouples_refresh_rate_from_fps_cap() {
+    let gs = GamescopeSettings {
+        enabled: Some(true),
+        enable_upscaling: true,
+        upscale_method: "fsr".into(),
+        sharpness: "7".into(),
+        enable_limiter: true,
+        fps_limiter: "45".into(),
+        refresh_rate: "90".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        gamescope_args(&gs, false, true),
+        vec![
+            "-F",
+            "fsr",
+            "-f",
+            "-r",
+            "90",
+            "--framerate-limit",
+            "45",
+            "--sharpness",
+            "7",
+            "--"
+        ]
+    );
+    let with_extra = GamescopeSettings {
+        additional_options: "-r 120".into(),
+        ..gs
+    };
+    assert_eq!(
+        gamescope_args(&with_extra, false, true),
+        vec![
+            "-F",
+            "fsr",
+            "-f",
+            "--framerate-limit",
+            "45",
+            "--sharpness",
+            "7",
+            "-r",
+            "120",
+            "--"
+        ]
+    );
+}

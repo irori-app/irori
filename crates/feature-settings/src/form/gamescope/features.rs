@@ -9,11 +9,14 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
+    AnyElement, Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    Window, div,
 };
 use irori_services::displays::Display;
 use irori_settings_schema::GamescopeSettings;
 use irori_ui::i18n::{t, t_args};
+use irori_ui_dialogs::gamescope_cards::{GsActionCb, GsValueCb, render_refresh_rate_row};
+use std::rc::Rc;
 
 pub(super) fn recommendation(gs: &GamescopeSettings, display: Option<&Display>) -> Option<u32> {
     if !gs.enable_adaptive_sync || !gs.is_enabled() {
@@ -155,6 +158,7 @@ impl SettingsForm {
         display: Option<&Display>,
         cap: Option<u32>,
         has_reset: bool,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let hint = |badge: Option<(SharedString, crate::displays::CapabilityTone)>| {
@@ -172,6 +176,23 @@ impl SettingsForm {
             || t("settings.gamescope.fps_uncapped"),
             |v| format!("{v} FPS").into(),
         );
+        let view = cx.entity().downgrade();
+        let (v_ref, v_ref_custom) = (view.clone(), view);
+        let on_refresh: GsValueCb<Option<u32>> = Rc::new(move |hz, w, cx| {
+            let s = hz.map(|n| n.to_string()).unwrap_or_default();
+            if let Some(form) = v_ref.upgrade() {
+                form.update(cx, |this, cx| {
+                    this.write_gamescope("gamescope.iroriRefreshRate", s.into(), w, cx)
+                });
+            }
+        });
+        let on_refresh_custom: GsActionCb = Rc::new(move |w, cx| {
+            if let Some(form) = v_ref_custom.upgrade() {
+                form.update(cx, |this, cx| Editor::Refresh.open(this, w, cx));
+            }
+        });
+        let refresh_row =
+            render_refresh_rate_row(gs.parsed_refresh_rate(), on_refresh, on_refresh_custom, cx);
         let mut rows = vec![
             row(
                 t("settings.gamescope.active_fps_label"),
@@ -186,6 +207,7 @@ impl SettingsForm {
                     .into_any_element(),
                 cx,
             ),
+            refresh_row,
             self.background_limit(gs, cx),
             self.gamescope_switch(
                 "gamescope.enableAdaptiveSync",

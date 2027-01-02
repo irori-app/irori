@@ -21,6 +21,7 @@ use irori_ui::{
     i18n::t,
     theme::UiColors,
 };
+use irori_ui_dialogs::gamescope_cards::format_scale_factor;
 use std::sync::{Arc, LazyLock};
 
 pub(super) struct Preview {
@@ -187,7 +188,7 @@ impl SettingsForm {
         } else {
             t("settings.replay.res_short.native")
         };
-        let factor = scale_factor(&preview);
+        let factor = format_scale_factor(preview.input.0, preview.output.0);
         let bridge = v_flex()
             .w(rems(if compact { 7.5 } else { 10. }))
             .items_center()
@@ -269,40 +270,5 @@ impl SettingsForm {
                     )
                     .child(button),
             )
-    }
-}
-
-fn scale_factor(preview: &Preview) -> String {
-    if preview.input.0 > 0 && preview.output.0 > 0 {
-        let mut n = format!("{:.2}", preview.output.0 as f64 / preview.input.0 as f64);
-        if matches!(
-            irori_ui::i18n::language().as_str(),
-            "pt_BR"
-                | "pt"
-                | "fr"
-                | "es"
-                | "de"
-                | "it"
-                | "nl"
-                | "cs"
-                | "sv"
-                | "tr"
-                | "pl"
-                | "ru"
-                | "uk"
-                | "ro"
-        ) {
-            n = n.replace('.', ",");
-        }
-        irori_ui::i18n::t_args(
-            "settings.gamescope.horizontal",
-            &[(
-                "scale",
-                n.trim_end_matches('0').trim_end_matches(['.', ',']),
-            )],
-        )
-        .to_string()
-    } else {
-        t("settings.gamescope.auto_short").to_string()
     }
 }

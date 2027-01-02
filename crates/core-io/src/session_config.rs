@@ -17,9 +17,63 @@ use irori_core::Paths;
 /// Environment variable name stored in `session.conf` for the preferred output.
 pub const SESSION_OUTPUT_KEY: &str = "IRORI_SESSION_OUTPUT";
 
+/// Environment variable name stored in `session.conf` for compositor override
+/// (`auto`, `gamescope`, `kwin`, `sway`).
+pub const SESSION_COMPOSITOR_KEY: &str = "IRORI_SESSION_COMPOSITOR";
+
 /// Environment variable name stored in `session.conf` for opt-in `gamescope -e`
 /// overlay integration mode (`1` when enabled, absent when disabled).
 pub const GAMESCOPE_INTEGRATION_KEY: &str = "IRORI_GAMESCOPE_INTEGRATION";
+
+/// Environment variable name stored in `session.conf` for session-level HDR
+/// (`1` when enabled, absent when disabled).
+pub const GAMESCOPE_HDR_KEY: &str = "IRORI_GAMESCOPE_HDR";
+
+/// Environment variable name stored in `session.conf` for session-level VRR
+/// (`1` when enabled, absent when disabled).
+pub const GAMESCOPE_VRR_KEY: &str = "IRORI_GAMESCOPE_VRR";
+
+/// Environment variable name stored in `session.conf` for session-level display
+/// refresh rate in Hz (`24..=500`).
+pub const GAMESCOPE_REFRESH_KEY: &str = "IRORI_GAMESCOPE_REFRESH";
+
+/// Minimum accepted Gamescope display refresh rate in Hz.
+pub const MIN_GAMESCOPE_REFRESH_HZ: u32 = 24;
+
+/// Maximum accepted Gamescope display refresh rate in Hz.
+pub const MAX_GAMESCOPE_REFRESH_HZ: u32 = 500;
+
+/// Common display refresh rate presets (`None` = Auto / display default).
+pub const GAMESCOPE_REFRESH_RATES: [Option<u32>; 9] = [
+    None,
+    Some(40),
+    Some(45),
+    Some(60),
+    Some(72),
+    Some(90),
+    Some(120),
+    Some(144),
+    Some(165),
+];
+
+fn parse_refresh_rate(raw: &str) -> Option<u32> {
+    let hz = raw.trim().parse::<u32>().ok()?;
+    (MIN_GAMESCOPE_REFRESH_HZ..=MAX_GAMESCOPE_REFRESH_HZ)
+        .contains(&hz)
+        .then_some(hz)
+}
+
+/// Snapshot of Irori-managed keys read from `session.conf`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionConfig {
+    /// `""` / `"auto"`, `"gamescope"`, `"kwin"`, or `"sway"`.
+    pub compositor: String,
+    pub output: Option<String>,
+    pub gamescope_integration: bool,
+    pub gamescope_hdr: bool,
+    pub gamescope_vrr: bool,
+    pub gamescope_refresh: Option<u32>,
+}
 
 /// Default path to `session.conf` inside Irori's config directory.
 pub fn session_config_path() -> PathBuf {
@@ -159,6 +213,144 @@ pub fn write_gamescope_integration(enabled: bool) -> Result<()> {
     write_gamescope_integration_to(&session_config_path(), enabled)
 }
 
+/// Validate a session compositor value (`auto`, `gamescope`, `kwin`, `sway`).
+pub(crate) fn normalize_session_compositor(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Some(""),
+        "gamescope" => Some("gamescope"),
+        "kwin" | "kwin_wayland" | "kde" => Some("kwin"),
+        "sway" => Some("sway"),
+        _ => None,
+    }
+}
+
+fn mutate_session_conf(
+    path: &Path,
+    mutate: impl FnOnce(&mut BTreeMap<String, String>) -> Result<()>,
+) -> Result<()> {
+    let mut entries = std::fs::read_to_string(path)
+        .ok()
+        .map(|s| parse_session_conf(&s))
+        .unwrap_or_default();
+    mutate(&mut entries)?;
+    let body = format_session_conf(&entries);
+    json_store::write_bytes(path, body.as_bytes())
+}
+
+/// Read all Irori-managed session keys from `path`.
+pub(crate) fn read_session_config_from(path: &Path) -> SessionConfig {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return SessionConfig::default();
+    };
+    let entries = parse_session_conf(&text);
+    SessionConfig {
+        compositor: entries
+            .get(SESSION_COMPOSITOR_KEY)
+            .and_then(|v| normalize_session_compositor(v))
+            .unwrap_or_default()
+            .to_string(),
+        output: entries
+            .get(SESSION_OUTPUT_KEY)
+            .filter(|v| is_valid_output_name(v))
+            .cloned(),
+        gamescope_integration: entries
+            .get(GAMESCOPE_INTEGRATION_KEY)
+            .is_some_and(|v| parse_bool_flag(v)),
+        gamescope_hdr: entries
+            .get(GAMESCOPE_HDR_KEY)
+            .is_some_and(|v| parse_bool_flag(v)),
+        gamescope_vrr: entries
+            .get(GAMESCOPE_VRR_KEY)
+            .is_some_and(|v| parse_bool_flag(v)),
+        gamescope_refresh: entries
+            .get(GAMESCOPE_REFRESH_KEY)
+            .and_then(|v| parse_refresh_rate(v)),
+    }
+}
+
+/// Read all Irori-managed session keys from the active `session.conf`.
+pub fn read_session_config() -> SessionConfig {
+    read_session_config_from(&session_config_path())
+}
+
+/// Atomically set or clear `IRORI_SESSION_COMPOSITOR` in `path`.
+pub(crate) fn write_session_compositor_to(path: &Path, compositor: &str) -> Result<()> {
+    let Some(norm) = normalize_session_compositor(compositor) else {
+        anyhow::bail!("invalid session compositor: '{compositor}'");
+    };
+    mutate_session_conf(path, |entries| {
+        if norm.is_empty() {
+            entries.remove(SESSION_COMPOSITOR_KEY);
+        } else {
+            entries.insert(SESSION_COMPOSITOR_KEY.to_string(), norm.to_string());
+        }
+        Ok(())
+    })
+}
+
+/// Atomically update `IRORI_SESSION_COMPOSITOR` in the active `session.conf`.
+pub fn write_session_compositor(compositor: &str) -> Result<()> {
+    write_session_compositor_to(&session_config_path(), compositor)
+}
+
+/// Atomically set or clear `IRORI_GAMESCOPE_HDR=1` in `path`.
+pub(crate) fn write_gamescope_hdr_to(path: &Path, enabled: bool) -> Result<()> {
+    mutate_session_conf(path, |entries| {
+        if enabled {
+            entries.insert(GAMESCOPE_HDR_KEY.to_string(), "1".to_string());
+        } else {
+            entries.remove(GAMESCOPE_HDR_KEY);
+        }
+        Ok(())
+    })
+}
+
+/// Atomically update `IRORI_GAMESCOPE_HDR` in the active `session.conf`.
+pub fn write_gamescope_hdr(enabled: bool) -> Result<()> {
+    write_gamescope_hdr_to(&session_config_path(), enabled)
+}
+
+/// Atomically set or clear `IRORI_GAMESCOPE_VRR=1` in `path`.
+pub(crate) fn write_gamescope_vrr_to(path: &Path, enabled: bool) -> Result<()> {
+    mutate_session_conf(path, |entries| {
+        if enabled {
+            entries.insert(GAMESCOPE_VRR_KEY.to_string(), "1".to_string());
+        } else {
+            entries.remove(GAMESCOPE_VRR_KEY);
+        }
+        Ok(())
+    })
+}
+
+/// Atomically update `IRORI_GAMESCOPE_VRR` in the active `session.conf`.
+pub fn write_gamescope_vrr(enabled: bool) -> Result<()> {
+    write_gamescope_vrr_to(&session_config_path(), enabled)
+}
+
+/// Atomically set or clear `IRORI_GAMESCOPE_REFRESH` (`24..=500`) in `path`.
+pub(crate) fn write_gamescope_refresh_to(path: &Path, hz: Option<u32>) -> Result<()> {
+    mutate_session_conf(path, |entries| {
+        match hz {
+            Some(v) => {
+                ensure!(
+                    (MIN_GAMESCOPE_REFRESH_HZ..=MAX_GAMESCOPE_REFRESH_HZ).contains(&v),
+                    "invalid IRORI_GAMESCOPE_REFRESH value: {v} (expected 24..=500)"
+                );
+                entries.insert(GAMESCOPE_REFRESH_KEY.to_string(), v.to_string());
+            }
+            None => {
+                entries.remove(GAMESCOPE_REFRESH_KEY);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Atomically update `IRORI_GAMESCOPE_REFRESH` in the active `session.conf`.
+pub fn write_gamescope_refresh(hz: Option<u32>) -> Result<()> {
+    write_gamescope_refresh_to(&session_config_path(), hz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +404,38 @@ mod tests {
         assert_eq!(read_session_output_from(&path).as_deref(), Some("HDMI-A-1"));
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("IRORI_GAMESCOPE_INTEGRATION"));
+    }
+
+    #[test]
+    fn handheld_session_config_keys_round_trip_and_validate() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.conf");
+        std::fs::write(&path, "IRORI_POWER_BUTTON=suspend\n").unwrap();
+
+        write_session_compositor_to(&path, "gamescope").unwrap();
+        write_gamescope_hdr_to(&path, true).unwrap();
+        write_gamescope_vrr_to(&path, true).unwrap();
+        write_gamescope_refresh_to(&path, Some(90)).unwrap();
+
+        let cfg = read_session_config_from(&path);
+        assert_eq!(cfg.compositor, "gamescope");
+        assert!(cfg.gamescope_hdr);
+        assert!(cfg.gamescope_vrr);
+        assert_eq!(cfg.gamescope_refresh, Some(90));
+
+        // Reject bad compositors and out-of-range refresh.
+        assert!(write_session_compositor_to(&path, "labwc").is_err());
+        assert!(write_gamescope_refresh_to(&path, Some(10)).is_err());
+        assert!(write_gamescope_refresh_to(&path, Some(600)).is_err());
+
+        // Clear fields while preserving unrelated keys.
+        write_session_compositor_to(&path, "auto").unwrap();
+        write_gamescope_hdr_to(&path, false).unwrap();
+        write_gamescope_vrr_to(&path, false).unwrap();
+        write_gamescope_refresh_to(&path, None).unwrap();
+        let cfg = read_session_config_from(&path);
+        assert_eq!(cfg, SessionConfig::default());
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("IRORI_POWER_BUTTON=suspend"));
     }
 }

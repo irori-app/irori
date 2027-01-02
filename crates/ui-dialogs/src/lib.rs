@@ -20,6 +20,7 @@ pub mod feedback;
 pub mod fix;
 pub mod game_log;
 pub mod game_model;
+pub mod gamescope_cards;
 pub mod hidden_lock;
 pub mod journal;
 mod launcher_problem;

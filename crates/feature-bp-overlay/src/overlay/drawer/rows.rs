@@ -60,14 +60,19 @@ impl DrawerRowSpec {
         }
     }
 
-    fn toggle(id: impl Into<SharedString>, icon: IconName, label: SharedString, on: bool) -> Self {
+    pub(super) fn toggle(
+        id: impl Into<SharedString>,
+        icon: IconName,
+        label: SharedString,
+        on: bool,
+    ) -> Self {
         Self {
             accessory: RowAccessory::Toggle(on),
             ..Self::plain(id, icon, label)
         }
     }
 
-    fn stepper(
+    pub(super) fn stepper(
         id: impl Into<SharedString>,
         icon: IconName,
         label: SharedString,
@@ -253,9 +258,11 @@ impl OverlayDrawerView {
             | DrawerRow::PerfHudOrientation
             | DrawerRow::PerfHudPosition
             | DrawerRow::GsFpsLimit
+            | DrawerRow::GsRefreshRate
             | DrawerRow::GsScalingFilter
             | DrawerRow::GsSharpness
             | DrawerRow::GsAllowTearing
+            | DrawerRow::GsHdr
             | DrawerRow::OpenOptiScaler
             | DrawerRow::OptiDx12Upscaler
             | DrawerRow::OptiDx11Upscaler
@@ -314,30 +321,14 @@ impl OverlayDrawerView {
                 t("bigpicture.perf.position"),
                 hud_position_label(snap.hud_profile.position),
             ),
-            DrawerRow::GsFpsLimit => DrawerRowSpec::stepper(
-                "ov-gs-fps-limit",
-                I::Gauge,
-                t("bigpicture.overlay.drawer.gs_fps_limit"),
-                fps_limit_label(Some(self.gamescope_live.fps_limit).filter(|&v| v > 0)),
-            ),
-            DrawerRow::GsScalingFilter => DrawerRowSpec::stepper(
-                "ov-gs-scaling",
-                I::Scaling,
-                t("bigpicture.overlay.drawer.gs_scaling"),
-                SharedString::new_static(self.gamescope_live.scaling_filter.label()),
-            ),
-            DrawerRow::GsSharpness => DrawerRowSpec::stepper(
-                "ov-gs-sharpness",
-                I::SlidersHorizontal,
-                t("bigpicture.overlay.drawer.gs_sharpness"),
-                SharedString::from(format!("{}", self.gamescope_live.scaling_sharpness)),
-            ),
-            DrawerRow::GsAllowTearing => DrawerRowSpec::toggle(
-                "ov-gs-tearing",
-                I::Zap,
-                t("bigpicture.overlay.drawer.gs_tearing"),
-                self.gamescope_live.allow_tearing,
-            ),
+            DrawerRow::GsFpsLimit
+            | DrawerRow::GsRefreshRate
+            | DrawerRow::GsScalingFilter
+            | DrawerRow::GsSharpness
+            | DrawerRow::GsAllowTearing
+            | DrawerRow::GsHdr => self.gamescope_row_spec(row).unwrap_or_else(|| {
+                DrawerRowSpec::plain("ov-gs", I::Monitor, SharedString::default())
+            }),
             DrawerRow::OpenOptiScaler => DrawerRowSpec::chevron(
                 "ov-open-opti",
                 I::Monitor,

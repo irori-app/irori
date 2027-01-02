@@ -38,6 +38,7 @@
   "bigpicture.overlay.drawer.game_volume": "Volum joc",
   "bigpicture.overlay.drawer.gs_fps_limit": "Limită FPS Gamescope",
   "bigpicture.overlay.drawer.gs_integration": "Integrare overlay Gamescope",
+  "bigpicture.overlay.drawer.gs_refresh_rate": "Rată de reîmprospătare Gamescope",
   "bigpicture.overlay.drawer.gs_scaling": "Scalare Gamescope",
   "bigpicture.overlay.drawer.gs_sharpness": "Claritate Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Permite tearing",

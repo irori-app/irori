@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "フルスクリーン",
   "bigpicture.perf.gamemode_missing": "GameMode 未インストール",
   "bigpicture.perf.gamescope_missing": "Gamescope 未インストール",
+  "bigpicture.perf.gs_refresh_rate": "リフレッシュレート",
   "bigpicture.perf.gs_resolution": "内部解像度",
   "bigpicture.perf.high": "高",
   "bigpicture.perf.hud_compact": "コンパクトモード",

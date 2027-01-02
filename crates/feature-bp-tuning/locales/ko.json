@@ -83,6 +83,7 @@
   "bigpicture.perf.fullscreen": "전체 화면",
   "bigpicture.perf.gamemode_missing": "GameMode 미설치",
   "bigpicture.perf.gamescope_missing": "Gamescope 미설치",
+  "bigpicture.perf.gs_refresh_rate": "주사율",
   "bigpicture.perf.gs_resolution": "내부 해상도",
   "bigpicture.perf.high": "높음",
   "bigpicture.perf.hud_compact": "컴팩트 모드",

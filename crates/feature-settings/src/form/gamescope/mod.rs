@@ -14,59 +14,28 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, rems,
 };
+use irori_core_io::session_config as sess;
 use irori_services::displays::Display;
 use irori_settings_schema::GamescopeSettings;
 use irori_ui::backend;
 use irori_ui::components::{PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+pub(super) use irori_ui_dialogs::gamescope_cards::{
+    GamescopeStatus, aspect_tag, gamescope_status, gs_row as row,
+};
+use irori_ui_dialogs::gamescope_cards::{
+    HandheldSessionAction, HandheldSessionProps, render_handheld_session_card,
+};
 use serde_json::Value;
+use std::rc::Rc;
 
 use super::render::viewport_rem;
 use super::{FormTarget, SettingsForm};
 use crate::widgets::{ConfirmDialogSpec, muted, open_confirm_dialog, semantic_pill_tag};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum GamescopeStatus {
-    Pending,
-    Version(String),
-    InstalledUnknownVersion,
-    MissingInFlatpak,
-    NotInstalled,
-}
-
-pub(super) fn gamescope_status(probed: Option<&Option<String>>, flatpak: bool) -> GamescopeStatus {
-    use GamescopeStatus as S;
-    match probed {
-        None => S::Pending,
-        Some(Some(ver)) if ver.trim().is_empty() => S::InstalledUnknownVersion,
-        Some(Some(ver)) => S::Version(ver.clone()),
-        Some(None) if flatpak => S::MissingInFlatpak,
-        Some(None) => S::NotInstalled,
-    }
-}
-
-pub(super) fn aspect_tag(w: u32, h: u32) -> SharedString {
-    if w == 0 || h == 0 {
-        return t("settings.gamescope.auto_short");
-    }
-    let r = w as f32 / h as f32;
-    for (target, tol, label) in [
-        (21.0 / 9.0, 0.14, "21:9"),
-        (32.0 / 9.0, 0.22, "32:9"),
-        (16.0 / 9.0, 0.08, "16:9"),
-        (16.0 / 10.0, 0.08, "16:10"),
-        (4.0 / 3.0, 0.08, "4:3"),
-    ] {
-        if (r - target).abs() < tol {
-            return label.into();
-        }
-    }
-    format!("{r:.1}:1").into()
-}
 
 pub(super) fn parse_dim(s: &str) -> Option<u32> {
     let v = s.trim().parse::<u32>().ok()?;
@@ -419,8 +388,9 @@ impl SettingsForm {
                 }),
         );
         let left = self.render_gamescope_scaling_column(gs, display, window, cx);
-        let right = self.render_gamescope_features_column(gs, display, active_cap, has_reset, cx);
-        if width >= 58. {
+        let right =
+            self.render_gamescope_features_column(gs, display, active_cap, has_reset, window, cx);
+        let body = if width >= 58. {
             root.child(
                 h_flex()
                     .w_full()
@@ -437,7 +407,98 @@ impl SettingsForm {
             )
         } else {
             root.child(left).child(right)
+        };
+        if cfg!(target_os = "linux") && matches!(self.target, FormTarget::Defaults) {
+            body.child(self.handheld_session_card(cx))
+        } else {
+            body
         }
+    }
+
+    fn apply_handheld_action(
+        &mut self,
+        action: HandheldSessionAction,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            HandheldSessionAction::SetCompositor(comp) => self.write_session_cfg(
+                w,
+                cx,
+                move || sess::write_session_compositor(comp),
+                |c, v| c.compositor = v.into(),
+                comp,
+            ),
+            HandheldSessionAction::SetOverlayE(on) => self.write_session_cfg(
+                w,
+                cx,
+                move || sess::write_gamescope_integration(on),
+                |c, v| c.gamescope_integration = v,
+                on,
+            ),
+            HandheldSessionAction::SetSessionHdr(on) => self.write_session_cfg(
+                w,
+                cx,
+                move || sess::write_gamescope_hdr(on),
+                |c, v| c.gamescope_hdr = v,
+                on,
+            ),
+            HandheldSessionAction::SetSessionVrr(on) => self.write_session_cfg(
+                w,
+                cx,
+                move || sess::write_gamescope_vrr(on),
+                |c, v| c.gamescope_vrr = v,
+                on,
+            ),
+            HandheldSessionAction::SetSessionRefresh(hz) => self.write_session_cfg(
+                w,
+                cx,
+                move || sess::write_gamescope_refresh(hz),
+                |c, v| c.gamescope_refresh = v,
+                hz,
+            ),
+        }
+    }
+
+    fn write_session_cfg<T: Clone + Send + 'static>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        io: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
+        apply: impl FnOnce(&mut sess::SessionConfig, T) + 'static,
+        val: T,
+    ) {
+        apply(
+            self.session_config.get_or_insert_with(Default::default),
+            val,
+        );
+        let job = backend(cx).spawn_blocking(io);
+        let task = irori_ui::run(cx, async move { job.await? });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Err(e) = task.await {
+                tracing::warn!("session.conf update failed: {e:#}");
+            }
+            if let Err(e) = this.update_in(cx, |_, _, cx| cx.notify()) {
+                tracing::debug!(?e, "settings form dropped before session.conf refresh");
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn handheld_session_card(&self, cx: &Context<Self>) -> Div {
+        let view = cx.entity().downgrade();
+        render_handheld_session_card(
+            HandheldSessionProps {
+                session_config: self.session_config.clone().unwrap_or_default(),
+                on_action: Rc::new(move |action, w, cx| {
+                    if let Some(form) = view.upgrade() {
+                        form.update(cx, |this, cx| this.apply_handheld_action(action, w, cx));
+                    }
+                }),
+            },
+            cx,
+        )
     }
 
     fn compatible_display(&self, gs: &GamescopeSettings, current: &Display) -> Option<&Display> {
@@ -453,35 +514,4 @@ impl SettingsForm {
                 && (!gs.enable_adaptive_sync || d.vrr_capable == Some(true))
         })
     }
-}
-
-fn row(
-    label: SharedString,
-    tip: SharedString,
-    hint: Option<SharedString>,
-    control: AnyElement,
-    cx: &App,
-) -> AnyElement {
-    let id = gpui_kit::ElementId::Name(format!("gs-tip-{label}").into());
-    h_flex()
-        .w_full()
-        .gap_2()
-        .px_4()
-        .py_3()
-        .min_h(rems(3.6))
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .child(
-            v_flex()
-                .id(id)
-                .flex_1()
-                .min_w(rems(6.))
-                .gap_0p5()
-                .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
-                .child(div().text_sm().font_semibold().child(label))
-                .when_some(hint, |d, hint| d.child(muted(hint, cx).text_xs())),
-        )
-        .child(control)
-        .into_any_element()
 }

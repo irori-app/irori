@@ -4,6 +4,7 @@
 
 pub(crate) mod actions;
 mod customize;
+pub(crate) mod gamescope;
 pub(crate) mod media;
 pub(crate) mod rows;
 mod sections;

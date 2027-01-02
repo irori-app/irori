@@ -194,6 +194,58 @@ pub(crate) fn rtss_status_card_copy(
     }
 }
 
+fn gamescope_row_meta(row: &PerfRow, snap: &PerfSnapshot) -> Option<(SharedString, RowControl)> {
+    Some(match row {
+        PerfRow::GamescopeEnabled => (
+            "Gamescope".into(),
+            gated_toggle(
+                !cfg!(target_os = "linux") || has_gamescope_bin(),
+                snap.gamescope.is_enabled(),
+                "bigpicture.perf.gamescope_missing",
+            ),
+        ),
+        PerfRow::GamescopeUpscale => {
+            let label = if !snap.gamescope.enable_upscaling
+                || snap.gamescope.upscale_method.trim().is_empty()
+            {
+                t("bigpicture.toggle.off")
+            } else {
+                snap.gamescope.upscale_method.to_uppercase().into()
+            };
+            (t("bigpicture.perf.upscaling"), stepper(label))
+        }
+        PerfRow::GamescopeResolution => (
+            t("bigpicture.perf.gs_resolution"),
+            stepper(gamescope_resolution_label(
+                &snap.gamescope.game_width,
+                &snap.gamescope.game_height,
+            )),
+        ),
+        PerfRow::GamescopeSharpness => {
+            let val = snap
+                .gamescope
+                .sharpness
+                .trim()
+                .parse::<u8>()
+                .ok()
+                .map(|v| v.min(20))
+                .unwrap_or(5);
+            (
+                t("bigpicture.perf.sharpness"),
+                stepper(SharedString::from(format!("{val}"))),
+            )
+        }
+        PerfRow::GamescopeRefreshRate => {
+            let label = snap.gamescope.parsed_refresh_rate().map_or_else(
+                || t("bigpicture.perf.auto"),
+                |hz| SharedString::from(format!("{hz} Hz")),
+            );
+            (t("bigpicture.perf.gs_refresh_rate"), stepper(label))
+        }
+        _ => return None,
+    })
+}
+
 impl BpTuningView {
     fn hud_enabled_row_control(&self, snap: &PerfSnapshot) -> RowControl {
         use irori_services_media_tuning::rtss::RtssState;
@@ -297,6 +349,9 @@ impl BpTuningView {
 
     #[doc(hidden)]
     pub fn perf_row_meta(&self, row: &PerfRow, snap: &PerfSnapshot) -> (SharedString, RowControl) {
+        if let Some(meta) = gamescope_row_meta(row, snap) {
+            return meta;
+        }
         let p = &snap.hud_profile;
         if let Some(spec) = find_hud_metric_row(row) {
             return (spec.label(), RowControl::Toggle((spec.get)(p)));
@@ -442,32 +497,7 @@ impl BpTuningView {
                 name.clone().into(),
                 RowControl::Toggle(snap.vkbasalt.effects.iter().any(|e| e == name)),
             ),
-            PerfRow::GamescopeEnabled => (
-                "Gamescope".into(),
-                gated_toggle(
-                    !cfg!(target_os = "linux") || has_gamescope_bin(),
-                    snap.gamescope.is_enabled(),
-                    "bigpicture.perf.gamescope_missing",
-                ),
-            ),
             PerfRow::OptiInstall => self.opti_install_row_meta(),
-            PerfRow::GamescopeUpscale => {
-                let label = if !snap.gamescope.enable_upscaling
-                    || snap.gamescope.upscale_method.trim().is_empty()
-                {
-                    t("bigpicture.toggle.off")
-                } else {
-                    snap.gamescope.upscale_method.to_uppercase().into()
-                };
-                (t("bigpicture.perf.upscaling"), stepper(label))
-            }
-            PerfRow::GamescopeResolution => (
-                t("bigpicture.perf.gs_resolution"),
-                stepper(gamescope_resolution_label(
-                    &snap.gamescope.game_width,
-                    &snap.gamescope.game_height,
-                )),
-            ),
             PerfRow::OptiFsr4Mode => {
                 let mode = active_opti_fsr4(
                     snap.fsr4_upgrade,

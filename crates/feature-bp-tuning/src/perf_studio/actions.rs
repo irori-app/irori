@@ -681,8 +681,15 @@ fn push_gamescope_rows(rows: &mut Vec<PerfRow>, snap: &PerfSnapshot, require_bin
         rows.push(PerfRow::GamescopeUpscale);
         if snap.gamescope.enable_upscaling {
             rows.push(PerfRow::GamescopeResolution);
+            if matches!(snap.gamescope.upscale_method.as_str(), "fsr" | "nis") {
+                rows.push(PerfRow::GamescopeSharpness);
+            }
         }
-        rows.extend([PerfRow::GamescopeHdr, PerfRow::GamescopeWindow]);
+        rows.extend([
+            PerfRow::GamescopeRefreshRate,
+            PerfRow::GamescopeHdr,
+            PerfRow::GamescopeWindow,
+        ]);
     }
 }
 
