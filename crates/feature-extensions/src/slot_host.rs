@@ -12,6 +12,7 @@ pub mod desk_keys;
 pub mod desk_policy;
 mod desktop;
 pub(crate) use desktop::bars;
+pub use desktop::{render_header_actions, wrap_shell_regions};
 mod named_action;
 pub mod placement;
 pub mod quick_dialogs;

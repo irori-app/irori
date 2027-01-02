@@ -104,6 +104,28 @@ impl Lab {
             archive: None,
         })
     }
+    pub(super) fn test_matrix(&self, path: &Path) -> Result<Report> {
+        let args = vec![
+            "test".into(),
+            path.to_str().context("select a UTF-8 project path")?.into(),
+            "--matrix".into(),
+            "--json".into(),
+        ];
+        let result = dx::run_ext_cli(&args)?;
+        ensure!(!result.stdout.is_empty(), "{}", result.stderr);
+        let data: Value = serde_json::from_str(&result.stdout)?;
+        ensure!(
+            result.exit_code == 0,
+            "{}",
+            data["error"].as_str().unwrap_or_default()
+        );
+        Ok(Report {
+            display: serde_json::to_string_pretty(&data)?,
+            measurement: Sample::from_report(&data),
+            safe: sanitized(&data, "matrix"),
+            archive: None,
+        })
+    }
     pub(super) fn pack(&self, dir: &Path, out: &Path) -> Result<Report> {
         ensure!(
             out.extension()
@@ -282,6 +304,7 @@ impl Studio {
             );
         }
         let dir = project.path.clone();
+        let matrix_dir = project.path.clone();
         let actions = h_flex()
             .gap_2()
             .flex_wrap()
@@ -293,6 +316,23 @@ impl Studio {
                         let lab = s.lab.clone();
                         s.work(move || lab.test(&path), w, cx);
                     })),
+            )
+            .child(
+                CapsuleBtn::outline(
+                    "project-test-matrix",
+                    format!(
+                        "{} · {}",
+                        t("settings.addons.workshop.test"),
+                        t("settings.addons.workshop.all")
+                    )
+                    .into(),
+                )
+                .off(self.busy)
+                .on_press(cx.listener(move |s, _, w, cx| {
+                    let path = matrix_dir.clone();
+                    let lab = s.lab.clone();
+                    s.work(move || lab.test_matrix(&path), w, cx);
+                })),
             )
             .child(
                 CapsuleBtn::outline("project-zip", t("settings.addons.workshop.zip"))

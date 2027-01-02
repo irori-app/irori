@@ -173,6 +173,8 @@ pub(crate) enum PaletteTarget {
     #[cfg(feature = "feature-extensions")]
     ExtensionCommand(irori_extensions_ui::slot_host::SidebarCommand),
     #[cfg(feature = "feature-extensions")]
+    ExtensionSearchItem(irori_extensions_ui::slot_host::search_bridge::ValidatedSearchItem),
+    #[cfg(feature = "feature-extensions")]
     ExtensionCollection(collection_presets::CollectionPreset),
     #[cfg(feature = "feature-extensions")]
     ToggleTrialCompare,

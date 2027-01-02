@@ -139,6 +139,13 @@ impl PaletteView {
             return self.show_flat(rows, cx);
         }
 
+        #[cfg(feature = "feature-extensions")]
+        self.ext_search
+            .sync(&raw_query, cx, |this, key, items, cx| {
+                if this.ext_search.finish(key, items) {
+                    this.rebuild(cx);
+                }
+            });
         let parsed = parse_input(&raw_query);
         if parsed.text.is_empty() {
             let groups = if parsed.scope == ScopeFilter::All {
@@ -246,7 +253,12 @@ impl PaletteView {
                 rows,
             })
             .collect();
-        self.show_groups(rank_groups(self.host, scored), cx);
+        let mut groups = rank_groups(self.host, scored);
+        #[cfg(feature = "feature-extensions")]
+        if let Some((h, items)) = self.ext_search.results(&raw_query) {
+            groups.insert(0, super::groups::ext_search_group(h, items));
+        }
+        self.show_groups(groups, cx);
     }
 
     fn score_commands(

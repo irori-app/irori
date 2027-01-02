@@ -63,7 +63,9 @@ pub(super) fn allowed_in_viewer_mode(target: &PaletteTarget) -> bool {
         #[cfg(feature = "feature-emulators")]
         PaletteTarget::OpenEngine(..) => false,
         #[cfg(feature = "feature-extensions")]
-        PaletteTarget::ExtensionCommand(_) | PaletteTarget::ExtensionCollection(_) => false,
+        PaletteTarget::ExtensionCommand(_)
+        | PaletteTarget::ExtensionSearchItem(_)
+        | PaletteTarget::ExtensionCollection(_) => false,
         _ => true,
     }
 }

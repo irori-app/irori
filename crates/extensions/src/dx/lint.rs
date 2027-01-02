@@ -12,17 +12,11 @@ use serde_json::Value;
 use super::validate::{ExtDiagnostic, ExtDiagnosticSeverity};
 use crate::ui_slot::surface::has_forbidden_format_char;
 
-/// Maximum declarative keybindings per extension.
 pub const MAX_KEYBINDINGS: usize = 16;
-/// Maximum palette search providers per extension.
 pub const MAX_SEARCH_PROVIDERS: usize = 8;
-/// Maximum languages in manifest `translations`.
 pub const MAX_TRANSLATION_LANGS: usize = 16;
-/// Maximum entries per language in manifest `translations`.
 pub const MAX_TRANSLATION_ENTRIES: usize = 400;
-/// Maximum library `collections`, `filters`, or `sorts` per extension.
 pub const MAX_LIBRARY_VIEWS: usize = 16;
-/// Maximum `game_fields` shared across `quick_facts` and `details` per extension.
 pub const MAX_GAME_FIELDS: usize = 8;
 
 /// Built-in shortcuts reserved by Irori shell and standard text editing.
@@ -76,14 +70,9 @@ pub const RESERVED_SEARCH_KEYWORDS: &[&str] = &[
 ];
 
 /// Normalize and validate a declarative keybinding (`ctrl+alt+shift+<key>`).
-/// Requires `ctrl` or `alt`, accepts `a-z`, `0-9`, or `f1-f12`, and rejects
-/// reserved Irori/text-editing shortcuts.
 pub fn normalize_keybinding(raw: &str) -> Result<String> {
-    let mut ctrl = false;
-    let mut alt = false;
-    let mut shift = false;
+    let (mut ctrl, mut alt, mut shift) = (false, false, false);
     let mut key: Option<String> = None;
-
     for part in raw.split('+').map(|s| s.trim().to_ascii_lowercase()) {
         ensure!(!part.is_empty(), "empty keybinding segment in `{raw}`");
         match part.as_str() {
@@ -101,8 +90,17 @@ pub fn normalize_keybinding(raw: &str) -> Result<String> {
             }
             other => {
                 ensure!(key.is_none(), "multiple main keys in `{raw}`");
+                let valid = (other.len() == 1
+                    && other
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+                    || other
+                        .strip_prefix('f')
+                        .and_then(|n| n.parse::<u8>().ok())
+                        .is_some_and(|n| (1..=12).contains(&n));
                 ensure!(
-                    is_valid_binding_key(other),
+                    valid,
                     "unsupported key `{other}` (allowed: a-z, 0-9, f1-f12)"
                 );
                 key = Some(other.to_owned());
@@ -132,22 +130,7 @@ pub fn normalize_keybinding(raw: &str) -> Result<String> {
     Ok(normalized)
 }
 
-fn is_valid_binding_key(k: &str) -> bool {
-    if k.len() == 1 {
-        let b = k.as_bytes()[0];
-        return b.is_ascii_lowercase() || b.is_ascii_digit();
-    }
-    if let Some(num) = k.strip_prefix('f') {
-        return num
-            .parse::<u8>()
-            .ok()
-            .is_some_and(|n| (1..=12).contains(&n));
-    }
-    false
-}
-
-/// Validate a palette search provider keyword (`2..=16` chars `[a-z][a-z0-9-]*`,
-/// excluding built-in palette verbs).
+/// Validate a palette search provider keyword (`2..=16` chars `[a-z][a-z0-9-]*`).
 pub fn validate_search_keyword(keyword: &str) -> Result<()> {
     ensure!(
         (2..=16).contains(&keyword.len()),
@@ -171,30 +154,29 @@ pub fn validate_search_keyword(keyword: &str) -> Result<()> {
 }
 
 /// Resolve a translation key from a manifest's `translations` table with
-/// exact-locale -> base-language (e.g. `pt-BR` -> `pt`) -> fallback resolution.
+/// exact-locale -> base-language (`pt-BR` -> `pt`) -> fallback resolution.
 pub fn resolve_manifest_translation<'a>(
     translations: &'a BTreeMap<String, BTreeMap<String, String>>,
     locale: &str,
     key: &'a str,
 ) -> &'a str {
     let norm = locale.replace('_', "-");
-    if let Some(val) = translations
+    if let Some(v) = translations
         .get(&norm)
         .or_else(|| translations.get(locale))
         .and_then(|m| m.get(key))
     {
-        return val.as_str();
+        return v.as_str();
     }
     if let Some((base, _)) = norm.split_once('-')
-        && let Some(val) = translations.get(base).and_then(|m| m.get(key))
+        && let Some(v) = translations.get(base).and_then(|m| m.get(key))
     {
-        return val.as_str();
+        return v.as_str();
     }
     key
 }
 
-/// Check that a global `when` expression (used on `collections`, `filters`,
-/// `sorts`, `hide`, `nav_tabs`, `keybindings`) never references `game.*` fields.
+/// Check that a global `when` expression never references `game.*` or `selected.*`.
 pub fn validate_global_when_expr(field_path: &str, expr: &str) -> Result<()> {
     ensure!(
         !expr
@@ -213,61 +195,69 @@ pub fn validate_global_when_expr(field_path: &str, expr: &str) -> Result<()> {
     Ok(())
 }
 
+struct Sink<'a>(&'a mut Vec<ExtDiagnostic>);
+
+impl Sink<'_> {
+    fn push(
+        &mut self,
+        severity: ExtDiagnosticSeverity,
+        field_path: impl Into<String>,
+        code: &str,
+        message: impl Into<String>,
+        suggestion: &str,
+    ) {
+        self.0.push(ExtDiagnostic {
+            severity,
+            field_path: field_path.into(),
+            file: "extension.json".to_owned(),
+            code: code.to_owned(),
+            message: message.into(),
+            suggestion: suggestion.to_owned(),
+        });
+    }
+    fn err(&mut self, path: impl Into<String>, code: &str, msg: impl Into<String>, fix: &str) {
+        self.push(ExtDiagnosticSeverity::Error, path, code, msg, fix);
+    }
+    fn warn(&mut self, path: impl Into<String>, code: &str, msg: impl Into<String>, fix: &str) {
+        self.push(ExtDiagnosticSeverity::Warning, path, code, msg, fix);
+    }
+}
+
 /// Run extended manifest contribution checks and static bundle cross-checks.
 pub(super) fn lint_manifest_and_bundle(
     raw_manifest: &Value,
     bundle_src: Option<&str>,
     diagnostics: &mut Vec<ExtDiagnostic>,
 ) {
-    if let Some(contributes) = raw_manifest.get("contributes").and_then(Value::as_object) {
-        lint_keybindings(contributes.get("keybindings"), diagnostics);
-        lint_search_providers(contributes.get("search"), diagnostics);
-        lint_moments(contributes.get("moments"), raw_manifest, diagnostics);
-        lint_library_contributions(contributes, diagnostics);
-        lint_global_when_entries(contributes, diagnostics);
+    let mut out = Sink(diagnostics);
+    if let Some(c) = raw_manifest.get("contributes").and_then(Value::as_object) {
+        lint_keybindings(c.get("keybindings"), &mut out);
+        lint_search_providers(c.get("search"), &mut out);
+        lint_moments(c.get("moments"), raw_manifest, &mut out);
+        lint_library_and_when(c, &mut out);
     }
-    if let Some(translations) = raw_manifest.get("translations") {
-        lint_translations(translations, raw_manifest, diagnostics);
+    if let Some(t) = raw_manifest.get("translations") {
+        lint_translations(t, raw_manifest, &mut out);
     }
     if let Some(src) = bundle_src {
-        lint_bundle_usage(raw_manifest, src, diagnostics);
+        lint_bundle_usage(raw_manifest, src, &mut out);
     }
 }
 
-fn diag(
-    severity: ExtDiagnosticSeverity,
-    field_path: &str,
-    file: &str,
-    code: &str,
-    message: String,
-    suggestion: &str,
-) -> ExtDiagnostic {
-    ExtDiagnostic {
-        severity,
-        field_path: field_path.to_owned(),
-        file: file.to_owned(),
-        suggestion: suggestion.to_owned(),
-        code: code.to_owned(),
-        message,
-    }
-}
-
-fn lint_keybindings(val: Option<&Value>, diagnostics: &mut Vec<ExtDiagnostic>) {
+fn lint_keybindings(val: Option<&Value>, out: &mut Sink<'_>) {
     let Some(arr) = val.and_then(Value::as_array) else {
         return;
     };
     if arr.len() > MAX_KEYBINDINGS {
-        diagnostics.push(diag(
-            ExtDiagnosticSeverity::Error,
+        out.err(
             "contributes.keybindings",
-            "extension.json",
             "too_many_keybindings",
             format!(
                 "keybindings has {} entries, exceeding limit of {MAX_KEYBINDINGS}",
                 arr.len()
             ),
             "Keep at most 16 declarative keybindings per extension.",
-        ));
+        );
     }
     let mut seen = BTreeSet::new();
     for (idx, item) in arr.iter().enumerate() {
@@ -278,124 +268,103 @@ fn lint_keybindings(val: Option<&Value>, diagnostics: &mut Vec<ExtDiagnostic>) {
             .and_then(Value::as_str)
         {
             match normalize_keybinding(keys) {
-                Ok(norm) => {
-                    if !seen.insert(norm.clone()) {
-                        diagnostics.push(diag(
-                            ExtDiagnosticSeverity::Error,
-                            &path,
-                            "extension.json",
-                            "duplicate_keybinding",
-                            format!("duplicate keybinding `{norm}`"),
-                            "Use a unique shortcut per command.",
-                        ));
-                    }
-                }
-                Err(e) => diagnostics.push(diag(
-                    ExtDiagnosticSeverity::Error,
+                Ok(norm) if !seen.insert(norm.clone()) => out.err(
                     &path,
-                    "extension.json",
+                    "duplicate_keybinding",
+                    format!("duplicate keybinding `{norm}`"),
+                    "Use a unique shortcut per command.",
+                ),
+                Ok(_) => {}
+                Err(e) => out.err(
+                    &path,
                     "invalid_keybinding",
                     format!("{e:#}"),
                     "Use ctrl/alt with optional shift and a-z, 0-9, or f1-f12, avoiding reserved shortcuts.",
-                )),
+                ),
             }
         }
         if let Some(when) = item.get("when").and_then(Value::as_str)
             && let Err(e) = validate_global_when_expr(&path, when)
         {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
+            out.err(
                 &path,
-                "extension.json",
                 "invalid_global_when",
                 format!("{e:#}"),
                 "Reference only global extension data keys in keybinding `when` expressions.",
-            ));
+            );
         }
     }
 }
 
-fn lint_search_providers(val: Option<&Value>, diagnostics: &mut Vec<ExtDiagnostic>) {
+fn lint_search_providers(val: Option<&Value>, out: &mut Sink<'_>) {
     let Some(arr) = val.and_then(Value::as_array) else {
         return;
     };
     if arr.len() > MAX_SEARCH_PROVIDERS {
-        diagnostics.push(diag(
-            ExtDiagnosticSeverity::Error,
+        out.err(
             "contributes.search",
-            "extension.json",
             "too_many_search_providers",
             format!(
                 "search has {} providers, exceeding limit of {MAX_SEARCH_PROVIDERS}",
                 arr.len()
             ),
             "Declare at most 8 palette search keywords.",
-        ));
+        );
     }
     let mut seen = BTreeSet::new();
     for (idx, item) in arr.iter().enumerate() {
         let path = format!("contributes.search[{idx}]");
         let Some(kw) = item.get("keyword").and_then(Value::as_str) else {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
+            out.err(
                 &path,
-                "extension.json",
                 "missing_search_keyword",
-                "search provider is missing `keyword`".into(),
+                "search provider is missing `keyword`",
                 "Provide a lowercase keyword matching [a-z][a-z0-9-]* (2..=16 chars).",
-            ));
+            );
             continue;
         };
         if let Err(e) = validate_search_keyword(kw) {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
+            out.err(
                 &path,
-                "extension.json",
                 "invalid_search_keyword",
                 format!("{e:#}"),
                 "Choose a 2..=16 char lowercase keyword that does not conflict with built-in palette commands.",
-            ));
+            );
         } else if !seen.insert(kw.to_owned()) {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
+            out.err(
                 &path,
-                "extension.json",
                 "duplicate_search_keyword",
                 format!("duplicate search keyword `{kw}`"),
                 "Each search provider must have a unique keyword.",
-            ));
+            );
         }
     }
 }
 
-fn lint_moments(val: Option<&Value>, raw_manifest: &Value, diagnostics: &mut Vec<ExtDiagnostic>) {
+fn lint_moments(val: Option<&Value>, raw_manifest: &Value, out: &mut Sink<'_>) {
     let Some(arr) = val.and_then(Value::as_array) else {
         return;
     };
     let option_ids: BTreeSet<&str> = raw_manifest
         .pointer("/options/fields")
         .and_then(Value::as_array)
-        .map(|fields| {
-            fields
-                .iter()
-                .filter_map(|f| f.get("id").and_then(Value::as_str))
+        .map(|f| {
+            f.iter()
+                .filter_map(|x| x.get("id").and_then(Value::as_str))
                 .collect()
         })
         .unwrap_or_default();
-
     let mut seen_pairs = BTreeSet::new();
     for (idx, m) in arr.iter().enumerate() {
         let path = format!("contributes.moments[{idx}]");
         let on = m.get("on").and_then(Value::as_str).unwrap_or_default();
         if !matches!(on, "boot" | "bigpicture_enter") {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
+            out.err(
                 &path,
-                "extension.json",
                 "invalid_moment_trigger",
                 format!("moment `on` must be `boot` or `bigpicture_enter`, got `{on}`"),
                 "Use `boot` or `bigpicture_enter`.",
-            ));
+            );
         }
         let modes: Vec<&str> = m
             .get("modes")
@@ -404,14 +373,12 @@ fn lint_moments(val: Option<&Value>, raw_manifest: &Value, diagnostics: &mut Vec
             .unwrap_or_else(|| vec!["desktop"]);
         for mode in modes {
             if !seen_pairs.insert((on.to_owned(), mode.to_owned())) {
-                diagnostics.push(diag(
-                    ExtDiagnosticSeverity::Error,
+                out.err(
                     &path,
-                    "extension.json",
                     "duplicate_moment",
                     format!("duplicate moment for ({on}, {mode})"),
                     "Declare at most one moment per (trigger, mode) pair.",
-                ));
+                );
             }
         }
         if let Some(setting) = m
@@ -420,130 +387,117 @@ fn lint_moments(val: Option<&Value>, raw_manifest: &Value, diagnostics: &mut Vec
             .and_then(Value::as_str)
             && !option_ids.contains(setting)
         {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
+            out.err(
                 &path,
-                "extension.json",
                 "unknown_moment_setting",
                 format!("moment `when_setting` `{setting}` is not declared in options.fields"),
                 "Declare the boolean setting in `options.fields` so zero-cost preflight can check it.",
-            ));
+            );
         }
     }
 }
 
-fn lint_library_contributions(
-    contributes: &serde_json::Map<String, Value>,
-    diagnostics: &mut Vec<ExtDiagnostic>,
-) {
-    for key in ["collections", "filters", "sorts"] {
-        if let Some(arr) = contributes.get(key).and_then(Value::as_array)
-            && arr.len() > MAX_LIBRARY_VIEWS
-        {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
-                &format!("contributes.{key}"),
-                "extension.json",
-                "too_many_library_views",
-                format!(
-                    "{key} has {} items, exceeding limit of {MAX_LIBRARY_VIEWS}",
-                    arr.len()
-                ),
-                "Declare at most 16 items.",
-            ));
-        }
-    }
-    if let Some(fields) = contributes.get("game_fields").and_then(Value::as_array)
-        && fields.len() > MAX_GAME_FIELDS
-    {
-        diagnostics.push(diag(
-            ExtDiagnosticSeverity::Error,
-            "contributes.game_fields",
-            "extension.json",
+fn lint_library_and_when(c: &serde_json::Map<String, Value>, out: &mut Sink<'_>) {
+    for (key, cap, code, fix) in [
+        (
+            "collections",
+            MAX_LIBRARY_VIEWS,
+            "too_many_library_views",
+            "Declare at most 16 items.",
+        ),
+        (
+            "filters",
+            MAX_LIBRARY_VIEWS,
+            "too_many_library_views",
+            "Declare at most 16 items.",
+        ),
+        (
+            "sorts",
+            MAX_LIBRARY_VIEWS,
+            "too_many_library_views",
+            "Declare at most 16 items.",
+        ),
+        (
+            "game_fields",
+            MAX_GAME_FIELDS,
             "too_many_game_fields",
-            format!(
-                "game_fields has {} items, exceeding limit of {MAX_GAME_FIELDS}",
-                fields.len()
-            ),
             "Keep at most 8 game_fields shared across quick_facts and details.",
-        ));
+        ),
+    ] {
+        if let Some(arr) = c.get(key).and_then(Value::as_array)
+            && arr.len() > cap
+        {
+            out.err(
+                format!("contributes.{key}"),
+                code,
+                format!("{key} has {} items, exceeding limit of {cap}", arr.len()),
+                fix,
+            );
+        }
     }
-}
-
-fn lint_global_when_entries(
-    contributes: &serde_json::Map<String, Value>,
-    diagnostics: &mut Vec<ExtDiagnostic>,
-) {
     for key in ["collections", "filters", "sorts", "hide", "nav_tabs"] {
-        let Some(arr) = contributes.get(key).and_then(Value::as_array) else {
-            continue;
-        };
-        for (idx, item) in arr.iter().enumerate() {
+        for (idx, item) in c
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
             if let Some(when) = item.get("when").and_then(Value::as_str) {
                 let path = format!("contributes.{key}[{idx}].when");
                 if let Err(e) = validate_global_when_expr(&path, when) {
-                    diagnostics.push(diag(
-                        ExtDiagnosticSeverity::Error,
-                        &path,
-                        "extension.json",
+                    out.err(
+                        path,
                         "invalid_global_when",
                         format!("{e:#}"),
                         "Global contribution `when` expressions cannot read game.* fields.",
-                    ));
+                    );
                 }
             }
         }
     }
 }
 
-fn lint_translations(val: &Value, raw_manifest: &Value, diagnostics: &mut Vec<ExtDiagnostic>) {
+fn lint_translations(val: &Value, raw_manifest: &Value, out: &mut Sink<'_>) {
     let Some(langs) = val.as_object() else {
-        diagnostics.push(diag(
-            ExtDiagnosticSeverity::Error,
+        out.err(
             "translations",
-            "extension.json",
             "invalid_translations",
-            "translations must be an object mapping locale codes to key/value tables".into(),
+            "translations must be an object mapping locale codes to key/value tables",
             "Use {\"pt-BR\": {\"key\": \"Texto\"}}.",
-        ));
+        );
         return;
     };
     if langs.len() > MAX_TRANSLATION_LANGS {
-        diagnostics.push(diag(
-            ExtDiagnosticSeverity::Error,
+        out.err(
             "translations",
-            "extension.json",
             "too_many_translation_langs",
             format!(
                 "translations has {} languages, exceeding {MAX_TRANSLATION_LANGS}",
                 langs.len()
             ),
             "Keep at most 16 translation tables per manifest.",
-        ));
+        );
     }
-    let manifest_without_translations = {
-        let mut cloned = raw_manifest.clone();
-        if let Some(obj) = cloned.as_object_mut() {
-            obj.remove("translations");
-        }
-        serde_json::to_string(&cloned).unwrap_or_default()
-    };
+    let mut cloned = raw_manifest.clone();
+    if let Some(obj) = cloned.as_object_mut() {
+        obj.remove("translations");
+    }
+    let body = serde_json::to_string(&cloned).unwrap_or_default();
     for (lang, table) in langs {
         let Some(entries) = table.as_object() else {
             continue;
         };
         if entries.len() > MAX_TRANSLATION_ENTRIES {
-            diagnostics.push(diag(
-                ExtDiagnosticSeverity::Error,
-                &format!("translations.{lang}"),
-                "extension.json",
+            out.err(
+                format!("translations.{lang}"),
                 "too_many_translation_entries",
                 format!(
                     "translations.{lang} has {} entries, exceeding {MAX_TRANSLATION_ENTRIES}",
                     entries.len()
                 ),
                 "Keep at most 400 translation strings per language.",
-            ));
+            );
         }
         for (k, v) in entries {
             if let Some(s) = v.as_str()
@@ -551,74 +505,72 @@ fn lint_translations(val: &Value, raw_manifest: &Value, diagnostics: &mut Vec<Ex
                     || s.chars()
                         .any(|c| c.is_control() || has_forbidden_format_char(c)))
             {
-                diagnostics.push(diag(
-                    ExtDiagnosticSeverity::Error,
-                    &format!("translations.{lang}.{k}"),
-                    "extension.json",
+                out.err(
+                    format!("translations.{lang}.{k}"),
                     "invalid_translation_value",
                     format!("translation `{k}` exceeds 240 chars or contains control/bidi chars"),
                     "Use clean single-line text up to 240 characters.",
-                ));
+                );
             }
-            if !manifest_without_translations.contains(&format!("\"{k}\"")) {
-                diagnostics.push(diag(
-                    ExtDiagnosticSeverity::Warning,
-                    &format!("translations.{lang}.{k}"),
-                    "extension.json",
+            if !body.contains(&format!("\"{k}\"")) {
+                out.warn(
+                    format!("translations.{lang}.{k}"),
                     "unused_translation_key",
                     format!("translation key `{k}` is not referenced elsewhere in extension.json"),
                     "Remove unused translation keys or reference them in manifest labels.",
-                ));
+                );
             }
         }
     }
 }
 
-fn lint_bundle_usage(raw_manifest: &Value, bundle_src: &str, diagnostics: &mut Vec<ExtDiagnostic>) {
-    if let Some(events) = raw_manifest.get("events").and_then(Value::as_array) {
-        for ev in events.iter().filter_map(Value::as_str) {
-            if ev.ends_with(".*") {
-                continue;
-            }
-            let mentioned = bundle_src.contains(ev)
-                || (ev == "ui.surface" && bundle_src.contains("onSurface"))
-                || (ev == "ui.action" && bundle_src.contains("onCommand"));
-            if !mentioned {
-                diagnostics.push(diag(
-                    ExtDiagnosticSeverity::Warning,
-                    "events",
-                    "extension.json",
-                    "missing_handler",
-                    format!("declared event `{ev}` was not found in the entry bundle"),
-                    "Register a handler with irori.registerHook(...) or remove the unused event.",
-                ));
-            }
+fn lint_bundle_usage(raw_manifest: &Value, bundle_src: &str, out: &mut Sink<'_>) {
+    for ev in raw_manifest
+        .get("events")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if ev.ends_with(".*") {
+            continue;
+        }
+        let found = bundle_src.contains(ev)
+            || (ev == "ui.surface" && bundle_src.contains("onSurface"))
+            || (ev == "ui.action" && bundle_src.contains("onCommand"));
+        if !found {
+            out.warn(
+                "events",
+                "missing_handler",
+                format!("declared event `{ev}` was not found in the entry bundle"),
+                "Register a handler with irori.registerHook(...) or remove the unused event.",
+            );
         }
     }
-    if let Some(perms) = raw_manifest.get("permissions").and_then(Value::as_object) {
-        let checks: &[(&str, &[&str])] = &[
-            ("kv", &["host.kv.", "irori.kv.", "storage."]),
-            (
-                "secrets",
-                &["host.secrets.", "irori.secrets.", "getSecret", "get_secret"],
-            ),
-            ("hosts", &["host.http.", "irori.http.", "https://", "http"]),
-            ("fs_read_roots", &["host.fs.", "irori.fs."]),
-        ];
-        for &(perm, markers) in checks {
-            let active = perms.get(perm).is_some_and(|v| {
-                v.as_bool() == Some(true) || v.as_array().is_some_and(|a| !a.is_empty())
-            });
-            if active && !markers.iter().any(|m| bundle_src.contains(m)) {
-                diagnostics.push(diag(
-                    ExtDiagnosticSeverity::Warning,
-                    &format!("permissions.{perm}"),
-                    "extension.json",
-                    "unused_permission",
-                    format!("permission `{perm}` is declared but no matching call was found in the bundle"),
-                    "Remove unused permissions so users see a minimal consent prompt.",
-                ));
-            }
+    let Some(perms) = raw_manifest.get("permissions").and_then(Value::as_object) else {
+        return;
+    };
+    for &(perm, markers) in &[
+        ("kv", &["host.kv.", "irori.kv.", "storage."][..]),
+        (
+            "secrets",
+            &["host.secrets.", "irori.secrets.", "getSecret", "get_secret"],
+        ),
+        ("hosts", &["host.http.", "irori.http.", "https://", "http"]),
+        ("fs_read_roots", &["host.fs.", "irori.fs."]),
+    ] {
+        let active = perms.get(perm).is_some_and(|v| {
+            v.as_bool() == Some(true) || v.as_array().is_some_and(|a| !a.is_empty())
+        });
+        if active && !markers.iter().any(|m| bundle_src.contains(m)) {
+            out.warn(
+                format!("permissions.{perm}"),
+                "unused_permission",
+                format!(
+                    "permission `{perm}` is declared but no matching call was found in the bundle"
+                ),
+                "Remove unused permissions so users see a minimal consent prompt.",
+            );
         }
     }
 }

@@ -126,6 +126,10 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_extensions_ui::slot_host::run_palette_command(action, window, cx)
         }
         #[cfg(feature = "feature-extensions")]
+        P::ExtensionSearchItem(item) => {
+            irori_extensions_ui::slot_host::search_bridge::run_search_item_command(item, window, cx)
+        }
+        #[cfg(feature = "feature-extensions")]
         P::ExtensionCollection(preset) => {
             if !irori_ui::models::viewer_mode(cx) {
                 show_library_after(cx, |cx| {
@@ -147,9 +151,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::GroupByStatus(on) => {
             show_library_after(cx, |cx| irori_library::set_groups_by_status(on, cx))
         }
-        P::Install(install) => {
-            show_library_after(cx, |cx| irori_library::set_install_filter(install, cx))
-        }
+        P::Install(i) => show_library_after(cx, |cx| irori_library::set_install_filter(i, cx)),
         P::FavouritesOnly(on) => {
             show_library_after(cx, |cx| irori_library::set_favourites_only(on, cx))
         }
@@ -176,9 +178,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
                 irori_library::open_collection_dialog(None, w, cx)
             });
         }
-        P::LibraryView(layout) => {
-            show_library_after(cx, |cx| irori_library::set_library_layout(layout, cx))
-        }
+        P::LibraryView(l) => show_library_after(cx, |cx| irori_library::set_library_layout(l, cx)),
         P::LibraryLook => window.defer(cx, |_, cx| irori_library::open_look(cx)),
         #[cfg(feature = "services-backups")]
         P::BackUp => run_backup_or_sync(false, window, cx),

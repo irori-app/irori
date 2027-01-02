@@ -146,6 +146,147 @@ pub fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearchProvid
         .collect()
 }
 
+/// Global registry of active extension Command Palette search providers.
+#[derive(Default, Clone)]
+pub struct ExtSearchGlobal {
+    pub providers: Vec<ExtSearchProvider>,
+}
+
+impl gpui_kit::Global for ExtSearchGlobal {}
+
+/// Match `raw_input` against currently registered search providers without
+/// waking any worker. Returns `None` in safe mode, viewer mode, or when no
+/// `<keyword> <query>` matches.
+pub fn match_registered_search(
+    raw_input: &str,
+    cx: &gpui_kit::App,
+) -> Option<(ExtSearchProvider, String)> {
+    if super::is_ext_suppressed(cx) || irori_ui::models::viewer_mode(cx) {
+        return None;
+    }
+    let reg = cx.try_global::<ExtSearchGlobal>()?;
+    if reg.providers.is_empty() {
+        return None;
+    }
+    let (provider, query) = match_palette_search(raw_input, &reg.providers)?;
+    Some((provider.clone(), query))
+}
+
+/// Debounce 250ms off-UI-thread, invoke the extension's `search.query` hook
+/// with a 5s timeout and cancellation support, and return <= 20 validated items.
+pub async fn query_provider(
+    host: std::sync::Arc<irori_extensions::ExtHostManager>,
+    provider: ExtSearchProvider,
+    query: String,
+    cancel: irori_core::cmd_spec::CancellationToken,
+) -> Vec<ValidatedSearchItem> {
+    tokio::select! {
+        _ = cancel.cancelled() => return Vec::new(),
+        _ = tokio::time::sleep(std::time::Duration::from_millis(SEARCH_DEBOUNCE_MS)) => {}
+    }
+    if cancel.is_cancelled() {
+        return Vec::new();
+    }
+    let payload = serde_json::json!({ "keyword": provider.keyword, "query": query });
+    let key = irori_extensions::WorkerKey::default_slot(&provider.ext_id);
+    match host
+        .invoke_hook_for_slot(
+            &key,
+            "search.query",
+            payload,
+            None,
+            Some(SEARCH_TIMEOUT_SECS * 1000),
+            cancel,
+        )
+        .await
+    {
+        Ok(raw) => validate_search_items(&provider.ext_id, &raw, &provider.own_commands),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Execute a validated Command Palette extension search item.
+pub fn run_search_item_command(
+    item: ValidatedSearchItem,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) {
+    if super::is_ext_suppressed(cx) || irori_ui::models::viewer_mode(cx) {
+        return;
+    }
+    super::commands::dispatch(
+        item.ext_id,
+        item.command,
+        item.args,
+        irori_core::cmd_spec::CancellationToken::new(),
+        window,
+        cx,
+    );
+}
+
+/// Debounced, cancellable Command Palette extension search state owned by `PaletteView`.
+#[derive(Default)]
+pub struct PaletteExtSearch {
+    query: String,
+    heading: gpui_kit::SharedString,
+    items: Vec<ValidatedSearchItem>,
+    cancel: Option<irori_core::cmd_spec::CancellationToken>,
+    _task: Option<gpui_kit::Task<()>>,
+}
+
+impl PaletteExtSearch {
+    pub fn sync<V: 'static>(
+        &mut self,
+        raw_query: &str,
+        cx: &mut gpui_kit::Context<V>,
+        apply: fn(&mut V, &str, Vec<ValidatedSearchItem>, &mut gpui_kit::Context<V>),
+    ) {
+        if self.query == raw_query {
+            return;
+        }
+        if let Some(old) = self.cancel.take() {
+            old.cancel();
+        }
+        self._task = None;
+        self.items.clear();
+        let Some((provider, q)) = match_registered_search(raw_query, cx) else {
+            self.query.clear();
+            return;
+        };
+        let key = raw_query.to_owned();
+        self.query = key.clone();
+        self.heading = provider.label.clone().into();
+        let cancel = irori_core::cmd_spec::CancellationToken::new();
+        self.cancel = Some(cancel.clone());
+        let host = irori_ui::backend(cx).ext_host.clone();
+        let task = irori_ui::run(cx, async move {
+            Ok(query_provider(host, provider, q, cancel).await)
+        });
+        self._task = Some(cx.spawn(async move |weak, cx| {
+            let Ok(items) = task.await else { return };
+            if let Err(err) = weak.update(cx, |view, cx| apply(view, &key, items, cx)) {
+                tracing::debug!("palette extension search dropped: {err:#}");
+            }
+        }));
+    }
+
+    pub fn finish(&mut self, key: &str, items: Vec<ValidatedSearchItem>) -> bool {
+        if self.query != key {
+            return false;
+        }
+        self.items = items;
+        true
+    }
+
+    pub fn results(
+        &self,
+        raw_query: &str,
+    ) -> Option<(gpui_kit::SharedString, &[ValidatedSearchItem])> {
+        (self.query == raw_query && !self.items.is_empty())
+            .then_some((self.heading.clone(), self.items.as_slice()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

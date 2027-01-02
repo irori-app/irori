@@ -144,6 +144,8 @@ pub(crate) struct PaletteView {
     revision: u64,
     query: String,
     shown: Rc<Vec<ShownGroup>>,
+    #[cfg(feature = "feature-extensions")]
+    ext_search: irori_extensions_ui::slot_host::search_bridge::PaletteExtSearch,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -219,6 +221,8 @@ impl PaletteView {
             revision: 0,
             query: String::new(),
             shown: Rc::default(),
+            #[cfg(feature = "feature-extensions")]
+            ext_search: Default::default(),
             _subscriptions: subscriptions,
         };
         view.rebuild(cx);

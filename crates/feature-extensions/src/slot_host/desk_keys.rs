@@ -305,6 +305,49 @@ impl DeclarativeKeyRegistry {
     }
 }
 
+/// Dispatch a runtime shell keystroke against registered declarative extension
+/// keybindings. Blocks reserved shortcuts and single-key presses at runtime.
+pub fn invoke_declarative_key(ks: &gpui_kit::Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    let m = &ks.modifiers;
+    if !(m.control || m.alt) || m.platform || m.function || is_ext_suppressed(cx) {
+        return false;
+    }
+    let Some(reg) = cx.try_global::<DeclarativeKeyRegistry>() else {
+        return false;
+    };
+    if reg.bindings.is_empty() {
+        return false;
+    }
+    let mut parts = Vec::with_capacity(4);
+    if m.control {
+        parts.push("ctrl");
+    }
+    if m.alt {
+        parts.push("alt");
+    }
+    if m.shift {
+        parts.push("shift");
+    }
+    parts.push(ks.key.as_str());
+    let raw = parts.join("+");
+    let empty = std::collections::BTreeMap::new();
+    let global_data = cx
+        .try_global::<super::desk_policy::GameFieldsGlobal>()
+        .and_then(|g| g.game_data.get("__global__"))
+        .unwrap_or(&empty);
+    let Some(hit) = reg.resolve_keypress(&raw, global_data).cloned() else {
+        return false;
+    };
+    let Some(cmd) = palette_commands(cx)
+        .into_iter()
+        .find(|c| c.matches_command(&hit.ext_id, &hit.command))
+    else {
+        return false;
+    };
+    run_palette_command(cmd, window, cx);
+    true
+}
+
 #[cfg(test)]
 mod declarative_key_tests {
     use super::*;

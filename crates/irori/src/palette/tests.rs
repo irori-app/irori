@@ -1709,3 +1709,18 @@ fn viewer_mode_toggle_entry_and_action_filter() {
         );
     }
 }
+
+#[test]
+fn matches_accents_case_english_and_keywords() {
+    let entry = super::entry::Entry::new()
+        .label("Ir para Configurações")
+        .english_label("Go to Settings")
+        .keywords(["preferencias", "options"])
+        .kind(super::score::EntryKind::Page)
+        .finish();
+    assert!(entry.matches_text(""));
+    assert!(entry.matches_text("configuracoes"));
+    assert!(entry.matches_text("SETTINGS"));
+    assert!(entry.matches_text("preferências"));
+    assert!(!entry.matches_text("library"));
+}

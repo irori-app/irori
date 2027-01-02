@@ -48,6 +48,114 @@ pub(super) fn render_bp_overlay_cards(game: Option<&Arc<GameInfo>>, cx: &App) ->
     v_flex().w_full().gap_2().children(cards).into_any_element()
 }
 
+/// Render a bounded persistent shell region (`"toolbar"` or `"footer"`)
+/// contributed via `slot:region_<region>`. Returns `None` with zero worker
+/// spawns when suppressed or no enabled extension subscribes.
+pub fn render_shell_region(region: &str, max_height_px: f32, cx: &App) -> Option<AnyElement> {
+    if is_ext_suppressed(cx) || cx.try_global::<AppState>().is_none() {
+        return None;
+    }
+    let slot_id = format!("region_{region}");
+    let slot = UiSlotKind::Named {
+        slot_id: slot_id.clone(),
+    };
+    if !has_potential_slot_extension(slot.clone(), cx) {
+        return None;
+    }
+    let sections = cached_or_fetch(slot, None, &slot_id, cx)?;
+    let items: Vec<AnyElement> = sections
+        .iter()
+        .take(3)
+        .filter_map(|sec| {
+            let widget = ui_slot_node_to_widget(&sec.node)?;
+            Some(render_ext_slot_widget(
+                &format!("reg-{region}-{}", sec.ext_id),
+                &widget,
+                None,
+                cx,
+            ))
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    Some(
+        h_flex()
+            .w_full()
+            .max_h(gpui_kit::px(max_height_px))
+            .overflow_hidden()
+            .flex_shrink_0()
+            .px_3()
+            .py_1()
+            .gap_2()
+            .items_center()
+            .children(items)
+            .into_any_element(),
+    )
+}
+
+/// Wrap `content` with bounded persistent extension `toolbar` and `footer`
+/// regions (`min(15% height, 144px)`), skipping when `!allowed` or `vis_h < 384`.
+pub fn wrap_shell_regions(content: AnyElement, vis_h: f32, allowed: bool, cx: &App) -> AnyElement {
+    if !allowed || vis_h < 384.0 {
+        return content;
+    }
+    let max_h = (vis_h * 0.15).min(144.0);
+    let top = render_shell_region("toolbar", max_h, cx);
+    let foot = render_shell_region("footer", max_h, cx);
+    if top.is_none() && foot.is_none() {
+        return content;
+    }
+    v_flex()
+        .size_full()
+        .children(top)
+        .child(div().flex_1().min_h_0().w_full().child(content))
+        .children(foot)
+        .into_any_element()
+}
+
+/// Render up to 3 compact extension actions in the title bar (`slot:header_actions`).
+/// Returns `None` with zero worker spawns when suppressed or unsubscribed.
+pub fn render_header_actions(cx: &App) -> Option<AnyElement> {
+    if is_ext_suppressed(cx)
+        || irori_ui::models::viewer_mode(cx)
+        || cx.try_global::<AppState>().is_none()
+    {
+        return None;
+    }
+    let slot = UiSlotKind::Named {
+        slot_id: "header_actions".to_owned(),
+    };
+    if !has_potential_slot_extension(slot.clone(), cx) {
+        return None;
+    }
+    let sections = cached_or_fetch(slot, None, "header_actions", cx)?;
+    let items: Vec<AnyElement> = sections
+        .iter()
+        .take(3)
+        .filter_map(|sec| {
+            let widget = ui_slot_node_to_widget(&sec.node)?;
+            Some(render_ext_slot_widget(
+                &format!("hdr-act-{}", sec.ext_id),
+                &widget,
+                None,
+                cx,
+            ))
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    Some(
+        h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .children(items)
+            .into_any_element(),
+    )
+}
+
 pub(crate) fn bars(values: &[u16], cx: &App) -> AnyElement {
     let colors = UiColors::of(cx);
     let high = f32::from(values.iter().copied().max().unwrap_or(0).max(1));
