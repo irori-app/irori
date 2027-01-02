@@ -7,6 +7,7 @@
   "crates/core-io/src/github_releases.rs": 1,
   "crates/core-io/src/http.rs": 2,
   "crates/core-io/src/process/track.rs": 13,
+  "crates/core-io/src/process/tree_win.rs": 1,
   "crates/core/src/platform.rs": 2,
   "crates/core/src/util.rs": 1,
   "crates/depot/src/download/segmented.rs": 3,

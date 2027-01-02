@@ -359,7 +359,7 @@ impl Programs {
         }
     }
 
-    fn follow(&mut self, planned: Planned, started: Option<Option<tokio::process::Child>>) {
+    fn follow(&mut self, planned: Planned, started: Option<Option<StartedProgram>>) {
         let stops = stops_at_end(planned.stop_with_game);
         let task = irori_core::task::spawn_erased(Box::pin(run(
             planned,
@@ -371,6 +371,12 @@ impl Programs {
         if stops {
             self.stopping.push(task);
         }
+    }
+
+    /// Cancellation token that stops all `stop_with_game` programs and cancels
+    /// pending delayed launches (triggered immediately on user Stop).
+    pub(crate) fn cancel_token(&self) -> CancellationToken {
+        self.end.clone()
     }
 
     /// Whether a program started alongside still runs in the game's prefix.
@@ -394,13 +400,21 @@ impl Drop for Programs {
     }
 }
 
+struct StartedProgram {
+    child: tokio::process::Child,
+    job: Option<process::ProcessJob>,
+}
+
 /// Start one program, writing to the game log what happened; `None` when it
 /// could not start.
-fn launch(planned: &Planned, log_file: &Path) -> Option<tokio::process::Child> {
+fn launch(planned: &Planned, log_file: &Path) -> Option<StartedProgram> {
     let label = &planned.label;
     append_log(log_file, &format!("Starting {label}: {}\n", planned.spec));
     match process::spawn(&planned.spec, Some(log_file)) {
-        Ok(child) => Some(child),
+        Ok(child) => {
+            let job = process::ProcessJob::attach_child(&child);
+            Some(StartedProgram { child, job })
+        }
         Err(e) => {
             tracing::warn!("starting {label}: {e:#}");
             append_log(log_file, &format!("Could not start {label}: {e:#}\n"));
@@ -416,10 +430,10 @@ async fn run(
     log_file: PathBuf,
     end: CancellationToken,
     in_prefix: Arc<AtomicUsize>,
-    started: Option<Option<tokio::process::Child>>,
+    started: Option<Option<StartedProgram>>,
 ) {
     let label = &planned.label;
-    let child = match started {
+    let launched = match started {
         Some(started) => started,
         None => {
             tokio::select! {
@@ -432,7 +446,9 @@ async fn run(
             launch(&planned, &log_file)
         }
     };
-    let Some(mut child) = child else { return };
+    let Some(StartedProgram { mut child, job }) = launched else {
+        return;
+    };
     if planned.in_prefix {
         in_prefix.fetch_add(1, Ordering::SeqCst);
     }
@@ -447,18 +463,47 @@ async fn run(
         status = child.wait() => status.ok(),
         _ = end.cancelled(), if planned.stop_with_game => {
             append_log(&log_file, &format!("Stopping {label}: the game ended\n"));
-            process::terminate(&mut child).await;
+            process::terminate_with_job(&mut child, job.as_ref()).await;
             None
         }
     };
-    if planned.in_prefix {
-        in_prefix.fetch_sub(1, Ordering::SeqCst);
-    }
     if let Some(status) = status {
         let code = status
             .code()
             .map_or_else(|| "a signal".to_string(), |c| c.to_string());
         append_log(&log_file, &format!("{label} exited with {code}\n"));
+        // If a `stop_with_game` launcher/wrapper exited while its spawned child
+        // processes are still alive, wait with zero polling until the session
+        // ends and then terminate the remaining process tree.
+        if planned.stop_with_game {
+            let job_check = job.clone();
+            let has_survivors = irori_core::task::spawn_blocking(move || {
+                job_check
+                    .as_ref()
+                    .is_some_and(process::ProcessJob::has_live_processes)
+                    || (pid != 0 && process::has_live_descendants(pid))
+            })
+            .await
+            .unwrap_or(false);
+            if has_survivors {
+                end.cancelled().await;
+                append_log(&log_file, &format!("Stopping {label}: the game ended\n"));
+                if let Some(job) = &job {
+                    job.terminate_force();
+                }
+                if pid != 0
+                    && let Err(err) = irori_core::task::spawn_blocking(move || {
+                        process::kill_tree_force(&[pid], cfg!(unix), None);
+                    })
+                    .await
+                {
+                    tracing::debug!(pid, "stopping companion descendants failed: {err}");
+                }
+            }
+        }
+    }
+    if planned.in_prefix {
+        in_prefix.fetch_sub(1, Ordering::SeqCst);
     }
 }
 

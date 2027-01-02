@@ -316,42 +316,7 @@ impl GameWatch for SessionWatch {
             }
             return;
         }
-        #[cfg(unix)]
-        {
-            for pid in pids {
-                irori_core_io::process::kill_group(pid, force);
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
-            let mut guard = self.sys.lock();
-            let sys = match guard.as_mut() {
-                Some(sys) => sys,
-                None => match sysinfo::System::new() {
-                    Ok(sys) => guard.insert(sys),
-                    Err(e) => {
-                        tracing::warn!("initializing sideload process stopper: {e}");
-                        return;
-                    }
-                },
-            };
-            let wanted: Vec<Pid> = pids.iter().map(|&id| Pid::from_u32(id)).collect();
-            sys.refresh_processes_specifics(
-                ProcessesToUpdate::Some(&wanted),
-                true,
-                ProcessRefreshKind::nothing(),
-            );
-            for pid in wanted {
-                if let Some(p) = sys.process(pid) {
-                    if force {
-                        p.kill();
-                    } else if p.kill_with(sysinfo::Signal::Term).is_none() {
-                        tracing::debug!("SIGTERM unsupported for sideload watched process {pid}");
-                    }
-                }
-            }
-        }
+        irori_core_io::process::kill_pids_tree(&pids, force);
     }
 
     fn wait_for_exit(&self, _timeout: Duration) -> bool {

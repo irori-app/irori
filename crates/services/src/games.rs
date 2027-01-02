@@ -102,6 +102,18 @@ pub struct RunningGame {
     /// Win32 Job Object owning a Windows sandboxed process tree, so Stop
     /// terminates every child process cleanly.
     pub(crate) sandbox_job: Option<crate::windows_sandbox::SandboxJob>,
+    /// Win32 Job Object owning an unsandboxed game process tree (without
+    /// `KILL_ON_JOB_CLOSE`, so games outlive Irori restarts), allowing Stop to
+    /// enumerate and terminate the full launcher + game + child tree.
+    pub(crate) process_job: Option<irori_core_io::process::ProcessJob>,
+    /// Cancellation tokens for session-scoped companion processes
+    /// (`launch_programs` with `stop_with_game` and `before_launch_script_alongside`),
+    /// cancelled immediately on Stop.
+    pub(crate) stop_tokens: Vec<CancellationToken>,
+    /// Install folder watched for third-party launcher sessions without an
+    /// explicit [`irori_core::GameWatch`], used on Stop to close game processes
+    /// without killing the third-party launcher client.
+    pub(crate) watch_folder: Option<String>,
     /// Started via Windows UAC elevation (`ShellExecuteExW("runas")`), so Stop
     /// requires an elevated `taskkill.exe` instead of a standard-user kill.
     pub(crate) elevated: bool,
@@ -234,33 +246,21 @@ pub(crate) fn launch_steam_runtime(
     }
 }
 
-/// End what a launcher left running. On Unix it is in the launcher's process
-/// group, which stopping already signals; Windows has to find each process.
-pub(super) async fn stop_handoff(handoff: Option<Arc<crate::follow::Handoff>>, force: bool) {
-    #[cfg(windows)]
-    if let Some(handoff) = handoff {
-        let pids = tokio::task::spawn_blocking(move || handoff.pids())
-            .await
-            .unwrap_or_default();
-        for pid in pids {
-            irori_core_io::process::kill_group(pid, force);
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = (handoff, force);
-}
-
-/// Terminate an elevated Windows game process and any tracked handoff
-/// descendants in a single UAC-elevated `taskkill.exe` invocation.
+/// Terminate an elevated Windows game process and any tracked handoff or
+/// job-object descendants in a single UAC-elevated `taskkill.exe` invocation.
 pub(super) async fn stop_elevated_game(
     pid: Option<u32>,
     handoff: Option<Arc<crate::follow::Handoff>>,
+    process_job: Option<irori_core_io::process::ProcessJob>,
 ) {
     #[cfg(windows)]
     {
         let mut pids = Vec::new();
         if let Some(pid) = pid.filter(|&p| p != 0) {
             pids.push(pid);
+        }
+        if let Some(job) = process_job {
+            pids.extend(job.pids());
         }
         if let Some(handoff) = handoff {
             let extra = irori_core::task::spawn_blocking(move || handoff.pids())
@@ -271,7 +271,7 @@ pub(super) async fn stop_elevated_game(
         windows_elevate::kill_elevated_pids(pids, true);
     }
     #[cfg(not(windows))]
-    let _ = (pid, handoff);
+    let _ = (pid, handoff, process_job);
 }
 
 /// Propagate environment variable removals from a prepared launch environment

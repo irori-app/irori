@@ -5,20 +5,15 @@ use std::borrow::Cow;
 #[cfg(windows)]
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::process::Stdio;
 use std::time::Duration;
 
 #[cfg(unix)]
-use nix::sys::signal::{Signal, killpg};
+use nix::sys::signal::killpg;
 #[cfg(unix)]
 use nix::unistd::Pid;
 use tokio::process::Child;
-#[cfg(windows)]
-use tokio::process::Command;
 
-#[cfg(windows)]
-use super::hide_console;
+use super::tree::{self, ProcessJob};
 
 /// Whether a process's command line or program is in the install folder
 /// `folder` (a Windows path as a launcher stores it, or a Unix path). Games
@@ -141,18 +136,34 @@ pub(super) fn resolve_process_exe_with<'a>(
         .map(Cow::Owned)
 }
 
-/// SIGTERM the child's process group, escalating to SIGKILL after 5 s.
+/// SIGTERM the child's process group and full descendant tree (including
+/// `setsid`/`setpgid` children), escalating to SIGKILL after 5 s.
 #[cfg(unix)]
 pub async fn terminate(child: &mut Child) {
+    terminate_with_job(child, None).await;
+}
+
+/// Terminate `child` and its full descendant tree (on Windows also terminating
+/// `job` when provided).
+#[cfg(unix)]
+pub async fn terminate_with_job(child: &mut Child, _job: Option<&ProcessJob>) {
     let Some(pid) = child.id() else { return };
-    let pgid = Pid::from_raw(pid as i32);
-    let _ = killpg(pgid, Signal::SIGTERM);
-    if tokio::time::timeout(Duration::from_secs(5), child.wait())
+    let snapshot = tree::kill_tree_graceful(&[pid], true);
+    let timed_out = tokio::time::timeout(Duration::from_secs(5), child.wait())
         .await
-        .is_err()
-    {
-        let _ = killpg(pgid, Signal::SIGKILL);
-        let _ = child.wait().await;
+        .is_err();
+    if timed_out {
+        tree::kill_tree_force(&[pid], true, Some(&snapshot));
+        if let Err(err) = child.wait().await {
+            tracing::debug!(pid, "waiting after SIGKILL failed: {err}");
+        }
+    } else if tree::snapshot_has_live(&snapshot, pid) {
+        // The root exited promptly, but detached/child processes from its tree
+        // are still winding down; give them a brief grace period before SIGKILL.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if tree::snapshot_has_live(&snapshot, pid) {
+            tree::kill_tree_force(&[pid], true, Some(&snapshot));
+        }
     }
 }
 
@@ -168,15 +179,14 @@ pub fn group_alive(pid: u32) -> bool {
     )
 }
 
-/// Signal a process group by its leader pid (used for games tracked by pid).
+/// Signal a process group and its full descendant tree by its leader pid.
 #[cfg(unix)]
 pub fn kill_group(pid: u32, force: bool) {
-    let sig = if force {
-        Signal::SIGKILL
+    if force {
+        tree::kill_tree_force(&[pid], true, None);
     } else {
-        Signal::SIGTERM
-    };
-    let _ = killpg(Pid::from_raw(pid as i32), sig);
+        let _snapshot = tree::kill_tree_graceful(&[pid], true);
+    }
 }
 
 /// Block in the kernel until every process in `pids` has exited (or `timeout`
@@ -370,30 +380,35 @@ pub fn wait_pid_exit(_pid: u32, _timeout: Duration) -> Option<bool> {
 
 #[cfg(windows)]
 pub async fn terminate(child: &mut Child) {
-    if let Some(pid) = child.id() {
-        let mut taskkill = std::process::Command::new("taskkill.exe");
-        hide_console(&mut taskkill);
-        let _ = Command::from(taskkill)
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await;
+    terminate_with_job(child, None).await;
+}
+
+/// Terminate `child` and its full descendant tree (terminating `job` atomically
+/// when attached, plus a Toolhelp descendant sweep for any breakaway children).
+#[cfg(windows)]
+pub async fn terminate_with_job(child: &mut Child, job: Option<&ProcessJob>) {
+    if let Some(job) = job {
+        job.terminate_force();
     }
-    let _ = child.kill().await;
-    let _ = child.wait().await;
+    if let Some(pid) = child.id() {
+        tree::kill_tree_force(&[pid], false, None);
+    }
+    if let Err(err) = child.kill().await {
+        tracing::debug!("child.kill() during terminate: {err}");
+    }
+    if let Err(err) = child.wait().await {
+        tracing::debug!("child.wait() during terminate: {err}");
+    }
 }
 
 #[cfg(windows)]
 pub fn kill_group(pid: u32, force: bool) {
-    // Spawn off the UI thread; `/T` includes descendants of the game process.
+    // Spawn off the UI thread; sweeps the full descendant tree of `pid`.
     std::thread::spawn(move || {
-        let mut command = std::process::Command::new("taskkill.exe");
-        hide_console(&mut command);
-        command.args(["/PID", &pid.to_string(), "/T"]);
         if force {
-            command.arg("/F");
+            tree::kill_tree_force(&[pid], false, None);
+        } else {
+            let _snapshot = tree::kill_tree_graceful(&[pid], false);
         }
-        let _ = command.stdout(Stdio::null()).stderr(Stdio::null()).status();
     });
 }
