@@ -251,6 +251,13 @@ impl StoreFactsGuard<'_> {
             }
         }
     }
+
+    /// Cached series name and thematic tags learned for `key`, if any.
+    pub fn series_and_themes(&self, key: &str) -> (Option<&str>, &[String]) {
+        self.0
+            .get(key)
+            .map_or((None, &[]), |l| (l.series.as_deref(), l.themes.as_slice()))
+    }
 }
 
 impl StoreFactsService {
@@ -280,7 +287,17 @@ impl StoreFactsService {
 
     #[doc(hidden)]
     pub fn seed(&self, key: impl Into<String>, learned: Learned) {
-        self.known.write().insert(key.into(), learned);
+        let mut known = self.known.write();
+        let has_hltb = learned.hltb_main_hours.is_some() || learned.hltb_minutes.is_some();
+        known.insert(key.into(), learned);
+        if has_hltb {
+            let mut hltb = self.hltb.write();
+            *hltb = HltbTimes {
+                revision: hltb.revision + 1,
+                hours: Arc::new(hltb_of(&known)),
+                minutes: Arc::new(hltb_minutes_of(&known)),
+            };
+        }
     }
 
     /// Add what was learned to a library entry: ratings of boards its own
