@@ -72,7 +72,20 @@ fn cinema_draws_each_wide_cover_in_the_shape_of_its_art(cx: &mut TestAppContext)
     wait_for(cx, |cx| {
         (wide_ratio(&games[0], cx) - 430.0 / 920.0).abs() < 0.01
     });
-    assert!((drawn_shape(handle, &view, "banner", cx) - 920.0 / 430.0).abs() < 0.02);
+    // Wait for the foreground LruImageCache notification to mark BigPictureView
+    // dirty and redraw the cover at the probed art ratio instead of racing the
+    // background aspect write against the foreground notify().
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut banner_shape = drawn_shape(handle, &view, "banner", cx);
+    while (banner_shape - 920.0 / 430.0).abs() >= 0.02 && std::time::Instant::now() < deadline {
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        banner_shape = drawn_shape(handle, &view, "banner", cx);
+    }
+    assert!(
+        (banner_shape - 920.0 / 430.0).abs() < 0.02,
+        "banner_shape={banner_shape}"
+    );
     assert!((drawn_shape(handle, &view, "still", cx) - still).abs() < 0.02);
 
     // The narrower neighbour still takes the focus and leads.
