@@ -2,6 +2,10 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::{HashMap, HashSet};
+
+use irori_core::{GameId, Runner};
+use irori_services::Backend;
 use serde::{Deserialize, Serialize};
 
 use super::merge::ConflictField;
@@ -83,4 +87,59 @@ pub struct SyncStatus {
     /// Other devices discovered with indexed Ludusavi saves on the current target.
     pub cloud_save_devices: Vec<SyncDevice>,
     pub running: bool,
+}
+
+/// A computer seen during sync, with recovery available if it has cloud copies.
+pub struct SyncedDevice<'a> {
+    pub device: &'a SyncDevice,
+    pub has_cloud_copies: bool,
+}
+
+impl SyncStatus {
+    /// Prefer explicitly listed copies and indexed saves over library-only entries.
+    pub fn merged_devices<'a>(&'a self, copies: &'a [SyncDevice]) -> Vec<SyncedDevice<'a>> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for (devices, has_cloud_copies) in [
+            (copies, true),
+            (self.cloud_save_devices.as_slice(), true),
+            (
+                self.last
+                    .as_ref()
+                    .map_or(&[][..], |last| last.devices.as_slice()),
+                false,
+            ),
+        ] {
+            for device in devices {
+                if seen.insert(device.id.as_str()) {
+                    out.push(SyncedDevice {
+                        device,
+                        has_cloud_copies,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Resolve conflict subjects from the local library or a remote sideload.
+    pub fn conflict_titles(&self, b: &Backend) -> HashMap<String, String> {
+        self.conflicts
+            .iter()
+            .filter_map(|c| {
+                let (runner, app) = c.subject.split_once(':')?;
+                let runner = Runner::from_id(runner)?;
+                let id = GameId::new(runner.clone(), app);
+                let title = b.game(&id).map(|g| g.title.clone()).or_else(|| {
+                    (runner == Runner::Sideload).then(|| {
+                        self.remote_sideloads
+                            .iter()
+                            .find(|r| r.app_name == app)
+                            .map(|r| r.title.clone())
+                    })?
+                })?;
+                Some((c.subject.clone(), title))
+            })
+            .collect()
+    }
 }

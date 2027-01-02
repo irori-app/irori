@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 use irori_core::cmd_spec::CancellationToken;
 use irori_services_backups::BackupsServiceExt as _;
+use irori_services_backups::sync::configure_gdrive_saves;
 use irori_settings_schema::{CopyMode, SyncMode};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, GoogleMark, google_sign_in_button};
@@ -126,39 +127,37 @@ impl OnboardingView {
         if self.gdrive_account.is_none() {
             return;
         }
-        let saves = self.gdrive_saves;
+        let saves = if self.gdrive_saves {
+            CopyMode::Automatic
+        } else {
+            CopyMode::Off
+        };
         let screenshots = self.gdrive_screenshots;
         let b = backend(cx);
         b.settings.update_app(|s| {
             s.sync.mode = SyncMode::GoogleDrive;
             s.sync.copies.backups = CopyMode::Automatic;
-            s.sync.copies.saves = if saves {
-                CopyMode::Automatic
-            } else {
-                CopyMode::Off
-            };
             s.sync.copies.screenshots = if screenshots {
                 CopyMode::Automatic
             } else {
                 CopyMode::Off
             };
-            if saves {
-                s.game.ludusavi_auto_backup = true;
-            }
         });
-        if !b.is_isolated() {
-            let b_sync = b.clone();
-            irori_ui::run(cx, async move {
-                if let Err(e) = b_sync.sync_now().await {
-                    tracing::warn!("onboarding Google Drive sync failed: {e:#}");
-                }
-                if let Err(e) = b_sync.send_cloud_copies(None).await {
-                    tracing::warn!("onboarding Google Drive cloud copies failed: {e:#}");
-                }
-                Ok(())
-            })
-            .detach();
-        }
+        let setup = configure_gdrive_saves(&b, saves);
+        irori_ui::run(cx, async move {
+            setup.await;
+            if b.is_isolated() || b.settings.app().sync.mode != SyncMode::GoogleDrive {
+                return Ok(());
+            }
+            if let Err(e) = b.sync_now().await {
+                tracing::warn!("onboarding Google Drive sync failed: {e:#}");
+            }
+            if let Err(e) = b.send_cloud_copies(None).await {
+                tracing::warn!("onboarding Google Drive cloud copies failed: {e:#}");
+            }
+            Ok(())
+        })
+        .detach();
     }
 
     pub(super) fn probe_startup(
@@ -211,12 +210,13 @@ impl OnboardingView {
         .detach();
     }
 
-    pub(super) fn gdrive_summary_value(&self) -> (SharedString, bool) {
+    pub(super) fn gdrive_summary_value(&self, cx: &Context<Self>) -> (SharedString, bool) {
         let Some(email) = &self.gdrive_account else {
             return (t("manage.onboarding.done.summary_gdrive_local"), true);
         };
         let mut active = vec![t("manage.onboarding.gdrive.item_backups").to_string()];
-        if self.gdrive_saves {
+        if self.gdrive_saves && backend(cx).settings.app().sync.copies.saves == CopyMode::Automatic
+        {
             active.push(t("manage.onboarding.gdrive.item_saves").to_string());
         }
         if self.gdrive_screenshots {

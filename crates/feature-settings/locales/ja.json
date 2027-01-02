@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "クラウドへのコピーに失敗しました",
   "settings.sync.copies.find": "コピーを確認",
   "settings.sync.copies.find_failed": "ほかのコンピューターを探せませんでした",
+  "settings.sync.copies.installing_ludusavi": "Ludusavi をインストール中…",
   "settings.sync.copies.last": "{time}: {sent} 件送信、{kept} 件保管",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "手動",

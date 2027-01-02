@@ -268,6 +268,7 @@ impl Svc {
     }
 
     pub(super) fn sign_out_gdrive_inner(&self, revoke_to: Option<GDriveEndpoints>) -> Result<()> {
+        super::cancel_gdrive_save_setup(self);
         let existing = {
             let _guard = GDRIVE_CREDS_LOCK.lock();
             GDRIVE_AUTH_GENERATION.fetch_add(1, Ordering::AcqRel);

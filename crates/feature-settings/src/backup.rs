@@ -150,9 +150,14 @@ impl BackupPanel {
                 this.list(cx);
             }),
             cx.observe(&sync, |_, _, cx| cx.notify()),
-            cx.subscribe(&sync, |this, _, event: &SyncPanelEvent, cx| match event {
-                SyncPanelEvent::OpenSaves => this.set_tab(BackupTab::Saves, cx),
-            }),
+            cx.subscribe_in(
+                &sync,
+                window,
+                |this, _, event: &SyncPanelEvent, window, cx| match event {
+                    SyncPanelEvent::OpenSaves => this.set_tab(BackupTab::Saves, cx),
+                    SyncPanelEvent::LudusaviReady => this.refresh_ludusavi(window, cx),
+                },
+            ),
             cx.subscribe_in(
                 &ludusavi_full_limit,
                 window,

@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "Kopie do cloudu selhaly",
   "settings.sync.copies.find": "Zkontrolovat kopie",
   "settings.sync.copies.find_failed": "Jiné počítače nelze vyhledat",
+  "settings.sync.copies.installing_ludusavi": "Instalace Ludusavi…",
   "settings.sync.copies.last": "{time}: odesláno {sent}, uloženo {kept}",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "Ručně",

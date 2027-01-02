@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "Kopieën naar de cloud mislukt",
   "settings.sync.copies.find": "Controleren op kopieën",
   "settings.sync.copies.find_failed": "Kan niet naar andere computers zoeken",
+  "settings.sync.copies.installing_ludusavi": "Ludusavi installeren…",
   "settings.sync.copies.last": "{time}: {sent} verstuurd, {kept} aanwezig",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "Handmatig",

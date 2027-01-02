@@ -13,7 +13,7 @@ use irori_core::{CancellationToken, util::format_bytes};
 use irori_services::Backend;
 use irori_services_backups::sync::copies::CopyKind;
 use irori_services_backups::{BackupsServiceExt as _, GDriveOAuthApp};
-use irori_settings_schema::CopyMode;
+use irori_settings_schema::{CopyMode, CopyPrefs, SyncMode};
 use irori_ui::components::gdrive_sync::{
     GDriveAdvancedProps, GDriveCopyOption, GDriveExpiredProps, GDrivePostLoginPickerProps,
     PostLoginCopyPicker, gdrive_advanced_section, gdrive_expired_row, gdrive_post_login_picker,
@@ -24,7 +24,7 @@ use irori_ui::{BackendTask, UiColors, backend};
 
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
-use super::SyncPanel;
+use super::{SyncPanel, SyncPanelEvent};
 
 struct GDriveSnapshot {
     account: Option<String>,
@@ -48,6 +48,8 @@ pub(crate) struct GDriveState {
     pub(crate) load_gen: u64,
     pub(crate) saving_oauth: bool,
     pub(crate) signing_out: bool,
+    pub(super) preparing_saves: Option<CopyMode>,
+    save_setup_seq: u64,
     pub(crate) post_login_picker: Option<PostLoginCopyPicker>,
 }
 
@@ -116,6 +118,8 @@ impl GDriveState {
             load_gen: 0,
             saving_oauth: false,
             signing_out: false,
+            preparing_saves: None,
+            save_setup_seq: 0,
             post_login_picker: None,
         };
         (state, subs)
@@ -127,7 +131,10 @@ impl GDriveState {
     }
 
     pub(super) fn has_active_work(&self) -> bool {
-        self.signing_in.is_some() || self.saving_oauth || self.signing_out
+        self.signing_in.is_some()
+            || self.saving_oauth
+            || self.signing_out
+            || self.preparing_saves.is_some()
     }
 
     pub(crate) fn oauth_configured(&self) -> bool {
@@ -192,22 +199,18 @@ impl SyncPanel {
     }
 
     pub(super) fn load_gdrive_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (gen_id, b) = (self.gdrive.bump_load_gen(), backend(cx));
-        let task = irori_ui::state::run_infallible(cx, async move {
-            let b2 = b.clone();
-            b.spawn_blocking(move || GDriveSnapshot {
-                account: b2.gdrive_account(),
-                has_builtin: b2.gdrive_has_builtin_oauth(),
-                custom_client_id: b2.gdrive_custom_client_id(),
-            })
-            .await
-            .ok()
-        });
-        self.finish_gdrive(
-            task,
+        let gen_id = self.gdrive.bump_load_gen();
+        self.run_gdrive_blocking(
             "load",
+            |b| {
+                Ok(GDriveSnapshot {
+                    account: b.gdrive_account(),
+                    has_builtin: b.gdrive_has_builtin_oauth(),
+                    custom_client_id: b.gdrive_custom_client_id(),
+                })
+            },
             move |this, snap, w, cx| {
-                let Some(snap) = snap.flatten().filter(|_| this.gdrive.load_gen == gen_id) else {
+                let Some(snap) = snap.ok().filter(|_| this.gdrive.load_gen == gen_id) else {
                     return;
                 };
                 this.gdrive.loaded = true;
@@ -263,13 +266,13 @@ impl SyncPanel {
         );
         self.measure_copies(cx);
         let copies = backend(cx).settings.app().sync.copies.clone();
-        if copies.backups == CopyMode::Off
-            && copies.saves == CopyMode::Off
-            && copies.screenshots == CopyMode::Off
-        {
+        if copies == CopyPrefs::default() {
             self.gdrive.post_login_picker = Some(PostLoginCopyPicker::default());
         } else {
             self.gdrive.post_login_picker = None;
+            if copies.saves != CopyMode::Off && matches!(self.ludusavi.info(cx), Some(None)) {
+                self.setup_gdrive_saves(copies.saves, false, window, cx);
+            }
             self.sync_now(false, window, cx);
         }
         cx.notify();
@@ -328,6 +331,49 @@ impl SyncPanel {
         }
     }
 
+    pub(super) fn setup_gdrive_saves(
+        &mut self,
+        mode: CopyMode,
+        send_after: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.gdrive.preparing_saves == Some(mode) {
+            return;
+        }
+        let b = backend(cx);
+        let setup = irori_services_backups::sync::configure_gdrive_saves(&b, mode);
+        self.gdrive.save_setup_seq = self.gdrive.save_setup_seq.wrapping_add(1);
+        let seq = self.gdrive.save_setup_seq;
+        self.gdrive.preparing_saves = (mode != CopyMode::Off).then_some(mode);
+        cx.notify();
+        let task = irori_ui::state::run_infallible(cx, setup);
+        self.finish_gdrive(
+            task,
+            "save setup",
+            move |this, result, window, cx| {
+                if seq != this.gdrive.save_setup_seq {
+                    return;
+                }
+                this.gdrive.preparing_saves = None;
+                if result == Some(true) {
+                    cx.emit(SyncPanelEvent::LudusaviReady);
+                    this.measure_copies(cx);
+                }
+                let prefs = &b.settings.app().sync;
+                if send_after
+                    && prefs.mode == SyncMode::GoogleDrive
+                    && this.can_sync(cx)
+                    && prefs.copies != CopyPrefs::default()
+                {
+                    this.send_copies(window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
     pub(crate) fn apply_post_login_copies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.gdrive.post_login_picker.take() else {
             return;
@@ -341,14 +387,10 @@ impl SyncPanel {
         };
         backend(cx).settings.update_app(|s| {
             s.sync.copies.backups = mode(p.backups);
-            s.sync.copies.saves = mode(p.saves);
             s.sync.copies.screenshots = mode(p.screenshots);
         });
-        self.sync_now(true, window, cx);
-        if p.backups || p.saves || p.screenshots {
-            self.send_copies(window, cx);
-        }
-        cx.notify();
+        self.setup_gdrive_saves(mode(p.saves), true, window, cx);
+        self.sync_now(!p.saves, window, cx);
     }
 
     pub(crate) fn dismiss_post_login_copies(&mut self, cx: &mut Context<Self>) {
@@ -404,17 +446,12 @@ impl SyncPanel {
     }
 
     pub(crate) fn save_gdrive_oauth(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let client_id = self.gdrive.client_id.read(cx).value().trim().to_string();
+        let value = |field: &Entity<InputState>| field.read(cx).value().trim().to_string();
+        let client_id = value(&self.gdrive.client_id);
         if client_id.is_empty() {
             return;
         }
-        let client_secret = self
-            .gdrive
-            .client_secret
-            .read(cx)
-            .value()
-            .trim()
-            .to_string();
+        let client_secret = value(&self.gdrive.client_secret);
         self.update_gdrive_oauth(
             Some(GDriveOAuthApp {
                 client_id,
@@ -475,23 +512,15 @@ impl SyncPanel {
         self.gdrive
             .client_secret
             .update(cx, |s, cx| s.set_value("", w, cx));
-        let (has_custom, next_id, expanded, msg) = match saved_id {
-            Some(cid) => (
-                true,
-                cid,
-                Some(false),
-                t("settings.sync.gdrive_oauth_saved"),
-            ),
-            None => (
-                false,
-                String::new(),
-                None,
-                t("settings.sync.gdrive_oauth_cleared"),
-            ),
+        self.gdrive.has_custom = saved_id.is_some();
+        self.gdrive.byok_expanded = self.gdrive.has_custom.then_some(false);
+        self.gdrive.custom_client_id = saved_id.clone();
+        let msg = if self.gdrive.has_custom {
+            t("settings.sync.gdrive_oauth_saved")
+        } else {
+            t("settings.sync.gdrive_oauth_cleared")
         };
-        self.gdrive.has_custom = has_custom;
-        self.gdrive.custom_client_id = has_custom.then(|| next_id.clone());
-        self.gdrive.byok_expanded = expanded;
+        let next_id = saved_id.unwrap_or_default();
         self.gdrive
             .client_id
             .update(cx, |s, cx| s.set_value(next_id, w, cx));

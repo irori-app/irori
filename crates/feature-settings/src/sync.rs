@@ -22,7 +22,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
     PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
 };
-use irori_core::{GameId, Runner};
+use irori_core::GameId;
 use irori_services_backups::backup_schedule::local_time;
 use irori_services_backups::sync::ConflictField;
 use irori_services_backups::sync::copies::{CopyKind, CopySize};
@@ -43,6 +43,8 @@ use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 pub(crate) enum SyncPanelEvent {
     /// Jump to the `Game saves` tab (e.g. to set up Ludusavi).
     OpenSaves,
+    /// Refresh the shared detector after a managed installation.
+    LudusaviReady,
 }
 
 /// Snapshot of sync health read by the header status card and Game saves bridge.
@@ -228,8 +230,7 @@ impl SyncPanel {
             .status
             .last
             .as_ref()
-            .map(|l| l.devices.len())
-            .unwrap_or(0)
+            .map_or(0, |l| l.devices.len())
             .max(self.devices.as_ref().map_or(0, Vec::len));
         let has_error = self.status.last.as_ref().is_some_and(|l| l.error.is_some());
         SyncSummary {
@@ -363,26 +364,7 @@ impl SyncPanel {
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         self.status = b.sync_status();
-        self.titles = self
-            .status
-            .conflicts
-            .iter()
-            .filter_map(|c| {
-                let (runner, app) = c.subject.split_once(':')?;
-                let runner = Runner::from_id(runner)?;
-                let id = GameId::new(runner.clone(), app);
-                let title = b.game(&id).map(|g| g.title.clone()).or_else(|| {
-                    (runner == Runner::Sideload).then(|| {
-                        self.status
-                            .remote_sideloads
-                            .iter()
-                            .find(|r| r.app_name == app)
-                            .map(|r| r.title.clone())
-                    })?
-                })?;
-                Some((c.subject.clone(), title))
-            })
-            .collect();
+        self.titles = self.status.conflict_titles(&b);
         cx.notify();
     }
 
@@ -426,11 +408,20 @@ impl SyncPanel {
     pub(super) fn set_mode(&mut self, mode: SyncMode, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_texts(cx);
         self.devices = None;
-        backend(cx).settings.update_app(|s| s.sync.mode = mode);
+        let b = backend(cx);
+        let previous = b.settings.app();
+        if previous.sync.mode == SyncMode::GoogleDrive && mode != SyncMode::GoogleDrive {
+            irori_services_backups::sync::cancel_gdrive_save_setup(&b);
+            self.gdrive.preparing_saves = None;
+        }
+        b.settings.update_app(|s| s.sync.mode = mode);
         if mode == SyncMode::Rclone {
             self.look_for_rclone(cx);
         } else if mode == SyncMode::GoogleDrive {
             self.load_gdrive_state(window, cx);
+            if previous.sync.mode != mode && previous.sync.copies.saves != CopyMode::Off {
+                self.setup_gdrive_saves(previous.sync.copies.saves, false, window, cx);
+            }
         }
         if mode != SyncMode::Off {
             self.measure_copies(cx);
@@ -562,7 +553,18 @@ impl SyncPanel {
         self.refresh(cx);
     }
 
-    pub(super) fn set_copy_mode(&mut self, kind: CopyKind, mode: CopyMode, cx: &mut Context<Self>) {
+    pub(super) fn set_copy_mode(
+        &mut self,
+        kind: CopyKind,
+        mode: CopyMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if kind == CopyKind::Saves && backend(cx).settings.app().sync.mode == SyncMode::GoogleDrive
+        {
+            self.setup_gdrive_saves(mode, false, window, cx);
+            return;
+        }
         backend(cx).settings.update_app(|s| match kind {
             CopyKind::Backups => s.sync.copies.backups = mode,
             CopyKind::Saves => s.sync.copies.saves = mode,

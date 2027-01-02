@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "Las copias en la nube fallaron",
   "settings.sync.copies.find": "Buscar copias",
   "settings.sync.copies.find_failed": "No se pudieron buscar otros equipos",
+  "settings.sync.copies.installing_ludusavi": "Instalando Ludusavi…",
   "settings.sync.copies.last": "{time}: {sent} enviados, {kept} allí",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "Manual",

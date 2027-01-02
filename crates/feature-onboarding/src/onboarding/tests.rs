@@ -1,5 +1,58 @@
 use super::*;
 
+#[gpui_kit::test]
+fn gdrive_summary_excludes_saves_if_ludusavi_is_unavailable(cx: &mut gpui_kit::TestAppContext) {
+    use irori_settings_schema::{CopyMode, SyncMode};
+
+    crate::ui_tests::setup(cx);
+    let _guard = crate::ui_tests::write_settings_lock();
+    let b = cx.read(backend);
+    let before = b.settings.app();
+    let tmp = tempfile::tempdir().unwrap();
+    b.settings.update_app(|s| {
+        s.sync.mode = SyncMode::Off;
+        s.sync.copies.saves = CopyMode::Off;
+        s.game.ludusavi_auto_backup = false;
+        s.ludusavi_path = tmp.path().join("missing").display().to_string();
+    });
+    let mut events = b.bus.subscribe();
+    let (view, vcx) =
+        cx.add_window_view(|window, cx| OnboardingView::with_launchers(Vec::new(), window, cx));
+    vcx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.gdrive_account = Some("player@example.com".into());
+            v.gdrive_saves = true;
+            v.gdrive_screenshots = true;
+            v.commit_gdrive_step(cx);
+        })
+    });
+    let mut failed = false;
+    for _ in 0..100 {
+        vcx.run_until_parked();
+        while let Ok(event) = events.try_recv() {
+            if let irori_core::Event::Notice(n) = event
+                && n.title_key == Some("shell.notice.install_failed")
+            {
+                failed = true;
+            }
+        }
+        if failed {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let summary = vcx.update(|_, cx| view.update(cx, |v, cx| v.gdrive_summary_value(cx).0));
+    let app = b.settings.app();
+    b.settings.update_app(|s| *s = (*before).clone());
+    assert!(failed);
+    assert_eq!(app.sync.mode, SyncMode::GoogleDrive);
+    assert_eq!(app.sync.copies.saves, CopyMode::Off);
+    assert_eq!(app.sync.copies.backups, CopyMode::Automatic);
+    assert_eq!(app.sync.copies.screenshots, CopyMode::Automatic);
+    assert!(!app.game.ludusavi_auto_backup);
+    assert!(!summary.contains(t("manage.onboarding.gdrive.item_saves").as_ref()));
+}
+
 #[test]
 fn onboarding_always_has_three_fixed_steps() {
     assert_eq!(

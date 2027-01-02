@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "Не вдалося надіслати копії в хмару",
   "settings.sync.copies.find": "Перевірити копії",
   "settings.sync.copies.find_failed": "Не вдалося знайти інші комп’ютери",
+  "settings.sync.copies.installing_ludusavi": "Встановлення Ludusavi…",
   "settings.sync.copies.last": "{time}: надіслано {sent}, там {kept}",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "Вручну",

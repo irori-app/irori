@@ -2413,6 +2413,7 @@
   "settings.sync.copies.failed": "클라우드 사본을 보내지 못했습니다",
   "settings.sync.copies.find": "사본 확인",
   "settings.sync.copies.find_failed": "다른 컴퓨터를 찾지 못했습니다",
+  "settings.sync.copies.installing_ludusavi": "Ludusavi 설치 중…",
   "settings.sync.copies.last": "{time}: {sent}개 보냄, {kept}개 보관",
   "settings.sync.copies.legend": "{what}: {size}",
   "settings.sync.copies.manual": "수동",
