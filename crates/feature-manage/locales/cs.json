@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Spravujte hry ze Steamu přímo v Irori.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Používejte na vlastní riziko. Neoficiální klienti Steam jsou mimo Podmínky služby Valve; Irori ani autoři Aurelia nenesou odpovědnost za poškození, ztrátu dat ani zablokování účtu. Nikdy nepoužívejte u her s VAC nebo anti-cheatem.",
+  "manage.steam.auto_close_window.tip": "Zavře hlavní okno Steamu zpět do oznamovací oblasti po spuštění hry, přičemž Steam zůstane spuštěný.",
+  "manage.steam.auto_close_window.title": "Automaticky zavřít okno",
   "manage.steam.china.tip": "Spustí Steam v režimu Steam China (-steamchina) pro hry a odkazy Steam. Pokud už Steam běží, restartujte jej.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 aktivní",

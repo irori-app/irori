@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Управляйте играми Steam прямо в Irori.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Используйте на свой страх и риск. Неофициальные клиенты Steam вне Условий использования Valve; ни Irori, ни авторы Aurelia не отвечают за повреждения, потерю данных или блокировку аккаунта. Никогда не используйте в играх с VAC или античитом.",
+  "manage.steam.auto_close_window.tip": "Закрывает главное окно Steam в системный трей после запуска игры, оставляя Steam работать в фоне.",
+  "manage.steam.auto_close_window.title": "Автозакрытие окна",
   "manage.steam.china.tip": "Запускает Steam в режиме Steam China (-steamchina) для игр и ссылок Steam. Перезапустите Steam, если он уже открыт.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 активен",

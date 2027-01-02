@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Irori から Steam のゲームを管理できます。",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "自己責任で使用してください。非公式 Steam クライアントは Valve の利用規約外であり、Irori および Aurelia の作者は破損、データ損失、アカウントの停止や BAN について責任を負いません。VAC やアンチチート搭載ゲームでは使用しないでください。",
+  "manage.steam.auto_close_window.tip": "ゲームが起動すると Steam を実行したままメインウィンドウをシステムトレイに閉じます。",
+  "manage.steam.auto_close_window.title": "ウィンドウを自動で閉じる",
   "manage.steam.china.tip": "ゲームと Steam リンクを Steam China モード (-steamchina) で起動します。Steam が起動中の場合は再起動してください。",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 件有効",

@@ -196,6 +196,15 @@ serde_flat::define_app_settings! {
     /// Defaults to `true`. Irori-only.
     #[serde(rename = "iroriSteamSilentLaunch")]
     pub steam_silent_launch: bool,
+    /// Linux: politely close Steam's main window back to the system tray once
+    /// a launched Steam game starts (for example after shader pre-caching),
+    /// keeping the Steam client daemon running. Off by default. Irori-only.
+    #[serde(
+        default,
+        rename = "iroriSteamAutoCloseWindow",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub steam_auto_close_window: bool,
     /// Launch Steam in Steam China mode (`-steamchina`) for games and Steam
     /// links. Takes effect the next time the Steam client starts. Irori-only.
     #[serde(
@@ -714,6 +723,7 @@ impl Default for AppSettings {
             xbox_market: String::new(),
             steam_local: true,
             steam_silent_launch: true,
+            steam_auto_close_window: false,
             steam_china: false,
             steam_client_args: String::new(),
             steam_sync_collections: false,

@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Steam oyunlarını Irori üzerinden yönet.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Kendi sorumluluğunuzda kullanın. Resmi olmayan Steam istemcileri Valve Hizmet Şartları dışındadır; Irori veya Aurelia yazarları hasar, veri kaybı ya da yasaklanan veya askıya alınan hesaplardan sorumlu değildir. VAC veya hile korumalı oyunlarda asla kullanmayın.",
+  "manage.steam.auto_close_window.tip": "Başlatılan bir oyun açıldığında Steam’i çalışır durumda tutarak ana penceresini sistem tepsisine kapatır.",
+  "manage.steam.auto_close_window.title": "Pencereyi otomatik kapat",
   "manage.steam.china.tip": "Oyunlar ve Steam bağlantıları için Steam'i Steam China modunda (-steamchina) başlatır. Steam zaten açıksa yeniden başlatın.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 etkin",

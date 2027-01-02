@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Beheer je Steam-games in Irori.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Gebruik op eigen risico. Onofficiële Steam-clients vallen buiten de gebruiksvoorwaarden van Valve; noch Irori noch de makers van Aurelia zijn aansprakelijk voor schade, gegevensverlies of geschorste of geblokkeerde accounts. Gebruik nooit bij spellen met VAC of anti-cheat.",
+  "manage.steam.auto_close_window.tip": "Sluit het hoofdvenster van Steam terug naar het systeemvak zodra een gestarte game draait, terwijl Steam actief blijft.",
+  "manage.steam.auto_close_window.title": "Venster automatisch sluiten",
   "manage.steam.china.tip": "Start Steam in de Steam China-modus (-steamchina) voor games en Steam-links. Herstart Steam als het al actief is.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 actief",

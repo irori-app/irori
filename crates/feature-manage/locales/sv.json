@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Hantera dina Steam-spel direkt i Irori.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Använd på egen risk. Inofficiella Steam-klienter ligger utanför Valves användarvillkor; varken Irori eller Aurelias upphovspersoner ansvarar för skador, dataförlust eller avstängda konton. Använd aldrig med spel som har VAC eller antifusk.",
+  "manage.steam.auto_close_window.tip": "Stänger Steams huvudfönster till systemfältet när ett startat spel körs, medan Steam fortsätter köras.",
+  "manage.steam.auto_close_window.title": "Stäng fönster automatiskt",
   "manage.steam.china.tip": "Startar Steam i Steam China-läge (-steamchina) för spel och Steam-länkar. Starta om Steam om det redan körs.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 aktiv",

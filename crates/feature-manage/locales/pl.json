@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Zarządzaj grami Steam w Irori.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Używasz na własne ryzyko. Nieoficjalne klienty Steam wykraczają poza Warunki świadczenia usług Valve; ani Irori, ani autorzy Aurelia nie odpowiadają za uszkodzenia, utratę danych ani blokadę lub zawieszenie konta. Nigdy nie używaj w grach z VAC lub antycheatem.",
+  "manage.steam.auto_close_window.tip": "Zamyka główne okno Steam z powrotem do zasobnika po uruchomieniu gry, pozostawiając Steam w tle.",
+  "manage.steam.auto_close_window.title": "Automatycznie zamykaj okno",
   "manage.steam.china.tip": "Uruchamia Steam w trybie Steam China (-steamchina) dla gier i linków Steam. Uruchom Steam ponownie, jeśli już działa.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 aktywny",

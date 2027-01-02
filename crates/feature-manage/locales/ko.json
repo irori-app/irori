@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Irori에서 Steam 게임을 관리하세요.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "모든 위험은 사용자 본인 부담입니다. 비공식 Steam 클라이언트는 Valve 이용약관 범위 밖이며, Irori와 Aurelia 제작자는 손상, 데이터 손실, 계정 정지 또는 차단에 책임지지 않습니다. VAC 또는 안티치트 게임에서는 절대 사용하지 마세요.",
+  "manage.steam.auto_close_window.tip": "실행한 게임이 시작되면 Steam을 계속 실행한 상태로 메인 창을 시스템 트레이로 닫습니다.",
+  "manage.steam.auto_close_window.title": "창 자동 닫기",
   "manage.steam.china.tip": "게임과 Steam 링크를 Steam China 모드(-steamchina)로 실행합니다. Steam이 이미 실행 중이면 다시 시작하세요.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1개 적용됨",

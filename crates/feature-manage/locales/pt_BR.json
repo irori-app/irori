@@ -550,6 +550,8 @@
   "manage.steam.aurelia.subtitle": "Instale e atualize jogos da Steam, sincronize saves e use o Workshop no Irori.",
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Use por sua conta e risco. Clientes Steam não oficiais estão fora dos Termos de Serviço da Valve; nem o Irori nem os autores do Aurelia se responsabilizam por danos à instalação, perda de dados ou contas banidas ou suspensas. Nunca use em jogos com VAC ou antitrapaça.",
+  "manage.steam.auto_close_window.tip": "Fecha a janela principal do Steam para a bandeja do sistema assim que o jogo inicia, mantendo o Steam em execução.",
+  "manage.steam.auto_close_window.title": "Fechar janela automaticamente",
   "manage.steam.china.tip": "Usa o modo Steam China para jogos e links da Steam. Se a Steam estiver aberta, reinicie o aplicativo.",
   "manage.steam.china.title": "Steam China",
   "manage.steam.client_args.active_one": "1 ativa",
