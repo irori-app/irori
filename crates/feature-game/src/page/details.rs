@@ -130,11 +130,11 @@ impl GamePage {
         if !rows.is_empty() {
             card = card.child(v_flex().w_full().children(rows));
         }
-        card = card.children(self.render_sandbox(cx));
-        card = card.children(game.is_installed.then(|| self.setup.clone()).flatten());
-        let mut card = card.id("game-install-setup");
-        card = card.debug_selector(|| "game-install-setup".into());
-        card.into_any_element()
+        card.children(self.render_sandbox(cx))
+            .children(game.is_installed.then(|| self.setup.clone()).flatten())
+            .id("game-install-setup")
+            .debug_selector(|| "game-install-setup".into())
+            .into_any_element()
     }
 
     /// Inspector Card 2: Deduplicated Details (developer, publisher, game modes,
@@ -195,10 +195,17 @@ impl GamePage {
             .pb_2()
             .child(div().min_w_0().child(ttl))
             .child(edit);
-        let mut card = super::panel(self.ink.panel, cx).px_4().py_3().child(head);
-        card = card.children(group(credits, cx)).children(group(tags, cx));
-        card = card.children(group(play, cx)).children(group(steam, cx));
-        card.children(links)
+        let ext_fields =
+            irori_ui::hooks::addons::named_badge(&self.id, "__game_fields__:details", cx);
+        let groups = [credits, tags, play, steam, ext_fields]
+            .into_iter()
+            .filter_map(|g| group(g, cx));
+        super::panel(self.ink.panel, cx)
+            .px_4()
+            .py_3()
+            .child(head)
+            .children(groups)
+            .children(links)
             .id("game-details")
             .debug_selector(|| "game-details".into())
             .into_any_element()
@@ -263,64 +270,44 @@ impl GamePage {
         shows: &dyn Fn(DetailRow) -> bool,
     ) -> Vec<AnyElement> {
         let mut rows = Vec::new();
-        if let Some(d) = game
-            .developer
-            .as_ref()
-            .filter(|d| !d.is_empty() && shows(DetailRow::Developer))
-        {
-            rows.push(row(
-                t("game.details.developer"),
-                chips(vec![d.clone()]),
-                muted,
-            ));
-        } else if let Some(names) = self
-            .extra
-            .ready()
-            .filter(|_| shows(DetailRow::Developer))
-            .map(|e| e.developers.clone())
-            .filter(|d| !d.is_empty())
-        {
-            rows.push(row(t("game.details.developer"), chips(names), muted));
+        let extra = self.extra.ready();
+        let mut push = |label: SharedString, vals: Vec<String>| {
+            if !vals.is_empty() {
+                rows.push(row(label, chips(vals), muted));
+            }
+        };
+        if shows(DetailRow::Developer) {
+            let vals = game
+                .developer
+                .as_ref()
+                .filter(|d| !d.is_empty())
+                .map(|d| vec![d.clone()])
+                .or_else(|| extra.map(|e| e.developers.clone()))
+                .unwrap_or_default();
+            push(t("game.details.developer"), vals);
         }
-        if let Some(p) = game.publisher.as_ref().filter(|p| {
-            !p.is_empty() && game.developer.as_ref() != Some(p) && shows(DetailRow::Publisher)
-        }) {
-            rows.push(row(
-                t("game.details.publisher"),
-                chips(vec![p.clone()]),
-                muted,
-            ));
-        } else if let Some(names) = self
-            .extra
-            .ready()
-            .filter(|_| shows(DetailRow::Publisher))
-            .map(|e| e.publishers.clone())
-            .filter(|p| !p.is_empty())
-        {
-            rows.push(row(t("game.details.publisher"), chips(names), muted));
+        if shows(DetailRow::Publisher) {
+            let vals = game
+                .publisher
+                .as_ref()
+                .filter(|p| !p.is_empty() && game.developer.as_ref() != Some(p))
+                .map(|p| vec![p.clone()])
+                .or_else(|| extra.map(|e| e.publishers.clone()))
+                .unwrap_or_default();
+            push(t("game.details.publisher"), vals);
         }
         if shows(DetailRow::Series)
-            && let Some(series) = self
-                .extra
-                .ready()
+            && let Some(series) = extra
                 .and_then(|e| e.series.as_deref())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
         {
-            rows.push(row(
-                t("game.details.series"),
-                chips(vec![series.to_owned()]),
-                muted,
-            ));
+            push(t("game.details.series"), vec![series.to_owned()]);
         }
         if shows(DetailRow::Themes)
-            && let Some(themes) = self
-                .extra
-                .ready()
-                .map(|e| e.themes.clone())
-                .filter(|t| !t.is_empty())
+            && let Some(e) = extra
         {
-            rows.push(row(t("game.details.themes"), chips(themes), muted));
+            push(t("game.details.themes"), e.themes.clone());
         }
         rows
     }

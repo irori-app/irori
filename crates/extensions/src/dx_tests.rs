@@ -117,6 +117,90 @@ fn irori_d_ts_covers_core_hooks_and_host_capabilities() {
     assert!(dts.contains("host.kv.get"));
     assert!(dts.contains("host.secrets.get"));
     assert!(dts.contains("host.fs.read"));
+    assert!(dts.contains("SurfaceFrame"));
+    assert!(dts.contains("namespace ui"));
+    assert!(dts.contains("namespace data"));
+}
+
+#[test]
+fn zero_node_ts_new_check_and_ai_context_and_lint_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ts_dir = tmp.path().join("community.ts-demo");
+    let created = handle_ext_new_with_ts(&ts_dir, ExtensionKind::UiSlot, true).unwrap();
+    assert_eq!(created.exit_code, 0);
+    assert!(ts_dir.join("index.ts").is_file());
+    let checked = handle_ext_check(&ts_dir, true, true).unwrap();
+    assert_eq!(checked.exit_code, 0, "stdout: {}", checked.stdout);
+
+    let ai = run_ext_cli(&[
+        "ai-context".into(),
+        "--kind".into(),
+        "ui-slot".into(),
+        "--goal".into(),
+        "live achievements tracker and download pause".into(),
+        "--json".into(),
+    ])
+    .unwrap();
+    assert_eq!(ai.exit_code, 0);
+    let packet: serde_json::Value = serde_json::from_str(&ai.stdout).unwrap();
+    assert_eq!(packet["typescript_zero_node"], true);
+    assert_eq!(
+        packet["suggested_manifest"]["permissions"]["achievements_write"],
+        true
+    );
+    assert_eq!(
+        packet["suggested_manifest"]["permissions"]["downloads_control"],
+        true
+    );
+
+    assert_eq!(
+        lint::normalize_keybinding("Shift+Ctrl+J").unwrap(),
+        "ctrl+shift+j"
+    );
+    assert!(lint::normalize_keybinding("ctrl+k").is_err());
+    assert!(lint::normalize_keybinding("shift+a").is_err());
+    assert!(lint::validate_search_keyword("ra-score").is_ok());
+    assert!(lint::validate_search_keyword("settings").is_err());
+    assert!(lint::validate_global_when_expr("filters[0].when", "ext.demo.active").is_ok());
+    assert!(lint::validate_global_when_expr("filters[0].when", "game.is_installed").is_err());
+
+    let mut translations = std::collections::BTreeMap::new();
+    let mut pt = std::collections::BTreeMap::new();
+    pt.insert("btn.sync".into(), "Sincronizar".into());
+    translations.insert("pt".into(), pt);
+    assert_eq!(
+        lint::resolve_manifest_translation(&translations, "pt-BR", "btn.sync"),
+        "Sincronizar"
+    );
+}
+
+#[test]
+fn five_demo_extensions_pass_strict_hub_check() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("examples/extensions");
+    for slug in [
+        "live-ra-tracker",
+        "play-guard-automator",
+        "smart-curator",
+        "lan-rom-vault",
+        "pulse-bridge-pair",
+    ] {
+        let dir = root.join(slug);
+        let checked = handle_ext_check(&dir, true, true).unwrap();
+        assert_eq!(checked.exit_code, 0, "{slug} failed: {}", checked.stdout);
+        let report: ExtValidationReport = serde_json::from_str(&checked.stdout).unwrap();
+        assert!(report.is_ok(), "{slug} errors: {:?}", report.diagnostics);
+        assert_eq!(
+            report.warning_count(),
+            0,
+            "{slug} warnings: {:?}",
+            report.diagnostics
+        );
+    }
 }
 
 #[test]

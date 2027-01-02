@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::surfaces::valid_id;
 pub use expr::{
-    BoundValue, EvalContext, Expr, FieldRef, GameBinding, LibraryBinding, MAX_STATE_KEYS,
-    SceneState, SessionBinding, StateAction, StateDecl, StateValue,
+    BoundValue, EvalContext, Expr, ExtDataMap, FieldRef, GameBinding, LibraryBinding,
+    MAX_STATE_KEYS, SceneState, SessionBinding, StateAction, StateDecl, StateValue,
+    expand_template,
 };
 
 pub const COMPOSITION_VERSION_V2: u8 = 2;
@@ -487,6 +488,7 @@ pub struct PreparedV2 {
 pub struct CompiledNodeV2 {
     pub node: NodeV2,
     pub when_expr: Option<Expr>,
+    pub source_field: Option<FieldRef>,
     pub variants: Vec<CompiledVariant>,
     pub children: Vec<CompiledNodeV2>,
 }

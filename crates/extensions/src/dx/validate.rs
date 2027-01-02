@@ -24,6 +24,7 @@ const KNOWN_UI_SLOTS: &[&str] = &[
     "game_page_section",
     "sidebar_page",
     "bigpicture_shelf",
+    "bp_overlay",
 ];
 
 /// Diagnostic severity emitted by `handle_ext_check`.
@@ -137,15 +138,19 @@ pub fn validate_extension_dir(dir: &Path, hub_strict: bool) -> ExtValidationRepo
         }
     };
 
+    let raw_manifest: serde_json::Value =
+        serde_json::from_slice(&manifest_bytes).unwrap_or(serde_json::Value::Null);
     report.ext_id = Some(manifest.id.clone());
     report.version = Some(manifest.version.clone());
     validate_manifest_semantics(&manifest, hub_strict, &mut diagnostics);
 
+    let mut bundle_text: Option<String> = None;
     match validate_relative_entry_path(Path::new(&manifest.entry)) {
         Ok(rel) => {
             let entry_path = dir.join(&rel);
             match read_regular_bounded(&entry_path, MAX_EXTENSION_BUNDLE_BYTES) {
                 Ok(bundle_bytes) => {
+                    bundle_text = std::str::from_utf8(&bundle_bytes).ok().map(str::to_owned);
                     validate_bundle_bytes(
                         &manifest.entry,
                         &bundle_bytes,
@@ -162,6 +167,7 @@ pub fn validate_extension_dir(dir: &Path, hub_strict: bool) -> ExtValidationRepo
             diagnostics.push(err_diag("entry", "invalid_entry_path", format!("{e:#}")));
         }
     }
+    super::lint::lint_manifest_and_bundle(&raw_manifest, bundle_text.as_deref(), &mut diagnostics);
 
     if let Err(e) = check_no_symlinks_in_tree(dir) {
         diagnostics.push(err_diag("dir", "symlink_rejected", format!("{e:#}")));
@@ -244,15 +250,19 @@ pub(super) fn check_zip_reader(
         }
     };
 
+    let raw_manifest: serde_json::Value =
+        serde_json::from_slice(manifest_bytes).unwrap_or(serde_json::Value::Null);
     report.ext_id = Some(manifest.id.clone());
     report.version = Some(manifest.version.clone());
     validate_manifest_semantics(&manifest, hub_strict, &mut diagnostics);
 
+    let mut bundle_text: Option<String> = None;
     match validate_relative_entry_path(Path::new(&manifest.entry)) {
         Ok(rel) => {
             let key = rel.to_string_lossy().replace('\\', "/");
             match files.get(&key) {
                 Some(bundle_bytes) => {
+                    bundle_text = std::str::from_utf8(bundle_bytes).ok().map(str::to_owned);
                     validate_bundle_bytes(&key, bundle_bytes, &mut report, &mut diagnostics);
                 }
                 None => {
@@ -268,6 +278,7 @@ pub(super) fn check_zip_reader(
             diagnostics.push(err_diag("entry", "invalid_entry_path", format!("{e:#}")));
         }
     }
+    super::lint::lint_manifest_and_bundle(&raw_manifest, bundle_text.as_deref(), &mut diagnostics);
 
     report.diagnostics = diagnostics;
     Ok(report)
@@ -362,14 +373,23 @@ fn validate_bundle_bytes(
             "empty_bundle",
             "entry JS bundle must not be empty",
         ));
-    } else if std::str::from_utf8(bundle_bytes).is_err() {
+    } else if let Ok(src) = std::str::from_utf8(bundle_bytes) {
+        if field_path.to_ascii_lowercase().ends_with(".ts")
+            && let Err(e) = super::compile_extension_source(field_path, src)
+        {
+            diagnostics.push(err_diag(
+                field_path,
+                "ts_syntax",
+                format!("TypeScript stripping failed: {e:#}"),
+            ));
+        }
+        report.bundle_sha256 = Some(sha256_hex(bundle_bytes));
+    } else {
         diagnostics.push(err_diag(
             field_path,
             "invalid_utf8",
-            "entry JS bundle must be valid UTF-8",
+            "entry JS/TS bundle must be valid UTF-8",
         ));
-    } else {
-        report.bundle_sha256 = Some(sha256_hex(bundle_bytes));
     }
 }
 

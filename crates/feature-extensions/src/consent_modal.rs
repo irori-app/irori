@@ -150,46 +150,178 @@ pub(crate) fn open_review_modal(
     );
 }
 
-fn render_consent_body(report: &ExtensionConsentReport, mode: ConsentMode, cx: &App) -> AnyElement {
+fn header_card(
+    name: &str,
+    version: &str,
+    ext_id: Option<&str>,
+    sha256: &str,
+    cx: &App,
+) -> AnyElement {
     let c = UiColors::of(cx);
     let mono = cx.theme().mono_font_family.clone();
-
-    let mut col = v_flex().w_full().gap_3().child(
-        surface_box(cx)
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .min_w_0()
-                            .truncate()
-                            .child(report.name.clone()),
-                    )
-                    .child(Pill::neutral(format!("v{}", report.version).into()).mono()),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(c.muted)
-                    .child(div().font_family(mono.clone()).child(report.ext_id.clone()))
-                    .child(div().child("·"))
-                    .child(div().font_family(mono).child(t_args(
-                        "settings.addons.consent.sha256",
-                        &[("hash", &short_sha256(&report.bundle_sha256))],
-                    ))),
-            ),
+    let hash = t_args(
+        "settings.addons.consent.sha256",
+        &[("hash", &short_sha256(sha256))],
     );
+    let meta: AnyElement = match ext_id {
+        Some(id) => h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .text_xs()
+            .text_color(c.muted)
+            .child(div().font_family(mono.clone()).child(id.to_owned()))
+            .child(div().child("·"))
+            .child(div().font_family(mono).child(hash))
+            .into_any_element(),
+        None => div()
+            .text_xs()
+            .text_color(c.muted)
+            .font_family(mono)
+            .child(hash)
+            .into_any_element(),
+    };
+    surface_box(cx)
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .min_w_0()
+                        .truncate()
+                        .child(name.to_owned()),
+                )
+                .child(Pill::neutral(format!("v{version}").into()).mono()),
+        )
+        .child(meta)
+        .into_any_element()
+}
+
+fn boxed_section(heading_key: &str, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    v_flex()
+        .w_full()
+        .gap_1p5()
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(c.muted)
+                .child(t(heading_key)),
+        )
+        .child(
+            surface_box(cx)
+                .overflow_hidden()
+                .child(divided_stack(rows, cx)),
+        )
+        .into_any_element()
+}
+
+fn perm_row_with_new(
+    icon: IconName,
+    icon_color: gpui_kit::Hsla,
+    label: SharedString,
+    truncate: bool,
+    is_new: bool,
+) -> AnyElement {
+    let label_el = div()
+        .text_xs()
+        .min_w_0()
+        .when(truncate, |d| d.truncate())
+        .child(label);
+    h_flex()
+        .w_full()
+        .px_3()
+        .py_2()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(
+                    Icon::new(icon)
+                        .xsmall()
+                        .flex_shrink_0()
+                        .text_color(icon_color),
+                )
+                .child(label_el),
+        )
+        .when(is_new, |r| {
+            r.child(Pill::tonal(
+                t("settings.addons.consent.new_badge"),
+                PillTone::Warning,
+            ))
+        })
+        .into_any_element()
+}
+
+fn push_extra_perm_rows(
+    rows: &mut Vec<AnyElement>,
+    perms: &irori_extensions::ExtensionPermissions,
+    include_peers: bool,
+    cx: &App,
+) {
+    if include_peers && !perms.peers.is_empty() {
+        let peers = perms.peers.join(", ");
+        rows.push(simple_perm_row(
+            IconName::ExternalLink,
+            t_args("settings.addons.perm.peers", &[("peers", &peers)]),
+            cx,
+        ));
+    }
+    if !perms.fs_read_roots.is_empty() {
+        let roots = perms.fs_read_roots.join(", ");
+        rows.push(simple_perm_row(
+            IconName::FolderOpen,
+            t_args("settings.addons.perm.fs_roots", &[("roots", &roots)]),
+            cx,
+        ));
+    }
+    if !perms.launch_uri_schemes.is_empty() {
+        let schemes = perms.launch_uri_schemes.join(", ");
+        rows.push(simple_perm_row(
+            IconName::ExternalLink,
+            t_args("settings.addons.perm.uri_schemes", &[("schemes", &schemes)]),
+            cx,
+        ));
+    }
+    if !perms.ui_slots.is_empty() {
+        let slots = perms.ui_slots.join(", ");
+        rows.push(simple_perm_row(
+            IconName::LayoutGrid,
+            t_args("settings.addons.perm.ui_slots", &[("slots", &slots)]),
+            cx,
+        ));
+    }
+    if rows.is_empty() {
+        rows.push(simple_perm_row(
+            IconName::ShieldCheck,
+            t("settings.addons.perm.none"),
+            cx,
+        ));
+    }
+}
+
+fn render_consent_body(report: &ExtensionConsentReport, mode: ConsentMode, cx: &App) -> AnyElement {
+    let mut col = v_flex().w_full().gap_3().child(header_card(
+        &report.name,
+        &report.version,
+        Some(&report.ext_id),
+        &report.bundle_sha256,
+        cx,
+    ));
 
     if mode == ConsentMode::DevSession {
         col = col.child(status_banner(
@@ -213,160 +345,50 @@ fn render_consent_body(report: &ExtensionConsentReport, mode: ConsentMode, cx: &
 
     col = col.child(h_flex().child(crate::help::button(crate::help::Topic::Permissions)));
     let perm_rows = render_consent_permission_rows(report, cx);
-
-    col.child(
-        v_flex()
-            .w_full()
-            .gap_1p5()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(c.muted)
-                    .child(t("settings.addons.consent.permissions_heading")),
-            )
-            .child(
-                surface_box(cx)
-                    .overflow_hidden()
-                    .child(divided_stack(perm_rows, cx)),
-            ),
-    )
+    col.child(boxed_section(
+        "settings.addons.consent.permissions_heading",
+        perm_rows,
+        cx,
+    ))
     .into_any_element()
 }
 
 fn render_consent_permission_rows(report: &ExtensionConsentReport, cx: &App) -> Vec<AnyElement> {
     let c = UiColors::of(cx);
     let caps = capability_items(&report.permissions, report.diff.as_ref());
-    let mut perm_rows: Vec<AnyElement> = Vec::new();
-    for item in &caps {
-        let row = h_flex()
-            .w_full()
-            .px_3()
-            .py_2()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Icon::new(if item.elevated {
-                            IconName::ShieldAlert
-                        } else {
-                            IconName::Check
-                        })
-                        .xsmall()
-                        .flex_shrink_0()
-                        .text_color(if item.elevated {
-                            c.warning
-                        } else {
-                            c.muted
-                        }),
-                    )
-                    .child(div().text_xs().min_w_0().child(t(item.key))),
+    let mut perm_rows: Vec<AnyElement> = caps
+        .iter()
+        .map(|item| {
+            perm_row_with_new(
+                if item.elevated {
+                    IconName::ShieldAlert
+                } else {
+                    IconName::Check
+                },
+                if item.elevated { c.warning } else { c.muted },
+                t(item.key),
+                false,
+                item.is_new,
             )
-            .when(item.is_new, |r| {
-                r.child(Pill::tonal(
-                    t("settings.addons.consent.new_badge"),
-                    PillTone::Warning,
-                ))
-            })
-            .into_any_element();
-        perm_rows.push(row);
-    }
+        })
+        .collect();
 
-    if !report.permissions.hosts.is_empty() {
-        let added_hosts = report
-            .diff
-            .as_ref()
-            .map(|d| d.added_hosts.as_slice())
-            .unwrap_or(&[]);
-        for host in &report.permissions.hosts {
-            let is_new = added_hosts.iter().any(|h| h.eq_ignore_ascii_case(host));
-            perm_rows.push(
-                h_flex()
-                    .w_full()
-                    .px_3()
-                    .py_2()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                Icon::new(IconName::Globe)
-                                    .xsmall()
-                                    .flex_shrink_0()
-                                    .text_color(c.info),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(t_args("settings.addons.perm.host", &[("host", host)])),
-                            ),
-                    )
-                    .when(is_new, |r| {
-                        r.child(Pill::tonal(
-                            t("settings.addons.consent.new_badge"),
-                            PillTone::Warning,
-                        ))
-                    })
-                    .into_any_element(),
-            );
-        }
-    }
-
-    if !report.permissions.peers.is_empty() {
-        perm_rows.push(simple_perm_row(
-            IconName::ExternalLink,
-            t_args(
-                "settings.addons.perm.peers",
-                &[("peers", &report.permissions.peers.join(", "))],
-            ),
-            cx,
+    let added_hosts = report
+        .diff
+        .as_ref()
+        .map(|d| d.added_hosts.as_slice())
+        .unwrap_or(&[]);
+    for host in &report.permissions.hosts {
+        let is_new = added_hosts.iter().any(|h| h.eq_ignore_ascii_case(host));
+        perm_rows.push(perm_row_with_new(
+            IconName::Globe,
+            c.info,
+            t_args("settings.addons.perm.host", &[("host", host)]),
+            true,
+            is_new,
         ));
     }
-    if !report.permissions.fs_read_roots.is_empty() {
-        let roots = report.permissions.fs_read_roots.join(", ");
-        perm_rows.push(simple_perm_row(
-            IconName::FolderOpen,
-            t_args("settings.addons.perm.fs_roots", &[("roots", &roots)]),
-            cx,
-        ));
-    }
-    if !report.permissions.launch_uri_schemes.is_empty() {
-        let schemes = report.permissions.launch_uri_schemes.join(", ");
-        perm_rows.push(simple_perm_row(
-            IconName::ExternalLink,
-            t_args("settings.addons.perm.uri_schemes", &[("schemes", &schemes)]),
-            cx,
-        ));
-    }
-    if !report.permissions.ui_slots.is_empty() {
-        let slots = report.permissions.ui_slots.join(", ");
-        perm_rows.push(simple_perm_row(
-            IconName::LayoutGrid,
-            t_args("settings.addons.perm.ui_slots", &[("slots", &slots)]),
-            cx,
-        ));
-    }
-
-    if perm_rows.is_empty() {
-        perm_rows.push(simple_perm_row(
-            IconName::ShieldCheck,
-            t("settings.addons.perm.none"),
-            cx,
-        ));
-    }
+    push_extra_perm_rows(&mut perm_rows, &report.permissions, true, cx);
     perm_rows
 }
 
@@ -412,90 +434,53 @@ impl PermissionsModalView {
             cx,
             ops::set_host_revoked(ext_id, host.clone(), !allow, is_store, is_enabled, b, port),
         );
-        cx.spawn_in(window, async move |this, cx| {
-            let res = task.await;
-            let update_res = this.update_in(cx, |this, window, cx| {
-                this.busy_host = None;
-                match res {
-                    Ok(grant) => {
-                        this.info.grant = Some(grant);
-                        let msg = if allow {
-                            t_args("settings.addons.toast.host_restored", &[("host", &host)])
-                        } else {
-                            t_args("settings.addons.toast.host_revoked", &[("host", &host)])
-                        };
-                        notify_success(msg, window, cx);
-                        (this.on_changed)(window, cx);
-                    }
-                    Err(e) => {
-                        notify_error(
-                            t("settings.addons.toast.host_update_failed"),
-                            &e,
-                            window,
-                            cx,
-                        );
-                    }
+        irori_ui::state::complete_in(window, cx, task, move |this, res, window, cx| {
+            this.busy_host = None;
+            match res {
+                Ok(grant) => {
+                    this.info.grant = Some(grant);
+                    let msg = if allow {
+                        t_args("settings.addons.toast.host_restored", &[("host", &host)])
+                    } else {
+                        t_args("settings.addons.toast.host_revoked", &[("host", &host)])
+                    };
+                    notify_success(msg, window, cx);
+                    (this.on_changed)(window, cx);
                 }
-                cx.notify();
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("permissions modal closed before host toggle finished: {e:#}");
+                Err(e) => {
+                    notify_error(
+                        t("settings.addons.toast.host_update_failed"),
+                        &e,
+                        window,
+                        cx,
+                    );
+                }
             }
-        })
-        .detach();
+            cx.notify();
+        });
     }
 }
 
 impl Render for PermissionsModalView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = UiColors::of(cx);
-        let mono = cx.theme().mono_font_family.clone();
         let perms = &self.info.manifest.permissions;
         let grant = self.info.grant.as_ref();
         let caps = capability_items(perms, None);
 
-        let mut col = v_flex().w_full().gap_3().child(
-            surface_box(cx)
-                .p_3()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .min_w_0()
-                                .truncate()
-                                .child(self.info.manifest.name.clone()),
-                        )
-                        .child(
-                            Pill::neutral(format!("v{}", self.info.manifest.version).into()).mono(),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(c.muted)
-                        .font_family(mono)
-                        .child(t_args(
-                            "settings.addons.consent.sha256",
-                            &[("hash", &short_sha256(&self.info.bundle_sha256))],
-                        )),
-                ),
-        );
+        let mut col = v_flex().w_full().gap_3().child(header_card(
+            &self.info.manifest.name,
+            &self.info.manifest.version,
+            None,
+            &self.info.bundle_sha256,
+            cx,
+        ));
 
         if !perms.peers.is_empty() {
+            let peers = perms.peers.join(", ");
             col = col.child(simple_perm_row(
                 IconName::ExternalLink,
-                t_args(
-                    "settings.addons.perm.peers",
-                    &[("peers", &perms.peers.join(", "))],
-                ),
+                t_args("settings.addons.perm.peers", &[("peers", &peers)]),
                 cx,
             ));
         }
@@ -555,23 +540,11 @@ impl Render for PermissionsModalView {
                         .into_any_element()
                 })
                 .collect();
-            col = col.child(
-                v_flex()
-                    .w_full()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(c.muted)
-                            .child(t("settings.addons.perms.hosts_heading")),
-                    )
-                    .child(
-                        surface_box(cx)
-                            .overflow_hidden()
-                            .child(divided_stack(host_rows, cx)),
-                    ),
-            );
+            col = col.child(boxed_section(
+                "settings.addons.perms.hosts_heading",
+                host_rows,
+                cx,
+            ));
         }
 
         let mut cap_rows: Vec<AnyElement> = caps
@@ -588,55 +561,13 @@ impl Render for PermissionsModalView {
                 )
             })
             .collect();
-        if !perms.fs_read_roots.is_empty() {
-            let roots = perms.fs_read_roots.join(", ");
-            cap_rows.push(simple_perm_row(
-                IconName::FolderOpen,
-                t_args("settings.addons.perm.fs_roots", &[("roots", &roots)]),
-                cx,
-            ));
-        }
-        if !perms.launch_uri_schemes.is_empty() {
-            let schemes = perms.launch_uri_schemes.join(", ");
-            cap_rows.push(simple_perm_row(
-                IconName::ExternalLink,
-                t_args("settings.addons.perm.uri_schemes", &[("schemes", &schemes)]),
-                cx,
-            ));
-        }
-        if !perms.ui_slots.is_empty() {
-            let slots = perms.ui_slots.join(", ");
-            cap_rows.push(simple_perm_row(
-                IconName::LayoutGrid,
-                t_args("settings.addons.perm.ui_slots", &[("slots", &slots)]),
-                cx,
-            ));
-        }
-        if cap_rows.is_empty() {
-            cap_rows.push(simple_perm_row(
-                IconName::ShieldCheck,
-                t("settings.addons.perm.none"),
-                cx,
-            ));
-        }
+        push_extra_perm_rows(&mut cap_rows, perms, false, cx);
 
-        col.child(
-            v_flex()
-                .w_full()
-                .gap_1p5()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(c.muted)
-                        .child(t("settings.addons.perms.capabilities_heading")),
-                )
-                .child(
-                    surface_box(cx)
-                        .overflow_hidden()
-                        .child(divided_stack(cap_rows, cx)),
-                ),
-        )
+        col.child(boxed_section(
+            "settings.addons.perms.capabilities_heading",
+            cap_rows,
+            cx,
+        ))
     }
 }
 

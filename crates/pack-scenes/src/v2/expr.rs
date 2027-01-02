@@ -186,6 +186,7 @@ macro_rules! bindings {
             $($($variant,)+)+
             Option(String),
             State(String),
+            ExtData { ext_id: String, key: String },
         }
 
         impl FieldRef {
@@ -252,9 +253,40 @@ impl FieldRef {
             );
             return Ok(Self::State(key.to_owned()));
         }
+        if let Some(rest) = path.strip_prefix("ext.") {
+            let Some((ext_id, key)) = rest.rsplit_once('.') else {
+                bail!("ext binding `{path}` must have format `ext.<ext_id>.<key>`");
+            };
+            ensure!(
+                is_valid_ext_id(ext_id),
+                "invalid extension id `{ext_id}` in expression"
+            );
+            ensure!(
+                irori_addon_options::identifier(key),
+                "invalid extension data key `{key}` in expression"
+            );
+            return Ok(Self::ExtData {
+                ext_id: ext_id.to_owned(),
+                key: key.to_owned(),
+            });
+        }
         Self::host_field(path)
     }
 }
+
+fn is_valid_ext_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && !id.ends_with('.')
+        && !id.contains("..")
+        && id.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'_')
+        })
+}
+
+/// Nested map of published extension data (`ext_id -> key -> scalar/status JSON`).
+/// Two-level `BTreeMap` allows zero-allocation lookups via `(&str, &str)`.
+pub type ExtDataMap = BTreeMap<String, BTreeMap<String, Value>>;
 
 /// Scalar or list value produced when evaluating an expression.
 #[derive(Clone, Debug, PartialEq)]
@@ -276,10 +308,81 @@ impl BoundValue<'_> {
             Self::Null => false,
         }
     }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Self::Number(n) if n.is_finite() => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn format_with(&self, fmt: Option<&str>) -> String {
+        match (self, fmt) {
+            (Self::Null, _) => String::new(),
+            (Self::Bool(b), _) => b.to_string(),
+            (Self::Str(s), _) => (*s).to_owned(),
+            (Self::StrList(list), _) => list.join(", "),
+            (Self::Number(n), Some("percent")) if n.is_finite() => format!("{}%", n.round() as i64),
+            (Self::Number(n), Some("hours")) if n.is_finite() => format!("{:.1}h", n / 60.0),
+            (Self::Number(n), Some("number") | None) if n.is_finite() => {
+                if (n.fract()).abs() < 1e-6 {
+                    format!("{}", *n as i64)
+                } else {
+                    format!("{n:.1}")
+                }
+            }
+            (Self::Number(_), _) => String::new(),
+        }
+    }
+}
+
+/// Expand `{path}` and `{path|fmt}` placeholders in a single pass with zero
+/// recursion. Missing or invalid paths produce an empty string.
+pub fn expand_template(template: &str, ctx: &EvalContext<'_>) -> String {
+    const MAX_OUT: usize = 4096;
+    if !template.contains('{') {
+        return template.chars().take(MAX_OUT).collect();
+    }
+    let mut out = String::with_capacity(template.len().min(MAX_OUT));
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let Some(prefix) = rest.get(..open) else {
+            break;
+        };
+        out.push_str(prefix);
+        let Some(after_open) = rest.get(open + 1..) else {
+            break;
+        };
+        let Some(close) = after_open.find('}') else {
+            out.push('{');
+            out.push_str(after_open);
+            rest = "";
+            break;
+        };
+        let token = after_open.get(..close).unwrap_or_default().trim();
+        let (path, fmt) = match token.split_once('|') {
+            Some((p, f)) => (p.trim(), Some(f.trim())),
+            None => (token, None),
+        };
+        if let Ok(field) = FieldRef::parse(path) {
+            out.push_str(&ctx.resolve(&field).format_with(fmt));
+        }
+        rest = after_open.get(close + 1..).unwrap_or_default();
+        if out.len() >= MAX_OUT {
+            break;
+        }
+    }
+    out.push_str(rest);
+    if out.chars().count() > MAX_OUT {
+        out.chars().take(MAX_OUT).collect()
+    } else {
+        out
+    }
 }
 
 /// Typed host snapshot for evaluating `Expr` against the currently selected
-/// game, library summary, live session, author options, and local `scene.state`.
+/// game, library summary, live session, author options, local `scene.state`,
+/// and published extension data (`ext.<id>.<key>`).
 #[derive(Clone, Debug, Default)]
 pub struct EvalContext<'a> {
     pub game: Option<&'a GameBinding<'a>>,
@@ -287,6 +390,7 @@ pub struct EvalContext<'a> {
     pub session: SessionBinding<'a>,
     pub options: Option<&'a BTreeMap<String, Value>>,
     pub state: Option<&'a SceneState>,
+    pub ext_data: Option<&'a ExtDataMap>,
 }
 
 impl<'a> EvalContext<'a> {
@@ -341,6 +445,22 @@ impl<'a> EvalContext<'a> {
                 Some(StateValue::Bool(b)) => Bool(*b),
                 Some(StateValue::Enum(s)) => Str(s.as_str()),
                 None => Null,
+            },
+            ExtData { ext_id, key } => match self
+                .ext_data
+                .and_then(|exts| exts.get(ext_id.as_str()))
+                .and_then(|keys| keys.get(key.as_str()))
+            {
+                Some(Value::Bool(b)) => Bool(*b),
+                Some(Value::Number(n)) => n.as_f64().map_or(Null, Number),
+                Some(Value::String(s)) => Str(s.as_str()),
+                Some(Value::Object(obj)) => obj
+                    .get("label")
+                    .or_else(|| obj.get("value"))
+                    .or_else(|| obj.get("id"))
+                    .and_then(Value::as_str)
+                    .map_or(Null, Str),
+                _ => Null,
             },
         }
     }

@@ -37,6 +37,9 @@ const CLOCK: &str = r#"(() => {
 
 pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
     let json = args.iter().any(|arg| arg == "--json");
+    if args.iter().any(|arg| arg == "--matrix") {
+        return run_matrix(args, json);
+    }
     let result = execute(args, ExtHostManager::new());
     let (exit_code, report) = match result {
         Ok(report) => (0, report),
@@ -68,6 +71,63 @@ pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
         exit_code,
         stdout,
         stderr,
+    })
+}
+
+fn run_matrix(args: &[String], json_mode: bool) -> Result<ExtCliOutput> {
+    let base: Vec<String> = args
+        .iter()
+        .filter(|a| !matches!(a.as_str(), "--matrix" | "--json"))
+        .cloned()
+        .collect();
+    let started = std::time::Instant::now();
+    let mut scenarios = serde_json::Map::new();
+    let mut all_ok = true;
+    for mode in ["normal", "empty", "unavailable", "denied"] {
+        let mut run_args = base.clone();
+        run_args.push("--scenario".into());
+        run_args.push(mode.into());
+        match execute(&run_args, ExtHostManager::new()) {
+            Ok(report) => {
+                scenarios.insert(mode.into(), report);
+            }
+            Err(err) => {
+                all_ok = false;
+                scenarios.insert(
+                    mode.into(),
+                    json!({ "ok": false, "error": format!("{err:#}") }),
+                );
+            }
+        }
+    }
+    let report = json!({
+        "ok": all_ok,
+        "matrix": true,
+        "elapsed_ms": started.elapsed().as_millis(),
+        "scenarios": scenarios
+    });
+    let stdout = if json_mode {
+        format!("{}\n", serde_json::to_string_pretty(&report)?)
+    } else {
+        let mut s = format!(
+            "Matrix test ({} ms): {}\n",
+            report["elapsed_ms"],
+            if all_ok { "PASS" } else { "FAIL" }
+        );
+        if let Some(map) = report["scenarios"].as_object() {
+            for (k, v) in map {
+                s.push_str(&format!(
+                    "  {k}: {}\n",
+                    if v["ok"] == true { "ok" } else { "fail" }
+                ));
+            }
+        }
+        s
+    };
+    Ok(ExtCliOutput {
+        exit_code: i32::from(!all_ok),
+        stdout,
+        stderr: String::new(),
     })
 }
 
@@ -193,12 +253,13 @@ fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
         Box::pin(async move { result })
     }));
     // Use indirect eval to preserve the bundle's own directive prologue.
-    let visual = super::visual::generated(&bundle);
+    let compiled_bundle = super::compile_extension_source(&manifest.entry, &bundle)?;
+    let visual = super::visual::generated(&compiled_bundle);
     let empty = scenario == "empty";
     let source = format!(
         "{}(0,eval)({});",
         CLOCK.replace("__TIME__", &now.to_string()),
-        serde_json::to_string(&bundle)?
+        serde_json::to_string(&compiled_bundle)?
     );
     host.register_extension(DEFAULT_SLOT_ID, manifest.clone(), source);
     let rt = tokio::runtime::Builder::new_current_thread()

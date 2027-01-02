@@ -143,6 +143,83 @@ fn expr_evaluates_typed_bindings_and_rejects_unknown_paths() {
 }
 
 #[test]
+fn ext_data_bindings_support_conditions_templates_and_meters() {
+    let mut ext_data = ExtDataMap::new();
+    let mut pulse = BTreeMap::new();
+    pulse.insert("score".into(), json!(84));
+    pulse.insert("rank".into(), json!("Gold"));
+    pulse.insert("active".into(), json!(true));
+    pulse.insert(
+        "status".into(),
+        json!({ "id": "mastered", "label": "Mastered" }),
+    );
+    ext_data.insert("community.pulse-provider".into(), pulse);
+
+    let game = GameBinding {
+        title: "Hades",
+        ..Default::default()
+    };
+    let ctx = EvalContext {
+        game: Some(&game),
+        ext_data: Some(&ext_data),
+        ..Default::default()
+    };
+
+    let cond = Expr::parse(
+        "ext.community.pulse-provider.active && ext.community.pulse-provider.score >= 80 && ext.community.pulse-provider.status == 'Mastered'",
+    )
+    .unwrap();
+    assert!(cond.eval_bool(&ctx));
+    assert_eq!(
+        expand_template(
+            "{game.title}: {ext.community.pulse-provider.rank} ({ext.community.pulse-provider.score|percent}){ext.missing.key}",
+            &ctx
+        ),
+        "Hades: Gold (84%)"
+    );
+
+    let doc: CompositionV2 = serde_json::from_value(json!({
+        "version": 2,
+        "root": {
+            "id": "root",
+            "kind": "column",
+            "children": [
+                {
+                    "id": "meter",
+                    "kind": "progress",
+                    "source": "ext.community.pulse-provider.score",
+                    "when": "ext.community.pulse-provider.active"
+                }
+            ]
+        }
+    }))
+    .unwrap();
+    let prepared = doc.compile(Template::Library).unwrap();
+    let meter = &prepared.root.children[0];
+    assert_eq!(
+        meter.source_field,
+        Some(FieldRef::ExtData {
+            ext_id: "community.pulse-provider".into(),
+            key: "score".into(),
+        })
+    );
+    assert_eq!(
+        ctx.resolve(meter.source_field.as_ref().unwrap()).as_f64(),
+        Some(84.0)
+    );
+
+    for invalid in [
+        "ext.onlyone",
+        "ext..key",
+        "ext.bad..id.key",
+        "ext.UPPER.key",
+        "ext.ok.bad key",
+    ] {
+        assert!(FieldRef::parse(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn enforces_v2_depth_and_layer_caps() {
     let layers: Vec<serde_json::Value> = (0..=MAX_LAYERS_V2)
         .map(|i| json!({ "id": format!("layer-{i}"), "kind": "spacer" }))

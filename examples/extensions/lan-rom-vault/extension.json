@@ -1,0 +1,16 @@
+{
+  "$schema": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "manifest_version": 1,
+  "api_version": "1",
+  "id": "community.lan-rom-vault",
+  "name": "LAN ROM Vault",
+  "version": "1.0.0",
+  "entry": "index.ts",
+  "events": [
+    "store.descriptor",
+    "store.games"
+  ],
+  "permissions": {
+    "store_adapter": true
+  }
+}

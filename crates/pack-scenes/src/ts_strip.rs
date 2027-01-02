@@ -27,7 +27,7 @@ struct Tok {
 }
 
 /// Strip TypeScript type syntax from `source`, emitting valid JavaScript for QuickJS.
-pub(crate) fn strip_typescript(source: &str) -> Result<String> {
+pub fn strip_typescript(source: &str) -> Result<String> {
     ensure!(
         source.len() <= MAX_TS_SOURCE_BYTES,
         "TypeScript source exceeds {MAX_TS_SOURCE_BYTES} bytes"
@@ -426,5 +426,29 @@ export default dp({ id: "studio.alias" });
         assert!(js.contains("import { definePack as dp } from \"./irori-pack\""));
         assert!(js.contains("export { helper as exportedHelper }"));
         assert!(!js.contains("LocalOnly"));
+    }
+
+    #[test]
+    fn strips_extension_hook_typescript_annotations() {
+        let ts = r##"
+interface TrackerState {
+  unlocked: number;
+  title?: string;
+}
+type SlotResult = { type: string; label: string };
+const cache: Record<string, TrackerState> = {};
+irori.registerHook("ui.slot", async (payload: { title: string }): Promise<SlotResult> => {
+  const count: number = cache[payload.title]?.unlocked ?? 0;
+  return { type: "badge", label: `${count}` } as SlotResult;
+});
+"##;
+        let js = strip_typescript(ts).unwrap();
+        assert!(!js.contains("interface TrackerState"));
+        assert!(!js.contains("type SlotResult"));
+        assert!(!js.contains(": Record<"));
+        assert!(!js.contains("Promise<SlotResult>"));
+        assert!(!js.contains("as SlotResult"));
+        assert!(js.contains("const cache") && js.contains("= {};"));
+        assert!(js.contains("irori.registerHook(\"ui.slot\", async (payload)"));
     }
 }

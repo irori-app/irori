@@ -1,0 +1,22 @@
+{
+  "$schema": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "manifest_version": 1,
+  "api_version": "1",
+  "id": "community.smart-curator",
+  "name": "Smart Curator",
+  "version": "1.0.0",
+  "entry": "index.ts",
+  "events": [
+    "collection.filter",
+    "ui.slot",
+    "ui.action"
+  ],
+  "permissions": {
+    "library_read": true,
+    "collections_read": true,
+    "collections_write": true,
+    "ui_slots": [
+      "sidebar_page"
+    ]
+  }
+}

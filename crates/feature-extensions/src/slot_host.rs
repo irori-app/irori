@@ -9,12 +9,16 @@ mod bridge;
 mod cache;
 mod commands;
 pub mod desk_keys;
+pub mod desk_policy;
 mod desktop;
 pub(crate) use desktop::bars;
 mod named_action;
 pub mod placement;
+pub mod quick_dialogs;
+pub mod search_bridge;
 mod sidebar_view;
 mod suggestions;
+pub mod surface_bridge;
 pub use commands::{SidebarCommand, palette_commands, run_palette_command};
 
 use std::collections::{HashMap, HashSet};
@@ -642,6 +646,9 @@ pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
     if is_ext_suppressed(cx) {
         return Vec::new();
     }
+    if let Some(surface) = name.strip_prefix("__game_fields__:") {
+        return desk_policy::render_game_field_rows(id, surface, cx);
+    }
     if let Some((source, key)) = name.split_once(':') {
         let (_, data) = crate::ext_collections::current_with_rev(cx);
         return data
@@ -744,6 +751,9 @@ pub fn named_slot(
     };
     if is_ext_suppressed(cx) || cx.try_global::<AppState>().is_none() {
         return fallback();
+    }
+    if provider == "__bp_overlay__" {
+        return desktop::render_bp_overlay_cards(game.as_ref(), cx);
     }
     let slot = UiSlotKind::Named {
         slot_id: slot_id.to_owned(),

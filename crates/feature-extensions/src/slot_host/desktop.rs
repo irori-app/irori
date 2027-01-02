@@ -13,6 +13,41 @@ use irori_ui::components::{
 };
 use irori_ui::theme::UiColors;
 
+/// Render Quick Access (`bp_overlay`) extension cards without spawning any
+/// worker unless an enabled extension subscribes to `slot:bp_overlay`.
+pub(super) fn render_bp_overlay_cards(game: Option<&Arc<GameInfo>>, cx: &App) -> AnyElement {
+    let slot = UiSlotKind::Named {
+        slot_id: "bp_overlay".to_owned(),
+    };
+    if !has_potential_slot_extension(slot.clone(), cx) {
+        return div().into_any_element();
+    }
+    let game_id = game.map(|g| g.id());
+    let scope_key = game_id.as_ref().map_or_else(
+        || "bp_overlay".to_owned(),
+        |id| format!("bp_overlay:{}", id.key()),
+    );
+    let Some(sections) = cached_or_fetch(slot, game_id.as_ref(), &scope_key, cx) else {
+        return div().into_any_element();
+    };
+    let cards: Vec<AnyElement> = sections
+        .iter()
+        .filter_map(|sec| {
+            let widget = ui_slot_node_to_widget(&sec.node)?;
+            Some(render_ext_slot_widget(
+                &format!("bp-ov-{}", sec.ext_id),
+                &widget,
+                None,
+                cx,
+            ))
+        })
+        .collect();
+    if cards.is_empty() {
+        return div().into_any_element();
+    }
+    v_flex().w_full().gap_2().children(cards).into_any_element()
+}
+
 pub(crate) fn bars(values: &[u16], cx: &App) -> AnyElement {
     let colors = UiColors::of(cx);
     let high = f32::from(values.iter().copied().max().unwrap_or(0).max(1));

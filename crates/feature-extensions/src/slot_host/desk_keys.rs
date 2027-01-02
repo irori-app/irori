@@ -199,3 +199,155 @@ pub(crate) fn buttons(
 pub fn restore_library(cx: &mut App) {
     super::placement::restore_route(&irori_ui::nav::Route::Library, cx);
 }
+
+/// Maximum declarative keybindings honored per extension.
+pub const MAX_EXT_KEYBINDINGS: usize = 16;
+
+/// Validated declarative extension keybinding entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarativeKeybinding {
+    pub ext_id: String,
+    pub command: String,
+    pub normalized_key: String,
+    pub when_global_key: Option<String>,
+    pub label: String,
+}
+
+/// Runtime registry for declarative extension keybindings (`<= 16` per ext),
+/// enforcing reserved shortcuts at BOTH manifest check and runtime keypress,
+/// evaluating global `when` keys against published global data, and supporting
+/// per-binding user enable/disable toggles.
+#[derive(Debug, Default, Clone)]
+pub struct DeclarativeKeyRegistry {
+    bindings: Vec<DeclarativeKeybinding>,
+    disabled: HashSet<(String, String)>,
+}
+
+impl Global for DeclarativeKeyRegistry {}
+
+impl DeclarativeKeyRegistry {
+    pub fn register(
+        &mut self,
+        ext_id: &str,
+        command: &str,
+        raw_key: &str,
+        when_global_key: Option<String>,
+        label: String,
+    ) -> anyhow::Result<()> {
+        let existing_for_ext = self.bindings.iter().filter(|b| b.ext_id == ext_id).count();
+        anyhow::ensure!(
+            existing_for_ext < MAX_EXT_KEYBINDINGS,
+            "extension `{ext_id}` exceeds {MAX_EXT_KEYBINDINGS} keybindings"
+        );
+        let normalized_key = irori_extensions::dx::lint::normalize_keybinding(raw_key)?;
+        if let Some(w) = &when_global_key {
+            anyhow::ensure!(
+                !w.starts_with("game.") && !w.starts_with("selected."),
+                "keybinding `when` must only read global extension data"
+            );
+        }
+        self.bindings.push(DeclarativeKeybinding {
+            ext_id: ext_id.to_owned(),
+            command: command.to_owned(),
+            normalized_key,
+            when_global_key,
+            label,
+        });
+        Ok(())
+    }
+
+    pub fn set_enabled(&mut self, ext_id: &str, command: &str, enabled: bool) {
+        let key = (ext_id.to_owned(), command.to_owned());
+        if enabled {
+            self.disabled.remove(&key);
+        } else {
+            self.disabled.insert(key);
+        }
+    }
+
+    pub fn bindings(&self) -> &[DeclarativeKeybinding] {
+        &self.bindings
+    }
+
+    /// Match a raw runtime keystroke (e.g. `"Ctrl+Shift+R"`), re-validating
+    /// normalization + reserved-shortcut rejection at keypress time and checking
+    /// optional global `when` truthiness against `global_ext_data`.
+    pub fn resolve_keypress(
+        &self,
+        raw_key: &str,
+        global_ext_data: &std::collections::BTreeMap<
+            String,
+            std::collections::BTreeMap<String, serde_json::Value>,
+        >,
+    ) -> Option<&DeclarativeKeybinding> {
+        let norm = irori_extensions::dx::lint::normalize_keybinding(raw_key).ok()?;
+        self.bindings.iter().find(|b| {
+            if b.normalized_key != norm
+                || self
+                    .disabled
+                    .contains(&(b.ext_id.clone(), b.command.clone()))
+            {
+                return false;
+            }
+            match &b.when_global_key {
+                None => true,
+                Some(k) => global_ext_data
+                    .get(&b.ext_id)
+                    .and_then(|m| m.get(k))
+                    .is_some_and(|v| match v {
+                        serde_json::Value::Bool(flag) => *flag,
+                        serde_json::Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+                        serde_json::Value::String(s) => !s.is_empty(),
+                        _ => false,
+                    }),
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod declarative_key_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn enforces_reserved_keys_toggle_and_global_when() {
+        let mut reg = DeclarativeKeyRegistry::default();
+        assert!(
+            reg.register("community.a", "bad", "ctrl+k", None, "Bad".into())
+                .is_err()
+        );
+        assert!(
+            reg.register(
+                "community.a",
+                "bad2",
+                "ctrl+alt+p",
+                Some("game.installed".into()),
+                "Bad".into()
+            )
+            .is_err()
+        );
+        reg.register(
+            "community.a",
+            "sync",
+            "Shift+Ctrl+Y",
+            Some("ready".into()),
+            "Sync".into(),
+        )
+        .unwrap();
+        let empty = BTreeMap::new();
+        assert!(reg.resolve_keypress("ctrl+shift+y", &empty).is_none());
+        let mut data = BTreeMap::new();
+        data.insert(
+            "community.a".into(),
+            BTreeMap::from([("ready".into(), serde_json::Value::Bool(true))]),
+        );
+        assert_eq!(
+            reg.resolve_keypress("ctrl+shift+y", &data)
+                .map(|b| b.command.as_str()),
+            Some("sync")
+        );
+        reg.set_enabled("community.a", "sync", false);
+        assert!(reg.resolve_keypress("ctrl+shift+y", &data).is_none());
+    }
+}

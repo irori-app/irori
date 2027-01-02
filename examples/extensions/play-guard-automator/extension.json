@@ -1,0 +1,38 @@
+{
+  "$schema": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "manifest_version": 1,
+  "api_version": "1",
+  "id": "community.play-guard-automator",
+  "name": "Play Guard Automator",
+  "version": "1.0.0",
+  "entry": "index.ts",
+  "events": [
+    "launch.before",
+    "game.started",
+    "game.exited"
+  ],
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "pause_downloads",
+        "label": {
+          "en": "Pause downloads while playing",
+          "pt_BR": "Pausar downloads ao jogar"
+        },
+        "target": "setting",
+        "control": {
+          "type": "toggle",
+          "default": true
+        }
+      }
+    ]
+  },
+  "permissions": {
+    "library_read": true,
+    "pre_launch_hook": true,
+    "game_events": true,
+    "downloads_read": true,
+    "downloads_control": true
+  }
+}

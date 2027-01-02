@@ -432,4 +432,96 @@ declare namespace irori {
     method: string,
     params?: Record<string, unknown>,
   ): Promise<TResult>;
+
+  // --- Unified 6-surface declarative UI, 18+ events, Data Bus, Peer RPC & Desktop DX ---
+
+  export type SurfaceKind = "page" | "widget" | "dialog" | "wizard" | "sheet" | "overlay";
+  export type SurfaceTone = "neutral" | "accent" | "success" | "warning" | "danger" | "muted";
+  export type SurfaceSize = "sm" | "md" | "lg";
+
+  export interface SurfaceBackgroundImage {
+    src: string;
+    fit?: "cover" | "contain" | "fill";
+    opacity?: number;
+    positionX?: number;
+    positionY?: number;
+  }
+
+  export interface SurfaceNode {
+    type:
+      | "layout" | "disclosure" | "stack" | "row" | "section" | "card" | "tabs" | "divider" | "spacer"
+      | "text" | "rich" | "image" | "video" | "icon" | "badge" | "kv" | "stat" | "banner" | "empty" | "progress"
+      | "list" | "table" | "gameGrid" | "externalGrid" | "chart" | "diff"
+      | "textInput" | "search" | "number" | "switch" | "select" | "segmented" | "checkbox"
+      | "folderPicker" | "filePicker" | "button" | "link";
+    id?: string;
+    [key: string]: unknown;
+  }
+
+  export type SurfaceEffect =
+    | { effect: "http"; requestId: string; method: string; url: string; headers?: Record<string, string>; body?: string; local?: boolean; redirect?: "follow" | "manual" }
+    | { effect: "pickFolder"; pickId: string; onResult: string }
+    | { effect: "pickFile"; pickId: string; filters?: string[]; onResult: string }
+    | { effect: "schedule"; delayMs: number; action: string }
+    | { effect: "startJob"; jobId: string; handler: string; args?: unknown }
+    | { effect: "toast"; message: string; tone?: SurfaceTone }
+    | { effect: "close" }
+    | { effect: "navigate"; route: string }
+    | { effect: "openMetadataEditor" | "openCovers" | "openGameSettings"; gameKey: string }
+    | { effect: "openSurface"; surface: string; args?: unknown }
+    | { effect: "authWebSignIn"; loginId: string; onComplete: string }
+    | { effect: "moveDir"; moveId: string; srcHandle: string; srcRel: string; destHandle: string; destName: string; onProgress?: string; onDone: string };
+
+  export interface SurfaceFrame {
+    version?: 1;
+    surface: { kind: SurfaceKind; title?: string; maxWidth?: number; width?: "narrow" | "normal" | "wide"; body?: SurfaceNode[]; footer?: SurfaceNode[]; actions?: SurfaceNode[]; steps?: Array<{ id: string; title: string; body?: SurfaceNode[]; footer?: SurfaceNode[] }>; currentStep?: number; dismissible?: boolean; onDismiss?: string };
+    state?: unknown;
+    effects?: SurfaceEffect[];
+  }
+
+  export type LifecycleEventName =
+    | "startup" | "shutdown" | "library.loaded" | "games.changed" | "game.status_changed"
+    | "game.installed" | "game.uninstalled" | "game.started" | "game.stopped" | "game.exited" | "game.updated"
+    | "session.recorded" | "achievement.unlocked" | "selection.changed" | "settings.changed"
+    | "uri" | "mode.changed" | "page.changed" | "view.changed" | "downloads.changed"
+    | "peer.data_changed" | "ext.topic";
+
+  export function on(event: LifecycleEventName, handler: (payload: unknown) => void | Promise<void>): void;
+
+  export namespace data {
+    function set(key: string, value: unknown): Promise<void>;
+    function setGame(gameKey: string, key: string, value: unknown): Promise<void>;
+    function setMany(entries: Record<string, Record<string, unknown>>, replace?: boolean): Promise<void>;
+    function publishList(key: string, gameKeys: string[]): Promise<void>;
+    function read(extension: string, key: string, gameKeys?: string[]): Promise<unknown>;
+  }
+
+  export namespace ui {
+    function confirm(opts: { title: string; message: string; confirmLabel?: string; danger?: boolean }): Promise<boolean>;
+    function prompt(opts: { title: string; message?: string; placeholder?: string; defaultValue?: string }): Promise<string | null>;
+    function choose(opts: { title: string; items: Array<{ id: string; label: string; subtitle?: string }> }): Promise<string | null>;
+    function copy(text: string, label?: string): Promise<boolean>;
+    function notify(opts: { title?: string; message: string; tone?: SurfaceTone; system?: boolean; action?: { label: string; command: string; args?: unknown } }): Promise<void>;
+    function openSurface(surface: string, args?: unknown): Promise<void>;
+    function view(): Promise<Record<string, unknown>>;
+    function setView(patch: Record<string, unknown>): Promise<boolean>;
+    function runAction(id: string): Promise<boolean>;
+    function navigate(route: string): Promise<boolean>;
+    function info(): Promise<{ version: string; language: string; mode: string; scheme: string; os: string; route: string }>;
+  }
+
+  export namespace ext {
+    function capabilities(extension: string): Promise<{ version: string; data: string[]; commands: string[] }>;
+    function run(extension: string, command: string, args?: unknown): Promise<unknown>;
+    function emit(topic: string, payload: unknown): Promise<void>;
+  }
+
+  export namespace html {
+    interface ParsedDocument {
+      text(selector: string): string;
+      attr(selector: string, name: string): string | null;
+      all(selector: string): ParsedDocument[];
+    }
+    function parse(markup: string): ParsedDocument;
+  }
 }

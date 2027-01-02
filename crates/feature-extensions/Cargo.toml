@@ -15,6 +15,7 @@ irori-extensions.workspace = true
 irori-packs.workspace = true
 irori-services.workspace = true
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-ui-widgets.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true

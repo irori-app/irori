@@ -103,6 +103,7 @@ pub fn render_scene(input: V2SceneInput, window: &mut Window, cx: &mut App) -> A
         },
         options: input.options.as_deref(),
         state: Some(&scene_state_snap),
+        ext_data: None,
     };
 
     let base_facts = VariantFacts {
@@ -233,10 +234,10 @@ fn render_node(
         KindV2::ExtensionSlot => render_extension_slot(compiled, ctx, window, cx),
         KindV2::Artwork => render_artwork(compiled, ctx, cx),
         KindV2::Logo => render_logo(ctx, cx),
-        KindV2::Title => render_title(ctx, cx),
+        KindV2::Title => render_title(compiled, ctx, cx),
         KindV2::Metadata => render_metadata(ctx, cx),
         KindV2::Actions => render_actions(compiled, ctx),
-        KindV2::Progress => render_progress(ctx, cx),
+        KindV2::Progress => render_progress(compiled, ctx, cx),
         KindV2::Button => render_button(compiled, ctx),
         KindV2::Clock => div()
             .text_sm()

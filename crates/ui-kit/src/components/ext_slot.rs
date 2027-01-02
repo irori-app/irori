@@ -5,6 +5,8 @@
 //! trees map onto [`ExtSlotWidget`] and render using Irori's native `Pill`,
 //! `SectionCard`, `CapsuleBtn`, and `cx.theme()` primitives.
 
+pub mod surface;
+
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;

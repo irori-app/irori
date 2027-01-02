@@ -11,7 +11,9 @@ use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, IntoElement as _, ObjectFit, ParentElement as _,
     SharedString, Styled as _, StyledImage as _, Window, div, px, relative, rems,
 };
-use irori_pack_scenes::v2::{CompiledNodeV2, GradientMask, PreparedV2, StateAction};
+use irori_pack_scenes::v2::{
+    CompiledNodeV2, GradientMask, PreparedV2, StateAction, expand_template,
+};
 use irori_settings_schema::settings::CoverShape;
 use irori_ui::components::GameCover;
 use irori_ui::i18n::t;
@@ -141,13 +143,22 @@ pub(super) fn render_logo(ctx: &RenderCtx<'_>, cx: &mut App) -> Div {
             .max_h(rems(7.0))
             .child(img.size_full().object_fit(ObjectFit::Contain));
     }
-    render_title(ctx, cx)
+    render_title_text(ctx, None, cx)
 }
 
-pub(super) fn render_title(ctx: &RenderCtx<'_>, cx: &App) -> Div {
-    let title = ctx
-        .focused_game
-        .map(|g| g.title.clone())
+pub(super) fn render_title(compiled: &CompiledNodeV2, ctx: &RenderCtx<'_>, cx: &App) -> Div {
+    let custom = compiled
+        .node
+        .label
+        .as_deref()
+        .map(|tpl| expand_template(tpl, ctx.eval_ctx))
+        .filter(|s| !s.trim().is_empty());
+    render_title_text(ctx, custom, cx)
+}
+
+fn render_title_text(ctx: &RenderCtx<'_>, custom: Option<String>, cx: &App) -> Div {
+    let title = custom
+        .or_else(|| ctx.focused_game.map(|g| g.title.clone()))
         .unwrap_or_else(|| t("addons.widgets.empty").to_string());
     div()
         .min_w_0()
@@ -251,26 +262,37 @@ pub(super) fn render_actions(compiled: &CompiledNodeV2, ctx: &RenderCtx<'_>) -> 
     row
 }
 
-pub(super) fn render_progress(ctx: &RenderCtx<'_>, cx: &App) -> Div {
-    let Some(pct) = ctx.eval_ctx.game.and_then(|g| g.achievements_pct) else {
-        return div();
+pub(super) fn render_progress(compiled: &CompiledNodeV2, ctx: &RenderCtx<'_>, cx: &App) -> Div {
+    let raw = if let Some(field) = compiled.source_field.as_ref() {
+        let Some(v) = ctx.eval_ctx.resolve(field).as_f64() else {
+            return div();
+        };
+        if (0.0..=1.0).contains(&v) {
+            v as f32
+        } else {
+            (v as f32 / 100.0).clamp(0.0, 1.0)
+        }
+    } else {
+        let Some(pct) = ctx.eval_ctx.game.and_then(|g| g.achievements_pct) else {
+            return div();
+        };
+        (f32::from(pct) / 100.0).clamp(0.0, 1.0)
     };
-    let frac = (f32::from(pct) / 100.0).clamp(0.0, 1.0);
     div()
         .h(rems(0.35))
         .w_full()
         .rounded_full()
         .overflow_hidden()
         .bg(cx.theme().foreground.opacity(0.12))
-        .child(div().h_full().w(relative(frac)).bg(cx.theme().primary))
+        .child(div().h_full().w(relative(raw)).bg(cx.theme().primary))
 }
 
 pub(super) fn render_button(compiled: &CompiledNodeV2, ctx: &RenderCtx<'_>) -> Div {
     let label = compiled
         .node
         .label
-        .clone()
-        .map(SharedString::from)
+        .as_deref()
+        .map(|tpl| SharedString::from(expand_template(tpl, ctx.eval_ctx)))
         .unwrap_or_else(|| SharedString::from(compiled.node.id.clone()));
     let action = compiled.node.on_press.clone();
     let state = ctx.state.clone();
