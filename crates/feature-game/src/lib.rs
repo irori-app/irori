@@ -33,7 +33,6 @@ mod i18n;
 mod import_installers;
 mod install;
 mod launch_options;
-mod links;
 mod load;
 mod logs;
 mod manage;
@@ -71,8 +70,8 @@ pub use install::{
     open_modify_sheet,
 };
 pub use irori_services::troubleshoot::{LaunchHint, game_output_start, launch_hints};
+pub use irori_ui_dialogs::links::open_links_dialog;
 pub use launch_options::open_launch_options_dialog;
-pub use links::open_links_dialog;
 pub use logs::{LineLevel, LogTail, LogViewer, open_diagnostics, parse_tail};
 pub use manage::{
     ImportForm, UninstallOptions, open_cancel_download_dialog, open_import_dialog,

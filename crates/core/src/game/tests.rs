@@ -323,6 +323,28 @@ fn preview_audio_main_track_round_trips_sanitizes_and_clears_on_audio_change() {
 }
 
 #[test]
+fn manual_path_round_trips_and_omits_when_none() {
+    let mut o = GameOverrides::default();
+    assert!(!serde_json::to_string(&o).unwrap().contains("manual_path"));
+    o.manual_path = Some("/games/doom/manual.pdf".into());
+    assert!(!o.is_empty());
+    let json = serde_json::to_string(&o).unwrap();
+    let back: GameOverrides = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, o);
+
+    let mut extra = ExtraInfo::default();
+    assert!(
+        !serde_json::to_string(&extra)
+            .unwrap()
+            .contains("manual_path")
+    );
+    extra.manual_path = Some("/exo/Manuals/DOOM.pdf".into());
+    let ejson = serde_json::to_string(&extra).unwrap();
+    let eback: ExtraInfo = serde_json::from_str(&ejson).unwrap();
+    assert_eq!(eback, extra);
+}
+
+#[test]
 fn partial_list_checks_every_entry() {
     assert!(!Achievement::partial_list(&[]));
     let complete = vec![Achievement::default(), Achievement::default()];

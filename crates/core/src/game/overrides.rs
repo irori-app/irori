@@ -111,6 +111,9 @@ pub struct GameOverrides {
     /// Local theme music chosen by the user (never synced across devices).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_audio: Option<String>,
+    /// Local game manual chosen by the user (never synced across devices).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_path: Option<String>,
     /// Filename of the track to play first when `preview_audio` is a folder
     /// (local-only, never synced across devices).
     #[serde(default, skip_serializing_if = "Option::is_none")]

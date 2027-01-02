@@ -186,6 +186,7 @@ impl GamePage {
         if game.is_installed && self.setup.is_none() {
             self.setup = irori_ui::hooks::game_setup(self.id.clone(), window, cx);
         }
+        self.load_manuals(window, cx);
         if !game.is_installed {
             self.launch_options.clear();
             self.selected_option = None;
@@ -242,6 +243,44 @@ impl GamePage {
                 this.bundled_redists = bundled_redists;
                 this.set_launch_options(options, window, cx);
             },
+            window,
+            cx,
+        );
+    }
+
+    /// Discover local/eXo/GOG/ScreenScraper/custom manuals off the UI thread.
+    pub(super) fn load_manuals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        let id = self.id.clone();
+        let extra_manual = self.extra.ready().and_then(|e| e.manual_path.clone());
+        let task = irori_ui::state::run_infallible(cx, async move {
+            b.metadata.discover_manuals(&id, extra_manual).await
+        });
+        self.spawn_task(
+            task,
+            |this, found, _, _| {
+                if let Some(discovery) = found {
+                    this.manuals = discovery;
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// 1-click manual action: open directly when 1 manual exists, else open picker modal.
+    pub(super) fn open_manuals(&self, window: &mut Window, cx: &mut App) {
+        if self.manuals.entries.len() == 1
+            && let Some(only) = self.manuals.entries.first().cloned()
+        {
+            irori_ui_dialogs::manuals::open_manual_entry(only, window, cx);
+            return;
+        }
+        let extra_manual = self.extra.ready().and_then(|e| e.manual_path.clone());
+        irori_ui_dialogs::manuals::open_manuals_dialog_with(
+            self.id.clone(),
+            Some(self.manuals.clone()),
+            extra_manual,
             window,
             cx,
         );

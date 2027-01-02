@@ -854,3 +854,33 @@ fn bulk_snapshot_restores_metadata_overrides() {
         Some("Valve")
     );
 }
+
+#[test]
+fn set_manual_path_persists_and_survives_set_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
+    let svc = UserDataService::load(irori_core::EventBus::new());
+    let id = GameId::new(irori_core::Runner::Gog, "manual_test_1");
+
+    svc.set_manual_path(&id, Some("  /games/manual.pdf  ".into()));
+    assert_eq!(
+        svc.snapshot().overrides[&id.key()].manual_path.as_deref(),
+        Some("/games/manual.pdf")
+    );
+
+    // Replacing display overrides must preserve manual_path.
+    svc.set_overrides(
+        &id,
+        GameOverrides {
+            title: Some("Renamed".into()),
+            ..Default::default()
+        },
+    );
+    let after = svc.snapshot().overrides[&id.key()].clone();
+    assert_eq!(after.title.as_deref(), Some("Renamed"));
+    assert_eq!(after.manual_path.as_deref(), Some("/games/manual.pdf"));
+
+    // Clearing with whitespace removes manual_path cleanly.
+    svc.set_manual_path(&id, Some("   ".into()));
+    assert_eq!(svc.snapshot().overrides[&id.key()].manual_path, None);
+}

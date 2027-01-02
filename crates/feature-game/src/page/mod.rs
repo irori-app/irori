@@ -1,13 +1,6 @@
 //! The game page (`Route::Game`), over the game's art blurred across the
-//! whole page: the title and a details line, then three columns: the cover
-//! with the primary action, tools, rating and quick facts; the screenshots,
-//! tabs, play history and related games; and the details table. Narrower
-//! pages fold the details under the play history, then stack everything. A
-//! slim bar keeps the primary action in reach once it scrolls away.
-//!
-//! The library shows the same page without leaving the library
-//! ([`GamePage::embedded`]): whole beside its Focus view's covers, or as a
-//! summary in the grid's drawer (`drawer`).
+//! whole page. The library shows the same page without leaving the library
+//! ([`GamePage::embedded`]): beside Focus covers or in the grid's drawer.
 
 mod about_card;
 mod achievements;
@@ -265,6 +258,7 @@ pub struct GamePage {
     needs_prepare: bool,
     bundled_redists: Vec<irori_services::troubleshoot::BundledRedist>,
     bundled_dismissed: bool,
+    manuals: irori_services::manuals::ManualDiscovery,
     install_display: prepare_strip::InstallDisplayCache,
     install_display_gen: u64,
     scroll: ScrollHandle,
@@ -443,11 +437,10 @@ impl GamePage {
             id.runner == irori_core::Runner::Emulation && backend(cx).metadata.launchbox_pc_ready();
         let news_video = cx.new(irori_ui_dialogs::rich_text::NewsVideoHost::new);
         subscriptions.push(cx.observe(&news_video, |_, _, cx| cx.notify()));
-        let pending_tab = if panel.is_none() {
-            info::take_pending_tab(&id, cx)
-        } else {
-            None
-        };
+        let pending_tab = panel
+            .is_none()
+            .then(|| info::take_pending_tab(&id, cx))
+            .flatten();
         let image_cache = shared_cache
             .unwrap_or_else(|| LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx));
         if panel == Some(GamePanel::Drawer) {
@@ -512,6 +505,7 @@ impl GamePage {
             needs_prepare: false,
             bundled_redists: Vec::new(),
             bundled_dismissed: false,
+            manuals: Default::default(),
             install_display,
             install_display_gen: 0,
             scroll: ScrollHandle::new(),
@@ -668,6 +662,7 @@ impl GamePage {
                 this.about_height.set(None);
                 this.refresh_pc_check();
                 this.sync_trailer(Some(window), cx);
+                this.load_manuals(window, cx);
             },
             window,
             cx,
@@ -721,6 +716,7 @@ impl GamePage {
         self.sync_install_state(previous.as_deref(), first, window, cx);
         self.load_install_display_cache(window, cx);
         self.sync_local_media(window, cx);
+        self.load_manuals(window, cx);
         cx.notify();
     }
 

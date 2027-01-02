@@ -419,6 +419,7 @@ fn parse_game(jeu: &Value) -> GameRecord {
             wheel: pick_media(medias, "wheel"),
             fanart: pick_media(medias, "fanart"),
             screenshot: pick_media(medias, "ss"),
+            manual: pick_media(medias, "manuel"),
         },
     }
 }

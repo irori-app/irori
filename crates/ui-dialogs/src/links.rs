@@ -4,6 +4,8 @@
 //! (`UserDataService::set_links`) and travel with sync; the page's Links row
 //! opens them through `irori_ui::web_url`.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
@@ -14,16 +16,17 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div,
 };
 use irori_core::{GameId, GameLink};
-use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, close_modal_button, modal_footer};
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, close_modal_button, modal_footer, muted_xs,
+    open_modal_shell,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::ops::{muted_xs, open_entity_modal, title_of};
-
 /// The user's own links of `id`, as the library knows them.
-pub(crate) fn of(id: &GameId, cx: &App) -> Vec<GameLink> {
+pub fn of(id: &GameId, cx: &App) -> Vec<GameLink> {
     models(cx)
         .library
         .read(cx)
@@ -36,13 +39,18 @@ pub(crate) fn of(id: &GameId, cx: &App) -> Vec<GameLink> {
 
 /// Open "Links…" for `id`.
 pub fn open_links_dialog(id: GameId, window: &mut Window, cx: &mut App) {
-    crate::i18n::register();
-    let title = title_of(&id, cx);
+    let title = backend(cx)
+        .game(&id)
+        .map(|g| g.title.clone())
+        .unwrap_or_else(|| id.app_name.to_string());
     let dialog = cx.new(|cx| LinksDialog::new(id, window, cx));
-    open_entity_modal(
-        t_args("game.links.dialog_title", &[("title", &title)]),
-        32.0,
-        dialog,
+    open_modal_shell(
+        ModalShellSpec::new(
+            t_args("game.links.dialog_title", &[("title", &title)]),
+            32.0,
+        ),
+        Rc::new(move |_, _| dialog.clone().into_any_element()),
+        None,
         window,
         cx,
     );
@@ -122,13 +130,15 @@ impl LinksDialog {
                 .map_err(anyhow::Error::from)
         });
         cx.spawn_in(window, async move |_, cx| {
-            if let Err(e) = task.await {
-                let _ = cx.update(|window, cx| {
+            if let Err(e) = task.await
+                && let Err(err) = cx.update(|window, cx| {
                     window.push_notification(
                         Notification::error(format!("{e:#}")).title(t("game.links.failed")),
                         cx,
                     )
-                });
+                })
+            {
+                tracing::debug!("links dialog closed before save error toast: {err:#}");
             }
         })
         .detach();

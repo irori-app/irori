@@ -161,6 +161,14 @@ impl MetadataService {
             info.screenshots.push(p.to_string_lossy().into_owned());
             filled = true;
         }
+        if info.manual_path.is_none()
+            && let Some(rel) = entry.manual.as_deref()
+            && let Some(p) = ss_store::resolve_rel(rel)
+            && p.is_file()
+        {
+            info.manual_path = Some(p.to_string_lossy().into_owned());
+            filled = true;
+        }
         if filled {
             append_source(&mut info.details_from, "ScreenScraper");
         }

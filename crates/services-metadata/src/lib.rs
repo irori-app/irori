@@ -15,6 +15,7 @@ pub mod launchbox_details;
 pub mod launchbox_pc;
 pub mod logo_art;
 pub mod lutris;
+pub mod manuals;
 pub mod media;
 pub mod other_launchers;
 pub mod program_icons;

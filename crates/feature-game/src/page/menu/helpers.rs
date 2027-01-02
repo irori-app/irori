@@ -224,7 +224,13 @@ pub(super) fn push_common_edit_items(
         include_links,
         "game.menu.links",
         IconName::ExternalLink,
-        crate::links::open_links_dialog,
+        irori_ui_dialogs::links::open_links_dialog,
+    );
+    b.push_owned(
+        true,
+        "game.menu.manual",
+        IconName::BookOpen,
+        irori_ui_dialogs::manuals::open_manuals_dialog,
     );
     b.push_owned(
         !matches!(id.runner, Runner::Steam | Runner::Emulation),
