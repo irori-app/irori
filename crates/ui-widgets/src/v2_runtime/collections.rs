@@ -20,9 +20,81 @@ use irori_ui::nav::{Route, navigate};
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::render::RenderCtx;
-use super::{V2SceneInput, orbit_window};
+use super::{V2RuntimeState, V2SceneInput, orbit_window};
 
 const RAIL_VISIBLE_COUNT: usize = 16;
+
+fn query(compiled: &CompiledNodeV2, ctx: &RenderCtx<'_>, cx: &mut App) -> Arc<[Arc<GameInfo>]> {
+    ctx.state.update(cx, |s, _| {
+        s.cached_query(
+            &compiled.node.id,
+            &ctx.input.games,
+            compiled.node.query.as_ref(),
+            ctx.user_data,
+        )
+    })
+}
+
+enum Activation {
+    Grid,
+    Rail,
+    Orbit { center: bool },
+}
+
+fn activate(
+    input: &V2SceneInput,
+    state: Option<&gpui_kit::Entity<V2RuntimeState>>,
+) -> impl Fn(Activation, usize, &Arc<GameInfo>, &mut Window, &mut App) + Clone + use<> {
+    let state = state.cloned();
+    let select = input.on_select.clone();
+    let open = input.on_open_game.clone();
+    move |mode, idx, game, w, cx| {
+        let id = game.id();
+        let open_now = match mode {
+            Activation::Grid | Activation::Orbit { center: true } => true,
+            Activation::Orbit { center: false } => false,
+            Activation::Rail => state
+                .as_ref()
+                .is_some_and(|s| s.read(cx).selected_id.as_ref() == Some(&id)),
+        };
+        if !matches!(mode, Activation::Orbit { center: true }) {
+            if let Some(state) = &state {
+                state.update(cx, |s, cx| {
+                    s.focused_index = idx;
+                    s.selected_id = Some(id.clone());
+                    cx.notify();
+                });
+            }
+            if let Some(cb) = &select {
+                cb(game.clone(), w, cx);
+            }
+        }
+        if open_now {
+            if let Some(cb) = &open {
+                cb(id, w, cx);
+            } else {
+                navigate(Route::Game(id), cx);
+            }
+        }
+    }
+}
+
+fn portrait(game: &Arc<GameInfo>, width: f32, height: f32) -> GameCover {
+    GameCover::new(game.clone())
+        .width(rems(width))
+        .height(rems(height))
+        .shape(CoverShape::Portrait)
+}
+
+fn title(game: &GameInfo) -> Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .truncate()
+        .text_xs()
+        .font_semibold()
+        .child(game.title.clone())
+}
 
 pub(super) fn render_collection_surface(
     compiled: &CompiledNodeV2,
@@ -47,14 +119,7 @@ pub(super) fn render_collection_surface(
             .min_h_0()
             .child(native(window, cx));
     }
-    let slice = ctx.state.update(cx, |s, _| {
-        s.cached_query(
-            &compiled.node.id,
-            &ctx.input.games,
-            compiled.node.query.as_ref(),
-            ctx.user_data,
-        )
-    });
+    let slice = query(compiled, ctx, cx);
     render_fallback_grid(&compiled.node.id, &slice, ctx.input, window, cx)
 }
 
@@ -72,8 +137,7 @@ pub(super) fn render_fallback_grid(
             1usize
         });
     let cols = *columns.read(cx);
-    let on_open = input.on_open_game.clone();
-    let on_select = input.on_select.clone();
+    let click = activate(input, None);
     let games = games.clone();
     let measure = canvas(
         move |bounds, w, cx| {
@@ -102,10 +166,8 @@ pub(super) fn render_fallback_grid(
                     let mut wrap = h_flex().gap(rems(0.75)).p(rems(0.5)).w_full();
                     for idx in index * cols..((index + 1) * cols).min(games.len()) {
                         let g = &games[idx];
-                        let on_open = on_open.clone();
-                        let on_select = on_select.clone();
-                        let game_ref = Arc::clone(g);
-                        let game_id = g.id();
+                        let click = click.clone();
+                        let game = g.clone();
                         let card = v_flex()
                             .id(SharedString::from(format!("v2-grid-{id}-{idx}")))
                             .keyboard_focusable(cx)
@@ -117,31 +179,9 @@ pub(super) fn render_fallback_grid(
                             .rounded_md()
                             .p_1()
                             .hover(|s| s.bg(cx.theme().primary.opacity(0.12)))
-                            .child(
-                                GameCover::new(Arc::clone(g))
-                                    .width(rems(7.5))
-                                    .height(rems(10.5))
-                                    .shape(CoverShape::Portrait),
-                            )
-                            .child(
-                                div()
-                                    .w_full()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(g.title.clone()),
-                            )
-                            .on_click(move |_, w, cx| {
-                                if let Some(cb) = &on_select {
-                                    cb(Arc::clone(&game_ref), w, cx);
-                                }
-                                if let Some(cb) = &on_open {
-                                    cb(game_id.clone(), w, cx);
-                                } else {
-                                    navigate(Route::Game(game_id.clone()), cx);
-                                }
-                            });
+                            .child(portrait(g, 7.5, 10.5))
+                            .child(title(g))
+                            .on_click(move |_, w, cx| click(Activation::Grid, idx, &game, w, cx));
                         wrap = wrap.child(card);
                     }
                     wrap
@@ -164,14 +204,7 @@ pub(super) fn render_virtual_rail(
     ctx: &mut RenderCtx<'_>,
     cx: &mut App,
 ) -> Div {
-    let slice = ctx.state.update(cx, |s, _| {
-        s.cached_query(
-            &compiled.node.id,
-            &ctx.input.games,
-            compiled.node.query.as_ref(),
-            ctx.user_data,
-        )
-    });
+    let slice = query(compiled, ctx, cx);
     let total = slice.len();
     let offset = ctx
         .state
@@ -185,16 +218,14 @@ pub(super) fn render_virtual_rail(
     let accent = cx.theme().primary;
 
     let mut strip = h_flex().gap(rems(0.75)).items_center().min_w_0().flex_1();
+    let click = activate(ctx.input, Some(ctx.state));
     for idx in offset..end {
         let Some(g) = slice.get(idx) else {
             continue;
         };
         let selected = ctx.focused_game.is_some_and(|fg| fg.id() == g.id());
-        let state = ctx.state.clone();
-        let on_select = ctx.input.on_select.clone();
-        let on_open = ctx.input.on_open_game.clone();
-        let game_ref = Arc::clone(g);
-        let game_id = g.id();
+        let click = click.clone();
+        let game = g.clone();
         let tile = v_flex()
             .id(SharedString::from(format!(
                 "v2-rail-{}-{idx}",
@@ -216,83 +247,30 @@ pub(super) fn render_virtual_rail(
                 accent.opacity(0.0)
             })
             .hover(move |s| s.border_color(accent.opacity(0.7)))
-            .child(
-                GameCover::new(Arc::clone(g))
-                    .width(rems(7.0))
-                    .height(rems(9.5))
-                    .shape(CoverShape::Portrait),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .font_semibold()
-                    .child(g.title.clone()),
-            )
-            .on_click(move |_, w, cx| {
-                let already = state
-                    .read(cx)
-                    .selected_id
-                    .as_ref()
-                    .is_some_and(|id| *id == game_id);
-                state.update(cx, |s, cx| {
-                    s.focused_index = idx;
-                    s.selected_id = Some(game_id.clone());
-                    cx.notify();
-                });
-                if let Some(cb) = &on_select {
-                    cb(Arc::clone(&game_ref), w, cx);
-                }
-                if already {
-                    if let Some(cb) = &on_open {
-                        cb(game_id.clone(), w, cx);
-                    } else {
-                        navigate(Route::Game(game_id.clone()), cx);
-                    }
-                }
-            });
+            .child(portrait(g, 7.0, 9.5))
+            .child(title(g))
+            .on_click(move |_, w, cx| click(Activation::Rail, idx, &game, w, cx));
         strip = strip.child(tile);
     }
 
     let mut bar = h_flex().w_full().min_w_0().items_center().gap_2();
     if total > RAIL_VISIBLE_COUNT {
-        let state_prev = ctx.state.clone();
-        let id_prev = compiled.node.id.clone();
-        let state_next = ctx.state.clone();
-        let id_next = compiled.node.id.clone();
-        bar = bar
-            .child(step_button(
-                format!("v2-rail-prev-{}", compiled.node.id),
-                "‹",
-                t("ui.collections.previous"),
-                cx,
-                move |_, _, cx| {
-                    state_prev.update(cx, |s, cx| {
-                        let cur = s.rail_offsets.get(&id_prev).copied().unwrap_or(0);
-                        s.rail_offsets
-                            .insert(id_prev.clone(), cur.saturating_sub(4));
-                        cx.notify();
-                    });
-                },
-            ))
-            .child(strip)
-            .child(step_button(
-                format!("v2-rail-next-{}", compiled.node.id),
-                "›",
-                t("ui.collections.next"),
-                cx,
-                move |_, _, cx| {
-                    state_next.update(cx, |s, cx| {
-                        let cur = s.rail_offsets.get(&id_next).copied().unwrap_or(0);
-                        let max_off = total.saturating_sub(RAIL_VISIBLE_COUNT);
-                        s.rail_offsets
-                            .insert(id_next.clone(), (cur + 4).min(max_off));
-                        cx.notify();
-                    });
-                },
-            ));
+        let step = |next| {
+            let state = ctx.state.clone();
+            let id = compiled.node.id.clone();
+            step_button("rail", &compiled.node.id, next, cx, move |_, _, cx| {
+                state.update(cx, |s, cx| {
+                    let offset = s.rail_offsets.entry(id.clone()).or_default();
+                    *offset = if next {
+                        (*offset + 4).min(total - RAIL_VISIBLE_COUNT)
+                    } else {
+                        offset.saturating_sub(4)
+                    };
+                    cx.notify();
+                });
+            })
+        };
+        bar = bar.child(step(false)).child(strip).child(step(true));
     } else {
         bar = bar.child(strip);
     }
@@ -304,14 +282,7 @@ pub(super) fn render_virtual_orbit(
     ctx: &mut RenderCtx<'_>,
     cx: &mut App,
 ) -> Div {
-    let slice = ctx.state.update(cx, |s, _| {
-        s.cached_query(
-            &compiled.node.id,
-            &ctx.input.games,
-            compiled.node.query.as_ref(),
-            ctx.user_data,
-        )
-    });
+    let slice = query(compiled, ctx, cx);
     let total = slice.len();
     let cfg = compiled.node.orbit.unwrap_or_default();
     let focused = ctx.state.read(cx).focused_index % total.max(1);
@@ -326,6 +297,7 @@ pub(super) fn render_virtual_orbit(
         .gap(rems(0.65))
         .overflow_hidden();
 
+    let click = activate(ctx.input, Some(ctx.state));
     for (idx, step) in slots {
         let Some(g) = slice.get(idx) else {
             continue;
@@ -338,11 +310,8 @@ pub(super) fn render_virtual_orbit(
         };
         let cw = cfg.card_width_rem * scale;
         let ch = cfg.card_height_rem * scale;
-        let state = ctx.state.clone();
-        let on_select = ctx.input.on_select.clone();
-        let on_open = ctx.input.on_open_game.clone();
-        let game_ref = Arc::clone(g);
-        let game_id = g.id();
+        let click = click.clone();
+        let game = g.clone();
 
         let card = div()
             .id(SharedString::from(format!(
@@ -369,67 +338,42 @@ pub(super) fn render_virtual_orbit(
             } else {
                 (1.0 - dist * 0.14).clamp(0.45, 0.88)
             })
-            .child(
-                GameCover::new(Arc::clone(g))
-                    .width(rems(cw))
-                    .height(rems(ch))
-                    .shape(CoverShape::Portrait),
-            )
+            .child(portrait(g, cw, ch))
             .on_click(move |_, w, cx| {
-                if step == 0 {
-                    if let Some(cb) = &on_open {
-                        cb(game_id.clone(), w, cx);
-                    } else {
-                        navigate(Route::Game(game_id.clone()), cx);
-                    }
-                } else {
-                    state.update(cx, |s, cx| {
-                        s.focused_index = idx;
-                        s.selected_id = Some(game_id.clone());
-                        cx.notify();
-                    });
-                    if let Some(cb) = &on_select {
-                        cb(Arc::clone(&game_ref), w, cx);
-                    }
-                }
+                click(Activation::Orbit { center: step == 0 }, idx, &game, w, cx)
             });
         row = row.child(card);
     }
 
-    let state_wheel = ctx.state.clone();
-    let slice_wheel = Arc::clone(&slice);
-    let on_select_wheel = ctx.input.on_select.clone();
-    let state_prev = ctx.state.clone();
-    let slice_prev = Arc::clone(&slice);
-    let on_select_prev = ctx.input.on_select.clone();
-    let state_next = ctx.state.clone();
-    let slice_next = slice;
-    let on_select_next = ctx.input.on_select.clone();
-
+    let state = ctx.state.clone();
+    let select = ctx.input.on_select.clone();
+    let advance = move |next: bool, w: &mut Window, cx: &mut App| {
+        if total == 0 {
+            return;
+        }
+        let game = state.update(cx, |s, cx| {
+            let delta = if next { 1 } else { total - 1 };
+            s.focused_index = (s.focused_index + delta) % total;
+            let game = slice[s.focused_index].clone();
+            s.selected_id = Some(game.id());
+            cx.notify();
+            game
+        });
+        if let Some(cb) = &select {
+            cb(game, w, cx);
+        }
+    };
+    let step = |next| {
+        let advance = advance.clone();
+        step_button("orbit", &compiled.node.id, next, cx, move |_, w, cx| {
+            advance(next, w, cx)
+        })
+    };
     let controls = h_flex()
         .items_center()
         .justify_center()
         .gap_3()
-        .child(step_button(
-            format!("v2-orbit-prev-{}", compiled.node.id),
-            "‹",
-            t("ui.collections.previous"),
-            cx,
-            move |_, w, cx| {
-                if total > 0 {
-                    let picked = state_prev.update(cx, |s, cx| {
-                        s.focused_index = (s.focused_index + total - 1) % total;
-                        let g = slice_prev.get(s.focused_index).cloned();
-                        s.selected_id = g.as_ref().map(|x| x.id());
-                        cx.notify();
-                        g
-                    });
-                    if let (Some(cb), Some(g)) = (&on_select_prev, picked) {
-                        cb(g, w, cx);
-                    }
-                }
-            },
-        ))
+        .child(step(false))
         .child(
             div()
                 .text_xs()
@@ -439,26 +383,7 @@ pub(super) fn render_virtual_orbit(
                     if total == 0 { 0 } else { focused + 1 }
                 )),
         )
-        .child(step_button(
-            format!("v2-orbit-next-{}", compiled.node.id),
-            "›",
-            t("ui.collections.next"),
-            cx,
-            move |_, w, cx| {
-                if total > 0 {
-                    let picked = state_next.update(cx, |s, cx| {
-                        s.focused_index = (s.focused_index + 1) % total;
-                        let g = slice_next.get(s.focused_index).cloned();
-                        s.selected_id = g.as_ref().map(|x| x.id());
-                        cx.notify();
-                        g
-                    });
-                    if let (Some(cb), Some(g)) = (&on_select_next, picked) {
-                        cb(g, w, cx);
-                    }
-                }
-            },
-        ));
+        .child(step(true));
 
     v_flex()
         .w_full()
@@ -472,21 +397,7 @@ pub(super) fn render_virtual_orbit(
             let d = e.delta.pixel_delta(w.line_height());
             let delta = if d.y.abs() > d.x.abs() { d.y } else { d.x };
             if f32::from(delta).abs() > 0.5 {
-                let left = f32::from(delta) > 0.0;
-                let picked = state_wheel.update(cx, |s, cx| {
-                    s.focused_index = if left {
-                        (s.focused_index + total - 1) % total
-                    } else {
-                        (s.focused_index + 1) % total
-                    };
-                    let g = slice_wheel.get(s.focused_index).cloned();
-                    s.selected_id = g.as_ref().map(|x| x.id());
-                    cx.notify();
-                    g
-                });
-                if let (Some(cb), Some(g)) = (&on_select_wheel, picked) {
-                    cb(g, w, cx);
-                }
+                advance(f32::from(delta) < 0.0, w, cx);
                 cx.stop_propagation();
             }
         })
@@ -495,12 +406,18 @@ pub(super) fn render_virtual_orbit(
 }
 
 fn step_button(
-    id: String,
-    glyph: &'static str,
-    aria: SharedString,
+    kind: &str,
+    node: &str,
+    next: bool,
     cx: &App,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let (direction, glyph, aria) = if next {
+        ("next", "›", t("ui.collections.next"))
+    } else {
+        ("prev", "‹", t("ui.collections.previous"))
+    };
+    let id = format!("v2-{kind}-{direction}-{node}");
     let accent = cx.theme().primary;
     div()
         .id(SharedString::from(id))

@@ -154,8 +154,15 @@ fn chip<T: Copy + 'static>(
     send: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
-    let id = id.into();
-    let text = text.into();
+    chip_surface(id.into(), text.into(), selected, cx).on_click(move |_, w, cx| send(action, w, cx))
+}
+
+fn chip_surface(
+    id: SharedString,
+    text: SharedString,
+    selected: bool,
+    cx: &App,
+) -> gpui_kit::Stateful<Div> {
     let accent = cx.theme().primary;
     div()
         .id(id.clone())
@@ -178,7 +185,27 @@ fn chip<T: Copy + 'static>(
         })
         .hover(move |s| s.bg(accent.opacity(0.25)))
         .child(text)
-        .on_click(move |_, w, cx| send(action, w, cx))
+}
+
+fn stepper(
+    id: &str,
+    label: String,
+    action: impl Fn(i8) -> Change,
+    send: impl Dispatch,
+    cx: &App,
+) -> Div {
+    let mut field = h_flex().items_center().gap_1().child(label);
+    for (step, glyph) in [(-1, "−"), (1, "+")] {
+        field = field.child(chip(
+            format!("{id}-{step}"),
+            glyph,
+            false,
+            action(step),
+            send.clone(),
+            cx,
+        ));
+    }
+    field
 }
 fn row() -> Div {
     h_flex().w_full().flex_wrap().items_center().gap_1()
@@ -354,23 +381,17 @@ impl Designer {
         }
         let mut values = row();
         for (i, name) in ["X", "Y", "↔", "↕"].into_iter().enumerate() {
-            let mut field = h_flex()
-                .items_center()
-                .gap_1()
-                .child(format!("{name} {}%", stage.panes[&k][i]));
-            for sign in [-1, 1] {
-                let mut delta = [0; 4];
-                delta[i] = sign * if self.snap { 5 } else { 1 };
-                field = field.child(chip(
-                    format!("axis-{i}-{sign}"),
-                    if sign > 0 { "+" } else { "−" },
-                    false,
-                    Change::Transform(k, delta),
-                    send.clone(),
-                    cx,
-                ));
-            }
-            values = values.child(field);
+            values = values.child(stepper(
+                &format!("axis-{i}"),
+                format!("{name} {}%", stage.panes[&k][i]),
+                |sign| {
+                    let mut delta = [0; 4];
+                    delta[i] = i16::from(sign) * if self.snap { 5 } else { 1 };
+                    Change::Transform(k, delta)
+                },
+                send.clone(),
+                cx,
+            ));
         }
         v_flex()
             .w_full()

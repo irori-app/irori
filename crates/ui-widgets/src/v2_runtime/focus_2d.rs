@@ -142,35 +142,24 @@ pub(crate) fn resolve_2d_neighbor(
         let dx = cand.rect.cx() - cur.rect.cx();
         let dy = cand.rect.cy() - cur.rect.cy();
         let (primary, perp, overlaps_ortho) = match dir {
-            FocusDir::Up => {
-                if dy >= -EPS {
-                    continue;
-                }
-                let ov = cand.rect.right() > cur.rect.x && cand.rect.x < cur.rect.right();
-                (-dy, dx.abs(), ov)
-            }
-            FocusDir::Down => {
-                if dy <= EPS {
-                    continue;
-                }
-                let ov = cand.rect.right() > cur.rect.x && cand.rect.x < cur.rect.right();
-                (dy, dx.abs(), ov)
-            }
-            FocusDir::Left => {
-                if dx >= -EPS {
-                    continue;
-                }
-                let ov = cand.rect.bottom() > cur.rect.y && cand.rect.y < cur.rect.bottom();
-                (-dx, dy.abs(), ov)
-            }
-            FocusDir::Right => {
-                if dx <= EPS {
-                    continue;
-                }
-                let ov = cand.rect.bottom() > cur.rect.y && cand.rect.y < cur.rect.bottom();
-                (dx, dy.abs(), ov)
-            }
+            FocusDir::Up | FocusDir::Down => (
+                if matches!(dir, FocusDir::Up) { -dy } else { dy },
+                dx.abs(),
+                cand.rect.right() > cur.rect.x && cand.rect.x < cur.rect.right(),
+            ),
+            FocusDir::Left | FocusDir::Right => (
+                if matches!(dir, FocusDir::Left) {
+                    -dx
+                } else {
+                    dx
+                },
+                dy.abs(),
+                cand.rect.bottom() > cur.rect.y && cand.rect.y < cur.rect.bottom(),
+            ),
         };
+        if primary <= EPS {
+            continue;
+        }
         let ortho_weight = if overlaps_ortho { 0.8 } else { 2.5 };
         let score = primary + perp * ortho_weight;
         let is_better = match best {

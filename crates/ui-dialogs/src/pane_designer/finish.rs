@@ -24,7 +24,7 @@ pub(super) fn controls(stage: &Stage, k: Pane, send: impl Dispatch, cx: &App) ->
             cx,
         ));
     }
-    let mut out = v_flex().gap_2().child(presets);
+    let out = v_flex().gap_2().child(presets);
     if f.material == M::Native {
         return out;
     }
@@ -42,69 +42,44 @@ pub(super) fn controls(stage: &Stage, k: Pane, send: impl Dispatch, cx: &App) ->
     .into_iter()
     .enumerate()
     {
-        let mut field = h_flex().items_center().gap_1().child(format!(
-            "{name} {}",
-            if i == 3 { f.angle } else { u16::from(v) }
+        let shown = if i == 3 { f.angle } else { u16::from(v) };
+        values = values.child(stepper(
+            &format!("finish-{i}"),
+            format!("{name} {shown}"),
+            |d| {
+                let mut n = f;
+                let x = v.saturating_add_signed(if i == 0 { d * 5 } else { d });
+                match i {
+                    0 => n.opacity = x.min(100),
+                    1 => n.inset = x.min(8),
+                    2 => n.depth = x.min(8),
+                    3 => n.angle = (f.angle as i16 + i16::from(d) * 15).rem_euclid(360) as u16,
+                    _ => n.corners[i - 4] = x.min(12),
+                }
+                Change::Finish(k, n)
+            },
+            send.clone(),
+            cx,
         ));
-        for d in [-1, 1] {
-            let mut n = f;
-            let x = v.saturating_add_signed(if i == 0 { d * 5 } else { d });
-            match i {
-                0 => n.opacity = x.min(100),
-                1 => n.inset = x.min(8),
-                2 => n.depth = x.min(8),
-                3 => n.angle = (f.angle as i16 + i16::from(d) * 15).rem_euclid(360) as u16,
-                _ => n.corners[i - 4] = x.min(12),
-            }
-            field = field.child(chip(
-                format!("finish-{i}-{d}"),
-                if d > 0 { "+" } else { "−" },
-                false,
-                Change::Finish(k, n),
-                send.clone(),
-                cx,
-            ));
-        }
-        values = values.child(field);
     }
-    for (id, name, on, next) in [
-        (
-            "frame",
-            "addons.widgets.frame",
-            f.border,
-            PaneFinish {
-                border: !f.border,
-                ..f
-            },
-        ),
-        (
-            "accent",
-            "addons.widgets.accent",
-            f.accent,
-            PaneFinish {
-                accent: !f.accent,
-                ..f
-            },
-        ),
-        (
-            "inner",
-            "addons.studio.ink",
-            f.inner,
-            PaneFinish {
-                inner: !f.inner,
-                ..f
-            },
-        ),
-    ] {
-        values = values.child(chip(
+    let toggle = |id: &str, name: &str, field: fn(&mut PaneFinish) -> &mut bool| {
+        let mut next = f;
+        let value = field(&mut next);
+        let on = *value;
+        *value = !on;
+        chip(
             format!("finish-{id}"),
             t(name),
             on,
             Change::Finish(k, next),
             send.clone(),
             cx,
-        ));
-    }
-    out = out.child(values);
-    out
+        )
+    };
+    out.child(
+        values
+            .child(toggle("frame", "addons.widgets.frame", |f| &mut f.border))
+            .child(toggle("accent", "addons.widgets.accent", |f| &mut f.accent))
+            .child(toggle("inner", "addons.studio.ink", |f| &mut f.inner)),
+    )
 }
