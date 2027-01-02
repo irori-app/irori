@@ -5,7 +5,7 @@ members = ["crates/*"]
 # `gilrs`, `gilrs-core`, `zed-xim`, and `xim-ctext`; see their README.md/PATCHES.md)
 # plus the isolated `fuzz` workspace stay excluded from active workspace lints
 # and test targets.
-exclude = ["crates/comet", "crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "crates/zed-xim", "crates/xim-ctext", "fuzz"]
+exclude = ["crates/comet", "crates/gpui-pre", "crates/gpui-pre-apple", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "crates/zed-xim", "crates/xim-ctext", "fuzz"]
 
 [workspace.package]
 version = "1.7.1"
@@ -217,6 +217,7 @@ windows-sys = "0.61"
 # versions equal to upstream's.
 [patch.crates-io]
 gpui-pre = { path = "crates/gpui-pre" }
+gpui-pre-apple = { path = "crates/gpui-pre-apple" }
 gpui-pre-windows = { path = "crates/gpui-pre-windows" }
 gpui-pre-linux = { path = "crates/gpui-pre-linux" }
 gpui-pre-wgpu = { path = "crates/gpui-pre-wgpu" }

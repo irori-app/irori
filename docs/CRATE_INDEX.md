@@ -6,7 +6,7 @@ AI agents should query `.github/scripts/catalog.py` instead of loading this full
 
 Regenerate with `python3 .github/scripts/catalog.py --write-index`.
 
-Active workspace crates: 107. Excluded vendored crates: 10.
+Active workspace crates: 107. Excluded vendored crates: 11.
 
 ## 1. Foundation and Transfer
 
@@ -165,6 +165,7 @@ Listed in `[workspace].exclude` in root `Cargo.toml`:
 | `crates/gilrs` | `gilrs` | Game Input Library for Rust |
 | `crates/gilrs-core` | `gilrs-core` | Minimal event-based abstraction for working with gamepads |
 | `crates/gpui-pre` | `gpui-pre` | Zed's GPU-accelerated UI framework (gpui-pre snapshot of zed@93d7456) |
+| `crates/gpui-pre-apple` | `gpui-pre-apple` | Zed's `gpui_apple` crate (gpui-pre snapshot of zed@93d7456) |
 | `crates/gpui-pre-linux` | `gpui-pre-linux` | Zed's `gpui_linux` crate (gpui-pre snapshot of zed@93d7456) |
 | `crates/gpui-pre-wgpu` | `gpui-pre-wgpu` | Zed's `gpui_wgpu` crate (gpui-pre snapshot of zed@93d7456) |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Zed's `gpui_windows` crate (gpui-pre snapshot of zed@93d7456) |

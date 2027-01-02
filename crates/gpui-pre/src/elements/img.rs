@@ -210,7 +210,7 @@ pub fn img(source: impl Into<ImageSource>) -> Img {
 }
 
 impl Img {
-    /// Apply an orthographic turn to a circular square crop on WGPU.
+    /// Apply an orthographic turn to a circular square crop.
     /// Angles are radians. Other backends retain the untransformed crop.
     pub fn circle_transform(mut self, rotation: f32, axis: f32, foreshortening: f32) -> Self {
         // Preserve the existing 96-byte sprite ABI. Zero is the normal,

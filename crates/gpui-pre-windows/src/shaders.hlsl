@@ -1225,6 +1225,7 @@ struct PolychromeSpriteVertexOutput {
     nointerpolation uint sprite_id: TEXCOORD0;
     float4 position: SV_Position;
     float2 tile_position: POSITION;
+    float2 local: TEXCOORD1;
     float4 clip_distance: SV_ClipDistance;
 };
 
@@ -1232,6 +1233,7 @@ struct PolychromeSpriteFragmentInput {
     nointerpolation uint sprite_id: TEXCOORD0;
     float4 position: SV_Position;
     float2 tile_position: POSITION;
+    float2 local: TEXCOORD1;
 };
 
 StructuredBuffer<PolychromeSprite> poly_sprites: register(t1);
@@ -1243,11 +1245,25 @@ PolychromeSpriteVertexOutput polychrome_sprite_vertex(uint vertex_id: SV_VertexI
     float4 device_position = to_device_position(unit_vertex, sprite.bounds);
     float4 clip_distance = distance_from_clip_rect(unit_vertex, sprite.bounds,
                                                     sprite.content_mask);
-    float2 tile_position = to_tile_position(unit_vertex, sprite.tile);
+    // Mirror Img::circle_transform and the WGPU sampling plane.
+    float2 local = unit_vertex;
+    float2 uv = unit_vertex;
+    if (sprite.pad != 0u) {
+        float angle = float(sprite.pad & 65535u) * (6.2831853f / 65535.0f);
+        float axis = float((sprite.pad >> 16u) & 255u) * (3.14159265f / 255.0f);
+        float2 normal = float2(cos(axis), sin(axis));
+        float shrink = max(0.02f, 1.0f - float(sprite.pad >> 24u) / 255.0f);
+        float2 delta = unit_vertex - 0.5f;
+        float2 v = delta + normal * dot(delta, normal) * (1.0f / shrink - 1.0f);
+        local = v + 0.5f;
+        uv = 0.5f + float2(cos(angle)*v.x + sin(angle)*v.y, cos(angle)*v.y - sin(angle)*v.x);
+    }
+    float2 tile_position = to_tile_position(uv, sprite.tile);
 
     PolychromeSpriteVertexOutput output;
     output.position = device_position;
     output.tile_position = tile_position;
+    output.local = local;
     output.sprite_id = sprite_id;
     output.clip_distance = clip_distance;
     return output;
@@ -1255,8 +1271,18 @@ PolychromeSpriteVertexOutput polychrome_sprite_vertex(uint vertex_id: SV_VertexI
 
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
-    float4 sample = t_sprite.Sample(s_sprite, input.tile_position);
-    float distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
+    float2 uv = input.tile_position;
+    float2 pos = input.position.xy;
+    if (sprite.pad != 0u) {
+        pos = sprite.bounds.origin + input.local * sprite.bounds.size;
+        float2 size;
+        t_sprite.GetDimensions(size.x, size.y);
+        float2 origin = float2(sprite.tile.bounds.origin);
+        float2 extent = float2(sprite.tile.bounds.size);
+        uv = clamp(uv, (origin + 0.5f) / size, (origin + extent - 0.5f) / size);
+    }
+    float4 sample = t_sprite.Sample(s_sprite, uv);
+    float distance = quad_sdf(pos, sprite.bounds, sprite.corner_radii);
 
     float4 color = sample;
     if (sprite.grayscale != 0u) {
