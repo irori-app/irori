@@ -2970,7 +2970,7 @@ fn collection_dialog_scrolls_all_tags_and_supports_icon_and_manual_games(cx: &mu
 
         vcx.simulate_event(ScrollWheelEvent {
             position: viewport.center(),
-            delta: ScrollDelta::Pixels(point(px(0.), px(-240.))),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-180.))),
             ..Default::default()
         });
         vcx.run_until_parked();
@@ -3004,7 +3004,7 @@ fn collection_dialog_scrolls_all_tags_and_supports_icon_and_manual_games(cx: &mu
             "row 7 icon must be fully visible after scrolling: medal={row7_icon:?} viewport={viewport_after:?}"
         );
 
-        // Pick the last icon once scrolled into view; popover closes and quick row surfaces it.
+        // Pick the last Lucide icon once scrolled into view; popover closes and quick row surfaces it.
         vcx.simulate_click(last_icon_after.center(), Default::default());
         vcx.run_until_parked();
         vcx.update(|window, cx| {
@@ -3018,6 +3018,40 @@ fn collection_dialog_scrolls_all_tags_and_supports_icon_and_manual_games(cx: &mu
         assert!(
             vcx.debug_bounds("collection-icon-flag").is_some(),
             "picked extended icon (flag) must appear in the quick icon row"
+        );
+
+        // Reopen the popover, switch to the Consoles tab, and pick a console icon.
+        let more_btn = vcx
+            .debug_bounds("collection-icon-more")
+            .expect("more icons trigger must remain rendered");
+        vcx.simulate_click(more_btn.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let consoles_tab = vcx
+            .debug_bounds("icon-group-consoles")
+            .expect("Consoles tab must render in icon popover");
+        vcx.simulate_click(consoles_tab.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let snes_tile = vcx
+            .debug_bounds("collection-more-icon-console:snes")
+            .expect("SNES console icon must render in Consoles tab");
+        vcx.simulate_click(snes_tile.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("collection-icon-popover-body").is_none(),
+            "picking a console icon from the popover must close it"
+        );
+        assert!(
+            vcx.debug_bounds("collection-icon-console:snes").is_some(),
+            "picked console icon (console:snes) must appear in the quick icon row"
         );
     }
 

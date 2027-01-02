@@ -112,6 +112,9 @@ pub struct DiscoveredIcons {
     pub stores: BTreeMap<String, PathBuf>,
     /// `icons/systems/<id>.svg`
     pub systems: BTreeMap<String, PathBuf>,
+    /// `icons/consoles/<id>.svg`
+    #[serde(default)]
+    pub consoles: BTreeMap<String, PathBuf>,
     /// `icons/brand/{mark,wordmark,protondb}.svg`
     pub brand: BTreeMap<String, PathBuf>,
 }
@@ -121,11 +124,16 @@ impl DiscoveredIcons {
         self.lucide.is_empty()
             && self.stores.is_empty()
             && self.systems.is_empty()
+            && self.consoles.is_empty()
             && self.brand.is_empty()
     }
 
     pub fn total_count(&self) -> usize {
-        self.lucide.len() + self.stores.len() + self.systems.len() + self.brand.len()
+        self.lucide.len()
+            + self.stores.len()
+            + self.systems.len()
+            + self.consoles.len()
+            + self.brand.len()
     }
 
     /// Iterate over every discovered SVG icon relative path.
@@ -134,6 +142,7 @@ impl DiscoveredIcons {
             .values()
             .chain(self.stores.values())
             .chain(self.systems.values())
+            .chain(self.consoles.values())
             .chain(self.brand.values())
     }
 }
@@ -384,6 +393,11 @@ fn classify_nested_icon(sub: &str, file: &str, rel: &Path, out: &mut DiscoveredA
         "systems" => {
             out.icons
                 .systems
+                .insert(stem.to_string(), rel.to_path_buf());
+        }
+        "consoles" => {
+            out.icons
+                .consoles
                 .insert(stem.to_string(), rel.to_path_buf());
         }
         "brand" if matches!(stem, "mark" | "wordmark" | "protondb") => {

@@ -16,7 +16,7 @@ use anyhow::Result as AnyResult;
 use gpui_kit::{AssetSource, Global, Result, SharedString};
 use irori_packs::{DiscoveredAssets, validate_svg_bytes};
 use irori_ui::components::{
-    GOOGLE_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, mark_svg, wordmark_svg,
+    GOOGLE_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, console_icons, mark_svg, wordmark_svg,
 };
 use parking_lot::RwLock;
 
@@ -321,9 +321,10 @@ define_irori_icons!(
 
 /// In-memory validated SVG icon overrides shared with [`IroriAssets`].
 ///
-/// Covers all 276 Lucide icons (`icons/<name>.svg`), 22 [`StoreLogo`] marks
+/// Covers all 276 Lucide icons (`icons/<name>.svg`), 29 [`StoreLogo`] marks
 /// (`icons/stores/<id>.svg`), 67 [`SystemLogo`] marks (`icons/systems/<id>.svg`),
-/// and brand marks (`icons/brand/{mark,wordmark,protondb}.svg`).
+/// 67 monochrome console icons (`icons/consoles/<id>.svg`), and brand marks
+/// (`icons/brand/{mark,wordmark,protondb}.svg`).
 #[derive(Debug, Default, Clone)]
 pub struct IconOverlayStore {
     overrides: HashMap<String, Vec<u8>>,
@@ -355,6 +356,7 @@ impl IconOverlayStore {
             ("icons/", &discovered.icons.lucide, false),
             ("icons/stores/", &discovered.icons.stores, true),
             ("icons/systems/", &discovered.icons.systems, false),
+            ("icons/consoles/", &discovered.icons.consoles, false),
             ("icons/brand/", &discovered.icons.brand, false),
         ] {
             for (id, rel) in map {
@@ -437,6 +439,12 @@ impl IroriAssets {
             .and_then(|s| s.strip_suffix(".svg"))
         {
             return Ok(SystemLogo::raw_svg(stem).map(Cow::Owned));
+        }
+        if let Some(stem) = path
+            .strip_prefix("icons/consoles/")
+            .and_then(|s| s.strip_suffix(".svg"))
+        {
+            return Ok(console_icons::svg(stem).map(Cow::Borrowed));
         }
         match path {
             "icons/brand/mark.svg" => return Ok(Some(Cow::Owned(mark_svg()))),

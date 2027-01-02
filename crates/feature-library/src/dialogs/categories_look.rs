@@ -16,20 +16,20 @@ use gpui_kit::{
 };
 use irori_services::CategoryRef;
 use irori_services::smart_categories::format_hex_colour;
-use irori_ui::categories::CategoryEntry;
+use irori_ui::categories::{CategoryEntry, CategoryIcon};
 use irori_ui::components::{
     ColorWheel, ColorWheelPick, ColorWheelReset, ColorWheelTarget, standard_color_wheel_labels,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::icon_halo;
+use irori_ui::surface::icon_halo_for;
 
 use super::collection_look::{IconPickerPopover, collection_quick_swatches, initial_wheel_hex};
 
 #[derive(IntoElement)]
 struct IconHaloTrigger {
     id: SharedString,
-    glyph: IconName,
+    glyph: CategoryIcon,
     tone: Hsla,
     tooltip: SharedString,
     selected: bool,
@@ -63,7 +63,7 @@ impl RenderOnce for IconHaloTrigger {
             })
             .hover(move |s| s.border_color(tone.opacity(0.45)))
             .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
-            .child(icon_halo(self.glyph, tone, rems(1.6), cx))
+            .child(icon_halo_for(self.glyph.into_icon(), tone, rems(1.6), cx))
     }
 }
 
@@ -147,7 +147,7 @@ impl CategoriesLookPickers {
                     };
                     if let Err(e) = weak_icon.update(cx, |this, cx| {
                         get(this).open_icon_for = None;
-                        set_icon(&category, Some(slug.to_owned()), cx);
+                        set_icon(&category, Some(slug), cx);
                         cx.notify();
                     }) {
                         tracing::debug!("categories dialog closed before icon pick: {e:#}");

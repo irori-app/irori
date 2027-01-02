@@ -25,7 +25,7 @@ use irori_ui::components::context_game::{MenuShortcut, game_actions};
 fn readable_smart_categories(
     lib: &irori_ui::models::LibraryModel,
     id: &GameId,
-) -> Vec<(String, String, IconName, bool)> {
+) -> Vec<(String, String, irori_ui::categories::CategoryIcon, bool)> {
     lib.user
         .categories_in_order()
         .into_iter()

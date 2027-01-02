@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+pub use irori_ui_kit::surface::CategoryIcon;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Hsla, SharedString, rgb};
@@ -606,24 +608,30 @@ pub fn filter_icons(query: &str) -> Vec<&'static IconEntry> {
         .collect()
 }
 
-/// Resolve a stored collection icon slug ([`irori_services::smart_categories::ICONS`])
-/// into its Lucide [`IconName`], falling back to `fallback` when unset or unknown.
-pub fn icon_by_name(name: Option<&str>, fallback: IconName) -> IconName {
+/// Resolve a stored collection icon slug ([`irori_services::smart_categories::ICONS`]
+/// or `"console:<system_id>"`) into a [`CategoryIcon`], falling back to `fallback`
+/// when unset or unknown.
+pub fn icon_by_name(name: Option<&str>, fallback: IconName) -> CategoryIcon {
     let Some(slug) = name else {
-        return fallback;
+        return CategoryIcon::Lucide(fallback);
     };
-    if let Some(entry) = ICON_CATALOG.iter().find(|e| e.slug == slug) {
-        return entry.icon;
+    if let Some(sys_id) = irori_services::smart_categories::console_icon_system(slug)
+        && let Some(id) = irori_engines::console_icons::id(sys_id)
+    {
+        return CategoryIcon::System(id);
     }
-    match slug {
+    if let Some(entry) = ICON_CATALOG.iter().find(|e| e.slug == slug) {
+        return CategoryIcon::Lucide(entry.icon);
+    }
+    CategoryIcon::Lucide(match slug {
         // Legacy alias kept so older saved collections continue to render.
         "chess-pawn" => IconName::ChessPawn,
         _ => fallback,
-    }
+    })
 }
 
 /// The icon for a category, honoring any custom icon stored in its look.
-pub fn icon_for(category: &CategoryRef, icon_name: Option<&str>) -> IconName {
+pub fn icon_for(category: &CategoryRef, icon_name: Option<&str>) -> CategoryIcon {
     icon_by_name(icon_name, icon(category))
 }
 

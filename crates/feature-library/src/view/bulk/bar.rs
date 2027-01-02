@@ -18,7 +18,7 @@ fn membership_item(
     name: &str,
     membership: Membership,
     total: usize,
-    empty_icon: Option<IconName>,
+    empty_icon: Option<irori_ui::categories::CategoryIcon>,
 ) -> PopupMenuItem {
     let mut row = PopupMenuItem::new(category_row_label(name, membership, total))
         .checked(membership == Membership::All);

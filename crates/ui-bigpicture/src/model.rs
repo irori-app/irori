@@ -16,6 +16,7 @@ use irori_services::{
     AchievementIndex, CategoryIndex, CategoryRef, LibrarySnapshot, PowerAction, UserData,
 };
 use irori_settings_schema::BIG_PICTURE_SCALES;
+use irori_ui::categories::CategoryIcon;
 use irori_ui::i18n::{t, t_args};
 
 use crate::layout::HomeLayout;
@@ -56,25 +57,27 @@ impl RowKind {
         matches!(self, RowKind::Category(..))
     }
 
-    /// Icon for the shelf or user collection (honoring custom collection icons).
-    pub fn icon(&self, user: &UserData) -> IconName {
+    /// Icon for the shelf or user collection (honoring custom collection and console icons).
+    pub fn icon(&self, user: &UserData) -> CategoryIcon {
         match self {
-            RowKind::ContinuePlaying => IconName::Clock,
-            RowKind::Installed => IconName::HardDrive,
-            RowKind::Favourites => IconName::Heart,
-            RowKind::RecentlyAdded => IconName::Sparkles,
-            RowKind::PlanToPlay => IconName::Bookmark,
-            RowKind::All => IconName::LayoutGrid,
-            RowKind::Playing => IconName::Play,
-            RowKind::MostPlayed => IconName::Trophy,
-            RowKind::Forgotten => IconName::Hourglass,
-            RowKind::PickOfTheDay => IconName::Sparkles,
-            RowKind::Store(_) => IconName::Store,
-            RowKind::System(_) => IconName::Gamepad2,
+            RowKind::ContinuePlaying => CategoryIcon::Lucide(IconName::Clock),
+            RowKind::Installed => CategoryIcon::Lucide(IconName::HardDrive),
+            RowKind::Favourites => CategoryIcon::Lucide(IconName::Heart),
+            RowKind::RecentlyAdded => CategoryIcon::Lucide(IconName::Sparkles),
+            RowKind::PlanToPlay => CategoryIcon::Lucide(IconName::Bookmark),
+            RowKind::All => CategoryIcon::Lucide(IconName::LayoutGrid),
+            RowKind::Playing => CategoryIcon::Lucide(IconName::Play),
+            RowKind::MostPlayed => CategoryIcon::Lucide(IconName::Trophy),
+            RowKind::Forgotten => CategoryIcon::Lucide(IconName::Hourglass),
+            RowKind::PickOfTheDay => CategoryIcon::Lucide(IconName::Sparkles),
+            RowKind::Store(_) => CategoryIcon::Lucide(IconName::Store),
+            RowKind::System(id) => irori_engines::console_icons::id(id)
+                .map(CategoryIcon::System)
+                .unwrap_or(CategoryIcon::Lucide(IconName::Gamepad2)),
             RowKind::Category(cat, _) => {
                 irori_ui::categories::icon_for(cat, user.category_look(cat).icon.as_deref())
             }
-            RowKind::ExtensionShelf { .. } => IconName::Sparkles,
+            RowKind::ExtensionShelf { .. } => CategoryIcon::Lucide(IconName::Sparkles),
         }
     }
 

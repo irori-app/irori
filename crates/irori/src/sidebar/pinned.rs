@@ -1,7 +1,6 @@
 //! Pinned library tabs (built-in presets and user collections) in the sidebar,
 //! in both expanded and collapsed modes.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -11,6 +10,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_library::{PinnedSidebarEntry, SidebarPin};
+use irori_ui::categories::CategoryIcon;
 use irori_ui::i18n::t;
 use irori_ui::models::models;
 use irori_ui::nav::{Route, navigator};
@@ -22,7 +22,7 @@ use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, SidebarPalette, cap
 struct DraggedSidebarPin {
     pin: SidebarPin,
     name: SharedString,
-    icon: IconName,
+    icon: CategoryIcon,
     colour: Option<String>,
     cursor_offset: Point<Pixels>,
 }
@@ -142,8 +142,8 @@ fn render_pin_row(entry: &PinnedSidebarEntry, style: &PinRowStyle, cx: &mut App)
                 )
             },
             |d| {
-                d.child(irori_ui::surface::icon_halo(
-                    entry.icon,
+                d.child(irori_ui::surface::icon_halo_for(
+                    entry.icon.into_icon(),
                     tone,
                     rems(1.45),
                     cx,

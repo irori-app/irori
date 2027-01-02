@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::command::CommandItem;
 use gpui_kit::{IntoElement, SharedString};
 use irori_services::search::Query;
+use irori_ui::categories::CategoryIcon;
 
 use super::score::{EntryKind, FoldedEntry, score_entry};
 
@@ -17,7 +18,7 @@ pub(super) struct Entry {
     pub(super) keywords: Vec<SharedString>,
     pub(super) help: Option<SharedString>,
     pub(super) english_help: Option<&'static str>,
-    pub(super) icon: Option<IconName>,
+    pub(super) icon: Option<CategoryIcon>,
     pub(super) kind: EntryKind,
     /// Whether this entry appears in the curated empty-query home list.
     pub(super) show_when_empty: bool,
@@ -86,6 +87,11 @@ impl Entry {
     }
 
     pub(super) fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(CategoryIcon::Lucide(icon));
+        self
+    }
+
+    pub(super) fn category_icon(mut self, icon: CategoryIcon) -> Self {
         self.icon = Some(icon);
         self
     }

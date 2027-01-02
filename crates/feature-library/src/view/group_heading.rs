@@ -43,10 +43,13 @@ impl LibraryView {
                 let colour =
                     irori_ui::categories::colour(look.colour.as_deref(), cx).unwrap_or(c.muted);
                 (
-                    icon_mark(
-                        irori_ui::categories::icon_for(&category, look.icon.as_deref()),
-                        colour,
-                    ),
+                    Icon::new(irori_ui::categories::icon_for(
+                        &category,
+                        look.icon.as_deref(),
+                    ))
+                    .small()
+                    .text_color(colour)
+                    .into_any_element(),
                     Some(SharedString::from(name.to_string())),
                 )
             }

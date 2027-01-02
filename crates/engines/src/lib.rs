@@ -33,6 +33,7 @@ pub mod catalog_sources;
 pub mod chd;
 pub mod cheats;
 pub mod cheevos;
+pub mod console_icons;
 pub mod custom;
 pub mod disc_detect;
 pub mod discovery;

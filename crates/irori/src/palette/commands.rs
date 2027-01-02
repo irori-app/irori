@@ -407,13 +407,14 @@ fn push_library_collection_commands(b: &mut CmdList<'_>, library: &LibraryComman
     );
     for entry in library.categories {
         let icon = irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref());
-        let item = arg_cmd(
-            "shell.palette.show_category",
-            ("name", &entry.name),
-            cat,
-            icon,
-        )
-        .keywords([entry.name.clone()]);
+        let item = Entry::new()
+            .label(t_args(
+                "shell.palette.show_category",
+                &[("name", &entry.name)],
+            ))
+            .keywords(kw(cat))
+            .keywords([entry.name.clone()])
+            .category_icon(icon);
         b.push(item, P::Category(entry.category.clone()));
     }
     let vk = "shell.palette.views_keywords";

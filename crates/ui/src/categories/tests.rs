@@ -80,7 +80,7 @@ fn curated_collection_icons_and_tag_suggestions_cover_all_slugs() {
         let resolved = icon_by_name(Some(slug), IconName::Tag);
         assert_ne!(
             resolved,
-            IconName::Tag,
+            CategoryIcon::Lucide(IconName::Tag),
             "slug {slug} must map to a known Lucide IconName"
         );
     }
@@ -93,15 +93,28 @@ fn curated_collection_icons_and_tag_suggestions_cover_all_slugs() {
     // Legacy alias remains readable for older saved collections.
     assert_eq!(
         icon_by_name(Some("chess-pawn"), IconName::Tag),
-        IconName::ChessPawn
+        CategoryIcon::Lucide(IconName::ChessPawn)
     );
     assert_eq!(
         icon_by_name(Some("future-icon"), IconName::Sparkles),
-        IconName::Sparkles
+        CategoryIcon::Lucide(IconName::Sparkles)
     );
     assert_eq!(
         icon_for(&CategoryRef::Smart("s".into()), Some("flame")),
-        IconName::Flame
+        CategoryIcon::Lucide(IconName::Flame)
+    );
+    // Console collection icon slugs resolve cleanly and unknown console ids fall back.
+    assert_eq!(
+        icon_by_name(Some("console:snes"), IconName::Tag),
+        CategoryIcon::System("snes")
+    );
+    assert_eq!(
+        icon_for(&CategoryRef::Smart("s".into()), Some("console:ps2")),
+        CategoryIcon::System("ps2")
+    );
+    assert_eq!(
+        icon_by_name(Some("console:nonexistent"), IconName::Sparkles),
+        CategoryIcon::Lucide(IconName::Sparkles)
     );
     assert_eq!(
         suggest_icon_for_terms(&["Souls-like".into()]),

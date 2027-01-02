@@ -18,6 +18,7 @@ use irori_core::{GameId, GameInfo};
 use irori_services::CategoryRef;
 use irori_services::smart_categories::matches_rules_only;
 use irori_ui::art::LruImageCache;
+use irori_ui::categories::CategoryIcon;
 use irori_ui::components::art_img;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
@@ -84,7 +85,7 @@ pub struct PinnedSidebarEntry {
     pub pin: SidebarPin,
     pub id: SharedString,
     pub name: SharedString,
-    pub icon: IconName,
+    pub icon: CategoryIcon,
     pub colour: Option<String>,
 }
 
@@ -121,7 +122,7 @@ pub fn pinned_sidebar_entries(cx: &mut App) -> Vec<PinnedSidebarEntry> {
                     pin,
                     id: SharedString::from(format!("pinned-preset:{}", tab.storage_key())),
                     name: preset.label(),
-                    icon,
+                    icon: CategoryIcon::Lucide(icon),
                     colour: None,
                 },
             );

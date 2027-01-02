@@ -10,6 +10,7 @@ use gpui_kit::App;
 
 pub mod art_slots;
 pub mod aurelia_auth_problem;
+pub mod collection_icon_picker;
 pub mod controller_ui;
 pub mod copies;
 pub mod default_prefix_switch;

@@ -82,7 +82,18 @@ fn user_collections_of_both_kinds_get_shelves_with_custom_icons() {
     );
     assert_eq!(titles(&rows[0].games), vec!["A"]);
     assert_eq!(titles(&rows[1].games), vec!["B"]);
-    assert_eq!(rows[1].kind.icon(&user), IconName::Flame);
+    assert_eq!(
+        rows[1].kind.icon(&user),
+        CategoryIcon::Lucide(IconName::Flame)
+    );
+    assert_eq!(
+        RowKind::System("snes").icon(&user),
+        CategoryIcon::System("snes")
+    );
+    assert_eq!(
+        RowKind::System("unknown").icon(&user),
+        CategoryIcon::Lucide(IconName::Gamepad2)
+    );
     assert!(rows[1].kind.is_collection());
     assert!(!RowKind::Installed.is_collection());
 
