@@ -45,6 +45,8 @@ mod play_with;
 mod playtime_edit;
 mod prepare_sheet;
 mod ra_link;
+#[cfg(test)]
+mod rating_glitch_tests;
 mod recomp_setup;
 mod redmod;
 mod save_snapshots;

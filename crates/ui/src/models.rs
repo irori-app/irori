@@ -484,6 +484,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
                 library = true;
                 changed_games.push(id);
             }
+            Event::UserDataChanged => library = true,
             Event::LibraryChanged(Runner::Emulation) => library = true,
             Event::LibraryChanged(_) => {}
             Event::Status(_) | Event::StatusCleared(_) => statuses.push(event),

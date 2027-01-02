@@ -572,6 +572,7 @@ impl GamePage {
         let stars = (1..=MAX_RATING).map(move |stars| {
             let (on, id) = (stars <= current, Arc::clone(&id));
             Button::new((prefix, stars as usize))
+                .debug_selector(move || format!("{prefix}-{stars}"))
                 .ghost()
                 .xsmall()
                 .icon(

@@ -116,6 +116,10 @@ pub enum Event {
     LibraryUpdated(u64),
     /// One game's info changed.
     GameChanged(GameId),
+    /// User-owned game annotations (rating, favourite, play status, categories,
+    /// notes, hidden/pinned, playtime) changed without altering the library
+    /// snapshot, store metadata, or `ExtraInfo`.
+    UserDataChanged,
     /// Live status of a game (install progress, playing…).
     Status(GameStatus),
     /// The game returned to idle.

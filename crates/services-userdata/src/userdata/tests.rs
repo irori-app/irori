@@ -854,3 +854,53 @@ fn bulk_snapshot_restores_metadata_overrides() {
         Some("Valve")
     );
 }
+
+#[test]
+fn pure_userdata_mutations_emit_user_data_changed_not_game_changed() {
+    static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| tempfile::tempdir().expect("tempdir"));
+    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
+
+    let bus = irori_core::EventBus::new();
+    let mut rx = bus.subscribe();
+    let svc = UserDataService::load(bus);
+    let id = GameId::new(Runner::Gog, "rating-event-test");
+
+    // Pure user-data annotations must emit Event::UserDataChanged, never Event::GameChanged.
+    svc.set_rating(&id, Some(4));
+    assert_eq!(rx.try_recv().unwrap(), irori_core::Event::UserDataChanged);
+
+    svc.set_rating(&id, None);
+    assert_eq!(rx.try_recv().unwrap(), irori_core::Event::UserDataChanged);
+
+    svc.set_favourite(&id, true);
+    assert_eq!(rx.try_recv().unwrap(), irori_core::Event::UserDataChanged);
+
+    svc.set_play_status(&id, Some(PlayStatus::Playing));
+    assert_eq!(rx.try_recv().unwrap(), irori_core::Event::UserDataChanged);
+
+    svc.set_category(&id, "RPG", true);
+    assert_eq!(rx.try_recv().unwrap(), irori_core::Event::UserDataChanged);
+
+    svc.set_hidden(&id, true);
+    assert_eq!(rx.try_recv().unwrap(), irori_core::Event::UserDataChanged);
+
+    // Mutations that alter overrides still emit Event::GameChanged so the library rebuilds.
+    svc.set_overrides(
+        &id,
+        GameOverrides {
+            title: Some("Custom Title".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        irori_core::Event::GameChanged(id.clone())
+    );
+
+    // Unscoped user-data updates still emit Event::SettingsChanged.
+    svc.create_category("Backlog");
+    assert_eq!(rx.try_recv().unwrap(), irori_core::Event::SettingsChanged);
+
+    assert!(rx.try_recv().is_err());
+}
