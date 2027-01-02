@@ -9,20 +9,15 @@ use super::{
     BackgroundImage, ExtSurface, LayoutDirection, LayoutStyle, MAX_RICH_CHARS, MAX_SURFACE_DEPTH,
     MAX_SURFACE_NODES, MAX_SURFACE_STATE_BYTES, MAX_SURFACE_TEXT_CHARS, MAX_TITLE_CHARS,
     MAX_WIDGET_ACTIONS, MAX_WIZARD_STEPS, SURFACE_VERSION, SelectOption, SurfaceEffect,
-    SurfaceFrame, SurfaceNode, is_allowed_surface_icon, normalize_json, validate_effects,
+    SurfaceFrame, SurfaceNode, SurfaceNodeKind as K, is_allowed_surface_icon, normalize_json,
+    validate_effects,
 };
 use crate::ui_slot::{image_url_allowed, validate_https_href};
 
-/// Returns `true` for invisible Unicode format/bidi control characters.
 pub(crate) fn has_forbidden_format_char(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
-    )
+    matches!(c, '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
 }
 
-/// Validate a declarative text string against length, control-char, and bidi rules.
 pub fn sanitize_clean_text(field: &str, raw: &str, max: usize, nl: bool) -> Result<String> {
     ensure!(
         raw.chars().count() <= max,
@@ -39,7 +34,6 @@ pub fn sanitize_clean_text(field: &str, raw: &str, max: usize, nl: bool) -> Resu
     Ok(raw.to_owned())
 }
 
-/// Validate that serialized surface `state` stays within [`MAX_SURFACE_STATE_BYTES`].
 pub(crate) fn validate_state_size(state: &Value) -> Result<()> {
     ensure!(
         serde_json::to_vec(state)?.len() <= MAX_SURFACE_STATE_BYTES,
@@ -59,7 +53,6 @@ fn safe_rel(rel: &str) -> bool {
             .any(|c| c.is_control() || has_forbidden_format_char(c))
 }
 
-/// Check whether `src` is permitted for an `image` node or `backgroundImage`.
 pub(crate) fn is_valid_image_src(src: &str, hosts: &[String]) -> bool {
     if src.is_empty()
         || src.chars().count() > 2048
@@ -90,7 +83,6 @@ pub(crate) fn is_valid_image_src(src: &str, hosts: &[String]) -> bool {
         }
 }
 
-/// Check whether `src` is permitted for a `video` node (`ext-asset:` or `handle:` only).
 pub(crate) fn is_valid_video_src(src: &str) -> bool {
     if let Some(rel) = src.strip_prefix("ext-asset:") {
         let low = rel.to_ascii_lowercase();
@@ -143,7 +135,6 @@ fn ot(f: &str, s: &Option<String>) -> Result<()> {
     otxt(f, s, MAX_TITLE_CHARS, false)
 }
 
-/// Parse and strictly validate a complete `ui.surface` response frame off the UI thread.
 pub fn parse_surface_frame(
     ext_id: &str,
     surface_id: &str,
@@ -185,7 +176,6 @@ pub fn parse_surface_frame(
     })
 }
 
-/// Parse and strictly validate an [`ExtSurface`] JSON object off the UI thread.
 pub(crate) fn parse_surface(
     ext_id: &str,
     surface_id: &str,
@@ -255,7 +245,7 @@ impl Validator<'_> {
             [bg.opacity, bg.position_x, bg.position_y]
                 .into_iter()
                 .all(|x| x.is_finite() && (0.0..=1.0).contains(&x)),
-            "backgroundImage coordinates/opacity out of 0..=1"
+            "backgroundImage out of 0..=1"
         );
         Ok(())
     }
@@ -334,7 +324,7 @@ impl Validator<'_> {
             ExtSurface::Widget { body, actions } => {
                 ensure!(
                     actions.len() <= MAX_WIDGET_ACTIONS,
-                    "widget allows at most {MAX_WIDGET_ACTIONS} actions"
+                    "widget allows <= {MAX_WIDGET_ACTIONS} actions"
                 );
                 self.list(body, 0)?;
                 self.list(actions, 0)
@@ -359,32 +349,28 @@ impl Validator<'_> {
             self.nodes <= MAX_SURFACE_NODES,
             "surface exceeds max node count {MAX_SURFACE_NODES}"
         );
-        self.assign_id(node.id_mut())?;
-        match node {
-            SurfaceNode::Layout {
+        self.assign_id(&mut node.id)?;
+        match &mut node.kind {
+            K::Layout {
                 style,
                 background_image,
                 children,
-                ..
             } => {
                 Self::check_layout(style)?;
                 self.check_bg(background_image.as_ref())?;
                 self.list(children, depth + 1)
             }
-            SurfaceNode::Disclosure {
+            K::Disclosure {
                 title, children, ..
             } => {
                 rt("disclosure.title", title)?;
                 self.list(children, depth + 1)
             }
-            SurfaceNode::Stack { children, .. } | SurfaceNode::Row { children, .. } => {
-                self.list(children, depth + 1)
-            }
-            SurfaceNode::Section {
+            K::Stack { children, .. } | K::Row { children, .. } => self.list(children, depth + 1),
+            K::Section {
                 title,
                 description,
                 children,
-                ..
             } => {
                 rt("section.title", title)?;
                 otxt(
@@ -395,7 +381,7 @@ impl Validator<'_> {
                 )?;
                 self.list(children, depth + 1)
             }
-            SurfaceNode::Card {
+            K::Card {
                 title,
                 background_image,
                 children,
@@ -405,7 +391,7 @@ impl Validator<'_> {
                 self.check_bg(background_image.as_ref())?;
                 self.list(children, depth + 1)
             }
-            SurfaceNode::Tabs { active, tabs, .. } => {
+            K::Tabs { active, tabs } => {
                 oid("tabs.active", active)?;
                 ensure!((1..=16).contains(&tabs.len()), "tabs requires 1..=16 tabs");
                 for t in tabs {
@@ -416,27 +402,23 @@ impl Validator<'_> {
                 }
                 Ok(())
             }
-            _ => self.leaf(node),
+            k => self.leaf(k),
         }
     }
 
-    fn leaf(&self, node: &SurfaceNode) -> Result<()> {
-        match node {
-            SurfaceNode::Divider { .. } | SurfaceNode::Spacer { .. } => Ok(()),
-            SurfaceNode::Text { text, .. } => {
-                txt("text", text, MAX_SURFACE_TEXT_CHARS, true, false)
-            }
-            SurfaceNode::Rich { markdown, .. } => {
-                txt("rich.markdown", markdown, MAX_RICH_CHARS, true, false)
-            }
-            SurfaceNode::Image { src, alt, .. } => {
+    fn leaf(&self, kind: &K) -> Result<()> {
+        match kind {
+            K::Divider | K::Spacer { .. } => Ok(()),
+            K::Text { text, .. } => txt("text", text, MAX_SURFACE_TEXT_CHARS, true, false),
+            K::Rich { markdown } => txt("rich.markdown", markdown, MAX_RICH_CHARS, true, false),
+            K::Image { src, alt, .. } => {
                 ensure!(
                     is_valid_image_src(src, self.hosts),
-                    "image src `{src}` is not allowed"
+                    "image src `{src}` not allowed"
                 );
                 ot("image.alt", alt)
             }
-            SurfaceNode::Video {
+            K::Video {
                 src,
                 volume,
                 on_end,
@@ -452,8 +434,8 @@ impl Validator<'_> {
                 );
                 oid("video.onEnd", on_end)
             }
-            SurfaceNode::Icon { name, .. } => icon_ok(&Some(name.clone())),
-            SurfaceNode::Badge {
+            K::Icon { name, .. } => icon_ok(&Some(name.clone())),
+            K::Badge {
                 text,
                 icon,
                 preview_for,
@@ -463,7 +445,7 @@ impl Validator<'_> {
                 icon_ok(icon)?;
                 oid("badge.previewFor", preview_for)
             }
-            SurfaceNode::Stat {
+            K::Stat {
                 label,
                 value,
                 detail,
@@ -473,20 +455,19 @@ impl Validator<'_> {
                 rt("stat.value", value)?;
                 ot("stat.detail", detail)
             }
-            SurfaceNode::Banner {
+            K::Banner {
                 title, text, icon, ..
             } => {
                 ot("banner.title", title)?;
                 txt("banner.text", text, MAX_SURFACE_TEXT_CHARS, true, true)?;
                 icon_ok(icon)
             }
-            SurfaceNode::Empty {
+            K::Empty {
                 title,
                 detail,
                 icon,
                 action_label,
                 action,
-                ..
             } => {
                 rt("empty.title", title)?;
                 otxt("empty.detail", detail, MAX_SURFACE_TEXT_CHARS, true)?;
@@ -494,7 +475,7 @@ impl Validator<'_> {
                 ot("empty.actionLabel", action_label)?;
                 oid("empty.action", action)
             }
-            SurfaceNode::Progress { label, value, .. } => {
+            K::Progress { label, value, .. } => {
                 ot("progress.label", label)?;
                 ensure!(
                     value.is_none_or(|v| v.is_finite() && (0.0..=1.0).contains(&v)),
@@ -502,13 +483,13 @@ impl Validator<'_> {
                 );
                 Ok(())
             }
-            _ => self.data_or_control(node),
+            k => self.data_or_control(k),
         }
     }
 
-    fn data_or_control(&self, node: &SurfaceNode) -> Result<()> {
-        match node {
-            SurfaceNode::Kv { items, .. } => {
+    fn data_or_control(&self, kind: &K) -> Result<()> {
+        match kind {
+            K::Kv { items } => {
                 ensure!(items.len() <= 64, "kv allows <= 64 items");
                 for p in items {
                     rt("kv.label", &p.label)?;
@@ -516,7 +497,7 @@ impl Validator<'_> {
                 }
                 Ok(())
             }
-            SurfaceNode::List { items, .. } => {
+            K::List { items } => {
                 ensure!(items.len() <= 200, "list allows <= 200 items");
                 for it in items {
                     id_ok("list.id", &it.id)?;
@@ -528,7 +509,7 @@ impl Validator<'_> {
                 }
                 Ok(())
             }
-            SurfaceNode::Table { columns, rows, .. } => {
+            K::Table { columns, rows } => {
                 ensure!(
                     (1..=12).contains(&columns.len()) && rows.len() <= 200,
                     "table exceeds caps"
@@ -546,10 +527,9 @@ impl Validator<'_> {
                 }
                 Ok(())
             }
-            SurfaceNode::GameGrid {
+            K::GameGrid {
                 game_keys,
                 on_select,
-                ..
             } => {
                 ensure!(game_keys.len() <= 100, "gameGrid allows <= 100 games");
                 for k in game_keys {
@@ -557,9 +537,7 @@ impl Validator<'_> {
                 }
                 oid("gameGrid.onSelect", on_select)
             }
-            SurfaceNode::ExternalGrid {
-                items, on_select, ..
-            } => {
+            K::ExternalGrid { items, on_select } => {
                 ensure!(items.len() <= 100, "externalGrid allows <= 100 items");
                 for it in items {
                     id_ok("externalGrid.id", &it.id)?;
@@ -575,7 +553,7 @@ impl Validator<'_> {
                 }
                 oid("externalGrid.onSelect", on_select)
             }
-            SurfaceNode::Chart { title, series, .. } => {
+            K::Chart { title, series, .. } => {
                 ot("chart.title", title)?;
                 ensure!(
                     (1..=8).contains(&series.len()),
@@ -583,15 +561,15 @@ impl Validator<'_> {
                 );
                 for s in series {
                     rt("chart.label", &s.label)?;
-                    ensure!(s.points.len() <= 120, "chart series exceeds 120 points");
-                    for (lbl, val) in &s.points {
-                        txt("chart.point", lbl, 64, false, false)?;
-                        ensure!(val.is_finite(), "chart value non-finite");
+                    ensure!(s.points.len() <= 120, "chart exceeds 120 points");
+                    for (l, v) in &s.points {
+                        txt("chart.point", l, 64, false, false)?;
+                        ensure!(v.is_finite(), "chart non-finite");
                     }
                 }
                 Ok(())
             }
-            SurfaceNode::Diff { items, .. } => {
+            K::Diff { items } => {
                 ensure!(items.len() <= 100, "diff allows <= 100 items");
                 for d in items {
                     rt("diff.label", &d.label)?;
@@ -606,11 +584,11 @@ impl Validator<'_> {
                 }
                 Ok(())
             }
-            _ => self.control(node),
+            k => self.control(k),
         }
     }
 
-    fn control(&self, node: &SurfaceNode) -> Result<()> {
+    fn control(&self, kind: &K) -> Result<()> {
         let opts_ok = |opts: &[SelectOption]| -> Result<()> {
             ensure!(
                 (1..=64).contains(&opts.len()),
@@ -623,8 +601,8 @@ impl Validator<'_> {
             }
             Ok(())
         };
-        match node {
-            SurfaceNode::TextInput {
+        match kind {
+            K::TextInput {
                 name,
                 label,
                 value,
@@ -638,13 +616,12 @@ impl Validator<'_> {
                 ot("placeholder", placeholder)?;
                 oid("onChange", on_change)
             }
-            SurfaceNode::Search {
+            K::Search {
                 name,
                 value,
                 placeholder,
                 on_change,
                 on_submit,
-                ..
             } => {
                 id_ok("name", name)?;
                 txt("value", value, 256, false, false)?;
@@ -652,7 +629,7 @@ impl Validator<'_> {
                 oid("onChange", on_change)?;
                 oid("onSubmit", on_submit)
             }
-            SurfaceNode::Number {
+            K::Number {
                 name,
                 label,
                 value,
@@ -673,78 +650,35 @@ impl Validator<'_> {
                 ot("label", label)?;
                 oid("onChange", on_change)
             }
-            SurfaceNode::Switch {
-                name,
-                label,
-                on_change,
-                ..
+            K::Switch(t) | K::Checkbox(t) => {
+                id_ok("name", &t.name)?;
+                rt("label", &t.label)?;
+                oid("onChange", &t.on_change)
             }
-            | SurfaceNode::Checkbox {
-                name,
-                label,
-                on_change,
-                ..
-            } => {
-                id_ok("name", name)?;
-                rt("label", label)?;
-                oid("onChange", on_change)
+            K::Select(c) | K::Segmented(c) => {
+                id_ok("name", &c.name)?;
+                ot("label", &c.label)?;
+                ot("value", &c.value)?;
+                opts_ok(&c.options)?;
+                oid("onChange", &c.on_change)
             }
-            SurfaceNode::Select {
-                name,
-                label,
-                value,
-                options,
-                on_change,
-                ..
-            }
-            | SurfaceNode::Segmented {
-                name,
-                label,
-                value,
-                options,
-                on_change,
-                ..
-            } => {
-                id_ok("name", name)?;
-                ot("label", label)?;
-                ot("value", value)?;
-                opts_ok(options)?;
-                oid("onChange", on_change)
-            }
-            SurfaceNode::FolderPicker {
-                name,
-                label,
-                pick_id,
-                handle_id,
-                display,
-                on_pick,
-                ..
-            }
-            | SurfaceNode::FilePicker {
-                name,
-                label,
-                pick_id,
-                handle_id,
-                display,
-                on_pick,
-                ..
-            } => {
-                id_ok("name", name)?;
-                id_ok("pickId", pick_id)?;
-                oid("handleId", handle_id)?;
-                ot("label", label)?;
-                ot("display", display)?;
-                if let SurfaceNode::FilePicker { filters, .. } = node {
+            K::FolderPicker(p) | K::FilePicker(p) => {
+                id_ok("name", &p.name)?;
+                id_ok("pickId", &p.pick_id)?;
+                oid("handleId", &p.handle_id)?;
+                ot("label", &p.label)?;
+                ot("display", &p.display)?;
+                if matches!(kind, K::FilePicker(_)) {
                     ensure!(
-                        filters.len() <= 16
-                            && filters.iter().all(|f| (1..=10).contains(&f.len())
+                        p.filters.len() <= 16
+                            && p.filters.iter().all(|f| (1..=10).contains(&f.len())
                                 && f.bytes().all(|b| b.is_ascii_alphanumeric())),
                         "invalid filePicker filters"
                     );
                 }
-                oid("onPick", on_pick)
+                oid("onPick", &p.on_pick)
             }
-            SurfaceNode::Button {
+            K::Button {
                 label,
                 icon,
                 action,
@@ -756,16 +690,12 @@ impl Validator<'_> {
                 id_ok("button.action", action)?;
                 otxt("button.confirm", confirm, 240, false)
             }
-            SurfaceNode::Link {
-                label, url, icon, ..
-            } => {
+            K::Link { label, url, icon } => {
                 rt("link.label", label)?;
                 validate_https_href(url)?;
                 icon_ok(icon)
             }
-            SurfaceNode::Unsupported { raw_type, .. } => {
-                txt("unsupported.rawType", raw_type, 64, false, false)
-            }
+            K::Unsupported { raw_type } => txt("unsupported.rawType", raw_type, 64, false, false),
             _ => Ok(()),
         }
     }

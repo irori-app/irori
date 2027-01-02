@@ -16,15 +16,15 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Img, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, Hsla, Img,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px, rems,
 };
 use irori_core::{GameId, Runner};
 use irori_extensions::ui_slot::surface::{
     BackgroundFit, BackgroundImage, DialogWidth, ExtSurface, LayoutAlign, LayoutBackground,
     LayoutDirection, LayoutJustify, LayoutStyle, SurfaceEffect, SurfaceFrame, SurfaceNode,
-    SurfaceTone, WizardStep,
+    SurfaceNodeKind as K, SurfaceTone, WizardStep,
 };
 use irori_ui::components::layout::{heading_xs, muted_xs, row_between};
 use irori_ui::components::{ModalShellSpec, PillTone, art_img, art_img_path, open_modal_shell};
@@ -33,7 +33,6 @@ use irori_ui::surface::hairline_color;
 
 pub(crate) use controls::surface_icon_name;
 
-/// User interaction emitted by a rendered unified declarative surface.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ExtSurfaceEvent {
     Action {
@@ -101,6 +100,36 @@ pub(super) fn emit(rctx: &RenderCtx, ev: ExtSurfaceEvent, w: &mut Window, cx: &m
     }
 }
 
+pub(super) fn on_emit(
+    rctx: &RenderCtx,
+    ev: ExtSurfaceEvent,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let rc = rctx.clone();
+    move |_, w, cx| emit(&rc, ev.clone(), w, cx)
+}
+
+pub(super) fn slot_eid(s: impl Into<SharedString>) -> ElementId {
+    ElementId::Name(s.into())
+}
+
+pub(super) fn vcol(gap: f32) -> Div {
+    v_flex().w_full().min_w_0().gap(rems(gap))
+}
+
+pub(super) fn hrow(gap: f32) -> Div {
+    h_flex().w_full().min_w_0().gap(rems(gap))
+}
+
+pub(super) fn txt_sm(text: impl Into<SharedString>, color: Hsla, bold: bool) -> Div {
+    let d = div()
+        .min_w_0()
+        .truncate()
+        .text_sm()
+        .text_color(color)
+        .child(text.into());
+    if bold { d.font_medium() } else { d }
+}
+
 pub(super) fn tone_pill(t: SurfaceTone) -> PillTone {
     match t {
         SurfaceTone::Neutral | SurfaceTone::Muted => PillTone::Neutral,
@@ -154,12 +183,7 @@ fn resolve_game_art(key: &str, hero: bool, cx: &mut App) -> Option<Img> {
     art_img(url, if hero { 640 } else { 240 }, false, cx)
 }
 
-fn wrap_bg(
-    inner: gpui_kit::Div,
-    bg: Option<&BackgroundImage>,
-    rctx: &RenderCtx,
-    cx: &mut App,
-) -> AnyElement {
+fn wrap_bg(inner: Div, bg: Option<&BackgroundImage>, rctx: &RenderCtx, cx: &mut App) -> AnyElement {
     let Some(bg) = bg else {
         return inner.into_any_element();
     };
@@ -188,19 +212,16 @@ fn wrap_bg(
 
 fn render_footer(nodes: &[SurfaceNode], rctx: &RenderCtx, cx: &mut App) -> Option<AnyElement> {
     (!nodes.is_empty()).then(|| {
-        h_flex()
-            .w_full()
+        hrow(0.5)
             .pt(rems(0.5))
             .border_t_1()
             .border_color(hairline_color(cx))
             .justify_end()
-            .gap(rems(0.5))
             .children(render_nodes(nodes, rctx, cx))
             .into_any_element()
     })
 }
 
-/// Render any validated [`ExtSurface`] directly without intermediate AST copies.
 pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut App) -> AnyElement {
     let theme = cx.theme();
     match surface {
@@ -209,10 +230,7 @@ pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut Ap
             max_width,
             body,
         } => {
-            let mut col = v_flex()
-                .w_full()
-                .min_w_0()
-                .gap(rems(0.75))
+            let mut col = vcol(0.75)
                 .child(
                     div()
                         .text_lg()
@@ -226,10 +244,7 @@ pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut Ap
             }
             col.into_any_element()
         }
-        ExtSurface::Sheet { title, body } => v_flex()
-            .w_full()
-            .min_w_0()
-            .gap(rems(0.75))
+        ExtSurface::Sheet { title, body } => vcol(0.75)
             .child(
                 div()
                     .text_base()
@@ -239,10 +254,7 @@ pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut Ap
             )
             .children(render_nodes(body, rctx, cx))
             .into_any_element(),
-        ExtSurface::Dialog { body, footer, .. } => v_flex()
-            .w_full()
-            .min_w_0()
-            .gap(rems(0.75))
+        ExtSurface::Dialog { body, footer, .. } => vcol(0.75)
             .children(render_nodes(body, rctx, cx))
             .children(render_footer(footer, rctx, cx))
             .into_any_element(),
@@ -266,10 +278,7 @@ pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut Ap
                             theme.muted
                         })
                 }));
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .gap(rems(0.75))
+            vcol(0.75)
                 .child(
                     row_between()
                         .child(heading_xs(
@@ -282,29 +291,23 @@ pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut Ap
                 .children(step.and_then(|s| render_footer(&s.footer, rctx, cx)))
                 .into_any_element()
         }
-        ExtSurface::Widget { body, actions } => {
-            let mut root = v_flex().w_full().min_w_0().gap(rems(0.5));
-            if !actions.is_empty() {
-                root = root.child(
-                    h_flex()
-                        .w_full()
+        ExtSurface::Widget { body, actions } => vcol(0.5)
+            .when(!actions.is_empty(), |r| {
+                r.child(
+                    hrow(0.35)
                         .justify_end()
-                        .gap(rems(0.35))
                         .children(render_nodes(actions, rctx, cx)),
-                );
-            }
-            root.children(render_nodes(body, rctx, cx))
-                .into_any_element()
-        }
+                )
+            })
+            .children(render_nodes(body, rctx, cx))
+            .into_any_element(),
         ExtSurface::Overlay {
             body,
             dismissible,
             on_dismiss,
-        } => {
-            let mut root = v_flex().w_full().min_w_0().gap(rems(0.75));
-            if *dismissible {
-                let (rc, act) = (rctx.clone(), on_dismiss.clone());
-                root = root.child(
+        } => vcol(0.75)
+            .when(*dismissible, |r| {
+                r.child(
                     h_flex().w_full().justify_end().child(
                         div()
                             .id("ext-overlay-dismiss")
@@ -312,20 +315,20 @@ pub(super) fn render_surface(surface: &ExtSurface, rctx: &RenderCtx, cx: &mut Ap
                             .p(rems(0.25))
                             .rounded_full()
                             .hover(|s| s.bg(theme.muted.opacity(0.4)))
-                            .on_click(move |_, w, cx| {
-                                emit(&rc, ExtSurfaceEvent::DismissOverlay(act.clone()), w, cx)
-                            })
+                            .on_click(on_emit(
+                                rctx,
+                                ExtSurfaceEvent::DismissOverlay(on_dismiss.clone()),
+                            ))
                             .child(
                                 Icon::new(IconName::X)
                                     .small()
                                     .text_color(theme.muted_foreground),
                             ),
                     ),
-                );
-            }
-            root.children(render_nodes(body, rctx, cx))
-                .into_any_element()
-        }
+                )
+            })
+            .children(render_nodes(body, rctx, cx))
+            .into_any_element(),
     }
 }
 
@@ -345,11 +348,20 @@ fn render_layout(
         h_flex()
     } else {
         v_flex()
-    };
-    el = el.w_full().min_w_0().gap(px(f32::from(style.gap)));
-    if style.wrap {
-        el = el.flex_wrap();
     }
+    .w_full()
+    .min_w_0()
+    .gap(px(f32::from(style.gap)))
+    .when(style.wrap, |e| e.flex_wrap())
+    .when(style.padding > 0, |e| e.p(px(f32::from(style.padding))))
+    .when(style.grow > 0, |e| e.flex_1())
+    .when(style.border, |e| {
+        e.border_1().border_color(hairline_color(cx))
+    })
+    .when_some(style.max_width, |e, mw| e.max_w(px(f32::from(mw))))
+    .when_some(style.min_height, |e, mh| e.min_h(px(f32::from(mh))))
+    .when_some(style.basis, |e, b| e.w(px(f32::from(b))))
+    .when_some(style.radius, |e, r| e.rounded(px(f32::from(r))));
     el = match style.align {
         LayoutAlign::Start => el.items_start(),
         LayoutAlign::Center => el.items_center(),
@@ -362,33 +374,12 @@ fn render_layout(
         LayoutJustify::End => el.justify_end(),
         LayoutJustify::Between => el.justify_between(),
     };
-    if style.padding > 0 {
-        el = el.p(px(f32::from(style.padding)));
-    }
-    if let Some(mw) = style.max_width {
-        el = el.max_w(px(f32::from(mw)));
-    }
-    if let Some(mh) = style.min_height {
-        el = el.min_h(px(f32::from(mh)));
-    }
-    if let Some(b) = style.basis {
-        el = el.w(px(f32::from(b)));
-    }
-    if style.grow > 0 {
-        el = el.flex_1();
-    }
     el = match style.background {
         LayoutBackground::Panel => el.bg(theme.secondary.opacity(0.65)),
         LayoutBackground::Card => el.bg(theme.secondary),
         LayoutBackground::Accent => el.bg(theme.primary.opacity(0.12)),
         LayoutBackground::None => el,
     };
-    if style.border {
-        el = el.border_1().border_color(hairline_color(cx));
-    }
-    if let Some(r) = style.radius {
-        el = el.rounded(px(f32::from(r)));
-    }
     let items = render_nodes(children, rctx, cx);
     el = match style.min_item_width {
         Some(min_w) => el.children(
@@ -403,24 +394,22 @@ fn render_layout(
 
 fn render_node(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement {
     let theme = cx.theme();
-    match node {
-        SurfaceNode::Layout {
+    match &node.kind {
+        K::Layout {
             style,
             background_image,
             children,
-            ..
         } => render_layout(style, background_image.as_ref(), children, rctx, cx),
-        SurfaceNode::Stack { gap, children, .. } => v_flex()
+        K::Stack { gap, children } => v_flex()
             .w_full()
             .min_w_0()
             .gap(px(f32::from(gap.pixels())))
             .children(render_nodes(children, rctx, cx))
             .into_any_element(),
-        SurfaceNode::Row {
+        K::Row {
             gap,
             wrap,
             children,
-            ..
         } => h_flex()
             .w_full()
             .min_w_0()
@@ -428,14 +417,12 @@ fn render_node(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
             .when(*wrap, |r| r.flex_wrap())
             .children(render_nodes(children, rctx, cx))
             .into_any_element(),
-        SurfaceNode::Disclosure {
-            id,
+        K::Disclosure {
             title,
             open,
             children,
         } => {
-            let is_open = *open ^ rctx.toggled_disclosures.contains(id);
-            let (rc, nid) = (rctx.clone(), id.clone());
+            let is_open = *open ^ rctx.toggled_disclosures.contains(&node.id);
             v_flex()
                 .w_full()
                 .min_w_0()
@@ -445,7 +432,7 @@ fn render_node(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                 .overflow_hidden()
                 .child(
                     h_flex()
-                        .id(ElementId::Name(SharedString::from(format!("disc-{id}"))))
+                        .id(slot_eid(format!("disc-{}", node.id)))
                         .w_full()
                         .px(rems(0.65))
                         .py(rems(0.45))
@@ -453,25 +440,13 @@ fn render_node(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                         .justify_between()
                         .cursor_pointer()
                         .hover(|s| s.bg(theme.muted.opacity(0.35)))
-                        .on_click(move |_, w, cx| {
-                            emit(
-                                &rc,
-                                ExtSurfaceEvent::DisclosureToggled {
-                                    node_id: nid.clone(),
-                                },
-                                w,
-                                cx,
-                            )
-                        })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_sm()
-                                .font_medium()
-                                .text_color(theme.foreground)
-                                .child(title.clone()),
-                        )
+                        .on_click(on_emit(
+                            rctx,
+                            ExtSurfaceEvent::DisclosureToggled {
+                                node_id: node.id.clone(),
+                            },
+                        ))
+                        .child(txt_sm(title.clone(), theme.foreground, true))
                         .child(
                             Icon::new(if is_open {
                                 IconName::ChevronDown
@@ -485,12 +460,9 @@ fn render_node(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                 )
                 .when(is_open, |c| {
                     c.child(
-                        v_flex()
-                            .w_full()
-                            .min_w_0()
+                        vcol(0.45)
                             .px(rems(0.65))
                             .pb(rems(0.6))
-                            .gap(rems(0.45))
                             .border_t_1()
                             .border_color(hairline_color(cx))
                             .children(render_nodes(children, rctx, cx)),
@@ -498,34 +470,26 @@ fn render_node(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                 })
                 .into_any_element()
         }
-        SurfaceNode::Section {
+        K::Section {
             title,
             description,
             children,
-            ..
-        } => v_flex()
-            .w_full()
-            .min_w_0()
-            .gap(rems(0.4))
+        } => vcol(0.4)
             .child(heading_xs(title.clone(), cx))
             .when_some(description.clone(), |c, d| c.child(muted_xs(d, cx)))
             .children(render_nodes(children, rctx, cx))
             .into_any_element(),
-        SurfaceNode::Card {
+        K::Card {
             title,
             tone,
             background_image,
             children,
-            ..
         } => {
             let border = tone_pill(*tone)
                 .accent(cx)
                 .map_or_else(|| hairline_color(cx), |c| c.opacity(0.35));
-            let inner = v_flex()
-                .w_full()
-                .min_w_0()
+            let inner = vcol(0.5)
                 .p(rems(0.75))
-                .gap(rems(0.5))
                 .rounded(rems(0.75))
                 .bg(theme.secondary.opacity(0.72))
                 .border_1()
@@ -534,9 +498,7 @@ fn render_node(node: &SurfaceNode, rctx: &RenderCtx, cx: &mut App) -> AnyElement
                 .children(render_nodes(children, rctx, cx));
             wrap_bg(inner, background_image.as_ref(), rctx, cx)
         }
-        SurfaceNode::Tabs { id, active, tabs } => {
-            render_tabs(id, active.as_deref(), tabs, rctx, cx)
-        }
+        K::Tabs { active, tabs } => render_tabs(&node.id, active.as_deref(), tabs, rctx, cx),
         _ => leaves::render_leaf(node, rctx, cx),
     }
 }
@@ -555,74 +517,55 @@ fn render_tabs(
         .map(String::as_str)
         .or(active)
         .or_else(|| tabs.first().map(|t| t.id.as_str()));
-    let bar = h_flex()
-        .w_full()
-        .gap(rems(0.25))
-        .flex_wrap()
-        .children(tabs.iter().map(|t| {
-            let sel = cur == Some(t.id.as_str());
-            let (rc, nid, tid) = (rctx.clone(), id.to_owned(), t.id.clone());
-            h_flex()
-                .id(ElementId::Name(SharedString::from(format!(
-                    "tab-{id}-{}",
-                    t.id
-                ))))
-                .px(rems(0.65))
-                .py(rems(0.3))
-                .rounded_full()
-                .gap(rems(0.3))
-                .items_center()
-                .cursor_pointer()
-                .border_1()
-                .border_color(if sel {
-                    theme.primary.opacity(0.5)
-                } else {
-                    hairline_color(cx)
-                })
-                .bg(if sel {
-                    theme.primary.opacity(0.14)
-                } else {
-                    theme.transparent
-                })
-                .text_xs()
-                .font_medium()
-                .text_color(if sel {
-                    theme.primary
-                } else {
-                    theme.muted_foreground
-                })
-                .on_click(move |_, w, cx| {
-                    emit(
-                        &rc,
-                        ExtSurfaceEvent::TabSelected {
-                            node_id: nid.clone(),
-                            tab_id: tid.clone(),
-                        },
-                        w,
-                        cx,
-                    )
-                })
-                .when_some(t.icon.as_deref(), |r, ic| {
-                    r.child(Icon::new(surface_icon_name(ic)).xsmall().flex_shrink_0())
-                })
-                .child(t.label.clone())
-        }));
+    let bar = hrow(0.25).flex_wrap().children(tabs.iter().map(|t| {
+        let sel = cur == Some(t.id.as_str());
+        h_flex()
+            .id(slot_eid(format!("tab-{id}-{}", t.id)))
+            .px(rems(0.65))
+            .py(rems(0.3))
+            .rounded_full()
+            .gap(rems(0.3))
+            .items_center()
+            .cursor_pointer()
+            .border_1()
+            .text_xs()
+            .font_medium()
+            .border_color(if sel {
+                theme.primary.opacity(0.5)
+            } else {
+                hairline_color(cx)
+            })
+            .bg(if sel {
+                theme.primary.opacity(0.14)
+            } else {
+                theme.transparent
+            })
+            .text_color(if sel {
+                theme.primary
+            } else {
+                theme.muted_foreground
+            })
+            .on_click(on_emit(
+                rctx,
+                ExtSurfaceEvent::TabSelected {
+                    node_id: id.to_owned(),
+                    tab_id: t.id.clone(),
+                },
+            ))
+            .when_some(t.icon.as_deref(), |r, ic| {
+                r.child(Icon::new(surface_icon_name(ic)).xsmall().flex_shrink_0())
+            })
+            .child(t.label.clone())
+    }));
     let body = tabs
         .iter()
         .find(|t| cur == Some(t.id.as_str()))
         .or_else(|| tabs.first())
         .map(|t| render_nodes(&t.body, rctx, cx))
         .unwrap_or_default();
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .gap(rems(0.5))
-        .child(bar)
-        .children(body)
-        .into_any_element()
+    vcol(0.5).child(bar).children(body).into_any_element()
 }
 
-/// Stateful GPUI view hosting a live validated [`SurfaceFrame`].
 pub(crate) struct ExtSurfaceView {
     pub frame: SurfaceFrame,
     assets: Rc<HashMap<String, PathBuf>>,
@@ -645,12 +588,10 @@ impl ExtSurfaceView {
             on_event,
         }
     }
-
     pub(crate) fn update_frame(&mut self, next: SurfaceFrame, cx: &mut Context<Self>) {
         self.frame = next;
         cx.notify();
     }
-
     pub(crate) fn pending_effects(&self) -> &[SurfaceEffect] {
         &self.frame.effects
     }
@@ -658,8 +599,7 @@ impl ExtSurfaceView {
 
 impl Render for ExtSurfaceView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let weak = cx.entity().downgrade();
-        let outer = self.on_event.clone();
+        let (weak, outer) = (cx.entity().downgrade(), self.on_event.clone());
         let on_event: ExtSurfaceActionFn = Rc::new(move |ev, w, cx| {
             match &ev {
                 ExtSurfaceEvent::DisclosureToggled { node_id } => {
@@ -701,8 +641,6 @@ impl Render for ExtSurfaceView {
     }
 }
 
-/// Mount a validated `dialog`, `wizard`, `sheet`, or `overlay` surface inside
-/// Irori's standard scrollable [`open_modal_shell`].
 pub(crate) fn open_surface_modal(
     frame: SurfaceFrame,
     resolved_assets: HashMap<String, PathBuf>,

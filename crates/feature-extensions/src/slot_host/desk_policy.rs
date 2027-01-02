@@ -1,10 +1,6 @@
 //! Headless policy, privacy, and zero-cost evaluation helpers for extension
-//! desktop/Big Screen hooks:
-//! - `contributes.game_fields` (up to 8 fields, zero JS during layout)
-//! - `ui.{view,set_view,run_action,info}` privacy & safety rules
-//! - `contributes.replaces` (routes, workflows with fallback, game panels)
-//! - `contributes.hide` with protected native surfaces and 1-click recovery
-//! - `contributes.moments` zero-cost preflight (`boot` / `bigpicture_enter`)
+//! desktop/Big Screen hooks (`game_fields`, `ui.view/set_view/run_action`,
+//! `app.info`, `replaces`, `hide`, and `moments` preflight).
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -15,54 +11,9 @@ use serde_json::{Map, Value};
 pub const MAX_GAME_FIELDS: usize = 8;
 pub const MAX_SET_VIEW_SEARCH_CHARS: usize = 256;
 
-/// Protected native UI surfaces that `contributes.hide` may never hide.
-pub const PROTECTED_HIDE_TARGETS: &[&str] = &[
-    "library",
-    "nav.library",
-    "settings",
-    "nav.settings",
-    "addons",
-    "nav.addons",
-    "search",
-    "library.search",
-    "window_controls",
-    "titlebar.window_controls",
-];
+const PROTECTED_HIDE: &str = "library nav.library settings nav.settings addons nav.addons search library.search window_controls titlebar.window_controls";
+const REPLACEABLE: &str = "downloads stats wine emulators library.add library.scanFolder library.categories library.statuses library.fields game.overview game.details game.related game.hltb";
 
-/// Native routes eligible for authorized `contributes.replaces`.
-pub const REPLACEABLE_ROUTES: &[&str] = &["downloads", "stats", "wine", "emulators"];
-
-/// Library workflows eligible for authorized `contributes.replaces` (auto-fallback on
-/// `{ handled: false }`, error, or timeout).
-pub const REPLACEABLE_WORKFLOWS: &[&str] = &[
-    "library.add",
-    "library.scanFolder",
-    "library.categories",
-    "library.statuses",
-    "library.fields",
-];
-
-/// Game page panels eligible for authorized `contributes.replaces`.
-pub const REPLACEABLE_GAME_PANELS: &[&str] =
-    &["game.overview", "game.details", "game.related", "game.hltb"];
-
-/// Game-specific actions that `ui.run_action` / `app.run_action` must reject.
-const REJECTED_GAME_ACTIONS: &[&str] = &[
-    "game.play",
-    "game.launch",
-    "game.stop",
-    "game.install",
-    "game.uninstall",
-    "game.open_settings",
-    "game.open_metadata_editor",
-    "game.open_covers",
-    "game.fetch_metadata",
-    "game.hide",
-    "game.favourite",
-    "game.remove",
-];
-
-/// Declarative `contributes.game_fields` entry resolved purely from published data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GameFieldSpec {
     pub ext_id: String,
@@ -76,7 +27,6 @@ pub(crate) struct GameFieldSpec {
     pub command: Option<String>,
 }
 
-/// Pure resolved game field rendered in `quick_facts` or `details` with zero JS.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedGameField {
     pub ext_id: String,
@@ -88,17 +38,14 @@ pub(crate) struct ResolvedGameField {
     pub command: Option<String>,
 }
 
-/// Format a positive or negative integer with ASCII thousand grouping (`12,345`).
 fn format_grouped_i64(n: i64) -> String {
-    let neg = n < 0;
     let digits = n.unsigned_abs().to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + usize::from(neg));
-    if neg {
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + usize::from(n < 0));
+    if n < 0 {
         out.push('-');
     }
     for (idx, ch) in digits.chars().enumerate() {
-        let rem = digits.len() - idx;
-        if idx > 0 && rem.is_multiple_of(3) {
+        if idx > 0 && (digits.len() - idx).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -106,90 +53,72 @@ fn format_grouped_i64(n: i64) -> String {
     out
 }
 
-/// Resolve up to [`MAX_GAME_FIELDS`] game fields directly from `ext_data` without
-/// ever waking a JS worker during layout.
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        _ => false,
+    }
+}
+
 pub(crate) fn resolve_game_fields(
     specs: &[GameFieldSpec],
     ext_data: &BTreeMap<String, BTreeMap<String, Value>>,
     surface_filter: &str,
 ) -> Vec<ResolvedGameField> {
-    let mut out = Vec::new();
-    for spec in specs {
-        if out.len() >= MAX_GAME_FIELDS {
-            break;
-        }
-        if spec.surface != surface_filter && spec.surface != "both" {
-            continue;
-        }
-        let Some(val) = ext_data
-            .get(&spec.ext_id)
-            .and_then(|m| m.get(&spec.data_key))
-        else {
-            continue;
-        };
-        let rendered = match val {
-            Value::Null | Value::Array(_) | Value::Object(_) => continue,
-            Value::Bool(b) => b.to_string(),
-            Value::Number(n) => {
-                if spec.format.as_deref() == Some("grouped")
-                    && let Some(i) = n.as_i64()
-                {
-                    format_grouped_i64(i)
-                } else {
-                    n.to_string()
+    specs
+        .iter()
+        .filter(|s| s.surface == surface_filter || s.surface == "both")
+        .filter_map(|spec| {
+            let ext = ext_data.get(&spec.ext_id)?;
+            let value = match ext.get(&spec.data_key)? {
+                Value::Null | Value::Array(_) | Value::Object(_) => return None,
+                Value::Bool(b) => b.to_string(),
+                Value::Number(n) => match (spec.format.as_deref(), n.as_i64()) {
+                    (Some("grouped"), Some(i)) => format_grouped_i64(i),
+                    _ => n.to_string(),
+                },
+                Value::String(s) => {
+                    let clean = sanitize_clean_text("game_field", s, 120, false).ok()?;
+                    (!clean.trim().is_empty()).then_some(clean)?
                 }
-            }
-            Value::String(s) => {
-                let Ok(clean) = sanitize_clean_text("game_field", s, 120, false) else {
-                    continue;
-                };
-                if clean.trim().is_empty() {
-                    continue;
-                }
-                clean
-            }
-        };
-        let tooltip = spec.tooltip_from.as_deref().and_then(|tk| {
-            ext_data
-                .get(&spec.ext_id)
-                .and_then(|m| m.get(tk))
-                .and_then(Value::as_str)
-                .and_then(|s| sanitize_clean_text("game_field.tooltip", s, 240, false).ok())
-        });
-        out.push(ResolvedGameField {
-            ext_id: spec.ext_id.clone(),
-            id: spec.id.clone(),
-            label: spec.label.clone(),
-            value: rendered,
-            tooltip,
-            tone: spec.tone.clone(),
-            command: spec.command.clone(),
-        });
-    }
-    out
+            };
+            let tooltip = spec
+                .tooltip_from
+                .as_deref()
+                .and_then(|tk| ext.get(tk)?.as_str())
+                .and_then(|s| sanitize_clean_text("game_field.tooltip", s, 240, false).ok());
+            Some(ResolvedGameField {
+                ext_id: spec.ext_id.clone(),
+                id: spec.id.clone(),
+                label: spec.label.clone(),
+                value,
+                tooltip,
+                tone: spec.tone.clone(),
+                command: spec.command.clone(),
+            })
+        })
+        .take(MAX_GAME_FIELDS)
+        .collect()
 }
 
-/// Zero-JS layout renderer for `contributes.game_fields` mounted in the Game Page
-/// `details` or `quick_facts` surfaces. Returns an empty `Vec` with zero
-/// allocations/worker spawns when no extension has published fields for `game_id`.
 pub(super) fn render_game_field_rows(
     game_id: &irori_core::GameId,
     surface: &str,
     cx: &gpui_kit::App,
 ) -> Vec<gpui_kit::AnyElement> {
-    let Some(reg) = cx.try_global::<GameFieldsGlobal>() else {
+    let Some(reg) = cx
+        .try_global::<GameFieldsGlobal>()
+        .filter(|r| !r.specs.is_empty())
+    else {
         return Vec::new();
     };
-    if reg.specs.is_empty() {
-        return Vec::new();
-    }
-    let key = game_id.key();
-    let Some(ext_data) = reg.game_data.get(&key) else {
+    let Some(ext_data) = reg.game_data.get(&game_id.key()) else {
         return Vec::new();
     };
-    let resolved = resolve_game_fields(&reg.specs, ext_data, surface);
     let muted = irori_ui::theme::UiColors::of(cx).muted;
-    resolved
+    resolve_game_fields(&reg.specs, ext_data, surface)
         .into_iter()
         .map(|f| {
             use gpui_kit::{ParentElement as _, Styled as _, div};
@@ -202,8 +131,6 @@ pub(super) fn render_game_field_rows(
         .collect()
 }
 
-/// Global cache holding active `contributes.game_fields` declarations and
-/// published per-game data snapshots (populated off-thread by `PublishedDataStore`).
 #[derive(Default, Clone)]
 pub(crate) struct GameFieldsGlobal {
     pub specs: Vec<GameFieldSpec>,
@@ -212,12 +139,14 @@ pub(crate) struct GameFieldsGlobal {
 
 impl gpui_kit::Global for GameFieldsGlobal {}
 
-/// Sanitize the current library view snapshot returned to `ext_id` by `ui.view`.
-///
-/// Privacy invariants:
-/// - Never expose `search` text, `showHidden`, or custom column names.
-/// - Never expose another extension's active sort/filter ID (`sort: null` when
-///   an extension sort owned by a different extension is active).
+fn own_or_native(caller: &str, val: Option<&str>, owner: Option<&str>) -> Value {
+    match (val, owner) {
+        (Some(v), None) => Value::String(v.to_owned()),
+        (Some(v), Some(o)) if o == caller => Value::String(v.to_owned()),
+        _ => Value::Null,
+    }
+}
+
 pub(crate) fn sanitize_view_for_ext(
     caller_ext_id: &str,
     view_mode: &str,
@@ -227,26 +156,14 @@ pub(crate) fn sanitize_view_for_ext(
     active_filter_owner: Option<&str>,
     selected_count: usize,
 ) -> Value {
-    let exposed_sort = match (active_sort, active_sort_owner) {
-        (Some(s), None) => Value::String(s.to_owned()),
-        (Some(s), Some(owner)) if owner == caller_ext_id => Value::String(s.to_owned()),
-        _ => Value::Null,
-    };
-    let exposed_filter = match (active_filter, active_filter_owner) {
-        (Some(f), None) => Value::String(f.to_owned()),
-        (Some(f), Some(owner)) if owner == caller_ext_id => Value::String(f.to_owned()),
-        _ => Value::Null,
-    };
     serde_json::json!({
         "mode": view_mode,
-        "sort": exposed_sort,
-        "filter": exposed_filter,
+        "sort": own_or_native(caller_ext_id, active_sort, active_sort_owner),
+        "filter": own_or_native(caller_ext_id, active_filter, active_filter_owner),
         "selectedCount": selected_count,
     })
 }
 
-/// Validate a `ui.set_view` / `app.set_view` mutation request.
-/// `search` is write-only (`<= 256` chars, no control/bidi characters).
 pub(crate) fn validate_set_view(req: &Map<String, Value>) -> Result<()> {
     if let Some(search) = req.get("search") {
         let s = search
@@ -254,26 +171,25 @@ pub(crate) fn validate_set_view(req: &Map<String, Value>) -> Result<()> {
             .ok_or_else(|| anyhow::anyhow!("set_view.search must be a string"))?;
         sanitize_clean_text("set_view.search", s, MAX_SET_VIEW_SEARCH_CHARS, false)?;
     }
-    if req.contains_key("showHidden") || req.contains_key("show_hidden") {
-        bail!("set_view cannot toggle showHidden");
-    }
+    ensure!(
+        !req.contains_key("showHidden") && !req.contains_key("show_hidden"),
+        "set_view cannot toggle showHidden"
+    );
     Ok(())
 }
 
-/// Validate a `ui.run_action` / `app.run_action` target (rejecting game-specific actions).
 pub(crate) fn validate_run_action(action_id: &str) -> Result<()> {
     let trimmed = action_id.trim();
     ensure!(
         !trimmed.is_empty(),
         "run_action requires a non-empty action id"
     );
-    if trimmed.starts_with("game.") || REJECTED_GAME_ACTIONS.contains(&trimmed) {
+    if trimmed.starts_with("game.") {
         bail!("run_action rejects game-specific action `{trimmed}`");
     }
     Ok(())
 }
 
-/// Sanitized host metadata snapshot passed to [`build_sanitized_app_info`].
 pub(crate) struct AppInfoSnapshot<'a> {
     pub version: &'a str,
     pub language: &'a str,
@@ -284,8 +200,6 @@ pub(crate) struct AppInfoSnapshot<'a> {
     pub active_ext_route_owner: Option<&'a str>,
 }
 
-/// Build the privacy-safe `app.info` payload for `caller_ext_id`.
-/// Masks other extensions' active routes as `"extension"` and never leaks host/user names.
 pub(crate) fn build_sanitized_app_info(caller_ext_id: &str, snap: &AppInfoSnapshot<'_>) -> Value {
     let safe_route = match snap.active_ext_route_owner {
         Some(owner) if owner != caller_ext_id => "extension",
@@ -301,25 +215,17 @@ pub(crate) fn build_sanitized_app_info(caller_ext_id: &str, snap: &AppInfoSnapsh
     })
 }
 
-/// Check whether `target` may be hidden by `contributes.hide`.
-/// Returns `false` for protected native surfaces or targets explicitly recovered by the user.
 pub(crate) fn may_hide_surface(target: &str, user_recovered: &HashSet<String>) -> bool {
     let norm = target.trim().to_ascii_lowercase();
-    if norm.is_empty() || PROTECTED_HIDE_TARGETS.contains(&norm.as_str()) {
-        return false;
-    }
-    !user_recovered.contains(&norm)
+    !norm.is_empty()
+        && !PROTECTED_HIDE.split_ascii_whitespace().any(|p| p == norm)
+        && !user_recovered.contains(&norm)
 }
 
-/// Check whether `target` is an authorized replacement target in `replaces`.
 pub(crate) fn is_authorized_replacement(target: &str) -> bool {
-    REPLACEABLE_ROUTES.contains(&target)
-        || REPLACEABLE_WORKFLOWS.contains(&target)
-        || REPLACEABLE_GAME_PANELS.contains(&target)
+    REPLACEABLE.split_ascii_whitespace().any(|t| t == target)
 }
 
-/// Zero-cost `contributes.moments` preflight entry evaluated purely from manifest
-/// + install state + `settings.json` BEFORE spawning any `irori-ext-host` worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MomentCandidate {
     pub ext_id: String,
@@ -329,9 +235,6 @@ pub(crate) struct MomentCandidate {
     pub when_setting: Option<String>,
 }
 
-/// Evaluate which moment extensions should wake for `(trigger, current_mode)`.
-/// Returns empty (0 workers) when `safe_mode` is active, when no extension is enabled,
-/// or when `when_setting` evaluates falsy in `ext_settings`.
 pub(crate) fn preflight_moments(
     candidates: &[MomentCandidate],
     enabled_extensions: &HashSet<String>,
@@ -346,24 +249,15 @@ pub(crate) fn preflight_moments(
     candidates
         .iter()
         .filter(|m| {
-            if !enabled_extensions.contains(&m.ext_id) || m.on != trigger {
-                return false;
-            }
-            if !m.modes.is_empty() && !m.modes.iter().any(|md| md == current_mode) {
-                return false;
-            }
-            match &m.when_setting {
-                None => true,
-                Some(key) => ext_settings
-                    .get(&m.ext_id)
-                    .and_then(|s| s.get(key))
-                    .is_some_and(|v| match v {
-                        Value::Bool(b) => *b,
-                        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-                        Value::String(s) => !s.is_empty(),
-                        _ => false,
-                    }),
-            }
+            enabled_extensions.contains(&m.ext_id)
+                && m.on == trigger
+                && (m.modes.is_empty() || m.modes.iter().any(|md| md == current_mode))
+                && m.when_setting.as_deref().is_none_or(|k| {
+                    ext_settings
+                        .get(&m.ext_id)
+                        .and_then(|s| s.get(k))
+                        .is_some_and(truthy)
+                })
         })
         .cloned()
         .collect()
@@ -375,66 +269,57 @@ pub(crate) fn handle_desk_policy(
     payload: &Value,
     cx: &gpui_kit::App,
 ) -> Result<Value> {
+    let s = |k| payload.get(k).and_then(Value::as_str);
     match op {
         "ui.view" => Ok(sanitize_view_for_ext(
             ext_id,
-            payload
-                .get("mode")
-                .and_then(Value::as_str)
-                .unwrap_or("grid"),
-            payload.get("sort").and_then(Value::as_str),
-            payload.get("sortOwner").and_then(Value::as_str),
-            payload.get("filter").and_then(Value::as_str),
-            payload.get("filterOwner").and_then(Value::as_str),
+            s("mode").unwrap_or("grid"),
+            s("sort"),
+            s("sortOwner"),
+            s("filter"),
+            s("filterOwner"),
             payload
                 .get("selectedCount")
                 .and_then(Value::as_u64)
                 .unwrap_or(0) as usize,
         )),
         "ui.set_view" => {
-            let map = payload
-                .as_object()
-                .ok_or_else(|| anyhow::anyhow!("set_view requires an object"))?;
-            validate_set_view(map)?;
+            validate_set_view(
+                payload
+                    .as_object()
+                    .ok_or_else(|| anyhow::anyhow!("set_view requires an object"))?,
+            )?;
             Ok(Value::Bool(true))
         }
         "ui.run_action" => {
-            validate_run_action(payload.get("action").and_then(Value::as_str).unwrap_or(""))?;
+            validate_run_action(s("action").unwrap_or(""))?;
             Ok(Value::Bool(true))
         }
         "app.info" => {
             let lang = irori_ui::i18n::language();
-            let snap = AppInfoSnapshot {
-                version: env!("CARGO_PKG_VERSION"),
-                language: &lang,
-                mode: payload
-                    .get("mode")
-                    .and_then(Value::as_str)
-                    .unwrap_or("desktop"),
-                scheme: payload
-                    .get("scheme")
-                    .and_then(Value::as_str)
-                    .unwrap_or("dark"),
-                os: irori_extensions::current_os_name(),
-                active_route: payload
-                    .get("route")
-                    .and_then(Value::as_str)
-                    .unwrap_or("library"),
-                active_ext_route_owner: payload.get("routeOwner").and_then(Value::as_str),
-            };
-            Ok(build_sanitized_app_info(ext_id, &snap))
+            Ok(build_sanitized_app_info(
+                ext_id,
+                &AppInfoSnapshot {
+                    version: env!("CARGO_PKG_VERSION"),
+                    language: &lang,
+                    mode: s("mode").unwrap_or("desktop"),
+                    scheme: s("scheme").unwrap_or("dark"),
+                    os: irori_extensions::current_os_name(),
+                    active_route: s("route").unwrap_or("library"),
+                    active_ext_route_owner: s("routeOwner"),
+                },
+            ))
         }
-        "hide.check" => {
-            let target = payload.get("target").and_then(Value::as_str).unwrap_or("");
-            Ok(Value::Bool(may_hide_surface(target, &HashSet::new())))
-        }
-        "replace.check" => {
-            let target = payload.get("target").and_then(Value::as_str).unwrap_or("");
-            Ok(Value::Bool(is_authorized_replacement(target)))
-        }
+        "hide.check" => Ok(Value::Bool(may_hide_surface(
+            s("target").unwrap_or(""),
+            &HashSet::new(),
+        ))),
+        "replace.check" => Ok(Value::Bool(is_authorized_replacement(
+            s("target").unwrap_or(""),
+        ))),
         "moments.preflight" => {
-            let safe = irori_ui::backend(cx).ext_host.is_suppressed();
-            let enabled: HashSet<String> = irori_ui::backend(cx)
+            let b = irori_ui::backend(cx);
+            let enabled: HashSet<String> = b
                 .settings
                 .app()
                 .enabled_extensions
@@ -443,25 +328,20 @@ pub(crate) fn handle_desk_policy(
                 .collect();
             let cand = MomentCandidate {
                 ext_id: ext_id.to_owned(),
-                on: payload
-                    .get("on")
-                    .and_then(Value::as_str)
-                    .unwrap_or("boot")
-                    .to_owned(),
-                surface: payload
-                    .get("surface")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
+                on: s("on").unwrap_or("boot").to_owned(),
+                surface: s("surface").unwrap_or("").to_owned(),
                 modes: Vec::new(),
-                when_setting: payload
-                    .get("whenSetting")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                when_setting: s("whenSetting").map(str::to_owned),
             };
-            let ok =
-                !preflight_moments(&[cand], &enabled, &BTreeMap::new(), "boot", "desktop", safe)
-                    .is_empty();
+            let ok = !preflight_moments(
+                &[cand],
+                &enabled,
+                &BTreeMap::new(),
+                "boot",
+                "desktop",
+                b.ext_host.is_suppressed(),
+            )
+            .is_empty();
             Ok(Value::Bool(ok))
         }
         _ => Ok(Value::Null),

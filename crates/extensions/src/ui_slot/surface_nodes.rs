@@ -1,4 +1,4 @@
-//! Validated semantic node enum for unified declarative extension surfaces.
+//! Validated semantic node AST for unified declarative extension surfaces.
 
 use serde::{Deserialize, Serialize};
 
@@ -12,18 +12,59 @@ fn d_one() -> f32 {
     1.0
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ToggleNode {
+    pub name: String,
+    pub label: String,
+    pub checked: bool,
+    pub disabled: bool,
+    pub on_change: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChoiceNode {
+    pub variant: SegmentVariant,
+    pub name: String,
+    pub label: Option<String>,
+    pub value: Option<String>,
+    pub options: Vec<SelectOption>,
+    pub disabled: bool,
+    pub on_change: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PickerNode {
+    pub name: String,
+    pub label: Option<String>,
+    pub pick_id: String,
+    pub handle_id: Option<String>,
+    pub display: Option<String>,
+    pub filters: Vec<String>,
+    pub on_pick: Option<String>,
+}
+
 /// Validated semantic node in a unified declarative surface.
 /// Every `id` is namespaced as `ext:<ext_id>:<surface>:<node>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceNode {
+    #[serde(default)]
+    pub id: String,
+    #[serde(flatten)]
+    pub kind: SurfaceNodeKind,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub enum SurfaceNode {
+pub enum SurfaceNodeKind {
     Layout {
-        #[serde(default)]
-        id: String,
         #[serde(flatten)]
         style: LayoutStyle,
         #[serde(default, deserialize_with = "de_opt_bg")]
@@ -32,8 +73,6 @@ pub enum SurfaceNode {
         children: Vec<SurfaceNode>,
     },
     Disclosure {
-        #[serde(default)]
-        id: String,
         title: String,
         #[serde(default)]
         open: bool,
@@ -42,15 +81,11 @@ pub enum SurfaceNode {
     },
     Stack {
         #[serde(default)]
-        id: String,
-        #[serde(default)]
         gap: SurfaceGap,
         #[serde(default)]
         children: Vec<SurfaceNode>,
     },
     Row {
-        #[serde(default)]
-        id: String,
         #[serde(default)]
         gap: SurfaceGap,
         #[serde(default)]
@@ -59,8 +94,6 @@ pub enum SurfaceNode {
         children: Vec<SurfaceNode>,
     },
     Section {
-        #[serde(default)]
-        id: String,
         title: String,
         #[serde(default)]
         description: Option<String>,
@@ -68,8 +101,6 @@ pub enum SurfaceNode {
         children: Vec<SurfaceNode>,
     },
     Card {
-        #[serde(default)]
-        id: String,
         #[serde(default)]
         title: Option<String>,
         #[serde(default)]
@@ -81,24 +112,15 @@ pub enum SurfaceNode {
     },
     Tabs {
         #[serde(default)]
-        id: String,
-        #[serde(default)]
         active: Option<String>,
         tabs: Vec<TabItem>,
     },
-    Divider {
-        #[serde(default)]
-        id: String,
-    },
+    Divider,
     Spacer {
-        #[serde(default)]
-        id: String,
         #[serde(default)]
         size: SurfaceSize,
     },
     Text {
-        #[serde(default)]
-        id: String,
         text: String,
         #[serde(default)]
         tone: SurfaceTone,
@@ -108,13 +130,9 @@ pub enum SurfaceNode {
         bold: bool,
     },
     Rich {
-        #[serde(default)]
-        id: String,
         markdown: String,
     },
     Image {
-        #[serde(default)]
-        id: String,
         src: String,
         #[serde(default)]
         alt: Option<String>,
@@ -122,8 +140,6 @@ pub enum SurfaceNode {
         size: SurfaceSize,
     },
     Video {
-        #[serde(default)]
-        id: String,
         src: String,
         #[serde(default)]
         size: SurfaceSize,
@@ -141,8 +157,6 @@ pub enum SurfaceNode {
         on_end: Option<String>,
     },
     Icon {
-        #[serde(default)]
-        id: String,
         name: String,
         #[serde(default)]
         tone: SurfaceTone,
@@ -150,8 +164,6 @@ pub enum SurfaceNode {
         size: SurfaceSize,
     },
     Badge {
-        #[serde(default)]
-        id: String,
         #[serde(default)]
         size: SurfaceSize,
         #[serde(default)]
@@ -163,13 +175,9 @@ pub enum SurfaceNode {
         icon: Option<String>,
     },
     Kv {
-        #[serde(default)]
-        id: String,
         items: Vec<KvPair>,
     },
     Stat {
-        #[serde(default)]
-        id: String,
         label: String,
         value: String,
         #[serde(default)]
@@ -179,8 +187,6 @@ pub enum SurfaceNode {
     },
     Banner {
         #[serde(default)]
-        id: String,
-        #[serde(default)]
         title: Option<String>,
         text: String,
         #[serde(default)]
@@ -189,8 +195,6 @@ pub enum SurfaceNode {
         icon: Option<String>,
     },
     Empty {
-        #[serde(default)]
-        id: String,
         title: String,
         #[serde(default)]
         detail: Option<String>,
@@ -203,8 +207,6 @@ pub enum SurfaceNode {
     },
     Progress {
         #[serde(default)]
-        id: String,
-        #[serde(default)]
         label: Option<String>,
         #[serde(default)]
         value: Option<f64>,
@@ -212,33 +214,23 @@ pub enum SurfaceNode {
         indeterminate: bool,
     },
     List {
-        #[serde(default)]
-        id: String,
         items: Vec<ListItem>,
     },
     Table {
-        #[serde(default)]
-        id: String,
         columns: Vec<TableColumn>,
         rows: Vec<TableRow>,
     },
     GameGrid {
-        #[serde(default)]
-        id: String,
         game_keys: Vec<String>,
         #[serde(default)]
         on_select: Option<String>,
     },
     ExternalGrid {
-        #[serde(default)]
-        id: String,
         items: Vec<ExternalGridItem>,
         #[serde(default)]
         on_select: Option<String>,
     },
     Chart {
-        #[serde(default)]
-        id: String,
         #[serde(default)]
         kind: ChartKind,
         #[serde(default)]
@@ -246,13 +238,9 @@ pub enum SurfaceNode {
         series: Vec<ChartSeries>,
     },
     Diff {
-        #[serde(default)]
-        id: String,
         items: Vec<DiffItem>,
     },
     TextInput {
-        #[serde(default)]
-        id: String,
         name: String,
         #[serde(default)]
         label: Option<String>,
@@ -266,8 +254,6 @@ pub enum SurfaceNode {
         on_change: Option<String>,
     },
     Search {
-        #[serde(default)]
-        id: String,
         name: String,
         #[serde(default)]
         value: String,
@@ -279,8 +265,6 @@ pub enum SurfaceNode {
         on_submit: Option<String>,
     },
     Number {
-        #[serde(default)]
-        id: String,
         name: String,
         #[serde(default)]
         label: Option<String>,
@@ -296,93 +280,13 @@ pub enum SurfaceNode {
         #[serde(default)]
         on_change: Option<String>,
     },
-    Switch {
-        #[serde(default)]
-        id: String,
-        name: String,
-        label: String,
-        #[serde(default)]
-        checked: bool,
-        #[serde(default)]
-        disabled: bool,
-        #[serde(default)]
-        on_change: Option<String>,
-    },
-    Select {
-        #[serde(default)]
-        id: String,
-        name: String,
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(default)]
-        value: Option<String>,
-        options: Vec<SelectOption>,
-        #[serde(default)]
-        disabled: bool,
-        #[serde(default)]
-        on_change: Option<String>,
-    },
-    Segmented {
-        #[serde(default)]
-        id: String,
-        #[serde(default)]
-        variant: SegmentVariant,
-        name: String,
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(default)]
-        value: Option<String>,
-        options: Vec<SelectOption>,
-        #[serde(default)]
-        disabled: bool,
-        #[serde(default)]
-        on_change: Option<String>,
-    },
-    Checkbox {
-        #[serde(default)]
-        id: String,
-        name: String,
-        label: String,
-        #[serde(default)]
-        checked: bool,
-        #[serde(default)]
-        disabled: bool,
-        #[serde(default)]
-        on_change: Option<String>,
-    },
-    FolderPicker {
-        #[serde(default)]
-        id: String,
-        name: String,
-        #[serde(default)]
-        label: Option<String>,
-        pick_id: String,
-        #[serde(default)]
-        handle_id: Option<String>,
-        #[serde(default)]
-        display: Option<String>,
-        #[serde(default)]
-        on_pick: Option<String>,
-    },
-    FilePicker {
-        #[serde(default)]
-        id: String,
-        name: String,
-        #[serde(default)]
-        label: Option<String>,
-        pick_id: String,
-        #[serde(default)]
-        handle_id: Option<String>,
-        #[serde(default)]
-        display: Option<String>,
-        #[serde(default)]
-        filters: Vec<String>,
-        #[serde(default)]
-        on_pick: Option<String>,
-    },
+    Switch(ToggleNode),
+    Select(ChoiceNode),
+    Segmented(ChoiceNode),
+    Checkbox(ToggleNode),
+    FolderPicker(PickerNode),
+    FilePicker(PickerNode),
     Button {
-        #[serde(default)]
-        id: String,
         label: String,
         #[serde(default)]
         variant: ButtonVariant,
@@ -395,61 +299,12 @@ pub enum SurfaceNode {
         confirm: Option<String>,
     },
     Link {
-        #[serde(default)]
-        id: String,
         label: String,
         url: String,
         #[serde(default)]
         icon: Option<String>,
     },
     Unsupported {
-        #[serde(default)]
-        id: String,
         raw_type: String,
     },
-}
-
-impl SurfaceNode {
-    pub(super) fn id_mut(&mut self) -> &mut String {
-        match self {
-            Self::Layout { id, .. }
-            | Self::Disclosure { id, .. }
-            | Self::Stack { id, .. }
-            | Self::Row { id, .. }
-            | Self::Section { id, .. }
-            | Self::Card { id, .. }
-            | Self::Tabs { id, .. }
-            | Self::Divider { id }
-            | Self::Spacer { id, .. }
-            | Self::Text { id, .. }
-            | Self::Rich { id, .. }
-            | Self::Image { id, .. }
-            | Self::Video { id, .. }
-            | Self::Icon { id, .. }
-            | Self::Badge { id, .. }
-            | Self::Kv { id, .. }
-            | Self::Stat { id, .. }
-            | Self::Banner { id, .. }
-            | Self::Empty { id, .. }
-            | Self::Progress { id, .. }
-            | Self::List { id, .. }
-            | Self::Table { id, .. }
-            | Self::GameGrid { id, .. }
-            | Self::ExternalGrid { id, .. }
-            | Self::Chart { id, .. }
-            | Self::Diff { id, .. }
-            | Self::TextInput { id, .. }
-            | Self::Search { id, .. }
-            | Self::Number { id, .. }
-            | Self::Switch { id, .. }
-            | Self::Select { id, .. }
-            | Self::Segmented { id, .. }
-            | Self::Checkbox { id, .. }
-            | Self::FolderPicker { id, .. }
-            | Self::FilePicker { id, .. }
-            | Self::Button { id, .. }
-            | Self::Link { id, .. }
-            | Self::Unsupported { id, .. } => id,
-        }
-    }
 }

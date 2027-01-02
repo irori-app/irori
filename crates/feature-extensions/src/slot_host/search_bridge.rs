@@ -1,12 +1,4 @@
 //! Live Command Palette `search` provider protocol and strict item validation.
-//!
-//! Enforces every search contract rule:
-//! - `<keyword> <query>` dispatch with 250ms debounce and 5s timeout.
-//! - Query trimmed and capped at 200 characters (rejecting control/bidi chars).
-//! - Response capped at 20 validated items; malformed items are dropped
-//!   individually (`id <= 128`, `title <= 120`, `subtitle <= 240`,
-//!   `args <= 2KiB`, `command` declared in the extension's own
-//!   `contributes.commands`, deduplicated by `id`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,7 +11,6 @@ pub const MAX_SEARCH_QUERY_CHARS: usize = 200;
 pub const MAX_SEARCH_ITEMS: usize = 20;
 pub const MAX_SEARCH_ARGS_BYTES: usize = 2 * 1024;
 
-/// Registered search keyword owned by an enabled extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExtSearchProvider {
     pub ext_id: String,
@@ -28,7 +19,6 @@ pub(crate) struct ExtSearchProvider {
     pub own_commands: HashSet<String>,
 }
 
-/// Validated search result item ready for Command Palette display.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidatedSearchItem {
     pub ext_id: String,
@@ -39,28 +29,72 @@ pub struct ValidatedSearchItem {
     pub args: Option<Value>,
 }
 
-/// Match a raw Command Palette input string against registered `<keyword> <query>`
-/// providers, returning `(provider, sanitized_query)` when a provider matches.
 pub(crate) fn match_palette_search<'a>(
     raw_input: &str,
     providers: &'a [ExtSearchProvider],
 ) -> Option<(&'a ExtSearchProvider, String)> {
-    let trimmed = raw_input.trim_start();
-    let (kw, rest) = trimmed.split_once(char::is_whitespace)?;
+    let (kw, rest) = raw_input.trim_start().split_once(char::is_whitespace)?;
     let kw_lower = kw.to_ascii_lowercase();
     let provider = providers.iter().find(|p| p.keyword == kw_lower)?;
-    let q_trimmed = rest.trim();
-    if q_trimmed.is_empty() {
+    let q = rest.trim();
+    if q.is_empty() {
         return None;
     }
-    let truncated: String = q_trimmed.chars().take(MAX_SEARCH_QUERY_CHARS).collect();
+    let truncated: String = q.chars().take(MAX_SEARCH_QUERY_CHARS).collect();
     let clean =
         sanitize_clean_text("search.query", &truncated, MAX_SEARCH_QUERY_CHARS, false).ok()?;
     Some((provider, clean))
 }
 
-/// Validate a raw JSON array returned by an extension's `search` hook,
-/// dropping invalid or duplicate items individually and capping at 20 items.
+fn parse_item(
+    ext_id: &str,
+    item: &Value,
+    own_commands: &HashSet<String>,
+    seen: &mut HashSet<String>,
+) -> Option<ValidatedSearchItem> {
+    let obj = item.as_object()?;
+    let id = sanitize_clean_text("search.id", obj.get("id")?.as_str()?.trim(), 128, false).ok()?;
+    if id.is_empty() || !seen.insert(id.clone()) {
+        return None;
+    }
+    let title = sanitize_clean_text(
+        "search.title",
+        obj.get("title")?.as_str()?.trim(),
+        120,
+        false,
+    )
+    .ok()?;
+    if title.is_empty() {
+        return None;
+    }
+    let subtitle = match obj.get("subtitle") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if !s.trim().is_empty() => {
+            Some(sanitize_clean_text("search.subtitle", s.trim(), 240, false).ok()?)
+        }
+        Some(Value::String(_)) => None,
+        Some(_) => return None,
+    };
+    let cmd = obj.get("command")?.as_str()?;
+    if !own_commands.contains(cmd) {
+        return None;
+    }
+    let args = match obj.get("args") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            Some((serde_json::to_vec(v).ok()?.len() <= MAX_SEARCH_ARGS_BYTES).then(|| v.clone())?)
+        }
+    };
+    Some(ValidatedSearchItem {
+        ext_id: ext_id.to_owned(),
+        id,
+        title,
+        subtitle,
+        command: cmd.to_owned(),
+        args,
+    })
+}
+
 pub(crate) fn validate_search_items(
     ext_id: &str,
     raw: &Value,
@@ -69,75 +103,13 @@ pub(crate) fn validate_search_items(
     let Some(arr) = raw.as_array() else {
         return Vec::new();
     };
-    let mut seen_ids: HashSet<String> = HashSet::new();
-    let mut out = Vec::new();
-    for item in arr {
-        if out.len() >= MAX_SEARCH_ITEMS {
-            break;
-        }
-        let Some(obj) = item.as_object() else {
-            continue;
-        };
-        let Some(raw_id) = obj.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        let Ok(id) = sanitize_clean_text("search.id", raw_id.trim(), 128, false) else {
-            continue;
-        };
-        if id.is_empty() || !seen_ids.insert(id.clone()) {
-            continue;
-        }
-        let Some(raw_title) = obj.get("title").and_then(Value::as_str) else {
-            continue;
-        };
-        let Ok(title) = sanitize_clean_text("search.title", raw_title.trim(), 120, false) else {
-            continue;
-        };
-        if title.is_empty() {
-            continue;
-        }
-        let subtitle = match obj.get("subtitle") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) if !s.trim().is_empty() => {
-                match sanitize_clean_text("search.subtitle", s.trim(), 240, false) {
-                    Ok(clean) => Some(clean),
-                    Err(_) => continue,
-                }
-            }
-            Some(Value::String(_)) => None,
-            Some(_) => continue,
-        };
-        let Some(cmd) = obj.get("command").and_then(Value::as_str) else {
-            continue;
-        };
-        if !own_commands.contains(cmd) {
-            continue;
-        }
-        let args = match obj.get("args") {
-            None | Some(Value::Null) => None,
-            Some(v) => {
-                let Ok(bytes) = serde_json::to_vec(v) else {
-                    continue;
-                };
-                if bytes.len() > MAX_SEARCH_ARGS_BYTES {
-                    continue;
-                }
-                Some(v.clone())
-            }
-        };
-        out.push(ValidatedSearchItem {
-            ext_id: ext_id.to_owned(),
-            id,
-            title,
-            subtitle,
-            command: cmd.to_owned(),
-            args,
-        });
-    }
-    out
+    let mut seen = HashSet::new();
+    arr.iter()
+        .filter_map(|it| parse_item(ext_id, it, own_commands, &mut seen))
+        .take(MAX_SEARCH_ITEMS)
+        .collect()
 }
 
-/// Build an index of unique keywords from active providers (first registered wins).
 pub(crate) fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearchProvider> {
     let mut seen: HashMap<String, ()> = HashMap::new();
     providers
@@ -146,7 +118,6 @@ pub(crate) fn index_providers(providers: Vec<ExtSearchProvider>) -> Vec<ExtSearc
         .collect()
 }
 
-/// Global registry of active extension Command Palette search providers.
 #[derive(Default, Clone)]
 pub(crate) struct ExtSearchGlobal {
     pub providers: Vec<ExtSearchProvider>,
@@ -160,9 +131,6 @@ pub(crate) fn set_search_providers(providers: Vec<ExtSearchProvider>, cx: &mut g
     });
 }
 
-/// Match `raw_input` against currently registered search providers without
-/// waking any worker. Returns `None` in safe mode, viewer mode, or when no
-/// `<keyword> <query>` matches.
 pub(crate) fn match_registered_search(
     raw_input: &str,
     cx: &gpui_kit::App,
@@ -171,15 +139,10 @@ pub(crate) fn match_registered_search(
         return None;
     }
     let reg = cx.try_global::<ExtSearchGlobal>()?;
-    if reg.providers.is_empty() {
-        return None;
-    }
     let (provider, query) = match_palette_search(raw_input, &reg.providers)?;
     Some((provider.clone(), query))
 }
 
-/// Debounce 250ms off-UI-thread, invoke the extension's `search.query` hook
-/// with a 5s timeout and cancellation support, and return <= 20 validated items.
 pub(crate) async fn query_provider(
     host: std::sync::Arc<irori_extensions::ExtHostManager>,
     provider: ExtSearchProvider,
@@ -211,7 +174,6 @@ pub(crate) async fn query_provider(
     }
 }
 
-/// Execute a validated Command Palette extension search item.
 pub fn run_search_item_command(
     item: ValidatedSearchItem,
     window: &mut gpui_kit::Window,
@@ -230,7 +192,6 @@ pub fn run_search_item_command(
     );
 }
 
-/// Debounced, cancellable Command Palette extension search state owned by `PaletteView`.
 #[derive(Default)]
 pub struct PaletteExtSearch {
     query: String,

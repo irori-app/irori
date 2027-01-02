@@ -17,7 +17,7 @@ pub use self::effects::{
     MAX_MOVES, MAX_ROUTE_CHARS, MAX_SCHEDULE_MS, MAX_SCHEDULES, MAX_TOAST_CHARS, MIN_SCHEDULE_MS,
     SurfaceEffect,
 };
-pub use self::nodes::SurfaceNode;
+pub use self::nodes::{ChoiceNode, PickerNode, SurfaceNode, SurfaceNodeKind, ToggleNode};
 pub(crate) use self::validate::has_forbidden_format_char;
 pub use self::validate::{parse_surface_frame, sanitize_clean_text};
 
