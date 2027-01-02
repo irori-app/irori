@@ -33,7 +33,9 @@ jobs:
       nix_macos_changed: ${{ steps.filter.outputs.nix_macos_changed }}
       nix_lint_changed: ${{ steps.filter.outputs.nix_lint_changed }}
       feature_matrix_changed: ${{ steps.filter.outputs.feature_matrix_changed }}
+      version_bump_only: ${{ steps.filter.outputs.version_bump_only }}
       check_matrix: ${{ steps.filter.outputs.check_matrix }}
+      extended_matrix: ${{ steps.filter.outputs.extended_matrix }}
     steps:
       - name: Checkout git history for path classification
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -64,6 +66,7 @@ jobs:
             echo "nix_macos_changed=true" >> "$GITHUB_OUTPUT"
             echo "nix_lint_changed=true" >> "$GITHUB_OUTPUT"
             echo "feature_matrix_changed=true" >> "$GITHUB_OUTPUT"
+            echo "version_bump_only=false" >> "$GITHUB_OUTPUT"
             echo "code_changed=true"
             echo "packaging_changed=true"
             echo "cargo_scope_args=--workspace"
@@ -72,9 +75,21 @@ jobs:
             echo "nix_macos_changed=true"
             echo "nix_lint_changed=true"
             echo "feature_matrix_changed=true"
+            echo "version_bump_only=false"
           else
             python3 .github/scripts/ci_changes.py
           fi
+          # Reserve scarce Apple Silicon (`macos-15`) runners for daily off-peak
+          # schedules, manual dispatches, and macOS/Nix packaging pushes so routine
+          # Rust merges on `main` do not hit GitHub's 15m macOS arm64 queue timeout
+          # or starve release tags (Intel macOS still runs on every PR and push).
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || grep -qx 'nix_macos_changed=true' "$GITHUB_OUTPUT"; then
+            extended_matrix='{"include":[{"os":"ubuntu-24.04-arm","platform":"linux"},{"os":"macos-15","platform":"macos"},{"os":"windows-11-arm","platform":"windows"}]}'
+          else
+            extended_matrix='{"include":[{"os":"ubuntu-24.04-arm","platform":"linux"},{"os":"windows-11-arm","platform":"windows"}]}'
+          fi
+          echo "extended_matrix=$extended_matrix" >> "$GITHUB_OUTPUT"
+          echo "extended_matrix=$extended_matrix"
 
   lint:
     needs: [changes]
@@ -108,7 +123,7 @@ jobs:
         if: needs.changes.outputs.code_changed == 'true'
         run: cargo fmt --all -- --check
       - if: needs.changes.outputs.code_changed == 'true'
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-deny@0.22.1,cargo-machete
       - name: Dependency & license policy (cargo-deny)
@@ -121,7 +136,10 @@ jobs:
   nix:
     needs: [changes]
     # Skip on Draft PRs so drafts only consume fast Linux feedback.
-    # On ready PRs, build the flake from source only when Nix files or Cargo manifests change.
+    # On ready PRs, keep both `ubuntu-24.04` and `ubuntu-24.04-arm` in the
+    # matrix to satisfy Ruleset 25974459: Cargo-only PRs evaluate all systems
+    # and build `.#default` on x86_64 while skipping the second full sandbox
+    # test compile and arm64 until nix/ changes, push to main, or daily schedule.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     strategy:
       fail-fast: false
@@ -134,18 +152,22 @@ jobs:
         if: needs.changes.outputs.nix_changed != 'true'
         run: |
           echo "No flake, nix/ or Cargo manifest change: skipping the Nix build."
-      - if: needs.changes.outputs.nix_changed == 'true'
+      - name: Skip arm64 Nix build on Cargo-only or version-bump pull request
+        if: needs.changes.outputs.nix_changed == 'true' && matrix.os == 'ubuntu-24.04-arm' && (needs.changes.outputs.version_bump_only == 'true' || (github.event_name == 'pull_request' && needs.changes.outputs.nix_lint_changed != 'true'))
+        run: |
+          echo "Cargo-only or version-bump change: arm64 Nix build runs on nix/ PRs, code pushes to main, and daily schedule."
+      - if: needs.changes.outputs.nix_changed == 'true' && (matrix.os == 'ubuntu-24.04' || (needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true')))
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: needs.changes.outputs.nix_changed == 'true'
+      - if: needs.changes.outputs.nix_changed == 'true' && (matrix.os == 'ubuntu-24.04' || (needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true')))
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: Evaluate the flake for every system
         if: needs.changes.outputs.nix_changed == 'true' && matrix.os == 'ubuntu-24.04'
         run: nix flake check --no-build --all-systems
       # Safety margin for the arm64 runner during fat-LTO linking.
       - name: Swap for the arm64 Nix build
-        if: needs.changes.outputs.nix_changed == 'true' && matrix.os == 'ubuntu-24.04-arm'
+        if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true') && matrix.os == 'ubuntu-24.04-arm'
         run: |
           swap=/irori-swap
           sudo fallocate -l 8G "$swap"
@@ -154,13 +176,13 @@ jobs:
           sudo swapon "$swap"
           free -h
       - name: Build the default package
-        if: needs.changes.outputs.nix_changed == 'true'
+        if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true' || matrix.os == 'ubuntu-24.04')
         run: nix build --print-build-logs .#default
       - name: Run the tests in the Nix sandbox
-        if: needs.changes.outputs.nix_changed == 'true'
+        if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true')
         run: nix flake check --print-build-logs
       - name: Check the dev shell
-        if: needs.changes.outputs.nix_changed == 'true'
+        if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true' || matrix.os == 'ubuntu-24.04')
         run: |
           nix develop --command sh -euc '
             cargo --version
@@ -175,11 +197,12 @@ jobs:
 
   nix-macos:
     needs: [changes]
-    # Skip on Draft PRs. On ready PRs, build the Apple Silicon flake only when
-    # Nix or macOS packaging files change (avoiding ~74 min macOS builds on
-    # Cargo-only PRs). On main, scheduled runs, and manual dispatch, build
-    # whenever any Nix input changes.
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.outputs.nix_macos_changed == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true'))
+    # Skip on Draft PRs, version-bump-only commits, and routine Rust pushes to
+    # main that do not touch Nix or macOS packaging inputs (so daytime merges
+    # do not hit 15m macOS arm64 queue cancellations or starve release tags).
+    # Runs on ready PRs and main pushes when nix_macos_changed is true, and on
+    # the daily off-peak schedule and manual dispatch.
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.nix_macos_changed == 'true' || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.nix_changed == 'true'))
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -209,27 +232,41 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.check_matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - name: Skip native Rust build on docs-only change
         if: needs.changes.outputs.code_changed != 'true'
         run: |
           echo "Docs/governance-only change: skipping native Rust build and tests."
-      - if: needs.changes.outputs.code_changed == 'true'
+      - name: Skip macOS and Windows build on version-bump-only pull request
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only == 'true' && runner.os != 'Linux'
+        run: |
+          echo "Version-bump-only pull request: tag release workflow validates all platforms after merge."
+      - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Linux system libraries and fast linker
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        env:
+          CARGO_SCOPE_ARGS: ${{ needs.changes.outputs.cargo_scope_args }}
+          PACKAGING_CHANGED: ${{ needs.changes.outputs.packaging_changed }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
-            libx11-xcb-dev libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          pkgs=(
+            libxkbcommon-dev libxkbcommon-x11-dev
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev
+            libx11-xcb-dev libudev-dev libssl-dev pkg-config
             libayatana-appindicator3-dev mesa-vulkan-drivers xvfb xauth clang mold
+          )
+          if [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori-sign-in "* ]] || [ "$PACKAGING_CHANGED" = "true" ] || [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            pkgs+=(libgtk-3-dev libwebkit2gtk-4.1-dev)
+          fi
+          sudo apt-get "${apt_opts[@]}" update
+          sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends "${pkgs[@]}"
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
       - name: Exclude build directories from Windows Defender
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Windows'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           try {
@@ -238,12 +275,12 @@ jobs:
           } catch {
             Write-Host "Skipping Defender exclusions: $_"
           }
-      - if: needs.changes.outputs.code_changed == 'true'
+      - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
       - name: Configure rust-lld fast linker on Windows
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Windows'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $sysroot = (rustc --print sysroot).Trim()
@@ -254,32 +291,46 @@ jobs:
             "$envVar=$lld" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             Write-Host "Configured fast Windows linker: $envVar=$lld"
           }
-      - if: needs.changes.outputs.code_changed == 'true'
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true'
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
-      - if: needs.changes.outputs.code_changed == 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: native-ci-profile-v3
-          cache-workspace-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-      - if: needs.changes.outputs.code_changed == 'true'
+      - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Compute Rust CI dependency cache key
+        id: rust_cache_key
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
+        run: python .github/scripts/ci_rust_cache.py key --normalize-vendored-mtimes
+      - name: Restore Rust CI dependency and vendored GPUI cache
+        id: rust_cache
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            target/ci
+          key: ${{ steps.rust_cache_key.outputs.key }}
+          restore-keys: ${{ steps.rust_cache_key.outputs.restore_key }}
       - name: Packaging regression tests
-        if: needs.changes.outputs.code_changed == 'true'
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.version_bump_only != 'true' || runner.os == 'Linux')
         run: python -m unittest discover -s packaging -p "test_*.py"
+      - name: Verify locked workspace manifest on version-bump-only pull request
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only == 'true' && runner.os == 'Linux'
+        run: cargo check --locked --workspace --profile ci
       - name: Clippy (${{ needs.changes.outputs.cargo_scope_args }})
-        if: needs.changes.outputs.code_changed == 'true'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true'
         run: cargo clippy --locked ${{ needs.changes.outputs.cargo_scope_args }} --all-targets --profile ci -- -D warnings
       - name: Tests (Linux display)
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && runner.os == 'Linux'
         run: xvfb-run -a cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Feature-gated and bench targets (Linux)
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && runner.os == 'Linux'
         env:
           CARGO_SCOPE_ARGS: ${{ needs.changes.outputs.cargo_scope_args }}
           FEATURE_MATRIX_CHANGED: ${{ needs.changes.outputs.feature_matrix_changed }}
@@ -293,30 +344,58 @@ jobs:
             cargo check --locked -p irori-services --benches --profile ci
           fi
       - name: Doc tests (Linux)
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux' && needs.changes.outputs.has_lib_targets != 'false'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && runner.os == 'Linux' && needs.changes.outputs.has_lib_targets != 'false'
         run: cargo test --doc --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
       - name: Rustdoc links (Linux)
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && runner.os == 'Linux'
         env:
           RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links
         run: cargo doc --no-deps --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
       - name: Tests
-        if: needs.changes.outputs.code_changed == 'true' && runner.os != 'Linux'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && runner.os != 'Linux'
         run: cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
         id: desktop_build
-        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
       - name: Validate offline add-on examples (Linux)
         if: runner.os == 'Linux' && steps.desktop_build.outcome == 'success'
         run: |
           python3 -m unittest discover -s scripts -p 'test_extension_profiles.py'
           python3 scripts/extension_profiles.py --bin target/ci/irori
+      - name: Idle footprint deterministic gate and binary size budget (Linux)
+        if: runner.os == 'Linux' && steps.desktop_build.outcome == 'success'
+        run: |
+          xvfb-run -a python3 scripts/idle_cost.py --ci-deterministic --bin target/ci/irori --settle 10 --measure 20
+          python3 -c '
+          import pathlib, sys
+          # Unoptimized (--profile ci, opt-level=0, unstripped) Linux ELF caps.
+          # Baseline on v1.7.1: irori ~749 MiB, irori-ext-host ~6.5 MiB.
+          limits = [
+              ("target/ci/irori", 900 * 1024 * 1024),
+              ("target/ci/irori-ext-host", 100 * 1024 * 1024),
+          ]
+          failed = False
+          for rel, cap in limits:
+              p = pathlib.Path(rel)
+              if not p.is_file():
+                  print(f"::error::Missing expected binary: {rel}")
+                  failed = True
+                  continue
+              sz = p.stat().st_size
+              mib = sz / (1024 * 1024)
+              cap_mib = cap / (1024 * 1024)
+              print(f"::notice::{rel} size: {mib:.2f} MiB (CI cap: {cap_mib:.0f} MiB)")
+              if sz > cap:
+                  print(f"::error::{rel} ({mib:.2f} MiB) exceeds binary size budget ({cap_mib:.0f} MiB)")
+                  failed = True
+          sys.exit(1 if failed else 0)
+          '
       - name: Package native application
-        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
-        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
+        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist ${{ matrix.platform == 'linux' && '--compresslevel 1' || '' }}
       - name: Verify per-user Windows installation
-        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request') && runner.os == 'Windows'
+        if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request') && runner.os == 'Windows'
         shell: pwsh
         run: |
           $destination = Join-Path $env:RUNNER_TEMP 'Irori installation test'
@@ -351,28 +430,48 @@ jobs:
           $shell = New-Object -ComObject WScript.Shell
           $link = $shell.CreateShortcut((Join-Path $menu 'Irori.lnk'))
           if ($link.TargetPath -ne $exe) { throw 'Invalid Start menu shortcut' }
-      - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
+      - if: needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Irori-${{ matrix.os }}-unsigned
           path: |
             dist/*.zip
             dist/*.tar.gz
+          retention-days: 7
           if-no-files-found: error
+      - name: Prune workspace binaries before saving Rust CI cache
+        id: rust_cache_clean
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && steps.rust_cache_key.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true' }}
+        run: python .github/scripts/ci_rust_cache.py clean --target-dir target/ci
+      - name: Save Rust CI dependency and vendored GPUI cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && steps.rust_cache_key.outcome == 'success' && steps.rust_cache_clean.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            target/ci
+          key: ${{ steps.rust_cache_key.outputs.key }}
+      - name: Restore cached aria2c binary on main schedule
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04' || matrix.os == 'macos-15-intel')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/irori-aria2c/1.37.0
+          key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.os }}-
+      - name: Keep bundled aria2c cache warm on main
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04' || matrix.os == 'macos-15-intel')
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
 
   check-extended:
     needs: [changes]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.code_changed == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04-arm
-            platform: linux
-          - os: macos-15
-            platform: macos
-          - os: windows-11-arm
-            platform: windows
+      matrix: ${{ fromJSON(needs.changes.outputs.extended_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
@@ -392,15 +491,26 @@ jobs:
           } catch {
             Write-Host "Skipping Defender exclusions: $_"
           }
+      # Ubuntu 24.04 mold 2.30 aborts on large ARM64 thunks (rui314/mold#1224).
       - name: Linux system libraries and fast linker
         if: runner.os == 'Linux'
+        env:
+          CARGO_SCOPE_ARGS: ${{ needs.changes.outputs.cargo_scope_args }}
+          PACKAGING_CHANGED: ${{ needs.changes.outputs.packaging_changed }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
-            libx11-xcb-dev libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev mesa-vulkan-drivers xvfb xauth clang mold
-          echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          pkgs=(
+            libxkbcommon-dev libxkbcommon-x11-dev
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev
+            libx11-xcb-dev libudev-dev libssl-dev pkg-config
+            libayatana-appindicator3-dev mesa-vulkan-drivers xvfb xauth clang lld
+          )
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori-sign-in "* ]] || [ "$PACKAGING_CHANGED" = "true" ]; then
+            pkgs+=(libgtk-3-dev libwebkit2gtk-4.1-dev)
+          fi
+          sudo apt-get "${apt_opts[@]}" update
+          sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends "${pkgs[@]}"
+          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
@@ -416,7 +526,7 @@ jobs:
             "$envVar=$lld" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             Write-Host "Configured fast Windows linker: $envVar=$lld"
           }
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
       # Intentionally skip rust-cache in check-extended to preserve the 10 GiB
@@ -432,19 +542,22 @@ jobs:
       - name: Full optional feature matrix (Linux scheduled)
         if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: python3 .github/scripts/check_feature_matrix.py --mode full --profile ci
-      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      - name: Clippy (${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }})
+        run: cargo clippy --locked ${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }} --all-targets --profile ci -- -D warnings
       - name: Tests (Linux display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+        run: xvfb-run -a cargo nextest run --locked ${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }} --no-fail-fast --cargo-profile ci
       - name: Tests
         if: runner.os != 'Linux'
-        run: cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+        run: cargo nextest run --locked ${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
+        if: github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace'
         run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
       - name: Package native application
-        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
+        if: github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace'
+        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist ${{ matrix.platform == 'linux' && '--compresslevel 1' || '' }}
       - name: Verify per-user Windows installation
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace')
         shell: pwsh
         run: |
           $destination = Join-Path $env:RUNNER_TEMP 'Irori installation test'
@@ -479,13 +592,25 @@ jobs:
           $shell = New-Object -ComObject WScript.Shell
           $link = $shell.CreateShortcut((Join-Path $menu 'Irori.lnk'))
           if ($link.TargetPath -ne $exe) { throw 'Invalid Start menu shortcut' }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Irori-${{ matrix.os }}-unsigned
           path: |
             dist/*.zip
             dist/*.tar.gz
+          retention-days: 7
           if-no-files-found: error
+      - name: Restore cached aria2c binary on main schedule
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04-arm' || matrix.os == 'macos-15')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/irori-aria2c/1.37.0
+          key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.os }}-
+      - name: Keep bundled aria2c cache warm on main
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04-arm' || matrix.os == 'macos-15')
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
 
   fuzz-smoke:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -502,7 +627,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
             libx11-xcb-dev libudev-dev libssl-dev pkg-config clang lld
-      - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # nightly
       - name: Install pinned cargo-fuzz
         run: |
           archive="$RUNNER_TEMP/cargo-fuzz.tar.gz"

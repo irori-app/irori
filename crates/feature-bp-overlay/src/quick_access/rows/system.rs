@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::{GlobalHudMode, HudPreset};
+use irori_settings_schema::{GlobalHudMode, HudPreset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui_bigpicture::hooks::BpHostSnapshot;
 use irori_ui_bigpicture::types::{FrameGenMethod, active_frame_gen_method};
@@ -13,7 +13,7 @@ use super::{DotTone, QuickAccessory, RowSpec, door, spec};
 impl QuickAccessDrawer {
     pub(super) fn perf_quick_row_spec(
         row: &QuickRow,
-        settings: &irori_core::AppSettings,
+        settings: &irori_settings_schema::AppSettings,
         off: SharedString,
     ) -> RowSpec {
         use IconName as I;
@@ -134,7 +134,7 @@ impl QuickAccessDrawer {
         &self,
         snap: &BpHostSnapshot,
         row: &QuickRow,
-        settings: &irori_core::AppSettings,
+        settings: &irori_settings_schema::AppSettings,
         cx: &App,
     ) -> RowSpec {
         use IconName as I;

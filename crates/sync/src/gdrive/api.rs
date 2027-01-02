@@ -95,7 +95,7 @@ impl GoogleDrive {
                 encode_segment(&file_id)
             );
             let resp = self
-                .send_authed(|token| irori_core::http::client().get(&url).bearer_auth(token))
+                .send_authed(|token| irori_core_io::http::client().get(&url).bearer_auth(token))
                 .await?;
             let status = resp.status();
             if is_stale_status(status) && attempt == 0 {
@@ -283,7 +283,7 @@ impl GoogleDrive {
             );
             let resp = self
                 .send_authed(|token| {
-                    irori_core::http::download_client()
+                    irori_core_io::http::download_client()
                         .get(&url)
                         .bearer_auth(token)
                 })
@@ -444,7 +444,7 @@ impl GoogleDrive {
         .context("Cannot encode folder metadata")?;
         let resp = self
             .send_authed(|token| {
-                irori_core::http::client()
+                irori_core_io::http::client()
                     .post(&url)
                     .bearer_auth(token)
                     .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -484,7 +484,7 @@ impl GoogleDrive {
         let url = format!("{}/files", self.api_base());
         let resp = self
             .send_authed(|token| {
-                irori_core::http::client()
+                irori_core_io::http::client()
                     .get(&url)
                     .bearer_auth(token)
                     .query(&[
@@ -520,7 +520,7 @@ impl GoogleDrive {
         for page in 0..MAX_LIST_PAGES {
             let resp = self
                 .send_authed(|token| {
-                    let mut req = irori_core::http::client()
+                    let mut req = irori_core_io::http::client()
                         .get(&url)
                         .bearer_auth(token)
                         .query(&[
@@ -598,7 +598,7 @@ impl GoogleDrive {
         let len_str = total_len.to_string();
         let resp = self
             .send_authed(|token| {
-                irori_core::http::client()
+                irori_core_io::http::client()
                     .request(method.clone(), &url)
                     .bearer_auth(token)
                     .header(
@@ -637,7 +637,7 @@ impl GoogleDrive {
         if total_len == 0 {
             let resp = self
                 .send_authed(|token| {
-                    irori_core::http::download_client()
+                    irori_core_io::http::download_client()
                         .put(session_uri)
                         .bearer_auth(token)
                         .header(reqwest::header::CONTENT_LENGTH, "0")
@@ -679,7 +679,7 @@ impl GoogleDrive {
 
             let resp = self
                 .send_authed(|token| {
-                    irori_core::http::download_client()
+                    irori_core_io::http::download_client()
                         .put(session_uri)
                         .bearer_auth(token)
                         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")

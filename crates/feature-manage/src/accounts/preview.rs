@@ -43,7 +43,7 @@ impl SourceSelection {
                         .split_once(':')
                         .is_some_and(|(prefix, _)| prefix == kind.id())
             }
-            Self::Romm => game.runner() == Runner::Emulation && game.app_name.starts_with("romm:"),
+            Self::Romm => irori_ui_dialogs::library_model::romm::from_romm(&game.id()),
             // Importers and the Xbox app settings panel do not own store sessions.
             Self::Importer(_) | Self::XboxApp => false,
         }
@@ -64,9 +64,7 @@ impl Preview {
                 continue;
             }
             if let SourceSelection::Store(runner) = source {
-                if *runner != Runner::Steam {
-                    result.library.push(game.clone());
-                }
+                result.library.push(game.clone());
                 if game.is_installed && !runner.is_read_only() {
                     result.installed.push(game.clone());
                 }
@@ -105,6 +103,14 @@ impl Preview {
 const MIN_COVER: f32 = 5.3;
 const MAX_COVERS: u16 = 12;
 
+pub(super) struct ShelfParts {
+    pub show_all: bool,
+    pub count: usize,
+    pub switcher: Option<AnyElement>,
+    pub pager: Option<AnyElement>,
+    pub grid: AnyElement,
+}
+
 impl AccountsView {
     pub(super) fn sync_preview(&mut self, cx: &mut Context<Self>) {
         self.preview = match &self.selected {
@@ -142,16 +148,15 @@ impl AccountsView {
         cx.notify();
     }
 
-    pub(super) fn installed_shelf(
+    pub(super) fn shelf_parts(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let steam = self.selected == Some(SourceSelection::Store(Runner::Steam));
+    ) -> Option<ShelfParts> {
         let installed = &self.preview.installed;
         let library = &self.preview.library;
         let can_switch = !installed.is_empty() && library.len() > installed.len();
-        let all = !steam && (installed.is_empty() || (can_switch && self.show_library));
+        let all = installed.is_empty() || (can_switch && self.show_library);
         let games = if all { library } else { installed };
         if games.is_empty() {
             return None;
@@ -198,39 +203,25 @@ impl AccountsView {
                     .into_any_element()
             })
             .collect();
-        let mut row = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2();
-        let label = if all {
-            t("manage.accounts.library")
-        } else {
-            t("manage.accounts.local_source_title")
-        };
-        if can_switch {
-            row = row.child(
-                CapsuleTabs::new("store-shelf-filter")
-                    .selected_index(usize::from(all))
-                    .child(
-                        CapsuleTab::new(t("manage.accounts.kpi.installed"))
-                            .debug_selector("store-shelf-installed"),
-                    )
-                    .child(
-                        CapsuleTab::new(t("manage.accounts.library"))
-                            .debug_selector("store-shelf-library"),
-                    )
-                    .on_click(cx.listener(|this, index: &usize, _, cx| {
-                        this.show_library = *index == 1;
-                        this.shelf_offset = 0;
-                        cx.notify();
-                    })),
-            );
-        } else if !steam {
-            row = row.child(card_title(label, None, cx));
-        }
-        if last > 0 {
+        let switcher = can_switch.then(|| {
+            CapsuleTabs::new("store-shelf-filter")
+                .selected_index(usize::from(all))
+                .child(
+                    CapsuleTab::new(t("manage.accounts.kpi.installed"))
+                        .debug_selector("store-shelf-installed"),
+                )
+                .child(
+                    CapsuleTab::new(t("manage.accounts.library"))
+                        .debug_selector("store-shelf-library"),
+                )
+                .on_click(cx.listener(|this, index: &usize, _, cx| {
+                    this.show_library = *index == 1;
+                    this.shelf_offset = 0;
+                    cx.notify();
+                }))
+                .into_any_element()
+        });
+        let pager = (last > 0).then(|| {
             let arrow =
                 |name: &'static str, icon, target: usize, tip: gpui_kit::SharedString| CapsuleBtn {
                     icon: Some(icon),
@@ -247,43 +238,36 @@ impl AccountsView {
                         irori_ui::components::CapsuleBtnVariant::Outline,
                     )
                 };
-            row = row.child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(arrow(
-                        "stores-covers-prev",
-                        IconName::ChevronLeft,
-                        page.saturating_sub(1),
-                        t("manage.accounts.previous_page"),
-                    ))
-                    .child(
-                        div()
-                            .text_xs()
-                            .child(format!("{} / {}", page + 1, last + 1)),
-                    )
-                    .child(arrow(
-                        "stores-covers-next",
-                        IconName::ChevronRight,
-                        (page + 1).min(last),
-                        t("manage.accounts.next_page"),
-                    )),
-            );
-        }
-        Some(
-            v_flex()
-                .w_full()
+            h_flex()
+                .items_center()
                 .gap_2()
-                .children((!steam || last > 0).then_some(row))
-                .child(card_grid_capped(
-                    &self.shelf_width,
-                    MIN_COVER,
-                    MAX_COVERS,
-                    items,
-                    window,
+                .child(arrow(
+                    "stores-covers-prev",
+                    IconName::ChevronLeft,
+                    page.saturating_sub(1),
+                    t("manage.accounts.previous_page"),
                 ))
+                .child(
+                    div()
+                        .text_xs()
+                        .child(format!("{} / {}", page + 1, last + 1)),
+                )
+                .child(arrow(
+                    "stores-covers-next",
+                    IconName::ChevronRight,
+                    (page + 1).min(last),
+                    t("manage.accounts.next_page"),
+                ))
+                .into_any_element()
+        });
+        Some(ShelfParts {
+            show_all: all,
+            count: games.len(),
+            switcher,
+            pager,
+            grid: card_grid_capped(&self.shelf_width, MIN_COVER, MAX_COVERS, items, window)
                 .into_any_element(),
-        )
+        })
     }
 
     pub(super) fn shelf_panel(
@@ -291,8 +275,29 @@ impl AccountsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.installed_shelf(window, cx)
-            .map(|s| card(cx).p_4().child(s).into_any_element())
+        let parts = self.shelf_parts(window, cx)?;
+        let leading = parts.switcher.unwrap_or_else(|| {
+            let label = if parts.show_all {
+                t("manage.accounts.library")
+            } else {
+                t("manage.accounts.local_source_title")
+            };
+            card_title(label, None, cx)
+        });
+        let row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(leading)
+            .children(parts.pager);
+        Some(
+            card(cx)
+                .p_4()
+                .child(v_flex().w_full().gap_2().child(row).child(parts.grid))
+                .into_any_element(),
+        )
     }
 }
 
@@ -322,6 +327,8 @@ mod tests {
         }
         let rom = String::from("romm:1");
         assert!(SourceSelection::Romm.includes(&game(Runner::Emulation, &rom, false)));
+        assert!(SourceSelection::Romm.includes(&game(Runner::Sideload, &rom, false)));
+        assert!(!SourceSelection::Romm.includes(&game(Runner::Sideload, "added", true)));
         assert!(!SourceSelection::Romm.includes(&game(Runner::Emulation, "local", true)));
         assert!(!SourceSelection::Romm.includes(&game(Runner::Steam, &rom, false)));
     }
@@ -402,5 +409,6 @@ mod tests {
         );
         assert!(preview.latest.is_none());
         assert_eq!(preview.installed.len(), 2);
+        assert_eq!(preview.library.len(), 3);
     }
 }

@@ -344,16 +344,17 @@ fn physical_media_variant_strip_renders_and_switches_override_on_click(
     use anyhow::{Result, bail};
     use gpui_kit::{AppContext as _, Bounds, Modifiers, WindowBounds, WindowOptions, px, size};
     use irori_core::{
-        DynStore, ExtraInfo, GameId, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths,
-        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameId, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Store, UpdateRequest, UserInfo,
+        async_trait,
     };
     use irori_services::Backend;
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     struct SingleEmuStore(Arc<GameInfo>);
 
     #[async_trait]
-    impl Store for SingleEmuStore {
+    impl Store<irori_settings_schema::GameSettings> for SingleEmuStore {
         fn runner(&self) -> Runner {
             Runner::Emulation
         }

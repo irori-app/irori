@@ -1,0 +1,68 @@
+{
+  "id": "vdream",
+  "name": "V.Dream",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/fodsoft/vdream",
+  "kind": "standalone",
+  "systems": [
+    "vsmile"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "fodsoft/vdream",
+      "tagPattern": "^v\\d",
+      "assets": {
+        "linux-x86_64": "^vdream-\\d[\\w.]*-linux-x64\\.AppImage$",
+        "windows-aarch64": "^vdream-\\d[\\w.]*-windows-arm64-portable\\.zip$",
+        "windows-x86_64": "^vdream-\\d[\\w.]*-windows-x64-portable\\.zip$"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "vdream"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "vdream-*.AppImage"
+    ],
+    "windows": [
+      "vdream.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      "-vsmile",
+      {
+        "if": "fullscreen",
+        "args": [
+          "-fullscreen"
+        ]
+      },
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "bios",
+      "saves",
+      "states"
+    ],
+    "preserveFiles": [
+      "vdream.ini",
+      "vdcore.ini"
+    ]
+  },
+  "exitHotkey": "Alt+F4"
+}

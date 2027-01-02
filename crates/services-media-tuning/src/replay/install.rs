@@ -3,12 +3,12 @@
 //! Installs `com.dec05eba.gpu_screen_recorder` from Flathub under `--user`
 //! scope (no root password, no external browser), automatically ensuring the
 //! `flathub` user remote exists first. Works both on native Linux and inside
-//! Irori's Flatpak sandbox via `irori_core::host::command`.
+//! Irori's Flatpak sandbox via `irori_core_io::host::command`.
 
 use std::sync::OnceLock;
 
 use anyhow::{Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 
 use crate::Svc;
 use crate::replay::FLATPAK_ID;
@@ -26,7 +26,7 @@ pub fn can_install_flatpak() -> bool {
 
 #[cfg(target_os = "linux")]
 fn detect_flatpak_available() -> bool {
-    if irori_core::host::is_flatpak() {
+    if irori_core_io::host::is_flatpak() {
         return true;
     }
     which::which("flatpak").is_ok()
@@ -56,12 +56,13 @@ pub async fn install_recorder_flatpak_with_progress(
         use std::sync::Arc;
 
         use anyhow::Context as _;
-        use irori_core::process::{self, CommandSpec, RunOptions};
+        use irori_core::cmd_spec::CommandSpec;
+        use irori_core_io::process::{self, RunOptions};
 
         let on_progress = Arc::new(on_progress);
         on_progress("Checking Flathub remote...");
 
-        let add_remote = irori_core::host::command(CommandSpec::new("flatpak").args([
+        let add_remote = irori_core_io::host::command(CommandSpec::new("flatpak").args([
             "remote-add",
             "--user",
             "--if-not-exists",
@@ -84,7 +85,7 @@ pub async fn install_recorder_flatpak_with_progress(
 
         on_progress("Downloading gpu-screen-recorder...");
         let cb = on_progress.clone();
-        let install = irori_core::host::command(CommandSpec::new("flatpak").args([
+        let install = irori_core_io::host::command(CommandSpec::new("flatpak").args([
             "install",
             "--user",
             "--noninteractive",

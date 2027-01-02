@@ -6,7 +6,8 @@ use irori_core::Runner;
 use super::*;
 
 fn snapshot_of(games: Vec<Arc<GameInfo>>, user: &UserData) -> LibrarySnapshot {
-    let store_priority = irori_core::settings::UiPrefs::default().effective_store_priority();
+    let store_priority =
+        irori_settings_schema::settings::UiPrefs::default().effective_store_priority();
     LibrarySnapshot::new(
         1,
         irori_services::copies::group(games, user, true, &store_priority),

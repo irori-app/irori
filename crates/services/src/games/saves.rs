@@ -3,8 +3,11 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, Notice, NoticeLevel, SaveConflict, StatusKind, SyncDirection};
+use irori_core::{
+    CancellationToken, GameId, GameInfo, Notice, NoticeLevel, SaveConflict, StatusKind,
+    SyncDirection,
+};
+use irori_settings_schema::DynStore;
 use serde_json::Value;
 
 use crate::Backend;
@@ -63,7 +66,7 @@ impl Backend {
     pub(super) async fn sync_saves_limited(
         &self,
         id: &GameId,
-        store: &irori_core::DynStore,
+        store: &DynStore,
         direction: SyncDirection,
         saves: &str,
         stop: &CancellationToken,
@@ -91,7 +94,7 @@ impl Backend {
         &self,
         id: &GameId,
         game: &GameInfo,
-        retained_store: Option<&irori_core::DynStore>,
+        retained_store: Option<&DynStore>,
     ) {
         let store = match retained_store {
             Some(s) => s.clone(),
@@ -157,7 +160,7 @@ impl Backend {
         &self,
         id: &GameId,
         game: &GameInfo,
-        store: &irori_core::DynStore,
+        store: &DynStore,
     ) -> Result<String> {
         if !store.supports_cloud_saves() || !game.cloud_save_enabled {
             bail!("{} has no cloud saves", game.title);

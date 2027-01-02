@@ -23,10 +23,9 @@ use gpui_kit::{
     size,
 };
 use irori_core::{
-    DlcInfo, DynStore, ExecutableCandidate, ExecutableSource, ExtraInfo, GameId, GameInfo,
-    InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest,
-    LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
-    async_trait,
+    DlcInfo, ExecutableCandidate, ExecutableSource, ExtraInfo, GameId, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, Paths,
+    RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
 };
 use irori_services::now_playing::{MediaPlayerInfo, NowPlayingState};
 use irori_services::{Backend, Permission, PlayStatus, PowerAction, PowerSystem};
@@ -34,6 +33,7 @@ use irori_services_mods::mod_store::{
     ModStoreAction, ModStoreCard, StoreModEntry, StoreModProviderKind, StoreModSource,
 };
 use irori_services_mods::workshop::WorkshopCard;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
@@ -67,7 +67,7 @@ struct Pass2Store {
 }
 
 #[async_trait]
-impl Store for Pass2Store {
+impl Store<irori_settings_schema::GameSettings> for Pass2Store {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -193,7 +193,7 @@ fn mk_game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameI
 struct Pass2EnvGuard {
     _dir: tempfile::TempDir,
     backend: Backend,
-    saved_app: irori_core::AppSettings,
+    saved_app: irori_settings_schema::AppSettings,
     saved_alpha_status: Option<PlayStatus>,
     _settings_lock: parking_lot::RwLockWriteGuard<'static, ()>,
     _userdata_lock: parking_lot::RwLockWriteGuard<'static, ()>,
@@ -1411,6 +1411,7 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
             c,
             c.background,
             c.border,
+            true,
             Box::new(|_, _, _| {}),
             cx,
         )
@@ -2884,54 +2885,127 @@ fn preview_video_backdrop_restricted_to_home_tab_only(cx: &mut TestAppContext) {
     });
 }
 
+/// Fills the open page with achievements and news, so all four tabs show.
+fn fill_page_tabs(v: &mut super::BigPictureView) {
+    let p = v.page.as_mut().expect("an open page");
+    p.extras.achievements = Some(irori_services::GameAchievements {
+        unlocked: 21,
+        total: 46,
+        ..Default::default()
+    });
+    let item = irori_services_discover::SteamNewsItem {
+        gid: "n1".into(),
+        appid: 1234,
+        title: "Update 1.0".into(),
+        url: String::new(),
+        is_external_url: false,
+        author: String::new(),
+        contents: "Patch details".into(),
+        feedlabel: String::new(),
+        feedname: String::new(),
+        date: 1_700_000_000,
+        tags: Vec::new(),
+        kind: irori_services_discover::NewsKind::PatchNotes,
+    };
+    p.extras.news = Some(irori_services_discover::GameNewsResult {
+        items: vec![item; 20],
+        ..Default::default()
+    });
+}
+
+/// Brand, tabs and status each keep their own room, whatever the screen,
+/// the interface size and the section shown.
 #[gpui_kit::test]
-fn game_page_tabs_render_inside_top_bar_without_overlapping_clock(cx: &mut TestAppContext) {
+fn top_bar_pieces_never_overlap(cx: &mut TestAppContext) {
     let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    vcx.update(|w, cx| {
-        view.update(cx, |v, cx| {
-            let id = v.tab_game().unwrap().id();
-            v.open_page(id, cx);
-            if let Some(p) = v.page.as_mut() {
-                p.extras.achievements = Some(irori_services::GameAchievements {
-                    unlocked: 12,
-                    total: 26,
-                    ..Default::default()
-                });
-                p.extras.news = Some(irori_services_discover::GameNewsResult {
-                    items: vec![irori_services_discover::SteamNewsItem {
-                        gid: "n1".into(),
-                        appid: 1234,
-                        title: "Update 1.0".into(),
-                        url: String::new(),
-                        is_external_url: false,
-                        author: String::new(),
-                        contents: "Patch details".into(),
-                        feedlabel: String::new(),
-                        feedname: String::new(),
-                        date: 1_700_000_000,
-                        tags: Vec::new(),
-                        kind: irori_services_discover::NewsKind::PatchNotes,
-                    }],
-                    ..Default::default()
-                });
-            }
-            cx.notify();
+    let long_output = |id: &str, current| irori_services::audio::AudioOutput {
+        id: id.into(),
+        name: "Auriculares (Realtek(R) Audio)".into(),
+        current,
+    };
+    vcx.update(|_, cx| {
+        view.update(cx, |v, _| {
+            v.outputs =
+                super::sound::Outputs::Ready(vec![long_output("a", true), long_output("b", false)]);
         });
-        w.refresh();
-        let _ = w.draw(cx);
+        irori_ui::models(cx)
+            .now_playing
+            .clone()
+            .update(cx, |m, cx| {
+                m.state.players = vec![MediaPlayerInfo {
+                    id: "player".into(),
+                    identity: "Player".into(),
+                    title: "Spin Rhythm XD (Original Soundtrack)".into(),
+                    artist: String::new(),
+                    album: String::new(),
+                    art_url: None,
+                    art_rev: 0,
+                    playing: true,
+                    volume_percent: None,
+                    duration_secs: 240,
+                }];
+                m.state.selected = Some("player".into());
+                cx.notify();
+            });
     });
-    let top_bar = vcx.debug_bounds("bp-top-bar").expect("top bar rendered");
-    let tabs = vcx
-        .debug_bounds("bp-hero-tab-bar")
-        .expect("hero tabs rendered in top bar");
-    let clock = vcx.debug_bounds("bp-clock").expect("clock rendered");
-    assert!(
-        tabs.top() >= top_bar.top() - px(1.0) && tabs.bottom() <= top_bar.bottom() + px(1.0),
-        "hero tabs ({tabs:?}) must sit inside top bar ({top_bar:?})"
-    );
-    assert!(
-        tabs.right() <= clock.left() + px(1.0),
-        "hero tabs ({tabs:?}) must not overlap clock ({clock:?})"
-    );
+    // Width in rem of 960x600 at 100 %, a Deck from 100 to 200 %, the
+    // reported 2560x1600 at 187 %, 16:9, 21:9 and 32:9.
+    for (w, h) in [
+        (640.0, 400.0),
+        (800.0, 500.0),
+        (853.0, 533.0),
+        (960.0, 600.0),
+        (1024.0, 640.0),
+        (1280.0, 800.0),
+        (1365.0, 853.0),
+        (1920.0, 1080.0),
+        (2560.0, 1080.0),
+        (5120.0, 1440.0),
+    ] {
+        vcx.simulate_resize(gpui_kit::size(px(w), px(h)));
+        for section in ["home", "page", "log"] {
+            vcx.update(|window, cx| {
+                window.set_rem_size(px(16.0));
+                view.update(cx, |v, cx| {
+                    v.page = None;
+                    if section != "home" {
+                        let id = v.tab_game().unwrap().id();
+                        v.open_page(id, cx);
+                        fill_page_tabs(v);
+                    }
+                    v.show_log = section == "log";
+                    cx.notify();
+                });
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            let mut at = |id| {
+                vcx.debug_bounds(id)
+                    .unwrap_or_else(|| panic!("no {id} on {section} at {w}x{h}"))
+            };
+            let (bar, left, right) = (at("bp-top-bar"), at("bp-top-left"), at("bp-top-right"));
+            let clock = at("bp-clock");
+            let case = format!("{section} at {w}x{h}: {left:?} {right:?}");
+            assert!(left.right() < right.left(), "{case}");
+            assert!(
+                right.right() <= bar.right() && clock.right() <= right.right(),
+                "{case}"
+            );
+            let tabs = match section {
+                "home" => at("bp-tabs"),
+                "page" => at("bp-hero-tab-bar"),
+                _ => continue,
+            };
+            assert!(
+                tabs.left() >= bar.left() && tabs.right() <= bar.right(),
+                "{case} {tabs:?}"
+            );
+            let below = tabs.top() >= bar.bottom() - px(1.0);
+            assert!(
+                below || (left.right() < tabs.left() && tabs.right() < right.left()),
+                "{case} covers the tabs {tabs:?}"
+            );
+        }
+    }
 }

@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 use irori_core::{
     ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext, Outcome, RemoveArgs, Runner,
-    Store, StoreAccount, UpdateRequest, UserInfo, async_trait,
+    LaunchPlan, LoginFlow, MAIN_ACCOUNT, Outcome, RemoveArgs, Runner, Store, StoreAccount,
+    UpdateRequest, UserInfo, async_trait,
 };
 use irori_extras::discounts::{
     CatalogPrice, CatalogProduct, DealBundle, DealStore, FreeGame, FreeStore, Money,
@@ -22,6 +22,7 @@ use irori_services_discover::{
     ArticleContent, FeedArticle, GameNewsEntry, NewsKind, ReleasesSnapshot, SteamNewsItem,
     StoreReleaseItem,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 use irori_ui::backend;
 
 use std::sync::{Arc, Once, RwLock};
@@ -29,8 +30,9 @@ use std::sync::{Arc, Once, RwLock};
 use anyhow::Result;
 use futures::future::BoxFuture;
 use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
-use irori_core::{DynStore, Paths};
+use irori_core::Paths;
 use irori_services::{Backend, Permission, PowerAction, PowerSystem};
+use irori_settings_schema::DynStore;
 
 struct FakePower;
 
@@ -114,7 +116,7 @@ impl TestStore {
 }
 
 #[async_trait]
-impl Store for TestStore {
+impl Store<irori_settings_schema::GameSettings> for TestStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -283,7 +285,8 @@ fn assert_within_viewport(
 
 #[gpui_kit::test]
 fn steam_friends_window_lists_friends_and_offers_only_real_joins(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
+    use irori_settings_schema::AppSettings;
     use irori_steam::SteamStore;
     use irori_ui::store_ports::steam::{FriendLink, FriendState, Friends, SteamFriend};
 
@@ -396,8 +399,9 @@ fn steam_friends_window_lists_friends_and_offers_only_real_joins(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn xbox_friends_have_a_tab_of_their_own(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
     use irori_launchers::LaunchersStore;
+    use irori_settings_schema::AppSettings;
     use irori_ui::store_ports::launchers::{XboxFriend, XboxFriends, XboxOnlineState};
 
     setup(cx);

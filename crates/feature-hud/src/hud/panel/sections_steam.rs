@@ -14,14 +14,14 @@ use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, SectionCard, SettingRow, StoreLogo, pill_div,
 };
 use irori_ui::i18n::t;
-use irori_ui::perf::open_steam_launch_guide_dialog;
-use irori_ui::perf::steam_launch_bar::{
-    compose_for_ui, feature_badge_label, flush_sidecars, save_to_steam,
-};
 use irori_ui::settings_widgets::muted;
 use irori_ui::store_ports::steam_port;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::perf::open_steam_launch_guide_dialog;
+use irori_ui_dialogs::perf::steam_launch_bar::{
+    compose_for_ui, feature_badge_label, flush_sidecars, save_to_steam,
+};
 
 use super::{HudPanel, HudPanelScope};
 
@@ -42,7 +42,7 @@ impl HudPanel {
         // and `Launch -> Steam Launch Options` panel; keep this bar only on the
         // Global `Settings -> FPS overlay` page (Linux/macOS only; RTSS hooks
         // Steam games automatically without Steam Launch Options).
-        if self.backend == irori_core::HudBackend::Rtss
+        if self.backend == irori_settings_schema::HudBackend::Rtss
             || !matches!(self.scope, HudPanelScope::Global)
         {
             return None;
@@ -187,7 +187,7 @@ impl HudPanel {
     }
 
     pub(super) fn render_steam_empty_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.backend == irori_core::HudBackend::Rtss
+        if self.backend == irori_settings_schema::HudBackend::Rtss
             || !self.is_steam()
             || self.display.steam_snippet.is_some()
         {

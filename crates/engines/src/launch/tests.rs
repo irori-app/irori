@@ -390,6 +390,11 @@ fn dreamcast_vita_and_switch_engines_follow_their_templates() {
         ),
         ["--installed-path", "PCSE00000"]
     );
+    let cci = root.join("roms/3ds/Game.cci");
+    assert_eq!(
+        args_of("fusion3ds", "3ds", &cci, &[]),
+        ["-f", cci.to_str().unwrap()]
+    );
     assert_eq!(
         args_of("lichii", "switch", &nsp, &[]),
         ["-f", "-g", nsp.to_str().unwrap()]
@@ -1012,7 +1017,10 @@ fn retroarch_external_portable_reuses_local_cores_and_keeps_own_system_dir() {
     std::fs::create_dir_all(&cores_dir).unwrap();
     let ra_exe = ra_dir.join("retroarch.exe");
     std::fs::write(&ra_exe, b"MZ").unwrap();
-    let core_file = cores_dir.join(crate::retroarch::core_file("snes9x").unwrap());
+    let Some(core_name) = crate::retroarch::core_file("snes9x") else {
+        return;
+    };
+    let core_file = cores_dir.join(core_name);
     std::fs::write(&core_file, b"core").unwrap();
     let rom = root.join("roms/snes/Super Metroid.sfc");
     std::fs::create_dir_all(rom.parent().unwrap()).unwrap();

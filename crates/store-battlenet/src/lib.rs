@@ -13,7 +13,7 @@
 //!   and public catalog/versions can be refreshed; signing in merges owned
 //!   games and BattleTag.
 //! * Install, update, and repair: TACT/BLTE/CASC downloads via
-//!   `irori-battlenet-api` using `irori_core::http::download_client`, selecting
+//!   `irori-battlenet-api` using `irori_core_io::http::download_client`, selecting
 //!   native macOS (`OSX`) builds when available on macOS and Windows builds
 //!   elsewhere, with deletions guarded by `store_helpers::remove_dir_protected`.
 //! * Launch: direct native execution on Windows and macOS (`OSX` `.app` bundles),
@@ -60,9 +60,9 @@ use anyhow::{Context as _, Result};
 use irori_battlenet_api::account::AccountClient;
 use irori_battlenet_api::catalog::CatalogClient;
 use irori_battlenet_api::{Region, RibbitClient};
-use irori_core::process::CancellationToken;
-use irori_core::store_helpers;
-use irori_core::{Event, EventBus, HostPlatform, Paths, Runner, SettingsFn};
+use irori_core::{Event, EventBus, HostPlatform, Paths, Runner, cmd_spec::CancellationToken};
+use irori_core_io::store_helpers;
+use irori_settings_schema::SettingsFn;
 use parking_lot::RwLock;
 
 use bgs_gate::BgsGate;
@@ -137,7 +137,7 @@ impl BattleNetStore {
         )
     }
 
-    /// Create a Battle.net store slot for [`MultiAccountStore`](irori_core::Store).
+    /// Create a Battle.net store slot for [`MultiAccountStore`](irori_core::Store<irori_settings_schema::GameSettings>).
     pub fn for_account(
         bus: EventBus,
         settings: SettingsFn,
@@ -232,15 +232,15 @@ impl BattleNetStore {
     }
 
     pub(crate) fn api_http(&self) -> reqwest::Client {
-        irori_core::http::client()
+        irori_core_io::http::client()
     }
 
     pub(crate) fn account_http(&self) -> reqwest::Client {
-        irori_core::http::no_redirect_client()
+        irori_core_io::http::no_redirect_client()
     }
 
     pub(crate) fn download_http(&self) -> reqwest::Client {
-        irori_core::http::download_client()
+        irori_core_io::http::download_client()
     }
 
     pub(crate) fn ribbit_client(&self) -> RibbitClient {

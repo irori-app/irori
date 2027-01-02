@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 use irori_core::{GameWatch, LaunchPlan};
 
 use crate::app::{SessionTrack, SideloadApp};
@@ -22,7 +22,7 @@ use crate::watch::SessionWatch;
 pub(crate) async fn launch_app(
     aumid: &str,
     app: &SideloadApp,
-    settings: &irori_core::GameSettings,
+    settings: &irori_settings_schema::GameSettings,
 ) -> Result<LaunchPlan> {
     let track = launch::effective_track(&app.track, settings);
     let live_dir = if cfg!(windows) {

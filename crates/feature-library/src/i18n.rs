@@ -88,7 +88,7 @@ pub(crate) fn sort_summary_label(sort: LibrarySort, provider: ScoreProvider) -> 
     }
 }
 
-/// "45 min", "2 h", "2 h 5 min", "1,234 h".
+#[cfg(test)]
 pub(crate) fn playtime(minutes: u64) -> String {
     irori_ui::format::playtime(minutes)
 }

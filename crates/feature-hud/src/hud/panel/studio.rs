@@ -1,12 +1,12 @@
 //! Shared Linux editor. The preview and the controls have independent widths.
-use super::helpers::seg_opt;
+use super::helpers::{info_button, metric_tip, seg_opt};
 use super::sections::PRESET_SPECS;
 use super::*;
 use crate::hud::preview::preset_name;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, slider::Slider, switch::Switch};
 use gpui_kit::{AnyElement, Div, StatefulInteractiveElement as _, relative};
-use irori_core::HudPreset;
+use irori_settings_schema::HudPreset;
 use irori_ui::settings_widgets::capsule_choice;
 use irori_ui::{components::CapsuleBtn, theme::UiColors};
 
@@ -261,6 +261,17 @@ impl HudPanel {
                             .text_color(c.muted)
                             .child(t("settings.hud.shortcut_title")),
                     )
+                    .child(info_button(
+                        "hud-studio-shortcut-info",
+                        if cfg!(target_os = "linux") {
+                            metric_tip(
+                                "settings.hud.toggle_hud.help",
+                                "settings.hud.shortcut.wayland_note",
+                            )
+                        } else {
+                            t("settings.hud.toggle_hud.help")
+                        },
+                    ))
                     .debug_selector(|| "hud-studio-shortcut".into())
                     .child(self.quick_shortcut.clone()),
             );
@@ -372,7 +383,8 @@ impl HudPanel {
                     this.sync_preview_and_display(cx);
                     this.persist_current(cx);
                     if use_next && this.next_manager.is_none() {
-                        this.next_manager = Some(cx.new(irori_ui::next_hud::Panel::compact));
+                        this.next_manager =
+                            Some(cx.new(irori_ui_dialogs::next_hud::Panel::compact));
                     } else if !use_next {
                         this.next_manager = None;
                     }
@@ -410,7 +422,7 @@ impl HudPanel {
                 on_click: Some(Box::new(cx.listener(|this, _, w, cx| {
                     this.edit_mangohud(w, cx, |p| {
                         if p.next_auto_wrap {
-                            p.orientation = irori_core::HudOrientation::Vertical;
+                            p.orientation = irori_settings_schema::HudOrientation::Vertical;
                             p.next_auto_wrap = false;
                         } else {
                             p.next_auto_wrap = true;
@@ -655,24 +667,22 @@ impl HudPanel {
         if edit {
             if self.inline_slot.is_none() {
                 right = right.child(self.render_metrics_tab(false, cx));
-                if !self.next_layout(cx) {
-                    right = right
-                        .child(irori_ui::settings_widgets::disclosure_row(
-                            "hud-extra-controls",
-                            Some(IconName::Settings),
-                            t("settings.section.advanced"),
-                            None,
-                            self.extra_controls,
-                            cx,
-                            cx.listener(|this, _, _, cx| {
-                                this.extra_controls = !this.extra_controls;
-                                cx.notify();
-                            }),
-                        ))
-                        .when(self.extra_controls, |d| {
-                            d.child(self.render_extra_controls(cx))
-                        });
-                }
+                right = right
+                    .child(irori_ui::settings_widgets::disclosure_row(
+                        "hud-extra-controls",
+                        Some(IconName::Settings),
+                        t("settings.section.advanced"),
+                        None,
+                        self.extra_controls,
+                        cx,
+                        cx.listener(|this, _, _, cx| {
+                            this.extra_controls = !this.extra_controls;
+                            cx.notify();
+                        }),
+                    ))
+                    .when(self.extra_controls, |d| {
+                        d.child(self.render_extra_controls(cx))
+                    });
             }
         } else {
             right = right.child(form.render(w, cx));

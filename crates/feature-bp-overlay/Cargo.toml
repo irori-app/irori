@@ -16,14 +16,17 @@ steam-controller = [
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-services.workspace = true
 irori-services-media-tuning.workspace = true
 irori-steam-controller = { workspace = true, optional = true }
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-ui-bigpicture.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
@@ -33,7 +36,7 @@ tracing.workspace = true
 # The in-game overlay's keyboard shortcut (RegisterHotKey), its check for a
 # game in exclusive fullscreen, and taking/giving back the foreground; already
 # in the lockfile.
-windows-sys = { version = "0.61", features = [
+windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -41,7 +44,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # The overlay's window handle (HWND), at the version GPUI uses.
-raw-window-handle = "0.6"
+raw-window-handle.workspace = true
+
+[build-dependencies]
+zstd.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

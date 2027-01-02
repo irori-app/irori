@@ -23,10 +23,11 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use irori_core::paths::{expand_home, sanitize};
-use irori_core::process::{CommandSpec, program_command, split_program_args};
 use irori_core::{
-    GameWatch, InstallPlatform, LaunchEnvironment, LaunchOption, LaunchPlan, LaunchRequest,
+    GameWatch, InstallPlatform, LaunchEnvironment, LaunchOption, LaunchPlan,
+    cmd_spec::{CommandSpec, program_command, split_program_args},
 };
+use irori_settings_schema::LaunchRequest;
 
 use crate::app::{SessionTrack, SideloadApp};
 use crate::watch::SessionWatch;
@@ -330,10 +331,10 @@ pub(crate) fn wine_plan(
 /// legacy `SideloadApp::track` entry when `GameSettings` is left at `Auto`.
 pub(crate) fn effective_track(
     app_track: &SessionTrack,
-    settings: &irori_core::GameSettings,
+    settings: &irori_settings_schema::GameSettings,
 ) -> SessionTrack {
     match settings.session_track_mode {
-        irori_core::SessionTrackMode::Process => {
+        irori_settings_schema::SessionTrackMode::Process => {
             let query = settings.session_track_process.trim();
             if query.chars().count() >= 3 {
                 SessionTrack::Process {
@@ -343,7 +344,7 @@ pub(crate) fn effective_track(
                 SessionTrack::Auto
             }
         }
-        irori_core::SessionTrackMode::Folder => {
+        irori_settings_schema::SessionTrackMode::Folder => {
             let folder = settings.session_track_folder.trim();
             if !folder.is_empty() {
                 SessionTrack::Folder {
@@ -353,7 +354,7 @@ pub(crate) fn effective_track(
                 SessionTrack::Auto
             }
         }
-        irori_core::SessionTrackMode::Auto => app_track.clone(),
+        irori_settings_schema::SessionTrackMode::Auto => app_track.clone(),
     }
 }
 
@@ -393,7 +394,8 @@ pub(crate) fn link_plan(link: &str, folder: &Path) -> Result<LaunchPlan> {
 mod tests {
     use std::ffi::OsString;
 
-    use irori_core::{GameSettings, WineKind, WineLaunch};
+    use irori_core::{WineKind, WineLaunch};
+    use irori_settings_schema::GameSettings;
 
     use super::*;
     use crate::app::SideloadPlatform;
@@ -665,7 +667,7 @@ mod tests {
         let mut settings = GameSettings::default();
         assert_eq!(effective_track(&legacy, &settings), legacy);
 
-        settings.session_track_mode = irori_core::SessionTrackMode::Process;
+        settings.session_track_mode = irori_settings_schema::SessionTrackMode::Process;
         settings.session_track_process = "  HytaleClient  ".into();
         assert_eq!(
             effective_track(&legacy, &settings),
@@ -677,7 +679,7 @@ mod tests {
         settings.session_track_process = "ab".into();
         assert_eq!(effective_track(&legacy, &settings), SessionTrack::Auto);
 
-        settings.session_track_mode = irori_core::SessionTrackMode::Folder;
+        settings.session_track_mode = irori_settings_schema::SessionTrackMode::Folder;
         settings.session_track_folder = "/games/hytale".into();
         assert_eq!(
             effective_track(&legacy, &settings),

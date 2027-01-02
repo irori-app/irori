@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use futures::{SinkExt as _, StreamExt as _};
-use irori_core::host;
+use irori_core_io::host;
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -159,7 +159,7 @@ struct Target {
 /// The WebSocket address of the shared context in the page list `json` of
 /// the endpoint on `port`.
 pub(crate) fn shared_context(json: &str, port: u16) -> Result<String, ClientLibraryError> {
-    let targets: Vec<Target> = irori_core::json_store::from_str(json)
+    let targets: Vec<Target> = irori_core_io::json_store::from_str(json)
         .map_err(|_| ClientLibraryError::NotSteam { port })?;
     let steam = |t: &&Target| t.url.starts_with("https://steamloopback.host/");
     if !targets.iter().any(|t| steam(&t)) {
@@ -371,7 +371,7 @@ async fn evaluate_inner(websocket: &str, expression: &str) -> Result<serde_json:
             Message::Close(_) => break,
             _ => continue,
         };
-        let value: serde_json::Value = irori_core::json_store::from_str(text.as_str())
+        let value: serde_json::Value = irori_core_io::json_store::from_str(text.as_str())
             .context("Steam gave an unreadable answer")?;
         // Events the page sends meanwhile carry no id.
         if value.get("id").and_then(serde_json::Value::as_u64) == Some(1) {

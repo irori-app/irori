@@ -79,7 +79,7 @@ pub(super) fn store_badges_shown(ui: &UiPrefs, one_store: bool) -> bool {
 /// Persist a UI preference off the UI thread.
 pub(super) fn persist_ui(
     cx: &App,
-    f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static,
+    f: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) + Send + 'static,
 ) {
     let b = backend(cx);
     irori_ui::state::run_infallible(cx, async move { b.settings.update_app(|s| f(&mut s.ui)) })
@@ -109,7 +109,7 @@ pub(super) fn caption(game: &GameInfo, state: &GameState, status: Option<&GameSt
     match status {
         Some(s) if s.kind.is_busy() => parts.push(status_text(s)),
         _ if state.unavailable => parts.push(text("library.caption.files_missing")),
-        _ if state.sideload && !state.installed && !state.browser => {
+        _ if state.sideload && !state.installed && !state.browser && !state.romm => {
             parts.push(text("library.caption.program_missing"))
         }
         // Installed games stand out by their full-colour cover; the caption

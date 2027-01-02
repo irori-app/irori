@@ -28,7 +28,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_strong, hover_wash, icon_halo};
 use irori_ui::theme::UiColors;
-use irori_ui::wine_installs::OpLive;
+use irori_ui_dialogs::wine_installs::OpLive;
 
 use super::WineManagerView;
 use crate::common::{

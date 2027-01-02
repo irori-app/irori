@@ -12,12 +12,31 @@ on:
   pull_request:
     types: [labeled]
   workflow_dispatch:
+    inputs:
+      repackage_tag:
+        description: Optional published tag (e.g. v1.7.1) to repackage Linux AppImages from its published tarballs without rebuilding Rust
+        required: false
+        default: ''
+        type: string
+      target:
+        description: Platform subset to build on workflow_dispatch (ignored on v* release tags)
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - linux
+          - appimage
+          - flatpak
+          - macos
+          - windows
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
+  actions: read
   contents: read
 
 env:
@@ -29,24 +48,91 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.read.outputs.version }}
+      repackage_tag: ${{ steps.read.outputs.repackage_tag }}
+      target: ${{ steps.read.outputs.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: read
-        name: Read the version and match it to the tag
+        name: Read the version and preflight release metadata and signing config
+        env:
+          REPACKAGE_TAG: ${{ inputs.repackage_tag }}
+          REQUESTED_TARGET: ${{ inputs.target }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          HAS_SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
         run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match the workspace version $version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import os, re, subprocess, sys, tomllib, xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          valid_targets = {"all", "linux", "appimage", "flatpak", "macos", "windows"}
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          repackage_tag = os.environ.get("REPACKAGE_TAG", "").strip()
+          requested_target = os.environ.get("REQUESTED_TARGET", "").strip()
+
+          if ref.startswith("refs/tags/v"):
+              if repackage_tag or requested_target not in ("", "all"):
+                  print("::error::Release tags must build all targets without repackage_tag")
+                  sys.exit(1)
+              effective_target = "all"
+              repackage_tag = ""
+          else:
+              effective_target = requested_target or "all"
+              if effective_target not in valid_targets:
+                  print(f"::error::Unsupported release target {effective_target!r}")
+                  sys.exit(1)
+              if repackage_tag:
+                  effective_target = "appimage"
+
+          if repackage_tag:
+              if not re.fullmatch(r"v\d+\.\d+\.\d+", repackage_tag):
+                  print(f"::error::repackage_tag {repackage_tag!r} must match vX.Y.Z")
+                  sys.exit(1)
+              version = repackage_tag.removeprefix("v")
+              metainfo = ET.parse("packaging/linux/app.irori.Irori.metainfo.xml").getroot()
+              releases = [el.get("version") for el in metainfo.findall("./releases/release")]
+              if version not in releases:
+                  print(
+                      f"::error::packaging/linux/app.irori.Irori.metainfo.xml is missing <release version=\"{version}\">"
+                  )
+                  sys.exit(1)
+          else:
+              version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+              if ref.startswith("refs/tags/v") and ref_name.removeprefix("v") != version:
+                  print(f"::error::Tag {ref_name} does not match the workspace version {version}")
+                  sys.exit(1)
+              subprocess.run(
+                  [sys.executable, "scripts/prepare_release.py", version, "--check"],
+                  check=True,
+              )
+
+          org_id = os.environ.get("SIGNPATH_ORGANIZATION_ID", "").strip()
+          has_token = os.environ.get("HAS_SIGNPATH_TOKEN", "").lower() == "true"
+          if ref.startswith("refs/tags/v") and org_id:
+              if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", org_id):
+                  print("::error::SIGNPATH_ORGANIZATION_ID must be a valid UUID")
+                  sys.exit(1)
+              if not has_token:
+                  print("::error::SIGNPATH_ORGANIZATION_ID is set but SIGNPATH_API_TOKEN secret is missing")
+                  sys.exit(1)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version={version}\n")
+              fh.write(f"repackage_tag={repackage_tag}\n")
+              fh.write(f"target={effective_target}\n")
+          print(
+              f"Preflight OK: version={version}, target={effective_target}, "
+              f"repackage_tag={repackage_tag or '(none)'}, signpath_org_configured={bool(org_id)}"
+          )
+          PY
 
   # Lightweight Windows x64 build of the Battle.net DPAPI/Registry auto-login
   # helper so Linux and macOS packages can bundle it for Wine/Proton prefixes
   # without waiting for the full Windows desktop build.
   bnet-gamelogin:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux","appimage","macos"]'), needs.version.outputs.target)
     needs: version
     runs-on: windows-2022
     steps:
@@ -63,6 +149,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux","appimage"]'), needs.version.outputs.target)
     needs: [version, bnet-gamelogin]
     # The oldest glibc Irori supports: these packages run on Ubuntu 22.04+,
     # Debian 12+, Fedora and openSUSE. Each architecture builds natively.
@@ -109,9 +196,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: cargo-deb,cargo-generate-rpm
+          tool: cargo-deb,cargo-generate-rpm,sccache
+      - name: Configure ephemeral local sccache for host build artifacts
+        run: |
+          mkdir -p "$RUNNER_TEMP/sccache"
+          echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_CACHE_SIZE=6G" >> "$GITHUB_ENV"
+          echo "SCCACHE_IDLE_TIMEOUT=0" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
       # Safety margin for 16 GiB Linux runners during stage-3 fat-LTO linking.
       - name: Swap for the release link
         run: |
@@ -136,19 +231,34 @@ jobs:
           sudo swapon "$swap"
           free -h
       - name: Build sign-in, extension host, and session helper binaries
-        run: cargo build --locked --release -p irori-sign-in -p irori-session -p irori-ext-host
+        env:
+          RUSTC_WRAPPER: sccache
+        run: |
+          host_triple="$(rustc -vV | sed -n 's/^host: //p')"
+          cargo build --locked --release --target "$host_triple" -p irori-sign-in -p irori-session -p irori-ext-host
+          mkdir -p target/release
+          cp "target/$host_triple/release/irori-sign-in" \
+             "target/$host_triple/release/irori-session" \
+             "target/$host_triple/release/irori-ext-host" \
+             target/release/
+          rm -rf "target/$host_triple"
       - name: Build PGO-optimized irori binary
         run: |
           # Instrumented fat-LTO IR peaks higher than 16 GiB RAM on 16 GiB Linux runners;
           # stage 3 still links the shipped binary with fat LTO and lld PGO sorting.
+          # Explicit `--target <host_triple>` keeps host proc-macros/build.rs clean
+          # under `target/release/` while ephemeral local sccache reuses shared host
+          # and C/C++ objects across helpers, stage 1, and stage 3 without touching
+          # the 10 GiB repo cache.
           python3 scripts/pgo_build.py \
             --target-dir target \
-            --gen-target-dir "$RUNNER_TEMP/target-pgo-gen" \
             --gen-lto thin \
+            --rustc-wrapper sccache \
             --games 300 \
             --settle 5 \
             --no-dt-relr \
             --software-vulkan
+          sccache --show-stats || true
       - name: Record Linux binary size and ELF sections
         continue-on-error: true
         run: |
@@ -167,6 +277,101 @@ jobs:
             echo '```'
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Download Battle.net auto-login helper
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bnet-gamelogin
+          path: target/release
+      - name: Package Linux tarball, Debian, and RPM archives in parallel
+        run: |
+          test -f target/release/irori-bnet-gamelogin.exe
+          mkdir -p dist
+          pids=()
+          python packaging/package.py --platform linux --binary-dir target/release --output dist --bnet-gamelogin target/release/irori-bnet-gamelogin.exe &
+          pids+=($!)
+          for pkg in irori irori-sign-in irori-session; do
+            cargo deb -p "$pkg" --no-build --output dist/ &
+            pids+=($!)
+          done
+          for crate_dir in crates/irori crates/sign-in crates/session; do
+            cargo generate-rpm -p "$crate_dir" --output dist/ &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
+          ls -l dist/*.tar.gz dist/*.deb dist/*.rpm
+          for deb in dist/*.deb; do echo "$deb: $(dpkg-deb -f "$deb" Depends)"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  # Package the hybrid host-glibc + sharun + uruntime AppImage on Ubuntu 24.04
+  # (glibc 2.39) using the Ubuntu 22.04 PGO release binaries from `linux` (or
+  # from a published release tarball when `repackage_tag` is set). Hosts with
+  # glibc >= 2.39 run `usr/host/bin/irori` natively against the host dynamic
+  # linker and host GPU/Wayland libraries without `cross-libc-dlopen` ELF
+  # rewriting, while Ubuntu 22.04, Debian 12, Alpine musl, and non-FHS hosts
+  # fall back to `sharun` + bundled glibc 2.39 + `cross-libc-dlopen`.
+  linux-appimage:
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.version.outputs.repackage_tag != '' || (contains(fromJSON('["all","linux","appimage"]'), needs.version.outputs.target) && needs.linux.result == 'success')) }}
+    needs: [version, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            linux_artifact: linux
+            artifact: linux-appimage
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            linux_artifact: linux-arm64
+            artifact: linux-appimage-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.version.outputs.repackage_tag == ''
+        with:
+          name: ${{ matrix.linux_artifact }}
+          path: linux-dist
+      - name: Download published Linux release tarball for repackaging
+        if: needs.version.outputs.repackage_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.repackage_tag }}
+          TARBALL: Irori-${{ needs.version.outputs.version }}-${{ matrix.linux_artifact }}.tar.gz
+        run: |
+          mkdir -p linux-dist
+          gh release download "$TAG" --pattern "$TARBALL" --pattern "SHA256SUMS" --dir linux-dist
+          (cd linux-dist && sha256sum --check --ignore-missing SHA256SUMS)
+          test -f "linux-dist/$TARBALL"
+      - name: Extract compiled Linux binaries
+        run: |
+          mkdir -p "$RUNNER_TEMP/binaries"
+          tar -xzf linux-dist/Irori-*-linux*.tar.gz -C "$RUNNER_TEMP/binaries" --strip-components=1
+          test -x "$RUNNER_TEMP/binaries/irori"
+          test -x "$RUNNER_TEMP/binaries/irori-sign-in"
+          test -x "$RUNNER_TEMP/binaries/irori-ext-host"
+          test -f "$RUNNER_TEMP/binaries/irori-bnet-gamelogin.exe"
+      - name: Install Ubuntu 24.04 AppImage runtime libraries and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon0 libxkbcommon-x11-0 libxcb1 libudev1 \
+            libssl-dev zlib1g-dev build-essential pkg-config \
+            patchelf zsync desktop-file-utils squashfs-tools
       # Pinned and checked, so a release never packs a runtime nobody reviewed.
       - name: AppImage tools
         env:
@@ -174,16 +379,16 @@ jobs:
         run: |
           sharun_ver="v0.8.1"
           uruntime_ver="v0.8.5"
-          cld_ver="v0.2.13"
+          cld_ver="v0.2.15"
           case "$ARCH" in
             x86_64)
               sharun_sum=fa6d5313f18a0ee5b24c78312f1033159d7638b58430a1cebe2315b8471818d1
               uruntime_sum=95fcae18298788ee08e8fc29c4e33ac85dcd2b01fb631dda33d60b8ab8e5b4a5
-              cld_sum=db39a88e2a6f2cb645fa0ea285b180d8004d84705677a0d2ab40bb6cd8f02c80 ;;
+              cld_sum=8598a2507139839f2915a01bdbb8b3680cd634e5370fe022275efcf2d99f36a1 ;;
             aarch64)
               sharun_sum=eef0893194378a032b77ad57f010b6299affcc6960b2353ea99d4d49dd2e4493
               uruntime_sum=48dbb5d7ff4bdfdbfbfaf675e6ab21fa6646df693915c066a7443576967045e1
-              cld_sum=04895630159478ab11814b4c13e789083ed90b1a77ce2c9dbe9e31ce75db9695 ;;
+              cld_sum=7da5cdd26a8828136dc98fc93ff8499e49ac5ba1c3cf0866dc130ae76bf383ba ;;
           esac
           tools="$RUNNER_TEMP/appimage"
           mkdir -p "$tools"
@@ -195,7 +400,6 @@ jobs:
             "$uruntime_sum" "$tools/uruntime-appimage-squashfs-lite-$ARCH" \
             "$cld_sum" "$tools/$ARCH-cross-libc-dlopen.so" | sha256sum -c
           chmod +x "$tools/sharun-$ARCH-lite" "$tools/uruntime-appimage-squashfs-lite-$ARCH"
-          sudo apt-get install -y zsync desktop-file-utils squashfs-tools
           echo "IRORI_SHARUN=$tools/sharun-$ARCH-lite" >> "$GITHUB_ENV"
           echo "IRORI_URUNTIME=$tools/uruntime-appimage-squashfs-lite-$ARCH" >> "$GITHUB_ENV"
           echo "IRORI_CROSS_LIBC_DLOPEN=$tools/$ARCH-cross-libc-dlopen.so" >> "$GITHUB_ENV"
@@ -204,54 +408,28 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/irori-aria2c/1.37.0
-          key: aria2c-1.37.0-${{ matrix.runner }}-${{ matrix.arch }}
+          key: aria2c-1.37.0-${{ matrix.runner }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.runner }}-
       - name: Build bundled aria2c (opt-in BitTorrent engine)
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
+      - name: AppImage
         run: |
-          cache_dir="$HOME/.cache/irori-aria2c/1.37.0"
-          cache_bin="$cache_dir/aria2c"
-          if [ ! -x "$cache_bin" ]; then
-            aria2_dir="$RUNNER_TEMP/aria2-build"
-            mkdir -p "$aria2_dir" "$cache_dir"
-            curl -fsSLo "$aria2_dir/aria2-1.37.0.tar.xz" \
-              "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz"
-            printf '%s  %s\n' "60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b" \
-              "$aria2_dir/aria2-1.37.0.tar.xz" | sha256sum -c
-            tar -xf "$aria2_dir/aria2-1.37.0.tar.xz" -C "$aria2_dir"
-            cd "$aria2_dir/aria2-1.37.0"
-            ./configure \
-              --enable-bittorrent \
-              --disable-metalink \
-              --disable-nls \
-              --without-gnutls \
-              --without-libnettle \
-              --without-libgmp \
-              --without-libgcrypt \
-              --without-libcares \
-              --without-libssh2 \
-              --without-sqlite3 \
-              --without-libuv \
-              --without-libxml2 \
-              --without-libexpat \
-              --with-openssl \
-              --with-libz
-            make -j"$(nproc)"
-            strip src/aria2c
-            cp src/aria2c "$cache_bin"
-            chmod +x "$cache_bin"
-          fi
-          "$cache_bin" --version | grep -q 'BitTorrent'
-          "$cache_bin" --version | grep -q 'HTTPS'
-          echo "IRORI_ARIA2_BIN=$cache_bin" >> "$GITHUB_ENV"
-      - name: Download Battle.net auto-login helper
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: bnet-gamelogin
-          path: target/release
-      - name: Tarball and AppImage
-        run: |
-          test -f target/release/irori-bnet-gamelogin.exe
-          python packaging/package.py --platform linux --binary-dir target/release --output dist --appimage --bnet-gamelogin target/release/irori-bnet-gamelogin.exe
+          python packaging/package.py --platform linux --appimage-only \
+            --version "${{ needs.version.outputs.version }}" \
+            --binary-dir "$RUNNER_TEMP/binaries" \
+            --output dist \
+            --bnet-gamelogin "$RUNNER_TEMP/binaries/irori-bnet-gamelogin.exe"
           ls -l dist/*.AppImage dist/*.AppImage.zsync
+      - name: Record repackaged AppImage checksums
+        if: needs.version.outputs.repackage_tag != ''
+        run: |
+          {
+            echo "### Repackaged ${{ needs.version.outputs.repackage_tag }} AppImage (${{ matrix.arch }})"
+            echo ""
+            echo '```text'
+            (cd dist && sha256sum -- *.AppImage *.AppImage.zsync)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: The AppImage starts
         run: |
           appimage=$(echo "$PWD"/dist/*.AppImage)
@@ -259,6 +437,8 @@ jobs:
           [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
           unset APPIMAGE_EXTRACT_AND_RUN
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
+          IRORI_APPIMAGE_RUNTIME=host "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
+          IRORI_APPIMAGE_RUNTIME=bundled "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
           APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           mkdir -p "$RUNNER_TEMP/icon-extract"
@@ -266,40 +446,34 @@ jobs:
           test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
           test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
+          test -f squashfs-root/usr/host/libexec/irori/irori-bnet-gamelogin.exe
+          test ! -e squashfs-root/usr/shared/lib/libwayland-client.so.0
+          test ! -e squashfs-root/usr/shared/lib/libwayland-egl.so.1
+          test ! -e squashfs-root/usr/host/lib/libc.so.6
+          test ! -e squashfs-root/usr/host/lib/libgcc_s.so.1
+          test ! -e squashfs-root/usr/host/lib/cross-libc-dlopen.so
+          readelf -V squashfs-root/usr/shared/lib/libc.so.6 | grep -q 'GLIBC_ABI_DT_RELR'
+          test "$(stat -c '%i' squashfs-root/usr/bin/irori-sign-in)" != "$(stat -c '%i' squashfs-root/usr/sharun)"
+          test "$(stat -c '%i' squashfs-root/usr/host/bin/irori)" = "$(stat -c '%i' squashfs-root/usr/shared/bin/irori)"
+          test "$(stat -c '%i' squashfs-root/usr/host/bin/irori-ext-host)" = "$(stat -c '%i' squashfs-root/usr/shared/bin/irori-ext-host)"
           test -x squashfs-root/usr/bin/irori-ext-host
           squashfs-root/usr/bin/irori-ext-host < /dev/null
+          squashfs-root/usr/host/bin/irori-ext-host < /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
-          set +e
-          squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
-          status=$?
-          set -e
-          cat error.txt
-          [ "$status" -eq 1 ] && grep -q 'unknown argument --unsupported' error.txt
-      - name: Debian packages
-        run: |
-          cargo deb -p irori --no-build --output dist/
-          cargo deb -p irori-sign-in --no-build --output dist/
-          cargo deb -p irori-session --no-build --output dist/
-          for deb in dist/*.deb; do echo "$deb: $(dpkg-deb -f "$deb" Depends)"; done
-      - name: RPM packages
-        run: |
-          cargo generate-rpm -p crates/irori --output dist/
-          cargo generate-rpm -p crates/sign-in --output dist/
-          cargo generate-rpm -p crates/session --output dist/
+          squashfs-root/usr/host/bin/aria2c --version | grep -q 'BitTorrent'
+          squashfs-root/usr/host/bin/aria2c --version | grep -q 'HTTPS'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: |
-            dist/*.tar.gz
             dist/*.AppImage
             dist/*.AppImage.zsync
-            dist/*.deb
-            dist/*.rpm
           if-no-files-found: error
 
   linux-install:
-    needs: linux
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux"]'), needs.version.outputs.target)
+    needs: [version, linux]
     strategy:
       fail-fast: false
       matrix:
@@ -356,7 +530,8 @@ jobs:
   # must run via sharun's bundled dynamic linker while irori-sign-in stays on
   # host WebKitGTK (failing to load so Irori falls back to the browser).
   appimage-run:
-    needs: linux
+    if: ${{ !cancelled() && needs.linux-appimage.result == 'success' }}
+    needs: [version, linux-appimage]
     strategy:
       fail-fast: false
       matrix:
@@ -371,52 +546,198 @@ jobs:
           - image: 'alpine:latest'
             arch: aarch64
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    container: ${{ matrix.image }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ matrix.arch == 'aarch64' && 'linux-arm64' || 'linux' }}
-      - name: Verify host environment (minimal libraries, no WebKitGTK)
-        shell: sh
-        run: |
-          if command -v ldconfig >/dev/null 2>&1 && ldconfig -p | grep -q libwebkit2gtk; then
-            echo "::error::WebKitGTK is installed"
-            exit 1
-          fi
+          name: ${{ matrix.arch == 'aarch64' && 'linux-appimage-arm64' || 'linux-appimage' }}
+      # Run the container via `docker run` instead of a job-level `container:`
+      # so JavaScript actions (like `actions/download-artifact`) execute on the
+      # Ubuntu host runner, since GitHub Actions rejects JS actions inside Alpine
+      # containers on Linux arm64 runners.
       - name: Irori starts from the AppImage without FUSE
-        shell: sh
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          appimage=$(echo "$PWD"/Irori-*-${{ matrix.arch }}.AppImage)
-          chmod +x "$appimage"
-          unset APPIMAGE_EXTRACT_AND_RUN
-          want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${{ matrix.arch }}.AppImage.zsync"
-          [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
-          "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
-          IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
-          mkdir -p "$RUNNER_TEMP/icon-extract"
-          (cd "$RUNNER_TEMP/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
-          test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
-          cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
-          test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
-          test -x squashfs-root/usr/bin/irori-ext-host
-          squashfs-root/usr/bin/irori-ext-host < /dev/null
-          squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
-          squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
-          set +e
-          squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
-          status=$?
-          set -e
-          cat error.txt
-          case "${{ matrix.image }}" in
-            alpine*)
-              [ "$status" -ne 0 ] ;;
-            *)
-              [ "$status" -eq 127 ] && grep -q 'error while loading shared libraries' error.txt ;;
-          esac
+          chmod +x "$PWD"/Irori-*-"$ARCH".AppImage
+          # Bind a dummy Wayland Unix socket on the host so `wayland-client`
+          # connects and exercises `dlopen("libwayland-client.so.0")` +
+          # `libffi.so.8` inside every container without extra packages.
+          wl_dir="$RUNNER_TEMP/wl-smoke"
+          rm -rf "$wl_dir"
+          mkdir -p "$wl_dir"
+          chmod 0777 "$wl_dir"
+          python3 -c '
+          import os, socket, sys
+          path = sys.argv[1]
+          s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          s.bind(path)
+          os.chmod(path, 0o666)
+          s.listen(8)
+          while True:
+              try:
+                  conn, _ = s.accept()
+                  conn.close()
+              except OSError:
+                  break
+          ' "$wl_dir/wayland-0" &
+          wl_pid=$!
+          trap 'kill "$wl_pid" 2>/dev/null || true' EXIT
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ -S "$wl_dir/wayland-0" ] && break
+            sleep 0.1
+          done
+          test -S "$wl_dir/wayland-0"
+
+          docker run --rm \
+            -v "$PWD:/work:ro" \
+            -v "$wl_dir:/run/wl-smoke" \
+            -e IMAGE="$IMAGE" \
+            -e ARCH="$ARCH" \
+            "$IMAGE" sh -eu -c '
+              if command -v ldconfig >/dev/null 2>&1 && (ldconfig -p 2>/dev/null || true) | grep -q libwebkit2gtk; then
+                echo "::error::WebKitGTK is installed"
+                exit 1
+              fi
+              appimage=$(echo /work/Irori-*-"$ARCH".AppImage)
+              unset APPIMAGE_EXTRACT_AND_RUN
+              want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${ARCH}.AppImage.zsync"
+              [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
+              "$appimage" --version | grep -E "^irori [0-9]+\.[0-9]+\.[0-9]+"
+              tmp=/tmp/irori-appimage-test
+              mkdir -p "$tmp/irori-home" "$tmp/icon-extract" "$tmp/full"
+              IRORI_HOME="$tmp/irori-home" "$appimage" list
+              (cd "$tmp/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
+              test -f "$tmp/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
+              cd "$tmp/full" && "$appimage" --appimage-extract > /dev/null
+              test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
+              test -f squashfs-root/usr/host/libexec/irori/irori-bnet-gamelogin.exe
+              test ! -e squashfs-root/usr/shared/lib/libwayland-client.so.0
+              test ! -e squashfs-root/usr/shared/lib/libwayland-egl.so.1
+              test ! -e squashfs-root/usr/host/lib/libc.so.6
+              test ! -e squashfs-root/usr/host/lib/libgcc_s.so.1
+              test ! -e squashfs-root/usr/host/lib/cross-libc-dlopen.so
+              test -x squashfs-root/usr/bin/irori-ext-host
+              squashfs-root/usr/bin/irori-ext-host < /dev/null
+              squashfs-root/usr/bin/aria2c --version | grep -q "BitTorrent"
+              squashfs-root/usr/bin/aria2c --version | grep -q "HTTPS"
+              set +e
+              squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
+              status=$?
+              set -e
+              cat error.txt
+              case "$IMAGE" in
+                alpine*)
+                  [ "$status" -ne 0 ] ;;
+                *)
+                  [ "$status" -eq 127 ] && grep -q "error while loading shared libraries" error.txt ;;
+              esac
+
+              # Verify host Wayland dlopen (DT_RELR / musl) and full X11 + host
+              # Vulkan software (lavapipe) GUI startup on modern DT_RELR glibc
+              # distros and musl (Alpine).
+              case "$IMAGE" in
+                archlinux*|fedora*|alpine*)
+                  case "$IMAGE" in
+                    archlinux*)
+                      sed -i -e "s/^#\?DisableSandboxSyscalls/DisableSandboxSyscalls/" \
+                        -e "s/^#\?DisableSandboxFilesystem/DisableSandboxFilesystem/" \
+                        -e "s/^DownloadUser/#DownloadUser/" /etc/pacman.conf
+                      pacman -Syu --noconfirm --needed xorg-server-xvfb vulkan-swrast vulkan-icd-loader ;;
+                    fedora*)
+                      dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb mesa-vulkan-drivers vulkan-loader libwayland-client ;;
+                    alpine*)
+                      if [ "$ARCH" = "aarch64" ]; then
+                        apk add --no-cache wayland-libs-client
+                      else
+                        apk add --no-cache xvfb mesa-vulkan-swrast vulkan-loader wayland-libs-client
+                      fi ;;
+                  esac
+
+                  # Verify host Wayland client library dlopen does not segfault or fail to load.
+                  set +e
+                  XDG_RUNTIME_DIR=/run/wl-smoke WAYLAND_DISPLAY=wayland-0 DISPLAY="" \
+                    IRORI_HOME="$tmp/irori-home" timeout 15 "$appimage" > "$tmp/wl.out" 2> "$tmp/wl.err"
+                  wl_status=$?
+                  set -e
+                  cat "$tmp/wl.err"
+                  if [ "$wl_status" -eq 139 ] || [ "$wl_status" -eq 132 ] || [ "$wl_status" -eq 135 ] || [ "$wl_status" -eq 124 ]; then
+                    echo "::error::AppImage crashed (exit $wl_status) during Wayland dlopen smoke test"
+                    exit 1
+                  fi
+                  if grep -qE "The wayland library could not be loaded|error while loading shared libraries" "$tmp/wl.err"; then
+                    echo "::error::AppImage failed to load libwayland-client.so.0"
+                    exit 1
+                  fi
+
+                  # Upstream cross-libc-dlopen documents that musl pthread_mutex_t
+                  # (40 bytes) vs glibc pthread_mutex_t (48 bytes) cannot cross on
+                  # aarch64, so Alpine aarch64 validates CLI + Wayland dlopen only.
+                  if [ "${IMAGE#alpine}" != "$IMAGE" ] && [ "$ARCH" = "aarch64" ]; then
+                    exit 0
+                  fi
+
+                  lvp_icd=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json /usr/share/vulkan/icd.d/lvp_icd.json 2>/dev/null | head -n 1)
+                  test -n "$lvp_icd"
+                  mkdir -p "$tmp/gui-home/config" "$tmp/gui-runtime"
+                  chmod 0700 "$tmp/gui-runtime"
+                  printf "%s\n" "{\"checkForUpdatesOnStartup\":false,\"iroriCheckForAppUpdates\":false,\"iroriNetworkMode\":\"offline\"}" \
+                    > "$tmp/gui-home/config/settings.json"
+                  Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > "$tmp/xvfb.log" 2>&1 &
+                  xvfb_pid=$!
+                  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+                    [ -S /tmp/.X11-unix/X99 ] && break
+                    sleep 0.25
+                  done
+                  test -S /tmp/.X11-unix/X99
+                  DISPLAY=:99 WAYLAND_DISPLAY="" XDG_RUNTIME_DIR="$tmp/gui-runtime" \
+                    IRORI_HOME="$tmp/gui-home" VK_ICD_FILENAMES="$lvp_icd" VK_DRIVER_FILES="$lvp_icd" \
+                    "$appimage" > "$tmp/gui.out" 2> "$tmp/gui.err" &
+                  gui_pid=$!
+                  sleep 6
+                  if ! kill -0 "$gui_pid" 2>/dev/null; then
+                    set +e
+                    wait "$gui_pid"
+                    gui_status=$?
+                    set -e
+                    cat "$tmp/gui.err"
+                    kill "$xvfb_pid" 2>/dev/null || true
+                    echo "::error::AppImage exited early during Xvfb+lavapipe GUI smoke test (exit $gui_status)"
+                    exit 1
+                  fi
+                  case "$IMAGE" in
+                    archlinux*|fedora*)
+                      found_host_exe=0
+                      for p in /proc/[0-9]*/exe; do
+                        case "$(readlink -f "$p" 2>/dev/null || true)" in
+                          */usr/host/bin/irori) found_host_exe=1 ;;
+                        esac
+                      done
+                      if [ "$found_host_exe" -ne 1 ]; then
+                        kill -TERM "$gui_pid" 2>/dev/null || true
+                        kill "$xvfb_pid" 2>/dev/null || true
+                        echo "::error::Expected modern glibc host ($IMAGE) to run usr/host/bin/irori natively"
+                        exit 1
+                      fi
+                      if ls -A "$tmp/gui-runtime"/.cross-libc-dlopen-* >/dev/null 2>&1; then
+                        kill -TERM "$gui_pid" 2>/dev/null || true
+                        kill "$xvfb_pid" 2>/dev/null || true
+                        echo "::error::Unexpected cross-libc-dlopen temporary files on modern glibc host ($IMAGE)"
+                        exit 1
+                      fi ;;
+                  esac
+                  kill -TERM "$gui_pid" 2>/dev/null || true
+                  wait "$gui_pid" 2>/dev/null || true
+                  kill "$xvfb_pid" 2>/dev/null || true
+                  cat "$tmp/gui.err"
+                  ;;
+              esac
+            '
 
   # The Flatpak builds offline, so every crate is listed as a source first.
   # This runs outside the builder image, which has no package manager.
   cargo-sources:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","flatpak"]'), needs.version.outputs.target)
     needs: version
     runs-on: ubuntu-24.04
     steps:
@@ -440,6 +761,7 @@ jobs:
 
   # Arch Linux itself is x86-64 only (Arch Linux ARM is a separate project).
   arch:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux"]'), needs.version.outputs.target)
     needs: [version, linux]
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
@@ -462,6 +784,7 @@ jobs:
   # The COPR source package, rebuilt as a COPR chroot does and installed. It
   # repackages both Linux tarballs, so it waits for both builds.
   copr:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","linux"]'), needs.version.outputs.target)
     needs: [version, linux]
     runs-on: ubuntu-24.04
     container: fedora:42
@@ -478,7 +801,8 @@ jobs:
         run: bash packaging/copr/build.sh "${{ needs.version.outputs.version }}" dist dist-copr "$GITHUB_REPOSITORY"
 
   flatpak-lint:
-    needs: cargo-sources
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","flatpak"]'), needs.version.outputs.target)
+    needs: [version, cargo-sources]
     runs-on: ubuntu-24.04
     container: ghcr.io/flathub/flatpak-builder-lint:latest
     steps:
@@ -497,6 +821,7 @@ jobs:
           flatpak-builder-lint manifest packaging/flatpak/app.irori.Irori.yml
 
   flatpak:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","flatpak"]'), needs.version.outputs.target)
     needs: [version, cargo-sources]
     strategy:
       fail-fast: false
@@ -567,6 +892,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","macos"]'), needs.version.outputs.target)
     needs: [version, bnet-gamelogin]
     strategy:
       fail-fast: false
@@ -574,6 +900,12 @@ jobs:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     env:
+      # Apple Silicon hosted runners have 7 GiB RAM where single-CGU fat LTO
+      # thrashes swap (~101m); thin LTO with 16 CGUs matches the official Flatpak
+      # profile while keeping all opt-level = 3 hot-crate overrides, opt-level = "s",
+      # panic = "abort", and strip = true.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_CERTIFICATE_P12 != '' }}
       NOTARIZED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_CERTIFICATE_P12 != '' && secrets.APPLE_API_KEY_P8 != '' }}
       IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
@@ -598,52 +930,9 @@ jobs:
         with:
           path: ~/.cache/irori-aria2c/1.37.0
           key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.os }}-
       - name: Build bundled aria2c (opt-in BitTorrent engine)
-        run: |
-          cache_dir="$HOME/.cache/irori-aria2c/1.37.0"
-          cache_bin="$cache_dir/aria2c"
-          host_arch="$(uname -m)"
-          if [ -x "$cache_bin" ] && ! lipo -archs "$cache_bin" 2>/dev/null | grep -qw "$host_arch"; then
-            echo "Cached aria2c does not match $host_arch; rebuilding"
-            rm -f "$cache_bin"
-          fi
-          if [ ! -x "$cache_bin" ]; then
-            aria2_dir="$RUNNER_TEMP/aria2-build"
-            mkdir -p "$aria2_dir" "$cache_dir"
-            curl -fsSLo "$aria2_dir/aria2-1.37.0.tar.xz" \
-              "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz"
-            printf '%s  %s\n' "60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b" \
-              "$aria2_dir/aria2-1.37.0.tar.xz" | shasum -a 256 -c
-            tar -xf "$aria2_dir/aria2-1.37.0.tar.xz" -C "$aria2_dir"
-            cd "$aria2_dir/aria2-1.37.0"
-            PKG_CONFIG=/usr/bin/false \
-            CFLAGS="-O2 -mmacosx-version-min=12.0" \
-            CXXFLAGS="-O2 -mmacosx-version-min=12.0" \
-            ./configure \
-              --with-appletls \
-              --enable-bittorrent \
-              --disable-metalink \
-              --disable-nls \
-              --without-openssl \
-              --without-gnutls \
-              --without-libnettle \
-              --without-libgmp \
-              --without-libgcrypt \
-              --without-libcares \
-              --without-libssh2 \
-              --without-sqlite3 \
-              --without-libuv \
-              --without-libxml2 \
-              --without-libexpat \
-              --with-libz
-            make -j"$(sysctl -n hw.ncpu)"
-            strip src/aria2c
-            cp src/aria2c "$cache_bin"
-            chmod +x "$cache_bin"
-          fi
-          "$cache_bin" --version | grep -q 'BitTorrent'
-          "$cache_bin" --version | grep -q 'HTTPS'
-          echo "IRORI_ARIA2_BIN=$cache_bin" >> "$GITHUB_ENV"
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
       - name: Import the Developer ID certificate
         if: env.SIGNED == 'true'
         env:
@@ -712,6 +1001,19 @@ jobs:
           test -f "$RUNNER_TEMP/irori/Irori.app/Contents/Resources/irori-bnet-gamelogin.exe"
           test ! -e "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori-bnet-gamelogin.exe"
           hdiutil detach "$RUNNER_TEMP/irori"
+      - name: Record macOS package sizes
+        continue-on-error: true
+        run: |
+          {
+            echo "### macOS ${{ matrix.os }} release package sizes"
+            echo ""
+            for f in target/release/irori dist/*.dmg dist/*.zip; do
+              [ -f "$f" ] || continue
+              bytes=$(stat -f '%z' "$f")
+              mib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
+              echo "- \`$f\`: \`$mib MiB\` (\`$bytes\` bytes)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.os }}
@@ -721,6 +1023,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: needs.version.outputs.repackage_tag == '' && contains(fromJSON('["all","windows"]'), needs.version.outputs.target)
     needs: version
     strategy:
       fail-fast: false
@@ -734,6 +1037,11 @@ jobs:
             artifact: windows-arm64
     runs-on: ${{ matrix.runner }}
     env:
+      # Parallelize LLVM LTO across all 4 runner cores (matching macOS and
+      # official Flatpak profiles) while keeping all opt-level = 3 hot-crate
+      # overrides, opt-level = "s", panic = "abort", strip = true, and rust-lld.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
       SIGNPATH_TEST_CERTIFICATE: ${{ vars.SIGNPATH_TEST_CERTIFICATE == 'true' }}
       IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
@@ -786,7 +1094,7 @@ jobs:
             target/release/irori-bnet-gamelogin.exe
       - name: Sign the executables
         if: env.SIGNED == 'true'
-        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -856,7 +1164,7 @@ jobs:
           path: dist/*-setup.exe
       - name: Sign the installer
         if: env.SIGNED == 'true'
-        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -939,6 +1247,16 @@ jobs:
           if (!(Test-Path $key)) { throw "winget's ProductCode does not match the uninstall key" }
           $process = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw 'Uninstall failed' }
+      - name: Record Windows binary and package sizes
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $lines = @("### Windows ${{ matrix.arch }} release package sizes", "")
+          foreach ($item in @(Get-Item target\release\irori.exe, dist\*-setup.exe, dist\*-portable.zip, dist\Irori-*.zip -ErrorAction SilentlyContinue | Sort-Object FullName -Unique)) {
+            $mib = [Math]::Round($item.Length / 1MB, 2)
+            $lines += "- ``$($item.Name)``: ``$mib MiB`` (``$($item.Length)`` bytes)"
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
@@ -949,7 +1267,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, linux, linux-install, appimage-run, arch, copr, flatpak, macos, windows]
+    needs: [version, linux, linux-appimage, linux-install, appimage-run, arch, copr, flatpak, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -962,7 +1280,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
-          pattern: '{linux,linux-arm64,arch,flatpak,flatpak-arm64,macos-*,windows,windows-arm64}'
+          pattern: '{linux,linux-arm64,linux-appimage,linux-appimage-arm64,arch,flatpak,flatpak-arm64,macos-*,windows,windows-arm64}'
           merge-multiple: true
       - name: Generate CycloneDX SBOM
         env:
@@ -981,6 +1299,8 @@ jobs:
             "Irori-$VERSION-x86_64.AppImage.zsync" "Irori-$VERSION-linux.flatpak" \
             "Irori-$VERSION-linux-arm64.tar.gz" "Irori-$VERSION-aarch64.AppImage" \
             "Irori-$VERSION-aarch64.AppImage.zsync" "Irori-$VERSION-linux-arm64.flatpak" \
+            "Irori-$VERSION-macos-arm64.dmg" "Irori-$VERSION-macos-arm64.zip" \
+            "Irori-$VERSION-macos-x86_64.dmg" "Irori-$VERSION-macos-x86_64.zip" \
             "Irori-$VERSION-windows.zip" "Irori-$VERSION-windows-portable.zip" \
             "Irori-$VERSION-windows-setup.exe" "Irori-$VERSION-windows-arm64.zip" \
             "Irori-$VERSION-windows-arm64-portable.zip" "Irori-$VERSION-windows-arm64-setup.exe" \

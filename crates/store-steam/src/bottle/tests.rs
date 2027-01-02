@@ -4,10 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::{
-    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineInstallation, WineKind,
-};
+use irori_core::WineKind;
 use irori_runtime::discovery::{DiscoveredWine, WineSource};
+use irori_settings_schema::{
+    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineInstallation,
+};
 
 use super::ops::pick_best_mac_runtime;
 use super::*;
@@ -720,9 +721,8 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
 async fn steam_store_merges_bottle_games_without_duplicating_native_and_routes_launches() {
     use std::sync::Arc;
 
-    use irori_core::{
-        ClientAction, EventBus, InstallPlatform, LaunchRequest, OpContext, Store as _,
-    };
+    use irori_core::{ClientAction, EventBus, InstallPlatform, Store as _};
+    use irori_settings_schema::{LaunchRequest, OpContext};
 
     let tmp = tempfile::tempdir().unwrap();
     let native_steam = tmp.path().join("native_steam");
@@ -749,7 +749,7 @@ async fn steam_store_merges_bottle_games_without_duplicating_native_and_routes_l
         }),
         ..AppSettings::default()
     };
-    let settings: irori_core::SettingsFn = Arc::new(move || Arc::new(app.clone()));
+    let settings: irori_settings_schema::SettingsFn = Arc::new(move || Arc::new(app.clone()));
     let store = crate::SteamStore::with_layout(
         EventBus::new(),
         settings,
@@ -873,6 +873,20 @@ fn parses_wine_versions_and_rejects_incompatible_builds() {
     assert!(
         check_bottle_runtime_compatibility(&cfg, &wine_10, Some("wine-10.0 (Staging)")).is_ok()
     );
+
+    // Toolkit-kind builds are judged by version: the maintained Whisky fork
+    // ships Wine 11.x under a path that classifies as Toolkit, while the
+    // Apple Game Porting Toolkit 7.7 build stays rejected.
+    let whisky_wine = WineInstallation {
+        bin: "/Users/u/Library/Application Support/com.franke.Whisky/Libraries/Wine/bin/wine64"
+            .into(),
+        name: "Whisky".into(),
+        kind: WineKind::Toolkit,
+        ..Default::default()
+    };
+    assert!(check_bottle_runtime_compatibility(&cfg, &whisky_wine, Some("wine-11.19")).is_ok());
+    assert!(check_bottle_runtime_compatibility(&cfg, &whisky_wine, Some("wine-7.7")).is_err());
+    assert!(check_bottle_runtime_compatibility(&cfg, &whisky_wine, None).is_err());
 }
 
 #[cfg(unix)]
@@ -1122,7 +1136,7 @@ fn parses_appinfo_vdf_v27_v28_v29_and_handles_corrupt_inputs() {
 #[tokio::test]
 async fn bottle_install_routing_uses_appdetails_appinfo_playtime_and_override() {
     use irori_core::{ClientAction, EventBus, Store as _};
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use std::sync::Arc;
 
     let server = TestServer::start(|req| {
@@ -2279,4 +2293,24 @@ fn resolves_and_detects_multiple_managed_steam_prefixes_with_persisted_runtimes(
         by_name[custom_name.as_str()],
         Some(Path::new(&sikarugir.bin))
     );
+}
+
+#[test]
+fn whisky_bottle_dirs_cover_fork_and_installed_bundle_identifier() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let info = home.join("Applications/Whisky.app/Contents/Info.plist");
+    std::fs::create_dir_all(info.parent().unwrap()).unwrap();
+    let mut dict = plist::Dictionary::new();
+    dict.insert(
+        "CFBundleIdentifier".into(),
+        plist::Value::String("com.example.Whisky".into()),
+    );
+    plist::Value::Dictionary(dict).to_file_xml(&info).unwrap();
+
+    let dirs = super::detect::whisky_bottles_dirs(home);
+    assert!(dirs.contains(&home.join("Library/Containers/com.isaacmarovitz.Whisky/Bottles")));
+    assert!(dirs.contains(&home.join("Library/Application Support/com.franke.Whisky/Bottles")));
+    assert!(dirs.contains(&home.join("Library/Containers/com.franke.Whisky/Bottles")));
+    assert!(dirs.contains(&home.join("Library/Containers/com.example.Whisky/Bottles")));
 }

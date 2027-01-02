@@ -15,12 +15,12 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-uuid = { workspace = true, features = ["serde"] }
+uuid.workspace = true
 url.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio.workspace = true
 base64-23 = { package = "base64", version = "0.23" }
 base64.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+chrono.workspace = true
 quick-xml = { version = "0.42", features = ["serialize", "overlapped-lists"] }
 rand = "0.10"
 aes = "0.9"
@@ -34,9 +34,9 @@ zerocopy = { version = "0.8", features = ["derive"] }
 num_enum = "0.7"
 num-bigint-dig = "0.8"
 num-integer = "0.1"
-bergshamra-c14n = "0.11"
-bergshamra-core = { version = "0.11", default-features = false }
-bergshamra-xml = { version = "0.11", default-features = false }
+bergshamra-c14n = "0.12"
+bergshamra-core = { version = "0.12", default-features = false }
+bergshamra-xml = { version = "0.12", default-features = false }
 uppsala = "0.12"
 p256 = { version = "0.13", features = ["ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
@@ -47,8 +47,7 @@ futures.workspace = true
 nix.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+irori-test-server.workspace = true
 
 [lints]
 workspace = true

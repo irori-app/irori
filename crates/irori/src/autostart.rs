@@ -29,9 +29,9 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// Build a [`Launch`] from a resolved [`irori_core::host::ExternalCommand`].
+    /// Build a [`Launch`] from a resolved [`irori_core_io::host::ExternalCommand`].
     pub fn from_external(
-        cmd: irori_core::host::ExternalCommand,
+        cmd: irori_core_io::host::ExternalCommand,
         minimized: bool,
         irori_home: Option<String>,
     ) -> Self {
@@ -52,7 +52,7 @@ impl Launch {
 
     /// The command for the running Irori, with `--minimized` when asked.
     pub fn current(minimized: bool) -> Result<Self> {
-        let cmd = irori_core::host::external_command().context("finding Irori's program")?;
+        let cmd = irori_core_io::host::external_command().context("finding Irori's program")?;
         let irori_home = std::env::var("IRORI_HOME").ok();
         Ok(Self::from_external(cmd, minimized, irori_home))
     }
@@ -212,7 +212,8 @@ pub fn apply(launch: Option<&Launch>) -> Result<()> {
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        let dir = irori_core::host::host_autostart_dir().context("finding the autostart folder")?;
+        let dir =
+            irori_core_io::host::host_autostart_dir().context("finding the autostart folder")?;
         apply_linux_in(&dir, launch)
     }
 }
@@ -229,7 +230,7 @@ fn write_entry(path: &Path, contents: Option<String>) -> Result<()> {
                 std::fs::create_dir_all(dir)
                     .with_context(|| format!("creating {}", dir.display()))?;
             }
-            irori_core::json_store::write_bytes(path, text.as_bytes())
+            irori_core_io::json_store::write_bytes(path, text.as_bytes())
                 .with_context(|| format!("writing {}", path.display()))
         }
         None => match std::fs::remove_file(path) {
@@ -278,7 +279,7 @@ fn current_entry() -> Option<String> {
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        read_linux_in(&irori_core::host::host_autostart_dir()?)
+        read_linux_in(&irori_core_io::host::host_autostart_dir()?)
     }
 }
 

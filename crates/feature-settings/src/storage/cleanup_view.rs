@@ -11,7 +11,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::util::format_bytes;
-use irori_services::storage::{Cleanup, CleanupKind, StorageReport};
+use irori_services_prefixes::storage::{Cleanup, CleanupKind, StorageReport};
 use irori_ui::UiColors;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, SectionCard, divided_stack, status_banner,

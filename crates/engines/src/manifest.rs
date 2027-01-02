@@ -207,11 +207,16 @@ pub enum Arg {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct LaunchTemplate {
     pub args: Vec<Arg>,
     /// Extra environment variables (placeholders expanded).
     pub env: BTreeMap<String, String>,
+    /// Start in the program's own folder instead of the game's, for engines
+    /// that read their data files relative to it (Supermodel's
+    /// `Config/Games.xml`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub start_in_program_dir: bool,
 }
 
 /// The kind of an engine option, mapped onto the settings form's kinds.
@@ -437,7 +442,7 @@ impl EngineManifest {
     /// Parse a manifest and check the parts serde cannot.
     pub fn parse(json: &str) -> Result<Self> {
         let manifest: Self =
-            irori_core::json_store::from_str(json).context("invalid engine manifest")?;
+            irori_core_io::json_store::from_str(json).context("invalid engine manifest")?;
         manifest.validate()?;
         Ok(manifest)
     }

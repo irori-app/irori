@@ -1,5 +1,6 @@
 use super::*;
-use irori_core::{GlobalHudMode, Paths, Runner};
+use irori_core::{Paths, Runner};
+use irori_settings_schema::GlobalHudMode;
 
 #[test]
 fn classify_rtss_state_covers_full_status_matrix() {

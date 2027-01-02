@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::{AppSettings, GameSettings, OpContext, Paths, WineKind, json_store};
+use irori_core::{Paths, WineKind};
+use irori_core_io::github_releases::{self, CheckKind, GuardedFetch};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -131,14 +132,6 @@ struct GhRelease {
     assets: Vec<GhAsset>,
 }
 
-/// Cached latest release metadata for a [`DxTool`] so unchanged Atom feeds or
-/// `304 Not Modified` answers consume zero `api.github.com` quota.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CachedToolRelease {
-    url: String,
-    release: GhRelease,
-}
-
 fn tool_release_cache_path(tool: DxTool) -> PathBuf {
     Paths::get()
         .state_dir()
@@ -146,39 +139,34 @@ fn tool_release_cache_path(tool: DxTool) -> PathBuf {
         .join(format!("{}.json", tool.id()))
 }
 
-fn read_cached_tool_release(path: &Path, expected_url: &str) -> Option<GhRelease> {
-    json_store::read::<CachedToolRelease>(path)
-        .ok()
-        .flatten()
-        .filter(|c| c.url == expected_url)
-        .map(|c| c.release)
+async fn fetch_tool_release_at(
+    label: &str,
+    req: github_releases::CachedReleaseRequest<'_>,
+) -> Result<GhRelease> {
+    let Some(body) = github_releases::fetch_cached_json(req).await? else {
+        bail!("no {label} release was found on GitHub");
+    };
+    irori_core_io::json_store::from_str(&body)
+        .with_context(|| format!("unexpected answer for {label} release"))
 }
 
 async fn fetch_tool_release(tool: DxTool, url: &str, check: CheckKind) -> Result<GhRelease> {
     let cache_path = tool_release_cache_path(tool);
-    let cached = read_cached_tool_release(&cache_path, url);
     let cache_key = format!("tool:{}", tool.id());
-    match github_releases::fetch_guarded_json(url, &cache_key, cached.is_some(), check).await? {
-        GuardedFetch::Unchanged => cached.with_context(|| {
-            format!(
-                "missing cached {} release after unchanged feed check",
-                tool.label()
-            )
-        }),
-        GuardedFetch::Updated(body) => {
-            let release: GhRelease = irori_core::json_store::from_str(&body)
-                .with_context(|| format!("unexpected answer for {} release", tool.label()))?;
-            let entry = CachedToolRelease {
-                url: url.to_string(),
-                release: release.clone(),
-            };
-            if let Err(e) = json_store::write(&cache_path, &entry) {
-                tracing::warn!("caching {} release metadata: {e:#}", tool.label());
-            }
-            Ok(release)
-        }
-        GuardedFetch::NotFound => bail!("no {} release was found on GitHub", tool.label()),
-    }
+    let state = github_releases::state_file();
+    fetch_tool_release_at(
+        tool.label(),
+        github_releases::CachedReleaseRequest {
+            api_url: url,
+            cache_key: &cache_key,
+            cache_path: &cache_path,
+            state_path: &state,
+            check,
+            treat_as_github: github_releases::is_github(url),
+            fresh_secs: github_releases::RELEASE_CACHE_FRESH_SECS,
+        },
+    )
+    .await
 }
 
 fn is_archive(name: &str) -> bool {
@@ -268,7 +256,7 @@ pub async fn tool_versions(tool: DxTool) -> Result<Vec<String>> {
         GuardedFetch::NotFound => bail!("no {} versions found on GitHub", tool.label()),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+    let releases: Vec<GhRelease> = irori_core_io::json_store::from_str(&body)
         .with_context(|| format!("could not list {} versions", tool.label()))?;
     let tags = installable_tags(&releases);
     CACHE.lock().insert(tool, tags.clone());
@@ -315,7 +303,7 @@ async fn chosen_source(tool: DxTool, tag: &str, ctx: &OpContext) -> Result<(Stri
         GuardedFetch::NotFound => bail!("could not find {} {tag}", tool.label()),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    let release: GhRelease = irori_core::json_store::from_str(&body)
+    let release: GhRelease = irori_core_io::json_store::from_str(&body)
         .with_context(|| format!("could not find {} {tag}", tool.label()))?;
     let asset = release.archive(tool)?;
     let version = strip_archive_ext(&asset.name).to_string();
@@ -377,7 +365,7 @@ async fn download_build(
     .await
     .with_context(|| format!("Error installing {}! Check your connection!", tool.label()))?;
     let staging = root.join(format!(".{version}.extracting"));
-    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
     let (a, s, strip, cancel, progress) = (
         archive.clone(),
         staging.clone(),
@@ -393,10 +381,10 @@ async fn download_build(
     .and_then(|r| r);
     let _ = tokio::fs::remove_file(&archive).await;
     if let Err(e) = res {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("extracting {}", tool.label()));
     }
-    let _ = irori_core::fs_guard::remove_dir_all_async(&dest).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&dest).await;
     tokio::fs::rename(&staging, &dest).await?;
     Ok(())
 }

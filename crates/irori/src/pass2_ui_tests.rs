@@ -29,7 +29,7 @@ use crate::shell::AppShell;
 use crate::shell::title_bar_tests::{lock_tour_test, start};
 use crate::sidebar::{self, COLLAPSED_REM, NARROW_WINDOW_REM, NavItem, WIDTH_REM};
 
-fn init_shell_features(cx: &mut App) {
+pub(crate) fn init_shell_features(cx: &mut App) {
     irori_bigpicture::enable_test_mode();
     irori_library::init(cx);
     #[cfg(feature = "feature-stats")]
@@ -461,10 +461,10 @@ fn pass2_shell_palette_opens_closes_and_dispatches_toggle_sidebar(cx: &mut TestA
     })
     .expect("palette Tour start");
     redraw(cx, shell_handle);
-    assert!(cx.read(irori_ui::tour::running));
+    assert!(cx.read(irori_ui_dialogs::tour::running));
     cx.dispatch_keystroke(shell_handle, Keystroke::parse("escape").expect("escape"));
     redraw(cx, shell_handle);
-    assert!(!cx.read(irori_ui::tour::running));
+    assert!(!cx.read(irori_ui_dialogs::tour::running));
 }
 
 #[gpui_kit::test]

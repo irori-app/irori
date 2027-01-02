@@ -33,3 +33,11 @@ Now:
 - Unit tests cover `PreeditDraw`, `Commit` (`CommitData::Chars`, including
   synchronous `SyncReply`), and `ResetIcReply` for Latin-1 dead keys, mixed
   payloads, and malformed `COMPOUND_TEXT` sequences.
+
+### Generate hash keys at startup instead of at compile time (`Cargo.toml`)
+
+Upstream enables ahash's `compile-time-rng`, which embeds new random bytes in
+every build, so building the same source twice gives different binaries.
+
+`ahash` now uses `runtime-rng`. `packaging/test_reproducible_builds.py` checks
+both manifests.

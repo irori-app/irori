@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{InstallPlatform, InstalledInfo, json_store, store_helpers};
+use irori_core::{InstallPlatform, InstalledInfo};
+use irori_core_io::{json_store, store_helpers};
 use serde::{Deserialize, Serialize};
 
 use crate::library::Entry;

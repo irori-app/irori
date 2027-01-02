@@ -1,15 +1,15 @@
 //! Precomputed preview rows, colors, and cycle display for [`HudPreview`].
 
 use gpui_kit::{Hsla, SharedString, rgb};
-use irori_core::hud::{sanitize_hex6, sanitize_hud_label, truncate_hud_label};
-use irori_core::{
-    HudBackend, HudOrientation, HudPosition, HudPreset, MangoHudProfile, MetalHudAlignment,
-    MetalHudSettings, ThemeHudColors,
-};
 use irori_runtime::hud::hardware_linux::{
     LinuxHudEnv, default_gpu_short_label, default_gpu_vendor,
 };
 use irori_runtime::hud::mangohud_conf::{ConfRenderContext, resolve_effective_colors};
+use irori_settings_schema::{
+    HudBackend, HudOrientation, HudPosition, HudPreset, MangoHudProfile, MetalHudAlignment,
+    MetalHudSettings, ThemeHudColors,
+    hud::{sanitize_hex6, sanitize_hud_label, truncate_hud_label},
+};
 use irori_ui::i18n::t_args;
 
 use super::preset_name;
@@ -29,7 +29,7 @@ impl PreviewCell {
     }
     fn tagged(mut self, p: &MangoHudProfile, key: &'static str) -> Self {
         self.field = Some(key);
-        if p.palette == irori_core::HudColorPalette::Custom
+        if p.palette == irori_settings_schema::HudColorPalette::Custom
             && let Some(hex) = p.value_colors.get(key)
         {
             self.color = hex_to_hsla(hex, "FFFFFF", 1.);

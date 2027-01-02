@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::{GameSettings, OpContext, WineInstallation, WineKind};
+use irori_core::WineKind;
+use irori_core_io::github_releases::{self, CheckKind, GuardedFetch};
+use irori_settings_schema::{GameSettings, OpContext, WineInstallation};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
@@ -194,7 +195,7 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(u: &str, k: &str, l: &str) -
         GuardedFetch::NotFound => bail!("could not find {l}"),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    irori_core::json_store::from_str(&body).with_context(|| format!("unexpected answer for {l}"))
+    irori_core_io::json_store::from_str(&body).with_context(|| format!("unexpected answer for {l}"))
 }
 
 pub async fn versions() -> Result<Vec<String>> {
@@ -240,7 +241,7 @@ pub(crate) async fn install_tarball_asset(
         .await
         .with_context(|| format!("Error downloading {label}"))?;
     (ctx.step)(&format!("Extracting {label}"));
-    let _ = irori_core::fs_guard::remove_dir_all_async(&stg).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&stg).await;
     let (a, s) = (arc.clone(), stg.clone());
     let (c, p) = (ctx.cancel.clone(), ctx.progress.clone());
     let res = irori_core::task::spawn_blocking(move || {
@@ -253,15 +254,15 @@ pub(crate) async fn install_tarball_asset(
     let src = match res {
         Ok(p) => p,
         Err(e) => {
-            let _ = irori_core::fs_guard::remove_dir_all_async(&stg).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(&stg).await;
             return Err(e).with_context(|| format!("extracting {label}"));
         }
     };
     sikarugir::prepare_macos_runtime_dir(&src).await;
     fs::create_dir_all(dest.parent().unwrap_or(root)).await?;
-    let _ = irori_core::fs_guard::remove_dir_all_async(dest).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(dest).await;
     fs::rename(&src, dest).await?;
-    let _ = irori_core::fs_guard::remove_dir_all_async(&stg).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&stg).await;
     Ok(())
 }
 

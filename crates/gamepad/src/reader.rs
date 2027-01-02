@@ -145,7 +145,7 @@ impl SharedConfig {
     }
 
     /// Follow `iroriUi.bigPictureHoldButton` and `bigPictureHoldMs`.
-    pub fn set_hold(&self, ui: &irori_core::settings::UiPrefs) {
+    pub fn set_hold(&self, ui: &irori_settings_schema::settings::UiPrefs) {
         let code = match super::input::hold_button(ui.big_picture_hold_button) {
             None => 0,
             Some(PadButton::Select) => 2,

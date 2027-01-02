@@ -14,8 +14,8 @@
 //! servers answer that request with HTTP 502, so the download's own
 //! `Content-Disposition` is the fallback.
 
-use irori_core::OpContext;
 use irori_romm_api::{Client, Rom, RomFile};
+use irori_settings_schema::OpContext;
 
 use super::is_zip_rom;
 use crate::romm::RommMeta;

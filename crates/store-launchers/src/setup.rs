@@ -4,13 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::log_cap;
-use irori_core::process::{self, CommandSpec};
-use irori_core::{
-    EnvVar, GameId, GameSettings, InstallPlatform, OpContext, Paths, Runner, WineInstallation,
-    WineKind, util,
-};
+use irori_core::{GameId, InstallPlatform, Paths, Runner, WineKind, cmd_spec::CommandSpec, util};
+use irori_core_io::{log_cap, process};
 use irori_launchers_data::Launcher;
+use irori_settings_schema::{EnvVar, GameSettings, OpContext, WineInstallation};
 
 mod prefix_validate;
 pub(crate) use prefix_validate::resolve_setup_prefix;
@@ -518,7 +515,7 @@ impl LaunchersStore {
 /// inherited; users can still set `PROTON_ENABLE_WAYLAND` explicitly in the
 /// launcher's own environment variables.
 pub(crate) fn game_settings(defaults: &GameSettings, setup: &Setup) -> GameSettings {
-    let own = irori_core::GameSettingsOverrides(setup.settings.clone()).apply(defaults);
+    let own = irori_settings_schema::GameSettingsOverrides(setup.settings.clone()).apply(defaults);
     GameSettings {
         wine_version: setup.wine.clone(),
         wine_prefix: setup.prefix.display().to_string(),

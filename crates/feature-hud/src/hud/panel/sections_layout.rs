@@ -8,8 +8,10 @@ use gpui_kit::{
     AnyElement, Context, Div, ElementId, Entity, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, div, rems,
 };
-use irori_core::hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET};
-use irori_core::{GpuSelection, HudOrientation, MangoHudProfile};
+use irori_settings_schema::{
+    GpuSelection, HudOrientation, MangoHudProfile,
+    hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET},
+};
 use irori_ui::components::{
     CapsuleBtn, PillTone, SectionCard, SettingRow, capsule_input_shell, divided_stack,
     status_banner,
@@ -402,7 +404,7 @@ impl HudPanel {
 
     pub(super) fn render_layout_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.active_mangohud();
-        let is_rtss = self.backend == irori_core::HudBackend::Rtss;
+        let is_rtss = self.backend == irori_settings_schema::HudBackend::Rtss;
         if self.next_layout(cx) {
             return v_flex()
                 .gap_2()
@@ -421,7 +423,7 @@ impl HudPanel {
             && !p.hud_compact
             && !p.hud_no_margin
             && p.orientation == HudOrientation::Vertical
-            && p.position == irori_core::HudPosition::TopLeft;
+            && p.position == irori_settings_schema::HudPosition::TopLeft;
         let rst_tip = t("settings.hud.layout.reset_slider");
         let sliders_grid = v_flex()
             .w_full()
@@ -467,11 +469,12 @@ impl HudPanel {
     }
     pub(super) fn render_extra_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.active_mangohud();
+        let next = self.next_layout(cx);
         let toggle_key = format_shortcut_display(match p.toggle_hud.trim() {
             "" => DEFAULT_TOGGLE_HUD,
             s => s,
         });
-        let conflict_row = self.has_shortcut_conflict().then(|| {
+        let conflict_row = (!next && self.has_shortcut_conflict()).then(|| {
             let banner = status_banner(
                 ElementId::Name("hud-shortcut-conflict".into()),
                 IconName::TriangleAlert,
@@ -493,43 +496,44 @@ impl HudPanel {
             shortcuts_section = shortcuts_section.row(shortcut_field_row(
                 t("settings.hud.toggle_hud.label"),
                 "hud-toggle-shortcut-tip",
-                metric_tip(
-                    "settings.hud.toggle_hud.help",
-                    "settings.hud.shortcut.wayland_note",
-                ),
+                if cfg!(target_os = "linux") {
+                    metric_tip(
+                        "settings.hud.toggle_hud.help",
+                        "settings.hud.shortcut.wayland_note",
+                    )
+                } else {
+                    t("settings.hud.toggle_hud.help")
+                },
                 &self.shortcut,
             ));
         }
-        let shortcuts_section = shortcuts_section
-            .rows(vec![
-                metric_switch_row(
-                    "hud-layout-no-display",
-                    "hud-layout-no-display-tip",
-                    t("settings.hud.no_display.label"),
-                    t_args(
-                        "settings.hud.no_display.help_with_key",
-                        &[("key", &toggle_key)],
-                    ),
-                    p.no_display,
-                    false,
-                    cx.listener(|this, on: &bool, w, cx| {
-                        this.edit_mangohud(w, cx, |p| p.no_display = *on)
-                    }),
-                ),
-                shortcut_field_row(
-                    t("settings.hud.toggle_preset.label"),
-                    "hud-preset-shortcut-tip",
-                    t("settings.hud.toggle_preset.help"),
-                    &self.preset_shortcut,
-                ),
-            ])
-            .opt_row(conflict_row);
+        let mut rows = vec![metric_switch_row(
+            "hud-layout-no-display",
+            "hud-layout-no-display-tip",
+            t("settings.hud.no_display.label"),
+            t_args(
+                "settings.hud.no_display.help_with_key",
+                &[("key", &toggle_key)],
+            ),
+            p.no_display,
+            false,
+            cx.listener(|this, on: &bool, w, cx| this.edit_mangohud(w, cx, |p| p.no_display = *on)),
+        )];
+        if !next {
+            rows.push(shortcut_field_row(
+                t("settings.hud.toggle_preset.label"),
+                "hud-preset-shortcut-tip",
+                t("settings.hud.toggle_preset.help"),
+                &self.preset_shortcut,
+            ));
+        }
+        let shortcuts_section = shortcuts_section.rows(rows).opt_row(conflict_row);
 
         v_flex()
             .w_full()
             .gap_2()
             .child(shortcuts_section)
-            .child(self.render_logging_section(cx))
+            .when(!next, |v| v.child(self.render_logging_section(cx)))
             .into_any_element()
     }
 

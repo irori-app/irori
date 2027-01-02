@@ -1,8 +1,8 @@
 //! Reorder every provider, including unconfigured ones, without starting a fetch.
 use super::*;
 use gpui_kit::FocusHandle;
-use irori_core::settings::METADATA_SOURCES;
 use irori_services::{ArtworkFillKind, ArtworkFillState};
+use irori_settings_schema::METADATA_SOURCES;
 use irori_ui::components::Pill;
 
 type DragSource = irori_ui::components::DraggedItem<MediaPage>;
@@ -24,15 +24,7 @@ fn source_name(key: &'static str) -> SharedString {
     }
 }
 
-fn moved_order(mut order: Vec<&'static str>, key: &str, to: usize) -> Option<Vec<&'static str>> {
-    let from = order.iter().position(|source| *source == key)?;
-    if from == to || to >= order.len() {
-        return None;
-    }
-    let source = order.remove(from);
-    order.insert(to, source);
-    Some(order)
-}
+use irori_settings_registry::form_rules::moved_metadata_order as moved_order;
 
 fn summary(active: &[&'static str]) -> SharedString {
     let mut text = active
@@ -104,7 +96,10 @@ impl SettingsForm {
 
     fn order_offer(&self, focus: &FocusHandle, cx: &mut Context<Self>) -> Div {
         let b = backend(cx);
-        let running = matches!(b.artwork_fill_state(), ArtworkFillState::Running { .. });
+        let running = matches!(
+            b.metadata.artwork_fill_state(),
+            ArtworkFillState::Running { .. }
+        );
         let disabled = running || !b.is_online() || !b.library().games.iter().any(|g| !g.is_dlc);
         let no = focus.clone();
         let yes = focus.clone();
@@ -151,7 +146,10 @@ impl SettingsForm {
                     .on_press(cx.listener(move |this, _, window, cx| {
                         let b = backend(cx);
                         if !b.is_online()
-                            || matches!(b.artwork_fill_state(), ArtworkFillState::Running { .. })
+                            || matches!(
+                                b.metadata.artwork_fill_state(),
+                                ArtworkFillState::Running { .. }
+                            )
                         {
                             return;
                         }
@@ -163,7 +161,8 @@ impl SettingsForm {
                             .map(|g| g.id())
                             .collect::<Vec<_>>();
                         if !ids.is_empty() {
-                            b.start_artwork_fill(ids, ArtworkFillKind::Metadata, false);
+                            b.metadata
+                                .start_artwork_fill(ids, ArtworkFillKind::Metadata, false);
                             this.media.offer = false;
                             this.media.position.reveal.set(Some("media-sources"));
                             yes.focus(window, cx);

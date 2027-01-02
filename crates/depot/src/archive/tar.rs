@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
+use irori_core_io::archive_guard;
 use tokio_util::sync::CancellationToken;
 
 use super::{

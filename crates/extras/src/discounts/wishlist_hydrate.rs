@@ -216,7 +216,7 @@ async fn fetch_one_app(app_id: String, country: String) -> Option<HydratedSteamA
         util::encode_component(&app_id),
         util::encode_component(&country),
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(TIMEOUT)

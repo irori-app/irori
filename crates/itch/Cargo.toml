@@ -18,7 +18,7 @@ lazy-regex.workspace = true
 once_cell.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tokio.workspace = true
 
 [lints]

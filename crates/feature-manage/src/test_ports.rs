@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
-use irori_core::{
-    AppSettings, EnvVar, MacSteamBottleConfig, OpContext, Store as _, WineInstallation,
-};
+use irori_core::{Store as _, cmd_spec::CancellationToken};
 use irori_launchers::LaunchersStore;
 use irori_runtime::aurelia::LocatedAurelia;
+use irori_settings_schema::{
+    AppSettings, EnvVar, MacSteamBottleConfig, OpContext, WineInstallation,
+};
 use irori_steam::SteamStore;
 use irori_ui::store_ports::launchers::{
     LauncherKind, LauncherSetup, LauncherSignIn, LauncherStatus, LaunchersPort, XboxAccountStatus,

@@ -425,7 +425,7 @@ fn run_elevated(args: &[&str]) -> Result<OwnedHandle> {
     }
     let exe = std::env::current_exe().context("Could not find Irori's executable")?;
     let parameters: String = std::iter::once(HELPER_FLAG.to_string())
-        .chain(args.iter().map(|a| irori_core::process::windows_arg(a)))
+        .chain(args.iter().map(|a| irori_core::cmd_spec::windows_arg(a)))
         .collect::<Vec<_>>()
         .join(" ");
     let (verb, file, parameters) = (

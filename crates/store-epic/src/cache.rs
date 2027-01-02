@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use irori_core::{json_store, util};
+use irori_core::util;
+use irori_core_io::json_store;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -29,7 +29,8 @@ pub(crate) use irori_ui_bigpicture::display_modes::{
 
 impl BpTuningView {
     pub(crate) fn open_display_mode_picker(&mut self, display: &Display, cx: &mut Context<Self>) {
-        if !irori_ui::backend(cx).supports_display_mode_switch() || display.connector.is_empty() {
+        if !irori_ui::backend(cx).hw.supports_display_mode_switch() || display.connector.is_empty()
+        {
             return;
         }
         let modes = display_mode_choices(display);
@@ -135,7 +136,7 @@ impl BpTuningView {
         let b = irori_ui::backend(cx);
         let conn_for_task = connector.clone();
         let task = irori_ui::run(cx, async move {
-            b.apply_display_mode(conn_for_task, mode, previous_hint)
+            b.hw.apply_display_mode(conn_for_task, mode, previous_hint)
                 .await
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -234,7 +235,7 @@ impl BpTuningView {
         let connector = confirm.connector.clone();
         let applied = confirm.applied;
         let task = irori_ui::run(cx, async move {
-            b.confirm_display_mode(connector, applied).await
+            b.hw.confirm_display_mode(connector, applied).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -276,7 +277,7 @@ impl BpTuningView {
         let connector = confirm.connector.clone();
         let previous = confirm.previous;
         let task = irori_ui::run(cx, async move {
-            b.revert_display_mode(connector, previous).await
+            b.hw.revert_display_mode(connector, previous).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -596,7 +597,7 @@ mod tests {
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
             irori_ui::init(backend, cx);
-            irori_ui_bigpicture::register_catalogs();
+            crate::i18n::register();
             gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_window, cx| {
                 cx.new(|cx| BpTuningView::new(irori_ui_bigpicture::hooks::BpHost::noop(), cx))
             })

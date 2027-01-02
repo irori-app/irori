@@ -116,12 +116,13 @@ pub(crate) enum ShufflePrimary {
 }
 
 pub(crate) fn shuffle_primary_action(game: &GameInfo, missing: bool) -> Option<ShufflePrimary> {
-    let sideload = game.runner() == Runner::Sideload;
+    let no_download = game.runner() == Runner::Sideload
+        && !irori_ui_dialogs::library_model::romm::is_romm_pc_game(&game.id());
     let browser =
         game.browser_url.is_some() || game.installed_platform() == Some(InstallPlatform::Browser);
     if game.is_installed && (!missing || browser) {
         Some(ShufflePrimary::Play)
-    } else if game.installable && !sideload {
+    } else if game.installable && !no_download {
         Some(ShufflePrimary::Install)
     } else {
         None
@@ -458,7 +459,7 @@ impl ShuffleDialog {
         ));
         self._spin = None;
         if !self.muted {
-            backend(cx).play_shuffle_sfx(ShuffleSfx::Land);
+            backend(cx).hw.play_shuffle_sfx(ShuffleSfx::Land);
         }
         cx.notify();
     }
@@ -507,7 +508,8 @@ impl ShuffleDialog {
                             this.shown = game.clone();
                             if !this.muted {
                                 let p = (step + 1) as f32 / SHUFFLE_STEPS as f32;
-                                backend(cx).play_shuffle_sfx(ShuffleSfx::tick_for_progress(p));
+                                let sfx = ShuffleSfx::tick_for_progress(p);
+                                backend(cx).hw.play_shuffle_sfx(sfx);
                             }
                             cx.notify();
                         }
@@ -542,15 +544,12 @@ impl ShuffleDialog {
 
     fn load_winner_enrichment(&mut self, cx: &mut Context<Self>) {
         let (winner, b) = (self.winner.clone(), backend(cx));
-        let (cb, cg) = (b.clone(), winner.clone());
+        let (cm, cg) = (b.metadata.clone(), winner.clone());
         self._compat_task = Some(self.spawn_winner_job(
             cx,
             async move {
-                Ok(cb
-                    .cached_compat(&cg)
-                    .await
-                    .flatten()
-                    .and_then(|c| CompatBadge::from_compat(&c)))
+                let compat = cm.cached_compat(&cg).await.flatten();
+                Ok(compat.as_ref().and_then(CompatBadge::from_compat))
             },
             |this, res| {
                 if let Ok(Some(badge)) = res {
@@ -563,18 +562,19 @@ impl ShuffleDialog {
             return;
         }
         let (wb, wg) = (b.clone(), winner.clone());
-        self._wiki_task =
-            Some(
-                self.spawn_winner_job(cx, async move { wb.wiki_info(&wg).await }, |this, res| {
-                    this._wiki_task = None;
-                    if let Ok(info) = res {
-                        if this.compat.is_none() {
-                            this.compat = info.steam.as_ref().and_then(CompatBadge::from_compat);
-                        }
-                        this.wiki = Some(info);
+        self._wiki_task = Some(self.spawn_winner_job(
+            cx,
+            async move { wb.metadata.wiki_info(&wg).await },
+            |this, res| {
+                this._wiki_task = None;
+                if let Ok(info) = res {
+                    if this.compat.is_none() {
+                        this.compat = info.steam.as_ref().and_then(CompatBadge::from_compat);
                     }
-                }),
-            );
+                    this.wiki = Some(info);
+                }
+            },
+        ));
         let has_synopsis = raw_synopsis(&winner, None)
             .and_then(clean_synopsis)
             .is_some();
@@ -590,7 +590,7 @@ impl ShuffleDialog {
         let fetch_id = winner.id();
         self._extra_task = Some(self.spawn_winner_job(
             cx,
-            async move { b.extra_info(&fetch_id).await },
+            async move { b.metadata.extra_info(&fetch_id).await },
             |this, res| {
                 this.loading_extra = false;
                 this._extra_task = None;

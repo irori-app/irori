@@ -3,7 +3,7 @@ use super::{ControlDisplay, OptionItem, RowView};
 use crate::types::SyncMethod;
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
-use irori_core::GameSettings;
+use irori_settings_schema::GameSettings;
 use irori_ui::i18n::t;
 
 pub fn row(

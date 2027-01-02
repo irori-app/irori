@@ -1,7 +1,7 @@
 //! Persistence for the post-update GitHub star prompt stored in
 //! `state/app-update.json`.
 
-use irori_core::json_store;
+use irori_core_io::json_store;
 
 use super::AppUpdater;
 

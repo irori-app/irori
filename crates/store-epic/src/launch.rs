@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, split_program_args};
+use irori_core::cmd_spec::{CommandSpec, split_program_args};
 use irori_core::{LaunchEnvironment, LaunchOption, WineKind, WineLaunch};
 use irori_epic_api::launch::LaunchParams;
 

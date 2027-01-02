@@ -10,18 +10,18 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, Hsla, SharedString};
 use irori_core::{
-    BIG_PICTURE_SCALES, GameId, GameInfo, InstallInfo, InstallPlatform, InstallRequest, Runner,
-    StatusKind,
+    GameId, GameInfo, InstallInfo, InstallPlatform, InstallRequest, Runner, StatusKind,
 };
 use irori_services::{
     AchievementIndex, CategoryIndex, CategoryRef, LibrarySnapshot, PowerAction, UserData,
 };
+use irori_settings_schema::BIG_PICTURE_SCALES;
 use irori_ui::i18n::{t, t_args};
 
 use crate::layout::HomeLayout;
 use crate::text::store_name;
 use crate::theme::ShelfKind;
-use irori_core::big_picture_prefs::NavSounds;
+use irori_settings_schema::big_picture_prefs::NavSounds;
 
 /// A shelf of games on Home.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1030,16 +1030,13 @@ pub fn default_platform(game: &GameInfo) -> InstallPlatform {
     game.default_platform()
 }
 
-/// Whether `id` identifies a RomM catalog entry (`Runner::Emulation` with the
-/// `romm:` prefix), checked without depending on `store-emulation`.
-pub fn is_romm_game(id: &GameId) -> bool {
-    id.runner == Runner::Emulation && id.app_name.starts_with("romm:")
-}
-
 /// Target install folder for `id` in Big Picture: RomM entries use
 /// `effective_romm_download_folder()`, while PC stores use `install_folder`.
-pub fn install_dir_for(app: &irori_core::AppSettings, id: &GameId) -> std::path::PathBuf {
-    if is_romm_game(id) {
+pub fn install_dir_for(
+    app: &irori_settings_schema::AppSettings,
+    id: &GameId,
+) -> std::path::PathBuf {
+    if irori_ui_dialogs::library_model::romm::is_romm_game(id) {
         app.effective_romm_download_folder()
     } else {
         irori_core::paths::expand_home(&app.install_folder(&id.runner))

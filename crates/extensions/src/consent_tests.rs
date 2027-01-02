@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use serde_json::json;
 
 use super::*;

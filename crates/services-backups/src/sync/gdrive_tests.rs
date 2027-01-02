@@ -5,10 +5,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use irori_core::net::WorkingOffline;
-use irori_core::{Runner, SessionExpired, SyncMode};
-use irori_depot::test_server::{Req, Resp, TestServer};
+use irori_core::{Runner, SessionExpired};
+use irori_core_io::net::WorkingOffline;
 use irori_services::{Backend, sessions};
+use irori_settings_schema::SyncMode;
+use irori_test_server::{Req, Resp, TestServer};
 use parking_lot::Mutex;
 
 use super::*;

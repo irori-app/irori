@@ -10,12 +10,13 @@ use gpui_kit::{
     size,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    InstalledInfo, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest,
+    UserInfo, async_trait,
 };
 use irori_services::Backend;
 use irori_services_mods::{ModStoreSearchPage, ModsView, RecompLoaderKind};
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
 use super::ModsPanel;
 
@@ -25,7 +26,7 @@ struct MultiGameStore {
 }
 
 #[async_trait]
-impl Store for MultiGameStore {
+impl Store<irori_settings_schema::GameSettings> for MultiGameStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -99,7 +100,7 @@ struct SingleGameStore {
 }
 
 #[async_trait]
-impl Store for SingleGameStore {
+impl Store<irori_settings_schema::GameSettings> for SingleGameStore {
     fn runner(&self) -> Runner {
         self.game.runner()
     }
@@ -186,7 +187,7 @@ fn open_nexus_from_panel_update_does_not_panic(cx: &mut TestAppContext) {
         .cache
         .join("thunderstore")
         .join("ecosystem.json");
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &ts_cache,
         &serde_json::json!({
             "communities": [],
@@ -277,7 +278,7 @@ fn mods_sheet_and_mod_manager_links_work_offline(cx: &mut TestAppContext) {
         .cache
         .join("thunderstore")
         .join("ecosystem.json");
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &ts_cache,
         &serde_json::json!({ "communities": [], "loaderPackages": [] }),
     )
@@ -422,7 +423,7 @@ fn init_test_paths() {
         .join("thunderstore")
         .join("ecosystem.json");
     if !ts_cache.is_file() {
-        irori_core::json_store::write(
+        irori_core_io::json_store::write(
             &ts_cache,
             &serde_json::json!({ "communities": [], "loaderPackages": [] }),
         )

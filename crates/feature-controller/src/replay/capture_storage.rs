@@ -7,9 +7,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
 };
-use irori_core::settings::ReplaySettings;
 use irori_services_media_tuning::Recorder;
 use irori_services_media_tuning::replay::is_connector;
+use irori_settings_schema::settings::ReplaySettings;
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};

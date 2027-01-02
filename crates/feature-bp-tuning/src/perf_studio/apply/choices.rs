@@ -1,7 +1,7 @@
 //! Direct slider and choice-picker setters for Performance Studio.
 
 use gpui_kit::Context;
-use irori_core::{HudOrientation, HudPreset};
+use irori_settings_schema::{HudOrientation, HudPreset};
 
 use super::super::descriptors::{find_percent_slider, find_str_choice};
 use super::super::{
@@ -79,15 +79,15 @@ impl BpTuningView {
                 }
             }
             PerfChoiceRow::Vsync => self.apply_hud_opt(
-                irori_core::HudVsync::ALL.get(ix).copied(),
+                irori_settings_schema::HudVsync::ALL.get(ix).copied(),
                 |p, v| p.vsync = v,
                 cx,
             ),
             PerfChoiceRow::FpsLimitMethod => {
                 let next = if ix == 1 {
-                    irori_core::FpsLimitMethod::Late
+                    irori_settings_schema::FpsLimitMethod::Late
                 } else {
-                    irori_core::FpsLimitMethod::Early
+                    irori_settings_schema::FpsLimitMethod::Early
                 };
                 self.set_unified_fps_limit_method(next, cx);
             }
@@ -235,7 +235,7 @@ impl BpTuningView {
     fn apply_hud_opt<T: Send + 'static>(
         &mut self,
         val: Option<T>,
-        f: fn(&mut irori_core::MangoHudProfile, T),
+        f: fn(&mut irori_settings_schema::MangoHudProfile, T),
         cx: &mut Context<Self>,
     ) {
         if let Some(v) = val {
@@ -247,7 +247,7 @@ impl BpTuningView {
         &mut self,
         val: Option<T>,
         sync_opti: bool,
-        f: fn(&mut irori_core::GameSettings, T),
+        f: fn(&mut irori_settings_schema::GameSettings, T),
         cx: &mut Context<Self>,
     ) {
         if let Some(v) = val {

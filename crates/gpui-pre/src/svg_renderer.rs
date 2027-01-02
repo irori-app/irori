@@ -80,6 +80,28 @@ fn select_emoji_font(
 /// When rendering SVGs, we render them at twice the size to get a higher-quality result.
 pub const SMOOTH_SVG_SCALE_FACTOR: f32 = 2.;
 
+/// Minimum remaining stack required before entering recursive `usvg` / `resvg`
+/// group traversal. Under fat-LTO release builds with `resvg`'s `raster-images`
+/// feature enabled, `resvg::render::render_nodes` consumes ~31.5 KiB per nested
+/// `<g>` group, overflowing 512 KiB macOS Grand Central Dispatch worker stacks
+/// on deeply nested SVGs while leaving 1 MiB (Windows) and 2 MiB (Linux) worker
+/// stacks running in place without allocation.
+#[cfg(not(target_family = "wasm"))]
+const SVG_STACK_RED_ZONE: usize = 768 * 1024;
+#[cfg(not(target_family = "wasm"))]
+const SVG_STACK_SIZE: usize = 2 * 1024 * 1024;
+
+fn with_svg_stack<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        stack_grower::maybe_grow(SVG_STACK_RED_ZONE, SVG_STACK_SIZE, f)
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        f()
+    }
+}
+
 #[derive(Clone, PartialEq, Hash, Eq)]
 #[expect(missing_docs)]
 pub struct RenderSvgParams {
@@ -188,7 +210,7 @@ impl SvgRenderer {
 
     /// Parses SVG data into a [`ParsedSvg`] that can be rasterized at any scale.
     pub fn parse_svg(&self, bytes: &[u8]) -> Result<ParsedSvg, usvg::Error> {
-        usvg::Tree::from_data(bytes, &self.usvg_options).map(ParsedSvg)
+        with_svg_stack(|| usvg::Tree::from_data(bytes, &self.usvg_options).map(ParsedSvg))
     }
 
     /// Rasterizes a previously parsed SVG into an image buffer.
@@ -224,8 +246,10 @@ impl SvgRenderer {
         bytes: &[u8],
         scale_factor: f32,
     ) -> Result<Arc<RenderImage>, usvg::Error> {
-        let svg = self.parse_svg(bytes)?;
-        self.render_parsed(&svg, scale_factor)
+        with_svg_stack(|| {
+            let svg = self.parse_svg(bytes)?;
+            self.render_parsed(&svg, scale_factor)
+        })
     }
 
     pub(crate) fn render_alpha_mask(
@@ -262,8 +286,10 @@ impl SvgRenderer {
     }
 
     fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
-        let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
-        rasterize_tree(&tree, size)
+        with_svg_stack(|| {
+            let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
+            rasterize_tree(&tree, size)
+        })
     }
 }
 
@@ -301,7 +327,7 @@ fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Erro
         height / svg_size.height(),
     );
 
-    resvg::render(tree, transform, &mut pixmap.as_mut());
+    with_svg_stack(|| resvg::render(tree, transform, &mut pixmap.as_mut()));
 
     Ok(pixmap)
 }

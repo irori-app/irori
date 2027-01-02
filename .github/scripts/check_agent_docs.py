@@ -58,6 +58,9 @@ POINTER_MAX_BYTES = 600
 POINTER_MIN_LINES = 2
 POINTER_MAX_LINES = 3
 DOCS_MAX_BYTES = 55_000
+ARCH_MAX_BYTES = 20_000
+GENERATED_INDEX_MAX_BYTES = 120_000
+CRATE_INDEX_REL = "docs/CRATE_INDEX.md"
 LARGE_RS_CEILING = 800
 LARGE_RS_BASELINE_REL = ".github/scripts/large_rs_baseline.json"
 MIN_ARCH_MERMAID_BLOCKS = 2
@@ -112,6 +115,7 @@ OPTIONAL_LINK_DOCS = (
 
 APPROVED_DOCS_MD = frozenset({
     "docs/ARCHITECTURE.md",
+    "docs/CRATE_INDEX.md",
     "docs/EXTENSIONS.md",
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
@@ -1100,6 +1104,41 @@ def check_workspace_crate_coverage(
 
     arch_text = arch_path.read_text(encoding="utf-8")
     arch_non_fenced, arch_fences = iter_markdown_structure(arch_text)
+    index_path = root / CRATE_INDEX_REL
+
+    # O(1) architecture mode: full crate parity lives in auto-generated docs/CRATE_INDEX.md
+    # while docs/ARCHITECTURE.md stays compact (< 20 KB) with macro-layer diagrams.
+    if index_path.is_file():
+        arch_size = _lf_byte_size(arch_path)
+        if arch_size > ARCH_MAX_BYTES:
+            problems.append(
+                f"docs/ARCHITECTURE.md: {arch_size} bytes exceeds {ARCH_MAX_BYTES}-byte O(1) architecture budget"
+            )
+        mermaid_blocks = [
+            (open_ln, lines)
+            for open_ln, info, lines in arch_fences
+            if info == "mermaid"
+        ]
+        if len(mermaid_blocks) < MIN_ARCH_MERMAID_BLOCKS:
+            problems.append(
+                f"docs/ARCHITECTURE.md: expected at least {MIN_ARCH_MERMAID_BLOCKS} Mermaid blocks, found {len(mermaid_blocks)}"
+            )
+        if "CRATE_INDEX.md" not in arch_text:
+            problems.append(
+                "docs/ARCHITECTURE.md: must link to generated `CRATE_INDEX.md` for human crate discovery"
+            )
+        if "catalog.py" not in arch_text:
+            problems.append(
+                "docs/ARCHITECTURE.md: must reference `.github/scripts/catalog.py` for O(1) agent discovery"
+            )
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import catalog  # noqa: PLC0415
+
+        problems.extend(catalog.check_crate_index(root))
+        return
+
     active_dirs = {rel_dir for rel_dir, _ in workspace.active_members}
     active_table_pairs: dict[str, tuple[int, str]] = {}
     excluded_table_pairs: dict[str, tuple[int, str]] = {}
@@ -1895,9 +1934,10 @@ def check_repo(root: Path) -> list[str]:
             continue
         doc_md_files.append(doc_file)
         doc_size = _lf_byte_size(doc_file)
-        if doc_size > DOCS_MAX_BYTES:
+        budget = GENERATED_INDEX_MAX_BYTES if rel_doc == CRATE_INDEX_REL else DOCS_MAX_BYTES
+        if doc_size > budget:
             problems.append(
-                f"{rel_doc}: {doc_size} bytes exceeds {DOCS_MAX_BYTES}-byte doc budget"
+                f"{rel_doc}: {doc_size} bytes exceeds {budget}-byte doc budget"
             )
 
     scanned_md_files: list[Path] = []

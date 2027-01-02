@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Window};
 use irori_core::GameId;
-use irori_extras::wiki::HLTB_NONE;
+use irori_extras::wiki::{HLTB_NONE, hltb};
 use irori_ui::components::match_dialog::{
     MatchCandidate, MatchDialogLabels, MatchDialogSpec, open_match_dialog,
 };
@@ -32,7 +32,7 @@ pub fn open_hltb_match_dialog(
 
     let spec = MatchDialogSpec {
         id_prefix: "hltb",
-        initial_query: title,
+        initial_query: hltb::sanitize_query(&title),
         width_rems: 32.0,
         intro: None,
         labels: MatchDialogLabels {
@@ -52,7 +52,7 @@ pub fn open_hltb_match_dialog(
         on_search: Rc::new(|query, cx| {
             let b = backend(cx);
             run(cx, async move {
-                let found = b.search_hltb(&query).await?;
+                let found = b.metadata.search_hltb(&query).await?;
                 Ok(found
                     .into_iter()
                     .filter_map(|item| {
@@ -85,7 +85,7 @@ pub fn open_hltb_match_dialog(
                     .collect())
             })
         }),
-        on_save: match_save_fn(id, irori_services::Backend::set_hltb_match),
+        on_save: match_save_fn(id, |b, id, v| b.metadata.set_hltb_match(id, v)),
         on_saved: Some(on_chosen),
     };
     open_match_dialog(spec, window, cx);

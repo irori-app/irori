@@ -39,6 +39,37 @@ impl CatalogEntry {
         Some((owner, name))
     }
 
+    /// Parse `("host", "owner", "name")` for Forgejo/Gitea-hosted projects
+    /// (`host == "forgejo"` with `repo == "<domain>/<owner>/<name>"`).
+    pub fn forgejo_repo(&self) -> Option<(&str, &str, &str)> {
+        if self.gitlab.is_some() || self.server.is_some() {
+            return None;
+        }
+        let is_forgejo = self
+            .host
+            .as_deref()
+            .is_some_and(|h| h.trim().eq_ignore_ascii_case("forgejo"));
+        if !is_forgejo {
+            return None;
+        }
+        let raw = self.repo.as_deref()?.trim();
+        let trimmed = raw
+            .strip_prefix("https://")
+            .or_else(|| raw.strip_prefix("http://"))
+            .unwrap_or(raw)
+            .trim_end_matches('/');
+        let (host, rest) = trimmed.split_once('/')?;
+        let (owner, name) = rest.split_once('/')?;
+        if !is_safe_host(host)
+            || !is_safe_repo_segment(owner)
+            || !is_safe_repo_segment(name)
+            || name.contains('/')
+        {
+            return None;
+        }
+        Some((host, owner, name))
+    }
+
     /// Canonical web URL of the upstream repository.
     pub fn repo_url(&self) -> Option<String> {
         if let Some(gl) = self
@@ -65,6 +96,9 @@ impl CatalogEntry {
                 .unwrap_or(server)
                 .trim_end_matches('/');
             return Some(format!("https://{host}/{}", repo.trim_start_matches('/')));
+        }
+        if let Some((host, owner, name)) = self.forgejo_repo() {
+            return Some(format!("https://{host}/{owner}/{name}"));
         }
         let (owner, name) = self.github_repo()?;
         Some(format!("https://github.com/{owner}/{name}"))
@@ -127,6 +161,8 @@ impl CatalogEntry {
             } else {
                 format!("{host}/{path}")
             }
+        } else if let Some((host, owner, name)) = self.forgejo_repo() {
+            format!("{host}/{owner}/{name}")
         } else {
             let (owner, name) = self.github_repo()?;
             format!("github.com/{owner}/{name}")
@@ -178,6 +214,13 @@ impl CatalogEntry {
                     .and_then(|rest| rest.strip_prefix('/'))
                     .is_some_and(|rest| rest.eq_ignore_ascii_case(path))
             };
+        }
+        if let Some((host, owner, name)) = self.forgejo_repo() {
+            return strip_prefix_ascii_ci(target_key, host)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .and_then(|rest| strip_prefix_ascii_ci(rest, owner))
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(|rest| rest.eq_ignore_ascii_case(name));
         }
         let Some((owner, name)) = self.github_repo() else {
             return false;
@@ -322,12 +365,16 @@ impl Catalog {
             }
             if let Some(title_id) = app.title.as_deref()
                 && let Some(group) = groups_by_id.get(title_id)
+                && entry_matches_group_origin(app, group.origin.as_deref())
             {
                 let mut members: Vec<&Arc<CatalogEntry>> = group
                     .pc
                     .iter()
                     .filter_map(|id| by_id.get(id.as_str()).copied())
-                    .filter(|entry| !consumed.contains(entry.id.as_str()))
+                    .filter(|entry| {
+                        !consumed.contains(entry.id.as_str())
+                            && entry_matches_group_origin(entry, group.origin.as_deref())
+                    })
                     .collect();
                 if !members.iter().any(|m| m.id == app.id) {
                     members.push(app);
@@ -464,6 +511,94 @@ impl Catalog {
             .map(|o| o.name.as_str())
             .unwrap_or(id)
     }
+    /// Absorb supported desktop entries from `apps_min` (e.g. `0.90.0-beta.44`
+    /// Forgejo ports with verified SHA-256 `files` metadata) into `self.apps`,
+    /// ignoring incompatible future buckets such as Android-only `99.0.0`.
+    pub(crate) fn absorb_supported_apps_min(&mut self) {
+        if self.apps_min.is_empty() {
+            return;
+        }
+        let mut known: HashSet<String> = self.apps.iter().map(|a| a.id.clone()).collect();
+        for bucket in std::mem::take(&mut self.apps_min) {
+            if !bucket.min.trim().starts_with("0.") {
+                continue;
+            }
+            for app in bucket.apps {
+                if app.id.is_empty() || known.contains(&app.id) {
+                    continue;
+                }
+                if !is_absorbable_apps_min_entry(&app) {
+                    continue;
+                }
+                known.insert(app.id.clone());
+                self.apps.push(app);
+            }
+        }
+    }
+}
+
+fn is_safe_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && !host.contains("..")
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+}
+
+fn is_safe_repo_segment(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg != "."
+        && seg != ".."
+        && !seg.contains("..")
+        && !seg.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || matches!(c, '?' | '#' | '\\' | '@' | ':')
+        })
+}
+
+fn has_verified_desktop_file(entry: &CatalogEntry) -> bool {
+    ["linux", "windows", "macos"].into_iter().any(|sys| {
+        entry.files.get(sys).is_some_and(|f| {
+            !f.is_blocked_unverified()
+                && f.name.as_deref().is_some_and(|n| !n.trim().is_empty())
+                && f.sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
+    })
+}
+
+fn is_absorbable_apps_min_entry(entry: &CatalogEntry) -> bool {
+    let has_desktop = ["linux", "windows", "macos"]
+        .into_iter()
+        .any(|sys| entry.supports_system(sys));
+    if !has_desktop {
+        return false;
+    }
+    entry.github_repo().is_some()
+        || (entry.forgejo_repo().is_some() && has_verified_desktop_file(entry))
+}
+
+fn entry_matches_group_origin(entry: &CatalogEntry, group_origin: Option<&str>) -> bool {
+    let Some(group_canon) = group_origin
+        .map(crate::consoles::canonical)
+        .filter(|s| !s.is_empty())
+    else {
+        return true;
+    };
+    let Some(entry_canon) = entry
+        .origin
+        .as_deref()
+        .map(crate::consoles::canonical)
+        .filter(|s| !s.is_empty())
+    else {
+        return true;
+    };
+    entry_canon == group_canon
 }
 
 fn non_empty(opt: Option<&str>) -> Option<&str> {
@@ -494,7 +629,10 @@ pub fn parse_bytes(bytes: &[u8]) -> Result<Catalog> {
     ) {
         bail!("could not parse the Recomp catalog JSON: expected a top-level JSON object");
     }
-    serde_json::from_slice(trimmed).context("could not parse the Recomp catalog JSON")
+    let mut catalog: Catalog =
+        serde_json::from_slice(trimmed).context("could not parse the Recomp catalog JSON")?;
+    catalog.absorb_supported_apps_min();
+    Ok(catalog)
 }
 
 /// Stream-parse a catalog JSON reader (e.g. a `BufReader<File>`), enforcing
@@ -529,7 +667,7 @@ pub fn parse_reader<R: std::io::Read>(reader: R) -> Result<Catalog> {
         break;
     }
     let chained = std::io::Cursor::new(peek).chain(&mut limited);
-    let catalog: Catalog =
+    let mut catalog: Catalog =
         serde_json::from_reader(chained).context("could not parse the Recomp catalog JSON")?;
     if limited.limit() == 0 {
         bail!(
@@ -537,5 +675,6 @@ pub fn parse_reader<R: std::io::Read>(reader: R) -> Result<Catalog> {
             MAX_CATALOG_BYTES / (1024 * 1024)
         );
     }
+    catalog.absorb_supported_apps_min();
     Ok(catalog)
 }

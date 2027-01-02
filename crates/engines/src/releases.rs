@@ -12,8 +12,7 @@ use std::cmp::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::CheckKind;
-use irori_core::json_store;
+use irori_core_io::{github_releases::CheckKind, json_store};
 use serde::{Deserialize, Serialize};
 
 use crate::forges::{buildbot, forgejo, github, gitlab, page};

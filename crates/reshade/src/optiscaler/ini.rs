@@ -80,8 +80,8 @@ impl Fsr4GpuMode {
 }
 
 impl OptiscalerConfig {
-    /// Build an initial per-game configuration from the global [`irori_core::OptiscalerDefaults`].
-    pub fn from_defaults(defaults: &irori_core::OptiscalerDefaults) -> Self {
+    /// Build an initial per-game configuration from the global [`irori_settings_schema::OptiscalerDefaults`].
+    pub fn from_defaults(defaults: &irori_settings_schema::OptiscalerDefaults) -> Self {
         let channel = if defaults.channel.eq_ignore_ascii_case("nightly") {
             OptiscalerChannel::Nightly
         } else {

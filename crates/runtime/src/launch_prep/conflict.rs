@@ -1,6 +1,6 @@
 //! MAKO Renderer + MangoHud + vkBasalt conflict detection and resolution.
 
-use irori_core::GameSettings;
+use irori_settings_schema::GameSettings;
 
 use crate::MangoUse;
 use crate::env::HostEnv;
@@ -15,7 +15,7 @@ pub(crate) fn has_mako_mangohud_vkbasalt_conflict(
     hud_plan: &hud::launch_env::HudLaunchPlan,
     host: &HostEnv,
 ) -> bool {
-    if settings.lsfg.active_layer() != Some(irori_core::FrameGenLayer::Mako) {
+    if settings.lsfg.active_layer() != Some(irori_settings_schema::FrameGenLayer::Mako) {
         return false;
     }
 

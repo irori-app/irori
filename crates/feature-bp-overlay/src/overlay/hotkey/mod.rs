@@ -172,7 +172,7 @@ fn sync(senders: &Senders, cx: &mut App) {
 
 fn screenshot(cx: &mut App) {
     if let Some(game) = super::running_game(cx) {
-        irori_ui::backend(cx).take_screenshot(Some(game));
+        irori_ui::backend(cx).hw.take_screenshot(Some(game));
     }
 }
 

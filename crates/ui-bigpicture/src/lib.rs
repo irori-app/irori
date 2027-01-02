@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+pub use irori_engines as engines;
+
 pub mod ach_cache;
 pub mod ach_summary;
 pub mod animated_art;
@@ -48,7 +50,16 @@ pub mod shelves;
 pub mod tab_rail;
 pub mod text;
 pub mod theme;
+pub mod top_bar;
 pub mod types;
+
+/// Record that Big Picture's first-run welcome flow was completed or skipped.
+pub fn mark_bp_welcome_done() -> anyhow::Result<()> {
+    let marker = irori_core::Paths::get()
+        .state_dir()
+        .join("bigpicture-welcome-done");
+    irori_core_io::json_store::write_bytes(&marker, b"done\n")
+}
 
 use gpui_kit::{App, Global, KeyBinding, actions};
 use irori_core::GameId;

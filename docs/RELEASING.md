@@ -41,19 +41,19 @@ Update delivery matches how Irori was installed (`crates/app-update/src/lib.rs`)
 ## Cutting a Release
 
 1. Audit `git log` since the last tag and update `website/` and [README.md](../README.md) whenever features, screens, or install channels changed. Merge before tagging so [irori.app](https://irori.app) stays in sync.
-2. Bump `version` in root `Cargo.toml` and add the matching `<release>` entry in `packaging/linux/app.irori.Irori.metainfo.xml`. Merge to `main`.
-3. Tag `main` and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (`release.yml` fails if tag and `Cargo.toml` differ).
+2. Run `python3 scripts/prepare_release.py X.Y.Z --summary "<one-sentence summary>"` to update `Cargo.toml`, `Cargo.lock`, `packaging/linux/app.irori.Irori.metainfo.xml`, `packaging/cachyos/PKGBUILD`, and `packaging/nobara-fedora/irori.spec` together, then merge to `main`.
+3. Tag `main` and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (`release.yml` preflight runs `scripts/prepare_release.py --check` across all five files and validates tag parity and SignPath configuration before starting platform builds).
 4. Download the draft artifacts and complete the QA checklist below.
 5. Generate release notes with `git-cliff` (`cliff.toml`): `git-cliff --unreleased --tag vX.Y.Z --strip header` (or `--output CHANGELOG.md`), attach the QA matrix, and publish the draft release to trigger `publish.yml`.
 
-To re-run channel publishing for an existing tag, trigger **Publish** via `workflow_dispatch` with that tag.
+For targeted pre-release dry runs without publishing, trigger **Release** via `workflow_dispatch` with `target` (`all`, `linux`, `appimage`, `flatpak`, `macos`, or `windows`) or `repackage_tag` (repackages Linux AppImages from an already-published tag's tarballs and runs the full `appimage-run` container matrix). Release tags (`v*`) always build all targets. To re-run channel publishing for an existing tag, trigger **Publish** via `workflow_dispatch` with that tag.
 
 ## Release Artifacts
 
 | File | Built on | Signing |
 | --- | --- | --- |
 | `Irori-X.Y.Z-linux.tar.gz`, `-linux-arm64.tar.gz` | Ubuntu 22.04 (`x86_64`, `arm64`) | `SHA256SUMS` + SLSA |
-| `Irori-X.Y.Z-x86_64.AppImage`, `-aarch64.AppImage` (+ `.zsync`) | Ubuntu 22.04 (`x86_64`, `arm64`) | `SHA256SUMS` + SLSA |
+| `Irori-X.Y.Z-x86_64.AppImage`, `-aarch64.AppImage` (+ `.zsync`) | Ubuntu 24.04 (`x86_64`, `arm64`, bundling Ubuntu 22.04 binaries) | `SHA256SUMS` + SLSA |
 | `irori_X.Y.Z-1_amd64.deb`, `irori-sign-in_X.Y.Z-1_amd64.deb` (+ `_arm64.deb`) | Ubuntu 22.04 (`x86_64`, `arm64`) | GPG-signed `apt` repo |
 | `irori-X.Y.Z-1.x86_64.rpm`, `irori-sign-in-X.Y.Z-1.x86_64.rpm` (+ `.aarch64.rpm`) | Ubuntu 22.04 (`x86_64`, `arm64`) | GPG-signed `dnf` repo |
 | `irori-X.Y.Z-1-x86_64.pkg.tar.zst`, `irori-sign-in-X.Y.Z-1-x86_64.pkg.tar.zst` | Arch Linux (`x86_64`) | GPG-signed `pacman` repo |
@@ -62,7 +62,7 @@ To re-run channel publishing for an existing tag, trigger **Publish** via `workf
 | `Irori-X.Y.Z-windows-setup.exe`, `.zip`, `-portable.zip` | Windows Server 2022 (`x64`) | SignPath (when enabled) |
 | `Irori-X.Y.Z-windows-arm64-setup.exe`, `.zip`, `-portable.zip` | Windows 11 (`arm64`) | SignPath (when enabled) |
 
-AppImage tooling in `.github/workflows/release.yml` pins `sharun` `v0.8.1` (`sharun-<arch>-lite`), `uruntime` `v0.8.5` (`uruntime-appimage-squashfs-lite-<arch>`), and `cross-libc-dlopen` `v0.2.13` (`<arch>-cross-libc-dlopen.so`) with SHA-256 verification (paired with host `mksquashfs` and `zsyncmake`); update URLs and hashes together when bumping them. `irori-sign-in` stays unwrapped inside the AppImage so it uses host WebKitGTK/GTK3 and falls back to the system browser when absent.
+AppImage tooling in `.github/workflows/release.yml` pins `sharun` `v0.8.1` (`sharun-<arch>-lite`), `uruntime` `v0.8.5` (`uruntime-appimage-squashfs-lite-<arch>`), and `cross-libc-dlopen` `v0.2.15` (`<arch>-cross-libc-dlopen.so`) with SHA-256 verification (paired with host `patchelf`, `mksquashfs`, and `zsyncmake` on Ubuntu 24.04); update URLs and hashes together when bumping them. Hosts with `glibc >= 2.39` run `usr/host/bin/irori` natively against the host dynamic linker and GPU/Wayland libraries without `cross-libc-dlopen` ELF rewriting, while older glibc (`Ubuntu 22.04`, `Debian 12`), `musl` (`Alpine`), and non-FHS systems fall back to `sharun` + bundled glibc 2.39 (`IRORI_APPIMAGE_RUNTIME=host|bundled|auto` overrides detection). `irori-sign-in` stays unwrapped inside the AppImage so it uses host WebKitGTK/GTK3 and falls back to the system browser when absent. Passing `repackage_tag` to `Release` via `workflow_dispatch` repackages and smoke-tests both `x86_64` and `aarch64` AppImages from an already-published release's Linux tarballs without rebuilding Rust.
 
 ## Automated and Hardware QA Checklist
 
@@ -140,7 +140,7 @@ Served via GitHub Pages (`packaging/install-linux.sh` and `publish.yml`): verify
 - Homebrew and Scoop (`<owner>/homebrew-tap`, `<owner>/scoop-bucket`): add write deploy keys `HOMEBREW_TAP_DEPLOY_KEY` and `SCOOP_BUCKET_DEPLOY_KEY`, then set `PUBLISH_HOMEBREW=true` and `PUBLISH_SCOOP=true`.
 - winget (`Irori.Irori` with `/CHANNEL=winget`): fork `microsoft/winget-pkgs`, set `WINGET_TOKEN` (`public_repo`), and set `PUBLISH_WINGET=true`.
 - Fedora COPR: create the COPR project with `x86_64` and `aarch64` chroots, set `COPR_CONFIG` and `COPR_PROJECT`, and set `PUBLISH_COPR=true`.
-- Flathub (`flathub/app.irori.Irori` from `packaging/flatpak/app.irori.Irori.yml`): add `.well-known/org.flathub.VerifiedApps.txt` under `website/public/`, set `FLATHUB_TOKEN`, and set `PUBLISH_FLATHUB=true`.
+- Flathub (`flathub/app.irori.Irori` from `packaging/flatpak/app.irori.Irori.yml`): add `.well-known/org.flathub.VerifiedApps.txt` under `website/public/`, set `FLATHUB_TOKEN`, and set `PUBLISH_FLATHUB=true`. Optionally set `PUBLISH_FLATHUB_AUTO_MERGE=true` so `packaging/flathub/auto_merge.py` merges the release PR once `flathub/build` and `flathub/permissions` succeed.
 
 </details>
 

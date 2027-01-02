@@ -8,7 +8,7 @@
 //! [`Host::current`] and generate a reusable regex pattern.
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
+use irori_core_io::github_releases::{self, CheckKind, GuardedFetch};
 use serde::Deserialize;
 
 use crate::host::{Host, Os};
@@ -420,7 +420,7 @@ pub(crate) fn parse_github_probe(
     host: Host,
 ) -> Result<ProbeResult> {
     let list: Vec<GhProbeRelease> =
-        irori_core::json_store::from_str(body).context("unexpected GitHub releases JSON")?;
+        irori_core_io::json_store::from_str(body).context("unexpected GitHub releases JSON")?;
     let Some(rel) = list
         .into_iter()
         .find(|r| !r.draft && channel_accepts(channel, r.prerelease) && !r.assets.is_empty())
@@ -471,7 +471,7 @@ pub(crate) fn parse_gitlab_probe(
     host: Host,
 ) -> Result<ProbeResult> {
     let list: Vec<GlProbeRelease> =
-        irori_core::json_store::from_str(body).context("unexpected GitLab releases JSON")?;
+        irori_core_io::json_store::from_str(body).context("unexpected GitLab releases JSON")?;
     let Some(rel) = list
         .into_iter()
         .find(|r| channel_accepts(channel, r.upcoming_release) && !r.assets.links.is_empty())

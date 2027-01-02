@@ -7,15 +7,15 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _};
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, Hsla, IntoElement as _, SharedString, Window, rgb,
 };
-use irori_core::hud::{resolve_effective_hud, sanitize_hex6};
-use irori_core::{
-    GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings, GpuSelection, HudBackend,
-    HudColorPalette, MangoHudProfile, MetalHudSettings, ResolvedHud, ThemeHudColors,
-};
 use irori_runtime::hud::hardware_linux::{DetectedGpu, LinuxHudEnv, default_gpu_vendor};
 use irori_runtime::hud::mangohud_conf::{ConfRenderContext, resolve_effective_colors};
 use irori_services::steam_launch_compose::{
     SteamLaunchScope, compose_steam_launch_for_settings_with_backend,
+};
+use irori_settings_schema::{
+    GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings, GpuSelection, HudBackend,
+    HudColorPalette, MangoHudProfile, MetalHudSettings, ResolvedHud, ThemeHudColors,
+    hud::{resolve_effective_hud, sanitize_hex6},
 };
 use irori_ui::backend;
 use irori_ui::components::SettingRow;
@@ -366,7 +366,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
                     &steam_scope,
                     hud_backend,
                     env.mangohud_bin_path.is_some(),
-                    irori_ui::perf::steam_launch_bar::cached_mako_bin(),
+                    irori_ui_dialogs::perf::steam_launch_bar::cached_mako_bin(),
                     extra_steam_args,
                 )
                 .command

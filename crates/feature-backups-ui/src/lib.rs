@@ -1,6 +1,7 @@
 //! Save-backup sheets, Ludusavi status panel, `Saves >` submenu, and
 //! Wine/Proton prefix backup, restore, and snapshot dialogs for Irori.
 
+mod i18n;
 pub mod prefix_backup;
 pub mod save_backups;
 pub mod save_backups_menu;
@@ -15,6 +16,13 @@ use irori_ui::hooks::backups::{
     BackupsHooks, LudusaviPanelHandle, LudusaviStatusInfo, SaveBackupsPanelHandle,
 };
 
+pub use i18n::CATALOGS;
+
+/// Register the co-located backups translations and shared `ui.` catalog.
+pub fn init() {
+    i18n::register();
+}
+
 /// Construct the opaque [`SaveBackupsPanelHandle`] for Settings forms.
 pub fn save_backups_panel_handle(
     id: GameId,
@@ -22,6 +30,7 @@ pub fn save_backups_panel_handle(
     window: &mut Window,
     cx: &mut App,
 ) -> SaveBackupsPanelHandle {
+    i18n::register();
     let entity =
         cx.new(|cx| save_backups::SaveBackupsPanel::new(id, window, cx).embedded(embedded));
     let e_missing = entity.clone();
@@ -57,6 +66,7 @@ pub fn ludusavi_panel_handle(
     window: &mut Window,
     cx: &mut App,
 ) -> LudusaviPanelHandle {
+    i18n::register();
     let entity = cx.new(|cx| save_backups::LudusaviPanel::new(window, cx).status_only(status_only));
     let e_info = entity.clone();
     let e_obs = entity.clone();
@@ -77,6 +87,7 @@ pub fn ludusavi_panel_handle(
 
 /// Build the complete [`BackupsHooks`] table installed by the `irori` shell.
 pub fn hooks() -> BackupsHooks {
+    i18n::register();
     BackupsHooks {
         save_backups_panel: Some(Arc::new(save_backups_panel_handle)),
         ludusavi_panel: Some(Arc::new(ludusavi_panel_handle)),

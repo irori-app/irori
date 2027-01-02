@@ -15,7 +15,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{AppSettings, GameId, fs_guard, json_store, paths::sanitize};
+use irori_core::{GameId, paths::sanitize};
+use irori_core_io::{fs_guard, json_store};
+use irori_settings_schema::AppSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::deploy::Layer;
@@ -97,7 +99,7 @@ pub fn sync_layers(layers: &[Layer], mirror_root: &Path) -> Result<Vec<Layer>> {
             if is_valid_id(&name) && !active_ids.contains(name.as_str()) {
                 let path = entry.path();
                 if path.is_dir() {
-                    let _ = irori_core::fs_guard::remove_dir_all(&path);
+                    let _ = irori_core_io::fs_guard::remove_dir_all(&path);
                 }
             }
         }
@@ -223,7 +225,7 @@ pub fn remove_mod_mirror(game_dir: &Path, id: &GameId, mod_id: &str, app: &AppSe
         return;
     }
     if fs_guard::ensure_deletable(&target, app).is_ok() {
-        let _ = irori_core::fs_guard::remove_dir_all(&target);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&target);
     }
     prune_empty_mirror_ancestors(&mirror_root);
 }
@@ -237,7 +239,7 @@ pub fn remove_game_mirror(game_dir: &Path, id: &GameId, app: &AppSettings) -> Re
         return Ok(());
     }
     fs_guard::ensure_deletable(&mirror_root, app)?;
-    irori_core::fs_guard::remove_dir_all(&mirror_root)
+    irori_core_io::fs_guard::remove_dir_all(&mirror_root)
         .with_context(|| format!("removing {}", mirror_root.display()))?;
     prune_empty_mirror_ancestors(&mirror_root);
     Ok(())

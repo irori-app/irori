@@ -2,9 +2,8 @@
 //! wrappers, MangoHud, GameMode, the sandbox and (for native games on the
 //! Steam runtime) umu-run.
 
-use irori_core::GameSettings;
-use irori_core::GamescopeSettings;
-use irori_core::process::split_args;
+use irori_core::cmd_spec::split_args;
+use irori_settings_schema::{GameSettings, GamescopeSettings};
 
 /// Where `gamescope` was found: directly on this process's `PATH` (native
 /// install or Flatpak VulkanLayer extension) or on the host via
@@ -22,9 +21,9 @@ pub async fn find_gamescope() -> Option<GamescopeBin> {
         crate::perf_probes::record_gamescope_bin(true);
         return Some(GamescopeBin::Local(bin));
     }
-    if irori_core::host::is_flatpak() {
-        let found = if irori_core::host::can_spawn_host().await {
-            irori_core::host::find_program("gamescope")
+    if irori_core_io::host::is_flatpak() {
+        let found = if irori_core_io::host::can_spawn_host().await {
+            irori_core_io::host::find_program("gamescope")
                 .await
                 .map(GamescopeBin::Host)
         } else {
@@ -90,7 +89,8 @@ pub async fn gamescope_host_new_cli(bin: &std::path::Path) -> bool {
     if let Some(&v) = CACHE.lock().get(bin) {
         return v;
     }
-    let spec = irori_core::host::command(irori_core::process::CommandSpec::new(bin).arg("--help"));
+    let spec =
+        irori_core_io::host::command(irori_core::cmd_spec::CommandSpec::new(bin).arg("--help"));
     let new = crate::discovery::run_with_timeout(&spec, std::time::Duration::from_secs(10))
         .await
         .is_some_and(|r| r.stderr.contains("-F, --filter") || r.stdout.contains("-F, --filter"));
@@ -131,10 +131,10 @@ async fn gamescope_version_for(found: &GamescopeBin) -> Option<String> {
         return Some(cached.clone());
     }
     let spec = match found {
-        GamescopeBin::Local(bin) => irori_core::process::CommandSpec::new(bin).arg("--version"),
-        GamescopeBin::Host(bin) => {
-            irori_core::host::command(irori_core::process::CommandSpec::new(bin).arg("--version"))
-        }
+        GamescopeBin::Local(bin) => irori_core::cmd_spec::CommandSpec::new(bin).arg("--version"),
+        GamescopeBin::Host(bin) => irori_core_io::host::command(
+            irori_core::cmd_spec::CommandSpec::new(bin).arg("--version"),
+        ),
     };
     let version = crate::discovery::run_with_timeout(&spec, std::time::Duration::from_secs(3))
         .await
@@ -224,14 +224,15 @@ impl GamescopeProbe {
 /// wrapper is previewed as if enabled, but existing implicit switches retain
 /// their legacy window semantics. This never probes, launches or writes.
 pub fn gamescope_preview(
-    app: &irori_core::AppSettings,
+    app: &irori_settings_schema::AppSettings,
     game: &GameSettings,
     native: bool,
     steam: bool,
     probe: Option<&GamescopeProbe>,
 ) -> (String, Option<crate::frame_limit::FrameLimit>) {
     use crate::hud::launch_env::{HudLaunchInput, build_hud_launch_plan};
-    use irori_core::{HudBackend, InstallPlatform};
+    use irori_core::InstallPlatform;
+    use irori_settings_schema::HudBackend;
     let activated;
     let settings = if game.gamescope.is_enabled() {
         game
@@ -243,7 +244,7 @@ pub fn gamescope_preview(
         };
         &activated
     };
-    let resolved = irori_core::hud::resolve_effective_hud(
+    let resolved = irori_settings_schema::hud::resolve_effective_hud(
         &app.hud,
         &settings.game_hud,
         settings.show_mangohud,
@@ -276,7 +277,7 @@ pub fn gamescope_preview(
     );
     let new_cli = steam || probe.is_none_or(|p| p.new_cli);
     let show = hud.use_mangoapp
-        || mango.limit_only && (!steam || game.vsync != irori_core::HudVsync::Default);
+        || mango.limit_only && (!steam || game.vsync != irori_settings_schema::HudVsync::Default);
     let args = gamescope_args(&game.gamescope, show, new_cli);
     (format!("gamescope {}", shell_join(&args)), limit)
 }
@@ -414,10 +415,10 @@ const OUTER_SANDBOX_WRAPPERS: &[&str] = &[
     "gamemoderun",
 ];
 
-/// Split a user-configured [`irori_core::Wrapper`] into its cleaned argv,
+/// Split a user-configured [`irori_settings_schema::Wrapper`] into its cleaned argv,
 /// splitting multi-word `exe` fields (unless `exe` names an existing file path
 /// directly) and stripping Steam-style `%command%` placeholder tokens.
-pub fn parse_wrapper_argv(w: &irori_core::Wrapper) -> Vec<String> {
+pub fn parse_wrapper_argv(w: &irori_settings_schema::Wrapper) -> Vec<String> {
     let exe = w.exe.trim();
     if exe.is_empty() {
         return Vec::new();
@@ -433,7 +434,7 @@ pub fn parse_wrapper_argv(w: &irori_core::Wrapper) -> Vec<String> {
 }
 
 /// Whether `exe` (matched by basename) is an allowlisted host session/daemon
-/// wrapper that must run outside `bwrap` when per-game sandboxing is enabled.
+/// wrapper that runs outside `bwrap` when per-game sandboxing is enabled.
 pub fn is_outer_sandbox_wrapper(exe: &str) -> bool {
     std::path::Path::new(exe.trim())
         .file_name()
@@ -441,18 +442,24 @@ pub fn is_outer_sandbox_wrapper(exe: &str) -> bool {
         .is_some_and(|name| OUTER_SANDBOX_WRAPPERS.contains(&name))
 }
 
-/// The wrapper chain, outermost first, in Heroic's order: gamescope, user
-/// wrappers, MAKO's launcher (Irori's own), MangoHud (only without
-/// gamescope, which uses `--mangoapp` instead), gamemoderun, then umu-run.
-/// Empty arguments are dropped from non-sandbox wrappers, but preserved in
-/// `parts.sandbox` where positional pairs like `--setenv LANGUAGE ""` need them.
-///
-/// A sandboxed game keeps gamescope, gamemoderun, and allowlisted host
-/// session/daemon wrappers (`game-performance`, `scopebuddy`, `scb`,
-/// `gamescope`, `gamemoderun`) outside `bwrap`, while other user wrappers
-/// (such as `mangohud`, `obs-gamecapture`, `env`, `strace`) stay inside it.
-/// Like [`setup_wrappers`], consuming `parts` by value to avoid cloning
-/// wrapper argv vectors.
+/// Whether user `wrapper_options` include an outer Gamescope wrapper.
+pub(crate) fn has_outer_gamescope_wrapper(gs: &GameSettings) -> bool {
+    gs.wrapper_options.iter().any(|w| {
+        parse_wrapper_argv(w)
+            .first()
+            .is_some_and(|exe| irori_core_io::gamescope_sandbox::is_outer_gamescope_wrapper(exe))
+    })
+}
+
+/// Whether `gs` launches inside Gamescope (built-in or outer user wrapper).
+pub(crate) fn uses_gamescope(gs: &GameSettings) -> bool {
+    gamescope_enabled(&gs.gamescope) || has_outer_gamescope_wrapper(gs)
+}
+
+/// Wrapper chain, outermost first: gamescope, user wrappers, MAKO, MangoHud
+/// (without gamescope), gamemoderun, then umu-run. Preserves empty args in
+/// `parts.sandbox`; keeps gamescope, gamemoderun, and allowlisted host session
+/// wrappers outside `bwrap` while other user wrappers stay inside it.
 pub fn setup_wrappers_owned(gs: &GameSettings, parts: WrapperParts) -> Vec<Vec<String>> {
     let mut chain: Vec<Vec<String>> = Vec::new();
     let push_cleaned = |chain: &mut Vec<Vec<String>>, cmd: Vec<String>| {

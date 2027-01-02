@@ -6,19 +6,14 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div,
-};
-use irori_core::{AppSettings, Event, fs_guard};
+use gpui_kit::{App, Context, SharedString, Window};
+use irori_core::Event;
+use irori_core_io::fs_guard;
 use irori_runtime::manager::{self, Release};
 use irori_services::prefixes::PrefixEntry;
-use irori_ui::components::{ModalShellSpec, PillTone, modal_footer, open_modal_shell};
+use irori_settings_schema::AppSettings;
+use irori_ui::components::{ConfirmModalSpec, open_confirm_modal};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use super::installed::shorten_home;
@@ -36,98 +31,25 @@ pub(crate) struct WineConfirmSpec {
     pub danger: bool,
 }
 
-/// Shared confirmation modal: semantic icon halo, description, optional monospace detail box,
-/// and capsule footer buttons invoking `on_confirm` via `window.defer`.
+/// Shared confirmation modal backed by [`open_confirm_modal`].
 pub(crate) fn open_wine_confirm_dialog(
     spec: WineConfirmSpec,
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let on_confirm = Rc::new(on_confirm);
-    let tone = if spec.danger {
-        PillTone::Danger
-    } else {
-        PillTone::Primary
-    };
-    let shell_spec = ModalShellSpec {
-        icon: Some((spec.icon, tone)),
-        ..ModalShellSpec::new(spec.title, 27.5)
-    };
-    let (description, detail, id_prefix, icon, confirm_label, danger) = (
-        spec.description,
-        spec.detail,
+    let modal = ConfirmModalSpec::new(
         spec.id_prefix,
         spec.icon,
+        spec.title,
+        spec.description,
+        t("manage.wine.cancel"),
         spec.confirm_label,
-        spec.danger,
-    );
-    open_modal_shell(
-        shell_spec,
-        Rc::new(move |_, cx| {
-            let c = UiColors::of(cx);
-            let (radius, mono) = (cx.theme().radius, cx.theme().mono_font_family.clone());
-            v_flex()
-                .w_full()
-                .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(c.muted)
-                        .child(description.clone()),
-                )
-                .when_some(detail.clone(), |col, detail| {
-                    col.child(
-                        div()
-                            .w_full()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded(radius)
-                            .bg(c.bg)
-                            .border_1()
-                            .border_color(c.hairline)
-                            .font_family(mono)
-                            .text_xs()
-                            .text_color(c.fg)
-                            .truncate()
-                            .child(detail),
-                    )
-                })
-                .into_any_element()
-        }),
-        Some(Rc::new(move |_, cx| {
-            let cancel_sel: SharedString = format!("{id_prefix}-cancel").into();
-            let confirm_sel: SharedString = format!("{id_prefix}-confirm").into();
-            let cb = Rc::clone(&on_confirm);
-            let cancel_btn = Button::new(ElementId::Name(cancel_sel.clone()))
-                .debug_selector(move || cancel_sel.to_string())
-                .ghost()
-                .rounded_full()
-                .label(t("manage.wine.cancel"))
-                .on_click(|_, window, cx| window.close_dialog(cx));
-            let confirm_btn = Button::new(ElementId::Name(confirm_sel.clone()))
-                .debug_selector(move || confirm_sel.to_string())
-                .rounded_full()
-                .icon(icon)
-                .label(confirm_label.clone())
-                .map(|b| if danger { b.danger() } else { b.primary() })
-                .on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
-                    let cb = Rc::clone(&cb);
-                    window.defer(cx, move |window, cx| cb(window, cx));
-                });
-            modal_footer(
-                None,
-                vec![
-                    cancel_btn.into_any_element(),
-                    confirm_btn.into_any_element(),
-                ],
-                cx,
-            )
-        })),
-        window,
-        cx,
-    );
+    )
+    .detail(spec.detail)
+    .danger(spec.danger)
+    .width_rems(27.5);
+    open_confirm_modal(modal, Rc::new(on_confirm), window, cx);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -323,7 +245,7 @@ impl WineManagerView {
                 &[("name", &name)],
             ),
             description: t("manage.wine.prefixes.trash_confirm.description"),
-            detail: Some(shorten_home(&path.display().to_string()).into()),
+            detail: Some(shorten_home(&path).into()),
             confirm_label: t("manage.wine.prefixes.trash_confirm.ok"),
             danger: true,
         };

@@ -105,7 +105,7 @@ impl Client {
 mod tests {
     use super::*;
     use crate::api::Endpoints;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use serde_json::json;
 
     #[test]

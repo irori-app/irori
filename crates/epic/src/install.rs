@@ -377,7 +377,7 @@ mod tests {
     /// smaller (seen on Fortnite: window 162357, decoded 1048576).
     #[tokio::test]
     async fn downloads_chunk_padded_past_its_window() {
-        use irori_depot::test_server::{TestServer, serve_bytes};
+        use irori_test_server::{TestServer, serve_bytes};
         use sha1::{Digest as _, Sha1};
 
         const WINDOW: usize = 162_357;

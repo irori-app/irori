@@ -80,7 +80,7 @@ fn envelopes() {
 
 #[tokio::test]
 async fn resolve_missing_art_uses_steam_id_and_only_fetches_empty_slots() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     let server = TestServer::start(|req| match req.path.split('?').next().unwrap_or("") {
         "/games/steam/620" => Resp::json(serde_json::json!({

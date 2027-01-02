@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::task::Poll;
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use serde::Deserialize;
 use serde_json::Value;
 

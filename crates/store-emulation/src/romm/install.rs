@@ -5,11 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{
-    InstallInfo, InstallPlatform, InstallRequest, OpContext, Outcome, RemoveArgs, archive_guard,
-    fs_guard,
-};
+use irori_core::{InstallInfo, InstallPlatform, InstallRequest, Outcome, RemoveArgs};
+use irori_core_io::{archive_guard, fs_guard};
 use irori_romm_api::{Client, DownloadProgress, Rom, RomFile, RommError};
+use irori_settings_schema::OpContext;
 
 use crate::romm::RommMeta;
 use crate::romm::fs::{
@@ -20,6 +19,7 @@ use crate::romm::sync::map_authenticated_error;
 use crate::{EmulationStore, RomEntry};
 
 mod folder_rom;
+pub(crate) mod pc_game;
 
 /// Build [`InstallInfo`] for a RomM entry before starting a download,
 /// offering the platform's own download folder (if any) as the default.
@@ -523,7 +523,7 @@ async fn move_into_owned_dir(
         let old = owned_dir.clone();
         irori_core::task::spawn_blocking(move || {
             fs_guard::ensure_deletable(&old, &app)?;
-            irori_core::fs_guard::remove_dir_all(&old)
+            irori_core_io::fs_guard::remove_dir_all(&old)
                 .with_context(|| format!("replacing existing {}", old.display()))
         })
         .await
@@ -636,7 +636,7 @@ async fn download_multi_files(
 }
 
 async fn cleanup_dir_best_effort(dir: &Path) {
-    if let Err(err) = irori_core::fs_guard::remove_dir_all_async(dir).await
+    if let Err(err) = irori_core_io::fs_guard::remove_dir_all_async(dir).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("cleaning temporary directory {}: {err}", dir.display());

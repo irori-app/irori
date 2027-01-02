@@ -1,0 +1,343 @@
+//! Built-in compatibility source: PCGamingWiki/HLTB/ProtonDB/Steam Deck via
+//! `irori_extras::wiki`, AreWeAntiCheatYet via `irori_extras::anticheat`,
+//! and Heroic's known fixes via `irori_extras::known_fixes`.
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use irori_core::{GameInfo, InstallPlatform, Runner};
+use irori_extras::anticheat::{self, AntiCheatInfo, AntiCheatQuery, AntiCheatStatus};
+use irori_extras::known_fixes::{self, KnownFix};
+use irori_extras::wiki::{self, GameScore, ProtonDbTier, SteamCompat, SteamDeckCompat, WikiInfo};
+use irori_services::{Backend, SteamLink};
+
+use irori_ui::i18n::t_args;
+
+use irori_extras::wiki::pcgamingwiki::PcFacts;
+
+use super::hooks::{
+    AnticheatReport, AnticheatStatus, CompatibilityInfo, HowLongToBeat, PcFeature, PcFeatures,
+    ReviewScore, SteamDeckStatus,
+};
+
+/// Gather every report for a game. Sources fail independently; the result
+/// is an error only when nothing could be loaded at all. The wiki is read
+/// through the backend, which keeps the game modes PCGamingWiki names.
+pub async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<CompatibilityInfo> {
+    let upfront_steam_id = match backend.metadata.steam_link(&game) {
+        SteamLink::Own(id) | SteamLink::Chosen(id) => Some(id.to_string()),
+        _ => None,
+    };
+    let run_ac_early = game.runner() != Runner::Sideload && upfront_steam_id.is_some();
+    let (wiki, fix, early_ac) = futures::join!(
+        backend.metadata.wiki_info(&game),
+        known_fixes::lookup(game.runner_ref(), &game.app_name),
+        async {
+            if run_ac_early {
+                let query = AntiCheatQuery {
+                    title: &game.title,
+                    epic_namespace: game.namespace.as_deref().filter(|n| !n.is_empty()),
+                    steam_app_id: upfront_steam_id.as_deref(),
+                };
+                anticheat::lookup(&query).await
+            } else {
+                None
+            }
+        },
+    );
+    let ac = if run_ac_early || game.runner() == Runner::Sideload {
+        early_ac
+    } else {
+        let steam_id = wiki
+            .as_ref()
+            .ok()
+            .and_then(|w| w.steam_app_id().map(str::to_owned));
+        let query = AntiCheatQuery {
+            title: &game.title,
+            epic_namespace: game.namespace.as_deref().filter(|n| !n.is_empty()),
+            steam_app_id: steam_id.as_deref(),
+        };
+        anticheat::lookup(&query).await
+    };
+    let saves_for = save_platforms(&game);
+    let hltb_fallback = backend
+        .metadata
+        .hltb_times()
+        .minutes
+        .get(&game.id().key())
+        .copied();
+    if let Err(e) = &wiki
+        && ac.is_none()
+        && fix.is_none()
+        && hltb_fallback.is_none()
+    {
+        anyhow::bail!("{e:#}");
+    }
+    let mut info = assemble(
+        &game.title,
+        wiki.ok().as_deref(),
+        ac.as_ref(),
+        fix.as_ref(),
+        saves_for,
+    );
+    apply_hltb_fallback(&mut info, hltb_fallback);
+    Ok(info)
+}
+
+fn hltb_from_minutes(minutes: [u32; 3]) -> Option<HowLongToBeat> {
+    let [main, main_extra, completionist] = minutes.map(|m| (m > 0).then_some(m as f32 / 60.));
+    (main.is_some() || main_extra.is_some() || completionist.is_some()).then_some(HowLongToBeat {
+        main,
+        main_extra,
+        completionist,
+        url: None,
+    })
+}
+
+/// Fill missing completion times from `StoreFactsService`'s persisted
+/// 3-milestone cache when live HowLongToBeat / wiki lookup had none.
+pub fn apply_hltb_fallback(info: &mut CompatibilityInfo, minutes: Option<[u32; 3]>) {
+    if info.how_long_to_beat.is_none()
+        && let Some(hltb) = minutes.and_then(hltb_from_minutes)
+    {
+        info.how_long_to_beat = Some(hltb);
+    }
+}
+
+/// Fast-path Hero badge payload built directly from `Backend::fetch_compat`
+/// (cached or live ProtonDB + Steam Deck without waiting for HLTB/PCGW).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QuickSteamCompat {
+    pub protondb_tier: Option<String>,
+    pub protondb_url: Option<String>,
+    pub steam_deck: Option<SteamDeckStatus>,
+}
+
+/// Map lightweight [`SteamCompat`] into Hero badge fields using the same
+/// formatting and ProtonDB URL logic as [`assemble`].
+pub fn quick_from_steam(
+    title: &str,
+    steam_app_id: Option<&str>,
+    steam: &SteamCompat,
+) -> Option<QuickSteamCompat> {
+    let protondb_tier = steam
+        .protondb
+        .filter(|t| *t != ProtonDbTier::Unknown)
+        .map(|t| t.label().to_string());
+    let steam_deck = steam
+        .steam_deck
+        .map(deck)
+        .filter(|d| *d != SteamDeckStatus::Unknown);
+    if protondb_tier.is_none() && steam_deck.is_none() {
+        return None;
+    }
+    let protondb_url = Some(match steam_app_id.filter(|s| !s.trim().is_empty()) {
+        Some(id) => format!("https://www.protondb.com/app/{}", id.trim()),
+        None => format!(
+            "https://www.protondb.com/search?q={}",
+            url_query(&wiki::clean_title(title))
+        ),
+    });
+    Some(QuickSteamCompat {
+        protondb_tier,
+        protondb_url,
+        steam_deck,
+    })
+}
+
+/// How PCGamingWiki names the platform whose save folder this game uses.
+fn save_platforms(game: &GameInfo) -> &'static [&'static str] {
+    let platform = game
+        .install
+        .as_ref()
+        .filter(|_| game.is_installed)
+        .map(|i| i.platform);
+    match platform {
+        Some(InstallPlatform::Linux) => &["Linux"],
+        Some(InstallPlatform::Mac) => &["OS X", "macOS", "Mac OS"],
+        _ => &["Windows"],
+    }
+}
+
+/// The PC facts the panel shows, with the save folder of `platforms` (else
+/// the first one listed that isn't Steam's cloud).
+pub fn pc_features(facts: &PcFacts, platforms: &[&str]) -> Option<PcFeatures> {
+    let rated = [
+        (PcFeature::Ultrawide, facts.ultrawide),
+        (PcFeature::Uhd4k, facts.uhd_4k),
+        (PcFeature::Hdr, facts.hdr),
+        (PcFeature::HighFps, facts.high_fps),
+        (PcFeature::Controller, facts.controller),
+    ];
+    let save_folder = facts
+        .saves
+        .iter()
+        .find(|s| platforms.iter().any(|p| s.platform.eq_ignore_ascii_case(p)))
+        .or_else(|| {
+            facts
+                .saves
+                .iter()
+                .find(|s| !s.platform.eq_ignore_ascii_case("steam"))
+        })
+        .map(|s| s.path.clone());
+    let pc = PcFeatures {
+        features: rated
+            .into_iter()
+            .filter_map(|(f, s)| Some((f, s?)))
+            .collect(),
+        engines: facts.engines.clone(),
+        save_folder,
+        fixes: facts.fixes,
+    };
+    (!pc.is_empty()).then_some(pc)
+}
+
+fn score(source: &str, s: &GameScore, url: impl Fn(&str) -> String) -> Option<ReviewScore> {
+    let value: f32 = s.score.trim().parse().ok()?;
+    let value = value.round().clamp(0.0, 100.0) as u8;
+    let id = s.url_id.trim();
+    Some(ReviewScore::new(
+        source,
+        value,
+        (!id.is_empty()).then(|| url(id)),
+    ))
+}
+
+fn deck(d: SteamDeckCompat) -> SteamDeckStatus {
+    match d {
+        SteamDeckCompat::Verified => SteamDeckStatus::Verified,
+        SteamDeckCompat::Playable => SteamDeckStatus::Playable,
+        SteamDeckCompat::Unsupported => SteamDeckStatus::Unsupported,
+        SteamDeckCompat::Unknown => SteamDeckStatus::Unknown,
+    }
+}
+
+fn status(s: AntiCheatStatus) -> AnticheatStatus {
+    match s {
+        AntiCheatStatus::Supported => AnticheatStatus::Supported,
+        AntiCheatStatus::Running | AntiCheatStatus::Working => AnticheatStatus::Running,
+        AntiCheatStatus::Planned => AnticheatStatus::Planned,
+        AntiCheatStatus::Broken => AnticheatStatus::Broken,
+        AntiCheatStatus::Denied => AnticheatStatus::Denied,
+        AntiCheatStatus::Unknown => AnticheatStatus::Unknown,
+    }
+}
+
+/// Map the extras data into the panel model.
+pub fn assemble(
+    title: &str,
+    wiki: Option<&WikiInfo>,
+    ac: Option<&AntiCheatInfo>,
+    fix: Option<&KnownFix>,
+    save_platforms: &[&str],
+) -> CompatibilityInfo {
+    let mut info = CompatibilityInfo::default();
+    if let Some(w) = wiki {
+        let steam = w.steam.as_ref();
+        info.protondb_tier = steam
+            .and_then(|s| s.protondb)
+            .filter(|t| *t != ProtonDbTier::Unknown)
+            .map(|t| t.label().to_string());
+        info.protondb_url = Some(match w.steam_app_id() {
+            Some(id) => format!("https://www.protondb.com/app/{id}"),
+            None => format!(
+                "https://www.protondb.com/search?q={}",
+                url_query(&wiki::clean_title(title))
+            ),
+        });
+        info.steam_deck = steam.and_then(|s| s.steam_deck).map(deck);
+        if let Some(h) = &w.howlongtobeat {
+            let [main, main_extra, completionist] = h.durations().map(|v| (v > 0.).then_some(v));
+            let hltb = HowLongToBeat {
+                main,
+                main_extra,
+                completionist,
+                url: h.game_web_link.clone().filter(|u| !u.is_empty()),
+            };
+            if hltb.main.is_some() || hltb.main_extra.is_some() || hltb.completionist.is_some() {
+                info.how_long_to_beat = Some(hltb);
+            }
+        }
+        if let Some(p) = &w.pcgamingwiki {
+            if p.page_id > 0 {
+                info.pcgamingwiki_url = Some(p.page_url());
+            }
+            info.pc = pc_features(&p.pc, save_platforms);
+            info.scores = [
+                score("Metacritic", &p.metacritic, |id| {
+                    format!("https://www.metacritic.com/game/pc/{id}")
+                }),
+                score("OpenCritic", &p.opencritic, |id| {
+                    format!("https://opencritic.com/game/{id}")
+                }),
+                // IGDB links use IGDB's own ID (Heroic used Metacritic's).
+                score("IGDB", &p.igdb, |id| {
+                    format!("https://www.igdb.com/games/{id}")
+                }),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+        }
+    }
+    if let Some(a) = ac {
+        let mut report = AnticheatReport::new(status(a.status));
+        report.anticheats = a.anticheats.clone();
+        report.online_only = a.online_only.clone();
+        report.notes = a
+            .notes
+            .iter()
+            .map(|n| n.text.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        report.reference = a
+            .updates
+            .last()
+            .map(|u| u.reference.clone())
+            .filter(|r| !r.is_empty())
+            .or_else(|| (!a.reference.is_empty()).then(|| a.reference.clone()));
+        info.anticheat = Some(report);
+    }
+    if let Some(f) = fix {
+        info.wiki_link = f.wiki_link.clone().filter(|l| !l.is_empty());
+        info.known_fixes.extend(f.notes.values().cloned());
+        if !f.winetricks.is_empty() {
+            info.known_fixes
+                .push(format!("Winetricks: {}", f.winetricks.join(", ")));
+        }
+        if !f.run_in_prefix.is_empty() {
+            info.known_fixes.push(
+                t_args(
+                    "game.compat.fix_run_in_prefix",
+                    &[("programs", &f.run_in_prefix.join(", "))],
+                )
+                .to_string(),
+            );
+        }
+        if !f.env_variables.is_empty() {
+            let env: Vec<String> = f
+                .env_variables
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            info.known_fixes.push(
+                t_args(
+                    "game.compat.fix_environment",
+                    &[("variables", &env.join(" "))],
+                )
+                .to_string(),
+            );
+        }
+    }
+    info
+}
+
+fn url_query(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            ' ' => "+".to_string(),
+            c if c.is_ascii_alphanumeric() || "-_.".contains(c) => c.to_string(),
+            c => c.to_string().bytes().map(|b| format!("%{b:02X}")).collect(),
+        })
+        .collect()
+}

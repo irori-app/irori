@@ -16,7 +16,20 @@ patches below again, or drop this folder once upstream has the fixes.
 
 Patches are marked `Irori patch` across the Windows, macOS, and Linux backends.
 
-### Windows (`src/platform/windows_wgi/gamepad.rs`, `guide.rs`, `hid.rs`, `playstation.rs`, `ff.rs`)
+### Windows (`src/platform/windows_wgi/gamepad.rs`, `guide.rs`, `hid.rs`, `hid_common.rs`, `nintendo/mod.rs`, `nintendo/init.rs`, `nintendo/session.rs`, `nintendo/session_tests.rs`, `nintendo/tests.rs`, `playstation.rs`, `ff.rs`)
+
+#### Native Win32 HID reader for Nintendo Switch-protocol controllers
+
+`Windows.Gaming.Input` (`RawGameController`) does not send the USB handshake required by Switch Pro and Charging Grip controllers, and stops reporting input over Bluetooth once Steam, SDL, or an emulator switches a controller into full report mode (`0x30`).
+
+- Extracted `hid_common.rs` (`HidDeviceInfo`, `HidWriteError`, `HidReportSink`, `HidInput`, `HidOutput`, `HidSession`, `Transport`, `PackedPower`, `HidState`, `ParsedReport`, `decode_hat_dpad`, `map_bits`, and `diff_state`) shared across `hid.rs`, `gamepad.rs`, `playstation.rs`, and `nintendo/`.
+- Kept `hid.rs` vendor-agnostic by moving PlayStation session routing into `playstation.rs` and Nintendo session policy into `nintendo/session.rs` (pure Rust, offline-tested on Linux, macOS, and Windows via `nintendo/tests.rs` and `nintendo/session_tests.rs`, with a reusable `write_buf` for zero-allocation Nintendo output framing and a shared 4-bit `pkt_seq` counter).
+- Supports Switch Pro (`057E:2009`), Charging Grip (`057E:200E`, refined per interface via subcommand `0x02`), standalone horizontal Joy-Con (L) (`057E:2006`) and (R) (`057E:2007`), and classic SNES (`057E:2017`), N64 (`057E:2019`), and Genesis (`057E:201E`) controllers. Motorless SNES and Genesis pads report `supports_rumble = false` and skip rumble writes.
+- Accepts both Generic Desktop Joystick (`0x04`) and Gamepad (`0x05`) HID collections, flushes stale queue entries on open (`HidD_FlushQueue`), pads writes strictly to `HIDP_CAPS.OutputReportByteLength` (falling back to 64 bytes on USB and 49 bytes on Bluetooth when zero), and shares one per-packet timestamp across emitted deltas.
+- Stays passive on Bluetooth connect (zero writes), decoding both `0x3F` simple reports and `0x30`/`0x21` full reports per packet, and lazily enables vibration (`0x48 0x01`) on first non-zero rumble.
+- Uses a non-blocking peek-then-ACK-paced `UsbInitMachine` in `nintendo/init.rs` on USB (80 ms passive peek to coexist with active `0x30` sessions, `0x80 0x02` handshake, `0x80 0x04` force-USB, `0x02` device info, 24-byte `0x8010` user / 18-byte `0x603D` factory SPI stick calibration with `0x000`/`0xFFF` rejection, `0x48 0x01`, `0x03 0x30`, and `0x30 0x01` player LED, skipping `0x80 0x03` baud switch and `0x38` Home LED for clone safety).
+- Applies a 4-LSB raw stick jitter hysteresis on `0x30`/`0x21` (4 counts) and `0x3F` (64 counts, matching 4 shifted 12-bit LSBs) streams with separate per-mode filter slots, dedupes steady `(0, 0)` FF broadcasts with a 25 ms active cooldown and 2x neutral stop flush (using 320 Hz HF / 160 Hz LF active bands and `[0x00, 0x00, 0x01, 0x40]` neutral on `0x2019`), and sends `0x80 0x05` best-effort on USB close only when this handle sent `0x80 0x04`, skipping it if a preceding neutral stop flush already hit `Disconnected` and ignoring `Disconnected` on unplug.
+- Skips WGI `RawGameController` entries for HID-managed Nintendo VID/PIDs so controllers are never duplicated.
 
 #### Native Win32 HID reader for PlayStation controllers (DualSense and DualShock 4)
 
@@ -124,6 +137,3 @@ and SDL's own WGI backend compares them by address too.
   readers. Count `SYN_DROPPED` reports and preserve pending resynchronization
   across reads so the consumer can cancel a gesture on a lost report.
 
-## Not fixed here
-
-Once Steam or an SDL program switches a Switch Pro controller to its full HID report, Windows.Gaming.Input still lists it but reports no input. DualSense, DualSense Edge, and DualShock 4 are handled natively via Win32 HID above; Switch Pro would need a similar HID report parser.

@@ -7,8 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use irori_core::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
-use irori_core::{AppSettings, Paths};
+use irori_core::Paths;
 use irori_extensions::{BootGuard, BootSentinel, ExtHostManager};
 use irori_extensions_ui::state::catalog_state::{
     CatalogSort, CatalogState, CatalogStatus, TrialBarMode, TrialBarState,
@@ -19,6 +18,10 @@ use irori_packs::{
     RevocationEntry, RevocationSeverity, RevokedVersions, RootPayload, ThemeModePref, ThemeSeed,
     TrialCompareView, TrialRollbackSnapshot, TrustedKey, build_pack_archive, parse_metrics_bytes,
     uninstall_pack_dir, verify_catalog_envelope,
+};
+use irori_settings_schema::{
+    AppSettings,
+    settings::{PackSlotsPrefs, ThemePreference, UiPrefs},
 };
 
 const DAY: i64 = 24 * 60 * 60;

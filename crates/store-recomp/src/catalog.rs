@@ -1,6 +1,7 @@
 //! Disk-cached catalog fetching (`ETag` / `If-Modified-Since`) and rate-limit
 //! guarded GitHub release resolution.
 
+mod trending;
 mod web_release;
 
 use std::io::BufReader;
@@ -9,16 +10,19 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{CheckKind, GuardedFetch};
-use irori_core::{json_store, net};
+use irori_core_io::{
+    github_releases::{CheckKind, GuardedFetch},
+    json_store, net,
+};
 use irori_recomp_api::{
     Catalog, CatalogEntry, CatalogSource, DEFAULT_CATALOG_URL, DEFAULT_QUIVER_API_URL, FetchStatus,
-    Os, QuiverAsset, QuiverRelease, ReleaseAsset, merge_catalogs,
+    Os, QuiverAsset, QuiverRelease, ReleaseAsset, TrendingFeed, merge_catalogs,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::records::Layout;
 
+pub(crate) use trending::{fetch_or_cached_trending, load_cached_trending, trending_url};
 pub use web_release::{
     resolve_direct_assets_entry, resolve_direct_catalog_asset, resolve_web_release,
 };
@@ -44,6 +48,7 @@ pub struct CatalogWarning {
 #[derive(Debug, Clone)]
 pub struct LoadedCatalog {
     pub catalog: Arc<Catalog>,
+    pub trending: Option<Arc<TrendingFeed>>,
     pub warnings: Vec<CatalogWarning>,
 }
 
@@ -164,21 +169,32 @@ pub fn quiver_api_url(layout: &Layout, configured_rl_url: &str) -> Option<String
     is_default.then(|| DEFAULT_QUIVER_API_URL.to_owned())
 }
 
-/// Refresh RecompLauncher and Quiver catalogs in parallel, merging both feeds
-/// and falling back gracefully if one feed is temporarily unreachable.
+/// Refresh RecompLauncher, weekly trending, and Quiver catalogs in parallel,
+/// merging feeds and falling back gracefully if a feed is temporarily unreachable.
 pub async fn fetch_or_cached_merged(
     layout: &Layout,
     rl_url: &str,
+    trending_url_opt: Option<&str>,
     quiver_url: Option<&str>,
     force: bool,
 ) -> Result<LoadedCatalog> {
-    let (rl_res, quiver_res) = tokio::join!(fetch_or_cached_rl(layout, rl_url, force), async {
-        match quiver_url {
-            Some(url) => Some(fetch_or_cached_quiver(layout, url, force).await),
-            None => None,
+    let (rl_res, trending_res, quiver_res) = tokio::join!(
+        fetch_or_cached_rl(layout, rl_url, force),
+        async {
+            match trending_url_opt {
+                Some(url) => fetch_or_cached_trending(layout, url, force).await,
+                None => load_cached_trending(layout),
+            }
+        },
+        async {
+            match quiver_url {
+                Some(url) => Some(fetch_or_cached_quiver(layout, url, force).await),
+                None => None,
+            }
         }
-    });
+    );
 
+    let trending = trending_res.map(Arc::new);
     let mut warnings = Vec::new();
     let rl_cat = match rl_res {
         Ok(cat) => Some(cat),
@@ -205,10 +221,12 @@ pub async fn fetch_or_cached_merged(
     match (rl_cat, quiver_entries.is_empty()) {
         (Some(primary), _) => Ok(LoadedCatalog {
             catalog: Arc::new(merge_catalogs(primary, quiver_entries)),
+            trending,
             warnings,
         }),
         (None, false) => Ok(LoadedCatalog {
             catalog: Arc::new(merge_catalogs(Catalog::default(), quiver_entries)),
+            trending,
             warnings,
         }),
         (None, true) => {
@@ -247,7 +265,7 @@ async fn fetch_or_cached_rl(layout: &Layout, url: &str, force: bool) -> Result<C
         HttpValidators::default()
     };
     let fetch = irori_recomp_api::fetch_catalog(
-        &irori_core::http::client(),
+        &irori_core_io::http::client(),
         url,
         validators.etag.as_deref(),
         validators.last_modified.as_deref(),
@@ -309,7 +327,7 @@ async fn fetch_or_cached_quiver(
     if net::working_offline() {
         return cached.context("Working offline and no cached Quiver catalog is available");
     }
-    match irori_recomp_api::fetch_quiver_catalog(&irori_core::http::client(), base_url).await {
+    match irori_recomp_api::fetch_quiver_catalog(&irori_core_io::http::client(), base_url).await {
         Ok(entries) if !entries.is_empty() => {
             if let Err(e) = json_store::write_compact(&cached_path, &entries) {
                 tracing::warn!("saving Quiver catalog cache: {e:#}");
@@ -419,7 +437,8 @@ pub async fn fetch_quiver_release_cached(
     if net::working_offline() {
         return Ok(cached);
     }
-    match irori_recomp_api::fetch_quiver_release(&irori_core::http::client(), base_url, slug).await
+    match irori_recomp_api::fetch_quiver_release(&irori_core_io::http::client(), base_url, slug)
+        .await
     {
         Ok(Some(rel)) => {
             if let Err(e) = json_store::write_compact(&cache_path, &CachedQuiverRelease::from(&rel))
@@ -488,7 +507,7 @@ pub async fn fetch_latest_release(
 
     let fetched = if is_test {
         let state = layout.github_state_file();
-        irori_core::github_releases::fetch_guarded_json_with(
+        irori_core_io::github_releases::fetch_guarded_json_with(
             &api_url,
             None,
             &cache_key,
@@ -500,7 +519,7 @@ pub async fn fetch_latest_release(
         )
         .await
     } else {
-        irori_core::github_releases::fetch_guarded_json(
+        irori_core_io::github_releases::fetch_guarded_json(
             &api_url,
             &cache_key,
             cached.is_some(),
@@ -518,7 +537,7 @@ pub async fn fetch_latest_release(
             bail!("No published releases were found for {owner}/{repo}")
         }
         Ok(GuardedFetch::Updated(body)) => {
-            let json: serde_json::Value = irori_core::json_store::from_str(&body)
+            let json: serde_json::Value = irori_core_io::json_store::from_str(&body)
                 .with_context(|| format!("invalid GitHub releases JSON for {owner}/{repo}"))?;
             let parsed = parse_github_releases(&json)
                 .with_context(|| format!("{owner}/{repo} has no installable releases yet"))?;
@@ -626,7 +645,7 @@ fn parse_single_release(v: &serde_json::Value) -> Option<ParsedRelease> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[tokio::test]
     async fn fetch_or_cached_omits_etag_when_cached_catalog_is_unreadable() {

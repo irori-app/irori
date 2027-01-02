@@ -214,11 +214,11 @@ async fn native_launch_environment() {
     let id = GameId::new(Runner::Gog, "app");
     let g = game();
     let gs = GameSettings {
-        wrapper_options: vec![irori_core::Wrapper {
+        wrapper_options: vec![irori_settings_schema::Wrapper {
             exe: "env".into(),
             args: "-u X".into(),
         }],
-        environment_options: vec![irori_core::EnvVar {
+        environment_options: vec![irori_settings_schema::EnvVar {
             key: "A".into(),
             value: "1".into(),
         }],
@@ -247,17 +247,26 @@ async fn native_launch_environment() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn gamescope_with_mangohud_and_overlay_standby_creates_live_session() {
+    use std::sync::OnceLock;
+
     if find_on_path("gamescope").is_none() || find_on_path("mangohud").is_none() {
         return;
     }
+    static ISOLATED_HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let home = ISOLATED_HOME.get_or_init(|| {
+        let root = tempfile::tempdir().unwrap();
+        irori_core::Paths::init(irori_core::Paths::under(root.path()));
+        root
+    });
+    let _ = home.path();
     let id = GameId::new(Runner::Gog, "gs-mango-live");
     let g = game();
     let mut app = AppSettings::default();
     app.overlay.enabled = true;
-    app.hud.mode = irori_core::GlobalHudMode::Off;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::Off;
     app.hud.mangohud.fps_limit = Some(60);
     let gs = GameSettings {
-        gamescope: irori_core::GamescopeSettings {
+        gamescope: irori_settings_schema::GamescopeSettings {
             enabled: Some(true),
             window_type: "fullscreen".into(),
             ..Default::default()
@@ -299,11 +308,11 @@ async fn the_preview_shows_what_the_launch_gets() {
     let id = GameId::new(Runner::Gog, "app");
     let g = game();
     let gs = GameSettings {
-        wrapper_options: vec![irori_core::Wrapper {
+        wrapper_options: vec![irori_settings_schema::Wrapper {
             exe: "env".into(),
             args: "-u X".into(),
         }],
-        environment_options: vec![irori_core::EnvVar {
+        environment_options: vec![irori_settings_schema::EnvVar {
             key: "TOKEN".into(),
             value: "s3cret".into(),
         }],
@@ -326,7 +335,7 @@ async fn the_preview_shows_what_the_launch_gets() {
     assert!(!preview.sandboxed);
 
     let mut sandboxed_gs = gs.clone();
-    sandboxed_gs.sandbox = irori_core::SandboxSettings {
+    sandboxed_gs.sandbox = irori_settings_schema::SandboxSettings {
         no_network: true,
         no_home: true,
     };
@@ -378,7 +387,7 @@ async fn the_preview_of_a_build_started_without_wine_matches_its_launch() {
     assert!(preview.without_wine && preview.runner.is_empty());
     assert_eq!(preview.env, launch.env.into_iter().collect::<Vec<_>>());
     assert_eq!(preview.wrappers, launch.wrappers);
-    irori_core::fs_guard::remove_dir_all(&dir).unwrap();
+    irori_core_io::fs_guard::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -397,11 +406,11 @@ fn facts(wine: Option<WineContext>) -> LaunchFacts {
         host: HostEnv::from_pairs([("HOME", "/home/me")]),
         settings: GameSettings {
             environment_options: vec![
-                irori_core::EnvVar {
+                irori_settings_schema::EnvVar {
                     key: "SHARED".into(),
                     value: "user".into(),
                 },
-                irori_core::EnvVar {
+                irori_settings_schema::EnvVar {
                     key: "WINEDLLOVERRIDES".into(),
                     value: "dinput8=n,b".into(),
                 },
@@ -496,7 +505,7 @@ fn composes_variables_in_the_launch_s_order() {
     appimage
         .settings
         .environment_options
-        .push(irori_core::EnvVar {
+        .push(irori_settings_schema::EnvVar {
             key: "APPIMAGE_EXTRACT_AND_RUN".into(),
             value: "0".into(),
         });
@@ -535,7 +544,7 @@ async fn missing_gamescope_fails() {
         return;
     }
     let gs = GameSettings {
-        gamescope: irori_core::GamescopeSettings {
+        gamescope: irori_settings_schema::GamescopeSettings {
             enabled: Some(true),
             ..Default::default()
         },
@@ -558,8 +567,8 @@ async fn native_launch_applies_disabled_hud_env_and_removals() {
     let id = GameId::new(Runner::Gog, "app");
     let g = game();
     let mut gs = GameSettings::default();
-    gs.game_hud.mode = irori_core::GameHudMode::Disabled;
-    gs.environment_options.push(irori_core::EnvVar {
+    gs.game_hud.mode = irori_settings_schema::GameHudMode::Disabled;
+    gs.environment_options.push(irori_settings_schema::EnvVar {
         key: "MANGOHUD_CONFIG".into(),
         value: "fps".into(),
     });
@@ -740,10 +749,12 @@ fn build_prefix_command_uses_resolved_umu_game_id_and_preserves_user_override() 
     assert_eq!(spec.env.get("STORE").map(String::as_str), Some("itchio"));
 
     let mut custom = GameSettings::default();
-    custom.environment_options.push(irori_core::EnvVar {
-        key: "GAMEID".into(),
-        value: "umu-0".into(),
-    });
+    custom
+        .environment_options
+        .push(irori_settings_schema::EnvVar {
+            key: "GAMEID".into(),
+            value: "umu-0".into(),
+        });
     let overridden = prefix::wine_spec(&AppSettings::default(), &custom, &wc, &cmd, &host);
     assert_eq!(
         overridden.env.get("GAMEID").map(String::as_str),
@@ -757,11 +768,11 @@ async fn mangohud_user_config_skips_config_files_unless_irori_overrides_timing()
     let dir = tempfile::tempdir().unwrap();
     let paths = irori_core::Paths::under(dir.path());
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::MangoHudUserConfig;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::MangoHudUserConfig;
     let id = GameId::new(Runner::Gog, "mh-user-cfg");
     let g = game();
     let mut gs = GameSettings::default();
-    gs.environment_options.push(irori_core::EnvVar {
+    gs.environment_options.push(irori_settings_schema::EnvVar {
         key: "MANGOHUD_CONFIG".into(),
         value: "read_cfg,fps".into(),
     });
@@ -849,7 +860,7 @@ fn frame_limits_keeps_mangohud_in_standalone_gamescope_without_nesting_gamescope
     let mut gs = GameSettings {
         enable_dxvk_fps_limit: true,
         dxvk_fps_cap: "60".into(),
-        fps_limiter: irori_core::FpsLimiter::Auto,
+        fps_limiter: irori_settings_schema::FpsLimiter::Auto,
         ..Default::default()
     };
     gs.gamescope.enabled = Some(true);
@@ -877,7 +888,7 @@ fn frame_limits_keeps_mangohud_in_standalone_gamescope_without_nesting_gamescope
     // Regular desktop or KWin/Sway session can still pick per-game gamescope
     // when requested (Auto prefers MangoHud for live FPS cap updates).
     let mut gs_explicit = gs.clone();
-    gs_explicit.fps_limiter = irori_core::FpsLimiter::Gamescope;
+    gs_explicit.fps_limiter = irori_settings_schema::FpsLimiter::Gamescope;
     let (_, standalone_explicit, _) = frame_limits(
         &app,
         &gs_explicit,
@@ -934,21 +945,27 @@ fn compose_env_emits_vkbasalt_config_and_mako_layer_dir() {
 fn mako_mangohud_vkbasalt_conflict_disables_vkbasalt_and_marks_env_remove() {
     let mut settings = GameSettings::default();
     settings.lsfg.enabled = true;
-    settings.lsfg.layer = irori_core::LAYER_MAKO.into();
+    settings.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     settings.vkbasalt.enabled = true;
     settings.vkbasalt.cas = 50;
-    settings.environment_options.push(irori_core::EnvVar {
-        key: "ENABLE_VKBASALT".into(),
-        value: "1".into(),
-    });
-    settings.environment_options.push(irori_core::EnvVar {
-        key: "VKBASALT_CONFIG_FILE".into(),
-        value: "/tmp/custom.conf".into(),
-    });
-    settings.environment_options.push(irori_core::EnvVar {
-        key: "OTHER_VAR".into(),
-        value: "keep".into(),
-    });
+    settings
+        .environment_options
+        .push(irori_settings_schema::EnvVar {
+            key: "ENABLE_VKBASALT".into(),
+            value: "1".into(),
+        });
+    settings
+        .environment_options
+        .push(irori_settings_schema::EnvVar {
+            key: "VKBASALT_CONFIG_FILE".into(),
+            value: "/tmp/custom.conf".into(),
+        });
+    settings
+        .environment_options
+        .push(irori_settings_schema::EnvVar {
+            key: "OTHER_VAR".into(),
+            value: "keep".into(),
+        });
 
     let mut hud_plan = hud::launch_env::HudLaunchPlan::default();
     hud_plan.env_set.insert("MANGOHUD".into(), "1".into());
@@ -1018,7 +1035,7 @@ fn mako_vkbasalt_without_mangohud_and_lsfg_with_both_do_not_conflict() {
     // MAKO + vkBasalt with MangoHud explicitly disabled -> no conflict.
     let mut mako_no_hud = GameSettings::default();
     mako_no_hud.lsfg.enabled = true;
-    mako_no_hud.lsfg.layer = irori_core::LAYER_MAKO.into();
+    mako_no_hud.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     mako_no_hud.vkbasalt.enabled = true;
     mako_no_hud.vkbasalt.cas = 40;
     let mut disabled_plan = hud::launch_env::HudLaunchPlan::default();
@@ -1042,7 +1059,7 @@ fn mako_vkbasalt_without_mangohud_and_lsfg_with_both_do_not_conflict() {
     // lsfg-vk + MangoHud + vkBasalt -> no conflict (MAKO-specific restriction).
     let mut lsfg = GameSettings::default();
     lsfg.lsfg.enabled = true;
-    lsfg.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    lsfg.lsfg.layer = irori_settings_schema::LAYER_LSFG_VK.into();
     lsfg.vkbasalt.enabled = true;
     lsfg.vkbasalt.cas = 40;
     let mut hud_plan = hud::launch_env::HudLaunchPlan::default();
@@ -1063,7 +1080,7 @@ fn mako_vkbasalt_without_mangohud_and_lsfg_with_both_do_not_conflict() {
     // MAKO + MangoHud without vkBasalt -> no conflict.
     let mut mako_no_shaders = GameSettings::default();
     mako_no_shaders.lsfg.enabled = true;
-    mako_no_shaders.lsfg.layer = irori_core::LAYER_MAKO.into();
+    mako_no_shaders.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     assert!(!launch_prep::resolve_mako_vkbasalt_conflict(
         &mut mako_no_shaders,
         mango,

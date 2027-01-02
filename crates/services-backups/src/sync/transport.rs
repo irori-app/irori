@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Paths, SyncMode};
+use irori_core::Paths;
+use irori_settings_schema::SyncMode;
 
 use crate::Svc;
 

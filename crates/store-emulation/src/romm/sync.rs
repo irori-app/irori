@@ -7,13 +7,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Runner, SessionExpired, json_store};
-use irori_engines::systems;
+use irori_core::{Runner, SessionExpired};
+use irori_core_io::json_store;
 use irori_romm_api::{Client, Platform, Rom, RommError, normalize_fingerprint};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use crate::romm::mapping::map_platform;
+use crate::romm::mapping::{PC_TARGET, is_target, map_platform};
 use crate::romm::state::{
     RommAuth, RommConnectInput, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot,
     RommSyncReport, build_client_from_parts, ensure_non_empty_token,
@@ -153,7 +153,7 @@ impl EmulationStore {
                     .system_id
                     .as_deref()
                     .map(str::trim)
-                    .filter(|id| !id.is_empty() && systems::get(id).is_some())
+                    .filter(|id| !id.is_empty() && is_target(id))
                     .map(str::to_string);
                 p.download_folder = p
                     .download_folder
@@ -175,6 +175,7 @@ impl EmulationStore {
             for entry in &mut catalog.entries {
                 if let Some(meta) = entry.romm.as_ref()
                     && let Some(Some(new_system)) = map_by_id.get(&meta.platform_id)
+                    && !(meta.installed && new_system == PC_TARGET)
                 {
                     entry.system = new_system.clone();
                 }
@@ -298,7 +299,7 @@ impl EmulationStore {
             .iter()
             .filter_map(|p| {
                 let sys = p.system_id.as_ref()?;
-                (p.enabled && systems::get(sys).is_some()).then(|| (p.clone(), sys.clone()))
+                (p.enabled && is_target(sys)).then(|| (p.clone(), sys.clone()))
             })
             .collect();
 
@@ -317,6 +318,10 @@ impl EmulationStore {
                 .map_err(map_authenticated_error)
                 .with_context(|| format!("Fetching RomM games for {}", platform_cfg.name))?;
             for rom in roms {
+                // Nothing to download, so nothing to play here.
+                if system_id == PC_TARGET && (rom.is_physical || rom.is_metadata_only) {
+                    continue;
+                }
                 if excluded_ids.contains(&rom.id) {
                     if identified_ids.insert(rom.id) {
                         newly_identified.push(build_rom_entry(&rom, platform_cfg, system_id, None));
@@ -405,7 +410,7 @@ fn merge_platforms(
                 let system_id = prev
                     .system_id
                     .clone()
-                    .filter(|id| systems::get(id).is_some())
+                    .filter(|id| is_target(id))
                     .or_else(|| map_platform(p));
                 RommPlatformConfig {
                     platform_id: p.id,
@@ -535,6 +540,12 @@ fn build_rom_entry(
                 None,
             ),
         };
+
+    // A ROM downloaded before its platform became PC games stays the ROM it
+    // was, with its system, until it is uninstalled.
+    let system_id = prev
+        .filter(|_| installed && system_id == PC_TARGET)
+        .map_or(system_id, |p| p.system.as_str());
 
     let release_date = rom
         .metadatum

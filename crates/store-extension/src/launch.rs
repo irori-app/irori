@@ -13,13 +13,14 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, split_program_args};
-use irori_core::program_kind;
 use irori_core::{
-    InstallPlatform, LaunchOption, LaunchPlan, LaunchRequest, Runner, SandboxProblem,
-    SandboxUnavailable, WineKind,
+    InstallPlatform, LaunchOption, LaunchPlan, Runner, SandboxProblem, SandboxUnavailable,
+    WineKind,
+    cmd_spec::{CommandSpec, split_program_args},
+    program_kind,
 };
 use irori_runtime::{windows_uri, without_wine};
+use irori_settings_schema::LaunchRequest;
 
 use crate::records::ExtensionLaunchSpec;
 
@@ -108,7 +109,7 @@ pub fn validate_external_install_dir(
     paths: &irori_core::Paths,
     granted_roots: &[String],
 ) -> Result<()> {
-    irori_core::fs_guard::check_outside_paths(dir, paths)?;
+    irori_core_io::fs_guard::check_outside_paths(dir, paths)?;
     let policy = irori_extensions::ConfinedFsPolicy::from_paths(paths);
     let protected = vec![
         paths.config.clone(),
@@ -116,7 +117,7 @@ pub fn validate_external_install_dir(
         paths.cache.clone(),
         paths.state_dir().to_path_buf(),
     ];
-    irori_core::fs_guard::check_deletable(dir, policy.home_dir.as_deref(), &protected)
+    irori_core_io::fs_guard::check_deletable(dir, policy.home_dir.as_deref(), &protected)
         .with_context(|| {
             format!(
                 "extension-supplied install directory `{}` is not permitted",
@@ -154,7 +155,7 @@ pub fn validate_external_install_dir(
         let root_path = Path::new(raw_root);
         if !root_path.is_absolute()
             || root_path.components().any(|c| c == Component::ParentDir)
-            || irori_core::fs_guard::check_outside_paths(root_path, paths).is_err()
+            || irori_core_io::fs_guard::check_outside_paths(root_path, paths).is_err()
         {
             return false;
         }

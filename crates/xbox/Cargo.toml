@@ -21,7 +21,7 @@ time.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tokio.workspace = true
 regex.workspace = true
 

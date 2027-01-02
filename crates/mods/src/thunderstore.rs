@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -241,7 +241,7 @@ async fn fetch_ecosystem(base: &str) -> Result<Ecosystem> {
 }
 
 pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
-    let response = irori_core::http::client()
+    let response = irori_core_io::http::client()
         .get(url)
         .send()
         .await

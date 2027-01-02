@@ -11,6 +11,7 @@
 mod lsfg;
 mod updates;
 
+pub use irori_core_io::frame_gen_meta::{FrameGenInstallKind, FrameGenTool, FrameGenToolStatus};
 pub use lsfg::{
     LSFG_AUTO_UPDATE_INTERVAL_SECS, LSFG_BUILDS_BASE_URL, LSFG_NOTES_URL, LsfgUpdateInfo,
     LsfgUpdateState, check_lsfg_update, current_data_home, current_home, fetch_latest_lsfg_release,
@@ -31,8 +32,10 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
+use irori_core_io::{
+    archive_guard,
+    github_releases::{self, CheckKind, GuardedFetch},
+};
 use serde::Deserialize;
 
 pub(crate) const AFMF_RELEASE_URL: &str =
@@ -43,46 +46,6 @@ pub(crate) const MAKO_RELEASES_URL: &str =
 pub(crate) const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: usize = 128 * 1024 * 1024;
 pub(crate) const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
-
-/// Frame generation Vulkan implicit layers installable in one click.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameGenInstallKind {
-    LsfgVk,
-    Afmf,
-}
-
-impl FrameGenInstallKind {
-    pub fn into_tool(self) -> FrameGenTool {
-        match self {
-            FrameGenInstallKind::LsfgVk => FrameGenTool::LsfgVk,
-            FrameGenInstallKind::Afmf => FrameGenTool::Afmf,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            FrameGenInstallKind::LsfgVk => "LSFG-VK",
-            FrameGenInstallKind::Afmf => "AFMF",
-        }
-    }
-}
-
-/// Snapshot of host frame-generation tool availability.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FrameGenToolStatus {
-    pub lsfg_vk_installed: bool,
-    pub lsfg_vk_version: Option<String>,
-    pub lsfg_vk_update_available: Option<String>,
-    pub lsfg_dll_found: bool,
-    pub mako_installed: bool,
-    pub mako_version: Option<String>,
-    pub mako_update_available: Option<String>,
-    pub afmf_installed: bool,
-    pub afmf_version: Option<String>,
-    pub afmf_update_available: Option<String>,
-    pub has_amd_gpu: bool,
-    pub has_nvidia_gpu: bool,
-}
 
 /// Filter an available update string to only strictly newer versions when the
 /// tool is installed and managed by Irori.
@@ -95,51 +58,6 @@ pub fn filter_managed_update(
         .then_some(available)
         .flatten()
         .filter(|latest| is_newer_frame_gen_version(current_version, latest))
-}
-
-/// A Linux Vulkan implicit frame generation layer installable in one click.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameGenTool {
-    LsfgVk,
-    Mako,
-    Afmf,
-}
-
-impl FrameGenTool {
-    pub const ALL: [FrameGenTool; 3] =
-        [FrameGenTool::LsfgVk, FrameGenTool::Mako, FrameGenTool::Afmf];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            FrameGenTool::LsfgVk => "LSFG-VK",
-            FrameGenTool::Mako => "MAKO",
-            FrameGenTool::Afmf => "AFMF",
-        }
-    }
-
-    fn subdir(self) -> &'static str {
-        match self {
-            FrameGenTool::LsfgVk => "lsfg-vk",
-            FrameGenTool::Mako => "mako-render",
-            FrameGenTool::Afmf => "afmf-linux",
-        }
-    }
-
-    fn lib_filename(self) -> &'static str {
-        match self {
-            FrameGenTool::LsfgVk => "liblsfg-vk-layer.so",
-            FrameGenTool::Mako => "libmako-render.so",
-            FrameGenTool::Afmf => "libafmf-linux.so",
-        }
-    }
-
-    pub(crate) fn manifest_filename(self) -> &'static str {
-        match self {
-            FrameGenTool::LsfgVk => "VkLayer_LSFGVK_frame_generation.json",
-            FrameGenTool::Mako => "VkLayer_MAKO_render.json",
-            FrameGenTool::Afmf => "afmf-linux.json",
-        }
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -232,13 +150,13 @@ async fn resolve_release_asset(tool: FrameGenTool) -> Result<(String, String)> {
     match tool {
         FrameGenTool::Afmf => {
             let body = fetch_release_body(AFMF_RELEASE_URL, "framegen:afmf-linux", "AFMF").await?;
-            let release: GhRelease = irori_core::json_store::from_str(&body)
+            let release: GhRelease = irori_core_io::json_store::from_str(&body)
                 .context("Invalid GitHub release JSON for afmf-linux")?;
             parse_afmf_release(release)
         }
         FrameGenTool::Mako => {
             let body = fetch_release_body(MAKO_RELEASES_URL, "framegen:mako", "MAKO").await?;
-            let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+            let releases: Vec<GhRelease> = irori_core_io::json_store::from_str(&body)
                 .context("Invalid GitHub releases JSON for MAKO")?;
             parse_mako_releases(releases)
         }
@@ -255,7 +173,7 @@ async fn fetch_release_body(url: &str, cache_key: &str, label: &str) -> Result<S
 }
 
 async fn download_bounded(url: &str, label: &str) -> Result<Vec<u8>> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .send()
         .await

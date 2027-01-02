@@ -5,13 +5,14 @@
 //! HLTB has no public API. Its site search asks `/api/search/site/init` for
 //! a short-lived token (tied to the caller's address and user agent) and
 //! posts the query with it; that is what [`search`] does, once per lookup.
-//! A search result is only taken when its name is the game's title (folded),
+//! A search result is only taken for an exact folded name or alias,
 //! never the nearest guess: a wrong match is worse than none, and the user
 //! can pick one with "Change match".
 
 use std::time::Duration;
 
 use anyhow::Result;
+use irori_core::text::{fold_char, is_ignorable};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, HeaderMap, HeaderValue, REFERER, USER_AGENT};
@@ -28,6 +29,9 @@ pub struct HowLongToBeat {
     pub completionist: u32,
     pub game_id: Option<u64>,
     pub game_name: Option<String>,
+    /// An alternate title supplied by HLTB. Never use a substring as a match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_alias: Option<String>,
     pub game_image_url: Option<String>,
     pub game_web_link: Option<String>,
     /// The year HLTB gives for the release, from a search result.
@@ -74,7 +78,7 @@ fn browser_headers(referer: Option<&'static str>) -> HeaderMap {
 
 /// GET an HTML page. `Ok(None)` for 4xx responses (page missing or blocked).
 async fn get_page(url: &str, referer: Option<&'static str>) -> Result<Option<String>> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .headers(browser_headers(referer))
         .timeout(Duration::from_secs(10))
@@ -103,7 +107,7 @@ fn hours(seconds: Option<f64>) -> u32 {
 /// Parse an HLTB game page (`__NEXT_DATA__` JSON).
 pub fn parse_hltb_page(html: &str) -> Option<HowLongToBeat> {
     let json: serde_json::Value =
-        irori_core::json_store::from_str(NEXT_DATA.captures(html)?.get(1)?.as_str()).ok()?;
+        irori_core_io::json_store::from_str(NEXT_DATA.captures(html)?.get(1)?.as_str()).ok()?;
     let game = json.pointer("/props/pageProps/game/data/game/0")?;
     let game_id = game.get("game_id")?.as_u64()?;
     let num = |k: &str| game.get(k).and_then(serde_json::Value::as_f64);
@@ -129,6 +133,7 @@ pub fn parse_hltb_page(html: &str) -> Option<HowLongToBeat> {
         completionist: hours(num("comp_100")),
         game_id: Some(game_id),
         game_name: text("game_name"),
+        game_alias: text("game_alias"),
         game_image_url: text("game_image").map(|i| format!("https://howlongtobeat.com/games/{i}")),
         game_web_link: Some(format!("https://howlongtobeat.com/game/{game_id}")),
         release_year: None,
@@ -171,6 +176,7 @@ pub fn parse_gog_store_page(html: &str, title: &str) -> Option<HowLongToBeat> {
         completionist,
         game_id,
         game_name: Some(title.to_string()),
+        game_alias: None,
         game_image_url: None,
         game_web_link: game_id.map(|id| format!("{SITE}/game/{id}")),
         release_year: None,
@@ -192,6 +198,7 @@ pub(crate) fn from_seconds(seconds: [Option<f64>; 3]) -> Option<HowLongToBeat> {
         completionist: hours(seconds[2]),
         game_id: None,
         game_name: None,
+        game_alias: None,
         game_image_url: None,
         game_web_link: None,
         release_year: None,
@@ -224,8 +231,8 @@ pub async fn fetch_from_gog_store(store_url: &str, title: &str) -> Result<Option
 }
 
 const SITE: &str = "https://howlongtobeat.com";
-/// Results asked for per search.
-const RESULTS: usize = 30;
+/// Larger requests (e.g. 30) can return HTTP 200 with an empty object.
+const RESULTS: usize = 10;
 
 /// The games of a site search answer.
 pub fn parse_search(json: &serde_json::Value) -> Vec<HowLongToBeat> {
@@ -259,6 +266,7 @@ pub fn parse_search(json: &serde_json::Value) -> Vec<HowLongToBeat> {
                 completionist: hours(num("comp_100")),
                 game_id: Some(game_id),
                 game_name: text("game_name"),
+                game_alias: text("game_alias"),
                 game_image_url: text("game_image").map(|i| format!("{SITE}/games/{i}")),
                 game_web_link: Some(format!("{SITE}/game/{game_id}")),
                 release_year: game
@@ -277,9 +285,7 @@ pub fn parse_search(json: &serde_json::Value) -> Vec<HowLongToBeat> {
 /// and "Pokemon".
 pub(crate) fn fold(title: &str) -> String {
     let mut plain = String::with_capacity(title.len());
-    title
-        .chars()
-        .for_each(|c| irori_core::text::fold_char(c, |f| plain.push(f)));
+    title.chars().for_each(|c| fold_char(c, |f| plain.push(f)));
     let words: Vec<String> = plain
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -325,6 +331,13 @@ pub(super) fn match_platform<'a>(
         .iter()
         .filter(|r| r.game_name.as_deref().is_some_and(|n| fold(n) == wanted))
         .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        candidates.extend(results.iter().filter(|r| {
+            r.game_alias
+                .as_deref()
+                .is_some_and(|alias| fold(alias) == wanted)
+        }));
+    }
     if let Some(platform) = platform {
         let exact = |r: &&HowLongToBeat| r.platforms.iter().any(|p| fold(p) == fold(platform));
         if candidates.iter().any(exact) {
@@ -347,7 +360,8 @@ pub(super) fn match_platform<'a>(
 /// A shorter search query is only for discovery. The full edition must
 /// still match before any result may be used automatically.
 pub(super) fn alternate_query(title: &str) -> Option<&str> {
-    let lower = title.to_ascii_lowercase();
+    let trimmed = title.trim_end_matches(|c: char| c.is_whitespace() || is_ignorable(c));
+    let lower = trimmed.to_ascii_lowercase();
     [
         " game of the year edition",
         " deluxe edition",
@@ -361,10 +375,66 @@ pub(super) fn alternate_query(title: &str) -> Option<&str> {
     .find_map(|suffix| {
         lower
             .strip_suffix(suffix)
-            .and_then(|s| title.get(..s.len()))
+            .and_then(|s| trimmed.get(..s.len()))
     })
-    .map(|s| s.trim_end_matches([' ', '-', '–', ':']))
+    .map(|s| s.trim_end_matches(|c: char| matches!(c, ' ' | '-' | '–' | ':') || is_ignorable(c)))
     .filter(|s| !s.is_empty())
+}
+
+/// A store rename can make the original game invisible in a title search.
+/// Retry only with the wiki title of the same Steam app. A title-only wiki
+/// hit or a guessed Steam link is not evidence of identity.
+pub(super) async fn search_game(
+    title: &str,
+    ids: &super::StoreIds,
+    wiki: Option<&super::PcGamingWikiInfo>,
+) -> Result<Option<HowLongToBeat>> {
+    search_game_at(SITE, title, ids, wiki).await
+}
+
+async fn search_game_at(
+    site: &str,
+    title: &str,
+    ids: &super::StoreIds,
+    wiki: Option<&super::PcGamingWikiInfo>,
+) -> Result<Option<HowLongToBeat>> {
+    let results = search_at(site, title).await?;
+    let choose = |items: &[HowLongToBeat], name: &str| {
+        match_platform(items, name, ids.release_year, ids.platform.as_deref()).cloned()
+    };
+    let wanted = fold(title);
+    // Do not turn an ambiguous match or a platform mismatch into a different game.
+    if results.iter().any(|r| {
+        [r.game_name.as_deref(), r.game_alias.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|name| fold(name) == wanted)
+    }) {
+        return Ok(choose(&results, title));
+    }
+
+    if let Some(page) = wiki
+        && !page.steam_id.is_empty()
+        && super::known_steam_id(ids).as_deref() == Some(page.steam_id.as_str())
+        && let Some(name) = page.page_name.as_deref().map(str::trim)
+        && !name.is_empty()
+        && fold(name) != wanted
+    {
+        if let Some(hit) = choose(&results, name) {
+            return Ok(Some(hit));
+        }
+        return Ok(choose(&search_at(site, name).await?, name));
+    }
+    if let Some(short) = alternate_query(title) {
+        return Ok(choose(&search_at(site, short).await?, title));
+    }
+    Ok(None)
+}
+
+/// Drop trademark, copyright, and zero-width marks from an HLTB search query.
+pub fn sanitize_query(query: &str) -> String {
+    let clean: String = query.chars().filter(|&c| !is_ignorable(c)).collect();
+    clean.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// HLTB's site search for `query`, most popular first.
@@ -373,11 +443,12 @@ pub async fn search(query: &str) -> Result<Vec<HowLongToBeat>> {
 }
 
 async fn search_at(site: &str, query: &str) -> Result<Vec<HowLongToBeat>> {
-    let terms: Vec<&str> = query.split_whitespace().collect();
+    let clean = sanitize_query(query);
+    let terms: Vec<&str> = clean.split_whitespace().collect();
     if terms.is_empty() {
         return Ok(Vec::new());
     }
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -391,19 +462,14 @@ async fn search_at(site: &str, query: &str) -> Result<Vec<HowLongToBeat>> {
         .error_for_status()?
         .json()
         .await?;
-    let token = init
-        .get("token")
-        .and_then(|t| t.as_str())
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| anyhow::anyhow!("HowLongToBeat gave no search token"))?;
-    let hp_key = init
-        .get("hpKey")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty());
-    let hp_val = init
-        .get("hpVal")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty());
+    let field = |k: &str| {
+        init.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    };
+    let token =
+        field("token").ok_or_else(|| anyhow::anyhow!("HowLongToBeat gave no search token"))?;
+    let (hp_key, hp_val) = (field("hpKey"), field("hpVal"));
     let mut body = serde_json::json!({
         "searchType": "games",
         "searchTerms": terms,
@@ -441,215 +507,14 @@ async fn search_at(site: &str, query: &str) -> Result<Vec<HowLongToBeat>> {
         .error_for_status()?
         .json()
         .await?;
+    if !answer.get("data").is_some_and(serde_json::Value::is_array) {
+        anyhow::bail!("HowLongToBeat search response is missing its results array");
+    }
     Ok(parse_search(&answer))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    #[test]
-    fn alternate_edition_search_preserves_identity() {
-        let title = "Hades - Deluxe Edition";
-        assert_eq!(alternate_query(title), Some("Hades"));
-        let items = parse_search(&serde_json::json!({"data":[{"game_id":1,"game_name":"Hades"}]}));
-        assert!(best_match(&items, title, None).is_none());
-    }
-
-    #[test]
-    fn partial_times_and_console_matches() {
-        let items = parse_search(&serde_json::json!({"data":[
-        {"game_id":1,"game_name":"Bleach","profile_platform":"PC"},
-        {"game_id":2,"game_name":"Bleach","profile_platform":"Nintendo DS, Wii","comp_main":1200}]}));
-        assert!(best_match(&items, "Bleach", None).is_none());
-        let hit = match_platform(&items, "Bleach", Some(2008), Some("Nintendo DS")).unwrap();
-        assert_eq!(hit.game_id, Some(2));
-        assert_eq!(hit.durations(), [20. / 60., 0., 0.]);
-        assert!(match_platform(&items, "Bleach", None, Some("Xbox")).is_none());
-        let html = r#"<span class="howlongtobeat-box__time"> 0.5 h </span><span class="howlongtobeat-box__name">Main</span><a target="_blank" href="https://howlongtobeat.com/game/1">HowLongToBeat</a>"#;
-        assert_eq!(
-            parse_gog_store_page(html, "test").unwrap().durations(),
-            [0.5, 0., 0.]
-        );
-    }
-
-    #[test]
-    fn hltb_page() {
-        let html = r#"<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"game":{"data":{"game":[{"game_id":2127,"game_name":"Cyberpunk 2077","game_image":"x.jpg","comp_main":91800,"comp_plus":217000,"comp_100":0}]}}}}}</script></html>"#;
-        let h = parse_hltb_page(html).unwrap();
-        assert_eq!((h.main_story, h.main_extra, h.completionist), (26, 60, 0));
-        assert_eq!(h.game_id, Some(2127));
-        assert_eq!(
-            h.game_image_url.as_deref(),
-            Some("https://howlongtobeat.com/games/x.jpg")
-        );
-        assert_eq!(
-            h.game_web_link.as_deref(),
-            Some("https://howlongtobeat.com/game/2127")
-        );
-        assert!(parse_hltb_page("<html></html>").is_none());
-    }
-
-    #[test]
-    fn gog_store_page() {
-        let html = r#"<span class="howlongtobeat-box__time">25.5 h</span><span class="howlongtobeat-box__name">Main</span>
-<span class="howlongtobeat-box__time"> 60 h </span><span class="howlongtobeat-box__name">Main + Sides</span>
-<span class="howlongtobeat-box__time">104 h</span><span class="howlongtobeat-box__name">Completionist</span>
-<a target="_blank" href="https://howlongtobeat.com/game/2127">HowLongToBeat</a>"#;
-        let h = parse_gog_store_page(html, "Cyberpunk").unwrap();
-        assert_eq!((h.main_story, h.main_extra, h.completionist), (26, 60, 104));
-        assert_eq!(h.game_name.as_deref(), Some("Cyberpunk"));
-        assert!(parse_gog_store_page("<span></span>", "x").is_none());
-    }
-
-    #[test]
-    fn titles_match_across_accents_and_trademarks() {
-        assert_eq!(
-            fold("Pokémon™ Mystery Dungeon"),
-            fold("Pokemon Mystery Dungeon")
-        );
-        assert_eq!(fold("Ōkami HD"), "okamihd");
-        assert_eq!(fold("Ведьмак 3"), "ведьмак3");
-        assert_eq!(fold("™"), "");
-    }
-
-    #[test]
-    fn search_results_and_safe_matches() {
-        let json = serde_json::json!({"data": [
-            {"game_id": 62941, "game_name": "Hades", "game_image": "62941_Hades.jpg",
-             "comp_main": 84888, "comp_plus": 175294, "comp_100": 343112, "release_world": 2020},
-            {"game_id": 118218, "game_name": "Hades II", "comp_main": 0, "release_world": 2025},
-            {"game_id": 1, "game_name": "DOOM", "release_world": 1993},
-            {"game_id": 2, "game_name": "DOOM", "release_world": 2016},
-            {"game_name": "no id"}
-        ]});
-        let results = parse_search(&json);
-        assert_eq!(results.len(), 4);
-        assert_eq!(results[0].main_story, 24);
-        assert_eq!(results[0].release_year, Some(2020));
-        assert_eq!(
-            results[0].game_web_link.as_deref(),
-            Some("https://howlongtobeat.com/game/62941")
-        );
-        let id = |r: Option<&HowLongToBeat>| r.and_then(|r| r.game_id);
-        assert_eq!(id(best_match(&results, "Hades", None)), Some(62941));
-        assert_eq!(id(best_match(&results, "HADES 2", None)), Some(118218));
-        assert_eq!(id(best_match(&results, "Doom", Some(2016))), Some(2));
-        assert_eq!(id(best_match(&results, "Doom", None)), None);
-        // Near misses are no match.
-        assert_eq!(
-            id(best_match(&results, "Hades: Battle out of Hell", None)),
-            None
-        );
-        assert_eq!(id(best_match(&results, "", None)), None);
-        assert!(parse_search(&serde_json::json!({})).is_empty());
-    }
-
-    fn html_resp(html: &str) -> irori_depot::test_server::Resp {
-        irori_depot::test_server::Resp {
-            status: 200,
-            headers: vec![("Content-Type".into(), "text/html".into())],
-            body: html.as_bytes().to_vec(),
-            ..Default::default()
-        }
-    }
-
-    #[tokio::test]
-    async fn fetch_by_id_rejects_client_challenge_and_parses_next_data() {
-        use irori_depot::test_server::{Resp, TestServer};
-
-        let server = TestServer::start(|req| match req.path.as_str() {
-            "/game/2127" => html_resp(
-                r#"<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"game":{"data":{"game":[{"game_id":2127,"game_name":"Cyberpunk 2077","comp_main":91800,"comp_plus":217000,"comp_100":374400}]}}}}}</script></html>"#,
-            ),
-            "/game/9999" => html_resp(
-                r#"<!DOCTYPE html><html><head><title>Client Challenge</title></head><body>JS challenge</body></html>"#,
-            ),
-            "/game/4040" => Resp::status(404),
-            _ => Resp::status(404),
-        });
-
-        let ok = fetch_by_id_at(&server.base(), "2127")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(ok.game_id, Some(2127));
-        assert_eq!(
-            (ok.main_story, ok.main_extra, ok.completionist),
-            (26, 60, 104)
-        );
-        assert_eq!(ok.minutes, [1530, 3617, 6240]);
-
-        let err = fetch_by_id_at(&server.base(), "9999").await.unwrap_err();
-        assert!(
-            format!("{err:#}").contains("__NEXT_DATA__"),
-            "unexpected error: {err:#}"
-        );
-
-        assert_eq!(fetch_by_id_at(&server.base(), "4040").await.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn search_forwards_hp_key_and_hp_val_in_body_and_headers() {
-        use irori_depot::test_server::{Resp, TestServer};
-
-        let server = TestServer::start(|req| {
-            if req.path.starts_with("/api/search/site/init") {
-                return Resp::json(serde_json::json!({
-                    "token": "tok-123",
-                    "hpKey": "hpField",
-                    "hpVal": "hpSecretValue"
-                }));
-            }
-            if req.path == "/api/search/site" {
-                assert_eq!(req.header("x-auth-token"), Some("tok-123"));
-                assert_eq!(req.header("x-hp-key"), Some("hpField"));
-                assert_eq!(req.header("x-hp-val"), Some("hpSecretValue"));
-                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-                assert_eq!(
-                    body.get("hpField").and_then(|v| v.as_str()),
-                    Some("hpSecretValue")
-                );
-                return Resp::json(serde_json::json!({
-                    "data": [{
-                        "game_id": 62941,
-                        "game_name": "Hades",
-                        "comp_main": 84888,
-                        "comp_plus": 175294,
-                        "comp_100": 343112
-                    }]
-                }));
-            }
-            Resp::status(404)
-        });
-
-        let results = search_at(&server.base(), "Hades").await.unwrap();
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].game_id, Some(62941));
-        assert_eq!(results[0].main_story, 24);
-    }
-
-    #[tokio::test]
-    async fn search_works_without_hp_fields_and_errors_on_challenge_html() {
-        use irori_depot::test_server::{Resp, TestServer};
-
-        let server = TestServer::start(|req| {
-            if req.path.starts_with("/api/search/site/init") {
-                return Resp::json(serde_json::json!({"token": "tok-only"}));
-            }
-            if req.path == "/api/search/site" {
-                assert_eq!(req.header("x-auth-token"), Some("tok-only"));
-                assert_eq!(req.header("x-hp-key"), None);
-                assert_eq!(req.header("x-hp-val"), None);
-                return Resp::json(serde_json::json!({"data": []}));
-            }
-            Resp::status(404)
-        });
-        assert!(search_at(&server.base(), "Hades").await.unwrap().is_empty());
-
-        let challenge = TestServer::start(|_| {
-            html_resp("<html><head><title>Client Challenge</title></head></html>")
-        });
-        assert!(search_at(&challenge.base(), "Hades").await.is_err());
-    }
-}
+#[cfg(test)]
+mod http_tests;

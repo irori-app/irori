@@ -18,10 +18,10 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use irori_core::HudBackend;
 use irori_services::mangohud::install::{
     MangoHudInstallMethod, install_flatpak_extension, launch_native_terminal,
 };
+use irori_settings_schema::HudBackend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
@@ -399,10 +399,11 @@ impl HudPanel {
 #[cfg(test)]
 mod tests {
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
-    use irori_core::{HudBackend, Paths};
+    use irori_core::Paths;
     use irori_services::Backend;
     use irori_services::app_update::SystemPackageManager;
     use irori_services::mangohud::install::{MangoHudInstallMethod, MangoHudInstallPlan};
+    use irori_settings_schema::HudBackend;
 
     use super::MangoHudInstallState;
     use irori_ui::hooks::HudPanelScope;

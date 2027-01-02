@@ -6,21 +6,20 @@ use std::time::Instant;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::{Context, Entity, Focusable as _, ScrollStrategy, SharedString, Window};
-use irori_core::settings::{CoverShape, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_core::{GameId, GameInfo, Runner, UpdateRequest};
+use irori_settings_schema::settings::{CoverShape, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
+use irori_ui_dialogs::save_conflict;
 
 use super::{Item, LibraryView, persist_ui};
-use crate::LibraryEvent;
-use crate::chips;
 use crate::commands::{self, GameCommand};
-use crate::dialogs;
 use crate::filter::{Grouping, ViewFilter};
 use crate::filters_panel::FilterModel;
 use crate::grid::{self, Move};
 use crate::launch::{self, LaunchChoice};
 use crate::views::{self, TabKey, TabViewPrefs};
+use crate::{LibraryEvent, chips, dialogs};
 
 impl LibraryView {
     /// Run a command on a game, emitting [`LibraryEvent`]s for other features.
@@ -369,7 +368,7 @@ impl LibraryView {
             this.update_in(cx, |this, window, cx| {
                 this.launching.remove(&id);
                 if let Err(e) = result
-                    && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
+                    && !save_conflict::resolve_launch_error(&id, params, &e, window, cx)
                 {
                     let failed = t_args("library.error.start", &[("title", &title)]);
                     irori_ui::toast::notify_error(failed, &e, window, cx);
@@ -599,7 +598,7 @@ impl LibraryView {
     pub(super) fn save_tab_or_global(
         &self,
         tab_update: impl FnOnce(&mut TabViewPrefs),
-        global_update: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static,
+        global_update: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         if let Some(tab) = self.active_tab.clone() {

@@ -208,7 +208,8 @@ fn identity_defaults() {
 
 #[tokio::test]
 async fn galaxy_handoff_delegates_launch_skips_comet_and_playtime_and_tracks_folder() {
-    use irori_core::{AppSettings, EventBus, GameSettings, GogLaunchMode, Store as _};
+    use irori_core::{EventBus, Store as _};
+    use irori_settings_schema::{AppSettings, GameSettings, GogLaunchMode};
     use std::sync::Arc;
 
     let tmp = tempfile::tempdir().unwrap();
@@ -295,7 +296,7 @@ async fn galaxy_handoff_delegates_launch_skips_comet_and_playtime_and_tracks_fol
         opened[0].raw_args,
         vec![std::ffi::OsString::from(format!(
             "/path={}",
-            irori_core::process::windows_arg(&game_dir.to_string_lossy())
+            irori_core::cmd_spec::windows_arg(&game_dir.to_string_lossy())
         ))]
     );
     let logged = std::fs::read_to_string(&log_file).unwrap();
@@ -312,7 +313,8 @@ async fn galaxy_handoff_delegates_launch_skips_comet_and_playtime_and_tracks_fol
 #[cfg(unix)]
 #[tokio::test]
 async fn galaxy_handoff_survives_client_exiting_with_error_status() {
-    use irori_core::{AppSettings, EventBus, GameSettings, GogLaunchMode, Store as _};
+    use irori_core::{EventBus, Store as _};
+    use irori_settings_schema::{AppSettings, GameSettings, GogLaunchMode};
     use std::os::unix::fs::PermissionsExt as _;
     use std::sync::Arc;
 

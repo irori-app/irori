@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{InstallPlatform, json_store};
+use irori_core::InstallPlatform;
+use irori_core_io::json_store;
 use irori_recomp_api::{
     Catalog, CatalogEntry, CatalogSource, ExternalInstallEntry, Os, parse_quiver_installs,
     parse_recomplauncher_library,

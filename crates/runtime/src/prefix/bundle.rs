@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
+use irori_core_io::archive_guard;
 
 use super::archive::{MANIFEST_ENTRY_NAME, unpack_prefix};
 use super::wineserver::is_prefix_active;

@@ -4,6 +4,7 @@
 pub const CLIP_ID: &str = "save-clip";
 pub const SCREENSHOT_ID: &str = "screenshot";
 pub const QUICK_LAUNCH_ID: &str = "quick-launch";
+pub const HUD_TOGGLE_ID: &str = "toggle-hud";
 
 /// Trigger descriptions returned by the portal for each Irori shortcut.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -11,11 +12,17 @@ pub struct PortalShortcutDescriptions {
     pub clip: Option<String>,
     pub screenshot: Option<String>,
     pub quick_launch: Option<String>,
+    pub hud_toggle: Option<String>,
 }
 
 /// Whether a portal shortcut list already contains any of Irori's shortcuts.
 pub fn has_known_shortcut_ids<'a>(mut ids: impl Iterator<Item = &'a str>) -> bool {
-    ids.any(|id| matches!(id, CLIP_ID | SCREENSHOT_ID | QUICK_LAUNCH_ID))
+    ids.any(|id| {
+        matches!(
+            id,
+            CLIP_ID | SCREENSHOT_ID | QUICK_LAUNCH_ID | HUD_TOGGLE_ID
+        )
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -23,7 +30,8 @@ mod linux {
     use futures::StreamExt as _;
 
     use super::{
-        CLIP_ID, PortalShortcutDescriptions, QUICK_LAUNCH_ID, SCREENSHOT_ID, has_known_shortcut_ids,
+        CLIP_ID, HUD_TOGGLE_ID, PortalShortcutDescriptions, QUICK_LAUNCH_ID, SCREENSHOT_ID,
+        has_known_shortcut_ids,
     };
 
     /// A portal session on a connection of its own.
@@ -45,6 +53,7 @@ mod linux {
             clip: keys(CLIP_ID),
             screenshot: keys(SCREENSHOT_ID),
             quick_launch: keys(QUICK_LAUNCH_ID),
+            hud_toggle: keys(HUD_TOGGLE_ID),
         }
     }
 
@@ -94,6 +103,8 @@ mod linux {
                     .preferred_trigger("ALT+F12"),
                 NewShortcut::new(QUICK_LAUNCH_ID, "Open Irori's quick launcher")
                     .preferred_trigger("CTRL+ALT+K"),
+                NewShortcut::new(HUD_TOGGLE_ID, "Show or hide the performance HUD")
+                    .preferred_trigger("SHIFT+F12"),
             ];
             let response = portal
                 .bind_shortcuts(&session, &shortcuts, None, Default::default())

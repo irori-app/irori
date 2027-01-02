@@ -3,16 +3,15 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use irori_core::GameInfo;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui::models;
+use irori_ui_bigpicture::top_bar::{TopBarPlan, tab_strip, top_tab};
 
 use crate::layout::Metrics;
 use crate::model::GameState;
@@ -86,6 +85,17 @@ impl GamePage {
             .map(|a| SharedString::from(format!("{}/{}", a.unlocked, a.total)))
     }
 
+    fn tab_badge(&self, tab: HeroTab) -> Option<SharedString> {
+        match tab {
+            HeroTab::Achievements => self.achievements_tab_badge(),
+            HeroTab::News => {
+                let count = self.extras.news.as_ref()?.items.len();
+                (count > 0).then(|| count.to_string().into())
+            }
+            HeroTab::Overview | HeroTab::Details => None,
+        }
+    }
+
     pub(crate) fn select_hero_tab(&mut self, tab: HeroTab, focus_content: bool) {
         self.view = PageView::Hero;
         self.hero_tab = tab;
@@ -154,169 +164,77 @@ impl HeroTab {
 }
 
 impl BigPictureView {
-    /// Clean underline tab strip matching the Big Screen `Home | Library` bar.
-    /// Rendered centered in `render_top_bar` on wide displays, or pinned right
-    /// below the top bar on narrow displays.
+    /// Labels and counts of the open page's tabs, `None` where it shows none.
+    pub(crate) fn hero_tabs_shown(
+        &self,
+        cx: &App,
+    ) -> Option<Vec<(SharedString, Option<SharedString>)>> {
+        let page = self.page.as_ref()?;
+        if self.show_log || page.view != PageView::Hero {
+            return None;
+        }
+        let tabs = page.available_tabs(models(cx).settings.read(cx).app.news);
+        (tabs.len() > 1).then(|| {
+            tabs.into_iter()
+                .map(|tab| (tab.label(), page.tab_badge(tab)))
+                .collect()
+        })
+    }
+
+    /// The page's tabs, inside the top bar or in the row below it.
     pub(crate) fn render_hero_tab_bar(
         &self,
-        in_top_bar: bool,
+        plan: &TopBarPlan,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.hero_tabs_shown(cx)?;
         let page = self.page.as_ref()?;
         let news_enabled = models(cx).settings.read(cx).app.news;
-        let tabs = page.available_tabs(news_enabled);
-        if tabs.len() <= 1 {
-            return None;
-        }
         let active_tab = page.active_hero_tab(news_enabled);
-        let active_hero = self.overlay.is_none() && page.view == PageView::Hero;
-        let bar_focused = active_hero && page.zone == HeroZone::TabBar;
+        let bar_focused = self.overlay.is_none() && page.zone == HeroZone::TabBar;
         let kind = active_kind(cx);
 
-        let ach_badge = page.achievements_tab_badge();
-        let news_badge = page
-            .extras
-            .news
-            .as_ref()
-            .filter(|r| !r.items.is_empty())
-            .map(|r| SharedString::from(r.items.len().to_string()));
-
-        let items = tabs.into_iter().map(|tab| {
-            let selected = tab == active_tab;
-            let focused = bar_focused && selected;
-            let badge = match tab {
-                HeroTab::Achievements => ach_badge.clone(),
-                HeroTab::News => news_badge.clone(),
-                HeroTab::Overview | HeroTab::Details => None,
-            };
-            let badge_bg = if selected {
-                c.primary.opacity(0.20)
-            } else {
-                c.foreground.opacity(0.08)
-            };
-            v_flex()
-                .id(tab.id())
-                .role(Role::Tab)
-                .aria_selected(selected)
-                .flex_shrink_0()
-                .px_2p5()
-                .py_1()
-                .gap_1()
-                .items_center()
-                .justify_center()
-                .rounded_md()
-                .cursor_pointer()
-                .text_base()
-                .when(focused, |d| {
-                    d.bg(c.primary.opacity(0.16))
-                        .border_1()
-                        .border_color(c.primary.opacity(0.65))
-                })
-                .map(|d| {
-                    if selected {
-                        d.font_bold().text_color(c.foreground)
-                    } else {
-                        d.font_semibold()
-                            .text_color(c.foreground.opacity(0.66))
-                            .hover(|s| s.text_color(c.foreground))
-                    }
-                })
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(tab.label())
-                        .when_some(badge, |d, b| {
-                            d.child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(badge_bg)
-                                    .text_xs()
-                                    .font_bold()
-                                    .text_color(if selected {
-                                        c.foreground
-                                    } else {
-                                        c.muted_foreground
-                                    })
-                                    .child(b),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .w(rems(1.5))
-                        .h(px(3.0))
-                        .rounded_full()
-                        .bg(if selected {
-                            c.primary
-                        } else {
-                            gpui_kit::transparent_black()
-                        }),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(p) = this.page.as_mut() {
-                        p.select_hero_tab(tab, true);
-                        p.hero_scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
-                    }
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                }))
-        });
-
-        let strip = h_flex()
-            .id("bp-hero-tab-bar")
-            .debug_selector(|| "bp-hero-tab-bar".into())
-            .role(Role::TabList)
-            .flex_shrink_0()
-            .h(rems(2.6))
-            .px_1()
-            .gap_1p5()
-            .items_center()
-            .child(
+        let items = page
+            .available_tabs(news_enabled)
+            .into_iter()
+            .map(|tab| {
+                let selected = tab == active_tab;
+                let badge = plan.badges.then(|| page.tab_badge(tab)).flatten();
+                let state = (selected, bar_focused && selected);
+                top_tab(tab.id(), tab.label(), badge, state, c)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(p) = this.page.as_mut() {
+                            p.select_hero_tab(tab, true);
+                            p.hero_scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+                        }
+                        this.focus.focus(window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let step = |id, input, delta, cx: &mut Context<Self>| {
+            plan.glyphs.then(|| {
                 div()
-                    .id("bp-hero-tab-prev")
+                    .id(id)
                     .flex_shrink_0()
                     .px_1()
                     .cursor_pointer()
-                    .child(glyph(GamepadInput::PrevPage, kind, c, cx))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.step_hero_tab(-1, true, cx);
+                    .child(glyph(input, kind, c, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.step_hero_tab(delta, true, cx);
                         this.focus.focus(window, cx);
-                    })),
-            )
-            .children(items)
-            .child(
-                div()
-                    .id("bp-hero-tab-next")
-                    .flex_shrink_0()
-                    .px_1()
-                    .cursor_pointer()
-                    .child(glyph(GamepadInput::NextPage, kind, c, cx))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.step_hero_tab(1, true, cx);
-                        this.focus.focus(window, cx);
-                    })),
-            );
-
-        if in_top_bar {
-            Some(strip.into_any_element())
-        } else {
-            Some(
-                h_flex()
-                    .id("bp-hero-tab-narrow-wrap")
-                    .w_full()
-                    .flex_shrink_0()
-                    .overflow_x_scroll()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(c.foreground.opacity(0.10))
-                    .child(strip)
-                    .into_any_element(),
-            )
-        }
+                    }))
+                    .into_any_element()
+            })
+        };
+        Some(tab_strip(
+            "bp-hero-tab-bar",
+            step("bp-hero-tab-prev", GamepadInput::PrevPage, -1, cx),
+            items,
+            step("bp-hero-tab-next", GamepadInput::NextPage, 1, cx),
+        ))
     }
 
     pub(super) fn render_hero_tab_body(

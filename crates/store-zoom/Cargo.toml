@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 fs4.workspace = true
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-secrets.workspace = true
 irori-runtime.workspace = true
 anyhow.workspace = true

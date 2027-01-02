@@ -22,16 +22,7 @@ use crate::form::{
 use crate::registry::FieldSpec;
 use crate::widgets::{CAPSULE_RADIUS, disclosure_row};
 
-pub(in crate::form) fn library_setting(path: &str) -> bool {
-    matches!(
-        path,
-        "autoInstallDxvk"
-            | "iroriDxvkVersion"
-            | "autoInstallVkd3d"
-            | "iroriVkd3dVersion"
-            | "preferSystemLibs"
-    )
-}
+pub(in crate::form) use irori_settings_registry::form_rules::is_wine_library_setting as library_setting;
 
 impl SettingsForm {
     pub(in crate::form) fn wine_field_help(

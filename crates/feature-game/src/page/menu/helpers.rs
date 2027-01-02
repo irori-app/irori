@@ -3,10 +3,9 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, Bounds, Context, Entity, Pixels, SharedString, WeakEntity, Window};
-use irori_core::{
-    ClientAction, GameId, GameInfo, InstallPlatform, LaunchOption, Runner, SandboxSettings,
-};
+use irori_core::{ClientAction, GameId, GameInfo, InstallPlatform, LaunchOption, Runner};
 use irori_services::LaunchParams;
+use irori_settings_schema::SandboxSettings;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::danger_menu_item;
 use irori_ui::{backend, models};
@@ -249,7 +248,7 @@ pub(super) fn append_copies_submenu(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    if irori_ui::copies::of(id, cx).len() <= 1 {
+    if irori_ui_dialogs::copies::of(id, cx).len() <= 1 {
         return menu;
     }
     let copy_id = Arc::clone(id);
@@ -263,7 +262,7 @@ pub(super) fn append_copies_submenu(
             if let Some(h) = max_h {
                 sub = sub.scrollable(true).max_h(h);
             }
-            irori_ui::copies::menu_items(sub, &copy_id, cx)
+            irori_ui_dialogs::copies::menu_items(sub, &copy_id, cx)
         },
     )
 }
@@ -405,7 +404,7 @@ pub(super) fn uninstall_danger_item(
     game: &GameInfo,
     flags: MenuFlags,
 ) -> Option<PopupMenuItem> {
-    if flags.viewer {
+    if flags.viewer || (!game.is_installed && crate::is_romm_pc_game(id)) {
         return None;
     }
     if game.is_installed && (flags.client || flags.ubisoft_launcher) {
@@ -573,12 +572,13 @@ pub(crate) fn offers_wine_submenu(
 
 /// Whether the actions menu offers `Sync RomM` for `id`.
 pub(crate) fn offers_romm_sync(id: &GameId, viewer: bool, romm_configured: bool) -> bool {
-    !viewer && crate::is_romm_game(id) && romm_configured
+    !viewer && crate::from_romm(id) && romm_configured
 }
 
 /// Whether the actions menu offers `Remove from library…` for a RomM game.
-pub(crate) fn offers_romm_remove(id: &GameId, viewer: bool) -> bool {
-    !viewer && crate::is_romm_game(id)
+/// An installed PC game has "Uninstall…" instead, which can also remove it.
+pub(crate) fn offers_romm_remove(id: &GameId, installed: bool, viewer: bool) -> bool {
+    !viewer && crate::from_romm(id) && !(installed && crate::is_romm_pc_game(id))
 }
 
 /// Whether "Remove from library…" goes on the removed list for this copy: a

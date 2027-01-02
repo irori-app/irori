@@ -142,7 +142,7 @@ fn games_and_test_light_all_17_calibration_buttons() {
 
 #[test]
 fn every_live_controller_and_overlay_key_is_translated() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     for key in [
         "settings.controller_map.scope_games",
         "settings.controller_map.scope_calibrate",
@@ -379,7 +379,7 @@ fn arrange_pill_tops_never_overlaps_even_with_seven_pills() {
 
 #[test]
 fn confirm_picker_syncs_with_custom_diagram_remaps() {
-    use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs};
+    use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs};
 
     let base = ControllerPrefs::default();
     let base_map = ButtonMap::from_prefs(&base);

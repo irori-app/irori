@@ -2,8 +2,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, RunOptions};
-use irori_core::{AppSettings, GameInfo, GameSettings, OpContext, WineInstallation};
+use irori_core::GameInfo;
+use irori_core_io::process::{self, RunOptions};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 
 use crate::{Target, env, umu};
 
@@ -261,7 +262,7 @@ pub async fn create_standalone_prefix(
             .retain(|v| !v.key.eq_ignore_ascii_case("WINEARCH"));
         effective_settings
             .environment_options
-            .push(irori_core::settings::EnvVar {
+            .push(irori_settings_schema::settings::EnvVar {
                 key: "WINEARCH".into(),
                 value: arch.to_string(),
             });

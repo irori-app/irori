@@ -551,14 +551,14 @@ fn a_store_activity_time_comes_first() {
 fn search_index_clears_and_rebuilds_on_demand() {
     let g = game(Runner::Gog, "1", "Hollow Knight", false);
     let snap = snapshot(vec![Arc::clone(&g)]);
-    assert!(snap.search.read().is_none());
+    assert!(!snap.has_cached_search_index());
     let first = snap.search();
-    assert!(snap.search.read().is_some());
+    assert!(snap.has_cached_search_index());
     let q = Query::new("hollow").expect("non-empty query");
     assert!(first.score(0, &q, &g).is_some());
 
     snap.clear_search_index();
-    assert!(snap.search.read().is_none());
+    assert!(!snap.has_cached_search_index());
 
     let rebuilt = snap.search();
     assert!(!Arc::ptr_eq(&first, &rebuilt));
@@ -572,15 +572,15 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
     use anyhow::{Result, bail};
     use irori_core::{
         ExtraInfo, GameOverrides, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Store, UpdateRequest,
-        UserInfo, async_trait,
+        LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
     };
+    use irori_settings_schema::{LaunchRequest, OpContext};
 
     crate::tests::isolate_paths();
 
     struct StubStore(Vec<Arc<GameInfo>>);
     #[async_trait]
-    impl Store for StubStore {
+    impl Store<irori_settings_schema::GameSettings> for StubStore {
         fn runner(&self) -> Runner {
             Runner::Gog
         }
@@ -723,7 +723,7 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
 struct MultiStore(Runner, Vec<Arc<GameInfo>>);
 
 #[irori_core::async_trait]
-impl irori_core::Store for MultiStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for MultiStore {
     fn runner(&self) -> Runner {
         self.0.clone()
     }
@@ -769,7 +769,7 @@ impl irori_core::Store for MultiStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("not supported")
     }
@@ -777,14 +777,14 @@ impl irori_core::Store for MultiStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("not supported")
     }
     async fn repair(
         &self,
         _: &str,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("not supported")
     }
@@ -800,8 +800,8 @@ impl irori_core::Store for MultiStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::LaunchPlan> {
         anyhow::bail!("not supported")
     }
@@ -855,15 +855,18 @@ fn rebuild_library_keeps_store_arc_shared_under_enrichment_and_interns_tags() {
 
     // Seed all three enrichment services: steam_tags, facts, and store_facts.
     backend
+        .metadata
         .steam_tags
         .seed(620, &[1, 2], "english", &[(1, "Puzzle"), (2, "Co-op")]);
     backend
+        .metadata
         .steam_tags
         .seed(400, &[1], "english", &[(1, "Puzzle"), (2, "Co-op")]);
     backend
+        .metadata
         .facts
         .seed("legendary:Fowl", Some("2021-06-15"), Some(84));
-    backend.store_facts.seed(
+    backend.metadata.store_facts.seed(
         "steam:620",
         crate::store_facts::Learned {
             age_ratings: vec![AgeRating::new(RatingSystem::Pegi, "12", Vec::new(), None).unwrap()],
@@ -907,9 +910,15 @@ fn rebuild_library_keeps_store_arc_shared_under_enrichment_and_interns_tags() {
     assert_eq!(lib.release_date(got_epic), Some("2021-06-15"));
     assert_eq!(lib.rating(got_epic), Some(84));
     // External metadata lookups read enriched release dates on unmaterialized snapshot games.
-    assert_eq!(backend.igdb_lookup(got_epic).release_year, Some(2021));
-    assert_eq!(backend.vndb_lookup(got_epic).release_year, Some(2021));
-    assert_eq!(backend.wiki_ids(got_epic).release_year, Some(2021));
+    assert_eq!(
+        backend.metadata.igdb_lookup(got_epic).release_year,
+        Some(2021)
+    );
+    assert_eq!(
+        backend.metadata.vndb_lookup(got_epic).release_year,
+        Some(2021)
+    );
+    assert_eq!(backend.metadata.wiki_ids(got_epic).release_year, Some(2021));
     assert_eq!(crate::steam_link::release_year(&lib, got_epic), Some(2021));
     assert_eq!(lib.rating(got_a), Some(95));
     assert_eq!(lib.scores(got_a).metacritic, Some(95));
@@ -1045,6 +1054,7 @@ fn default_rating_falls_back_to_provider_scores_and_grouped_copies() {
     .unwrap();
     backend.settings.update_app(|s| s.ui.group_copies = true);
     backend
+        .metadata
         .facts
         .seed("legendary:epic-shared", Some("2023-04-21"), Some(78));
     backend.rebuild_library();

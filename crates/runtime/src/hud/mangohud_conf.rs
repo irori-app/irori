@@ -2,11 +2,11 @@
 
 use std::fmt::Write as _;
 
-use irori_core::hud::{
+use irori_settings_schema::hud::{
     DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET, sanitize_hex6,
     sanitize_hud_label, truncate_hud_label,
 };
-use irori_core::{
+use irori_settings_schema::{
     HardwareVendor, HudColorPalette, HudOrientation, HudPreset, MangoHudProfile, ThemeHudColors,
 };
 
@@ -440,20 +440,3 @@ fn runtime_block(out: &mut String, profile: &MangoHudProfile) {
 
 #[cfg(test)]
 mod tests;
-
-#[test]
-fn custom_metric_order_is_stable_and_forward_compatible() {
-    let p = MangoHudProfile {
-        gpu_stats: true,
-        cpu_stats: true,
-        fps: true,
-        resolution: true,
-        metric_order: vec![2, 9, 2, 3],
-        ..Default::default()
-    };
-    let mut text = String::new();
-    render_preset_body(&mut text, &p);
-    let offsets = ["fps\n", "resolution\n", "gpu_stats\n", "cpu_stats\n"]
-        .map(|needle| text.find(needle).unwrap());
-    assert!(offsets.is_sorted());
-}

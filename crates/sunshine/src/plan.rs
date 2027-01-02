@@ -5,7 +5,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use irori_core::{GameId, GameInfo, Runner, SunshineGames};
+use irori_core::{GameId, GameInfo, Runner};
+use irori_settings_schema::SunshineGames;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

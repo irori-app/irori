@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
-use irori_core::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
+use irori_core::cmd_spec::CancellationToken;
+use irori_settings_schema::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
 use irori_runtime::aurelia::LocatedAurelia;
 use irori_steam::SteamStore;
 use irori_steam::aurelia::AureliaClient;

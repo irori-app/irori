@@ -153,7 +153,7 @@ impl SideloadApp {
     /// The program and arguments of [`SideloadApp::command`]: the first
     /// word (with `~` expanded) and the rest. `None` without a command.
     pub fn command_line(&self) -> Option<(PathBuf, Vec<String>)> {
-        let mut words = irori_core::process::split_args(self.command.as_deref()?).into_iter();
+        let mut words = irori_core::cmd_spec::split_args(self.command.as_deref()?).into_iter();
         let program = expand_home(&words.next()?);
         Some((program, words.collect()))
     }
@@ -227,7 +227,7 @@ impl SideloadApp {
             if self.platform != SideloadPlatform::Linux || self.launch_link.is_some() {
                 bail!("Flatpak apps are supported on Linux only");
             }
-            if !irori_core::flatpak::is_valid_app_id(flatpak_id) {
+            if !irori_core_io::flatpak::is_valid_app_id(flatpak_id) {
                 bail!("\"{flatpak_id}\" is not a valid Flatpak application ID");
             }
             self.executable = None;
@@ -532,6 +532,7 @@ impl StoredApp {
             .unwrap_or_default();
         let game = GameInfo {
             runner: Some(Runner::Sideload),
+            installable: crate::catalog::is_catalog_app(&app_name),
             app_name,
             title: app.title,
             description: app.description,
@@ -551,7 +552,6 @@ impl StoredApp {
                 remote_path_hint: app.remote_path_hint,
                 ..Default::default()
             }),
-            installable: false,
             can_run_offline: app.platform != SideloadPlatform::Browser,
             folder_name,
             prefix_name,
@@ -709,7 +709,7 @@ fn check_command(command: &str) -> Result<()> {
     if has_unclosed_quote(command) {
         bail!("The command has a quote that isn't closed: {command}");
     }
-    let words = irori_core::process::split_args(command);
+    let words = irori_core::cmd_spec::split_args(command);
     let program = words
         .first()
         .filter(|p| !p.is_empty())

@@ -16,13 +16,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::{ensure_no_symlinks, relative_entry_path};
-use irori_core::install::ProgressSink;
-use irori_core::json_store;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::{
+    archive_guard::{ensure_no_symlinks, relative_entry_path},
+    json_store,
+};
 use once_cell::sync::Lazy;
 use regex::Regex;
-use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -393,9 +393,11 @@ pub struct OptiscalerConfig {
     pub anr_fg_scene_cut: Option<bool>,
 }
 
-/// Normalize the global default shortcut key from [`irori_core::OptiscalerDefaults`],
+/// Normalize the global default shortcut key from [`irori_settings_schema::OptiscalerDefaults`],
 /// returning `None` when unset or `"auto"` (meaning OptiScaler's default Insert key).
-pub fn default_shortcut_from(defaults: &irori_core::OptiscalerDefaults) -> Option<String> {
+pub fn default_shortcut_from(
+    defaults: &irori_settings_schema::OptiscalerDefaults,
+) -> Option<String> {
     let trimmed = defaults.shortcut_key.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(crate::optiscaler_keys::SHORTCUT_AUTO) {
         return None;
@@ -732,7 +734,7 @@ fn parse_release_response(
     kind: AssetKind,
     endpoints: &OptiscalerEndpoints,
 ) -> Result<OptiscalerRelease> {
-    let value: Value = irori_core::json_store::from_str(body)
+    let value: Value = irori_core_io::json_store::from_str(body)
         .with_context(|| format!("{} release response is not valid JSON", kind.label()))?;
     let parsed = match &value {
         Value::Array(items) => items
@@ -834,120 +836,57 @@ async fn fetch_cached_github_json(
         return Ok(entry.body.clone());
     }
 
-    let github = irori_core::github_releases::is_github(url);
+    let github = irori_core_io::github_releases::is_github(url);
     let cache_key = format!("optiscaler:{what}");
     let check = if force_refresh {
-        irori_core::github_releases::CheckKind::Manual
+        irori_core_io::github_releases::CheckKind::Manual
     } else {
-        irori_core::github_releases::CheckKind::Automatic
+        irori_core_io::github_releases::CheckKind::Automatic
+    };
+    let (state_path, feed) = if github {
+        (
+            irori_core_io::github_releases::state_file(),
+            irori_core_io::github_releases::feed_url(url),
+        )
+    } else {
+        (cache_path.with_extension("guard.json"), None)
     };
 
     let fetched = async {
-        // When a cached body exists on GitHub, pre-check the uncounted Atom
-        // feed first so unchanged repositories consume zero API quota.
-        let mut feed_fp = None;
-        if github
-            && cached.is_some()
-            && let Some(feed) = irori_core::github_releases::feed_url(url)
-            && let Ok(resp) = irori_core::http::client()
-                .get(&feed)
-                .header("Accept", "application/atom+xml, application/xml, text/xml")
-                .send()
-                .await
-            && resp.status().is_success()
-            && let Ok(xml) = resp.text().await
+        match irori_core_io::github_releases::fetch_guarded_json_with(
+            url,
+            feed.as_deref(),
+            &cache_key,
+            cached.is_some(),
+            check,
+            &state_path,
+            None,
+            github,
+        )
+        .await
+        .with_context(|| format!("Could not check {what} releases"))?
         {
-            feed_fp = irori_core::github_releases::feed_fingerprint(&xml);
-            if feed_fp.is_some()
-                && irori_core::github_releases::read_state()
-                    .feeds
-                    .get(&cache_key)
-                    == feed_fp.as_ref()
-                && let Some(mut entry) = cached.clone()
-            {
+            irori_core_io::github_releases::GuardedFetch::Unchanged => {
+                let mut entry = cached
+                    .clone()
+                    .with_context(|| format!("Missing cached {what} release metadata"))?;
                 entry.fetched_at_unix = now;
-                return Ok(entry);
+                Ok(entry)
+            }
+            irori_core_io::github_releases::GuardedFetch::NotFound => {
+                bail!("GitHub returned HTTP 404 for {what}")
+            }
+            irori_core_io::github_releases::GuardedFetch::Updated(body) => {
+                // Validate JSON syntax before overwriting cache.
+                irori_core_io::json_store::from_str::<Value>(&body)
+                    .with_context(|| format!("GitHub returned invalid JSON for {what}"))?;
+                Ok(CachedResponse {
+                    fetched_at_unix: now,
+                    etag: None,
+                    body,
+                })
             }
         }
-
-        if github {
-            irori_core::github_releases::check_budget(check)?;
-        }
-
-        let mut req = irori_core::http::client()
-            .get(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28");
-        req = irori_core::github_releases::attach_github_auth(req, url);
-        if let Some(etag) = cached.as_ref().and_then(|c| c.etag.as_deref()) {
-            req = req.header("If-None-Match", etag);
-        }
-
-        let resp = req
-            .send()
-            .await
-            .with_context(|| format!("Could not reach GitHub for {what}"))?;
-        let status = resp.status();
-        let refused = if github {
-            irori_core::github_releases::record_response(resp.headers(), status.as_u16(), now)
-        } else {
-            None
-        };
-        let new_etag = resp
-            .headers()
-            .get(reqwest::header::ETAG)
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from);
-
-        if status == StatusCode::NOT_MODIFIED
-            && let Some(mut entry) = cached.clone()
-        {
-            if github && let Some(fp) = feed_fp {
-                irori_core::github_releases::update_state(|s| {
-                    s.feeds.insert(cache_key.clone(), fp);
-                });
-            }
-            entry.fetched_at_unix = now;
-            if new_etag.is_some() {
-                entry.etag = new_etag;
-            }
-            return Ok(entry);
-        }
-
-        if !status.is_success() {
-            if github && status == StatusCode::UNAUTHORIZED {
-                return Err(anyhow::Error::new(
-                    irori_core::github_releases::InvalidToken,
-                ));
-            }
-            if let Some(limited) = refused {
-                return Err(anyhow::Error::new(limited))
-                    .with_context(|| format!("Could not check {what} releases"));
-            }
-            bail!("GitHub returned HTTP {} for {what}", status.as_u16());
-        }
-
-        let body = resp
-            .text()
-            .await
-            .with_context(|| format!("Could not read GitHub response for {what}"))?;
-        // Validate JSON syntax before overwriting cache.
-        irori_core::json_store::from_str::<Value>(&body)
-            .with_context(|| format!("GitHub returned invalid JSON for {what}"))?;
-
-        if github && let Some(fp) = feed_fp {
-            irori_core::github_releases::update_state(|s| {
-                s.feeds.insert(cache_key.clone(), fp);
-            });
-        }
-
-        Ok(CachedResponse {
-            fetched_at_unix: now,
-            etag: new_etag,
-            body,
-        })
     }
     .await;
 
@@ -1300,7 +1239,7 @@ impl StagingDir {
 
 impl Drop for StagingDir {
     fn drop(&mut self) {
-        let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
     }
 }
 

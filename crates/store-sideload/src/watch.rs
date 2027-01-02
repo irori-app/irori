@@ -4,9 +4,9 @@
 //!
 //! - On native Linux: scans `/proc` incrementally (inspecting only newly
 //!   discovered PIDs), caches matched PIDs, and blocks in the kernel via
-//!   `pidfd_open(2)` + `poll(2)` (`irori_core::process::wait_pids_exit`).
+//!   `pidfd_open(2)` + `poll(2)` (`irori_core_io::process::wait_pids_exit`).
 //! - Inside Irori's Flatpak sandbox: queries and signals host processes via
-//!   `irori_core::host::{processes, signal}`, probing previously matched PIDs
+//!   `irori_core_io::host::{processes, signal}`, probing previously matched PIDs
 //!   before falling back to a full scan.
 //! - On Windows and macOS: reuses a single `sysinfo::System` instance across
 //!   probes.
@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use irori_core::GameWatch;
-use irori_core::host::{self, HostProcess};
+use irori_core_io::host::{self, HostProcess};
 use parking_lot::Mutex;
 
 /// Minimum trimmed character count required for a process match query.
@@ -44,9 +44,9 @@ impl WatchTarget {
     ) -> bool {
         match self {
             WatchTarget::Folder(folder) => {
-                irori_core::process::runs_from(folder, exe, &[])
-                    || irori_core::process::runs_from(folder, cwd, &[])
-                    || irori_core::process::runs_from(folder, None, cmd)
+                irori_core_io::process::runs_from(folder, exe, &[])
+                    || irori_core_io::process::runs_from(folder, cwd, &[])
+                    || irori_core_io::process::runs_from(folder, None, cmd)
             }
             WatchTarget::Process(query) => matches_process_query(query, comm, exe, cmd),
         }
@@ -57,7 +57,7 @@ impl WatchTarget {
         let exe = args.first().map(Path::new);
         let comm = exe.and_then(|p| p.file_name()).and_then(|n| n.to_str());
         match self {
-            WatchTarget::Folder(folder) => irori_core::process::runs_from(
+            WatchTarget::Folder(folder) => irori_core_io::process::runs_from(
                 folder,
                 exe,
                 std::slice::from_ref(&process.command_line),
@@ -280,7 +280,7 @@ impl SessionWatch {
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
-                let exe = irori_core::process::resolve_process_exe(pid, p.exe());
+                let exe = irori_core_io::process::resolve_process_exe(pid, p.exe());
                 let comm = p.name().to_str();
                 self.target
                     .matches_local(comm, exe.as_deref(), p.cwd(), &cmd)
@@ -319,7 +319,7 @@ impl GameWatch for SessionWatch {
         #[cfg(unix)]
         {
             for pid in pids {
-                irori_core::process::kill_group(pid, force);
+                irori_core_io::process::kill_group(pid, force);
             }
         }
         #[cfg(not(unix))]
@@ -364,7 +364,7 @@ impl GameWatch for SessionWatch {
             if pids.is_empty() {
                 return false;
             }
-            irori_core::process::wait_pids_exit(&pids, _timeout)
+            irori_core_io::process::wait_pids_exit(&pids, _timeout)
         }
         #[cfg(not(target_os = "linux"))]
         {

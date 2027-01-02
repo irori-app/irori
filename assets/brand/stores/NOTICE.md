@@ -30,10 +30,11 @@ theme's text colour), at the size of an icon.
 | `heroicgameslauncher.svg` | Heroic Games Launcher | https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher | none listed |
 | `thunderstore.svg` | Thunderstore | https://github.com/thunderstore-io/brand-guidelines/blob/7b5d4b62ca192a61b8ce5842cd8f5ad1f24ffcfd/assets/logo/thunderstore-logomark-black.svg | https://github.com/thunderstore-io/brand-guidelines |
 | `gamebanana.svg` | GameBanana | https://gamebanana.com/tools/3474 | none listed |
+| `igdb.svg` | IGDB | https://commons.wikimedia.org/wiki/File:IGDB_logo.svg | none listed |
 
 ### Upstream project marks (not in Simple Icons)
 
-The following marks come directly from their open-source launcher repositories and are normalized to a plain single-colour `viewBox="0 0 24 24"` SVG so they render in the active theme's text colour:
+The following marks come from the projects' own repositories or websites and are normalized to a plain single-colour `viewBox="0 0 24 24"` SVG so they render in the active theme's text colour:
 
 | File | Brand | Upstream source |
 | --- | --- | --- |
@@ -44,11 +45,14 @@ The following marks come directly from their open-source launcher repositories a
 | `nexusmods.svg` | Nexus Mods | https://github.com/Nexus-Mods/NexusMods.App/blob/main/src/NexusMods.App.UI/Assets/nexus-logo.svg (normalized monochrome four-arrow mark scaled to `viewBox="0 0 24 24"`) |
 | `scummvm.svg` | ScummVM | https://github.com/scummvm/scummvm/blob/master/icons/scummvm.svg (GPL-3.0-or-later; foreground "S" glyph normalized to a single-colour `viewBox="0 0 24 24"` silhouette) |
 | `taptap.svg` | TapTap | https://www.taptap.io/about-us/brand-resources (monochrome geometric "Tap" wordmark fitted to `viewBox="0 0 24 24"`) |
+| `zoomplatform.svg` | ZOOM Platform | https://www.zoom-platform.com/images/logos/ZoomZGrey.svg (the "Z" without its square, scaled to the grid) |
+| `launchbox.svg` | LaunchBox | https://www.launchbox-app.com (cube from the site header; facet colours became opacities and the outline became gaps) |
+| `steamgriddb.svg` | SteamGridDB | https://www.steamgriddb.com/static/img/logo-512.png (the four cards redrawn from their measured positions; colours became opacities) |
+| `screenscraper.svg` | ScreenScraper | https://www.screenscraper.fr/favicon.ico (ring and arrows traced, since the site only publishes small bitmaps) |
 
 Not here because the current Simple Icons release no longer carries them (removed at the
-brand owner's request) or never did: Xbox, Amazon / Prime Gaming, ZOOM Platform (Simple
-Icons' "Zoom" is the video-call service, a different brand), and the other emulators.
-Irori names those with text.
+brand owner's request) or never did: Xbox, Amazon / Prime Gaming, and the other emulators.
+Irori names those with text. Simple Icons' "Zoom" is the video-call service, not ZOOM Platform.
 
 To update: download the `simple-icons` package from npm or the official
 `simple-icons/simple-icons` repository only, check that each slug is still in its

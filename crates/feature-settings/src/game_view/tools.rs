@@ -9,10 +9,10 @@ use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
     rems,
 };
-use irori_core::process::CancellationToken;
-use irori_core::{InstallPlatform, OpContext};
+use irori_core::{CancellationToken, InstallPlatform};
 use irori_runtime::{DxTool, Target};
 use irori_services::games::PrefixComponents as _;
+use irori_settings_schema::OpContext;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 

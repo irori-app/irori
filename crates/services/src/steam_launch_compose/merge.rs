@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use irori_core::GameSettings;
+use irori_settings_schema::GameSettings;
 
 use super::{SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchFeature, format_env_token};
 

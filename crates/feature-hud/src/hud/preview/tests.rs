@@ -8,7 +8,7 @@ fn preview_cache_reflects_fps_limit_superscript_units_and_metrics() {
         fps_limit: Some(0),
         ..Default::default()
     };
-    let theme = irori_core::ThemeHudColors::default();
+    let theme = irori_settings_schema::ThemeHudColors::default();
     let cache = build_cache(
         HudBackend::MangoHud,
         &profile,
@@ -59,16 +59,17 @@ fn preview_cache_reflects_fps_limit_superscript_units_and_metrics() {
 
 #[test]
 fn preview_reports_empty_when_every_metric_is_off() {
-    let mut profile = MangoHudProfile::from_preset(irori_core::HudPreset::BalancedGaming);
+    let mut profile =
+        MangoHudProfile::from_preset(irori_settings_schema::HudPreset::BalancedGaming);
     let base = profile.custom_snapshot();
-    let snapshot = irori_core::CustomPresetSnapshot {
+    let snapshot = irori_settings_schema::CustomPresetSnapshot {
         orientation: base.orientation,
         hud_compact: base.hud_compact,
         ..Default::default()
     };
     profile.restore_custom_snapshot(&snapshot);
     profile.fps_use_label = true;
-    let theme = irori_core::ThemeHudColors::default();
+    let theme = irori_settings_schema::ThemeHudColors::default();
     let cache = build_cache(
         HudBackend::MangoHud,
         &profile,
@@ -91,7 +92,8 @@ fn preview_reports_empty_when_every_metric_is_off() {
 
 #[test]
 fn preview_places_vram_temp_and_mem_clock_on_vram_block() {
-    let mut profile = MangoHudProfile::from_preset(irori_core::HudPreset::BalancedGaming);
+    let mut profile =
+        MangoHudProfile::from_preset(irori_settings_schema::HudPreset::BalancedGaming);
     profile.vram = true;
     profile.gpu_mem_temp = true;
     profile.gpu_mem_clock = true;
@@ -100,7 +102,7 @@ fn preview_places_vram_temp_and_mem_clock_on_vram_block() {
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
-        &irori_core::ThemeHudColors::default(),
+        &irori_settings_schema::ThemeHudColors::default(),
     );
     let idx = cache
         .grid_rows
@@ -129,7 +131,7 @@ fn preview_clamps_font_scale_for_live_display() {
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
-        &irori_core::ThemeHudColors::default(),
+        &irori_settings_schema::ThemeHudColors::default(),
     );
     assert!((small.font_scale - 0.68).abs() < 1e-4);
 
@@ -139,7 +141,7 @@ fn preview_clamps_font_scale_for_live_display() {
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
-        &irori_core::ThemeHudColors::default(),
+        &irori_settings_schema::ThemeHudColors::default(),
     );
     assert!((medium.font_scale - 1.4).abs() < 1e-4);
 
@@ -149,7 +151,7 @@ fn preview_clamps_font_scale_for_live_display() {
         &profile,
         &MetalHudSettings::default(),
         &LinuxHudEnv::default(),
-        &irori_core::ThemeHudColors::default(),
+        &irori_settings_schema::ThemeHudColors::default(),
     );
     assert!((large.font_scale - 1.55).abs() < 1e-4);
 }

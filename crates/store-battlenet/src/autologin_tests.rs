@@ -12,10 +12,10 @@ use irori_battlenet_api::bgs::BGS_SUBPROTOCOL;
 use irori_battlenet_api::bgs::mock::{MockBgsBehavior, MockBgsServer};
 use irori_battlenet_api::game_token::SERVICES_SIGN_IN_URL;
 use irori_core::{
-    AppSettings, Event, EventBus, GameSettings, HostPlatform, InstallPlatform, LaunchEnvironment,
-    LaunchRequest, LoginApproval, LoginFlow, OpContext, Runner, SessionExpired, SettingsFn,
-    Store as _, WineKind, WineLaunch,
+    Event, EventBus, HostPlatform, InstallPlatform, LaunchEnvironment, LoginApproval, LoginFlow,
+    Runner, SessionExpired, Store as _, WineKind, WineLaunch,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;

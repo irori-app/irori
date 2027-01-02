@@ -7,7 +7,7 @@ use std::io::{self, Read as _};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
+use irori_core_io::archive_guard;
 use tokio_util::sync::CancellationToken;
 
 use super::{

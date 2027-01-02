@@ -6,9 +6,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::store_helpers;
-use irori_core::util::format_bytes;
-use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo, json_store};
+use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo, util::format_bytes};
+use irori_core_io::{json_store, store_helpers};
 use irori_itch_api::{OwnedKey, User};
 use serde::{Deserialize, Serialize};
 

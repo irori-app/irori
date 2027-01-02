@@ -4,7 +4,7 @@ use gpui_kit::{
     AnyElement, Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
     rems,
 };
-use irori_core::{HudBackend, MangoHudProfile};
+use irori_settings_schema::{HudBackend, MangoHudProfile};
 use irori_ui::components::{CapsuleBtn, divided_stack};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;

@@ -17,6 +17,8 @@ pub struct Layout {
     pub data: PathBuf,
     /// Optional RecompLauncher catalog URL override for tests.
     pub catalog_url: Option<String>,
+    /// Optional RecompLauncher weekly trending URL override for tests (`Some("")` disables).
+    pub trending_url: Option<String>,
     /// Optional Quiver API base URL override for tests (`Some("")` disables Quiver).
     pub quiver_api_url: Option<String>,
     /// Optional GitHub API base override (e.g. `http://127.0.0.1:PORT`) for tests.
@@ -33,6 +35,7 @@ impl Layout {
             cache: paths.store_cache_dir(&Runner::Recomp),
             data: paths.data.join("recomp-data"),
             catalog_url: None,
+            trending_url: None,
             quiver_api_url: None,
             github_api_base: None,
             external_launcher_dirs: None,
@@ -48,7 +51,7 @@ impl Layout {
     }
 
     pub fn manifest_file(&self, app: &str) -> PathBuf {
-        irori_core::store_helpers::sanitized_file(&self.config.join("manifests"), app, "json")
+        irori_core_io::store_helpers::sanitized_file(&self.config.join("manifests"), app, "json")
     }
 
     pub fn catalog_file(&self) -> PathBuf {
@@ -57,6 +60,14 @@ impl Layout {
 
     pub fn catalog_tag_file(&self) -> PathBuf {
         self.cache.join("catalog.tag.json")
+    }
+
+    pub fn trending_file(&self) -> PathBuf {
+        self.cache.join("trending.json")
+    }
+
+    pub fn trending_tag_file(&self) -> PathBuf {
+        self.cache.join("trending.tag.json")
     }
 
     pub fn quiver_catalog_file(&self) -> PathBuf {
@@ -284,12 +295,12 @@ impl InstalledRecord {
     }
 
     pub fn resolve(&self, rel: &str) -> PathBuf {
-        irori_core::store_helpers::resolve_in_install(&self.install_path, rel)
+        irori_core_io::store_helpers::resolve_in_install(&self.install_path, rel)
             .unwrap_or_else(|| Path::new(&self.install_path).join(rel))
     }
 
     pub fn executable_path(&self) -> Option<PathBuf> {
-        irori_core::store_helpers::resolve_in_install(&self.install_path, &self.executable)
+        irori_core_io::store_helpers::resolve_in_install(&self.install_path, &self.executable)
     }
 
     pub fn needs_handoff(&self) -> bool {

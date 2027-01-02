@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, SharedString, Styled as _, Window, div,
 };
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_services_prefixes::{PrefixDetail, PrefixServiceExt as _};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;

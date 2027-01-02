@@ -4,8 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Days, NaiveDate};
-use irori_core::GameId;
-use irori_core::game::PlaytimeRecord;
+use irori_core::{GameId, game::PlaytimeRecord};
 
 use super::model::{History, change_percent, current_streak, game_id, longest_streak};
 use super::period::{Period, Span, Unit};

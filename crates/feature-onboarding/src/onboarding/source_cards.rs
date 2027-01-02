@@ -27,7 +27,7 @@ use super::{
 };
 use crate::common::{PILL, backend_op, title_sm};
 use irori_ui::hooks::open_login_dialog;
-use irori_ui::store_cards::{StoreCard, set_store_enabled, store_icon};
+use irori_ui_dialogs::store_cards::{StoreCard, set_store_enabled, store_icon};
 
 pub(super) fn section_heading(label: SharedString, cx: &App) -> Div {
     div()
@@ -177,7 +177,7 @@ fn launcher_detail_text(launcher: Launcher, state: &ImportState) -> SharedString
             }
         }
         ImportState::Done(ImportOutcome::Launcher(summary)) => {
-            let lines = irori_ui::lutris_summary::summary_lines(summary);
+            let lines = irori_ui_dialogs::lutris_summary::summary_lines(summary);
             if lines.is_empty() {
                 t_args(
                     "manage.onboarding.launcher.done",
@@ -326,7 +326,7 @@ pub(super) fn render_xbox_local_card(
         )
         .debug_selector(move || btn_id.into())
         .on_click(|_, _, cx| {
-            irori_ui::store_cards::ensure_third_party_launchers_enabled(cx);
+            irori_ui_dialogs::store_cards::ensure_third_party_launchers_enabled(cx);
             if let Some(store) = irori_ui::store_ports::launchers_port(cx) {
                 irori_ui::run(cx, async move { store.refresh(false).await }).detach();
             }

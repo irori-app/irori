@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, OpContext};
+use irori_core::Event;
+use irori_core_io::github_releases::CheckKind;
 use irori_engines::bios::{self, BiosIndex, SystemBios};
 use irori_engines::custom::CustomEngine;
 use irori_engines::releases::{self, Release};
@@ -21,6 +22,7 @@ use irori_engines::{
     CatalogOrigin, EngineManifest, EngineRef, Host, Installation, ReleaseChannel, discovery,
     flatpak, install, retroarch,
 };
+use irori_settings_schema::OpContext;
 
 use crate::Backend;
 
@@ -171,20 +173,20 @@ impl Backend {
     /// Downloadable versions of `engine`, newest first.
     pub async fn engine_releases(&self, engine: &str, refresh: bool) -> Result<Vec<Release>> {
         let check = if refresh {
-            irori_core::github_releases::CheckKind::Manual
+            irori_core_io::github_releases::CheckKind::Manual
         } else {
-            irori_core::github_releases::CheckKind::Automatic
+            irori_core_io::github_releases::CheckKind::Automatic
         };
         self.engine_releases_with_kind(engine, refresh, check).await
     }
 
-    /// Downloadable versions of `engine`, with an explicit [`irori_core::github_releases::CheckKind`] for
+    /// Downloadable versions of `engine`, with an explicit [`CheckKind`] for
     /// GitHub's shared API rate-limit budget.
     pub(crate) async fn engine_releases_with_kind(
         &self,
         engine: &str,
         refresh: bool,
-        check: irori_core::github_releases::CheckKind,
+        check: CheckKind,
     ) -> Result<Vec<Release>> {
         let manifest = irori_engines::engine(engine).context("unknown emulator")?;
         let id = engine.to_string();
@@ -202,8 +204,10 @@ impl Backend {
 
     /// Load pre-resolved downloadable releases for every engine supported on
     /// this host using a single conditional fetch of `releases-index.v2.json`.
-    /// Falls back to direct per-engine forge fetches on manual `refresh`,
-    /// user channel overrides, subscribed/custom manifests, or local overrides.
+    /// Uninstalled official engines stay on the refreshed index even on manual
+    /// `refresh` (0 GitHub API calls), while installed engines, channel
+    /// overrides, subscribed/custom manifests, and local overrides revalidate
+    /// directly on `refresh` via Atom feed and ETag.
     pub async fn all_engine_releases(&self, refresh: bool) -> HashMap<String, Vec<Release>> {
         let host = Host::current();
         let allow_network = !self.isolated && self.is_online();
@@ -229,18 +233,25 @@ impl Backend {
         {
             let channel_override = state.channel_overrides.get(&m.id).copied();
             let origin = irori_engines::engine_origin(&m.id);
-            let needs_direct = refresh
-                || channel_override.is_some()
-                || irori_engines::catalog::has_user_override(&m.id)
-                || origin != CatalogOrigin::Official;
+            let installed = state.managed.get(&m.id).is_some_and(|v| !v.is_empty())
+                || state.external_portables.contains_key(&m.id);
+            let can_use_index = channel_override.is_none()
+                && !irori_engines::catalog::has_user_override(&m.id)
+                && origin == CatalogOrigin::Official
+                && !(refresh && installed);
+            if can_use_index
+                && let Some(list) = index.as_ref().and_then(|idx| idx.releases_for(&m.id, host))
+            {
+                out.insert(m.id.clone(), list.to_vec());
+                continue;
+            }
+            let needs_direct = !can_use_index || refresh;
             if allow_network
                 && needs_direct
                 && let Ok(list) = self.engine_releases(&m.id, refresh).await
             {
                 out.insert(m.id.clone(), list);
-                continue;
-            }
-            if channel_override.is_none()
+            } else if channel_override.is_none()
                 && let Some(list) = index.as_ref().and_then(|idx| idx.releases_for(&m.id, host))
             {
                 out.insert(m.id.clone(), list.to_vec());
@@ -288,11 +299,7 @@ impl Backend {
         let release = match release {
             Some(r) => r,
             None => self
-                .engine_releases_with_kind(
-                    engine,
-                    false,
-                    irori_core::github_releases::CheckKind::Manual,
-                )
+                .engine_releases_with_kind(engine, false, CheckKind::Manual)
                 .await?
                 .into_iter()
                 .next()
@@ -431,7 +438,7 @@ impl Backend {
         let log = irori_core::Paths::get()
             .logs_dir()
             .join(format!("engine-{}.log", manifest.id));
-        let mut child = irori_core::process::spawn(&spec, Some(&log))
+        let mut child = irori_core_io::process::spawn(&spec, Some(&log))
             .with_context(|| format!("starting {}", manifest.name))?;
         match tokio::time::timeout(OPEN_GRACE, child.wait()).await {
             Ok(Ok(status)) if !status.success() => anyhow::bail!(
@@ -587,7 +594,7 @@ impl Backend {
             .filter(|k| !before.contains(k))
             .collect();
         if !new_keys.is_empty() {
-            self.enqueue_auto_artwork_fill(new_keys);
+            self.metadata.enqueue_auto_artwork_fill(new_keys);
         }
         Ok(())
     }

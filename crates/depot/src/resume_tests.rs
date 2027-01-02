@@ -10,11 +10,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::test_server::{Resp, TestServer, serve_bytes};
 use crate::{
     Algorithm, CancellationToken, Chunk, Codec, Digest, FileEntry, Finished, Job, Options, Part,
     Progress, ProgressFn, Signer, UrlSigner, download, ignore_progress, path,
 };
+use irori_test_server::{Resp, TestServer, serve_bytes};
 
 fn sha256(data: &[u8]) -> Digest {
     use sha2::Digest as _;

@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
 #[cfg(not(windows))]
 use once_cell::sync::Lazy;
 #[cfg(not(windows))]
@@ -218,7 +219,8 @@ fn cli_player() -> Option<&'static Path> {
 
 #[cfg(not(windows))]
 async fn play_file(path: &Path) {
-    use irori_core::process::{self, CommandSpec, RunOptions};
+    use irori_core::cmd_spec::CommandSpec;
+    use irori_core_io::process::{self, RunOptions};
     let Some(program) = cli_player() else {
         return;
     };

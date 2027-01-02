@@ -1000,7 +1000,7 @@ fn parse_manifest_info(v: &Value) -> Result<ManifestInfo> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

@@ -13,7 +13,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Window, div,
 };
-use irori_core::{EnvVar, WineInstallation};
+use irori_settings_schema::{EnvVar, WineInstallation};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::launchers::LauncherKind as Launcher;
@@ -139,7 +139,7 @@ impl LauncherWine {
 
 /// `KEY=value` words of the variables field; other words are left out.
 pub(crate) fn parse_variables(text: &str) -> Vec<EnvVar> {
-    irori_core::process::split_args(text)
+    irori_core::cmd_spec::split_args(text)
         .into_iter()
         .filter_map(|w| {
             let (key, value) = w.split_once('=')?;
@@ -163,7 +163,7 @@ pub(crate) fn format_variables(variables: &[EnvVar]) -> String {
                 "{}={}",
                 v.key,
                 if v.value.is_empty() || v.value.contains(char::is_whitespace) {
-                    irori_core::process::shell_quote(&v.value)
+                    irori_core::cmd_spec::shell_quote(&v.value)
                 } else {
                     v.value.clone()
                 }

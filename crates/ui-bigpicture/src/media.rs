@@ -4,6 +4,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Hsla, Img, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
@@ -35,11 +36,11 @@ pub fn spawn_media_cmd(cmd: MediaCmd, cx: &App) {
     let b = irori_ui::backend(cx);
     irori_ui::run(cx, async move {
         match cmd {
-            MediaCmd::PlayPause => b.now_playing_play_pause().await,
-            MediaCmd::Next => b.now_playing_next().await,
-            MediaCmd::Prev => b.now_playing_previous().await,
-            MediaCmd::StepVol(delta) => b.now_playing_step_volume(delta).await,
-            MediaCmd::LaunchYtm => b.launch_ytm_rs().await,
+            MediaCmd::PlayPause => b.hw.now_playing_play_pause().await,
+            MediaCmd::Next => b.hw.now_playing_next().await,
+            MediaCmd::Prev => b.hw.now_playing_previous().await,
+            MediaCmd::StepVol(delta) => b.hw.now_playing_step_volume(delta).await,
+            MediaCmd::LaunchYtm => b.hw.launch_ytm_rs().await,
         }
     })
     .detach();
@@ -126,7 +127,7 @@ pub fn cycle_bp_media_player(cx: &mut App) {
         ambient_media::set_prefers_external(!prefer, cx);
         return;
     }
-    irori_ui::backend(cx).now_playing_cycle_player();
+    irori_ui::backend(cx).hw.now_playing_cycle_player();
 }
 
 /// Dispatch a transport command (`PlayPause`, `Next`, `Prev`, `StepVol`) to
@@ -184,13 +185,23 @@ pub fn ambient_subtitle(kind: &MusicSourceKind) -> SharedString {
     })
 }
 
-/// Unified compact top-bar media pill: clicking the body invokes `on_open_audio`;
+/// Name of what plays, as the top-bar pill shows it.
+pub fn top_media_label(cx: &App) -> Option<SharedString> {
+    Some(match active_bp_media(cx)? {
+        BpMediaSource::External(player) => player_title(&player).into(),
+        BpMediaSource::Ambient(info) => info.label.to_string().into(),
+    })
+}
+
+/// Unified compact top-bar media pill (`show_label` off leaves the art and
+/// the button): clicking the body invokes `on_open_audio`;
 /// clicking the Play/Pause icon toggles playback directly; scrolling adjusts
 /// volume for the active source.
 pub fn render_top_media_pill(
     c: Colors,
     capsule_bg: Hsla,
     capsule_border: Hsla,
+    show_label: bool,
     on_open_audio: RowClickFn,
     cx: &mut App,
 ) -> Option<AnyElement> {
@@ -219,8 +230,8 @@ pub fn render_top_media_pill(
             .aria_label(label.clone())
             .w_auto()
             .flex_shrink_0()
-            .h(rems(2.1))
-            .max_w(rems(12.5))
+            .h(rems(crate::top_bar::ITEM_H))
+            .max_w(rems(crate::top_bar::MEDIA_MAX))
             .pl_1()
             .pr_1p5()
             .gap_1p5()
@@ -240,9 +251,11 @@ pub fn render_top_media_pill(
                     c.primary.opacity(0.16),
                     rems(999.0),
                 )
-                .size(rems(1.45)),
+                .size(rems(1.6)),
             )
-            .child(div().min_w_0().truncate().child(label))
+            .when(show_label, |d| {
+                d.child(div().min_w_0().truncate().child(label))
+            })
             .child(
                 h_flex()
                     .id("bp-top-media-toggle")

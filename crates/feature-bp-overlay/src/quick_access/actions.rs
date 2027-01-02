@@ -435,7 +435,7 @@ impl QuickAccessDrawer {
             }
             QuickRow::DisconnectController(addr, _) => {
                 let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.disconnect_bluetooth(&addr).await }).detach();
+                irori_ui::run(cx, async move { b.hw.disconnect_bluetooth(&addr).await }).detach();
             }
             QuickRow::AudioOutput => {
                 self.host
@@ -665,8 +665,8 @@ impl QuickAccessDrawer {
                     let profiles = &models(cx).settings.read(cx).app.controller.game_profiles;
                     let mut choices = vec![
                         String::new(),
-                        irori_core::controller_prefs::GAME_PROFILE_OFF.to_owned(),
-                        irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID.to_owned(),
+                        irori_settings_schema::controller_prefs::GAME_PROFILE_OFF.to_owned(),
+                        irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID.to_owned(),
                     ];
                     choices.extend(profiles.iter().map(|p| p.id.clone()));
                     let cur = gs.controller_profile.trim().to_owned();

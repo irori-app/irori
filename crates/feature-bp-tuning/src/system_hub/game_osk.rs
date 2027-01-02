@@ -135,7 +135,7 @@ impl BpTuningView {
         let b_task = b.clone();
         irori_ui::run(cx, async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            if let Err(err) = b_task.inject_game_key(key).await {
+            if let Err(err) = b_task.hw.inject_game_key(key).await {
                 tracing::debug!("injecting single game key failed: {err:#}");
             }
             Ok::<_, anyhow::Error>(())
@@ -169,11 +169,11 @@ impl BpTuningView {
         irori_ui::run(cx, async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
             if !text.is_empty()
-                && let Err(err) = b_task.inject_game_key(InjectedKey::Text(text)).await
+                && let Err(err) = b_task.hw.inject_game_key(InjectedKey::Text(text)).await
             {
                 tracing::debug!("injecting game OSK text failed: {err:#}");
             }
-            if press_enter && let Err(err) = b_task.inject_game_key(InjectedKey::Enter).await {
+            if press_enter && let Err(err) = b_task.hw.inject_game_key(InjectedKey::Enter).await {
                 tracing::debug!("injecting game OSK Enter failed: {err:#}");
             }
             Ok::<_, anyhow::Error>(())

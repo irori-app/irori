@@ -565,11 +565,11 @@ fn wine_spec_propagates_umu_identity_and_respects_user_overrides() {
     // User environment_options take precedence over resolved umu identity.
     let custom = GameSettings {
         environment_options: vec![
-            irori_core::EnvVar {
+            irori_settings_schema::EnvVar {
                 key: "GAMEID".into(),
                 value: "umu-0".into(),
             },
-            irori_core::EnvVar {
+            irori_settings_schema::EnvVar {
                 key: "STORE".into(),
                 value: "gog".into(),
             },
@@ -743,7 +743,7 @@ fn repair_relocated_prefix_links_fixes_pfx_drive_c_and_user_folders() {
     let prev = vec![old_home.to_string_lossy().into_owned()];
     let cur = new_home.to_string_lossy().into_owned();
     super::relocate::repair_prefix_links_with(&prefix, |p| {
-        irori_core::relocation::remap_home_path_with(p, &prev, &cur, false)
+        irori_core_io::relocation::remap_home_path_with(p, &prev, &cur, false)
     });
 
     assert_eq!(

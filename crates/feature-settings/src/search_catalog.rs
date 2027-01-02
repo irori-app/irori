@@ -5,6 +5,7 @@ use gpui_kit::{App, Window};
 pub use irori_settings_registry::catalog::*;
 use irori_settings_registry::preview::synthetic_toggle_state;
 pub use irori_settings_registry::preview::{current_value_preview, toggle_state};
+use irori_settings_schema::{GlobalHudMode, HudBackend};
 use irori_ui::backend;
 use serde_json::Value;
 
@@ -21,11 +22,11 @@ pub fn toggle_app_setting(path: &str, window: &mut Window, cx: &mut App) -> Opti
             SYSTEM_ACCENT_PATH => s.ui.system_accent = next,
             HUD_ENABLED_PATH => {
                 if next {
-                    s.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+                    s.hud.mode = GlobalHudMode::IroriProfile;
                 } else {
-                    s.hud.mode = irori_core::GlobalHudMode::Off;
+                    s.hud.mode = GlobalHudMode::Off;
                     s.game.show_mangohud = false;
-                    if irori_core::HudBackend::current() == irori_core::HudBackend::MetalHud {
+                    if HudBackend::current() == HudBackend::MetalHud {
                         s.game.show_fps = false;
                     }
                 }

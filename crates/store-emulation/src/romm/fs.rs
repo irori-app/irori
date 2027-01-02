@@ -5,14 +5,14 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{
-    AppSettings, InstallProgress, OpContext, Outcome, archive_guard, fs_guard, json_store,
-};
+use irori_core::{InstallProgress, Outcome};
+use irori_core_io::{archive_guard, fs_guard, json_store};
 use irori_depot::archive::{
     self, ArchiveFormat, ExtractLimits, ExtractOptions, ExtractOutcome, SymlinkPolicy,
 };
 use irori_engines::systems;
 use irori_romm_api::{Rom, RomFile};
+use irori_settings_schema::{AppSettings, OpContext};
 
 use crate::{RomEntry, scan};
 
@@ -76,20 +76,36 @@ pub(crate) fn extract_zip_into_staging(
     ctx: &OpContext,
 ) -> Result<Outcome> {
     if staging.exists() {
-        irori_core::fs_guard::remove_dir_all(staging)
+        irori_core_io::fs_guard::remove_dir_all(staging)
             .with_context(|| format!("cleaning staging {}", staging.display()))?;
     }
     std::fs::create_dir_all(staging)
         .with_context(|| format!("creating staging {}", staging.display()))?;
 
+    extract_into(zip_path, ArchiveFormat::Zip, staging, ctx)
+}
+
+/// Unpack `archive` into the existing folder `dest`.
+pub(crate) fn extract_into(
+    archive: &Path,
+    format: ArchiveFormat,
+    dest: &Path,
+    ctx: &OpContext,
+) -> Result<Outcome> {
     (ctx.step)("Extracting ROM archive");
+    let size_limits = if format == ArchiveFormat::SevenZip {
+        let packed = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
+        ExtractLimits::seven_zip_default(packed)
+    } else {
+        ExtractLimits::default()
+    };
     let mut on_progress = |done: u64, total: u64| {
         emit_progress(&ctx.progress, done, (total > 0).then_some(total));
     };
     let outcome = archive::extract(
-        zip_path,
-        Some(ArchiveFormat::Zip),
-        staging,
+        archive,
+        Some(format),
+        dest,
         ExtractOptions {
             normalize_backslashes: true,
             symlinks: SymlinkPolicy::Reject,
@@ -97,7 +113,7 @@ pub(crate) fn extract_zip_into_staging(
             zip_progress_uncompressed: true,
             limits: ExtractLimits {
                 max_entries: Some(MAX_ZIP_ENTRIES),
-                ..Default::default()
+                ..size_limits
             },
             progress: Some(&mut on_progress),
             ..Default::default()
@@ -265,7 +281,7 @@ fn write_local_playlist(dir: &Path, label: &str, discs: &[PathBuf]) -> Option<Pa
     Some(m3u_path)
 }
 
-fn collect_regular_files(root: &Path) -> (Vec<PathBuf>, u64) {
+pub(crate) fn collect_regular_files(root: &Path) -> (Vec<PathBuf>, u64) {
     let mut files = Vec::new();
     let mut total = 0u64;
     let mut stack = vec![root.to_path_buf()];
@@ -326,7 +342,7 @@ pub(crate) fn uninstall_local(entry: &RomEntry, app: &AppSettings) -> Result<()>
                 bail!("Refusing to delete non-directory {}", owned_dir.display());
             }
             fs_guard::ensure_deletable(owned_dir, app)?;
-            irori_core::fs_guard::remove_dir_all(owned_dir)
+            irori_core_io::fs_guard::remove_dir_all(owned_dir)
                 .with_context(|| format!("removing {}", owned_dir.display()))?;
         }
         for file in &romm.installed_files {

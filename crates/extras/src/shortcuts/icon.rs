@@ -271,7 +271,7 @@ pub fn gog_local_icon(game: &GameInfo) -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn steam_hicolor_icon(app_name: &str) -> Option<PathBuf> {
-    let apps_dir = irori_core::host::host_applications_dir();
+    let apps_dir = irori_core_io::host::host_applications_dir();
     let data_root = apps_dir.parent()?;
     steam_hicolor_icon_in(data_root, app_name)
 }

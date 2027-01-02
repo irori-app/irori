@@ -1,6 +1,6 @@
 //! Shared `Prefix mode` (`Per game` | `Shared`) controls for the Wine & Proton
 //! manager's `Prefixes` and `Options` tabs, routed through
-//! [`irori_ui::default_prefix_switch::request_default_prefix_switch`].
+//! [`irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch`].
 
 use std::path::PathBuf;
 
@@ -82,7 +82,7 @@ impl WineManagerView {
             None
         };
         let view = cx.entity().downgrade();
-        irori_ui::default_prefix_switch::request_default_prefix_switch(
+        irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
             next,
             Some(Box::new(move |_, window, cx| {
                 if let Err(e) = view.update(cx, |this, cx| {
@@ -115,7 +115,7 @@ impl WineManagerView {
             if let Err(e) = this.update_in(cx, |this, window, cx| {
                 this.last_shared_prefix = Some(next.clone());
                 let view = cx.entity().downgrade();
-                irori_ui::default_prefix_switch::request_default_prefix_switch(
+                irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
                     Some(next),
                     Some(Box::new(move |_, window, cx| {
                         if let Err(e) = view.update(cx, |this, cx| {
@@ -168,7 +168,7 @@ impl WineManagerView {
         }
         self.last_shared_prefix = Some(raw.clone());
         let view = cx.entity().downgrade();
-        irori_ui::default_prefix_switch::request_default_prefix_switch(
+        irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
             Some(raw),
             Some(Box::new(move |_, window, cx| {
                 if let Err(e) = view.update(cx, |this, cx| {
@@ -372,7 +372,7 @@ impl WineManagerView {
                                         let v_cb = view.clone();
                                         if let Err(e) = view.update(cx, |this, cx| {
                                             this.last_shared_prefix = Some(next.clone());
-                                            irori_ui::default_prefix_switch::request_default_prefix_switch(
+                                            irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
                                                 Some(next),
                                                 Some(Box::new(move |_, window, cx| {
                                                     if let Err(e) = v_cb.update(cx, |this, cx| {

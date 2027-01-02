@@ -15,8 +15,7 @@ use gpui_kit::{
     Render, SharedString, Styled, Subscription, Window, div, linear_color_stop, linear_gradient,
     px, rems,
 };
-use irori_core::Runner;
-use irori_core::util::format_bytes;
+use irori_core::{Runner, util::format_bytes};
 use irori_ui::components::Placeholder;
 use irori_ui::components::{
     GameCover, Pill, PillTone, StoreLogo, pill_div, protondb_badge_pill, protondb_tier_label,
@@ -479,7 +478,7 @@ impl Render for InstallFooter {
         );
         let (can_offline, can_import, offline_busy) = (
             state.can_run_offline_installer(),
-            !crate::is_romm_game(&state.id),
+            !crate::from_romm(&state.id),
             state.offline.is_busy(),
         );
         let (id, sheet, offline_sheet) = (state.id.clone(), self.sheet.clone(), self.sheet.clone());

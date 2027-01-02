@@ -26,9 +26,9 @@ use gpui_kit::{
 use irori_core::{GameId, Paths, task::spawn_blocking};
 use irori_ui::components::PageHeader;
 use irori_ui::i18n::t;
-pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
 use irori_ui::style::{KeyboardFocusable as _, visible_size};
 use irori_ui::{UiColors, backend, models};
+pub use irori_ui_dialogs::log_viewer::{LogViewer, LogViewerOptions};
 
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog};
 use sources::{LogSource, SourceKind, scan_sources, severity_badge};
@@ -198,7 +198,7 @@ impl LogsHubView {
     fn delete_crash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let logs_dir = Paths::get().logs_dir();
         let task = irori_ui::run(cx, async move {
-            spawn_blocking(move || irori_core::crash::delete_report(&logs_dir, &path))
+            spawn_blocking(move || irori_core_io::crash::delete_report(&logs_dir, &path))
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))?
                 .map_err(anyhow::Error::from)

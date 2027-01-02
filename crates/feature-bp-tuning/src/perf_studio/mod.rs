@@ -15,11 +15,17 @@ pub mod scope_picker;
 pub mod steam_sync;
 
 use gpui_kit::{ScrollHandle, SharedString, Task};
-use irori_core::{AfmfSettings, GameId, GameSettings, LsfgSettings};
+use irori_core::GameId;
 use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
 use irori_services::steam_launch_compose::SteamGameLaunchExtras;
 use irori_services_media_tuning::vkbasalt_packs::{ShaderPackId, VkBasaltStatus};
-pub(crate) use irori_ui::perf::perf_domain::{
+use irori_settings_schema::{AfmfSettings, GameSettings, LsfgSettings};
+pub(crate) use irori_ui_bigpicture::types::{
+    PerfRow, PerfTab, active_frame_gen_method, apply_frame_gen_method, frame_gen_method_label,
+    has_gamescope_bin, has_mangohud_bin, has_mesa_anti_lag_layer, hud_preset_desc,
+    hud_preset_label, visible_frame_gen_methods,
+};
+pub(crate) use irori_ui_dialogs::perf::perf_domain::{
     AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
     HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS, HUD_PRESETS_ALL as STUDIO_HUD_PRESETS,
     LSFG_MULTIPLIERS, MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode,
@@ -29,13 +35,8 @@ pub(crate) use irori_ui::perf::perf_domain::{
     step_perf_fps_limit as step_studio_fps_limit, step_slice, step_str_slice, step_vsync,
 };
 #[cfg(test)]
-pub(crate) use irori_ui::perf::perf_domain::{OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS};
-pub(crate) use irori_ui::perf::{PerfConflict, PerfScope, detect_conflicts};
-pub(crate) use irori_ui_bigpicture::types::{
-    PerfRow, PerfTab, active_frame_gen_method, apply_frame_gen_method, frame_gen_method_label,
-    has_gamescope_bin, has_mangohud_bin, has_mesa_anti_lag_layer, hud_preset_desc,
-    hud_preset_label, visible_frame_gen_methods,
-};
+pub(crate) use irori_ui_dialogs::perf::perf_domain::{OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS};
+pub(crate) use irori_ui_dialogs::perf::{PerfConflict, PerfScope, detect_conflicts};
 
 pub fn perf_conflicts(snap: &actions::PerfSnapshot, st: &PerfStudioState) -> Vec<PerfConflict> {
     detect_conflicts(snap, &st.frame_gen_status)
@@ -143,7 +144,7 @@ impl PerfStudioState {
             force_rtss_card_for_test: false,
             has_nvidia_gpu: false,
             mesa_anti_lag_available: has_mesa_anti_lag_layer(),
-            gamemode_available: irori_ui::perf::perf_probes::cached_has_gamemode_bin(),
+            gamemode_available: irori_ui_dialogs::perf::perf_probes::cached_has_gamemode_bin(),
             busy_label: None,
             busy_pack: None,
             busy_fg: None,
@@ -163,14 +164,17 @@ impl PerfStudioState {
     }
 }
 
-pub(crate) const LSFG_MODELS: [&str; 3] =
-    ["", irori_core::LSFG_MODEL_4_0, irori_core::LSFG_MODEL_3_1];
+pub(crate) const LSFG_MODELS: [&str; 3] = [
+    "",
+    irori_settings_schema::LSFG_MODEL_4_0,
+    irori_settings_schema::LSFG_MODEL_3_1,
+];
 
 pub(crate) const LSFG_COLOR_SPACES: [&str; 4] = [
     "",
-    irori_core::LSFG_COLOR_SPACE_SCRGB,
-    irori_core::LSFG_COLOR_SPACE_HDR10,
-    irori_core::LSFG_COLOR_SPACE_DCIP3,
+    irori_settings_schema::LSFG_COLOR_SPACE_SCRGB,
+    irori_settings_schema::LSFG_COLOR_SPACE_HDR10,
+    irori_settings_schema::LSFG_COLOR_SPACE_DCIP3,
 ];
 
 /// Build the visible rows for `PerfTab::FrameGen` given current settings and
@@ -194,7 +198,7 @@ pub(crate) fn frame_gen_rows(
                 PerfRow::LsfgFlowScale,
                 PerfRow::LsfgHdr,
             ]);
-            if lsfg.normalized_lsfg_model() != irori_core::LSFG_MODEL_4_0 {
+            if lsfg.normalized_lsfg_model() != irori_settings_schema::LSFG_MODEL_4_0 {
                 rows.push(PerfRow::LsfgPerfMode);
             }
         }

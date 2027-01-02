@@ -4,8 +4,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_ludusavi::client::Ludusavi;
 use irori_ludusavi::preview::common_save_dir;
 use once_cell::sync::Lazy;
@@ -111,7 +110,7 @@ impl Svc {
     }
 }
 
-fn existing_configured_save_dir(settings: &irori_core::GameSettings) -> Option<PathBuf> {
+fn existing_configured_save_dir(settings: &irori_settings_schema::GameSettings) -> Option<PathBuf> {
     if !settings.saves_path.trim().is_empty() {
         let p = irori_core::paths::expand_home(settings.saves_path.trim());
         if p.is_dir() {

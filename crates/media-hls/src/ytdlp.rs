@@ -12,8 +12,14 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
-use irori_core::{Paths, host};
+use irori_core::{
+    Paths,
+    cmd_spec::{CancellationToken, CommandSpec},
+};
+use irori_core_io::{
+    host,
+    process::{self, RunOptions},
+};
 use parking_lot::Mutex;
 
 /// Maximum time to wait for `yt-dlp` to resolve a stream URL.

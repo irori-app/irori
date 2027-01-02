@@ -10,8 +10,8 @@ publish.workspace = true
 # Versions here follow the Xodus code this crate ports (its XTS and parsing
 # rely on the `aes` 0.9 / `hybrid-array` API); only this crate needs them.
 [dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread"] }
-tokio-util = { workspace = true, features = ["io-util"] }
+tokio.workspace = true
+tokio-util.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
@@ -27,7 +27,7 @@ pin-project = "1"
 typenum = { version = "1.18", features = ["const-generics"] }
 generic-array = "1.2"
 zerocopy = { version = "0.8", features = ["derive"] }
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono.workspace = true
 
 [lints]
 workspace = true

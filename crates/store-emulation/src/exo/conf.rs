@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::json_store;
 use serde_json::Value;
 
 use super::ExoEntryMeta;
@@ -384,7 +384,7 @@ pub(crate) fn strip_windows_verbatim(path: &Path) -> &Path {
 
 #[cfg(windows)]
 fn build_platform_script_command(script: &Path) -> CommandSpec {
-    irori_core::process::program_command(strip_windows_verbatim(script))
+    irori_core::cmd_spec::program_command(strip_windows_verbatim(script))
 }
 
 #[cfg(not(windows))]

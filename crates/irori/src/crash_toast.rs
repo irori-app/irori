@@ -1,6 +1,6 @@
 //! Persistent, deduplicated top-right crash notification toast with 1-click
 //! dependency installation or recovery, delegating diagnosis formatting and
-//! execution to [`irori_ui::fix`].
+//! execution to [`irori_ui_dialogs::fix`].
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -8,9 +8,11 @@ use gpui_kit::{App, SharedString, Window};
 use irori_core::GameId;
 use irori_services::troubleshoot::Diagnosis;
 use irori_ui::backend;
-use irori_ui::fix::{CardAction, card_action, card_action_label, diagnosis_headline, run_fix};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::toast::Toast;
+use irori_ui_dialogs::fix::{
+    CardAction, card_action, card_action_label, diagnosis_headline, run_fix,
+};
 
 /// Marker type for deduplicating crash toasts per game via `Notification::id_with`.
 struct CrashToastId;

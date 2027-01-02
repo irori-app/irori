@@ -28,11 +28,10 @@ use gpui_kit::{
     Focusable, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Pixels, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
+use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 use irori_ui::appearance::hex;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
-use irori_ui::controller_ui::CONTROLLER_MAX_WIDTH_REM;
 use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
 use irori_ui::gamepad::drawing::{Colours, Part, Shape};
 use irori_ui::gamepad::{
@@ -42,6 +41,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, group_panel};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
+use irori_ui_dialogs::controller_ui::CONTROLLER_MAX_WIDTH_REM;
 
 use crate::controllers::{
     ControllerStripSpec, RefreshCallback, active_controller, connected_controllers,
@@ -314,7 +314,7 @@ pub(super) fn confirm_label(choice: ConfirmButton) -> SharedString {
     })
 }
 
-pub(crate) use irori_ui::controller_ui::{guide_label, layout_family_name};
+pub(crate) use irori_ui_dialogs::controller_ui::{guide_label, layout_family_name};
 
 pub(super) fn is_round_button(button: PadButton) -> bool {
     matches!(
@@ -468,7 +468,8 @@ impl ButtonMapPanel {
             .as_ref()
             .is_some_and(|e| e.mangohud_bin_path.is_some());
         if cached_hud.is_none()
-            && irori_core::HudBackend::current() == irori_core::HudBackend::MangoHud
+            && irori_settings_schema::HudBackend::current()
+                == irori_settings_schema::HudBackend::MangoHud
         {
             let task = irori_ui::run(cx, async {
                 Ok(

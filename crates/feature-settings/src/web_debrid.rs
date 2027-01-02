@@ -12,9 +12,9 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::DebridProvider;
 use irori_services::DebridAccountInfo;
 use irori_services::web_downloads::debrid::api_key_page_url;
+use irori_settings_schema::DebridProvider;
 use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone, SettingRow};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;
@@ -132,7 +132,7 @@ impl WebDebridPanel {
         self.feedback = VerifyFeedback::Verifying;
         cx.notify();
         let task = irori_ui::run(cx, async move {
-            b.verify_and_save_debrid_key(provider, new_key).await
+            b.web.verify_and_save_debrid_key(provider, new_key).await
         });
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
@@ -160,7 +160,7 @@ impl WebDebridPanel {
         self.feedback = VerifyFeedback::Idle;
         cx.notify();
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.remove_debrid_key(provider).await });
+        let task = irori_ui::run(cx, async move { b.web.remove_debrid_key(provider).await });
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, w, cx| {
@@ -364,10 +364,10 @@ impl Render for WebDebridPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let prefs = models(cx).settings.read(cx).app.web_downloads.clone();
         let (provider, b, c) = (prefs.debrid_provider, backend(cx), UiColors::of(cx));
-        let has_saved = provider.is_active() && b.debrid_key_saved_cached(provider);
+        let has_saved = provider.is_active() && b.web.debrid_key_saved_cached(provider);
         let account = provider
             .is_active()
-            .then(|| b.debrid_account_cached(provider))
+            .then(|| b.web.debrid_account_cached(provider))
             .flatten();
 
         let status_pill = provider.is_active().then(|| {
@@ -379,7 +379,7 @@ impl Render for WebDebridPanel {
         });
 
         let options = DebridProvider::ALL.into_iter().map(|opt| {
-            let saved_here = opt.is_active() && b.debrid_key_saved_cached(opt);
+            let saved_here = opt.is_active() && b.web.debrid_key_saved_cached(opt);
             let label = match opt {
                 DebridProvider::Off => t("settings.debrid.off"),
                 other if saved_here => format!("● {}", other.display_name()).into(),

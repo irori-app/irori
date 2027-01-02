@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
-use irori_core::settings::ReplaySettings;
 use irori_services_media_tuning::replay::{bitrate_kbps, buffer_mib};
+use irori_settings_schema::settings::ReplaySettings;
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::t;

@@ -23,24 +23,25 @@ use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::{AfmfSettings, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings};
-use irori_runtime::frame_gen_install::{
+use irori_core::GameId;
+use irori_runtime::graphics::HostGraphics;
+use irori_services_media_tuning::frame_gen_install::{
     FrameGenTool, check_frame_gen_update, install_frame_gen_layer, is_newer_frame_gen_version,
     load_tool_update_state,
 };
-use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::{AfmfSettings, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings};
 use irori_ui::backend;
 use irori_ui::components::{SectionCard, SettingRow, divided_stack};
 pub use irori_ui::hooks::FrameGenDot;
 use irori_ui::hooks::OptiscalerHandle;
 use irori_ui::hooks::tuning::AppOptLabel;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::perf::perf_domain::{
-    FrameGenMethod, active_frame_gen_method, apply_frame_gen_method,
-};
 use irori_ui::settings_widgets::{SegmentedOption, capsule_choice, disclosure_row, group_panel};
 use irori_ui::style::caption;
 use irori_ui::surface::hairline_color;
+use irori_ui_dialogs::perf::perf_domain::{
+    FrameGenMethod, active_frame_gen_method, apply_frame_gen_method,
+};
 
 pub use self::logos::drop_cached_logos;
 use crate::optiscaler::OptiscalerPanel;
@@ -231,7 +232,7 @@ impl FrameGenPanel {
                         irori_ui::run(cx, async move {
                             check_frame_gen_update(
                                 tool,
-                                irori_core::github_releases::CheckKind::Automatic,
+                                irori_core_io::github_releases::CheckKind::Automatic,
                             )
                             .await
                         })

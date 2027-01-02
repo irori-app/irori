@@ -14,8 +14,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::util::format_bytes;
-use irori_core::{InstallPlatform, InstalledInfo, json_store};
+use irori_core::{InstallPlatform, InstalledInfo, util::format_bytes};
+use irori_core_io::json_store;
 use irori_epic_api::Session;
 use irori_epic_api::library::GameRecord;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -45,7 +45,7 @@ impl Layout {
         self.config.join("builds")
     }
     pub fn build_manifest(&self, app: &str) -> PathBuf {
-        irori_core::store_helpers::sanitized_file(&self.builds_dir(), app, "manifest")
+        irori_core_io::store_helpers::sanitized_file(&self.builds_dir(), app, "manifest")
     }
     pub fn third_party_json(&self) -> PathBuf {
         self.config.join("third-party-installed.json")
@@ -55,7 +55,7 @@ impl Layout {
     }
     /// Resume journal of an interrupted download.
     pub fn resume_file(&self, app: &str) -> PathBuf {
-        irori_core::store_helpers::sanitized_file(&self.cache.join("resume"), app, "jsonl")
+        irori_core_io::store_helpers::sanitized_file(&self.cache.join("resume"), app, "jsonl")
     }
     /// Ownership tokens handed to DRM-protected games.
     /// Play sessions waiting for upload to Epic.
@@ -292,7 +292,7 @@ pub(crate) struct OverlayInstall {
 
 /// Delete a file, ignoring a missing one.
 pub(crate) fn remove_quietly(path: &Path) {
-    irori_core::store_helpers::remove_file_quietly(path);
+    irori_core_io::store_helpers::remove_file_quietly(path);
 }
 
 /// Real Wine prefix directory (the one holding `user.reg`): `prefix/pfx` for

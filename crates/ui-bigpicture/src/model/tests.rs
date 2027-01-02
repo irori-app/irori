@@ -1,6 +1,7 @@
 use super::*;
 use irori_core::{PlaytimeRecord, SdlOption};
 use irori_services::PlayStatus;
+use irori_ui_dialogs::library_model::romm::is_romm_game;
 
 fn game(runner: Runner, app: &str, installed: bool) -> Arc<GameInfo> {
     Arc::new(
@@ -953,7 +954,7 @@ fn page_pane_tabs_cycle_both_directions_with_unique_ids() {
 
 #[test]
 fn romm_games_install_to_romm_folder_and_transition_install_to_play() {
-    let app = irori_core::AppSettings {
+    let app = irori_settings_schema::AppSettings {
         default_install_path: "/games/pc".into(),
         romm_download_folder: "/mnt/roms/romm".into(),
         ..Default::default()
@@ -966,6 +967,12 @@ fn romm_games_install_to_romm_folder_and_transition_install_to_play() {
     assert!(is_romm_game(&romm_id));
     assert!(!is_romm_game(&gog_id));
     assert!(!is_romm_game(&local_rom_id));
+    // Its PC games install where PC games go.
+    let pc_id = GameId::new(Runner::Sideload, "romm:78");
+    assert_eq!(
+        install_dir_for(&app, &pc_id),
+        irori_core::paths::expand_home(&app.install_folder(&Runner::Sideload))
+    );
 
     assert_eq!(
         install_dir_for(&app, &romm_id),

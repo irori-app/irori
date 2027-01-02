@@ -13,22 +13,23 @@ mod mapping;
 mod prepare;
 mod state;
 
-use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_amazon_api::{Client, Credentials, Entitlement, LoginRequest, Manifest, auth};
 use irori_core::{
     DEFAULT_PREPARE_STEP_TIMEOUT, Event, EventBus, ExtraInfo, GameInfo, InstallInfo,
-    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow,
-    OpContext, Outcome, Paths, PrepareMode, PrepareReport, PrepareRequest, RemoveArgs, Runner,
-    SessionExpired, SettingsFn, Store, UpdateRequest, UserInfo, json_store, util,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, Paths,
+    PrepareMode, PrepareReport, RemoveArgs, Runner, SessionExpired, Store, UpdateRequest, UserInfo,
+    util,
 };
+use irori_core_io::{fs_guard, json_store, store_helpers};
+use irori_settings_schema::{GameSettings, LaunchRequest, OpContext, PrepareRequest, SettingsFn};
 use once_cell::sync::OnceCell;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::install::Mode;
 use crate::launch::{LaunchInputs, build_launch_plan};
@@ -173,7 +174,7 @@ impl AmazonStore {
     // ---- files ---------------------------------------------------------
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        store_helpers::blocking(f).await
     }
 
     async fn ensure_install_info_loaded(&self) {
@@ -341,7 +342,7 @@ impl AmazonStore {
             import::import_nile_dir(&old, &layout)?;
             let backup = layout.dir.join("nile-backup");
             if backup.exists() {
-                irori_core::fs_guard::remove_dir_all(&backup)?;
+                fs_guard::remove_dir_all(&backup)?;
             }
             std::fs::rename(&old, &backup)?;
             import::remove_nile_login(&backup);
@@ -358,7 +359,7 @@ impl AmazonStore {
 }
 
 #[async_trait]
-impl Store for AmazonStore {
+impl Store<GameSettings> for AmazonStore {
     fn runner(&self) -> Runner {
         Runner::Nile
     }
@@ -589,7 +590,7 @@ impl Store for AmazonStore {
         ctx: OpContext,
     ) -> Result<Outcome> {
         let game = self.require_game(app_name)?;
-        let dir = irori_core::store_helpers::resolve_install_dir(
+        let dir = irori_core_io::store_helpers::resolve_install_dir(
             request,
             &Runner::Nile,
             game.folder_name.as_deref().unwrap_or(""),
@@ -646,7 +647,7 @@ impl Store for AmazonStore {
                     // A canceled install: remove the partial download.
                     let pending = self.pending_dirs.lock().remove(app_name);
                     if let Some(dir) = pending.filter(|d| d.is_dir()) {
-                        irori_core::store_helpers::remove_dir_protected_async(
+                        irori_core_io::store_helpers::remove_dir_protected_async(
                             dir,
                             (self.settings)(),
                         )
@@ -669,7 +670,7 @@ impl Store for AmazonStore {
 
     async fn import(&self, app_name: &str, path: &Path, _platform: InstallPlatform) -> Result<()> {
         let game = self.require_game(app_name)?;
-        irori_core::store_helpers::validate_existing_dir(path)?;
+        irori_core_io::store_helpers::validate_existing_dir(path)?;
         let ent = self.require_entitlement(app_name)?;
         let (download, fetched) = self.current_build(&ent).await?;
         let entries = Manifest::entries(&fetched.manifest.files, &download.download_url)?;

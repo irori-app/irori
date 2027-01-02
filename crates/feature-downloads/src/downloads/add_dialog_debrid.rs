@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems, transparent_black,
 };
-use irori_core::DebridProvider;
 use irori_services::{DownloadSource, WebDownloadTransport};
+use irori_settings_schema::DebridProvider;
 use irori_ui::components::{Pill, PillTone, RowClickFn};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};

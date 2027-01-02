@@ -496,8 +496,8 @@ impl StoresView {
                     (news.clear_image_cache)(window, cx);
                     drop(news);
                 }
-                irori_ui::rich_text::clear_caches();
-                irori_ui::rich_text::clear_image_caches_in(window, cx);
+                irori_ui_dialogs::rich_text::clear_caches();
+                irori_ui_dialogs::rich_text::clear_image_caches_in(window, cx);
                 irori_core::util::release_freed_memory();
             }
             StoresTab::Recomp => {
@@ -515,8 +515,8 @@ impl StoresView {
                     (mods.clear_image_cache)(window, cx);
                     drop(mods);
                 }
-                irori_ui::rich_text::clear_caches();
-                irori_ui::rich_text::clear_image_caches_in(window, cx);
+                irori_ui_dialogs::rich_text::clear_caches();
+                irori_ui_dialogs::rich_text::clear_image_caches_in(window, cx);
                 irori_core::util::release_freed_memory();
             }
             StoresTab::Addons => {

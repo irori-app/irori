@@ -6,7 +6,7 @@
 //!   fast and uncluttered; `Store::game(id)` resolves both installed ports and
 //!   catalog entries so `Backend::game(&id)` and `InstallSheet` work seamlessly.
 //! * Installs & updates: download official developer GitHub releases through
-//!   `irori_core::github_releases` and `irori_depot` with SHA-256 verification,
+//!   `irori_core_io::github_releases` and `irori_depot` with SHA-256 verification,
 //!   safe unpacking via `archive_guard`, automatic ROM matching across
 //!   `iroriRomFolders` and `iroriRecompSources`, and safe uninstall preserving
 //!   saves, mods, textures, and configs by default.
@@ -34,21 +34,24 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
-use irori_core::achievement_cache::AchievementCache;
-use irori_core::github_releases::CheckKind;
 use irori_core::{
     Achievement, AchievementSignal, Event, EventBus, ExtraInfo, GameInfo, InstallInfo,
-    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow,
-    OpContext, Outcome, RemoveArgs, Runner, SettingsFn, Store, UpdateRequest, UserInfo, json_store,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, RemoveArgs,
+    Runner, Store, UpdateRequest, UserInfo,
 };
+use irori_core_io::{achievement_cache::AchievementCache, github_releases::CheckKind, json_store};
 use irori_recomp_api::Os;
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 
 pub use byod::{RecompFilesMissing, RomCandidate};
 pub use catalog::CatalogWarning;
 pub use copy_match::{CopyScanQuery, DetectedCopy, DetectedSource, InstalledPcGame};
 pub use import_external::{ExternalRecomp, ImportedExternalRecomp};
-pub use irori_recomp_api::{Catalog, CatalogEntry, CatalogSource, FileMode, GroupedEntry};
+pub use irori_recomp_api::{
+    BannerInfo, Catalog, CatalogEntry, CatalogSource, FileMode, GroupedEntry, TrendingEntry,
+    TrendingFeed, TrendingMove,
+};
 pub use launch::RecompExecutableMissing;
 pub use quiver_resolve::{CatalogBuildOption, build_options_for};
 pub use records::{BroughtRecord, ByodState, InstalledRecord, Layout, LinkKind, ReleaseManifest};
@@ -88,6 +91,7 @@ pub struct RecompStatus {
 #[derive(Default)]
 struct State {
     catalog: Option<Arc<Catalog>>,
+    trending: Option<Arc<TrendingFeed>>,
     warnings: Vec<CatalogWarning>,
     preferred_sources: HashMap<String, CatalogSource>,
     installed: records::InstalledMap,
@@ -152,7 +156,7 @@ impl RecompStore {
     pub(crate) async fn blocking<T: Send + 'static>(
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        irori_core_io::store_helpers::blocking(f).await
     }
 
     pub fn record(&self, app: &str) -> Option<InstalledRecord> {
@@ -164,6 +168,11 @@ impl RecompStore {
     /// user opens the Recomp tab or resolves an entry).
     pub fn catalog_snapshot(&self) -> Option<Arc<Catalog>> {
         self.state.read().catalog.clone()
+    }
+
+    /// Currently loaded weekly trending chart in memory, if available.
+    pub fn trending_snapshot(&self) -> Option<Arc<TrendingFeed>> {
+        self.state.read().trending.clone()
     }
 
     /// Non-fatal catalog load warnings from the latest refresh (e.g. one feed
@@ -187,7 +196,9 @@ impl RecompStore {
     /// Release the in-memory storefront catalog while keeping installed ports
     /// and their composed library entries intact.
     pub fn clear_catalog_cache(&self) {
-        self.state.write().catalog = None;
+        let mut s = self.state.write();
+        s.catalog = None;
+        s.trending = None;
     }
 
     /// Fetch or refresh the merged RecompLauncher + Quiver catalog on demand
@@ -195,12 +206,20 @@ impl RecompStore {
     pub async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>> {
         let configured = (self.settings)().recomps_catalog_url.clone();
         let rl_url = catalog::catalog_url(&self.layout, &configured);
+        let t_url = catalog::trending_url(&self.layout, &configured);
         let q_url = catalog::quiver_api_url(&self.layout, &configured);
-        let loaded =
-            catalog::fetch_or_cached_merged(&self.layout, &rl_url, q_url.as_deref(), force).await?;
+        let loaded = catalog::fetch_or_cached_merged(
+            &self.layout,
+            &rl_url,
+            t_url.as_deref(),
+            q_url.as_deref(),
+            force,
+        )
+        .await?;
         {
             let mut s = self.state.write();
             s.catalog = Some(loaded.catalog.clone());
+            s.trending = loaded.trending;
             s.warnings = loaded.warnings;
             s.recompose();
         }
@@ -422,7 +441,7 @@ pub(crate) fn os_of(platform: InstallPlatform) -> Result<Os> {
 }
 
 #[async_trait]
-impl Store for RecompStore {
+impl Store<irori_settings_schema::GameSettings> for RecompStore {
     fn runner(&self) -> Runner {
         Runner::Recomp
     }
@@ -430,23 +449,25 @@ impl Store for RecompStore {
     /// Strictly disk-only initialization (zero network calls at startup).
     async fn init(&self) -> Result<()> {
         let layout = self.layout.clone();
-        let (installed, cached_cat) = Self::blocking(move || {
+        let (installed, cached_cat, cached_trending) = Self::blocking(move || {
             let installed: records::InstalledMap =
                 json_store::read_or_default(&layout.installed_file());
             // Skip reading the storefront catalog when nothing is installed so
             // idle startups do not retain ~11 MiB of unused catalog data.
-            let cat = if installed.is_empty() {
-                None
+            if installed.is_empty() {
+                (installed, None, None)
             } else {
-                catalog::load_cached(&layout).map(Arc::new)
-            };
-            (installed, cat)
+                let cat = catalog::load_cached(&layout).map(Arc::new);
+                let trending = catalog::load_cached_trending(&layout).map(Arc::new);
+                (installed, cat, trending)
+            }
         })
         .await?;
         {
             let mut s = self.state.write();
             s.installed = installed;
             s.catalog = cached_cat;
+            s.trending = cached_trending;
             s.recompose();
         }
         Ok(())
@@ -559,7 +580,7 @@ impl Store for RecompStore {
                 .map(irori_core::paths::sanitize)
                 .unwrap_or_else(|| irori_core::paths::sanitize(app_name))
         };
-        let base = irori_core::store_helpers::resolve_install_base(
+        let base = irori_core_io::store_helpers::resolve_install_base(
             request,
             &Runner::Recomp,
             &(self.settings)(),
@@ -642,11 +663,11 @@ impl Store for RecompStore {
             let app_data_dir = self.layout.app_data_dir(app_name);
             let settings = (self.settings)();
             Self::blocking(move || {
-                irori_core::store_helpers::remove_dir_protected(&app_data_dir, &settings)
+                irori_core_io::store_helpers::remove_dir_protected(&app_data_dir, &settings)
             })
             .await??;
         }
-        irori_core::store_helpers::remove_file_quietly(&self.layout.manifest_file(app_name));
+        irori_core_io::store_helpers::remove_file_quietly(&self.layout.manifest_file(app_name));
         self.update_installed(|m| {
             if args.keep_in_library {
                 if let Some(entry) = m.get_mut(app_name) {

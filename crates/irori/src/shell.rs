@@ -182,7 +182,7 @@ pub struct AppShell {
     minimized_for: Option<GameId>,
     log_shown_for: Option<GameId>,
     playing_ticker: Option<Task<()>>,
-    applied_ui: Option<irori_core::settings::UiPrefs>,
+    applied_ui: Option<irori_settings_schema::settings::UiPrefs>,
     glass: Option<Glass>,
     start_settled: bool,
     placement_save: Option<Task<()>>,

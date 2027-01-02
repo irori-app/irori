@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use irori_core::process::CommandSpec;
-use irori_runtime::discovery::run_with_timeout;
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::probe_with_timeout as run_with_timeout;
 
 use super::{DisplayReport, parse};
 

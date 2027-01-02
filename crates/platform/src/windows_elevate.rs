@@ -16,9 +16,11 @@ use std::sync::Arc;
 
 #[cfg(windows)]
 use anyhow::{Context as _, Result, bail};
-use irori_core::process;
 #[cfg(windows)]
-use irori_core::process::{CancellationToken, ExecResult, RunOptions};
+use irori_core::cmd_spec::CancellationToken;
+use irori_core_io::process;
+#[cfg(windows)]
+use irori_core_io::process::{ExecResult, RunOptions};
 
 pub const ERROR_ELEVATION_REQUIRED: i32 = 740;
 
@@ -326,7 +328,7 @@ pub async fn run_windows_installer(
     installer: &Path,
     cancel: CancellationToken,
 ) -> Result<ExecResult> {
-    let argv = irori_runtime::windows_file::installer_command(installer);
+    let argv = irori_core_io::windows_file::installer_command(installer);
     let Some((program, rest)) = argv.split_first() else {
         bail!("installer command is empty");
     };

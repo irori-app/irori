@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
+use irori_settings_schema::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{

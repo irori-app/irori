@@ -23,8 +23,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use irori_core::process::{self, CancellationToken, CommandSpec};
-use irori_core::{GameInfo, HostPlatform, LaunchEnvironment, LaunchProgram, WineKind};
+use irori_core::{
+    CancellationToken, CommandSpec, GameInfo, HostPlatform, LaunchEnvironment, WineKind,
+};
+use irori_core_io::process;
+use irori_settings_schema::LaunchProgram;
 use tokio::task::JoinHandle;
 
 /// A program ready to start.

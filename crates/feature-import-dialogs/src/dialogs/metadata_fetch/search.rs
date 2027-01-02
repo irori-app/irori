@@ -163,7 +163,11 @@ async fn search_launchbox_candidates(
         let list = store.search_launchbox_system(sys_id, query).await?;
         (list, sys_label.unwrap_or(sys_id), Some(sys_id.to_owned()))
     } else {
-        (b.search_launchbox_pc(query, 12).await, "PC / DOS", None)
+        (
+            b.metadata.search_launchbox_pc(query, 12).await,
+            "PC / DOS",
+            None,
+        )
     };
     Ok(games
         .into_iter()
@@ -492,6 +496,7 @@ async fn search_gamedb_candidates(
     stop_after_exact: bool,
 ) -> anyhow::Result<Vec<Candidate>> {
     let items = b
+        .metadata
         .search_gamedb_hybrid(query, pc_only, hydrate, limit, stop_after_exact)
         .await?;
     Ok(items
@@ -525,7 +530,7 @@ async fn search_gamedb_candidates(
 }
 
 async fn search_igdb_candidates(b: &Backend, query: &str) -> anyhow::Result<Vec<Candidate>> {
-    let games = b.search_igdb(query).await?;
+    let games = b.metadata.search_igdb(query).await?;
     Ok(games
         .into_iter()
         .take(8)
@@ -547,7 +552,7 @@ async fn search_igdb_candidates(b: &Backend, query: &str) -> anyhow::Result<Vec<
 }
 
 async fn search_lutris_candidates(b: &Backend, query: &str) -> anyhow::Result<Vec<Candidate>> {
-    let games = b.search_lutris_games(query).await?;
+    let games = b.metadata.search_lutris_games(query).await?;
     Ok(games
         .into_iter()
         .take(8)

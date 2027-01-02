@@ -1,3 +1,8 @@
+use std::sync::Arc;
+
+use irori_core::{GameId, GameInfo, game::PlaytimeRecord};
+use irori_services_userdata::userdata::{UserData, apply_play_count_updates, grown_play_counts};
+
 use super::*;
 
 #[test]
@@ -65,7 +70,7 @@ impl FakePlaytimeStore {
 }
 
 #[irori_core::async_trait]
-impl irori_core::Store for FakePlaytimeStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for FakePlaytimeStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -129,7 +134,7 @@ impl irori_core::Store for FakePlaytimeStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
@@ -137,14 +142,14 @@ impl irori_core::Store for FakePlaytimeStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
     async fn repair(
         &self,
         _: &str,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
@@ -165,8 +170,8 @@ impl irori_core::Store for FakePlaytimeStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::LaunchPlan> {
         anyhow::bail!("unused")
     }
@@ -258,8 +263,19 @@ fn sync_store_playtime_now_and_for_report_counts_and_work_offline_for_steam() {
     let gog_key = GameId::new(Runner::Gog, "100").key();
 
     // Force offline mode: Steam still syncs local playtime, GOG is skipped.
+    // Restore `NetworkMode::Auto` on drop so sibling tests in the same process
+    // (when run under `cargo test` instead of `nextest`) are not left offline.
+    struct RestoreNetworkMode(Backend);
+    impl Drop for RestoreNetworkMode {
+        fn drop(&mut self) {
+            self.0
+                .settings
+                .update_app(|a| a.network_mode = irori_core::NetworkMode::Auto);
+        }
+    }
+    let _restore_network = RestoreNetworkMode(b.clone());
     b.settings
-        .update_app(|a| a.network_mode = irori_core::net::NetworkMode::Offline);
+        .update_app(|a| a.network_mode = irori_core::NetworkMode::Offline);
     rt.block_on(b.refresh_all(false));
     let snap = b.userdata.snapshot();
     assert_eq!(snap.playtime[&steam_key].total_minutes, 95);

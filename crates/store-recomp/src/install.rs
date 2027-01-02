@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::CheckKind;
 use irori_core::{
-    AppSettings, GameId, GameSettings, GameSettingsOverrides, InstallPlatform, InstallProgress,
-    OpContext, Outcome, Paths, Runner, Store as _, json_store, util,
+    GameId, InstallPlatform, InstallProgress, Outcome, Paths, Runner, Store as _, util,
 };
+use irori_core_io::{github_releases::CheckKind, json_store};
 use irori_recomp_api::{AssetKind, CatalogEntry, CatalogSource, FileMode};
+use irori_settings_schema::{AppSettings, GameSettings, GameSettingsOverrides, OpContext};
 
 use crate::byod;
 use crate::extract;
@@ -93,7 +93,7 @@ fn game_settings(id: &GameId, app: &AppSettings, ctx: &OpContext) -> GameSetting
 }
 
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
-    irori_core::store_helpers::sibling_dir(dir, suffix)
+    irori_core_io::store_helpers::sibling_dir(dir, suffix)
 }
 
 fn resolve_sha_hex(
@@ -244,7 +244,7 @@ impl RecompStore {
         );
         let settings = (self.settings)();
         let finished = match irori_depot::download(
-            &irori_core::http::download_client(),
+            &irori_core_io::http::download_client(),
             irori_depot::Job {
                 root: &staging,
                 files: std::slice::from_ref(&depot_entry),
@@ -347,7 +347,7 @@ impl RecompStore {
             ctx,
         )
         .await?;
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         if let Some(parent) = staging.parent() {
             let _ = tokio::fs::remove_dir(parent).await;
         }
@@ -682,7 +682,8 @@ impl RecompStore {
         staging: &Path,
         ctx: &OpContext,
     ) -> Result<()> {
-        use irori_core::process::{CommandSpec, RunOptions, run};
+        use irori_core::cmd_spec::CommandSpec;
+        use irori_core_io::process::{RunOptions, run};
         tokio::fs::create_dir_all(dir).await?;
         let log = staging.join("setup.log");
         let _ = tokio::fs::remove_file(&log).await;
@@ -742,7 +743,7 @@ impl RecompStore {
             prev_byod.clone(),
         );
         Self::blocking(move || -> Result<()> {
-            irori_core::store_helpers::remove_dir_protected(&old, &app_s)?;
+            irori_core_io::store_helpers::remove_dir_protected(&old, &app_s)?;
             if dir_c.exists() {
                 // Preserve any player-created files from the previous install folder.
                 byod::safe_uninstall(&dir_c, &data_dir, &manifest, &byod, &app_s, false)?;
@@ -756,7 +757,7 @@ impl RecompStore {
     }
 
     pub(crate) async fn discard(&self, dir: &Path) {
-        irori_core::store_helpers::discard_dir_protected_async(
+        irori_core_io::store_helpers::discard_dir_protected_async(
             dir.to_path_buf(),
             (self.settings)(),
         )

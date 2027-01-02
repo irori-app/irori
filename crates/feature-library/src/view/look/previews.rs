@@ -8,7 +8,7 @@ use gpui_kit::{
     AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
-use irori_core::settings::{
+use irori_settings_schema::settings::{
     CoverCaption, CoverCorners, CoverHover, CoverShape, FocusSidebarMode, LibraryBackground,
 };
 use irori_ui::UiColors;

@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{AppSettings, GameId, Paths, fs_guard, json_store, paths::sanitize};
+use irori_core::{GameId, Paths, paths::sanitize};
+use irori_core_io::{fs_guard, json_store};
+use irori_settings_schema::AppSettings;
 
 use crate::deploy::Layer;
 use crate::fsutil::{join_rel, move_file, walk_files};
@@ -186,7 +188,7 @@ impl ModLibrary {
             return Ok(());
         }
         fs_guard::ensure_deletable(&dir, app)?;
-        irori_core::fs_guard::remove_dir_all(&dir)
+        irori_core_io::fs_guard::remove_dir_all(&dir)
             .with_context(|| format!("removing {}", dir.display()))
     }
 
@@ -426,7 +428,7 @@ impl Staging {
 impl Drop for Staging {
     fn drop(&mut self) {
         // Only this install's own fresh folder under `.staging`.
-        if let Err(e) = irori_core::fs_guard::remove_dir_all(&self.dir)
+        if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&self.dir)
             && e.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!("removing {}: {e}", self.dir.display());

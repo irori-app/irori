@@ -12,14 +12,17 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use irori_core::process::{CommandSpec, is_secret_var, split_args};
 use irori_core::{
-    AppSettings, AureliaSteamMode, FrameGenLayer, GameHudMode, GameInfo, GameSettings, HudBackend,
-    InstallPlatform, LaunchRequest, Paths, ResolvedHud, WineInstallation, WineKind,
+    GameInfo, InstallPlatform, Paths, WineKind,
+    cmd_spec::{CommandSpec, is_secret_var, split_args},
 };
 use irori_runtime::env::{EnvMap, HostEnv};
 use irori_runtime::hud::launch_env::steam_launch_snippet;
 use irori_runtime::wrappers::{WrapperParts, gamescope_args, gamescope_enabled, setup_wrappers};
+use irori_settings_schema::{
+    AppSettings, AureliaSteamMode, FrameGenLayer, GameHudMode, GameSettings, HudBackend,
+    LaunchRequest, ResolvedHud, WineInstallation,
+};
 
 use super::types::AureliaLaunchTarget;
 
@@ -195,9 +198,9 @@ async fn cached_gamescope_new_cli() -> bool {
     let new_cli = match irori_runtime::wrappers::find_gamescope().await {
         Some(irori_runtime::wrappers::GamescopeBin::Local(bin)) => {
             let spec = CommandSpec::new(bin).arg("--help");
-            irori_core::process::run_with_timeout(
+            irori_core_io::process::run_with_timeout(
                 &spec,
-                irori_core::process::RunOptions::default(),
+                irori_core_io::process::RunOptions::default(),
                 Duration::from_secs(5),
             )
             .await
@@ -541,7 +544,7 @@ pub fn build_aurelia_launch_options(
     }
 
     // 3. Performance HUD (MangoHud on Linux / Metal HUD on macOS).
-    let resolved_hud = irori_core::hud::resolve_effective_hud(
+    let resolved_hud = irori_settings_schema::hud::resolve_effective_hud(
         &app.hud,
         &settings.game_hud,
         settings.show_mangohud,
@@ -693,7 +696,8 @@ pub fn build_aurelia_launch_options(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{Runner, Wrapper};
+    use irori_core::Runner;
+    use irori_settings_schema::Wrapper;
 
     #[test]
     fn build_aurelia_launch_options_splits_multiword_wrappers_and_strips_command() {

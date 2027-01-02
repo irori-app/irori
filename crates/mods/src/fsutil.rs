@@ -253,7 +253,7 @@ pub(crate) fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
 /// that leave `root`.
 pub(crate) fn find_path_ci(root: &Path, rel: &str) -> Option<PathBuf> {
     let rel = rel.replace('\\', "/");
-    let clean = irori_core::archive_guard::relative_entry_path(Path::new(&rel))?;
+    let clean = irori_core_io::archive_guard::relative_entry_path(Path::new(&rel))?;
     let parts: Vec<String> = clean
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())

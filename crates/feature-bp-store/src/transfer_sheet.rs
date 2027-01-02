@@ -123,7 +123,7 @@ impl BpStoreView {
 
     pub(crate) fn open_bp_export_settings(&mut self, id: GameId, cx: &mut Context<Self>) {
         let title = self.game_title_or_id(&id, cx);
-        let filename = irori_ui::settings_transfer::export_filename(&title);
+        let filename = irori_ui_dialogs::settings_transfer::export_filename(&title);
         self.open_file_picker_with_mode(
             t("bigpicture.manage.export_settings"),
             default_transfer_dir(),

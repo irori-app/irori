@@ -7,7 +7,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_depot::archive::{self, ArchiveFormat, ExtractOptions};
 use irori_depot::hash::{Algorithm, Hasher};
 
@@ -215,7 +215,7 @@ pub fn remove_installed_pack(
     {
         bail!("refusing to remove directory outside emulator texture root");
     }
-    irori_core::fs_guard::remove_dir_all(&target.game_dir)
+    irori_core_io::fs_guard::remove_dir_all(&target.game_dir)
         .with_context(|| format!("removing {}", target.game_dir.display()))
 }
 
@@ -290,18 +290,18 @@ fn extract_into_target(
     let outcome = match res {
         Ok(o) => o,
         Err(e) => {
-            irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
+            irori_core_io::fs_guard::remove_dir_all(&stage_dir).ok();
             return Err(e);
         }
     };
     if outcome.is_cancelled() {
-        irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
+        irori_core_io::fs_guard::remove_dir_all(&stage_dir).ok();
         bail!("texture pack extraction cancelled");
     }
 
     let payload_root = unwrap_single_serial_dir(&stage_dir, serial);
     let install_res = finalize_staged_dir(&payload_root, target, meta, cancel, on_activation);
-    irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
+    irori_core_io::fs_guard::remove_dir_all(&stage_dir).ok();
     install_res
 }
 
@@ -326,7 +326,7 @@ fn install_from_folder(
         bail!("select the texture pack folder, not a parent of the emulator texture directory");
     }
     if let Err(e) = copy_dir_safe(&payload_src, &stage_dir, cancel) {
-        irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
+        irori_core_io::fs_guard::remove_dir_all(&stage_dir).ok();
         return Err(e);
     }
     let res = finalize_staged_dir(
@@ -341,7 +341,7 @@ fn install_from_folder(
         cancel,
         || {},
     );
-    irori_core::fs_guard::remove_dir_all(&stage_dir).ok();
+    irori_core_io::fs_guard::remove_dir_all(&stage_dir).ok();
     res
 }
 
@@ -412,7 +412,7 @@ fn finalize_staged_dir(
                     prev.display()
                 )
             })?;
-        } else if let Err(error) = irori_core::fs_guard::remove_dir_all(&prev) {
+        } else if let Err(error) = irori_core_io::fs_guard::remove_dir_all(&prev) {
             tracing::warn!(?error, ?prev, "could not clean up previous texture pack");
         }
     }

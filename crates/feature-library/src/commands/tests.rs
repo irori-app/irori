@@ -336,3 +336,26 @@ fn a_store_game_offers_remove_from_library_only_while_not_installed() {
     };
     assert!(!flat(&added).contains(&RemoveFromLibrary));
 }
+
+#[test]
+fn a_pc_game_from_romm_installs_and_leaves_like_a_store_game() {
+    let listed = GameState {
+        sideload: true,
+        installable: true,
+        romm: true,
+        romm_configured: true,
+        ..Default::default()
+    };
+    assert_eq!(primary(&listed), Some(Install));
+    let all = flat(&listed);
+    assert!(all.contains(&SyncRomm) && all.contains(&RemoveFromLibrary));
+    assert!(!all.contains(&Locate) && !all.contains(&Uninstall));
+
+    let installed = GameState {
+        installed: true,
+        ..listed
+    };
+    assert_eq!(primary(&installed), Some(Play));
+    let all = flat(&installed);
+    assert!(all.contains(&Uninstall) && !all.contains(&RemoveFromLibrary));
+}

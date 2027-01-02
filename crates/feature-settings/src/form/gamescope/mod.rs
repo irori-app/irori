@@ -17,8 +17,8 @@ use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::settings::GamescopeSettings;
 use irori_services::displays::Display;
+use irori_settings_schema::GamescopeSettings;
 use irori_ui::backend;
 use irori_ui::components::{PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
@@ -182,7 +182,7 @@ impl SettingsForm {
             .gamescope_probe
             .as_ref()
             .map(|p| p.installed.then(|| p.version.clone().unwrap_or_default()));
-        let status = gamescope_status(probed.as_ref(), irori_core::host::is_flatpak());
+        let status = gamescope_status(probed.as_ref(), irori_core_io::host::is_flatpak());
         use GamescopeStatus as S;
         let (unavailable, state) = match &status {
             S::Version(v) => (false, format!("Gamescope {v}").into()),

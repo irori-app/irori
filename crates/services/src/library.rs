@@ -1,10 +1,9 @@
 //! The aggregated library across stores, and its filtering/sorting.
 
-mod enrichment;
-mod filter;
-pub(crate) use enrichment::{EnrichmentBucket, EnrichmentMap, enrichment_for};
-pub use enrichment::{GameEnrichment, ScoreProvider};
-pub use filter::{LibraryFilter, LibrarySort, StoreFilter, parse_date_time, recent_activity};
+pub use irori_services_userdata::library::{
+    EnrichmentMap, GameEnrichment, LibraryFilter, LibrarySnapshot, LibrarySort, ScoreProvider,
+    StoreFilter, enrichment, parse_date_time, recent_activity,
+};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,7 +12,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use irori_core::{Event, GameId, GameInfo, Runner};
 
 use crate::Backend;
-use crate::search::SearchIndex;
+
+impl irori_services_userdata::service_types::PlayStatusPort for Backend {
+    fn explicit_play_status(&self, game_key: &str) -> Option<crate::PlayStatus> {
+        self.userdata
+            .snapshot()
+            .play_status
+            .get(game_key)
+            .map(|record| record.status)
+    }
+}
 
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
@@ -25,193 +33,6 @@ fn in_library(user: &crate::UserData, game: &GameInfo) -> bool {
         && (game.is_installed
             || user.removed.is_empty()
             || !user.removed.contains_key(game.key_str().as_str()))
-}
-
-/// All visible (non-DLC) games of every store the user shows, sorted by
-/// title. Copies of one game from several stores are one entry
-/// ([`crate::copies`]): `games` holds its default copy and `other_copies`
-/// the rest, and every copy keeps its own [`GameId`] for whatever is done
-/// with it.
-#[derive(Default)]
-pub struct LibrarySnapshot {
-    pub revision: u64,
-    /// One game per library entry.
-    pub games: Vec<Arc<GameInfo>>,
-    /// The copies an entry in `games` stands for.
-    pub other_copies: Vec<Arc<GameInfo>>,
-    /// Pre-built `GameId` per entry in `games`, sharing `Arc<str>` with `index`
-    /// so indexing passes clone `GameId` without heap allocations.
-    entry_ids: Vec<GameId>,
-    index: HashMap<GameId, usize>,
-    /// Positions in `other_copies`.
-    copy_index: HashMap<GameId, usize>,
-    /// Every copy of each entry of several, the default one first.
-    copies: HashMap<GameId, Arc<[GameId]>>,
-    /// Parallel to `games` when `copies` is non-empty, for O(1) slice lookups.
-    entry_copies: Vec<Option<Arc<[GameId]>>>,
-    /// Account ids owning each game, for stores with several signed-in
-    /// accounts (see [`irori_core::Store::game_owners`]).
-    pub owners: HashMap<GameId, Vec<String>>,
-    /// Per-game metadata overlays partitioned by runner so lookups borrow
-    /// `app_name: &str` without allocating a `GameId`.
-    enrichment: EnrichmentMap,
-    /// Folded search fields, built on the first search of this revision and
-    /// cleared on minimize, game launch, or tray hide.
-    search: parking_lot::RwLock<Option<Arc<SearchIndex>>>,
-    /// Hidden games are behind a PIN not entered yet: nothing may show
-    /// them (`crate::hidden_lock`).
-    pub hidden_locked: bool,
-}
-
-impl LibrarySnapshot {
-    /// A snapshot of `grouped` entries (tests and the library rebuild).
-    pub fn new(
-        revision: u64,
-        grouped: crate::copies::Grouped,
-        owners: HashMap<GameId, Vec<String>>,
-    ) -> Self {
-        Self::with_enrichment(revision, grouped, owners, Vec::new())
-    }
-
-    /// A snapshot of `grouped` entries with pre-built metadata overlays.
-    fn with_enrichment(
-        revision: u64,
-        grouped: crate::copies::Grouped,
-        owners: HashMap<GameId, Vec<String>>,
-        enrichment: EnrichmentMap,
-    ) -> Self {
-        let crate::copies::Grouped {
-            entries,
-            others,
-            groups,
-        } = grouped;
-        let mut entry_ids = Vec::with_capacity(entries.len());
-        let mut index = HashMap::with_capacity(entries.len());
-        for (ix, g) in entries.iter().enumerate() {
-            let id = g.id();
-            index.insert(id.clone(), ix);
-            entry_ids.push(id);
-        }
-        let mut copy_index = HashMap::with_capacity(others.len());
-        for (ix, g) in others.iter().enumerate() {
-            copy_index.insert(g.id(), ix);
-        }
-        let copies: HashMap<GameId, Arc<[GameId]>> = groups
-            .iter()
-            .flat_map(|ids| ids.iter().map(move |id| (id.clone(), ids.clone())))
-            .collect();
-        let entry_copies = if copies.is_empty() {
-            Vec::new()
-        } else {
-            entry_ids.iter().map(|id| copies.get(id).cloned()).collect()
-        };
-        Self {
-            revision,
-            games: entries,
-            other_copies: others,
-            entry_ids,
-            index,
-            copy_index,
-            copies,
-            entry_copies,
-            owners,
-            enrichment,
-            search: Default::default(),
-            hidden_locked: false,
-        }
-    }
-
-    /// Pre-built `GameId` for `games[ix]` (clones only `Arc<str>` refcount).
-    pub(crate) fn entry_id(&self, ix: usize) -> Option<&GameId> {
-        self.entry_ids.get(ix)
-    }
-
-    /// Copy group of `games[ix]` in O(1) without hashing or allocating `GameId`.
-    pub(crate) fn copies_of_entry(&self, ix: usize) -> Option<&[GameId]> {
-        self.entry_copies.get(ix).and_then(|c| c.as_deref())
-    }
-
-    /// Every game, each copy of an entry included.
-    pub fn all_games(&self) -> impl Iterator<Item = &Arc<GameInfo>> {
-        self.games.iter().chain(&self.other_copies)
-    }
-
-    fn games_with_copies(&self) -> std::borrow::Cow<'_, [Arc<GameInfo>]> {
-        if self.other_copies.is_empty() {
-            std::borrow::Cow::Borrowed(&self.games)
-        } else {
-            std::borrow::Cow::Owned(self.all_games().cloned().collect())
-        }
-    }
-
-    /// Every copy of the entry `id` belongs to, the default one first;
-    /// empty when it is the only one.
-    pub fn copies_of(&self, id: &GameId) -> &[GameId] {
-        self.copies.get(id).map_or(&[], |c| c)
-    }
-
-    /// Whether any entry in this snapshot has grouped copies.
-    pub(crate) fn has_copy_groups(&self) -> bool {
-        !self.copies.is_empty()
-    }
-
-    /// The game `id`'s entry shows: its default copy.
-    pub fn entry_of(&self, id: &GameId) -> Option<&Arc<GameInfo>> {
-        match self.copies.get(id) {
-            Some(copies) => self.get(copies.first()?),
-            None => self.get(id),
-        }
-    }
-
-    /// The copy of `id`'s entry from `runner`, when it has one.
-    pub fn copy_on(&self, id: &GameId, runner: &Runner) -> Option<&Arc<GameInfo>> {
-        let copy = self.copies_of(id).iter().find(|c| &c.runner == runner)?;
-        self.get(copy)
-    }
-
-    /// The search index of these games, built on first use.
-    pub fn search(&self) -> Arc<SearchIndex> {
-        if let Some(index) = self.search.read().as_ref() {
-            return Arc::clone(index);
-        }
-        let built = Arc::new(SearchIndex::build(&self.games));
-        let mut guard = self.search.write();
-        Arc::clone(guard.get_or_insert(built))
-    }
-
-    /// Drop the cached search index; the next search rebuilds it on demand.
-    pub(crate) fn clear_search_index(&self) {
-        *self.search.write() = None;
-    }
-
-    /// Any game of the library, a copy an entry stands for too.
-    pub fn get(&self, id: &GameId) -> Option<&Arc<GameInfo>> {
-        match self.index.get(id) {
-            Some(&ix) => Some(&self.games[ix]),
-            None => self.copy_index.get(id).map(|&ix| &self.other_copies[ix]),
-        }
-    }
-
-    pub fn len(&self) -> usize {
-        self.games.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.games.is_empty()
-    }
-
-    /// Account ids of the signed-in accounts owning a game; empty when its
-    /// store has only one.
-    pub fn owners(&self, id: &GameId) -> &[String] {
-        self.owners.get(id).map_or(&[], Vec::as_slice)
-    }
-
-    /// How many games of `runner` the library has, each copy counted.
-    pub fn count(&self, runner: &Runner) -> usize {
-        self.all_games()
-            .filter(|g| g.runner_ref() == runner)
-            .count()
-    }
 }
 
 fn apply_display_overrides(cloned: &mut GameInfo, o: &irori_core::GameOverrides) {
@@ -287,6 +108,59 @@ impl Backend {
     /// Every value of `field` the library's games have before the field
     /// rules change them, most common first (the field manager's list).
     /// Walks the stores' games; call off the UI thread.
+    /// Remove `ids` from smart category `smart_id`, clearing manual inclusions on
+    /// their copies and inserting into `excluded_games` whenever
+    /// `exclude_rule_match` returns true (i.e. the game would still match by rules).
+    pub fn remove_from_smart_category_many(
+        &self,
+        smart_id: &str,
+        ids: &[irori_core::GameId],
+        exclude_rule_match: impl Fn(&irori_core::GameId) -> bool,
+    ) {
+        self.userdata
+            .remove_from_smart_category_many(smart_id, ids, exclude_rule_match);
+    }
+
+    /// What smart categories read besides the library and the user data,
+    /// as it is now (no I/O).
+    pub fn category_inputs(&self) -> crate::smart_categories::Inputs {
+        let game_prefixes = self
+            .extension::<crate::extensions::PrefixHooks>()
+            .map(|h| (h.game_prefixes)(self))
+            .unwrap_or_default();
+        crate::smart_categories::Inputs {
+            hltb: self.metadata.hltb_times(),
+            plays: crate::sessions::stats(),
+            updates: self.updates(),
+            achievements: self.cached_achievement_index(),
+            game_prefixes,
+        }
+    }
+
+    /// Manually exclude `game_key` from smart category `smart_id`.
+    pub fn exclude_from_smart_category(&self, smart_id: &str, game_key: &str) {
+        self.userdata
+            .exclude_from_smart_category(smart_id, game_key);
+    }
+
+    /// Restore a manually excluded `game_key` to smart category `smart_id`.
+    pub fn restore_to_smart_category(&self, smart_id: &str, game_key: &str) {
+        self.userdata.restore_to_smart_category(smart_id, game_key);
+    }
+
+    /// Add `ids` to smart category `smart_id`, clearing any manual exclusion on
+    /// their copies and inserting into `included_games` whenever `pin_manually`
+    /// returns true (i.e. the game does not already match by rules).
+    pub fn add_to_smart_category_many(
+        &self,
+        smart_id: &str,
+        ids: &[irori_core::GameId],
+        pin_manually: impl Fn(&irori_core::GameId) -> bool,
+    ) {
+        self.userdata
+            .add_to_smart_category_many(smart_id, ids, pin_manually);
+    }
+
     pub fn field_values(
         &self,
         field: crate::field_rules::Field,
@@ -313,19 +187,18 @@ impl Backend {
     fn rebuild_library_inner(&self, mark_stores_ready: bool) {
         let rebuild_guard = self.library_rebuild.lock();
         let user = self.userdata.snapshot();
-        let tag_language =
-            irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
-        let program_icons = self.settings.app().ui.program_icon_art;
-        let tag_limit = self.settings.app().steam_tag_limit;
+        let app = self.settings.app();
+        let tag_language = irori_steam_api::achievements::steam_language(&app.ui_language);
+        let (program_icons, tag_limit) = (app.ui.program_icon_art, app.steam_tag_limit);
         let has_field_rules = !user.field_rules.is_empty();
         let mut enrichment: EnrichmentMap = Vec::new();
         let games: Vec<Arc<GameInfo>> = {
             // Fixed lock acquisition order for sync enrichment reads; dropped before any `.await`.
-            let facts = self.facts.read();
-            let store_facts = self.store_facts.read();
-            let steam_links = self.steam_links.read();
-            let steam_tags = self.steam_tags.read();
-            let fallback_art = self.fallback_art();
+            let facts = self.metadata.facts.read();
+            let store_facts = self.metadata.store_facts.read();
+            let steam_links = self.metadata.steam_links.read();
+            let steam_tags = self.metadata.steam_tags.read();
+            let fallback_art = self.metadata.fallback_art();
             self.stores
                 .read()
                 .values()
@@ -366,10 +239,10 @@ impl Backend {
                         && !override_entry
                             .is_some_and(|o| o.is_art_cleared(irori_core::ArtSlotKind::Icon))
                     {
-                        let current = owned.as_ref().unwrap_or(g.as_ref());
-                        if self.program_icons.would_complete(key.as_str(), current) {
-                            self.program_icons
-                                .complete(owned.get_or_insert_with(|| (*g).clone()));
+                        let icons = &self.metadata.program_icons;
+                        if icons.would_complete(key.as_str(), owned.as_ref().unwrap_or(g.as_ref()))
+                        {
+                            icons.complete(owned.get_or_insert_with(|| (*g).clone()));
                         }
                     }
                     fallback_art.apply(key.as_str(), g.as_ref(), override_entry, &mut owned);
@@ -423,15 +296,14 @@ impl Backend {
         let (new_keys, had_existing_first_seen) = self.userdata.sync_library(&games);
         let schedule_scores = mark_stores_ready || !new_keys.is_empty();
         if had_existing_first_seen && !new_keys.is_empty() {
-            self.enqueue_auto_artwork_fill(new_keys);
+            self.metadata.enqueue_auto_artwork_fill(new_keys);
         }
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.
-        self.seed_steam_links(&games);
-        self.seed_launchbox_art(&games);
+        self.metadata.seed_steam_links(&games);
+        self.metadata.seed_launchbox_art(&games);
 
         let should_online_refresh = !self.isolated && self.is_online();
-        let app = self.settings.app();
         let ui = &app.ui;
         let store_priority = ui.effective_store_priority();
         let (non_auto_group, raw_owners) = self.collect_copy_grouping_inputs();
@@ -471,17 +343,18 @@ impl Backend {
         let snapshot = Arc::new(snapshot);
         *self.library.write() = Arc::clone(&snapshot);
         drop(rebuild_guard);
-        self.maybe_auto_scrape_new_roms(snapshot.games_with_copies().as_ref(), mark_stores_ready);
+        self.metadata
+            .maybe_auto_scrape_new_roms(snapshot.games_with_copies().as_ref(), mark_stores_ready);
         // Read the icons of programs new or changed since the last rebuild;
         // the library is rebuilt once they are there.
         if program_icons {
             let (b, snap) = (self.clone(), Arc::clone(&snapshot));
             self.spawn_blocking(move || {
                 let changed = if snap.other_copies.is_empty() {
-                    b.program_icons.refresh(&snap.games)
+                    b.metadata.program_icons.refresh(&snap.games)
                 } else {
                     let all: Vec<Arc<GameInfo>> = snap.all_games().cloned().collect();
-                    b.program_icons.refresh(&all)
+                    b.metadata.program_icons.refresh(&all)
                 };
                 if changed {
                     b.rebuild_library();
@@ -497,27 +370,27 @@ impl Backend {
                 let list = games.as_ref();
                 let apps: Vec<u32> = list
                     .iter()
-                    .filter_map(|g| b.steam_links.linked(g).app_id())
+                    .filter_map(|g| b.metadata.steam_links.linked(g).app_id())
                     .collect();
                 let (facts, tags) = tokio::join!(
-                    b.facts.refresh_with(
+                    b.metadata.facts.refresh_with(
                         list,
-                        |g| b.steam_links.linked(g).app_id(),
+                        |g| b.metadata.steam_links.linked(g).app_id(),
                         || b.rebuild_library(),
                     ),
-                    b.steam_tags.refresh(&apps, tag_language),
+                    b.metadata.steam_tags.refresh(&apps, tag_language),
                 );
                 if facts || tags {
                     b.rebuild_library();
                 }
                 // After the tags: a title found here brings its own.
-                if b.match_steam_titles(list).await {
+                if b.metadata.match_steam_titles(list).await {
                     b.rebuild_library();
                 }
             });
         }
         if schedule_scores {
-            self.queue_scores(false);
+            self.metadata.queue_scores(false);
         }
         if mark_stores_ready {
             self.last_refresh_rev.store(revision, Ordering::Release);

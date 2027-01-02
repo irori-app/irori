@@ -11,7 +11,7 @@ use tokio::process::{Child, Command};
 /// piped stdin, hidden Windows console, and `kill_on_drop(true)`.
 pub fn spawn_sign_in_helper(program: &Path, args: &[OsString], pipe_stdin: bool) -> Result<Child> {
     let mut command = Command::new(program);
-    irori_core::process::hide_console(command.as_std_mut());
+    irori_core::cmd_spec::hide_console(command.as_std_mut());
     command
         .args(args)
         .stdin(if pipe_stdin {
@@ -22,7 +22,7 @@ pub fn spawn_sign_in_helper(program: &Path, args: &[OsString], pipe_stdin: bool)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    irori_core::process::spawn_command(&mut command)
+    irori_core_io::process::spawn_command(&mut command)
         .with_context(|| format!("starting {}", program.display()))
 }
 
@@ -30,7 +30,7 @@ pub fn spawn_sign_in_helper(program: &Path, args: &[OsString], pipe_stdin: bool)
 /// with null stdio and `kill_on_drop(true)` for cancellable intro playback.
 pub fn spawn_audio_player(program: &Path, audio_path: &Path) -> std::io::Result<Child> {
     let mut cmd = Command::new(program);
-    irori_core::process::hide_console(cmd.as_std_mut());
+    irori_core::cmd_spec::hide_console(cmd.as_std_mut());
     if program.file_name().is_some_and(|name| name == "aplay") {
         cmd.arg("-q");
     }
@@ -66,10 +66,10 @@ pub async fn spawn_vkcube_preview(
     conf_body: &str,
     presets_body: &str,
 ) -> Result<Child, String> {
-    irori_runtime::hud::write_config_live(presets_path, presets_body)
+    irori_core_io::live_file::write_config_live(presets_path, presets_body)
         .await
         .map_err(|e| e.to_string())?;
-    irori_runtime::hud::write_config_live(conf_path, conf_body)
+    irori_core_io::live_file::write_config_live(conf_path, conf_body)
         .await
         .map_err(|e| e.to_string())?;
     Command::new(vkcube_path)

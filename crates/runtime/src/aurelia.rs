@@ -14,10 +14,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{CheckKind, GuardedFetch, fetch_guarded_json_with};
+use irori_core::Paths;
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
 use irori_core::install::ProgressSink;
-use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
-use irori_core::{AppSettings, Paths, host, http};
+use irori_core_io::github_releases::{CheckKind, GuardedFetch, fetch_guarded_json_with};
+use irori_core_io::process::{self, RunOptions};
+use irori_core_io::{host, http};
+use irori_settings_schema::AppSettings;
 use serde::Deserialize;
 
 use crate::download::{self, DigestKind};
@@ -298,7 +301,7 @@ pub async fn installed_version(located: &LocatedAurelia) -> Option<String> {
         return None;
     }
     let parsed: CapabilitiesVersion =
-        irori_core::json_store::from_str(output.stdout.trim()).ok()?;
+        irori_core_io::json_store::from_str(output.stdout.trim()).ok()?;
     let norm = normalize_version(&parsed.version);
     (!norm.is_empty()).then(|| norm.to_string())
 }
@@ -319,7 +322,7 @@ pub async fn check_update(app: &AppSettings, check: CheckKind) -> Result<Option<
     let Some(installed) = installed_version(&located).await else {
         return Ok(None);
     };
-    let state_path = irori_core::github_releases::state_file();
+    let state_path = irori_core_io::github_releases::state_file();
     check_update_from_api(
         RELEASES_API,
         asset,
@@ -332,6 +335,14 @@ pub async fn check_update(app: &AppSettings, check: CheckKind) -> Result<Option<
     .await
 }
 
+fn release_cache_path(state_path: &Path) -> PathBuf {
+    if state_path.file_name().and_then(|n| n.to_str()) == Some("github-release-checks.json") {
+        state_path.with_file_name("aurelia-release-cache.json")
+    } else {
+        state_path.with_extension("aurelia-cache.json")
+    }
+}
+
 #[doc(hidden)]
 pub async fn check_update_from_api(
     api_url: &str,
@@ -342,24 +353,24 @@ pub async fn check_update_from_api(
     state_path: &Path,
     verify_host: bool,
 ) -> Result<Option<AureliaUpdate>> {
-    let body = match fetch_guarded_json_with(
-        api_url,
-        None,
-        "aurelia-release-check",
-        false,
-        check,
-        state_path,
-        None,
-        verify_host,
-    )
-    .await
-    .context("Couldn't check the latest Aurelia release")?
-    {
-        GuardedFetch::Updated(body) => body,
-        GuardedFetch::Unchanged | GuardedFetch::NotFound => return Ok(None),
+    let cache_path = release_cache_path(state_path);
+    let Some(body) =
+        crate::release_checks::fetch_cached_json(crate::release_checks::CachedReleaseRequest {
+            api_url,
+            cache_key: "aurelia-release-check",
+            cache_path: &cache_path,
+            state_path,
+            check,
+            treat_as_github: verify_host,
+            fresh_secs: crate::release_checks::RELEASE_CACHE_FRESH_SECS,
+        })
+        .await
+        .context("Couldn't check the latest Aurelia release")?
+    else {
+        return Ok(None);
     };
 
-    let release: Release = irori_core::json_store::from_str(&body)
+    let release: Release = irori_core_io::json_store::from_str(&body)
         .context("Couldn't read the Aurelia release details")?;
 
     let latest = normalize_version(&release.tag_name);
@@ -444,7 +455,7 @@ pub async fn install(progress: &ProgressSink, cancel: &CancellationToken) -> Res
     let arch = std::env::consts::ARCH;
     let asset = asset_name(os, arch)
         .context("No official Aurelia binary is available for this platform")?;
-    let state_path = irori_core::github_releases::state_file();
+    let state_path = irori_core_io::github_releases::state_file();
     let dest = managed_dir();
     install_from_api(
         InstallTarget {
@@ -489,7 +500,7 @@ pub async fn install_from_api(
         GuardedFetch::Unchanged => bail!("Unexpected empty response from GitHub releases"),
     };
 
-    let release: Release = irori_core::json_store::from_str(&body)
+    let release: Release = irori_core_io::json_store::from_str(&body)
         .context("Couldn't read the Aurelia release details")?;
 
     let binary_asset = release
@@ -569,7 +580,7 @@ pub async fn install_from_api(
         Err(err) => Err(err),
     };
 
-    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(&staging).await
+    if let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(&staging).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("cleaning Aurelia staging dir {}: {e}", staging.display());
@@ -718,7 +729,7 @@ async fn finalize_binary_async(
         }
     }
 
-    let mut last_err = match irori_core::fs_part::finalize_part_async(&partial, program).await {
+    let mut last_err = match irori_core_io::fs_part::finalize_part_async(&partial, program).await {
         Ok(()) => return Ok(()),
         Err(err) => err,
     };
@@ -732,7 +743,7 @@ async fn finalize_binary_async(
                 "waiting for Aurelia daemon to release executable lock: {last_err}"
             );
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-            match irori_core::fs_part::finalize_part_async(&partial, program).await {
+            match irori_core_io::fs_part::finalize_part_async(&partial, program).await {
                 Ok(()) => return Ok(()),
                 Err(err) => {
                     last_err = err;

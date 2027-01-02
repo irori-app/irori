@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::process::{CommandSpec, RunOptions};
-use irori_core::{GameId, GameInfo, Paths};
+use irori_core::{CommandSpec, GameId, GameInfo, Paths};
+use irori_core_io::host;
+use irori_core_io::process::{self, RunOptions};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
@@ -38,7 +39,7 @@ pub const WINDOWS_FILE_TYPES: &[&str] = &[
 /// Host `~/.local/share/applications` (escapes Flatpak's sandboxed
 /// `XDG_DATA_HOME` so entries appear in the desktop application menu).
 pub fn applications_dir() -> PathBuf {
-    irori_core::host::host_applications_dir()
+    host::host_applications_dir()
 }
 
 /// The XDG desktop directory, when the user has one.
@@ -231,11 +232,8 @@ pub struct CreatedEntries {
 
 /// Opportunistically refresh the desktop entry cache in `dir` on the host.
 async fn refresh_desktop_database(dir: &Path) {
-    let spec = irori_core::host::preferred_command(
-        CommandSpec::new("update-desktop-database").arg(dir.as_os_str()),
-    )
-    .await;
-    match irori_core::process::run(&spec, RunOptions::default()).await {
+    let spec = host::preferred_command(CommandSpec::new("update-desktop-database").arg(dir)).await;
+    match process::run(&spec, RunOptions::default()).await {
         Ok(r) if r.success() => {}
         Ok(r) => tracing::debug!("{spec} failed: {}", r.error_summary()),
         Err(e) => tracing::debug!("{spec} unavailable: {e:#}"),
@@ -409,12 +407,9 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
         return Ok(());
     }
     write_entry(&path, &content, false).await?;
-    let xdg_mime = irori_core::host::command(CommandSpec::new("xdg-mime").args([
-        "default",
-        URL_HANDLER_FILE,
-        "x-scheme-handler/irori",
-    ]));
-    match irori_core::process::run(&xdg_mime, RunOptions::default()).await {
+    let args = ["default", URL_HANDLER_FILE, "x-scheme-handler/irori"];
+    let xdg_mime = host::command(CommandSpec::new("xdg-mime").args(args));
+    match process::run(&xdg_mime, RunOptions::default()).await {
         Ok(r) if r.success() => {}
         Ok(r) => tracing::debug!("{xdg_mime} failed: {}", r.error_summary()),
         Err(e) => tracing::debug!("{xdg_mime} unavailable: {e:#}"),
@@ -431,12 +426,12 @@ pub async fn register_windows_files(launcher: &LauncherCommand) -> Result<()> {
     let dir = applications_dir();
     let path = dir.join(WINDOWS_FILES_HANDLER_FILE);
     write_entry(&path, &windows_files_entry(launcher), false).await?;
-    let default = irori_core::host::command(
+    let default = host::command(
         CommandSpec::new("xdg-mime")
             .args(["default", WINDOWS_FILES_HANDLER_FILE])
             .args(WINDOWS_FILE_TYPES.iter().copied()),
     );
-    irori_core::process::run(&default, RunOptions::default())
+    process::run(&default, RunOptions::default())
         .await
         .context("xdg-mime was not found")?
         .check()
@@ -492,7 +487,7 @@ pub async fn refresh_handler_entries(launcher: &LauncherCommand) -> usize {
     let rewritten = refresh_handler_entries_in(&dir, launcher).await;
     if rewritten > 0 {
         let database = CommandSpec::new("update-desktop-database").arg(dir.as_os_str());
-        match irori_core::process::run(&database, RunOptions::default()).await {
+        match process::run(&database, RunOptions::default()).await {
             Ok(r) if r.success() => {}
             Ok(r) => tracing::debug!("{database} failed: {}", r.error_summary()),
             Err(e) => tracing::debug!("{database} unavailable: {e:#}"),

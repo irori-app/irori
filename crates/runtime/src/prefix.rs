@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::log_cap;
-use irori_core::process::{self, CancellationToken, CommandSpec, ExecResult, RunOptions};
-use irori_core::{AppSettings, GameSettings, OpContext, WineInstallation, WineKind};
+use irori_core::WineKind;
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
+use irori_core_io::log_cap;
+use irori_core_io::process::{self, ExecResult, RunOptions};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 
 use crate::discovery;
 use crate::env::{self, EnvMap, HostEnv, WineEnvInput};
@@ -772,8 +774,9 @@ pub use dpi::{
     normalize_dpi, scale_factor_for_dpi, system_log_pixels_in, user_log_pixels_in,
 };
 pub use links::{
-    ExternalSymlinkEntry, LinkedFolderInfo, normalize_rel_inside_prefix,
-    recreate_external_symlinks, resolve_restore_link_target, scan_external_symlinks,
+    ExternalSymlinkEntry, LinkedFolderInfo, is_ignored_external_symlink,
+    normalize_rel_inside_prefix, recreate_external_symlinks, resolve_restore_link_target,
+    scan_external_symlinks,
 };
 pub use repair::{HostUserDirs, repair_restored_prefix};
 pub use wineserver::{is_prefix_active, prefix_wineserver_pids_in, stop_prefix_servers};

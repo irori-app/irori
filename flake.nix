@@ -34,6 +34,12 @@
                 cargo = rust;
                 rustc = rust;
               };
+              # The Linux packages ship the Windows helper for Battle.net auto-login
+              bnetGamelogin =
+                if pkgs.stdenv.hostPlatform.isLinux then
+                  lib.getExe (pkgs.pkgsCross.mingw-ucrt-x86_64-llvm.callPackage ./nix/bnet-gamelogin.nix { })
+                else
+                  null;
             };
           }
         );
@@ -57,10 +63,14 @@
 
       checks = forAllSystems (
         { pkgs, irori-unwrapped, ... }:
+        let
+          withRelease = irori-unwrapped.override { includeReleaseWorkflow = true; };
+        in
         lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # Tests only: packages.irori-unwrapped is the release build. Clear
-          # release RUSTFLAGS so panic=unwind test binaries keep `.eh_frame`.
-          irori-unwrapped = irori-unwrapped.overrideAttrs (old: {
+          # release RUSTFLAGS so panic=unwind test binaries keep `.eh_frame`,
+          # and include release.yml only for `irori-app-update` unit tests.
+          irori-unwrapped = withRelease.overrideAttrs (old: {
             pname = "irori-unwrapped-tests";
             env = (old.env or { }) // {
               RUSTFLAGS = "";

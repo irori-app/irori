@@ -8,14 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["host"]
+default = []
 host = [
     "dep:comet",
     "dep:reqwest",
     "dep:tokio-util",
     "dep:tracing-subscriber",
-    "tokio/net",
-    "tokio/io-std",
 ]
 
 [dependencies]
@@ -27,7 +25,7 @@ irori-helper-ipc.workspace = true
 anyhow.workspace = true
 reqwest = { workspace = true, optional = true }
 serde.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio.workspace = true
 tokio-util = { workspace = true, optional = true }
 tracing.workspace = true
 tracing-subscriber = { workspace = true, optional = true }

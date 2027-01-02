@@ -7,9 +7,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, RunOptions};
-use irori_core::{AppSettings, MacSteamBottleConfig, json_store};
+use irori_core_io::{
+    json_store,
+    process::{self, RunOptions},
+};
 use irori_runtime::vdf::{self, Vdf};
+use irori_settings_schema::{AppSettings, MacSteamBottleConfig};
 
 use super::steam_dir_in_bottle;
 

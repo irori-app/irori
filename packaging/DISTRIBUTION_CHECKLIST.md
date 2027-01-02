@@ -112,7 +112,7 @@ Steps to submit the initial PR:
    ```
 3. Pin the manifest to the latest release tag and commit using `packaging/release_manifests.py`:
    ```bash
-   TAG="v1.7.0"
+   TAG="v1.7.1"
    COMMIT="$(git -C /path/to/irori rev-list -n 1 "$TAG")"
    python3 -c '
    from pathlib import Path
@@ -121,7 +121,7 @@ Steps to submit the initial PR:
    import release_manifests
    manifest = Path("/path/to/irori/packaging/flatpak/app.irori.Irori.yml").read_text()
    Path("app.irori.Irori.yml").write_text(
-       release_manifests.flathub("1.7.0", "irori-app/irori", "'"$COMMIT"'", manifest)
+       release_manifests.flathub("1.7.1", "irori-app/irori", "'"$COMMIT"'", manifest)
    )
    '
    bash /path/to/irori/packaging/flatpak/generate-cargo-sources.sh "$PWD/cargo-sources.json"
@@ -151,7 +151,7 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 | `--share=network` | Store APIs, game downloads, cloud saves, artwork, and Proton/Wine/emulator updates. |
 | `--device=dri`, `--device=input`, `--device-if=all:!has-input-device` | Vulkan GPU rendering and evdev/hidraw gamepad access (`gilrs`) for Big Picture and launched games, falling back to `all` only on Flatpak versions without `has-input-device`. |
 | `--allow=devel`, `--allow=multiarch`, `--allow=per-app-dev-shm` | Required for Wine/Proton process tracing and third-party Windows launchers such as Ubisoft Connect (`devel`, matching Faugus, Bottles, Heroic, Lutris, and Steam), 32-bit prefixes (`Compat.i386` + `GL32`), and shared memory used by games. |
-| `--filesystem=home`, `--filesystem=/mnt`, `--filesystem=/media`, `--filesystem=/run/media` | Game libraries, Wine/Proton prefixes, ROM folders, save backups, and host `~/.local/share/applications` shortcuts (`crates/core/src/host.rs`) can reside anywhere in `$HOME` or on secondary drives. |
+| `--filesystem=home`, `--filesystem=/mnt`, `--filesystem=/media`, `--filesystem=/run/media` | Game libraries, Wine/Proton prefixes, ROM folders, save backups, and host `~/.local/share/applications` shortcuts (`crates/core-io/src/host.rs`) can reside anywhere in `$HOME` or on secondary drives. |
 | `--filesystem=~/.var/app/com.valvesoftware.Steam` | Read and sync Flatpak Steam libraries, shortcuts, playtime, and userdata (`--filesystem=home` excludes `~/.var/app`). |
 | `--filesystem=~/.var/app/{com.heroicgameslauncher.hgl,net.lutris.Lutris,io.github.Faugus.faugus-launcher,com.usebottles.bottles,dev.lizardbyte.app.Sunshine}:ro` | Read-only library import and discovery from other Flatpak game launchers and Flatpak Sunshine configuration (`crates/sunshine/src/detect.rs`). |
 | `--talk-name=org.kde.StatusNotifierWatcher` | System tray icon via `ksni` (`crates/irori/src/tray.rs`). Desktop notifications use `org.freedesktop.portal.Notification` via `ashpd` (`crates/gpui-pre-linux/src/linux/system_notifications.rs`) without extra talk-names. |
@@ -193,7 +193,7 @@ Steps to publish `irori` on the AUR:
    cd /tmp/aur-irori
    makepkg --printsrcinfo > .SRCINFO
    git add PKGBUILD .SRCINFO
-   git commit -m "Initial upload: irori 1.7.0"
+   git commit -m "Initial upload: irori 1.7.1"
    git push -u origin master
    ```
 3. Request inclusion in Chaotic-AUR (`https://github.com/chaotic-aur/packages` or `chaotic-aur/pkgbuilds` issue tracker):
@@ -250,7 +250,7 @@ We already prepared a `fedpkg`/`mock`-compatible `irori.spec` that builds comple
 
 1. Flathub account and initial submission: open the `new-pr` pull request on `flathub/flathub` and respond to reviewer questions on `org.freedesktop.Flatpak` and `org.kde.KWin`.
 2. Domain verification for `irori.app`: `website/public/.well-known/org.flathub.VerifiedApps.txt` is committed for the website deploy; confirm `curl -fsSI https://irori.app/.well-known/org.flathub.VerifiedApps.txt` returns HTTP 200 after publishing.
-3. Screenshots review: all 7 URLs in `packaging/linux/app.irori.Irori.metainfo.xml` return HTTP 200; verify they reflect the current v1.7.0 UI before Flathub review.
+3. Screenshots review: all 7 URLs in `packaging/linux/app.irori.Irori.metainfo.xml` return HTTP 200; verify they reflect the current v1.7.1 UI before Flathub review.
 4. AUR account and `irori` upload: create the `irori` package base on `aur.archlinux.org` (distinct from `irori-bin`), run `bash packaging/cachyos/validate.sh --chroot` once `devtools` and `namcap` are installed, and submit the Chaotic-AUR request.
 5. CachyOS-PKGBUILDS follow-up: after `irori` accumulates stable releases on the AUR, open the PR in `CachyOS/CachyOS-PKGBUILDS`.
 6. Nobara coordination and mock test: test `bash packaging/nobara-fedora/validate.sh` on Fedora/Nobara with `fedpkg`, `mock`, and `rpmlint`, and post the Discord inquiry before opening a PR in `Nobara-Project/rpm-sources`.

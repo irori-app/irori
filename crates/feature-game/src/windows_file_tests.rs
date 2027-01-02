@@ -62,11 +62,12 @@ fn picker_refreshes_when_stores_finish_loading_after_cold_start(cx: &mut gpui_ki
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UpdateRequest, UserInfo,
+        async_trait,
     };
     use irori_services::Backend;
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     struct DelayedStore {
         ready: Arc<AtomicBool>,
@@ -75,7 +76,7 @@ fn picker_refreshes_when_stores_finish_loading_after_cold_start(cx: &mut gpui_ki
     }
 
     #[async_trait]
-    impl Store for DelayedStore {
+    impl Store<irori_settings_schema::GameSettings> for DelayedStore {
         fn runner(&self) -> Runner {
             Runner::Sideload
         }

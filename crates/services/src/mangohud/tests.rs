@@ -173,7 +173,7 @@ async fn sync_live_mangohud_updates_matching_running_sessions_in_place() {
     );
 
     // Per-game live sync promotes a running global-sourced session in place.
-    let custom_profile = irori_core::MangoHudProfile {
+    let custom_profile = irori_settings_schema::MangoHudProfile {
         fps_limit: Some(45),
         ..Default::default()
     };
@@ -355,7 +355,7 @@ async fn sync_global_mangohud_live_toggles_no_display_in_conf_file() {
 
     // Start with global HUD enabled.
     backend.settings.update_app(|app| {
-        app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+        app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
         app.hud.mangohud.no_display = false;
         app.hud.mangohud.fps_limit = None;
     });
@@ -371,7 +371,7 @@ async fn sync_global_mangohud_live_toggles_no_display_in_conf_file() {
 
     // Toggle global HUD OFF -> global.conf must receive `no_display`.
     backend.settings.update_app(|app| {
-        app.hud.mode = irori_core::GlobalHudMode::Off;
+        app.hud.mode = irori_settings_schema::GlobalHudMode::Off;
     });
     backend
         .sync_global_mangohud_live(None, Some(true))
@@ -403,7 +403,7 @@ async fn sync_global_mangohud_live_toggles_no_display_in_conf_file() {
 
     // Toggle global HUD back ON -> global.conf must drop `no_display`.
     backend.settings.update_app(|app| {
-        app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+        app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
     });
     backend
         .sync_global_mangohud_live(None, Some(false))
@@ -427,9 +427,9 @@ async fn sync_game_mangohud_live_toggles_no_display_in_conf_file() {
 
     // Per-game HUD enabled.
     let mut gs = backend.settings.game(&id);
-    gs.game_hud.mode = irori_core::GameHudMode::Custom;
+    gs.game_hud.mode = irori_settings_schema::GameHudMode::Custom;
     backend.settings.set_game(&id, &gs);
-    let mut profile = irori_core::MangoHudProfile {
+    let mut profile = irori_settings_schema::MangoHudProfile {
         no_display: false,
         ..Default::default()
     };
@@ -444,7 +444,7 @@ async fn sync_game_mangohud_live_toggles_no_display_in_conf_file() {
     );
 
     // Toggle per-game HUD OFF -> conf_path must receive `no_display`.
-    gs.game_hud.mode = irori_core::GameHudMode::Disabled;
+    gs.game_hud.mode = irori_settings_schema::GameHudMode::Disabled;
     backend.settings.set_game(&id, &gs);
     backend
         .sync_game_mangohud_live(&id, &profile, None, Some(true))
@@ -474,7 +474,7 @@ async fn sync_game_mangohud_live_toggles_no_display_in_conf_file() {
     );
 
     // Toggle per-game HUD back ON -> conf_path must drop `no_display` even if profile had it set.
-    gs.game_hud.mode = irori_core::GameHudMode::Custom;
+    gs.game_hud.mode = irori_settings_schema::GameHudMode::Custom;
     backend.settings.set_game(&id, &gs);
     profile.no_display = true;
     backend

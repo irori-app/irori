@@ -25,6 +25,8 @@ mod icons;
 mod instance;
 mod launcher_sync;
 mod lutris;
+#[cfg(test)]
+mod main_tests;
 #[cfg(not(target_os = "linux"))]
 mod menu_theme;
 mod pages;
@@ -35,6 +37,7 @@ mod placement;
 mod playing;
 mod playnite;
 mod quick_launch;
+mod registry;
 mod routing;
 mod satellites;
 mod shell;
@@ -67,8 +70,9 @@ use futures::channel::mpsc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{
-    App, AppContext as _, Focusable as _, QuitMode, WindowDecorations, WindowHandle, WindowOptions,
-    px, size,
+    App, AppContext as _, DisplayId, Focusable as _, QuitMode, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, px,
+    size,
 };
 use irori_core::{GameId, Paths};
 use irori_services::Backend;
@@ -103,12 +107,12 @@ pub enum ShellCommand {
 /// Strip `MANGOHUD` from Irori's own process environment on Linux so the
 /// MangoHud Vulkan layer does not attach to Irori's UI (which keeps a
 /// background `mangohud-amdgpu` polling thread alive even in the tray and leaks
-/// sysfs FDs). The original value is saved in `irori_core::process` so spawned
+/// sysfs FDs). The original value is saved in `irori_core_io::process` so spawned
 /// games still inherit it unless overridden by a HUD plan.
 #[cfg(target_os = "linux")]
 fn isolate_mangohud_env() {
     if let Some(orig) = std::env::var_os("MANGOHUD") {
-        irori_core::process::save_host_mangohud(orig);
+        irori_core::cmd_spec::save_host_mangohud(orig);
         // SAFETY: Called at the very beginning of `main()` on the main thread
         // before any secondary threads (Tokio, GPUI, tracing, IPC) are spawned.
         #[expect(unsafe_code, reason = "OS startup/environment FFI call")]
@@ -162,7 +166,7 @@ fn main() -> Result<()> {
     helpers::maybe_run(&args);
     allocator::init();
     // A renamed Mac account leaves the old home's paths in saved files.
-    irori_core::home_rename::enable();
+    irori_core_io::home_rename::enable();
     let args = match std::env::current_dir() {
         Ok(cwd) => cli::absolute_file_args(args, &cwd),
         Err(_) => args,
@@ -195,7 +199,7 @@ fn main() -> Result<()> {
             irori_secrets::skip_os_keyring();
         }
         init_logging(false);
-        irori_core::relocation::relocate_current();
+        irori_core_io::relocation::relocate_current();
         let code = headless::run(&args)?;
         std::process::exit(code);
     }
@@ -221,7 +225,7 @@ fn main() -> Result<()> {
     };
     init_logging(true);
     crash::install_and_log_startup();
-    irori_core::relocation::relocate_current();
+    irori_core_io::relocation::relocate_current();
     limit_malloc_arenas();
     irori_secrets::use_os_keyring();
     if irori_core::platform::in_standalone_session() {
@@ -270,9 +274,9 @@ fn main() -> Result<()> {
         irori_ui::art::set_burst_drain_hook(|cx| {
             cx.defer(crate::tray_hide::schedule_art_burst_reclaim);
         });
-        init_features(cx);
+        registry::init_features(cx);
         irori_game::install_hooks(stores::game_hooks(), cx);
-        install_feature_store_handles(cx);
+        registry::install_feature_store_handles(cx);
         actions::bind_keys(cx);
         cx.set_quit_mode(QuitMode::Explicit);
         {
@@ -415,48 +419,6 @@ fn start_background_services(backend: &Backend) {
     }
 }
 
-fn init_features(cx: &mut gpui_kit::App) {
-    macro_rules! opt {
-        ($f:literal, $call:expr) => {
-            #[cfg(feature = $f)]
-            $call;
-        };
-    }
-    irori_bp_overlay::init(cx);
-    opt!("feature-bp-tuning", irori_bp_tuning::init(cx));
-    opt!("feature-bp-store", irori_bp_store::init(cx));
-    irori_bigpicture::init(cx);
-    irori_library::init(cx);
-    irori_import_dialogs::init(cx);
-    irori_ui::import_dialogs::install(stores::import_dialog_hooks(), cx);
-    opt!("feature-stats", irori_stats::init());
-    irori_manage::init(cx);
-    irori_downloads::init(cx);
-    irori_onboarding::init(cx);
-    opt!("feature-mods", irori_feature_mods::init(cx));
-    opt!("feature-discover", irori_discover::init(cx));
-    opt!("feature-emulators", irori_emulators::init(cx));
-    opt!("feature-wine", irori_wine::init(cx));
-    irori_settings::init(cx);
-    opt!("feature-extensions", irori_extensions_ui::init(cx));
-    opt!("feature-hud", irori_hud::init(cx));
-    opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
-    opt!("feature-controller", irori_controller::init(cx));
-    irori_game::init(cx);
-}
-
-fn install_feature_store_handles(cx: &mut gpui_kit::App) {
-    store_ports::install(cx);
-    #[cfg(all(target_os = "linux", feature = "store-xbox"))]
-    if let Some(xbox) = stores::XBOX.get() {
-        irori_manage::install_xbox_store(stores::xbox_account_store(xbox.clone()), cx);
-    }
-    #[cfg(feature = "store-emulation")]
-    if let Some(emulation) = stores::EMULATION.get() {
-        irori_settings::install_emulation_store(stores::launchbox_store(emulation.clone()), cx);
-    }
-}
-
 /// Limit glibc malloc arenas on Linux/gnu.
 ///
 /// When `mimalloc` is active as Rust's global allocator, this applies only to
@@ -523,6 +485,34 @@ fn restrict_logs_dir() {
     }
 }
 
+const MAIN_WINDOW_TITLE: &str = "Irori";
+
+/// Build the main application window's options, setting the OS window title
+/// while preserving `TitleBar::window_options()`'s transparent custom title bar
+/// and client-side decoration flags across Windows, Linux, and macOS.
+fn main_window_options(
+    bounds: WindowBounds,
+    display_id: Option<DisplayId>,
+    window_background: WindowBackgroundAppearance,
+) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(bounds),
+        display_id,
+        window_min_size: Some(size(px(800.), px(540.))),
+        app_id: Some("app.irori.Irori".into()),
+        titlebar: Some(TitlebarOptions {
+            title: Some(MAIN_WINDOW_TITLE.into()),
+            ..TitleBar::title_bar_options()
+        }),
+        // Irori draws its own title bar; ask Wayland compositors not to add one.
+        window_decorations: Some(WindowDecorations::Client),
+        // The backdrop from the first frame, so a translucent window never
+        // flashes opaque. The shell keeps it in step from here on.
+        window_background,
+        ..TitleBar::window_options()
+    }
+}
+
 fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     #[cfg(target_os = "macos")]
     cx.activate(true);
@@ -558,18 +548,11 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         .flatten();
     let (bounds, display_id) =
         placement::open_bounds_with_preferred(&app_settings.ui, preferred_display, cx);
-    let options = WindowOptions {
-        window_bounds: Some(bounds),
+    let options = main_window_options(
+        bounds,
         display_id,
-        window_min_size: Some(size(px(800.), px(540.))),
-        app_id: Some("app.irori.Irori".into()),
-        // Irori draws its own title bar; ask Wayland compositors not to add one.
-        window_decorations: Some(WindowDecorations::Client),
-        // The backdrop from the first frame, so a translucent window never
-        // flashes opaque. The shell keeps it in step from here on.
-        window_background: irori_ui::glass::window_background(shell::initial_glass(&route, cx)),
-        ..TitleBar::window_options()
-    };
+        irori_ui::glass::window_background(shell::initial_glass(&route, cx)),
+    );
     nav::navigator(cx).update(cx, |n, cx| n.replace(route, cx));
     let armed = helpers::arm_boot_sentinel(&irori_ui::backend(cx));
     match gpui_kit::open_window(options, cx, |window, cx| {
@@ -628,7 +611,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
     if cli.screenshot {
         let backend = irori_ui::backend(cx);
-        backend.take_screenshot(backend.running_games().into_iter().next());
+        backend
+            .hw
+            .take_screenshot(backend.running_games().into_iter().next());
     }
     if let Some(id) = &cli.open {
         open_route(app, Route::Game(id.clone()), cx);

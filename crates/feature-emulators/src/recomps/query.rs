@@ -13,14 +13,6 @@ use irori_ui::store_ports::recomp::DetectedCopy;
 
 use super::{CardStatus, DisplayGroup, RecompSort, is_native_on_host, recomp_store};
 
-/// Whether the top hero showcase displays library-compatible ports or falls
-/// back to popular console highlights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ShowcaseKind {
-    Compatible,
-    Popular,
-}
-
 /// Per-render in-memory snapshot of installed ports, active downloads,
 /// ports still waiting for BYOD setup, locally detected copies (ROM/ISO or
 /// installed PC store games), and bookmarked favorites.
@@ -223,6 +215,40 @@ pub(crate) fn short_origin_label(
         .map(str::to_owned)
         .or_else(|| full_fallback.map(str::to_owned))
         .or_else(|| raw.map(|s| s.to_ascii_uppercase()))
+}
+
+/// Canonical `assets/brand/systems/<id>.svg` stem for a Recomp catalog origin id.
+pub(super) fn origin_logo_id(origin: &str) -> String {
+    let lower = origin.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "ps1" => "psx".into(),
+        "gc" => "gamecube".into(),
+        "ds" => "nds".into(),
+        "vb" => "virtualboy".into(),
+        "vita" => "psvita".into(),
+        "dc" => "dreamcast".into(),
+        "gg" => "gamegear".into(),
+        "s32x" => "32x".into(),
+        "x360" => "xbox360".into(),
+        "xone" | "xseries" => "xbox".into(),
+        _ => lower,
+    }
+}
+
+/// Compact generation suffix shown next to the shared Xbox logo on cards so
+/// Xbox One and Xbox Series X|S remain distinguishable from original Xbox.
+pub(super) fn origin_logo_suffix(origin: &str) -> Option<&'static str> {
+    match origin.trim().to_ascii_lowercase().as_str() {
+        "xone" => Some("One"),
+        "xseries" => Some("X|S"),
+        _ => None,
+    }
+}
+
+/// Full-bleed square badge SVGs (`switch`, `switch2`) need a subtle corner
+/// radius so their solid red tile fits harmoniously inside cards and filters.
+pub(super) fn is_square_badge_logo(logo_id: &str) -> bool {
+    matches!(logo_id, "switch" | "switch2")
 }
 
 /// Original game title shown as a muted subtitle beneath a port card when it
@@ -433,13 +459,32 @@ pub(super) fn matching_groups<'a>(
         .collect()
 }
 
+/// Best weekly trending rank across `group` variants (`1` = highest).
+pub(crate) fn group_trending_rank(group: &DisplayGroup) -> Option<u32> {
+    group_variants(group)
+        .filter_map(|e| e.trending_rank)
+        .filter(|&r| r > 0)
+        .min()
+}
+
+/// Highest active player count reported across `group` variants.
+pub(crate) fn group_players(group: &DisplayGroup) -> u64 {
+    group_variants(group)
+        .filter_map(|e| e.players)
+        .max()
+        .unwrap_or(0)
+}
+
 fn sort_groups(out: &mut [&DisplayGroup], sort: RecompSort) {
     let stars = |g: &DisplayGroup| g.primary.stars.unwrap_or(0);
     let dls = |g: &DisplayGroup| g.primary.downloads.unwrap_or(0);
     match sort {
         RecompSort::Popular => out.sort_by(|a, b| {
-            stars(b)
-                .cmp(&stars(a))
+            group_trending_rank(a)
+                .unwrap_or(u32::MAX)
+                .cmp(&group_trending_rank(b).unwrap_or(u32::MAX))
+                .then_with(|| group_players(b).cmp(&group_players(a)))
+                .then_with(|| stars(b).cmp(&stars(a)))
                 .then_with(|| dls(b).cmp(&dls(a)))
                 .then_with(|| a.title.cmp(&b.title))
         }),
@@ -658,5 +703,77 @@ mod tests {
         assert!(resolved.is_favorite);
         assert!(snap.group_has_installed(&groups[0]));
         assert!(!snap.group_has_installed(&groups[1]));
+    }
+
+    #[test]
+    fn popular_sort_prefers_weekly_trending_rank_then_players_then_stars() {
+        let origins = HashMap::from([
+            ("switch2".into(), "Nintendo Switch 2".into()),
+            ("switch".into(), "Nintendo Switch".into()),
+            ("pc".into(), "PC".into()),
+        ]);
+        let groups = vec![
+            DisplayGroup {
+                title: "OpenRA".into(),
+                why: None,
+                primary: Arc::new(CatalogEntry {
+                    id: "openra".into(),
+                    name: "OpenRA".into(),
+                    origin: Some("pc".into()),
+                    stars: Some(18_100),
+                    players: Some(100),
+                    ..Default::default()
+                }),
+                alternatives: Vec::new(),
+            },
+            DisplayGroup {
+                title: "Active Unranked".into(),
+                why: None,
+                primary: Arc::new(CatalogEntry {
+                    id: "active".into(),
+                    name: "Active".into(),
+                    origin: Some("switch".into()),
+                    stars: Some(400),
+                    players: Some(2500),
+                    ..Default::default()
+                }),
+                alternatives: Vec::new(),
+            },
+            DisplayGroup {
+                title: "MKW Recomp".into(),
+                why: None,
+                primary: Arc::new(CatalogEntry {
+                    id: "mkw-recomp".into(),
+                    name: "MKW Recomp".into(),
+                    origin: Some("switch2".into()),
+                    stars: Some(2363),
+                    players: Some(3310),
+                    trending_rank: Some(2),
+                    trending_delta: Some(1),
+                    ..Default::default()
+                }),
+                alternatives: Vec::new(),
+            },
+            DisplayGroup {
+                title: "Longshot".into(),
+                why: None,
+                primary: Arc::new(CatalogEntry {
+                    id: "longshot".into(),
+                    name: "Longshot".into(),
+                    origin: Some("switch2".into()),
+                    stars: Some(205),
+                    players: Some(7752),
+                    trending_rank: Some(1),
+                    trending_delta: Some(0),
+                    ..Default::default()
+                }),
+                alternatives: Vec::new(),
+            },
+        ];
+        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &default_filter())
+            .into_iter()
+            .map(|g| g.primary.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["longshot", "mkw-recomp", "active", "openra"]);
     }
 }

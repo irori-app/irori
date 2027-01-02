@@ -17,11 +17,13 @@ use gpui_kit::{
     Render, ScrollStrategy, SharedString, Styled as _, Subscription, UniformListScrollHandle,
     Window, div,
 };
-use irori_core::prefix_profiles::{
-    CustomPrefixProfile, PROFILE_GAMING_ID, PROFILE_NONE_ID, VerbValidationError,
-    make_custom_profile_id, resolve_profile, sanitize_verbs, validate_verb,
+use irori_settings_schema::{
+    prefix_profiles::{
+        CustomPrefixProfile, PROFILE_GAMING_ID, PROFILE_NONE_ID, VerbValidationError,
+        make_custom_profile_id, resolve_profile, sanitize_verbs, validate_verb,
+    },
+    settings::GameSettingsOverrides,
 };
-use irori_core::settings::GameSettingsOverrides;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 use serde_json::Value;

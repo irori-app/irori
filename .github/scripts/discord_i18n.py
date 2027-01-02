@@ -27,15 +27,37 @@ import urllib.request
 
 import pr_rules
 
-LOCALE_CRATES: tuple[str, ...] = (
-    "feature-bigpicture",
-    "feature-game",
-    "feature-library",
-    "feature-manage",
-    "feature-settings",
-    "irori",
-    "ui",
+KNOWN_KEY_PREFIXES: frozenset[str] = frozenset(
+    {
+        "bigpicture",
+        "game",
+        "library",
+        "manage",
+        "settings",
+        "shell",
+        "ui",
+    }
 )
+
+
+def discover_locale_crates(repo_root: Path) -> tuple[str, ...]:
+    """Auto-discover active crate directory names under ``crates/`` that ship ``locales/en.json``."""
+    root = repo_root.resolve()
+    excluded = pr_rules.load_excluded_crates(root)
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return ()
+    found: list[str] = []
+    for child in sorted(crates_dir.iterdir()):
+        if not child.is_dir():
+            continue
+        crate_prefix = f"crates/{child.name}/"
+        if any(crate_prefix.startswith(pref) for pref in excluded):
+            continue
+        if (child / "locales" / "en.json").is_file():
+            found.append(child.name)
+    return tuple(found)
+
 
 TRANSLATABLE_LOCALES: tuple[str, ...] = tuple(
     code for code in pr_rules.LOCALE_CODES if code != "en"
@@ -114,7 +136,7 @@ def derive_context(crate: str, key: str) -> str:
     """Build a short human-readable breadcrumb from intermediate key segments."""
     parts = [segment for segment in key.split(".") if segment]
     prefix = CRATE_KEY_PREFIXES.get(crate, "")
-    if parts and parts[0] == prefix:
+    if parts and (parts[0] == prefix or parts[0] in KNOWN_KEY_PREFIXES):
         parts = parts[1:]
     if len(parts) <= 1:
         return ""
@@ -223,8 +245,11 @@ def apply_translation(
     """Validate and apply (or insert) a single translation edit while preserving key order and LF."""
     if locale not in TRANSLATABLE_LOCALES:
         raise ValueError(f"Locale '{locale}' cannot be edited through the Discord bot.")
-    if crate not in LOCALE_CRATES:
-        raise ValueError(f"Unknown crate '{crate}'. Expected one of: {', '.join(LOCALE_CRATES)}")
+    available_crates = discover_locale_crates(repo_root)
+    if crate not in available_crates:
+        raise ValueError(
+            f"Unknown crate '{crate}'. Expected one of: {', '.join(available_crates)}"
+        )
 
     locales_dir = repo_root / "crates" / crate / "locales"
     en_catalog = _load_locale_file(locales_dir / "en.json")
@@ -427,7 +452,7 @@ def render_pr_body(locale: str, entries: list[dict[str, str]]) -> str:
 
 
 def build_locale_catalog(repo_root: Path, locale: str, sha: str) -> dict[str, object]:
-    """Build a compact search bundle for one locale across all 7 crates."""
+    """Build a compact search bundle for one locale across all auto-discovered locale crates."""
     if locale not in TRANSLATABLE_LOCALES:
         raise ValueError(f"Cannot build catalog for unsupported locale '{locale}'.")
 
@@ -435,7 +460,7 @@ def build_locale_catalog(repo_root: Path, locale: str, sha: str) -> dict[str, ob
     value_counts: Counter[str] = Counter()
     en_counts: Counter[str] = Counter()
 
-    for crate in LOCALE_CRATES:
+    for crate in discover_locale_crates(repo_root):
         locales_dir = repo_root / "crates" / crate / "locales"
         en_data = _load_locale_file(locales_dir / "en.json")
         loc_data = _load_locale_file(locales_dir / f"{locale}.json")
@@ -715,7 +740,7 @@ def detect_changed_locales(changed_files: Iterable[str]) -> list[str]:
         if (
             len(parts) == 4
             and parts[0] == "crates"
-            and parts[1] in LOCALE_CRATES
+            and parts[1]
             and parts[2] == "locales"
             and norm.endswith(".json")
         ):

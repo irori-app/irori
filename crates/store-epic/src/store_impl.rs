@@ -8,18 +8,18 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     Achievement, Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchOption, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-    PrepareReport, PrepareRequest, RemoveArgs, Runner, Store, SyncDirection, UpdateRequest,
-    UserInfo,
+    InstallRequest, LaunchOption, LaunchPlan, LoginFlow, Outcome, PrepareReport, RemoveArgs,
+    Runner, Store, SyncDirection, UpdateRequest, UserInfo,
 };
 use irori_epic_api::{Identity, auth};
+use irori_settings_schema::{LaunchRequest, OpContext, PrepareRequest};
 
 use crate::install_info::BuildSummary;
 use crate::state::remove_quietly;
 use crate::{EpicStore, deploy, egl_sync, extra, install_info, state};
 
 #[async_trait]
-impl Store for EpicStore {
+impl Store<irori_settings_schema::GameSettings> for EpicStore {
     fn runner(&self) -> Runner {
         Runner::Legendary
     }
@@ -84,7 +84,7 @@ impl Store for EpicStore {
         for file in [self.layout.session_json(), self.layout.library_json()] {
             remove_quietly(&file);
         }
-        if let Err(e) = irori_core::fs_guard::remove_dir_all_async(self.layout.token_dir()).await
+        if let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(self.layout.token_dir()).await
             && e.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!("removing Epic ownership tokens: {e}");
@@ -276,7 +276,7 @@ impl Store for EpicStore {
         if game.third_party_managed_app.is_some() {
             return self.install_third_party(&game, platform, &ctx).await;
         }
-        let base = irori_core::store_helpers::resolve_install_base(
+        let base = irori_core_io::store_helpers::resolve_install_base(
             request,
             &Runner::Legendary,
             &(self.settings)(),

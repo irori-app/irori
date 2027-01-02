@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::Wrapper;
+use irori_settings_schema::Wrapper;
 
 #[test]
 fn gamescope_version_ignores_the_compiler() {
@@ -253,6 +253,51 @@ fn is_outer_sandbox_wrapper_matches_allowlist_by_basename() {
     ] {
         assert!(!is_outer_sandbox_wrapper(inner), "expected inner: {inner}");
     }
+}
+
+#[test]
+fn outer_gamescope_wrapper_and_uses_gamescope_detect_gamescope_and_scopebuddy() {
+    for exe in [
+        "gamescope -f --",
+        "/usr/bin/gamescope --",
+        "scopebuddy --",
+        "scb -- %command%",
+    ] {
+        let gs = GameSettings {
+            wrapper_options: vec![Wrapper {
+                exe: exe.into(),
+                args: String::new(),
+            }],
+            ..Default::default()
+        };
+        assert!(has_outer_gamescope_wrapper(&gs), "{exe}");
+        assert!(uses_gamescope(&gs), "{exe}");
+    }
+    for exe in [
+        "gamemoderun",
+        "game-performance %command%",
+        "mangohud",
+        "strace",
+    ] {
+        let gs = GameSettings {
+            wrapper_options: vec![Wrapper {
+                exe: exe.into(),
+                args: String::new(),
+            }],
+            ..Default::default()
+        };
+        assert!(!has_outer_gamescope_wrapper(&gs), "{exe}");
+        assert!(!uses_gamescope(&gs), "{exe}");
+    }
+    let builtin = GameSettings {
+        gamescope: GamescopeSettings {
+            enabled: Some(true),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(!has_outer_gamescope_wrapper(&builtin));
+    assert!(uses_gamescope(&builtin));
 }
 
 #[test]
@@ -584,8 +629,8 @@ fn gamescope_version_does_not_present_an_error_as_an_installed_version() {
 #[cfg(target_os = "linux")]
 #[test]
 fn preview_selects_installed_cli_and_resolves_shared_hud_limits() {
-    let mut app = irori_core::AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    let mut app = irori_settings_schema::AppSettings::default();
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
     app.hud.mangohud.fps_limit = Some(72);
     let mut game = GameSettings {
         gamescope: GamescopeSettings {

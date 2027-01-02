@@ -11,13 +11,15 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     Event, ExtraInfo, GameInfo, HostPlatform, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, Notice, NoticeLevel,
-    OpContext, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, json_store,
+    InstallRequest, InstalledInfo, LaunchPlan, LoginFlow, Notice, NoticeLevel, Outcome, RemoveArgs,
+    Runner, Store, UpdateRequest, UserInfo,
 };
+use irori_core_io::json_store;
 use irori_engines::launch::LaunchInput;
 use irori_engines::{
     BiosMissing, EngineKind, EngineMissing, EngineUnavailable, Host, Origin, bios, systems,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use crate::cover::{CoverSlot, cached_cover_slot, thumbnail_url};
 use crate::flatpak_hud::apply_hud_to_flatpak_launch;
@@ -154,7 +156,7 @@ pub(crate) fn game_info(
 }
 
 #[async_trait]
-impl Store for EmulationStore {
+impl Store<irori_settings_schema::GameSettings> for EmulationStore {
     fn runner(&self) -> Runner {
         Runner::Emulation
     }
@@ -168,6 +170,7 @@ impl Store for EmulationStore {
                 .context("loading the ROM library stopped")?;
         self.romm.load_from_disk().await;
         self.publish_file(file, true);
+        self.notify_pc_listener();
         self.retro.load().await;
         self.watch();
         // Reading LaunchBox's index is disk only, but needn't hold up the

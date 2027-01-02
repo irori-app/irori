@@ -33,7 +33,7 @@ impl BpTuningView {
             self.stop_bluetooth_discovery(cx);
         }
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.bluetooth_set_powered(next).await });
+        let task = irori_ui::run(cx, async move { b.hw.bluetooth_set_powered(next).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update_in(cx, |this, window, cx| {
@@ -59,7 +59,7 @@ impl BpTuningView {
         self.system_hub.bt_scanning = true;
         cx.notify();
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.bluetooth_set_discovery(true).await });
+        let task = irori_ui::run(cx, async move { b.hw.bluetooth_set_discovery(true).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update_in(cx, |this, window, cx| {
@@ -120,11 +120,11 @@ impl BpTuningView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
             if dev.connected {
-                b.disconnect_bluetooth(&addr).await
+                b.hw.disconnect_bluetooth(&addr).await
             } else if dev.paired {
-                b.bluetooth_connect(&addr).await
+                b.hw.bluetooth_connect(&addr).await
             } else {
-                b.bluetooth_pair_and_connect(&addr).await
+                b.hw.bluetooth_pair_and_connect(&addr).await
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -158,7 +158,7 @@ impl BpTuningView {
         self.system_hub.bt_busy_addr = Some(address.clone());
         cx.notify();
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.bluetooth_remove(&address).await });
+        let task = irori_ui::run(cx, async move { b.hw.bluetooth_remove(&address).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update_in(cx, |this, window, cx| {
@@ -182,7 +182,7 @@ impl BpTuningView {
         cx: &mut Context<Self>,
     ) {
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.open_bluetooth_settings().await });
+        let task = irori_ui::run(cx, async move { b.hw.open_bluetooth_settings().await });
         cx.spawn_in(window, async move |_, cx| {
             if let Err(e) = task.await
                 && let Err(err) = cx.update(|window, cx| {

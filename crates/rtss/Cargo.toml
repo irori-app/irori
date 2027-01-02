@@ -9,9 +9,11 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-runtime.workspace = true
 anyhow.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+chrono.workspace = true
 parking_lot.workspace = true
 sysinfo.workspace = true
 tracing.workspace = true

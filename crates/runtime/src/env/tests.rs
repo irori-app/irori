@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::EnvVar;
+use irori_settings_schema::EnvVar;
 
 fn proton() -> WineInstallation {
     WineInstallation {
@@ -220,7 +220,7 @@ fn gamescope_keeps_the_game_off_wayland() {
     let gs = GameSettings {
         enable_wine_wayland: true,
         enable_hdr: true,
-        gamescope: irori_core::GamescopeSettings {
+        gamescope: irori_settings_schema::GamescopeSettings {
             enabled: Some(true),
             ..Default::default()
         },
@@ -1011,4 +1011,24 @@ fn cnc_ddraw_merges_winedlloverrides_without_clobbering_user_entries() {
         "ddraw=n,b"
     );
     assert!(wine_env_for(Windows, &input(&on, &w, &host)).is_empty());
+}
+
+#[test]
+fn outer_gamescope_wrapper_suppresses_wine_wayland_display_override() {
+    use irori_core::HostPlatform::Linux;
+    let host = HostEnv::default();
+    let w = wine(Path::new("/w"));
+    let p = proton();
+    let gs = GameSettings {
+        enable_wine_wayland: true,
+        wrapper_options: vec![irori_settings_schema::Wrapper {
+            exe: "scopebuddy --".into(),
+            args: String::new(),
+        }],
+        ..Default::default()
+    };
+    let wine_env = wine_env_for(Linux, &input(&gs, &w, &host));
+    assert!(!wine_env.contains_key("DISPLAY"));
+    let proton_env = wine_env_for(Linux, &input(&gs, &p, &host));
+    assert!(!proton_env.contains_key("PROTON_ENABLE_WAYLAND"));
 }

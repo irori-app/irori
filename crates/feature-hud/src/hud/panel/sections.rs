@@ -9,14 +9,14 @@ use gpui_kit::{
     AnyElement, App, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
     rems,
 };
-use irori_core::{GameHudMode, GlobalHudMode, HudBackend, HudPreset};
+use irori_settings_schema::{GameHudMode, GlobalHudMode, HudBackend, HudPreset};
 use irori_ui::components::{
     CAPSULE_RADIUS, CapsuleBtn, CapsuleTab, CapsuleTabs, SectionCard, SettingRow,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::perf::{game_hud_overridden, hud_changed};
 use irori_ui::settings_widgets::{capsule_choice, muted};
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::perf::{game_hud_overridden, hud_changed};
 
 use crate::hud::preview::preset_name;
 

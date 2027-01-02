@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
 
-use irori_core::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
+use irori_settings_schema::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
 
 use crate::PacksService;
 use crate::catalog::{

@@ -474,3 +474,130 @@ fn matches_project_key_matches_project_key_across_hosts() {
         Some("gh")
     );
 }
+
+#[test]
+fn parses_banners_banner_info_apps_min_forgejo_and_keeps_cross_origin_titles_separate() {
+    let sha = "a1".repeat(32);
+    let json = serde_json::json!({
+        "origins": [
+            {"id": "n64", "name": "Nintendo 64"},
+            {"id": "switch2", "name": "Nintendo Switch 2"}
+        ],
+        "titles": [
+            {
+                "id": "oot",
+                "name": "The Legend of Zelda: Ocarina of Time",
+                "origin": "n64",
+                "pick": "pc:shipwright",
+                "pc": ["shipwright", "longshot"]
+            }
+        ],
+        "banner": ["longshot", "shipwright"],
+        "banners": {
+            "linux": ["longshot", "shipwright"],
+            "windows": ["shipwright"]
+        },
+        "bannerInfo": {
+            "longshot": {"tag": "Trending", "kind": "rising", "rank": 1},
+            "shipwright": {"tag": "Playing Now", "kind": "playing"}
+        },
+        "apps": [
+            {
+                "id": "shipwright",
+                "name": "Ship of Harkinian",
+                "title": "oot",
+                "origin": "n64",
+                "repo": "HarbourMasters/Shipwright",
+                "systems": ["linux", "windows"]
+            }
+        ],
+        "apps_min": [
+            {
+                "min": "99.0.0",
+                "apps": [
+                    {
+                        "id": "android-only",
+                        "name": "Android Port",
+                        "origin": "gc",
+                        "repo": "team/android",
+                        "systems": ["android"]
+                    }
+                ]
+            },
+            {
+                "min": "0.90.0-beta.44",
+                "apps": [
+                    {
+                        "id": "longshot",
+                        "name": "Longshot",
+                        "game": "The Legend of Zelda: Ocarina of Time",
+                        "title": "oot",
+                        "origin": "switch2",
+                        "host": "forgejo",
+                        "repo": "git.magicbean.dev/MagicBeanDev/Longshot",
+                        "tag": "v4.3.1",
+                        "players": 7752,
+                        "systems": ["windows", "linux"],
+                        "files": {
+                            "linux": {
+                                "name": "longshot-linux.zip",
+                                "sha256": sha,
+                                "scan": "green"
+                            }
+                        }
+                    },
+                    {
+                        "id": "unverified-forgejo",
+                        "name": "Unverified",
+                        "origin": "switch2",
+                        "host": "forgejo",
+                        "repo": "git.example.org/team/app",
+                        "systems": ["linux"],
+                        "files": {
+                            "linux": {
+                                "name": "app.zip",
+                                "sha256": sha,
+                                "scan": "pending"
+                            }
+                        }
+                    }
+                ]
+            }
+        ]
+    });
+    let bytes = serde_json::to_vec(&json).unwrap();
+    let cat = parse_bytes(&bytes).unwrap();
+    assert_eq!(cat.banner, vec!["longshot", "shipwright"]);
+    assert_eq!(cat.banners["linux"], vec!["longshot", "shipwright"]);
+    assert_eq!(cat.banner_info["longshot"].kind.as_deref(), Some("rising"));
+    assert_eq!(cat.banner_info["longshot"].rank, Some(1));
+    assert!(cat.find("android-only").is_none());
+    assert!(cat.find("unverified-forgejo").is_none());
+
+    let ls = cat
+        .find("longshot")
+        .expect("longshot absorbed from apps_min");
+    assert_eq!(
+        ls.forgejo_repo(),
+        Some(("git.magicbean.dev", "MagicBeanDev", "Longshot"))
+    );
+    assert_eq!(
+        ls.repo_url().as_deref(),
+        Some("https://git.magicbean.dev/MagicBeanDev/Longshot")
+    );
+    assert_eq!(
+        ls.project_key().as_deref(),
+        Some("git.magicbean.dev/magicbeandev/longshot")
+    );
+    assert!(ls.matches_project_key("git.magicbean.dev/magicbeandev/longshot"));
+
+    let grouped = cat.grouped_entries(false);
+    assert_eq!(
+        grouped.len(),
+        2,
+        "Switch 2 Longshot must not be folded into N64 Shipwright"
+    );
+    let ids: Vec<&str> = grouped.iter().map(|g| g.primary.id.as_str()).collect();
+    assert!(ids.contains(&"shipwright"));
+    assert!(ids.contains(&"longshot"));
+}

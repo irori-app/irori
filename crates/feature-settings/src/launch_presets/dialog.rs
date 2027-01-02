@@ -18,7 +18,8 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Size, Styled as _,
     Subscription, Window, div, px, rems, size,
 };
-use irori_core::{GameId, LaunchPreset};
+use irori_core::GameId;
+use irori_settings_schema::LaunchPreset;
 use irori_ui::backend;
 use irori_ui::components::{clamped_modal_width, close_modal_button, modal_footer, runner_icon};
 use irori_ui::i18n::{t, t_args};
@@ -32,17 +33,7 @@ const ROW_REMS: f32 = 2.5;
 /// Rows visible before the list scrolls.
 const VISIBLE_ROWS: usize = 9;
 
-/// Installed games whose title contains `query` (case-insensitive), in
-/// library order.
-pub(crate) fn filter_games(games: &[(GameId, String)], query: &str) -> Vec<usize> {
-    let query = query.trim().to_lowercase();
-    games
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, title))| query.is_empty() || title.to_lowercase().contains(&query))
-        .map(|(ix, _)| ix)
-        .collect()
-}
+pub(crate) use irori_settings_registry::launch_presets::filter_preset_games as filter_games;
 
 /// Open the dialog that applies `preset` to the games the user picks.
 pub(crate) fn open_apply_dialog(preset: LaunchPreset, window: &mut Window, cx: &mut App) {

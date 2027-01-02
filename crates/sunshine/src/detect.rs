@@ -104,7 +104,7 @@ fn candidates() -> Vec<(PathBuf, bool, StreamHost)> {
     candidates_in(
         home.as_deref(),
         xdg_config.as_deref(),
-        irori_core::host::is_flatpak(),
+        irori_core_io::host::is_flatpak(),
     )
 }
 
@@ -171,7 +171,7 @@ fn detect_in(
 pub fn detect() -> Option<SunshineInstall> {
     let home = dirs::home_dir();
     let xdg_config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-    let is_flatpak = irori_core::host::is_flatpak();
+    let is_flatpak = irori_core_io::host::is_flatpak();
     let native_bin = !is_flatpak && native_sunshine_installed();
     let flatpak_app = flatpak_app_installed(home.as_deref());
     detect_in(
@@ -247,7 +247,7 @@ mod tests {
         struct TestDir(PathBuf);
         impl Drop for TestDir {
             fn drop(&mut self) {
-                let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+                let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
             }
         }
         let nanos = std::time::SystemTime::now()

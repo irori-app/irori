@@ -9,7 +9,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
-use irori_core::{HudOrientation, HudPosition, MetalHudAlignment};
+use irori_settings_schema::{HudOrientation, HudPosition, MetalHudAlignment};
 use irori_ui::i18n::t;
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;

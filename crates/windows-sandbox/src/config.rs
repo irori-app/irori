@@ -9,9 +9,10 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use irori_core::GameId;
-use irori_core::Paths;
-use irori_core::process::{CommandSpec, is_secret_var};
+use irori_core::{
+    GameId, Paths,
+    cmd_spec::{CommandSpec, is_secret_var},
+};
 use serde::{Deserialize, Serialize};
 
 /// CLI flag that invokes Irori as the elevated Windows sandbox helper.
@@ -227,7 +228,7 @@ fn resolve_for_guard(path: &Path) -> PathBuf {
 
 /// Validate a directory target before granting `irori-sandbox` Modify ACLs.
 /// Resolves symlinks and junctions before calling
-/// [`irori_core::fs_guard::check_deletable`] so system folders, drive roots,
+/// [`irori_core_io::fs_guard::check_deletable`] so system folders, drive roots,
 /// `$HOME`, direct children of `$HOME`, and Irori's own config/data roots can
 /// never be opened to the sandbox user.
 pub fn validate_grant_path(
@@ -250,7 +251,7 @@ pub fn validate_grant_path(
     }
     let home = home.map(resolve_for_guard);
     let protected: Vec<PathBuf> = protected.iter().map(|p| resolve_for_guard(p)).collect();
-    irori_core::fs_guard::check_deletable(&resolved, home.as_deref(), &protected)
+    irori_core_io::fs_guard::check_deletable(&resolved, home.as_deref(), &protected)
         .with_context(|| format!("Refusing to grant sandbox access to {}", path.display()))?;
     Ok(resolved)
 }
@@ -300,7 +301,7 @@ pub fn resolve_app_firewall_exe(spec: &CommandSpec) -> Result<PathBuf> {
 
 /// Return `Some(sandbox_home)` only when home isolation (`noHome`) is enabled.
 pub fn sandbox_home_for_env(
-    settings: irori_core::SandboxSettings,
+    settings: irori_settings_schema::SandboxSettings,
     sandbox_home: &Path,
 ) -> Option<&Path> {
     settings.no_home.then_some(sandbox_home)
@@ -519,11 +520,11 @@ pub fn sandbox_env(
 pub fn windows_command_line(spec: &CommandSpec) -> String {
     let mut parts = Vec::with_capacity(1 + spec.args.len() + spec.raw_args.len());
     let program = spec.program.to_string_lossy();
-    parts.push(irori_core::process::windows_arg(&program));
+    parts.push(irori_core::cmd_spec::windows_arg(&program));
     for arg in spec.expanded_args() {
         let s = arg.to_string_lossy();
         if s.is_empty() || s.contains([' ', '\t', '"']) {
-            parts.push(irori_core::process::windows_arg(&s));
+            parts.push(irori_core::cmd_spec::windows_arg(&s));
         } else {
             parts.push(s.into_owned());
         }

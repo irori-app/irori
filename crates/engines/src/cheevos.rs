@@ -20,7 +20,7 @@ use anyhow::{Context as _, Result};
 
 use crate::discovery::{Installation, Origin};
 use crate::host::Os;
-use irori_core::json_store;
+use irori_core_io::json_store;
 
 /// Engines Irori can sign in or turn achievements on for.
 pub const SUPPORTED: [&str; 6] = [

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use futures::channel::mpsc;
 use gpui_kit::App;
-use irori_core::TrayIconMode;
 use irori_services::Backend;
+use irori_settings_schema::TrayIconMode;
 use irori_ui::models::models;
 use parking_lot::Mutex;
 

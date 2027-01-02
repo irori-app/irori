@@ -10,8 +10,8 @@ use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
     rems,
 };
-use irori_core::settings::ReplaySettings;
 use irori_services_media_tuning::{Recorder, ReplayInfo};
+use irori_settings_schema::settings::ReplaySettings;
 use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, legible};

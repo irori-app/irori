@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_extensions::CollectionFilterInput;
 use irori_services::{Backend, LibrarySnapshot, UserData};
 use irori_ui::ext_collections::{ExtCollection, ExtCollectionsState};

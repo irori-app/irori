@@ -319,7 +319,7 @@ async fn graphql(base: &str, key: Option<&ApiKey>, query: &str, variables: Value
     let base = base.trim_end_matches('/');
     let live = base == API;
     before_nexus_request(live).await?;
-    let mut req = irori_core::http::client()
+    let mut req = irori_core_io::http::client()
         .post(format!("{base}/v2/graphql"))
         .header("Application-Name", "Irori")
         .header("Application-Version", env!("CARGO_PKG_VERSION"))

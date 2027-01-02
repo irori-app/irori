@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod i18n;
 #[doc(hidden)]
 pub mod media_activity;
 #[cfg(feature = "feature-mods")]
@@ -627,9 +628,11 @@ impl BpStoreController for BpStoreHandle {
     }
 }
 
+pub use i18n::CATALOGS;
+
 /// Register the [`BpStoreView`] factory with `irori_ui_bigpicture::hooks`.
 pub fn init(cx: &mut App) {
-    irori_ui_bigpicture::register_catalogs();
+    i18n::register();
     register_hooks(
         |hooks| {
             hooks.store = Some(Rc::new(|host, _window, cx| {

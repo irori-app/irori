@@ -141,8 +141,31 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
+async fn fetch_releases_guarded(
+    dir: &Path,
+    check: irori_core_io::github_releases::CheckKind,
+) -> Result<Vec<Release>> {
+    let cache_path = dir.join("releases-cache.json");
+    let state_path = crate::release_checks::state_file();
+    let Some(body) =
+        crate::release_checks::fetch_cached_json(crate::release_checks::CachedReleaseRequest {
+            api_url: RELEASES,
+            cache_key: "next-hud:mangohud",
+            cache_path: &cache_path,
+            state_path: &state_path,
+            check,
+            treat_as_github: crate::release_checks::is_github(RELEASES),
+            fresh_secs: crate::release_checks::RELEASE_CACHE_FRESH_SECS,
+        })
+        .await?
+    else {
+        anyhow::bail!("MangoHud Next: GitHub · SHA-256");
+    };
+    irori_core_io::json_store::from_str(&body).context("MangoHud Next: GitHub JSON")
+}
+
 async fn fetch(url: &str, hash: &str, max: usize) -> Result<Vec<u8>> {
-    let mut r = irori_core::http::client()
+    let mut r = irori_core_io::http::client()
         .get(url)
         .timeout(Duration::from_secs(120))
         .send()
@@ -286,7 +309,12 @@ async fn run_in(dir: std::path::PathBuf, action: Action, profile: Option<String>
             }
             // A fresh installation can use the tested release even when GitHub
             // rate-limits discovery. Never use the fallback for an upgrade.
-            let (v, url) = match crate::download::get_json(RELEASES).await {
+            let check_kind = if daily {
+                irori_core_io::github_releases::CheckKind::Automatic
+            } else {
+                irori_core_io::github_releases::CheckKind::Manual
+            };
+            let (v, url) = match fetch_releases_guarded(&dir, check_kind).await {
                 Ok(list)=>newest(list)?,
                 Err(_) if matches!(action,Action::Install(_)) && s.current.is_none() =>
                  (Version{tag:"v0.8.5-rc2".into(),digest:"84824b820fcc7d286abb1423e56a13724dd2edf07b874c1845d13ba30c1bd3b5".into()},"https://github.com/flightlessmango/MangoHud/releases/download/v0.8.5-rc2/MangoHud-0.8.5.rc2.r0.gb8a1936.tar.gz".to_owned()),

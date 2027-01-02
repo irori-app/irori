@@ -28,13 +28,14 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement,
     Pixels, Render, SharedString, Styled, Subscription, Task, Window, px, rems,
 };
-use irori_core::{GameId, GameInfo, InstallInfo, InstallPlatform, Runner, WineInstallation};
+use irori_core::{GameId, GameInfo, InstallInfo, InstallPlatform, Runner};
+use irori_settings_schema::WineInstallation;
 use irori_ui::backend;
 use irori_ui::components::Placeholder;
 use irori_ui::components::clamped_modal_width;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{reduce_motion, visible_size};
-use irori_ui::wine_installs;
+use irori_ui_dialogs::wine_installs;
 
 pub use self::chrome::InstallFooter;
 use self::chrome::InstallHeader;
@@ -191,7 +192,7 @@ fn open_sheet_at(
 /// has no sizes either, yet Irori installs it by starting that launcher, so
 /// it never counts (#167).
 pub(crate) fn nothing_to_install(info: &InstallInfo, game: &GameInfo) -> bool {
-    if game.runner() == Runner::Emulation && game.app_name.starts_with("romm:") {
+    if crate::from_romm(&game.id()) {
         return false;
     }
     let launcher = info
@@ -292,11 +293,14 @@ impl InstallTarget {
 /// Default download folder and quick-pick destination chips for a RomM game:
 /// the effective RomM download folder (default) followed by configured ROM
 /// folders, deduplicated.
-pub(crate) fn romm_install_targets(app: &irori_core::AppSettings) -> (String, Vec<InstallTarget>) {
+pub(crate) fn romm_install_targets(
+    app: &irori_settings_schema::AppSettings,
+) -> (String, Vec<InstallTarget>) {
     let default_dir = app.effective_romm_download_folder();
     let default_path = default_dir.display().to_string();
-    let base_label =
-        irori_ui::library_folders::label(&irori_core::settings::LibraryFolder::default());
+    let base_label = irori_ui::library_folders::label(
+        &irori_settings_schema::settings::LibraryFolder::default(),
+    );
     let mut targets = vec![InstallTarget::new(
         default_target_label(&default_dir, base_label),
         default_path.clone(),
@@ -310,10 +314,10 @@ pub(crate) fn romm_install_targets(app: &irori_core::AppSettings) -> (String, Ve
     {
         if !targets
             .iter()
-            .any(|e| irori_core::settings::same_folder(&e.base_path, trimmed))
+            .any(|e| irori_settings_schema::settings::same_folder(&e.base_path, trimmed))
         {
             targets.push(InstallTarget::new(
-                irori_core::settings::folder_name(trimmed).into(),
+                irori_settings_schema::settings::folder_name(trimmed).into(),
                 trimmed.to_string(),
                 false,
             ));
@@ -352,8 +356,9 @@ pub(crate) fn sheet_shows_wine_prefix(runner: &Runner) -> bool {
 pub(crate) fn steam_install_targets(
     steam_libraries: &[std::path::PathBuf],
 ) -> Option<(String, Vec<InstallTarget>)> {
-    let base_label =
-        irori_ui::library_folders::label(&irori_core::settings::LibraryFolder::default());
+    let base_label = irori_ui::library_folders::label(
+        &irori_settings_schema::settings::LibraryFolder::default(),
+    );
     let mut targets: Vec<InstallTarget> = Vec::new();
     for dir in steam_libraries {
         let raw = dir.display().to_string();
@@ -361,7 +366,7 @@ pub(crate) fn steam_install_targets(
         if trimmed.is_empty()
             || targets
                 .iter()
-                .any(|e| irori_core::settings::same_folder(&e.base_path, trimmed))
+                .any(|e| irori_settings_schema::settings::same_folder(&e.base_path, trimmed))
         {
             continue;
         }
@@ -369,7 +374,7 @@ pub(crate) fn steam_install_targets(
         let label = if is_default {
             default_target_label(dir, base_label.clone())
         } else {
-            irori_core::settings::folder_name(trimmed).into()
+            irori_settings_schema::settings::folder_name(trimmed).into()
         };
         targets.push(InstallTarget::new(label, trimmed.to_string(), is_default));
     }
@@ -378,7 +383,7 @@ pub(crate) fn steam_install_targets(
 }
 
 pub(crate) fn build_install_targets(
-    app: &irori_core::AppSettings,
+    app: &irori_settings_schema::AppSettings,
     id: &GameId,
     mode: InstallMode,
     steam_libraries: &[std::path::PathBuf],
@@ -674,11 +679,11 @@ impl InstallSheet {
         if !self
             .install_targets
             .iter()
-            .any(|t| irori_core::settings::same_folder(&t.base_path, &dir))
+            .any(|t| irori_settings_schema::settings::same_folder(&t.base_path, &dir))
         {
             let ix = self.install_targets.len();
             self.install_targets.push(InstallTarget::new(
-                irori_core::settings::folder_name(&dir).into(),
+                irori_settings_schema::settings::folder_name(&dir).into(),
                 dir.clone(),
                 false,
             ));

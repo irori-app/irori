@@ -7,7 +7,7 @@ fn steps_tick_from_the_library_and_settings() {
     assert_eq!(progress(false, &app, HubState::default()), (0, 3));
     assert_eq!(progress(true, &app, HubState::default()), (1, 3));
 
-    app.ui.density = irori_core::settings::Density::Compact;
+    app.ui.density = irori_settings_schema::settings::Density::Compact;
     assert!(look_changed(&app.ui));
     assert_eq!(progress(true, &app, HubState::default()), (2, 3));
 

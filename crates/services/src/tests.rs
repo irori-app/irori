@@ -7,9 +7,10 @@ use std::sync::{Arc, Once};
 use anyhow::{Result, bail};
 use irori_core::{
     Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner,
-    SessionExpired, Store, UpdateRequest, UserInfo, async_trait,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, SessionExpired, Store,
+    UpdateRequest, UserInfo, async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use crate::Backend;
 
@@ -21,7 +22,7 @@ pub(crate) fn isolate_paths() {
     static ONCE: Once = Once::new();
     let root = std::env::temp_dir().join(format!("irori-services-{}", std::process::id()));
     ONCE.call_once(|| {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     assert!(
@@ -41,7 +42,7 @@ struct LoginStore {
 }
 
 #[async_trait]
-impl Store for LoginStore {
+impl Store<irori_settings_schema::GameSettings> for LoginStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -118,7 +119,7 @@ impl Store for LoginStore {
 
 #[test]
 fn working_offline_refreshes_only_stores_that_read_this_computer() {
-    use irori_core::net::NetworkMode;
+    use irori_core::NetworkMode;
     assert_eq!(crate::decided_online(NetworkMode::Offline), Some(false));
     assert_eq!(crate::decided_online(NetworkMode::Online), Some(true));
     assert_eq!(crate::decided_online(NetworkMode::Auto), None);
@@ -169,7 +170,7 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
 fn canceling_a_stopped_install_deletes_what_it_downloaded() {
     isolate_paths();
     let store = Arc::new(LoginStore::default());
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![dyn_store]).unwrap();
     // Paused, so the items wait as a paused download (or one a restart left
     // queued) does, with whatever it wrote already on disk.
@@ -219,7 +220,7 @@ fn notices(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<&'static str
 fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
     isolate_paths();
     let store = Arc::new(LoginStore::default());
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![dyn_store]).unwrap();
     let mut rx = b.subscribe();
 
@@ -252,7 +253,7 @@ fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
 fn tells_about_updates_released_while_running() {
     isolate_paths();
     let store = Arc::new(LoginStore::default());
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![dyn_store]).unwrap();
     let rt = b.runtime();
     // The first check of a session only fills the badges.
@@ -276,7 +277,7 @@ struct LoggedOutUpdateStore {
 }
 
 #[async_trait]
-impl Store for LoggedOutUpdateStore {
+impl Store<irori_settings_schema::GameSettings> for LoggedOutUpdateStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -369,7 +370,7 @@ fn refresh_updates_includes_accountless_managed_stores_and_skips_logged_out_acco
         updates: vec!["launcher-game".into()],
         calls: std::sync::atomic::AtomicUsize::new(0),
     });
-    let stores: Vec<irori_core::DynStore> = vec![
+    let stores: Vec<irori_settings_schema::DynStore> = vec![
         recomp.clone(),
         gog.clone(),
         steam.clone(),
@@ -410,114 +411,18 @@ fn never_touches_files_of_games_steam_manages() {
     }
 }
 
-const MENU_SCRIPT: &str = r#"
-name: Test Game
-game_slug: test-game
-version: Local
-slug: test-game-local
-runner: linux
-script:
-  game:
-    exe: $GAMEDIR/lang.cfg
-  installer:
-  - input_menu:
-      id: lang
-      description: Choose the language
-      options:
-      - en: English
-      - de: Deutsch
-      preselect: en
-  - write_file:
-      file: $GAMEDIR/lang.cfg
-      content: lang=$INPUT_lang
-"#;
-
-fn script_install(game_dir: &Path) -> crate::ScriptInstall {
-    let script = irori_scripts::Script::parse(MENU_SCRIPT).unwrap();
-    let ctx = crate::scripts::script_context(&Default::default(), &script, game_dir);
-    let approvals = irori_scripts::Approvals::all(&irori_scripts::consent(&script, &ctx));
-    crate::ScriptInstall {
-        script: Arc::new(script),
-        game_dir: game_dir.to_path_buf(),
-        approvals,
-        picked: Default::default(),
-        source_url: Some("file:///scripts/test-game.yml".into()),
-        resolution: None,
-        sandbox: Default::default(),
-    }
-}
-
-#[test]
-fn script_installs_ask_the_ui_and_produce_a_library_entry() {
-    use futures::StreamExt as _;
-    isolate_paths();
-    let b = Backend::start_headless(|_, _| Vec::new()).unwrap();
-    let tmp = tempfile::tempdir().unwrap();
-    let game_dir = tmp.path().join("test-game");
-    let mut run = b.start_script_install(script_install(&game_dir));
-    let rt = b.runtime();
-    match rt.block_on(run.prompts.next()) {
-        Some(crate::ScriptPrompt::Menu { request, reply }) => {
-            assert_eq!(request.preselect.as_deref(), Some("en"));
-            reply.send(Some("de".into())).unwrap();
-        }
-        other => panic!("expected the language menu, got {other:?}"),
-    }
-    let outcome = rt.block_on(run.result).unwrap().unwrap();
-    assert_eq!(
-        std::fs::read_to_string(game_dir.join("lang.cfg")).unwrap(),
-        "lang=de"
-    );
-    let progress = run.progress.lock().clone();
-    assert_eq!(progress.step.map(|s| (s.number, s.total)), Some((2, 2)));
-    assert!(progress.wine.is_none(), "a Linux script uses no Wine");
-    assert!(run.log_file.is_file());
-
-    let game =
-        crate::scripts::script_game(&outcome, &game_dir, None, None, Default::default()).unwrap();
-    assert!(matches!(
-        game.entry,
-        crate::scripts::ScriptLibraryEntry::App { windows: false, .. }
-    ));
-    let record = game
-        .settings
-        .iter()
-        .find(|(k, _)| *k == "iroriLutrisScript")
-        .map(|(_, v)| v.clone())
-        .unwrap();
-    assert_eq!(record["slug"], "test-game");
-    assert_eq!(record["sourceUrl"], "file:///scripts/test-game.yml");
-}
-
-#[test]
-fn unanswered_script_questions_cancel_and_roll_back() {
-    use futures::StreamExt as _;
-    isolate_paths();
-    let b = Backend::start_headless(|_, _| Vec::new()).unwrap();
-    let tmp = tempfile::tempdir().unwrap();
-    let game_dir = tmp.path().join("test-game");
-    let mut run = b.start_script_install(script_install(&game_dir));
-    let rt = b.runtime();
-    // The window closed the question: its reply sender is dropped.
-    drop(rt.block_on(run.prompts.next()));
-    let e = rt.block_on(run.result).unwrap().unwrap_err();
-    assert!(irori_runtime::is_cancelled(&e), "{e:#}");
-    assert!(!game_dir.exists());
-    assert!(run.progress.lock().rolling_back);
-}
-
 /// An added Linux game that runs a shell command.
 #[cfg(unix)]
 pub(crate) struct PlayStore {
     pub(crate) game: Arc<GameInfo>,
-    pub(crate) command: irori_core::process::CommandSpec,
+    pub(crate) command: irori_core::CommandSpec,
     /// Has cloud saves, and the cloud can't be reached.
     pub(crate) saves_fail: bool,
 }
 
 #[cfg(unix)]
 #[async_trait]
-impl Store for PlayStore {
+impl Store<irori_settings_schema::GameSettings> for PlayStore {
     fn runner(&self) -> Runner {
         Runner::Sideload
     }
@@ -627,9 +532,9 @@ fn programs_alongside_start_and_stop_with_the_game() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("sh").args(["-c", "sleep 2"]),
+        command: irori_core::CommandSpec::new("sh").args(["-c", "sleep 2"]),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -706,16 +611,16 @@ fn play_with(app: &str, script: &str, saves_fail: bool) -> (Backend, irori_core:
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("sh").args(["-c", script]),
+        command: irori_core::CommandSpec::new("sh").args(["-c", script]),
         saves_fail,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
     b.settings.set_game_value(
         &id,
         "iroriSandbox",
-        Some(serde_json::to_value(irori_core::SandboxSettings::default()).unwrap()),
+        Some(serde_json::to_value(irori_settings_schema::SandboxSettings::default()).unwrap()),
     );
     (b, id)
 }
@@ -1130,7 +1035,7 @@ struct ListStore {
 }
 
 impl ListStore {
-    fn store(runner: Runner, games: &[(&str, &str)]) -> irori_core::DynStore {
+    fn store(runner: Runner, games: &[(&str, &str)]) -> irori_settings_schema::DynStore {
         let games = games
             .iter()
             .map(|(app, title)| {
@@ -1150,7 +1055,7 @@ impl ListStore {
 }
 
 #[async_trait]
-impl Store for ListStore {
+impl Store<irori_settings_schema::GameSettings> for ListStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -1297,7 +1202,7 @@ fn copies_combine_separate_and_prefer_as_the_user_says() {
 #[test]
 fn third_party_launchers_are_rescanned_on_their_own_timer() {
     use std::time::Duration;
-    let mut app = irori_core::AppSettings::default();
+    let mut app = irori_settings_schema::AppSettings::default();
     assert_eq!(app.launchers_rescan, 5);
     let five = Duration::from_secs(5 * 60);
     assert!(!super::launchers_rescan_due(&app, five), "launchers off");
@@ -1321,7 +1226,7 @@ static IGDB_SETTING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 #[test]
 fn igdb_fills_store_gaps_only_while_on_and_after_the_users_choice() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let _setting = IGDB_SETTING.lock();
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
@@ -1347,49 +1252,52 @@ fn igdb_fills_store_gaps_only_while_on_and_after_the_users_choice() {
         }
         _ => Resp::status(404),
     });
-    b.set_igdb_endpoints(irori_extras::igdb::Endpoints {
-        token: server.url("/token"),
-        api: server.url("/v4"),
-    });
+    b.metadata
+        .set_igdb_endpoints(irori_extras::igdb::Endpoints {
+            token: server.url("/token"),
+            api: server.url("/v4"),
+        });
     b.rebuild_library();
     let id = GameId::new(Runner::Sideload, "igdb-lone");
     let creds = irori_extras::igdb::Credentials::new("client", "secret").unwrap();
     let rt = b.runtime();
-    rt.block_on(b.set_igdb_credentials(Some(creds))).unwrap();
+    rt.block_on(b.metadata.set_igdb_credentials(Some(creds)))
+        .unwrap();
     assert_eq!(
-        rt.block_on(b.igdb_status()).client_id.as_deref(),
+        rt.block_on(b.metadata.igdb_status()).client_id.as_deref(),
         Some("client")
     );
 
     // Off: nothing is asked, nothing filled.
     let asked = server.requests().len();
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!((info.description, info.details_from), (None, None));
     assert_eq!(server.requests().len(), asked);
 
     b.settings.update_app(|s| s.igdb = true);
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(info.description.as_deref(), Some("Found by title."));
     assert_eq!(info.genres, ["Puzzle"]);
     assert_eq!(info.details_from.as_deref(), Some("IGDB"));
 
     // The user's match wins over the title search.
-    b.set_igdb_match(&id, Some("7".into()));
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    b.metadata.set_igdb_match(&id, Some("7".into()));
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(info.description.as_deref(), Some("Picked."));
-    b.set_igdb_match(&id, Some(irori_extras::igdb::IGDB_NONE.into()));
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    b.metadata
+        .set_igdb_match(&id, Some(irori_extras::igdb::IGDB_NONE.into()));
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(info.details_from, None);
 
-    rt.block_on(b.set_igdb_credentials(None)).unwrap();
-    assert_eq!(rt.block_on(b.igdb_status()).client_id, None);
+    rt.block_on(b.metadata.set_igdb_credentials(None)).unwrap();
+    assert_eq!(rt.block_on(b.metadata.igdb_status()).client_id, None);
     b.settings.update_app(|s| s.igdb = false);
 }
 
 #[test]
 fn a_linked_steam_app_lends_its_screenshots() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
         vec![ListStore::store(
@@ -1413,18 +1321,19 @@ fn a_linked_steam_app_lends_its_screenshots() {
             Resp::status(404)
         }
     });
-    b.set_steam_link_endpoints(irori_steam_api::Endpoints {
-        api: server.base(),
-        store: server.base(),
-        login: server.base(),
-        assets: server.base(),
-    });
+    b.metadata
+        .set_steam_link_endpoints(irori_steam_api::Endpoints {
+            api: server.base(),
+            store: server.base(),
+            login: server.base(),
+            assets: server.base(),
+        });
     b.rebuild_library();
     let id = GameId::new(Runner::Sideload, "steam-linked");
     let rt = b.runtime();
 
     // Not linked: Steam isn't asked.
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert!(info.screenshots.is_empty());
     assert!(server.requests().is_empty());
 
@@ -1433,7 +1342,7 @@ fn a_linked_steam_app_lends_its_screenshots() {
         "iroriSteamAppId",
         Some(serde_json::Value::String("4242".into())),
     );
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(info.screenshots, ["https://cdn/shot.jpg"]);
     let titles: Vec<String> = info
         .age_ratings
@@ -1446,7 +1355,7 @@ fn a_linked_steam_app_lends_its_screenshots() {
         ["Blood and Gore", "Intense Violence"]
     );
     // Kept for the run: the page is asked once.
-    let cached = rt.block_on(b.extra_info(&id)).unwrap();
+    let cached = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(cached.age_ratings, info.age_ratings);
     assert_eq!(server.requests().len(), 1);
 }
@@ -1455,8 +1364,8 @@ fn a_linked_steam_app_lends_its_screenshots() {
 fn games_link_to_steam_by_exact_title_or_the_users_choice() {
     use crate::SteamLink;
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
     use irori_steam_api::Endpoints;
+    use irori_test_server::{Resp, TestServer};
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
         vec![ListStore::store(
@@ -1495,7 +1404,7 @@ fn games_link_to_steam_by_exact_title_or_the_users_choice() {
             Resp::status(404)
         }
     });
-    b.set_steam_link_endpoints(Endpoints {
+    b.metadata.set_steam_link_endpoints(Endpoints {
         api: server.base(),
         store: server.base(),
         login: server.base(),
@@ -1507,20 +1416,23 @@ fn games_link_to_steam_by_exact_title_or_the_users_choice() {
     let game = |id: &GameId| b.library().get(id).cloned().unwrap();
     let rt = b.runtime();
 
-    let report = rt.block_on(b.link_by_title(&[hades.clone(), other.clone()]));
+    let report = rt.block_on(b.metadata.link_by_title(&[hades.clone(), other.clone()]));
     assert_eq!((report.linked, report.not_found), (1, 1), "{report:?}");
-    assert_eq!(b.steam_link(&game(&hades)), SteamLink::Title(1145360));
-    assert_eq!(b.steam_link(&game(&other)), SteamLink::Unknown);
+    assert_eq!(
+        b.metadata.steam_link(&game(&hades)),
+        SteamLink::Title(1145360)
+    );
+    assert_eq!(b.metadata.steam_link(&game(&other)), SteamLink::Unknown);
 
     // The linked app's store page fills what the store's lacks.
-    let info = rt.block_on(b.extra_info(&hades)).unwrap();
+    let info = rt.block_on(b.metadata.extra_info(&hades)).unwrap();
     assert_eq!(info.screenshots, ["https://cdn.example/1.jpg"]);
     assert_eq!(info.genres, ["Action"]);
     assert_eq!(info.details_from.as_deref(), Some("Steam"));
 
     // The user's choice wins, is kept in the game's settings, and "none"
     // takes the link away.
-    b.set_steam_link(
+    b.metadata.set_steam_link(
         &hades,
         Some("https://store.steampowered.com/app/620/".into()),
     );
@@ -1531,36 +1443,42 @@ fn games_link_to_steam_by_exact_title_or_the_users_choice() {
             .as_deref(),
         Some("620")
     );
-    assert_eq!(b.steam_link(&game(&hades)), SteamLink::Chosen(620));
-    assert_eq!(b.owned_steam_app_ids().get(&620), Some(&hades));
-    b.set_steam_link(&hades, Some(crate::STEAM_NONE.into()));
-    assert_eq!(b.steam_link(&game(&hades)), SteamLink::NoneChosen);
-    assert!(!b.owned_steam_app_ids().contains_key(&620));
+    assert_eq!(b.metadata.steam_link(&game(&hades)), SteamLink::Chosen(620));
+    assert_eq!(b.metadata.owned_steam_app_ids().get(&620), Some(&hades));
+    b.metadata
+        .set_steam_link(&hades, Some(crate::STEAM_NONE.into()));
+    assert_eq!(b.metadata.steam_link(&game(&hades)), SteamLink::NoneChosen);
+    assert!(!b.metadata.owned_steam_app_ids().contains_key(&620));
     assert_eq!(
-        rt.block_on(b.link_by_title(std::slice::from_ref(&hades)))
+        rt.block_on(b.metadata.link_by_title(std::slice::from_ref(&hades)))
             .skipped,
         1,
         "the user's choice stays"
     );
-    b.set_steam_link(&hades, None);
+    b.metadata.set_steam_link(&hades, None);
     assert_eq!(b.settings.game(&hades).steam_app_id, "");
     assert_eq!(
         b.settings
             .game_string_override(&hades, crate::steam_link::LINK_KEY),
         None
     );
-    assert_eq!(b.steam_link(&game(&hades)), SteamLink::Title(1145360));
-    assert_eq!(b.owned_steam_app_ids().get(&1145360), Some(&hades));
+    assert_eq!(
+        b.metadata.steam_link(&game(&hades)),
+        SteamLink::Title(1145360)
+    );
+    assert_eq!(b.metadata.owned_steam_app_ids().get(&1145360), Some(&hades));
 
     // A pasted id or store address names its app.
-    let found = rt.block_on(b.search_steam("steam://store/620")).unwrap();
+    let found = rt
+        .block_on(b.metadata.search_steam("steam://store/620"))
+        .unwrap();
     assert_eq!((found[0].id, found[0].name.as_str()), (620, "Portal 2"));
 }
 
 #[test]
 fn fetching_details_again_forgets_what_was_kept() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let _setting = IGDB_SETTING.lock();
     isolate_paths();
     // ROMs skip the PC wikis, so nothing here reaches the network.
@@ -1587,14 +1505,16 @@ fn fetching_details_again_forgets_what_was_kept() {
         }
         _ => Resp::status(404),
     });
-    b.set_igdb_endpoints(irori_extras::igdb::Endpoints {
-        token: server.url("/token"),
-        api: server.url("/v4"),
-    });
+    b.metadata
+        .set_igdb_endpoints(irori_extras::igdb::Endpoints {
+            token: server.url("/token"),
+            api: server.url("/v4"),
+        });
     b.rebuild_library();
     let rt = b.runtime();
     let creds = irori_extras::igdb::Credentials::new("client", "secret").unwrap();
-    rt.block_on(b.set_igdb_credentials(Some(creds))).unwrap();
+    rt.block_on(b.metadata.set_igdb_credentials(Some(creds)))
+        .unwrap();
     b.settings.update_app(|s| s.igdb = true);
     let ids = [
         GameId::new(Runner::Emulation, "refetch-a"),
@@ -1608,7 +1528,7 @@ fn fetching_details_again_forgets_what_was_kept() {
             .filter(|r| r.path == "/v4/games")
             .count()
     };
-    let report = rt.block_on(b.refresh_details(&ids));
+    let report = rt.block_on(b.metadata.refresh_details(&ids));
     assert_eq!(
         (report.refreshed, report.failed, report.not_on_igdb),
         (2, 1, 1)
@@ -1616,12 +1536,12 @@ fn fetching_details_again_forgets_what_was_kept() {
     let asked = searches();
     assert!(asked >= 2);
     // A page opened now reads the kept answers…
-    rt.block_on(b.extra_info(&ids[0])).unwrap();
+    rt.block_on(b.metadata.extra_info(&ids[0])).unwrap();
     assert_eq!(searches(), asked);
     // …and fetching again asks IGDB again.
-    rt.block_on(b.refresh_details(&ids[..1]));
+    rt.block_on(b.metadata.refresh_details(&ids[..1]));
     assert!(searches() > asked);
-    rt.block_on(b.set_igdb_credentials(None)).unwrap();
+    rt.block_on(b.metadata.set_igdb_credentials(None)).unwrap();
     b.settings.update_app(|s| s.igdb = false);
 }
 
@@ -1649,13 +1569,13 @@ fn moves_games_into_a_library_folder_and_says_which_failed() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
-    let card = irori_core::settings::LibraryFolder {
+    let card = irori_settings_schema::LibraryFolder {
         name: "SD card".into(),
         path: dir.path().join("sd").display().to_string(),
     };
@@ -1697,9 +1617,9 @@ fn removing_a_prefix_forgets_it() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -1747,9 +1667,9 @@ fn uninstall_cleans_up_past_a_prefix_it_cannot_delete() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -1816,9 +1736,9 @@ fn missing_game_files_stop_the_launch_with_a_typed_error() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("sh").args(["-c", "exit 0"]),
+        command: irori_core::CommandSpec::new("sh").args(["-c", "exit 0"]),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -1896,7 +1816,7 @@ impl UnlockStore {
 }
 
 #[async_trait]
-impl Store for UnlockStore {
+impl Store<irori_settings_schema::GameSettings> for UnlockStore {
     fn runner(&self) -> Runner {
         self.list.runner()
     }
@@ -2008,7 +1928,7 @@ fn watch(
     tokio::sync::broadcast::Receiver<Event>,
     tokio_util::sync::CancellationToken,
 ) {
-    let shared: irori_core::DynStore = store.clone();
+    let shared: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
     b.settings.update_app(|a| a.achievement_notices = true);
     let id = irori_core::GameId::new(Runner::Sideload, app);
@@ -2072,7 +1992,7 @@ fn unlocks_follow_the_stores_files_while_playing() {
 #[test]
 fn vndb_fills_what_others_leave_only_while_on() {
     use irori_core::GameId;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     isolate_paths();
     let b = Backend::start_headless(|_, _| {
         vec![ListStore::store(
@@ -2100,19 +2020,19 @@ fn vndb_fills_what_others_leave_only_while_on() {
             ]
         }]}))
     });
-    b.set_vndb_api(&server.url("/kana"));
+    b.metadata.set_vndb_api(&server.url("/kana"));
     b.rebuild_library();
     let id = GameId::new(Runner::Sideload, "vndb-novel");
     let rt = b.runtime();
 
     // Off: nothing is asked, nothing filled.
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!((info.description, info.details_from), (None, None));
     assert!(server.requests().is_empty());
-    assert!(rt.block_on(b.search_vndb("Ever17")).is_err());
+    assert!(rt.block_on(b.metadata.search_vndb("Ever17")).is_err());
 
     b.settings.update_app(|s| s.vndb = true);
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(info.description.as_deref(), Some("Under the sea."));
     assert_eq!(info.release_date.as_deref(), Some("2002-08-29"));
     assert_eq!(info.developers, ["KID"]);
@@ -2120,11 +2040,12 @@ fn vndb_fills_what_others_leave_only_while_on() {
     assert_eq!(info.details_from.as_deref(), Some("VNDB"));
 
     // The user's match wins over the title search.
-    b.set_vndb_match(&id, Some("v5".into()));
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    b.metadata.set_vndb_match(&id, Some("v5".into()));
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(info.description.as_deref(), Some("Picked."));
-    b.set_vndb_match(&id, Some(irori_extras::vndb::VNDB_NONE.into()));
-    let info = rt.block_on(b.extra_info(&id)).unwrap();
+    b.metadata
+        .set_vndb_match(&id, Some(irori_extras::vndb::VNDB_NONE.into()));
+    let info = rt.block_on(b.metadata.extra_info(&id)).unwrap();
     assert_eq!(info.details_from, None);
     b.settings.update_app(|s| s.vndb = false);
 }
@@ -2142,7 +2063,7 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     }
 
     #[irori_core::async_trait]
-    impl irori_core::Store for CountingStore {
+    impl irori_core::Store<irori_settings_schema::GameSettings> for CountingStore {
         fn runner(&self) -> Runner {
             self.runner.clone()
         }
@@ -2208,7 +2129,7 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
             &self,
             _: &str,
             _: &irori_core::InstallRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
@@ -2216,15 +2137,11 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
             &self,
             _: &str,
             _: &irori_core::UpdateRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
-        async fn repair(
-            &self,
-            _: &str,
-            _: irori_core::OpContext,
-        ) -> anyhow::Result<irori_core::Outcome> {
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
         async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
@@ -2244,8 +2161,8 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
         async fn launch(
             &self,
             _: &str,
-            _: &irori_core::LaunchRequest,
-            _: irori_core::OpContext,
+            _: &LaunchRequest,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::LaunchPlan> {
             anyhow::bail!("unused")
         }
@@ -2256,14 +2173,14 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     let steam_disc = Arc::new(AtomicUsize::new(0));
     let steam_active = Arc::new(AtomicUsize::new(0));
     let steam_rescans = Arc::new(AtomicUsize::new(0));
-    let gog_store: irori_core::DynStore = Arc::new(CountingStore {
+    let gog_store: irori_settings_schema::DynStore = Arc::new(CountingStore {
         runner: Runner::Gog,
         disconnects: gog_disc.clone(),
         active_calls: Arc::new(AtomicUsize::new(0)),
         rescan_calls: Arc::new(AtomicUsize::new(0)),
         logged_in: Arc::new(std::sync::atomic::AtomicBool::new(true)),
     });
-    let steam_store: irori_core::DynStore = Arc::new(CountingStore {
+    let steam_store: irori_settings_schema::DynStore = Arc::new(CountingStore {
         runner: Runner::Steam,
         disconnects: steam_disc.clone(),
         active_calls: steam_active.clone(),
@@ -2308,499 +2225,6 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
         total_scans() > before_path_change,
         "changing default_steam_path should immediately re-scan Steam"
     );
-}
-
-#[cfg(unix)]
-fn setup_windows_file_backend(
-    app_name: &str,
-    wine_script: &str,
-) -> (tempfile::TempDir, Backend, irori_core::GameId) {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    isolate_paths();
-    let dir = tempfile::tempdir().unwrap();
-    let prefix = dir.path().join("prefix");
-    std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
-    std::fs::create_dir_all(prefix.join("drive_c")).unwrap();
-    for reg in ["system.reg", "user.reg", "userdef.reg"] {
-        std::fs::write(prefix.join(reg), "").unwrap();
-    }
-    let fake_wine = dir.path().join("fake-wine");
-    std::fs::write(&fake_wine, wine_script).unwrap();
-    std::fs::set_permissions(&fake_wine, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let fake_wineserver = dir.path().join("fake-wineserver");
-    let ws_log = dir.path().join("wineserver.log");
-    std::fs::write(
-        &fake_wineserver,
-        format!(
-            "#!/bin/sh\necho \"$*\" >> \"{}\"\nexit 0\n",
-            ws_log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake_wineserver, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-    let game = Arc::new(
-        GameInfo {
-            runner: Some(Runner::Sideload),
-            app_name: app_name.into(),
-            title: "ExampleGame1".into(),
-            is_installed: true,
-            install: Some(irori_core::InstalledInfo {
-                install_path: dir.path().display().to_string(),
-                platform: InstallPlatform::Windows,
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-        .finalize(),
-    );
-    let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
-        game,
-        command: irori_core::process::CommandSpec::new("true"),
-        saves_fail: false,
-    });
-    let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
-    b.settings
-        .set_game_value(&id, "disableUMU", Some(serde_json::Value::Bool(true)));
-    b.settings.set_game_value(
-        &id,
-        "winePrefix",
-        Some(serde_json::Value::String(prefix.display().to_string())),
-    );
-    b.settings.set_game_value(
-        &id,
-        "wineVersion",
-        Some(serde_json::json!({
-            "bin": fake_wine.display().to_string(),
-            "wineserver": fake_wineserver.display().to_string(),
-            "name": "Fake Wine",
-            "type": "wine",
-        })),
-    );
-    (dir, b, id)
-}
-
-/// Issue #494: double-clicking a Windows file and opening it in a game's prefix
-/// marks that game as running so the user can view live logs and stop it.
-#[cfg(unix)]
-#[test]
-fn opening_a_windows_file_tracks_running_logs_and_stop() {
-    let (dir, b, id) = setup_windows_file_backend(
-        "winfile-track",
-        "#!/bin/sh\necho \"opened $*\"\nexec sleep 60\n",
-    );
-    let exe = dir.path().join("ExampleTool.exe");
-    std::fs::write(&exe, b"MZ").unwrap();
-
-    let rt = b.runtime();
-    rt.block_on(b.open_windows_file(&id, &exe)).unwrap();
-
-    assert!(b.is_running(&id), "game appears as running");
-    assert_eq!(
-        b.statuses.get(&id).map(|s| s.kind),
-        Some(irori_core::StatusKind::Playing)
-    );
-    assert!(b.running_pid(&id).is_some());
-
-    let log_path = b.game_log(&id);
-    let saw_output = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            if let Ok(text) = std::fs::read_to_string(&log_path)
-                && text.contains("opened ")
-                && text.contains("ExampleTool.exe")
-            {
-                return Some(text);
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return std::fs::read_to_string(&log_path).ok();
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-    let log = saw_output.expect("game log exists");
-    assert!(log.contains("Launch command:"), "{log}");
-    assert!(
-        log.contains("opened ") && log.contains("ExampleTool.exe"),
-        "{log}"
-    );
-
-    rt.block_on(b.stop(&id)).unwrap();
-    let cleared = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            if !b.is_running(&id) && b.statuses.get(&id).is_none() {
-                return true;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return false;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-    assert!(
-        cleared,
-        "stop terminates the prefix process and clears status"
-    );
-    assert!(
-        std::fs::read_to_string(dir.path().join("wineserver.log"))
-            .unwrap_or_default()
-            .contains("-k"),
-        "stop kills the prefix wineserver"
-    );
-    assert!(
-        !b.sessions().iter().any(|s| s.game == id.key()),
-        "opening a Windows file does not pollute play session history"
-    );
-}
-
-/// Opening a second Windows file while the game is already running appends to
-/// the active game log without replacing or clearing the running session.
-#[cfg(unix)]
-#[test]
-fn opening_a_second_windows_file_while_running_keeps_active_session() {
-    let (dir, b, id) = setup_windows_file_backend(
-        "winfile-second",
-        "#!/bin/sh\ncase \"$*\" in\n  *Helper.exe*) echo \"helper ran\"; exit 0 ;;\n  *) echo \"main running\"; exec sleep 60 ;;\nesac\n",
-    );
-    let main_exe = dir.path().join("Main.exe");
-    let helper_exe = dir.path().join("Helper.exe");
-    std::fs::write(&main_exe, b"MZ").unwrap();
-    std::fs::write(&helper_exe, b"MZ").unwrap();
-
-    let rt = b.runtime();
-    rt.block_on(b.open_windows_file(&id, &main_exe)).unwrap();
-    let main_pid = b.running_pid(&id).expect("main process tracked");
-
-    let log_path = b.game_log(&id);
-    rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        while tokio::time::Instant::now() < deadline {
-            if std::fs::read_to_string(&log_path).is_ok_and(|t| t.contains("main running")) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-
-    rt.block_on(b.open_windows_file(&id, &helper_exe)).unwrap();
-    let saw_helper = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            if let Ok(text) = std::fs::read_to_string(&log_path)
-                && text.contains("helper ran")
-            {
-                return text;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return std::fs::read_to_string(&log_path).unwrap_or_default();
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-
-    assert!(saw_helper.contains("main running"), "{saw_helper}");
-    assert!(saw_helper.contains("Running in prefix:"), "{saw_helper}");
-    assert!(saw_helper.contains("helper ran"), "{saw_helper}");
-    assert_eq!(b.running_pid(&id), Some(main_pid));
-    assert_eq!(
-        b.statuses.get(&id).map(|s| s.kind),
-        Some(irori_core::StatusKind::Playing)
-    );
-
-    rt.block_on(b.stop(&id)).unwrap();
-    let cleared = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            if !b.is_running(&id) && b.statuses.get(&id).is_none() {
-                return true;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return false;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-    assert!(cleared, "stop terminates the main process cleanly");
-}
-
-/// Issue #604: `windows_file_prefixes` lists every Wine prefix Irori knows
-/// about (manually added games with missing executables, third-party launcher
-/// prefixes, standalone folders under the prefix root, and installed games
-/// whose prefix has not been created yet), and `open_windows_file_in_prefix` /
-/// `open_windows_uri_in_prefix` run with each prefix's matching Wine build.
-#[cfg(unix)]
-#[test]
-fn windows_file_prefixes_list_and_open_across_all_prefix_sources() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    isolate_paths();
-    let dir = tempfile::tempdir().unwrap();
-    let make_prefix = |path: &std::path::Path| {
-        std::fs::create_dir_all(path.join("dosdevices")).unwrap();
-        std::fs::create_dir_all(path.join("drive_c")).unwrap();
-        for reg in ["system.reg", "user.reg", "userdef.reg"] {
-            std::fs::write(path.join(reg), "").unwrap();
-        }
-    };
-    let make_fake_wine = |name: &str, log_path: &std::path::Path| {
-        let bin = dir.path().join(format!("fake-wine-{name}"));
-        std::fs::write(
-            &bin,
-            format!(
-                "#!/bin/sh\necho \"{name}:$WINEPREFIX:$*\" >> \"{}\"\nexit 0\n",
-                log_path.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        bin
-    };
-
-    let prefix_root = dir.path().join("Prefixes");
-    let standalone_pfx = prefix_root.join("Standalone");
-    make_prefix(&standalone_pfx);
-
-    // Manually added game whose executable is missing/unmounted (`is_installed: false`)
-    // with a custom Wine prefix outside `prefix_root`.
-    let missing_sideload_pfx = dir.path().join("CustomPrefixes/SilentHill2");
-    make_prefix(&missing_sideload_pfx);
-
-    // Third-party launcher prefix recorded in `launchers.json`.
-    let launcher_pfx = dir.path().join("Launchers/Battle.net");
-    make_prefix(&launcher_pfx);
-
-    // Installed Windows game whose prefix does not exist on disk yet.
-    let uninit_pfx = dir.path().join("CustomPrefixes/NeverLaunched");
-
-    let run_log = dir.path().join("runs.log");
-    let fake_wineserver = dir.path().join("fake-wineserver");
-    std::fs::write(&fake_wineserver, "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(&fake_wineserver, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let wine_sideload = make_fake_wine("sideload", &run_log);
-    let wine_launcher = make_fake_wine("launcher", &run_log);
-    let wine_default = make_fake_wine("default", &run_log);
-
-    let missing_game = Arc::new(
-        GameInfo {
-            runner: Some(Runner::Sideload),
-            app_name: "issue604-missing".into(),
-            title: "Silent Hill 2".into(),
-            is_installed: false,
-            ..Default::default()
-        }
-        .finalize(),
-    );
-    let missing_id = missing_game.id();
-
-    let uninit_game = Arc::new(
-        GameInfo {
-            runner: Some(Runner::Sideload),
-            app_name: "issue604-uninit".into(),
-            title: "Never Launched".into(),
-            is_installed: true,
-            install: Some(irori_core::InstalledInfo {
-                install_path: dir.path().display().to_string(),
-                platform: InstallPlatform::Windows,
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-        .finalize(),
-    );
-    let uninit_id = uninit_game.id();
-
-    let sideload_store: irori_core::DynStore = Arc::new(ListStore {
-        runner: Runner::Sideload,
-        games: vec![missing_game, uninit_game],
-    });
-    let b = Backend::start_headless(move |_, _| vec![sideload_store]).unwrap();
-
-    // Configure global prefix root and default Wine build.
-    b.settings.update_app(|app| {
-        app.default_wine_prefix_dir = prefix_root.display().to_string();
-        app.game.disable_umu = true;
-        app.game.wine_version = irori_core::WineInstallation {
-            bin: wine_default.display().to_string(),
-            wineserver: Some(fake_wineserver.display().to_string()),
-            name: "Default Fake Wine".into(),
-            kind: irori_core::WineKind::Wine,
-            ..Default::default()
-        };
-    });
-
-    // Configure the missing-exe sideloaded game's custom prefix & Wine build.
-    b.settings
-        .set_game_value(&missing_id, "disableUMU", Some(serde_json::json!(true)));
-    b.settings.set_game_value(
-        &missing_id,
-        "winePrefix",
-        Some(serde_json::json!(
-            missing_sideload_pfx.display().to_string()
-        )),
-    );
-    b.settings.set_game_value(
-        &missing_id,
-        "wineVersion",
-        Some(serde_json::json!({
-            "bin": wine_sideload.display().to_string(),
-            "wineserver": fake_wineserver.display().to_string(),
-            "name": "Sideload Fake Wine",
-            "type": "wine",
-        })),
-    );
-
-    // Configure the never-launched installed game's uninitialized prefix.
-    b.settings.set_game_value(
-        &uninit_id,
-        "winePrefix",
-        Some(serde_json::json!(uninit_pfx.display().to_string())),
-    );
-
-    // Write `launchers.json` for a third-party launcher prefix.
-    let launchers_path = irori_core::Paths::get()
-        .store_config_dir(&Runner::Launchers)
-        .join("launchers.json");
-    irori_core::json_store::write(
-        &launchers_path,
-        &serde_json::json!({
-            "setups": {
-                "battlenet": {
-                    "prefix": launcher_pfx.display().to_string(),
-                    "wine": {
-                        "bin": wine_launcher.display().to_string(),
-                        "wineserver": fake_wineserver.display().to_string(),
-                        "name": "Launcher Fake Wine",
-                        "type": "wine",
-                    }
-                }
-            }
-        }),
-    )
-    .unwrap();
-
-    let rt = b.runtime();
-    assert!(
-        rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))),
-        "stores finish startup"
-    );
-
-    // `wine_prefixes` (Wine manager) includes custom prefixes of missing-exe sideloaded games.
-    let manager_list = rt.block_on(b.wine_prefixes());
-    let missing_entry = manager_list
-        .iter()
-        .find(|e| e.name() == "SilentHill2")
-        .expect("missing-exe sideloaded game's custom prefix appears in wine_prefixes");
-    assert_eq!(missing_entry.former, ["Silent Hill 2"]);
-
-    // `windows_file_prefixes` lists all four categories.
-    let picker_list = rt.block_on(b.windows_file_prefixes());
-    let names: Vec<String> = picker_list.iter().map(|e| e.name()).collect();
-    assert!(
-        names.iter().any(|n| n == "SilentHill2"),
-        "missing sideload prefix listed: {names:?}"
-    );
-    assert!(
-        names.iter().any(|n| n == "Battle.net"),
-        "launcher prefix listed: {names:?}"
-    );
-    assert!(
-        names.iter().any(|n| n == "Standalone"),
-        "standalone prefix listed: {names:?}"
-    );
-    assert!(
-        names.iter().any(|n| n == "NeverLaunched"),
-        "uninitialized installed game prefix listed: {names:?}"
-    );
-    let bnet = picker_list
-        .iter()
-        .find(|e| e.name() == "Battle.net")
-        .unwrap();
-    assert!(bnet.is_launcher);
-
-    // Running a `.exe` in each non-installed / launcher / standalone prefix picks the right Wine build.
-    let exe = dir.path().join("Patch.exe");
-    std::fs::write(&exe, b"MZ").unwrap();
-
-    rt.block_on(b.open_windows_file_in_prefix(&missing_sideload_pfx, &exe))
-        .unwrap();
-    rt.block_on(b.open_windows_file_in_prefix(&launcher_pfx, &exe))
-        .unwrap();
-    rt.block_on(b.open_windows_file_in_prefix(&standalone_pfx, &exe))
-        .unwrap();
-    rt.block_on(b.open_windows_uri_in_prefix(&launcher_pfx, "ddnet:[::1]:8303"))
-        .unwrap();
-
-    let log_text = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            if let Ok(text) = std::fs::read_to_string(&run_log)
-                && text.lines().count() >= 4
-            {
-                return text;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return std::fs::read_to_string(&run_log).unwrap_or_default();
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-
-    assert!(
-        log_text.contains("sideload:") && log_text.contains("SilentHill2"),
-        "missing-exe sideload prefix uses its configured Wine build:\n{log_text}"
-    );
-    assert!(
-        log_text.contains("launcher:") && log_text.contains("Battle.net"),
-        "launcher prefix uses launchers.json Wine build:\n{log_text}"
-    );
-    assert!(
-        log_text.contains("default:") && log_text.contains("Standalone"),
-        "standalone prefix falls back to global default Wine build:\n{log_text}"
-    );
-    assert!(
-        log_text.contains("launcher:") && log_text.contains("ddnet:[::1]:8303"),
-        "URI opens in launcher prefix via launcher Wine build:\n{log_text}"
-    );
-
-    let _ = std::fs::remove_file(&launchers_path);
-}
-
-/// Opening a Windows file by prefix path when an installed game uses that
-/// prefix delegates to the game's tracked run (issue #494 parity).
-#[cfg(unix)]
-#[test]
-fn open_windows_file_in_prefix_tracks_installed_game() {
-    let (dir, b, id) = setup_windows_file_backend(
-        "winfile-prefix-track",
-        "#!/bin/sh\necho \"tracked $*\"\nexec sleep 60\n",
-    );
-    let prefix = dir.path().join("prefix");
-    let exe = dir.path().join("ModTool.exe");
-    std::fs::write(&exe, b"MZ").unwrap();
-
-    let rt = b.runtime();
-    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
-    rt.block_on(b.open_windows_file_in_prefix(&prefix, &exe))
-        .unwrap();
-
-    assert!(b.is_running(&id), "installed game is tracked as running");
-    rt.block_on(b.stop(&id)).unwrap();
-    let cleared = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            if !b.is_running(&id) && b.statuses.get(&id).is_none() {
-                return true;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return false;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-    assert!(cleared, "stop terminates tracked prefix run");
 }
 
 #[test]
@@ -2881,7 +2305,7 @@ impl FakeStartupStore {
 }
 
 #[async_trait]
-impl Store for FakeStartupStore {
+impl Store<irori_settings_schema::GameSettings> for FakeStartupStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -3211,7 +2635,7 @@ fn startup_coalesces_mid_init_events_into_single_library_updated() {
                     &format!("Game {i}"),
                     true,
                 )];
-                Arc::new(store) as irori_core::DynStore
+                Arc::new(store) as irori_settings_schema::DynStore
             })
             .collect()
     })
@@ -3266,7 +2690,7 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
     }
 
     #[irori_core::async_trait]
-    impl irori_core::Store for ExternalClientStore {
+    impl irori_core::Store<irori_settings_schema::GameSettings> for ExternalClientStore {
         fn runner(&self) -> Runner {
             Runner::Steam
         }
@@ -3331,7 +2755,7 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
             &self,
             _: &str,
             _: &irori_core::InstallRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
@@ -3339,15 +2763,11 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
             &self,
             _: &str,
             _: &irori_core::UpdateRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
-        async fn repair(
-            &self,
-            _: &str,
-            _: irori_core::OpContext,
-        ) -> anyhow::Result<irori_core::Outcome> {
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
         async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
@@ -3365,8 +2785,8 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
         async fn launch(
             &self,
             _: &str,
-            _: &irori_core::LaunchRequest,
-            _: irori_core::OpContext,
+            _: &LaunchRequest,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::LaunchPlan> {
             anyhow::bail!("unused")
         }
@@ -3375,7 +2795,7 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
     isolate_paths();
     let rescans = Arc::new(AtomicUsize::new(0));
     let refreshes = Arc::new(AtomicUsize::new(0));
-    let store: irori_core::DynStore = Arc::new(ExternalClientStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ExternalClientStore {
         installed: std::sync::atomic::AtomicBool::new(false),
         rescans: rescans.clone(),
         refreshes: refreshes.clone(),
@@ -3426,7 +2846,7 @@ fn art_icon_override_sets_and_clears_custom_art_icon_flag() {
         art_icon: Some("https://store/icon.png".into()),
         ..Default::default()
     };
-    let store: irori_core::DynStore = Arc::new(ListStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ListStore {
         runner: Runner::Gog,
         games: vec![Arc::new(game.finalize())],
     });
@@ -3477,7 +2897,7 @@ fn recent_games_excludes_hidden_games_without_pin() {
     let hidden_id = irori_core::GameId::new(Runner::Gog, "hidden-recent");
     let first_visible = irori_core::GameId::new(Runner::Gog, "visible-recent-1");
     let second_visible = irori_core::GameId::new(Runner::Gog, "visible-recent-2");
-    let store: irori_core::DynStore = Arc::new(ListStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ListStore {
         runner: Runner::Gog,
         games: vec![
             installed("hidden-recent", "Hidden Recent"),
@@ -3516,7 +2936,7 @@ struct CatalogStore {
 }
 
 #[async_trait]
-impl Store for CatalogStore {
+impl Store<irori_settings_schema::GameSettings> for CatalogStore {
     fn runner(&self) -> Runner {
         Runner::Emulation
     }
@@ -3603,7 +3023,7 @@ fn removes_an_emulation_game_that_was_never_downloaded() {
         ),
         removed: parking_lot::Mutex::default(),
     });
-    let store: irori_core::DynStore = catalog.clone();
+    let store: irori_settings_schema::DynStore = catalog.clone();
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
     let rt = b.runtime();
     assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
@@ -3639,7 +3059,7 @@ fn backend_uninstall_keep_in_library_preserves_activity_stats_and_allows_removin
         game: parking_lot::Mutex<Option<Arc<GameInfo>>>,
     }
     #[irori_core::async_trait]
-    impl irori_core::Store for KeepStore {
+    impl irori_core::Store<irori_settings_schema::GameSettings> for KeepStore {
         fn runner(&self) -> Runner {
             self.runner.clone()
         }
@@ -3759,7 +3179,7 @@ fn backend_uninstall_keep_in_library_preserves_activity_stats_and_allows_removin
     };
     let sideload = make(Runner::Sideload, "man1", "Manual Game");
     let recomp = make(Runner::Recomp, "shipwright", "Ship of Harkinian");
-    let stores: Vec<irori_core::DynStore> = vec![sideload.clone(), recomp.clone()];
+    let stores: Vec<irori_settings_schema::DynStore> = vec![sideload.clone(), recomp.clone()];
     let b = Backend::start_headless(move |_, _| stores).unwrap();
     let rt = b.runtime();
     assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
@@ -3859,7 +3279,7 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
     let id_uninit = g_uninit.id();
     let id_pinned = g_pinned.id();
 
-    let store: irori_core::DynStore = Arc::new(ListStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ListStore {
         runner: Runner::Sideload,
         games: vec![g_hades, g_uninit, g_pinned],
     });
@@ -3912,7 +3332,7 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
     let fake_wineserver = dir.path().join("wineserver");
     std::fs::write(&fake_wineserver, "#!/bin/sh\nexit 0\n").unwrap();
     std::fs::set_permissions(&fake_wineserver, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let wine = irori_core::WineInstallation {
+    let wine = irori_settings_schema::WineInstallation {
         bin: fake_wine.display().to_string(),
         name: "Fake Wine".into(),
         wineserver: Some(fake_wineserver.display().to_string()),
@@ -3925,7 +3345,7 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
             "Silksong",
             Some(wine),
             None,
-            irori_core::process::CancellationToken::new(),
+            irori_core::CancellationToken::new(),
         ))
         .unwrap();
     assert_eq!(created.prefix, shared_pfx);
@@ -3949,150 +3369,11 @@ fn apply_extra_component_update_errors_when_unhandled() {
         .block_on(b.apply_extra_component_update_hook(
             "anr-fg:unknown:game",
             Arc::new(|_| {}),
-            irori_core::process::CancellationToken::new(),
+            irori_core::CancellationToken::new(),
         ))
         .expect_err("unhandled satellite component update must error");
     assert!(
         err.to_string().contains("anr-fg:unknown:game"),
         "unexpected error: {err}"
     );
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn scenario_execution_preview_uses_selected_environment_platform_and_inactive_gamescope() {
-    use irori_core::{GameId, InstalledInfo};
-    use serde_json::json;
-    isolate_paths();
-    let folder = tempfile::tempdir().unwrap();
-    let cwd = folder.path().join("working folder");
-    std::fs::create_dir(&cwd).unwrap();
-    let make = |name: &str| {
-        Arc::new(
-            GameInfo {
-                runner: Some(Runner::Sideload),
-                app_name: name.into(),
-                title: name.into(),
-                is_installed: true,
-                flatpak_app_id: (name == "preview-flatpak").then(|| "org.example.Sample".into()),
-                ms_store_aumid: (name == "preview-store").then(|| "Example_000!App".into()),
-                install: Some(InstalledInfo {
-                    platform: if name == "preview-store" {
-                        InstallPlatform::Windows
-                    } else {
-                        InstallPlatform::Linux
-                    },
-                    install_path: folder.path().display().to_string(),
-                    executable: "game with spaces".into(),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }
-            .finalize(),
-        )
-    };
-    let store = ListStore {
-        runner: Runner::Sideload,
-        games: vec![
-            make("preview-local"),
-            make("preview-flatpak"),
-            make("preview-store"),
-        ],
-    };
-    let steam = ListStore::store(Runner::Steam, &[("882329", "Steam example")]);
-    let b = Backend::start_for_tests(move |_, _| vec![Arc::new(store), steam]).unwrap();
-    b.set_working_offline(true);
-    let steam_id = GameId::new(Runner::Steam, "882329");
-    let local = GameId::new(Runner::Sideload, "preview-local");
-    let fp = GameId::new(Runner::Sideload, "preview-flatpak");
-    let ms = GameId::new(Runner::Sideload, "preview-store");
-    let rt = b.runtime();
-    let preview = |id: &GameId| rt.block_on(b.how_it_starts(id));
-    let timeout = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while (b.game(&ms).is_none() || b.game(&steam_id).is_none())
-        && std::time::Instant::now() < timeout
-    {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    for id in [&local, &fp, &ms, &steam_id] {
-        for (key, value) in [
-            (
-                "enviromentOptions",
-                json!([{"key":"EXAMPLE_TOKEN","value":"fixture-value"},{"key":"NORMAL","value":"visible"}]),
-            ),
-            ("launcherArgs", json!(r#"--lang "pt BR""#)),
-            ("iroriWorkingDir", json!(cwd)),
-            ("nvidiaPrime", true.into()),
-            ("useGameMode", true.into()),
-        ] {
-            b.settings.set_game_value(id, key, Some(value));
-        }
-    }
-    let how = preview(&local).unwrap();
-    assert!(
-        how.env
-            .iter()
-            .any(|(k, v)| k == "EXAMPLE_TOKEN" && v == crate::how_it_starts::MASK)
-    );
-    assert!(how.env.iter().any(|(k, v)| k == "NORMAL" && v == "visible"));
-    assert!(how.env.iter().any(|(k, v)| k == "DRI_PRIME" && v == "1"));
-    assert!(!how.as_command().contains("fixture-value"));
-    assert!(how.command.ends_with(&[
-        folder.path().join("game with spaces").display().to_string(),
-        "--lang".into(),
-        "pt BR".into()
-    ]));
-    assert_eq!(
-        how.command.iter().any(|s| s.ends_with("gamemoderun")),
-        irori_runtime::has_gamemode_bin()
-    );
-    let flatpak = preview(&fp).unwrap();
-    assert!(flatpak.command.ends_with(&[
-        "run".into(),
-        format!("--cwd={}", cwd.display()),
-        "org.example.Sample".into(),
-        "--lang".into(),
-        "pt BR".into()
-    ]));
-    assert!(!flatpak.sandboxed);
-    assert!(!flatpak.as_command().contains("fixture-value"));
-    let steam = preview(&steam_id).unwrap();
-    assert!(steam.handed_over && steam.command.is_empty() && steam.env.is_empty());
-    let delegated = preview(&ms).unwrap();
-    assert!(delegated.handed_over && delegated.without_wine);
-    assert_eq!(
-        delegated.command.last().unwrap(),
-        r"shell:AppsFolder\Example_000!App"
-    );
-    assert!(delegated.env.is_empty());
-    for key in ["nvidiaPrime", "useGameMode"] {
-        b.settings.set_game_value(&local, key, Some(false.into()));
-    }
-    for enabled in [false, true, false] {
-        b.settings.set_game_value(&local,"gamescope",Some(json!({
-            "iroriEnabled":enabled,"enableUpscaling":true,"upscaleWidth":"1600","upscaleHeight":"900"
-        })));
-        let saved = b.settings.game(&local);
-        assert_eq!(saved.gamescope.upscale_width, "1600");
-        assert_eq!(saved.gamescope.upscale_height, "900");
-        let expected = enabled && !irori_runtime::locations::is_gamescope_session();
-        let result = preview(&local);
-        if expected && which::which("gamescope").is_err() {
-            assert!(result.unwrap_err().to_string().contains("gamescope"));
-            continue;
-        }
-        let how = result.unwrap();
-        assert_eq!(
-            how.command.iter().any(|s| s.ends_with("gamescope")),
-            expected
-        );
-        assert_eq!(
-            how.command
-                .windows(4)
-                .any(|a| a == ["-W", "1600", "-H", "900"]),
-            expected
-        );
-        assert!(!how.command.iter().any(|s| s.ends_with("gamemoderun")));
-        assert!(!how.env.iter().any(|(k, v)| k == "DRI_PRIME" && v == "1"));
-    }
 }

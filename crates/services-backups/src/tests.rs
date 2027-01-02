@@ -9,7 +9,7 @@ pub(crate) fn isolate_paths() {
     static ONCE: Once = Once::new();
     let root = std::env::temp_dir().join(format!("irori-services-backups-{}", std::process::id()));
     ONCE.call_once(|| {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
 }
@@ -22,11 +22,12 @@ mod unix_tests {
     use anyhow::{Result, bail};
     use irori_core::{
         Event, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs,
-        Runner, Store, SyncMode, UpdateRequest, UserInfo, async_trait,
+        InstallRequest, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest,
+        UserInfo, async_trait,
     };
     use irori_services::Backend;
     use irori_services::backup_paths::{BackupOrigin, Remap};
+    use irori_settings_schema::{LaunchRequest, OpContext, SyncMode};
 
     use super::isolate_paths;
     use crate::BackupsServiceExt as _;
@@ -47,12 +48,12 @@ mod unix_tests {
     #[cfg(unix)]
     struct PlayStore {
         game: Arc<GameInfo>,
-        command: irori_core::process::CommandSpec,
+        command: irori_core::cmd_spec::CommandSpec,
     }
 
     #[cfg(unix)]
     #[async_trait]
-    impl Store for PlayStore {
+    impl Store<irori_settings_schema::GameSettings> for PlayStore {
         fn runner(&self) -> Runner {
             self.game.runner()
         }
@@ -129,7 +130,7 @@ mod unix_tests {
 
     #[cfg(unix)]
     #[async_trait]
-    impl Store for ImportStore {
+    impl Store<irori_settings_schema::GameSettings> for ImportStore {
         fn runner(&self) -> Runner {
             Runner::Zoom
         }
@@ -226,16 +227,16 @@ mod unix_tests {
             .finalize(),
         );
         let id: GameId = game.id();
-        let store: irori_core::DynStore = Arc::new(PlayStore {
+        let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
             game,
-            command: irori_core::process::CommandSpec::new("sh").args(["-c", "exit 0"]),
+            command: irori_core::cmd_spec::CommandSpec::new("sh").args(["-c", "exit 0"]),
         });
         let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
         assert!(eventually(|| b.game(&id).is_some()));
         b.settings
             .update_app(|a| a.ludusavi_path = "/nonexistent/irori-test/ludusavi".into());
         let mut rx = b.subscribe();
-        let stop = irori_core::process::CancellationToken::new();
+        let stop = irori_core::cmd_spec::CancellationToken::new();
         let task = b.spawn({
             let (b, id, stop) = (b.clone(), id.clone(), stop.clone());
             async move {
@@ -301,9 +302,9 @@ mod unix_tests {
             .finalize(),
         );
         let id = game.id();
-        let store: irori_core::DynStore = Arc::new(PlayStore {
+        let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
             game,
-            command: irori_core::process::CommandSpec::new("true"),
+            command: irori_core::cmd_spec::CommandSpec::new("true"),
         });
         let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
         let calls = dir.path().join("calls");
@@ -378,7 +379,7 @@ esac
             game,
             imported: Default::default(),
         });
-        let dyn_store: irori_core::DynStore = store.clone();
+        let dyn_store: irori_settings_schema::DynStore = store.clone();
         let b = Backend::start_headless(move |_, _| vec![dyn_store]).unwrap();
         assert!(eventually(|| b.game(&id).is_some()));
 

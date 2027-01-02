@@ -11,7 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{InstallPlatform, json_store};
+use irori_core::InstallPlatform;
+use irori_core_io::json_store;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -501,7 +502,8 @@ mod tests {
 
     #[tokio::test]
     async fn zoom_store_sync_respects_enabled_and_updates_memory() {
-        use irori_core::{AppSettings, Event, EventBus, Runner, Store as _};
+        use irori_core::{Event, EventBus, Runner, Store as _};
+        use irori_settings_schema::AppSettings;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -528,7 +530,7 @@ mod tests {
 
         let enabled = Arc::new(AtomicBool::new(false));
         let flag = enabled.clone();
-        let settings: irori_core::SettingsFn = Arc::new(move || {
+        let settings: irori_settings_schema::SettingsFn = Arc::new(move || {
             Arc::new(AppSettings {
                 zoom_platform: flag.load(Ordering::Relaxed),
                 ..Default::default()

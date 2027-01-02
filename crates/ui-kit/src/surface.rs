@@ -5,7 +5,6 @@
 //! backdrop path/cache globals) stay in `irori-ui::surface`, which re-exports
 //! everything from this module.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, v_flex};
 use gpui_kit::{
     AnyElement, App, BoxShadow, Div, ElementId, Global, Hsla, InteractiveElement as _, IntoElement,
@@ -144,14 +143,20 @@ pub fn surface(cx: &App) -> Div {
         .border_color(hairline_color(cx))
 }
 
+/// Subtle recessed fill color matching [`surface_inset`].
+pub fn inset_bg(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    let alpha = if theme.mode.is_dark() { 0.45 } else { 0.60 };
+    theme.muted.opacity(alpha)
+}
+
 /// Subtle recessed surface for nested rows or code/log blocks inside a surface
 /// without adding a second heavy card border.
 pub fn surface_inset(cx: &App) -> Div {
     let theme = cx.theme();
-    let alpha = if theme.mode.is_dark() { 0.45 } else { 0.60 };
     div()
         .rounded(theme.radius)
-        .bg(theme.muted.opacity(alpha))
+        .bg(inset_bg(cx))
         .border_1()
         .border_color(hairline_color(cx))
 }
@@ -193,7 +198,7 @@ pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
 
 /// Circular colored icon halo (`tone.opacity(0.16)` circle + contrast-checked icon)
 /// shared by toasts, tour balloons, popovers, and status banners.
-pub fn icon_halo(icon: IconName, tone: Hsla, diameter: Rems, cx: &App) -> Div {
+pub fn icon_halo(icon: impl Into<Icon>, tone: Hsla, diameter: Rems, cx: &App) -> Div {
     let theme = cx.theme();
     let fg = legible(tone, &[theme.popover, theme.secondary], ICON_CONTRAST, cx);
     let icon_size = diameter * 0.52;

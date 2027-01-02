@@ -1,4 +1,4 @@
-use irori_core::{FpsLimitMethod, HudPosition, HudPreset};
+use irori_settings_schema::{FpsLimitMethod, HudPosition, HudPreset};
 
 use super::*;
 
@@ -344,7 +344,7 @@ fn custom_fps_color_thresholds_emit_clamped_fps_value() {
 #[test]
 fn renders_vsync_benchmark_logging_and_extended_metrics() {
     let mut p = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
-    p.vsync = irori_core::HudVsync::Mailbox;
+    p.vsync = irori_settings_schema::HudVsync::Mailbox;
     p.core_load = true;
     p.fps_avg = true;
     p.fps_1_low = true;
@@ -377,8 +377,25 @@ fn renders_vsync_benchmark_logging_and_extended_metrics() {
     assert!(s.contains(&"battery_time"));
 
     // Default VSync should omit vsync directives entirely.
-    p.vsync = irori_core::HudVsync::Default;
+    p.vsync = irori_settings_schema::HudVsync::Default;
     let conf_default = render_mangohud_conf(&p, &ConfRenderContext::default());
     assert!(!conf_default.contains("vsync="));
     assert!(!conf_default.contains("gl_vsync="));
+}
+
+#[test]
+fn custom_metric_order_is_stable_and_forward_compatible() {
+    let p = MangoHudProfile {
+        gpu_stats: true,
+        cpu_stats: true,
+        fps: true,
+        resolution: true,
+        metric_order: vec![2, 9, 2, 3],
+        ..Default::default()
+    };
+    let mut text = String::new();
+    render_preset_body(&mut text, &p);
+    let offsets = ["fps\n", "resolution\n", "gpu_stats\n", "cpu_stats\n"]
+        .map(|needle| text.find(needle).unwrap());
+    assert!(offsets.is_sorted());
 }

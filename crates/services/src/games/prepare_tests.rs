@@ -3,13 +3,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Result, bail};
-use irori_core::process::CommandSpec;
 use irori_core::{
-    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, PrepareMode,
-    PrepareReport, PrepareRequest, PrepareStepOutcome, RemoveArgs, Runner, Store, UpdateRequest,
-    UserInfo, async_trait,
+    CommandSpec, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+    InstallRequest, InstalledInfo, LaunchPlan, LoginFlow, Outcome, PrepareMode, PrepareReport,
+    PrepareStepOutcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext, PrepareRequest};
 use tokio::sync::Notify;
 
 use crate::Backend;
@@ -39,7 +38,7 @@ impl PrepareTestStore {
 }
 
 #[async_trait]
-impl Store for PrepareTestStore {
+impl Store<irori_settings_schema::GameSettings> for PrepareTestStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -184,7 +183,7 @@ fn prepare_game_runs_store_prepare_without_launching_and_updates_needs_prepare()
     let dir = tempfile::tempdir().unwrap();
     let game = native_game(Runner::Gog, "prep-app", dir.path());
     let store = Arc::new(PrepareTestStore::new(Runner::Gog, vec![game]));
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_for_tests(move |_, _| vec![dyn_store]).unwrap();
     let id = GameId::new(Runner::Gog, "prep-app");
 
@@ -215,7 +214,7 @@ fn launch_waits_for_active_prepare_then_starts_automatically() {
     s.hold_prepare = Some(gate.clone());
     let started = s.prepare_started.clone();
     let store = Arc::new(s);
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_for_tests(move |_, _| vec![dyn_store]).unwrap();
     let id = GameId::new(Runner::Gog, "wait-app");
 
@@ -249,7 +248,7 @@ fn first_launch_offer_persists_after_crash_and_clears_after_clean_run() {
     let dir = tempfile::tempdir().unwrap();
     let game = windows_game(Runner::Gog, "offer-app", dir.path());
     let store = Arc::new(PrepareTestStore::new(Runner::Gog, vec![game]));
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_for_tests(move |_, _| vec![dyn_store]).unwrap();
     let id = GameId::new(Runner::Gog, "offer-app");
 
@@ -293,8 +292,8 @@ fn first_launch_offer_persists_after_crash_and_clears_after_clean_run() {
 #[cfg(unix)]
 #[test]
 fn create_game_prefix_initializes_uninstalled_game_and_rejects_busy() {
-    use irori_core::process::CancellationToken;
-    use irori_core::{StatusKind, WineInstallation, WineKind};
+    use irori_core::{CancellationToken, StatusKind, WineKind};
+    use irori_settings_schema::WineInstallation;
     use std::os::unix::fs::PermissionsExt as _;
 
     crate::tests::isolate_paths();
@@ -323,7 +322,7 @@ fn create_game_prefix_initializes_uninstalled_game_and_rejects_busy() {
         .finalize(),
     );
     let store = Arc::new(PrepareTestStore::new(Runner::Itch, vec![uninstalled]));
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let backend = Backend::start_for_tests(move |_, _| vec![dyn_store]).unwrap();
     let id = GameId::new(Runner::Itch, "grimoire-pre");
     let prefix = dir.path().join("grimoire-prefix");

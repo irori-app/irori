@@ -428,7 +428,7 @@ fn unpack(content: &[u8], size: usize, out: &mut impl Write) -> io::Result<()> {
 }
 
 /// Build a synthetic MPQ v0 archive for offline tests.
-#[cfg(any(test, feature = "fixtures"))]
+#[doc(hidden)]
 pub fn create_test_archive(path: &Path, files: &[(&str, &[u8])]) -> io::Result<()> {
     let table_slots = files.len().saturating_add(2).next_power_of_two().max(8);
     let mut header = Vec::with_capacity(HEADER);
