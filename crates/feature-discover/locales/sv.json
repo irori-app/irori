@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} butiker dolda",
   "manage.deals.hide_owned": "Dölj ägda",
   "manage.deals.historical_low": "Historiskt lägsta",
+  "manage.deals.include_full_price": "Visa butiker med ordinarie pris",
   "manage.deals.including_dlcs": "Inklusive DLC",
   "manage.deals.loading": "Läser in erbjudanden…",
   "manage.deals.more": "Visa fler ({count})",

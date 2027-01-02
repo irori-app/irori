@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} negozi nascosti",
   "manage.deals.hide_owned": "Nascondi posseduti",
   "manage.deals.historical_low": "Minimo storico",
+  "manage.deals.include_full_price": "Mostra negozi a prezzo pieno",
   "manage.deals.including_dlcs": "DLC inclusi",
   "manage.deals.loading": "Caricamento delle offerte…",
   "manage.deals.more": "Carica altri ({count})",

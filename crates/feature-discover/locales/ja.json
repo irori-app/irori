@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} ストア非表示",
   "manage.deals.hide_owned": "所有済みを隠す",
   "manage.deals.historical_low": "過去最安値",
+  "manage.deals.include_full_price": "定価のストアを表示",
   "manage.deals.including_dlcs": "DLCを含む",
   "manage.deals.loading": "セール情報を読み込み中…",
   "manage.deals.more": "さらに読み込む ({count})",

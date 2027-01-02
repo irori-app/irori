@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "Скрыто магазинов: {count}",
   "manage.deals.hide_owned": "Скрыть имеющиеся",
   "manage.deals.historical_low": "Исторический минимум",
+  "manage.deals.include_full_price": "Показать магазины без скидки",
   "manage.deals.including_dlcs": "Включая DLC",
   "manage.deals.loading": "Загрузка скидок…",
   "manage.deals.more": "Показать ещё ({count})",

@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} boutiques masquées",
   "manage.deals.hide_owned": "Masquer possédés",
   "manage.deals.historical_low": "Plus bas historique",
+  "manage.deals.include_full_price": "Afficher les boutiques au prix normal",
   "manage.deals.including_dlcs": "DLC inclus",
   "manage.deals.loading": "Chargement des promotions…",
   "manage.deals.more": "Charger plus ({count})",

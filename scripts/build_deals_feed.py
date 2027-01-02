@@ -48,6 +48,10 @@ OFFICIAL_SHOPS: dict[int, tuple[str, str]] = {
     15: ("dreamgame", "DreamGame"),
 }
 
+OFFICIAL_SHOP_ORDER: dict[str, int] = {
+    key: idx for idx, (key, _) in enumerate(OFFICIAL_SHOPS.values())
+}
+
 # Mirrors crates/extras/src/discounts/regions.rs DEALS_REGIONS.
 REGIONS: list[tuple[str, str, str]] = [
     ("BR", "BR", "BRL"),
@@ -112,16 +116,10 @@ def map_shop(shop: dict[str, Any] | None) -> tuple[int, str, str] | None:
     if not isinstance(shop, dict):
         return None
     shop_id = shop.get("id")
-    if not isinstance(shop_id, int):
+    if not isinstance(shop_id, int) or shop_id not in OFFICIAL_SHOPS:
         return None
-    if shop_id in OFFICIAL_SHOPS:
-        key, label = OFFICIAL_SHOPS[shop_id]
-        return shop_id, key, label
-    name = str(shop.get("name") or "").strip()
-    if not name:
-        return None
-    slug = "".join(ch for ch in name.lower() if ch.isalnum())
-    return shop_id, slug or f"shop{shop_id}", name
+    key, label = OFFICIAL_SHOPS[shop_id]
+    return shop_id, key, label
 
 
 def format_drm_label(store_key: str, drms: list[dict[str, Any]] | None, is_dlc: bool) -> str | None:
@@ -214,8 +212,9 @@ def normalize_offer(
             low_cents = price_to_cents(low_obj.get("all") or low_obj.get("y1") or low_obj)
 
     flag = str(deal_obj.get("flag") or "").strip().upper()
-    is_low = flag == "H" or (
-        low_cents is not None and low_cents > 0 and price_cents <= low_cents + 1
+    is_low = cut_int > 0 and (
+        flag == "H"
+        or (low_cents is not None and low_cents > 0 and price_cents <= low_cents + 1)
     )
 
     return {
@@ -542,7 +541,13 @@ class ItadClient:
             chunk = ids[i : i + 100]
             data = self._request_json(
                 "/games/prices/v3",
-                params={"country": country, "shops": shops_csv, "vouchers": "true"},
+                params={
+                    "country": country,
+                    "shops": shops_csv,
+                    "deals": "false",
+                    "vouchers": "true",
+                    "capacity": 0,
+                },
                 body=chunk,
             )
             if isinstance(data, list):
@@ -834,19 +839,30 @@ def build_region_snapshot(
         if not raw_deals and isinstance(raw.get("deal"), dict):
             raw_deals = [raw["deal"]]
 
-        seen_shops: set[str] = set()
+        best_by_shop: dict[str, dict[str, Any]] = {}
         for d in raw_deals:
             norm = normalize_offer(d, region.currency, is_dlc, h_low_cents)
-            if norm is None or norm["store_key"] in seen_shops:
+            if norm is None:
                 continue
-            seen_shops.add(norm["store_key"])
-            offers.append(norm)
+            prev = best_by_shop.get(norm["store_key"])
+            if prev is None or (norm["price_cents"], -norm["cut"]) < (
+                prev["price_cents"],
+                -prev["cut"],
+            ):
+                best_by_shop[norm["store_key"]] = norm
 
+        offers = list(best_by_shop.values())
         if not offers:
             continue
-        offers.sort(key=lambda o: (o["price_cents"], -o["cut"]))
-        # Paid deals feed excludes 100%-off freebies and free demos (those live in the Free tab).
-        if offers[0]["price_cents"] == 0:
+        offers.sort(
+            key=lambda o: (
+                o["price_cents"],
+                -o["cut"],
+                OFFICIAL_SHOP_ORDER.get(o["store_key"], len(OFFICIAL_SHOP_ORDER)),
+            )
+        )
+        # Paid deals feed excludes 100%-off freebies, free demos, and expired 0%-cut entries.
+        if offers[0]["price_cents"] == 0 or not any(o["cut"] > 0 for o in offers):
             continue
 
         deals_out.append(

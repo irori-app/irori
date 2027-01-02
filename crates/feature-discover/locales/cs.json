@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "Skryté obchody: {count}",
   "manage.deals.hide_owned": "Skrýt vlastněné",
   "manage.deals.historical_low": "Historické minimum",
+  "manage.deals.include_full_price": "Zobrazit obchody za plnou cenu",
   "manage.deals.including_dlcs": "Včetně DLC",
   "manage.deals.loading": "Načítání slev…",
   "manage.deals.more": "Načíst další ({count})",

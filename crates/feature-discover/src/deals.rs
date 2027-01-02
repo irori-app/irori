@@ -24,14 +24,15 @@ pub(crate) use controls::{DealSort, DealsScopeTab};
 use controls::{SelectChoice, region_items, region_selected_index};
 #[cfg(test)]
 pub(crate) use query::is_at_historical_low;
-use query::{
-    CANONICAL_DEAL_STORES, deal_effective_steam_id, dedupe_cross_store, open_deal_url,
-    open_external_url, open_free_url, product_cover_url, product_gog_id, store_display_for_key,
-    store_key_hidden, store_label, store_short_label,
-};
 pub(crate) use query::{
     DealQuery, deal_store_key, discount_percent, display_money, filter_and_sort_deals,
-    has_divergent_currency, is_deal_owned,
+    has_divergent_currency, is_deal_owned, is_full_price_offer,
+};
+use query::{
+    OFFICIAL_DEAL_STORES, deal_effective_steam_id, dedupe_cross_store, open_deal_url,
+    open_external_url, open_free_url, product_cover_url, product_gog_id,
+    retain_games_with_discount, sort_deduped_deals, store_display_for_key, store_key_hidden,
+    store_label, store_short_label,
 };
 use sections::{owned_titles, render_proton_badge};
 
@@ -95,6 +96,7 @@ pub(super) struct DealFilters {
     pub(super) hide_owned: bool,
     pub(super) include_dlcs: bool,
     pub(super) historical_lows_only: bool,
+    pub(super) include_full_price: bool,
     pub(super) proton_only: bool,
     pub(super) hidden_stores: Vec<String>,
 }
@@ -104,6 +106,7 @@ impl DealFilters {
         self.selected_stores.len()
             + usize::from(self.max_price_step > 0)
             + usize::from(self.historical_lows_only)
+            + usize::from(self.include_full_price)
             + usize::from(self.proton_only)
             + usize::from(self.include_dlcs)
             + self.hidden_stores.len()
@@ -121,7 +124,7 @@ pub(super) struct CachedView {
     pub(super) loaded: bool,
     pub(super) empty_products: bool,
     pub(super) failed: Vec<&'static str>,
-    pub(super) available_stores: Vec<(String, String)>,
+    pub(super) available_stores: Vec<(String, String, bool)>,
     pub(super) visible_products: Vec<CatalogProduct>,
     pub(super) shown: usize,
 }
@@ -486,25 +489,28 @@ impl DealsSection {
         }
     }
 
-    fn compute_available_stores(&self, products: &[CatalogProduct]) -> Vec<(String, String)> {
-        let mut present = HashMap::new();
+    fn compute_available_stores(
+        &self,
+        products: &[CatalogProduct],
+        global_search_active: bool,
+    ) -> Vec<(String, String, bool)> {
+        let count_full_price = self.filters.include_full_price
+            || self.scope_tab != DealsScopeTab::Sales
+            || global_search_active;
+        let mut present: HashSet<String> = HashSet::new();
         for p in products {
-            present
-                .entry(deal_store_key(p.store, p.store_name.as_deref()))
-                .or_insert_with(|| store_short_label(p.store, p.store_name.as_deref()));
+            if !count_full_price && is_full_price_offer(p) {
+                continue;
+            }
+            present.insert(deal_store_key(p.store, p.store_name.as_deref()));
         }
-        let mut stores: Vec<(String, String)> = CANONICAL_DEAL_STORES
+        let mut stores: Vec<(String, String, bool)> = OFFICIAL_DEAL_STORES
             .iter()
-            .filter(|&&(k, _)| {
-                present.remove(k).is_some()
-                    || self.filters.selected_stores.contains(k)
-                    || store_key_hidden(&self.filters.hidden_stores, k)
+            .map(|s| {
+                let has_offers = present.remove(s.key);
+                (s.key.to_string(), s.short_label.to_string(), has_offers)
             })
-            .map(|&(k, lbl)| (k.to_string(), lbl.to_string()))
             .collect();
-        let mut extras: Vec<_> = present.into_iter().collect();
-        extras.sort_by(|a, b| a.1.cmp(&b.1));
-        stores.extend(extras);
         for extra in self
             .filters
             .selected_stores
@@ -512,11 +518,27 @@ impl DealsSection {
             .chain(&self.filters.hidden_stores)
         {
             let k = extra.trim().to_ascii_lowercase();
-            if !k.is_empty() && !stores.iter().any(|(ek, _)| *ek == k) {
-                stores.push((k.clone(), store_display_for_key(&k)));
+            if !k.is_empty() && !stores.iter().any(|(ek, _, _)| *ek == k) {
+                let has_offers = present.remove(&k);
+                stores.push((k.clone(), store_display_for_key(&k), has_offers));
             }
         }
         stores
+    }
+
+    pub(super) fn visible_alt_store_count(&self, deal_id: &str, cx: &App) -> usize {
+        let Some(offers) = self.alt_offers.get(deal_id) else {
+            return 0;
+        };
+        let rest = offers.get(1..).unwrap_or(&[]);
+        if self.filters.include_full_price
+            || self.scope_tab != DealsScopeTab::Sales
+            || self.is_global_search_active(cx)
+        {
+            rest.len()
+        } else {
+            rest.iter().filter(|o| !is_full_price_offer(o)).count()
+        }
     }
 
     fn collect_visible_products(
@@ -568,6 +590,7 @@ impl DealsSection {
                     hide_owned: self.filters.hide_owned,
                     base_only: !self.filters.include_dlcs,
                     historical_lows_only: self.filters.historical_lows_only,
+                    include_full_price: self.filters.include_full_price,
                     proton_only: self.filters.proton_only,
                     max_price_major,
                     region,
@@ -577,18 +600,32 @@ impl DealsSection {
                     protondb: &c.protondb,
                 },
             );
-            if self.scope_tab == DealsScopeTab::Wishlist {
-                raw.sort_by_key(|&i| match products.get(i) {
-                    None => 2u8,
-                    Some(p) if p.product_type == "wishlist_upcoming" => 2u8,
-                    Some(p) if p.product_type == "wishlist_regular" || discount_percent(p) == 0 => {
-                        1u8
-                    }
-                    Some(_) => 0u8,
-                });
+            if self.scope_tab == DealsScopeTab::Sales
+                && !global_search_active
+                && self.filters.include_full_price
+            {
+                retain_games_with_discount(products, &mut raw, &c.resolved_steam_ids);
             }
-            let (deduped, alt_offers) =
-                dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
+            let (mut deduped, alt_offers) = dedupe_cross_store(
+                products,
+                &raw,
+                &c.resolved_steam_ids,
+                &self.filters.selected_stores,
+                &self.filters.hidden_stores,
+                region,
+            );
+            let prefer_discounted = self.scope_tab == DealsScopeTab::Sales
+                && !global_search_active
+                && self.filters.include_full_price
+                && !self.filters.selected_stores.is_empty();
+            sort_deduped_deals(
+                products,
+                &mut deduped,
+                &alt_offers,
+                self.filters.sort,
+                self.scope_tab,
+                prefer_discounted,
+            );
             let visible_products =
                 Self::collect_visible_products(&deduped, self.shown, &alt_offers, products);
             let next_sel = self.selected_deal_id.clone().filter(|sel| {
@@ -600,7 +637,7 @@ impl DealsSection {
                 loaded: true,
                 empty_products: products.is_empty(),
                 failed: failed.to_vec(),
-                available_stores: self.compute_available_stores(products),
+                available_stores: self.compute_available_stores(products, global_search_active),
                 visible_products,
                 shown: self.shown,
             };

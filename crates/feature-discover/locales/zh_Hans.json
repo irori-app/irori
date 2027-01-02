@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "已隐藏 {count} 个商店",
   "manage.deals.hide_owned": "隐藏已拥有",
   "manage.deals.historical_low": "历史最低",
+  "manage.deals.include_full_price": "显示原价商店",
   "manage.deals.including_dlcs": "包含 DLC",
   "manage.deals.loading": "正在加载优惠…",
   "manage.deals.more": "加载更多 ({count})",

@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} magazine ascunse",
   "manage.deals.hide_owned": "Ascunde deținute",
   "manage.deals.historical_low": "Minim istoric",
+  "manage.deals.include_full_price": "Afișează magazinele la preț întreg",
   "manage.deals.including_dlcs": "Inclusiv DLC-uri",
   "manage.deals.loading": "Se încarcă ofertele…",
   "manage.deals.more": "Încarcă mai multe ({count})",

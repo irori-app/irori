@@ -34,6 +34,7 @@
   "manage.deals.hidden_stores_chip": "{count} winkels verborgen",
   "manage.deals.hide_owned": "Verberg in bezit",
   "manage.deals.historical_low": "Historisch dieptepunt",
+  "manage.deals.include_full_price": "Winkels met normale prijs tonen",
   "manage.deals.including_dlcs": "Inclusief DLC’s",
   "manage.deals.loading": "Aanbiedingen laden…",
   "manage.deals.more": "Meer laden ({count})",

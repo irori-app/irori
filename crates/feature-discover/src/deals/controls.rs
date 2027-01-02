@@ -441,6 +441,12 @@ impl DealsSection {
                 |f| f.historical_lows_only = false,
             ),
             BoolChip(
+                self.filters.include_full_price,
+                "deals-chip-full-price",
+                t("manage.deals.include_full_price"),
+                |f| f.include_full_price = false,
+            ),
+            BoolChip(
                 self.filters.proton_only,
                 "deals-chip-proton",
                 t("manage.deals.proton_only"),
@@ -629,38 +635,59 @@ impl DealsSection {
                 t("manage.deals.stores_official_title"),
                 cx,
             ))
-            .child(h_flex().flex_wrap().gap_1p5().child(all_pill).children(
-                self.cached.available_stores.iter().map(|(key, label)| {
-                    let selected = self.filters.selected_stores.contains(key);
-                    let is_hidden = store_key_hidden(&self.filters.hidden_stores, key);
-                    let brand_icon = store_chip_icon(key);
-                    let has_brand = brand_icon.is_some();
-                    let k_click = key.clone();
-                    tonal_pill_surface(
-                        ElementId::Name(format!("deals-pop-st-{key}").into()),
-                        selected,
-                        c.primary,
-                        cx,
-                    )
-                    .when(is_hidden, |el| el.opacity(0.45))
-                    .when_some(brand_icon, |el, ic| el.child(ic))
-                    .when(selected && !has_brand, |el| {
-                        el.child(Icon::new(IconName::Check).xsmall())
-                    })
-                    .child(label.clone())
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if !this.filters.selected_stores.remove(&k_click) {
-                            this.filters.selected_stores.insert(k_click.clone());
-                            if !this.scope_tab.is_deal_tab() {
-                                this.scope_tab = DealsScopeTab::Sales;
-                            }
-                        }
-                        this.apply_filter_change(w, cx);
-                    }))
-                }),
-            ));
+            .child(
+                h_flex().flex_wrap().gap_1p5().child(all_pill).children(
+                    self.cached
+                        .available_stores
+                        .iter()
+                        .map(|(key, label, has_offers)| {
+                            let selected = self.filters.selected_stores.contains(key);
+                            let is_hidden = store_key_hidden(&self.filters.hidden_stores, key);
+                            let brand_icon = store_chip_icon(key);
+                            let has_brand = brand_icon.is_some();
+                            let k_click = key.clone();
+                            tonal_pill_surface(
+                                ElementId::Name(format!("deals-pop-st-{key}").into()),
+                                selected,
+                                c.primary,
+                                cx,
+                            )
+                            .when(is_hidden || (!has_offers && !selected), |el| {
+                                el.opacity(0.45)
+                            })
+                            .when_some(brand_icon, |el, ic| el.child(ic))
+                            .when(selected && !has_brand, |el| {
+                                el.child(Icon::new(IconName::Check).xsmall())
+                            })
+                            .child(label.clone())
+                            .on_click(cx.listener(
+                                move |this, _, w, cx| {
+                                    if !this.filters.selected_stores.remove(&k_click) {
+                                        this.filters.selected_stores.insert(k_click.clone());
+                                        if !this.scope_tab.is_deal_tab() {
+                                            this.scope_tab = DealsScopeTab::Sales;
+                                        }
+                                    }
+                                    this.apply_filter_change(w, cx);
+                                },
+                            ))
+                        }),
+                ),
+            );
 
-        let switches_section = popover_section(cx)
+        let body = v_flex()
+            .gap_2p5()
+            .child(header)
+            .child(region_row)
+            .child(price_section)
+            .child(stores_section)
+            .child(self.render_filter_switches(cx));
+        Self::filter_surface(body, window, cx)
+    }
+
+    fn render_filter_switches(&self, cx: &mut Context<Self>) -> Div {
+        let c = UiColors::of(cx);
+        popover_section(cx)
             .gap_1p5()
             .child(self.filter_switch(
                 ("deals-pop-owned-row", "deals-pop-owned-sw"),
@@ -693,22 +720,21 @@ impl DealsSection {
                 cx,
             ))
             .child(self.filter_switch(
+                ("deals-pop-full-price-row", "deals-pop-full-price-sw"),
+                Icon::new(IconName::ShoppingBag),
+                (c.info, self.filters.include_full_price),
+                t("manage.deals.include_full_price"),
+                |this, _| this.filters.include_full_price = !this.filters.include_full_price,
+                cx,
+            ))
+            .child(self.filter_switch(
                 ("deals-pop-proton-row", "deals-pop-proton-sw"),
                 Icon::empty().data(PROTONDB_SVG),
                 (c.warning, self.filters.proton_only),
                 t("manage.deals.proton_only"),
                 |this, _| this.filters.proton_only = !this.filters.proton_only,
                 cx,
-            ));
-
-        let body = v_flex()
-            .gap_2p5()
-            .child(header)
-            .child(region_row)
-            .child(price_section)
-            .child(stores_section)
-            .child(switches_section);
-        Self::filter_surface(body, window, cx)
+            ))
     }
 
     fn filter_surface(body: Div, window: &Window, cx: &App) -> AnyElement {

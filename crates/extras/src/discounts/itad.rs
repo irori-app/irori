@@ -20,6 +20,7 @@ use crate::util;
 
 const FEED_BASE_URL: &str = "https://raw.githubusercontent.com/irori-app/irori/deals-feed";
 const ITAD_API_BASE: &str = "https://api.isthereanydeal.com";
+pub(super) const OFFICIAL_SHOP_IDS_CSV: &str = "61,35,16,36,6,37,50,62,24,20,66,42,27,15";
 const FEED_CACHE_TTL: Duration = Duration::from_secs(3600);
 const MAX_FEED_BYTES: usize = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -239,7 +240,7 @@ pub fn itad_deals_to_catalog(feed: &ItadDealsFeed) -> Vec<CatalogProduct> {
                 drm_label: offer.drm.clone(),
                 voucher: offer.voucher.clone(),
                 historical_low_cents: offer.historical_low_cents,
-                is_historical_low: offer.is_historical_low,
+                is_historical_low: offer.is_historical_low && offer.cut > 0,
                 ..Default::default()
             });
         }
@@ -529,7 +530,7 @@ pub async fn itad_byok_history(
         .format(&Rfc3339)
         .unwrap_or_else(|_| "2025-01-01T00:00:00Z".into());
     let url = format!(
-        "{ITAD_API_BASE}/games/history/v2?id={}&country={}&since={}",
+        "{ITAD_API_BASE}/games/history/v2?id={}&country={}&shops={OFFICIAL_SHOP_IDS_CSV}&since={}",
         util::encode_component(itad_id.trim()),
         util::encode_component(region.store_country),
         util::encode_component(&since),

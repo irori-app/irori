@@ -361,3 +361,47 @@ fn steam_search_suggestions_keeps_hashed_headers_and_types() {
     assert!(!items[2].is_dlc);
     assert_eq!(items[2].product_type, "game");
 }
+
+#[test]
+fn full_price_itad_offers_clear_discount_and_never_trigger_historical_low() {
+    let feed = ItadDealsFeed {
+        schema: 1,
+        region: "US".into(),
+        currency: "USD".into(),
+        updated_at: "2026-12-14T18:00:00Z".into(),
+        deals: vec![ItadDealEntry {
+            id: "uuid-hades".into(),
+            slug: "hades".into(),
+            title: "Hades".into(),
+            is_dlc: false,
+            steam_app_id: Some("1145360".into()),
+            steam_review_pct: Some(98),
+            steam_review_count: Some(240_000),
+            image_url: None,
+            offers: vec![ItadOffer {
+                shop_id: 61,
+                store_key: "steam".into(),
+                shop_name: "Steam".into(),
+                price_cents: 2499,
+                base_cents: 2499,
+                cut: 0,
+                currency: "USD".into(),
+                voucher: None,
+                drm: Some("Steam · Direct".into()),
+                url: "https://store.steampowered.com/app/1145360/".into(),
+                is_historical_low: true,
+                historical_low_cents: Some(2499),
+            }],
+        }],
+    };
+
+    let products = itad_deals_to_catalog(&feed);
+    assert_eq!(products.len(), 1);
+    assert_eq!(products[0].store, DealStore::Steam);
+    assert!(products[0].price.discount.is_empty());
+    assert!(products[0].price.base.is_empty());
+    assert!(products[0].price.base_money.is_none());
+    assert_eq!(products[0].price.r#final, "$24.99");
+    assert!(!products[0].is_historical_low);
+    assert_eq!(itad::OFFICIAL_SHOP_IDS_CSV.split(',').count(), 14);
+}

@@ -67,6 +67,7 @@ fn filters_scope_tabs_price_caps_dlc_and_sorts() {
         hide_owned: false,
         base_only: false,
         historical_lows_only: false,
+        include_full_price: false,
         proton_only: false,
         max_price_major: None,
         region: us,
@@ -243,4 +244,201 @@ fn is_deal_owned_matches_normalized_library_titles() {
         &deal("Celeste", DealStore::Epic, "-75%", "4.99"),
         &owned
     ));
+}
+
+#[test]
+fn full_price_opt_in_filtering_preserves_comparison_and_sorts_by_primary_offer() {
+    let us = discounts::resolve_region("US", None);
+    let mut gmg_hades = deal("Hades", DealStore::Gmg, "-50%", "12.49");
+    gmg_hades.id = "itad-hades-gmg".into();
+    gmg_hades.steam_app_id = Some("1145360".into());
+    gmg_hades.is_historical_low = true;
+
+    let mut steam_hades = deal("Hades", DealStore::Steam, "", "24.99");
+    steam_hades.id = "itad-hades-steam".into();
+    steam_hades.steam_app_id = Some("1145360".into());
+
+    let mut gog_hades = deal("Hades", DealStore::Gog, "-20%", "19.99");
+    gog_hades.id = "itad-hades-gog".into();
+    gog_hades.steam_app_id = Some("1145360".into());
+
+    let mut steam_only_full = deal("Never Discounted", DealStore::Steam, "", "59.99");
+    steam_only_full.id = "itad-full-steam".into();
+    steam_only_full.steam_app_id = Some("999000".into());
+
+    let mut steam_celeste = deal("Celeste", DealStore::Steam, "-25%", "14.99");
+    steam_celeste.id = "itad-celeste-steam".into();
+    steam_celeste.steam_app_id = Some("504230".into());
+
+    let mut epic_celeste = deal("Celeste", DealStore::Epic, "", "19.99");
+    epic_celeste.id = "itad-celeste-epic".into();
+    epic_celeste.steam_app_id = Some("504230".into());
+
+    let products = vec![
+        gmg_hades,
+        steam_hades,
+        gog_hades,
+        steam_only_full,
+        steam_celeste,
+        epic_celeste,
+    ];
+    let owned = HashSet::new();
+    let resolved = HashMap::new();
+    let protondb = HashMap::new();
+    let wishlist = Vec::new();
+    let hidden = Vec::new();
+    let selected_empty = HashSet::new();
+    let steam_only: HashSet<String> = ["steam".into()].into_iter().collect();
+
+    // Default (include_full_price = false): filtering to Steam excludes full-price Steam Hades.
+    let default_steam = filter_and_sort_deals(
+        &products,
+        &DealQuery {
+            scope_tab: DealsScopeTab::Sales,
+            selected_stores: &steam_only,
+            hidden_stores: &hidden,
+            sort: DealSort::Featured,
+            query: "",
+            global_search_active: false,
+            hide_owned: false,
+            base_only: false,
+            historical_lows_only: false,
+            include_full_price: false,
+            proton_only: false,
+            max_price_major: None,
+            region: us,
+            owned: &owned,
+            wishlist: &wishlist,
+            resolved_steam_ids: &resolved,
+            protondb: &protondb,
+        },
+    );
+    assert_eq!(default_steam, vec![4]); // only discounted Steam Celeste
+
+    // Opt-in (include_full_price = true): retain_games_with_discount drops Never Discounted,
+    // while Steam filter keeps discounted Steam Celeste first and full-price Steam Hades second.
+    let mut opt_in_steam = filter_and_sort_deals(
+        &products,
+        &DealQuery {
+            scope_tab: DealsScopeTab::Sales,
+            selected_stores: &steam_only,
+            hidden_stores: &hidden,
+            sort: DealSort::Featured,
+            query: "",
+            global_search_active: false,
+            hide_owned: false,
+            base_only: false,
+            historical_lows_only: false,
+            include_full_price: true,
+            proton_only: false,
+            max_price_major: None,
+            region: us,
+            owned: &owned,
+            wishlist: &wishlist,
+            resolved_steam_ids: &resolved,
+            protondb: &protondb,
+        },
+    );
+    retain_games_with_discount(&products, &mut opt_in_steam, &resolved);
+    let (mut deduped_steam, alt_steam) = dedupe_cross_store(
+        &products,
+        &opt_in_steam,
+        &resolved,
+        &steam_only,
+        &hidden,
+        us,
+    );
+    sort_deduped_deals(
+        &products,
+        &mut deduped_steam,
+        &alt_steam,
+        DealSort::Featured,
+        DealsScopeTab::Sales,
+        true,
+    );
+    assert_eq!(
+        deduped_steam
+            .iter()
+            .map(|&i| products[i].id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["itad-celeste-steam", "itad-hades-steam"]
+    );
+
+    // Price cap ($15) keeps Hades via GMG $12.49 while preserving GOG (-20%) and full-price Steam in alt_offers,
+    // and respects hidden_stores (hiding GOG drops GOG from alt_offers while keeping Steam).
+    let hidden_gog = vec!["gog".to_string()];
+    let capped_raw = filter_and_sort_deals(
+        &products,
+        &DealQuery {
+            scope_tab: DealsScopeTab::Sales,
+            selected_stores: &selected_empty,
+            hidden_stores: &hidden_gog,
+            sort: DealSort::HighestPrice,
+            query: "",
+            global_search_active: false,
+            hide_owned: false,
+            base_only: false,
+            historical_lows_only: false,
+            include_full_price: false,
+            proton_only: false,
+            max_price_major: Some(15),
+            region: us,
+            owned: &owned,
+            wishlist: &wishlist,
+            resolved_steam_ids: &resolved,
+            protondb: &protondb,
+        },
+    );
+    let (mut deduped_cap, alt_cap) = dedupe_cross_store(
+        &products,
+        &capped_raw,
+        &resolved,
+        &selected_empty,
+        &hidden_gog,
+        us,
+    );
+    sort_deduped_deals(
+        &products,
+        &mut deduped_cap,
+        &alt_cap,
+        DealSort::HighestPrice,
+        DealsScopeTab::Sales,
+        false,
+    );
+    // HighestPrice ranks Celeste ($14.99) ahead of Hades ($12.49) despite Hades' $24.99 Steam full price.
+    assert_eq!(
+        deduped_cap
+            .iter()
+            .map(|&i| products[i].id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["itad-celeste-steam", "itad-hades-gmg"]
+    );
+    let hades_alts = alt_cap.get("itad-hades-gmg").expect("Hades offers");
+    assert_eq!(
+        hades_alts
+            .iter()
+            .map(|o| deal_store_key(o.store, o.store_name.as_deref()))
+            .collect::<Vec<_>>(),
+        vec!["gmg", "steam"]
+    );
+
+    // Price-less test stub is never mistaken for a full-price offer.
+    let stub = CatalogProduct {
+        id: "stub".into(),
+        title: "Stub".into(),
+        store: DealStore::Steam,
+        ..Default::default()
+    };
+    assert!(!is_full_price_offer(&stub));
+    assert!(is_full_price_offer(&products[1]));
+    assert!(!is_full_price_offer(&products[0]));
+    assert_eq!(OFFICIAL_DEAL_STORES.len(), 14);
+    assert_eq!(
+        deal_store_key(DealStore::Other, Some("Gamers Gate")),
+        "gamersgate"
+    );
+    assert_eq!(
+        deal_store_key(DealStore::Other, Some("Indie Gala")),
+        "indiegala"
+    );
 }
