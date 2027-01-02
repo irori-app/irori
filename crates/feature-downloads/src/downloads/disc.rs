@@ -69,7 +69,9 @@ struct Platter {
     sources: Vec<String>,
     ranked: Vec<String>,
     thumbnail: Option<Arc<std::path::Path>>,
-    framed: Option<Arc<Image>>,
+    texture_edge: u32,
+    framing: Option<gpui_kit::Task<()>>,
+    framed: Option<(Arc<Image>, gpui_kit::AnyWindowHandle)>,
     spinning: bool,
     last: Option<Instant>,
     angle: f32,
@@ -86,7 +88,69 @@ const FRAME: Duration = Duration::from_nanos(41_666_667);
 
 const BACKGROUND_FRAME: Duration = Duration::from_millis(125);
 
+const PRINT_RATIO: f32 = 0.855;
+
+fn texture_edge(diameter: f32, rem: f32, scale: f32) -> u32 {
+    (diameter * PRINT_RATIO * rem * scale)
+        .ceil()
+        .clamp(96., 480.) as u32
+}
+
+pub(super) fn can_spin(cx: &App) -> bool {
+    !irori_ui::backend(cx).settings.app().download_cover && !reduce_motion(cx)
+}
+
 impl Platter {
+    fn clear_frame(&mut self, cx: &mut App) {
+        self.framing = None;
+        if let Some((old, handle)) = self.framed.take() {
+            cx.defer(move |cx| irori_ui::art::drop_image_asset_in(old, handle, cx));
+        }
+    }
+
+    fn refresh_print(&mut self, window: &Window, cx: &mut Context<Self>, moving: bool) {
+        let now = Instant::now();
+        if self.ranked.is_empty() || (moving && self.next_lookup.is_some_and(|at| now < at)) {
+            return;
+        }
+        // Static cards rely on art-store notifications. While spinning, sample
+        // pending artwork at 4 Hz and settled or unavailable artwork at 1 Hz.
+        self.next_lookup = Some(now + Duration::from_secs(1));
+        let edge = self.texture_edge;
+        for url in &self.ranked {
+            let path =
+                match art_store(cx).update(cx, |s, cx| s.get_cover(url, edge, edge, false, cx)) {
+                    Art::Ready(print) => print,
+                    Art::Loading => {
+                        self.next_lookup = Some(now + Duration::from_millis(250));
+                        return;
+                    }
+                    Art::Missing => continue,
+                };
+            if self.thumbnail.as_ref() == Some(&path) {
+                return;
+            }
+            self.clear_frame(cx);
+            self.thumbnail = Some(path.clone());
+            let handle = window.window_handle();
+            let job = irori_ui::state::backend(cx)
+                .spawn_blocking(move || irori_services::art_cache::disc::framed_disc(&path));
+            // Dropping the task on replacement also cancels stale completions
+            // when the same path is selected again after a cover-mode switch.
+            self.framing = Some(cx.spawn(async move |this, cx| {
+                if let Ok(Some(bytes)) = job.await {
+                    this.update(cx, |p, cx| {
+                        p.framed =
+                            Some((Arc::new(Image::from_bytes(ImageFormat::Png, bytes)), handle));
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            }));
+            return;
+        }
+    }
+
     fn interval(&self) -> Duration {
         if self.background {
             BACKGROUND_FRAME
@@ -168,49 +232,13 @@ impl Render for Platter {
         }
         let view = cx.weak_entity();
         let (x, y) = self.tilt;
-        // Recheck settled artwork occasionally for a better thumbnail, not
-        // on every animation frame. Loading thumbnails still update promptly.
-        let now = Instant::now();
-        let mut art = self.thumbnail.clone();
-        if !self.ranked.is_empty() && (!moving || self.next_lookup.is_none_or(|at| now >= at)) {
-            art = None;
-            for url in &self.ranked {
-                match art_store(cx).update(cx, |s, cx| s.get_cover(url, 384, 384, false, cx)) {
-                    Art::Ready(print) => {
-                        art = Some(print);
-                        break;
-                    }
-                    Art::Loading => break,
-                    Art::Missing => continue,
-                }
-            }
-            self.next_lookup = art.as_ref().map(|_| now + Duration::from_secs(1));
-        }
-        if let Some(path) = &art
-            && self.thumbnail.as_ref() != Some(path)
-        {
-            self.thumbnail = Some(path.clone());
-            self.framed = None;
-            let input = path.clone();
-            let job = irori_ui::state::backend(cx)
-                .spawn_blocking(move || irori_services::art_cache::disc::framed_disc(&input));
-            let expected = path.clone();
-            cx.spawn(async move |this, cx| {
-                let Ok(Some(bytes)) = job.await else {
-                    return;
-                };
-                this.update(cx, |p, cx| {
-                    if p.thumbnail.as_ref() == Some(&expected) {
-                        p.framed = Some(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-                        cx.notify();
-                    }
-                })
-                .ok();
-            })
-            .detach();
-        }
-        let print = match art {
-            Some(path) => self.framed.clone().map(img).unwrap_or_else(|| img(path)),
+        self.refresh_print(window, cx, moving);
+        let print = match &self.thumbnail {
+            Some(path) => self
+                .framed
+                .as_ref()
+                .map(|(frame, _)| img(frame.clone()))
+                .unwrap_or_else(|| img(path.clone())),
             None => img(house_print()),
         };
         let scale = 1. - 0.085 * x.hypot(y).min(1.);
@@ -334,7 +362,7 @@ impl Platter {
             self.sources.clear();
             self.ranked.clear();
             self.thumbnail = None;
-            self.framed = None;
+            self.clear_frame(cx);
             return;
         }
         if !self.sources.is_empty()
@@ -344,12 +372,11 @@ impl Platter {
             return;
         }
         self.selected = game.clone();
-        self.next_lookup = None;
         let Some(game) = game else {
             self.sources.clear();
             self.ranked.clear();
             self.thumbnail = None;
-            self.framed = None;
+            self.clear_frame(cx);
             return;
         };
         let mut urls = Vec::new();
@@ -370,7 +397,8 @@ impl Platter {
             return;
         }
         self.thumbnail = None;
-        self.framed = None;
+        self.clear_frame(cx);
+        self.next_lookup = None;
         self.sources = urls.clone();
         if urls.len() < 2 {
             self.ranked = urls;
@@ -408,25 +436,39 @@ impl RenderOnce for Disc {
         let state = window.use_keyed_state::<Platter>(
             ElementId::Name(format!("platter-{}", self.key).into()),
             cx,
-            |window, cx| Platter {
-                _activation: Some(cx.observe_window_activation(window, |p, _, cx| {
-                    p.suspend();
-                    cx.notify();
-                })),
-                _visibility: Some(
-                    cx.observe_window_visibility(window, |p, visibility, _, cx| {
+            |window, cx| {
+                cx.on_release(|p: &mut Platter, cx| p.clear_frame(cx))
+                    .detach();
+                Platter {
+                    _activation: Some(cx.observe_window_activation(window, |p, _, cx| {
                         p.suspend();
-                        p.next_lookup = None;
-                        if visibility.is_visible() {
-                            cx.notify();
-                        }
-                    }),
-                ),
-                ..Default::default()
+                        cx.notify();
+                    })),
+                    _visibility: Some(cx.observe_window_visibility(
+                        window,
+                        |p, visibility, _, cx| {
+                            p.suspend();
+                            p.next_lookup = None;
+                            if visibility.is_visible() {
+                                cx.notify();
+                            }
+                        },
+                    )),
+                    ..Default::default()
+                }
             },
         );
         let cover = irori_ui::backend(cx).settings.app().download_cover;
         state.update(cx, |p, cx| {
+            let edge = texture_edge(
+                self.diameter,
+                f32::from(window.rem_size()),
+                window.scale_factor(),
+            );
+            if p.texture_edge != edge {
+                p.texture_edge = edge;
+                p.next_lookup = None;
+            }
             p.spinning = !cover && self.spinning;
             p.select(self.label, cover, cx);
         });
@@ -460,7 +502,7 @@ impl RenderOnce for Disc {
             cx,
         )
         .size(rems(self.diameter))
-        .child(div().size(rems(self.diameter * 0.855)).child(state))
+        .child(div().size(rems(self.diameter * PRINT_RATIO)).child(state))
         .into_any_element()
     }
 }
@@ -468,6 +510,37 @@ impl RenderOnce for Disc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[gpui_kit::test]
+    fn switching_to_cover_evicts_the_generated_frame(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        let (_, vcx) = cx.add_window_view(|_, _| gpui_kit::Empty);
+        let frame = Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("hub.svg").to_vec(),
+        ));
+        vcx.update(|window, cx| {
+            let _ = frame.clone().get_render_image(window, cx);
+            assert!(frame.is_asset_cached(cx));
+            let state = cx.new(|_| Platter {
+                framed: Some((frame.clone(), window.window_handle())),
+                ..Default::default()
+            });
+            state.update(cx, |p, cx| {
+                p.select(Label::Game(Arc::default()), true, cx);
+                assert!(p.framed.is_none());
+            });
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| assert!(!frame.is_asset_cached(cx)));
+    }
+
+    #[test]
+    fn print_resolution_tracks_physical_pixels_and_caps_large_displays() {
+        assert_eq!(texture_edge(12., 16., 1.), 165);
+        assert_eq!(texture_edge(12., 16., 2.), 329);
+        assert_eq!(texture_edge(16., 20., 4.), 480);
+    }
+
     #[test]
     fn link_label_needs_one_exact_visible_title() {
         let game = Arc::new(irori_core::GameInfo {

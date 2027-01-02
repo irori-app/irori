@@ -78,6 +78,10 @@ impl DownloadsView {
         let top_sheen = hero_sheen(is_dark);
         let install_folder = super::store_menus::store_folder(&current.item.kind);
         let paused_progress = progress.or(current.item.progress);
+        let spinning = !current.paused
+            && current.item.state == DownloadState::Running
+            && paused_progress.is_none_or(|p| p.preparing.is_none())
+            && super::disc::can_spin(cx);
         let phase = super::stages::Phase::store(status.as_ref(), paused_progress);
         let total = paused_progress
             .and_then(|p| p.bytes_total)
@@ -140,7 +144,7 @@ impl DownloadsView {
                 }
             }
             ProgressSummary::new(format!("current-progress-{}", id.key()), status)
-                .prominent()
+                .prominent(spinning)
                 .when(has_backdrop, |p| p.ink(ink))
                 .into_any_element()
         };
@@ -195,10 +199,7 @@ impl DownloadsView {
                                         key: format!("store-{}", id.key()),
                                         label: super::disc::Label::Game(current.game.clone()),
                                         percent: paused_progress.and_then(|p| p.percent),
-                                        spinning: !paused
-                                            && current.item.state == DownloadState::Running
-                                            && paused_progress
-                                                .is_none_or(|p| p.preparing.is_none()),
+                                        spinning,
                                         diameter: if self.viewport_width.get()
                                             < window.rem_size() * 45.
                                         {

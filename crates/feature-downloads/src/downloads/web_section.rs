@@ -375,6 +375,8 @@ impl DownloadsView {
         let key = id.as_str().to_string();
         let paused = is_row_paused(item, globally_paused);
         let featured = self.featured_link.as_ref() == Some(&id);
+        let spinning =
+            featured && !paused && item.state.is_network_active() && super::disc::can_spin(cx);
         let extra = if featured {
             transfer_details(item)
         } else {
@@ -427,7 +429,7 @@ impl DownloadsView {
                         resolving,
                     },
                     percent: progress_pct,
-                    spinning: !paused && item.state.is_network_active(),
+                    spinning,
                     diameter: if wide { 10. } else { 5. },
                 })
             } else {
@@ -507,7 +509,7 @@ impl DownloadsView {
                         let bar = irori_ui::motion::TransferBar {
                             id: ElementId::Name(format!("web-progress-{}", id.as_str()).into()),
                             percent: progress_pct,
-                            moving: featured && !paused && item.state.is_network_active(),
+                            moving: spinning,
                         };
                         col.child(div().w_full().when(paused, |d| d.opacity(0.45)).child(bar))
                     })
