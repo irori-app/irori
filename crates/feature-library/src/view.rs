@@ -40,9 +40,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
@@ -101,7 +99,7 @@ pub struct LibraryView {
     pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
     ambient: preview::DesktopAmbient,
-    scroll: VirtualListScrollHandle,
+    scroll: irori_ui::smooth_scroll::SmoothVirtualListScrollHandle,
     images: Entity<LruImageCache>,
     games: FilteredGames,
     top: TopCache,
@@ -345,7 +343,7 @@ impl LibraryView {
             tabs_overflow: (false, false),
             tile_slider,
             ambient,
-            scroll: VirtualListScrollHandle::new(),
+            scroll: irori_ui::smooth_scroll::SmoothVirtualListScrollHandle::new(),
             images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
             games: FilteredGames::default(),
             top: TopCache::default(),
@@ -958,35 +956,28 @@ impl LibraryView {
 
         let layout = self.layout;
         let transition_key = format!("library-transition-{:?}-{:?}", layout, self.active_tab);
-        let list = div()
-            .size_full()
-            .on_scroll_wheel(cx.listener(|this, _, _, cx| {
-                let mut notify = false;
-                if this.filters_open || this.look_open || this.search_help_open {
-                    this.filters_open = false;
-                    this.look_open = false;
-                    this.search_help_open = false;
-                    notify = true;
-                }
-                if this.layout == LibraryLayout::List
+        let list = self.scroll.wrap(
+            !irori_ui::style::reduce_motion(cx),
+            v_virtual_list(
+                cx.entity(),
+                "library-items",
+                self.frame.sizes.clone(),
+                |this, range, window, cx| this.render_items(range, window, cx),
+            )
+            .track_scroll(&self.scroll)
+            .size_full(),
+            |this, _, cx| {
+                let closed = this.filters_open || this.look_open || this.search_help_open;
+                (this.filters_open, this.look_open, this.search_help_open) = (false, false, false);
+                if closed
+                    || this.layout == LibraryLayout::List
                     || (!this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus)
                 {
-                    notify = true;
-                }
-                if notify {
                     cx.notify();
                 }
-            }))
-            .child(
-                v_virtual_list(
-                    cx.entity(),
-                    "library-items",
-                    self.frame.sizes.clone(),
-                    |this, range, window, cx| this.render_items(range, window, cx),
-                )
-                .track_scroll(&self.scroll)
-                .size_full(),
-            );
+            },
+            cx,
+        );
 
         let list_toolbar = self.frame.toolbar_in_list.then(|| {
             let filter = self.filters.read(cx).filter().clone();
@@ -1058,6 +1049,7 @@ impl LibraryView {
                 )
                 .relative()
                 .size_full()
+                .capture_any_mouse_down(cx.listener(|this, _, _, _| this.scroll.cancel()))
                 .child(irori_ui::motion::content_in(
                     gpui_kit::ElementId::Name(transition_key.into()),
                     list,
@@ -1114,6 +1106,7 @@ impl LibraryView {
 
     /// Drop cached textures and side-panel views when leaving `Route::Library`.
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll.cancel();
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.panels.clear_views(Some(window), cx);

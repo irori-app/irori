@@ -15,6 +15,7 @@ pub mod motion;
 pub mod panel_deck;
 pub mod pointer_activity;
 pub mod popovers;
+pub mod smooth_scroll;
 pub mod style;
 pub mod surface;
 pub mod toast;

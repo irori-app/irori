@@ -5960,3 +5960,359 @@ fn cards_tab_hides_physical_media_toggle_without_emulated_games(cx: &mut TestApp
         "non-emulation libraries should not show the physical media toggle"
     );
 }
+
+#[gpui_kit::test]
+fn library_smooth_scroll_preserves_viewport_and_glides_on_discrete_wheel(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, ScrollWheelEvent, TouchPhase, point};
+    use irori_settings_schema::settings::LibraryLayout;
+
+    let games: Vec<Arc<GameInfo>> = (1..=40)
+        .map(|i| {
+            Arc::new(
+                GameInfo {
+                    runner: Some(Runner::Gog),
+                    app_name: i.to_string(),
+                    title: format!("Game {i:02}"),
+                    is_installed: i % 2 == 0,
+                    installable: true,
+                    ..Default::default()
+                }
+                .finalize(),
+            )
+        })
+        .collect();
+    let _backend = start_with_games(cx, games);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(820.), px(380.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+
+    let draw = |cx: &mut TestAppContext| {
+        for _ in 0..2 {
+            cx.update_window(window, |_, w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    let scroll = |cx: &mut TestAppContext| cx.read(|cx| view.read(cx).scroll_state());
+    let next_frame = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, w, cx| w.simulate_next_frame(cx))
+            .unwrap()
+    };
+
+    // Verify SmoothScroll::wrap preserves VirtualList flex height across Grid, List, and Focus.
+    for layout in [
+        LibraryLayout::Grid,
+        LibraryLayout::List,
+        LibraryLayout::Focus,
+    ] {
+        cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(layout, cx)));
+        draw(cx);
+        let (_, content, items, viewport) = scroll(cx);
+        assert!(
+            viewport > px(150.),
+            "layout {layout:?} collapsed viewport height: {viewport:?}"
+        );
+        assert!(
+            content > viewport && (content - items).abs() < px(1.),
+            "layout {layout:?} lost scrollable content height: content={content:?}, items={items:?}, viewport={viewport:?}"
+        );
+    }
+
+    // Return to List layout and flush the one-shot `content_in` fade before testing scroll frames.
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::List, cx)));
+    draw(cx);
+    std::thread::sleep(Duration::from_millis(180));
+    while next_frame(cx) > 0 {
+        draw(cx);
+    }
+    assert_eq!(next_frame(cx), 0, "idle library must schedule zero frames");
+
+    let col_bounds = {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.debug_bounds("library-grid-column")
+            .expect("library grid column rendered")
+    };
+    let list_center = col_bounds.center();
+
+    // Discrete wheel notch (ScrollDelta::Lines) must not teleport immediately, and must glide.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: list_center,
+            delta: ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    assert_eq!(
+        scroll(cx).0,
+        px(0.),
+        "discrete notch must defer motion to smooth animation frames"
+    );
+    std::thread::sleep(Duration::from_millis(25));
+    assert!(
+        next_frame(cx) > 0,
+        "discrete notch must schedule smooth scroll frame"
+    );
+    draw(cx);
+    let mid = scroll(cx).0;
+    assert!(
+        mid > px(0.),
+        "smooth scroll must advance offset after first tick: {mid:?}"
+    );
+
+    // Pixel delta (trackpad / MiddleScroll) cancels the active glide and applies immediately.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: list_center,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    draw(cx);
+    let after_pixels = scroll(cx).0;
+    assert!(
+        (after_pixels - (mid + px(40.))).abs() < px(1.5),
+        "pixel delta must apply immediately without double-smoothing: mid={mid:?} after={after_pixels:?}"
+    );
+    // Drain the cancelled pending callback and verify zero further frames remain.
+    let _ = next_frame(cx);
+    draw(cx);
+    assert_eq!(
+        next_frame(cx),
+        0,
+        "pixel delta must leave zero active smooth-scroll frames"
+    );
+
+    // Keyboard PageDown cancels an active wheel glide cleanly (offset must not keep gliding).
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: list_center,
+            delta: ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    cx.update_window(window, |_, w, cx| {
+        let focus = view.read(cx).grid_focus_handle();
+        w.focus(&focus, cx);
+        w.dispatch_action(Box::new(crate::SelectPageDown), cx);
+    })
+    .unwrap();
+    draw(cx);
+    let after_page_down = scroll(cx).0;
+    std::thread::sleep(Duration::from_millis(25));
+    let _ = next_frame(cx);
+    draw(cx);
+    assert_eq!(
+        scroll(cx).0,
+        after_page_down,
+        "SelectPageDown must cancel active smooth-scroll glide without further drift"
+    );
+
+    // With reduce_motion enabled, discrete Lines wheel jumps immediately with zero frames.
+    cx.update(|cx| cx.set_reduce_motion(true));
+    draw(cx);
+    let before_reduced = scroll(cx).0;
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: list_center,
+            delta: ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    draw(cx);
+    assert!(
+        scroll(cx).0 > before_reduced,
+        "reduce_motion must still scroll immediately on discrete wheel"
+    );
+    assert_eq!(
+        next_frame(cx),
+        0,
+        "reduce_motion must schedule zero smooth-scroll frames"
+    );
+}
+
+#[gpui_kit::test]
+fn library_smooth_scroll_passes_horizontal_wheel_over_shelves_and_respects_popovers(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{Modifiers, ScrollDelta, ScrollWheelEvent, TouchPhase, point};
+    use irori_settings_schema::LibraryTopSection;
+
+    let games: Vec<Arc<GameInfo>> = (1..=48)
+        .map(|i| {
+            Arc::new(
+                GameInfo {
+                    runner: Some(Runner::Gog),
+                    app_name: i.to_string(),
+                    title: format!("Shelf Game {i:02}"),
+                    is_installed: i % 2 == 0,
+                    installable: true,
+                    ..Default::default()
+                }
+                .finalize(),
+            )
+        })
+        .collect();
+    let _backend = start_with_games(cx, games);
+    cx.update(|cx| {
+        let m = models(cx).clone();
+        m.settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).library_top_section = LibraryTopSection::RecentlyPlayed;
+            cx.notify();
+        });
+        m.library.update(cx, |l, cx| {
+            let mut u = (*l.user).clone();
+            let key = GameId::new(Runner::Gog, "2").key();
+            if !u.recent.contains(&key) {
+                u.recent.insert(0, key);
+            }
+            l.user = Arc::new(u);
+            cx.notify();
+        });
+    });
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1920.), px(1032.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let next_frame = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, w, cx| w.simulate_next_frame(cx))
+            .unwrap()
+    };
+
+    draw(cx);
+    draw(cx);
+    std::thread::sleep(Duration::from_millis(180));
+    while next_frame(cx) > 0 {
+        draw(cx);
+    }
+
+    // Horizontal wheel & Shift+Wheel over the top shelf must pass through without starting a vertical glide.
+    let top_heading = {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.debug_bounds("library-top-heading")
+            .expect("top shelf heading rendered")
+    };
+    for modifiers in [
+        Modifiers::default(),
+        Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+    ] {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: top_heading.center(),
+            delta: ScrollDelta::Lines(point(-3.0, 0.0)),
+            modifiers,
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    assert_eq!(cx.read(|cx| view.read(cx).scroll_state()).0, px(0.));
+    assert_eq!(
+        next_frame(cx),
+        0,
+        "horizontal wheel / Shift+Wheel must not trigger vertical smooth scroll"
+    );
+
+    // Open Filters popover: discrete wheel inside it keeps it open and does not glide the list.
+    let trigger = {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.debug_bounds("library-filters-trigger")
+            .expect("filters trigger rendered")
+    };
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_click(trigger.center(), Default::default());
+    }
+    draw(cx);
+    let panel = {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.debug_bounds("library-filters-panel")
+            .expect("filters popover opened")
+    };
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: panel.center(),
+            delta: ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    draw(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("library-filters-panel").is_some(),
+            "discrete wheel inside occluded Filters popover must keep it open"
+        );
+    }
+
+    // Discrete wheel outside the popover dismisses it cleanly and starts the list glide.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: point(px(1500.), px(700.)),
+            delta: ScrollDelta::Lines(point(0.0, -3.0)),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    draw(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("library-filters-panel").is_none(),
+            "discrete wheel on library list must dismiss Filters popover"
+        );
+    }
+    assert!(
+        next_frame(cx) > 0,
+        "discrete wheel on library list must start smooth scroll glide"
+    );
+}
