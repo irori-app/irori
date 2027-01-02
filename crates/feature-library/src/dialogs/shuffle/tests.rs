@@ -99,6 +99,17 @@ fn primary_action_respects_installation_missing_files_and_installability() {
         Some(ShufflePrimary::Play)
     );
     assert_eq!(shuffle_primary_action(&sideload, true), None);
+    // A PC game from RomM can be downloaded.
+    let romm_pc = GameInfo {
+        app_name: "romm:7".into(),
+        is_installed: false,
+        installable: true,
+        ..sideload.clone()
+    };
+    assert_eq!(
+        shuffle_primary_action(&romm_pc, false),
+        Some(ShufflePrimary::Install)
+    );
 
     // Browser web apps remain playable even if `missing` were flagged.
     let web = GameInfo {

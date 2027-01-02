@@ -170,6 +170,7 @@ impl Store<irori_settings_schema::GameSettings> for EmulationStore {
                 .context("loading the ROM library stopped")?;
         self.romm.load_from_disk().await;
         self.publish_file(file, true);
+        self.notify_pc_listener();
         self.retro.load().await;
         self.watch();
         // Reading LaunchBox's index is disk only, but needn't hold up the

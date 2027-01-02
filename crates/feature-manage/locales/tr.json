@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Genel RomM klasörü",
   "manage.romm.platforms.folder_prompt": "{platform} için bir indirme klasörü seçin",
   "manage.romm.platforms.options": "Platform seçenekleri",
+  "manage.romm.platforms.pc_games": "PC oyunları (Windows)",
   "manage.romm.platforms.save_failed": "RomM platform ayarları kaydedilemedi",
   "manage.romm.platforms.tip": "Eşitlemeye dahil edilecek platformları etkinleştirin ve her birini bir Irori emülasyon sistemiyle eşleştirin.",
   "manage.romm.platforms.title": "Platformlar",
