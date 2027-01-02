@@ -1,5 +1,4 @@
-//! Declarative published data key schema shared by extension manifests and
-//! `PublishedDataStore`.
+//! Declarative published data key schema shared by extension manifests and `PublishedDataStore`.
 
 use std::collections::BTreeSet;
 
@@ -32,7 +31,6 @@ pub enum DataValueType {
     List,
 }
 
-/// Declarative key specification in extension manifest `data`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedDataKeySpec {
@@ -50,11 +48,7 @@ pub struct PublishedDataKeySpec {
 
 impl PublishedDataKeySpec {
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            identifier(&self.key),
-            "data key '{}' must be a 1..=48 ASCII identifier",
-            self.key
-        );
+        ensure!(identifier(&self.key), "invalid data key '{}'", self.key);
         if self.value_type == DataValueType::Enum {
             ensure!(
                 (1..=64).contains(&self.enum_values.len())
@@ -73,9 +67,8 @@ impl PublishedDataKeySpec {
         if value.is_null() {
             return Ok(());
         }
-        let encoded = serde_json::to_vec(value).context("serialize data value")?;
         ensure!(
-            encoded.len() <= MAX_DATA_ENTRY_BYTES,
+            serde_json::to_vec(value).context("serialize data")?.len() <= MAX_DATA_ENTRY_BYTES,
             "data value for '{}' exceeds {MAX_DATA_ENTRY_BYTES} bytes",
             self.key
         );
@@ -85,40 +78,30 @@ impl PublishedDataKeySpec {
                 value.as_f64().is_some_and(f64::is_finite),
                 "expected finite number"
             ),
-            DataValueType::String | DataValueType::Status => {
-                ensure!(
-                    value
-                        .as_str()
-                        .is_some_and(|s| !s.chars().any(char::is_control)),
-                    "expected control-free string"
-                );
-            }
-            DataValueType::Enum => {
-                ensure!(
-                    value
-                        .as_str()
-                        .is_some_and(|s| self.enum_values.iter().any(|e| e == s)),
-                    "value not in declared enum_values"
-                );
-            }
-            DataValueType::Color => {
-                ensure!(
-                    value.as_str().is_some_and(|s| {
-                        s.len() == 7
-                            && s.strip_prefix('#')
-                                .is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
-                    }),
-                    "expected #rrggbb hex color"
-                );
-            }
-            DataValueType::List => {
-                ensure!(
-                    value
-                        .as_array()
-                        .is_some_and(|arr| arr.len() <= MAX_GAME_LIST_LEN),
-                    "expected array with at most {MAX_GAME_LIST_LEN} items"
-                );
-            }
+            DataValueType::String | DataValueType::Status => ensure!(
+                value
+                    .as_str()
+                    .is_some_and(|s| !s.chars().any(char::is_control)),
+                "expected control-free string"
+            ),
+            DataValueType::Enum => ensure!(
+                value
+                    .as_str()
+                    .is_some_and(|s| self.enum_values.iter().any(|e| e == s)),
+                "value not in enum_values"
+            ),
+            DataValueType::Color => ensure!(
+                value.as_str().is_some_and(|s| s.len() == 7
+                    && s.strip_prefix('#')
+                        .is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))),
+                "expected #rrggbb hex color"
+            ),
+            DataValueType::List => ensure!(
+                value
+                    .as_array()
+                    .is_some_and(|a| a.len() <= MAX_GAME_LIST_LEN),
+                "expected array <= {MAX_GAME_LIST_LEN} items"
+            ),
         }
         Ok(())
     }
@@ -127,12 +110,12 @@ impl PublishedDataKeySpec {
 pub fn validate_data_specs(specs: &[PublishedDataKeySpec]) -> Result<()> {
     ensure!(
         specs.len() <= MAX_DECLARED_DATA_KEYS,
-        "at most {MAX_DECLARED_DATA_KEYS} declared data keys per extension"
+        "max {MAX_DECLARED_DATA_KEYS} data keys"
     );
     let mut seen = BTreeSet::new();
-    for spec in specs {
-        spec.validate()?;
-        ensure!(seen.insert(&spec.key), "duplicate data key '{}'", spec.key);
+    for s in specs {
+        s.validate()?;
+        ensure!(seen.insert(&s.key), "duplicate data key '{}'", s.key);
     }
     Ok(())
 }

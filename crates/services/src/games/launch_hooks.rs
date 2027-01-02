@@ -70,9 +70,13 @@ impl Backend {
         id: &GameId,
         store: &crate::DynStore,
         title: &str,
-        ctx: (&AppSettings, &GameSettings, Option<SandboxSettings>, bool),
+        (app, settings, sandbox, mods): (
+            &AppSettings,
+            &GameSettings,
+            Option<SandboxSettings>,
+            bool,
+        ),
     ) -> Result<()> {
-        let (app, settings, sandbox, mods) = ctx;
         self.run_before_spawn_hooks(id, title, app, settings, sandbox)
             .await;
         if let Some((ext_id, reason)) = self
@@ -85,7 +89,7 @@ impl Backend {
                 self.run_restore_after_launch_hooks(id, title).await;
             }
             if let Err(ae) = store.after_exit(&id.app_name, 0).await {
-                tracing::warn!("after a vetoed launch of {id}: {ae:#}");
+                tracing::warn!("after vetoed {id}: {ae:#}");
             }
             anyhow::bail!("Launch cancelled by extension '{ext_id}': {reason}");
         }

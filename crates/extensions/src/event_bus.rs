@@ -1,5 +1,5 @@
-//! Coalescing 18-event extension bus with echo-loop suppression and a
-//! zero-idle-CPU `Notify`-based background/playing scheduler.
+//! Coalescing 18-event extension bus with echo-loop suppression, strict
+//! `semver::VersionReq` peer checks, and zero idle CPU.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 
 use crate::ext_host::{ExtHostManager, ExtensionManifest, WorkerKey};
 
-/// Placeholder route reported when the user visits another extension's page.
+mod scheduler;
+pub use scheduler::ExtensionScheduler;
+
 pub const OTHER_EXTENSION_ROUTE: &str = "extension";
 const MAX_QUEUE_LEN: usize = 128;
 const MAX_COALESCED_KEYS: usize = 2_000;
@@ -22,36 +24,28 @@ const EVENT_DELIVERY_TIMEOUT: Duration = Duration::from_secs(4);
 const EVENT_CALL_TIMEOUT_MS: u64 = 1_500;
 const DOWNLOADS_PROGRESS_MIN_GAP: Duration = Duration::from_secs(1);
 
-/// Mask routes belonging to other extensions so an extension never discovers
-/// what other extensions the user has installed.
 pub(crate) fn route_seen_by(route: &str, ext_id: &str) -> String {
     match route.strip_prefix("ext:") {
-        Some(rest) if rest.split_once('/').is_some_and(|(id, _)| id == ext_id) => route.to_owned(),
+        Some(rest) if rest.split('/').next() == Some(ext_id) => route.to_owned(),
         Some(_) => OTHER_EXTENSION_ROUTE.to_owned(),
         None => route.to_owned(),
     }
 }
 
-/// Origin of a library mutation, used to suppress extension echo loops.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// Origin of a state mutation used for echo-loop suppression.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EventCause {
     User,
     Sync,
-    Import,
-    Store,
-    Metadata,
     Ext(String),
 }
 
 impl EventCause {
-    pub fn wire_string(&self) -> String {
+    pub fn wire_value(&self) -> String {
         match self {
             Self::User => "user".into(),
             Self::Sync => "sync".into(),
-            Self::Import => "import".into(),
-            Self::Store => "store".into(),
-            Self::Metadata => "metadata".into(),
             Self::Ext(id) => format!("ext:{id}"),
         }
     }
@@ -64,7 +58,6 @@ impl EventCause {
     }
 }
 
-/// Sanitized download queue change delivered on `downloads.changed`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DownloadsEventPayload {
     pub state: String,
@@ -80,39 +73,32 @@ pub struct DownloadsEventPayload {
     pub speed_bps: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eta_secs: Option<u64>,
-    /// True for progress ticks (subject to <= 1 Hz coalescing); false for state transitions.
     #[serde(skip)]
     pub progress_only: bool,
 }
 
 impl DownloadsEventPayload {
     pub fn to_wire(&self, include_title: bool, current_visible: bool) -> Value {
-        let current = if current_visible {
-            self.current_key.as_ref().map(|key| {
-                let mut obj = json!({
-                    "key": key,
-                    "percent": self.percent,
-                    "speed_bps": self.speed_bps,
-                    "eta_secs": self.eta_secs,
-                });
-                if include_title && let Some(title) = &self.current_title {
-                    obj["title"] = Value::String(title.clone());
-                }
-                obj
+        let current = current_visible
+            .then(|| {
+                self.current_key.as_ref().map(|key| {
+                    let mut obj = json!({
+                        "key": key,
+                        "percent": self.percent,
+                        "speed_bps": self.speed_bps,
+                        "eta_secs": self.eta_secs,
+                    });
+                    if include_title && let Some(title) = &self.current_title {
+                        obj["title"] = Value::String(title.clone());
+                    }
+                    obj
+                })
             })
-        } else {
-            None
-        };
-        json!({
-            "state": self.state,
-            "paused": self.paused,
-            "queued": self.queued,
-            "current": current,
-        })
+            .flatten();
+        json!({ "state": self.state, "paused": self.paused, "queued": self.queued, "current": current })
     }
 }
 
-/// All 18 lifecycle/UI events plus legacy v1 aliases and peer/inter-ext events.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExtEvent {
     Startup,
@@ -145,7 +131,7 @@ pub enum ExtEvent {
     },
     GameExited {
         key: String,
-        seconds: u64,
+        duration_secs: u64,
         crashed: bool,
     },
     GameUpdated {
@@ -183,6 +169,7 @@ pub enum ExtEvent {
     DownloadsChanged(DownloadsEventPayload),
     PeerDataChanged {
         ext_id: String,
+        version: Option<String>,
         keys: Vec<String>,
         game_keys: Vec<String>,
     },
@@ -192,9 +179,6 @@ pub enum ExtEvent {
         payload: Value,
     },
 }
-
-mod scheduler;
-pub use scheduler::ExtensionScheduler;
 
 impl ExtEvent {
     pub fn from_batch(
@@ -271,222 +255,60 @@ impl ExtEvent {
         }
     }
 
-    pub fn payload_for(
-        &self,
-        manifest: &ExtensionManifest,
-        current_download_visible: bool,
-    ) -> Value {
-        match self {
-            Self::Startup | Self::Shutdown | Self::LibraryLoaded => json!({}),
-            Self::GamesChanged {
-                keys,
-                changed,
-                cause,
-            } => json!({
-                "keys": keys,
-                "changed": changed,
-                "cause": cause.wire_string(),
-            }),
-            Self::GameStatusChanged {
-                key,
-                from,
-                to,
-                cause,
-            } => json!({
-                "key": key,
-                "from": from,
-                "to": to,
-                "cause": cause.wire_string(),
-            }),
-            Self::GameInstalled { key }
-            | Self::GameUninstalled { key }
-            | Self::GameStarted { key }
-            | Self::GameUpdated { key } => json!({ "key": key }),
-            Self::GameStopped {
-                key,
-                duration_secs,
-                crashed,
-            } => json!({
-                "key": key,
-                "duration_secs": duration_secs,
-                "durationSecs": duration_secs,
-                "crashed": crashed,
-            }),
-            Self::GameExited {
-                key,
-                seconds,
-                crashed,
-            } => {
-                let (runner, app) = key.split_once(':').unwrap_or(("", key.as_str()));
-                json!({
-                    "key": key,
-                    "runner": runner,
-                    "app_name": app,
-                    "seconds": seconds,
-                    "crashed": crashed,
-                })
-            }
-            Self::SessionRecorded { key, duration_secs } => json!({
-                "key": key,
-                "duration_secs": duration_secs,
-                "durationSecs": duration_secs,
-            }),
-            Self::AchievementUnlocked {
-                key,
-                achievement_id,
-                name,
-                ..
-            } => json!({
-                "key": key,
-                "achievement_id": achievement_id,
-                "achievementId": achievement_id,
-                "name": name,
-            }),
-            Self::SelectionChanged { keys } => json!({ "keys": keys }),
-            Self::SettingsChanged { keys, .. } => json!({ "keys": keys }),
-            Self::Uri { path, query, .. } => json!({ "path": path, "query": query }),
-            Self::ModeChanged { mode } => json!({ "mode": mode }),
-            Self::PageChanged { route } => json!({ "route": route_seen_by(route, &manifest.id) }),
-            Self::ViewChanged(view) => view.clone(),
-            Self::DownloadsChanged(dl) => dl.to_wire(
-                manifest
-                    .permissions
-                    .has_library_read(LibraryReadScope::Games),
-                current_download_visible,
-            ),
-            Self::PeerDataChanged {
-                ext_id,
-                keys,
-                game_keys,
-            } => json!({
-                "extension": ext_id,
-                "keys": keys,
-                "game_keys": game_keys,
-            }),
-            Self::ExtTopic {
-                from,
-                topic,
-                payload,
-            } => json!({
-                "from": from,
-                "topic": topic,
-                "payload": payload,
-            }),
-        }
-    }
-
-    /// True if this event is eligible for `manifest` (subscription, targeting,
-    /// echo-loop suppression, and granular permission gates).
-    pub fn should_deliver_to(&self, manifest: &ExtensionManifest) -> bool {
-        if !manifest.events.accepts(self.name()) {
-            return false;
-        }
-        // Targeted events only reach their target.
-        match self {
-            Self::SettingsChanged { ext_id, .. } if ext_id != &manifest.id => return false,
-            Self::Uri { ext_id, .. } => {
-                return ext_id == &manifest.id && manifest.permissions.contributes_uri;
-            }
-            Self::PeerDataChanged { ext_id, .. } => {
-                return ext_id != &manifest.id
-                    && crate::data_bus::permits_peer_spec(
-                        &manifest.permissions.extensions.read,
-                        ext_id,
-                        None,
-                    );
-            }
-            Self::ExtTopic { from, .. } => {
-                return from != &manifest.id
-                    && crate::data_bus::permits_peer_spec(
-                        &manifest.permissions.extensions.topics,
-                        from,
-                        None,
-                    );
-            }
-            _ => {}
-        }
-
-        // Echo-loop suppression: never echo an extension's own library/unlock mutations.
-        match self {
-            Self::GamesChanged { cause, .. } | Self::GameStatusChanged { cause, .. }
-                if cause.ext_id() == Some(manifest.id.as_str()) =>
-            {
-                return false;
-            }
-            Self::AchievementUnlocked { by: Some(by), .. } if by == &manifest.id => {
-                return false;
-            }
-            _ => {}
-        }
-
+    /// True if `manifest` is permitted to receive this event (including echo-loop
+    /// suppression and `semver::VersionReq` peer checks).
+    pub fn allowed_for(&self, manifest: &ExtensionManifest) -> bool {
         let p = &manifest.permissions;
+        let id = manifest.id.as_str();
         match self {
             Self::Startup
             | Self::Shutdown
-            | Self::SettingsChanged { .. }
             | Self::ModeChanged { .. }
             | Self::PageChanged { .. } => true,
-            Self::ViewChanged(_) => p.ui.desktop,
-            Self::DownloadsChanged(_) => p.downloads_read,
-            Self::GameStarted { .. } | Self::GameStopped { .. } | Self::SessionRecorded { .. } => {
-                p.can_observe_launch()
-            }
-            Self::GameExited { .. } | Self::GameUpdated { .. } => {
-                p.game_events && p.has_library_read(LibraryReadScope::Games)
-            }
+            Self::SettingsChanged { ext_id, .. } => ext_id == id,
+            Self::Uri { ext_id, .. } => ext_id == id && p.contributes_uri,
             Self::LibraryLoaded
-            | Self::GamesChanged { .. }
-            | Self::GameStatusChanged { .. }
             | Self::GameInstalled { .. }
             | Self::GameUninstalled { .. }
-            | Self::AchievementUnlocked { .. }
+            | Self::GameUpdated { .. }
             | Self::SelectionChanged { .. } => p.has_library_read(LibraryReadScope::Games),
-            Self::Uri { .. } | Self::PeerDataChanged { .. } | Self::ExtTopic { .. } => true,
+            Self::GamesChanged { cause, .. } | Self::GameStatusChanged { cause, .. } => {
+                p.has_library_read(LibraryReadScope::Games) && cause.ext_id() != Some(id)
+            }
+            Self::GameStarted { .. } | Self::GameStopped { .. } | Self::GameExited { .. } => {
+                p.can_observe_launch()
+            }
+            Self::SessionRecorded { .. } => {
+                p.has_library_read(LibraryReadScope::Activity) || p.can_observe_launch()
+            }
+            Self::AchievementUnlocked { by, .. } => {
+                p.can_read_achievements() && by.as_deref() != Some(id)
+            }
+            Self::ViewChanged(_) => p.ui.desktop,
+            Self::DownloadsChanged(_) => p.can_read_downloads(),
+            Self::PeerDataChanged {
+                ext_id, version, ..
+            } => {
+                ext_id != id
+                    && crate::data_bus::permits_peer_spec(
+                        &p.extensions.read,
+                        ext_id,
+                        version.as_deref(),
+                    )
+            }
+            Self::ExtTopic { from, .. } => {
+                from != id && crate::data_bus::permits_peer_spec(&p.extensions.topics, from, None)
+            }
         }
     }
 
-    /// Filter out hidden/non-visible games from game-bearing events.
-    /// Returns `None` if all referenced games are invisible (event dropped).
-    pub fn visible_to(&self, visible: &dyn Fn(&str) -> bool) -> Option<Self> {
+    /// Filter out hidden games the target extension cannot see (`None` drops event).
+    pub fn filter_for_visibility(
+        &self,
+        can_hidden: bool,
+        is_visible: &dyn Fn(&str, bool) -> bool,
+    ) -> Option<Self> {
         match self {
-            Self::GamesChanged {
-                keys,
-                changed,
-                cause,
-            } => {
-                if keys.is_empty() {
-                    return Some(self.clone());
-                }
-                let filtered: Vec<String> = keys.iter().filter(|k| visible(k)).cloned().collect();
-                (!filtered.is_empty()).then(|| Self::GamesChanged {
-                    keys: filtered,
-                    changed: changed.clone(),
-                    cause: cause.clone(),
-                })
-            }
-            Self::SelectionChanged { keys } => {
-                if keys.is_empty() {
-                    return Some(self.clone());
-                }
-                let filtered: Vec<String> = keys.iter().filter(|k| visible(k)).cloned().collect();
-                (!filtered.is_empty()).then_some(Self::SelectionChanged { keys: filtered })
-            }
-            Self::PeerDataChanged {
-                ext_id,
-                keys,
-                game_keys,
-            } => {
-                if game_keys.is_empty() {
-                    return Some(self.clone());
-                }
-                let filtered: Vec<String> =
-                    game_keys.iter().filter(|k| visible(k)).cloned().collect();
-                (!filtered.is_empty()).then(|| Self::PeerDataChanged {
-                    ext_id: ext_id.clone(),
-                    keys: keys.clone(),
-                    game_keys: filtered,
-                })
-            }
             Self::GameStatusChanged { key, .. }
             | Self::GameInstalled { key }
             | Self::GameUninstalled { key }
@@ -495,12 +317,131 @@ impl ExtEvent {
             | Self::GameExited { key, .. }
             | Self::GameUpdated { key }
             | Self::SessionRecorded { key, .. }
-            | Self::AchievementUnlocked { key, .. } => visible(key).then(|| self.clone()),
+            | Self::AchievementUnlocked { key, .. } => {
+                is_visible(key, can_hidden).then(|| self.clone())
+            }
+            Self::GamesChanged {
+                keys,
+                changed,
+                cause,
+            } => {
+                let kept: Vec<String> = keys
+                    .iter()
+                    .filter(|k| is_visible(k, can_hidden))
+                    .cloned()
+                    .collect();
+                (!kept.is_empty()).then(|| Self::GamesChanged {
+                    keys: kept,
+                    changed: changed.clone(),
+                    cause: cause.clone(),
+                })
+            }
+            Self::SelectionChanged { keys } => {
+                let kept: Vec<String> = keys
+                    .iter()
+                    .filter(|k| is_visible(k, can_hidden))
+                    .cloned()
+                    .collect();
+                Some(Self::SelectionChanged { keys: kept })
+            }
+            Self::PeerDataChanged {
+                ext_id,
+                version,
+                keys,
+                game_keys,
+            } => {
+                let kept: Vec<String> = game_keys
+                    .iter()
+                    .filter(|k| is_visible(k, can_hidden))
+                    .cloned()
+                    .collect();
+                Some(Self::PeerDataChanged {
+                    ext_id: ext_id.clone(),
+                    version: version.clone(),
+                    keys: keys.clone(),
+                    game_keys: kept,
+                })
+            }
             _ => Some(self.clone()),
         }
     }
 
-    fn coalesce_into(&mut self, incoming: &Self) -> bool {
+    pub fn payload_for(&self, manifest: &ExtensionManifest, dl_visible: bool) -> Value {
+        match self {
+            Self::Startup | Self::Shutdown | Self::LibraryLoaded => json!({}),
+            Self::GamesChanged {
+                keys,
+                changed,
+                cause,
+            } => {
+                json!({ "keys": keys, "changed": changed, "cause": cause.wire_value() })
+            }
+            Self::GameStatusChanged {
+                key,
+                from,
+                to,
+                cause,
+            } => {
+                json!({ "key": key, "from": from, "to": to, "cause": cause.wire_value() })
+            }
+            Self::GameInstalled { key }
+            | Self::GameUninstalled { key }
+            | Self::GameStarted { key }
+            | Self::GameUpdated { key } => json!({ "key": key }),
+            Self::GameStopped {
+                key,
+                duration_secs,
+                crashed,
+            }
+            | Self::GameExited {
+                key,
+                duration_secs,
+                crashed,
+            } => {
+                json!({ "key": key, "duration_secs": duration_secs, "crashed": crashed })
+            }
+            Self::SessionRecorded { key, duration_secs } => {
+                json!({ "key": key, "duration_secs": duration_secs })
+            }
+            Self::AchievementUnlocked {
+                key,
+                achievement_id,
+                name,
+                ..
+            } => {
+                json!({ "key": key, "id": achievement_id, "name": name })
+            }
+            Self::SelectionChanged { keys } => json!({ "keys": keys }),
+            Self::SettingsChanged { keys, .. } => json!({ "keys": keys }),
+            Self::Uri { path, query, .. } => json!({ "path": path, "query": query }),
+            Self::ModeChanged { mode } => json!({ "mode": mode }),
+            Self::PageChanged { route } => json!({ "route": route_seen_by(route, &manifest.id) }),
+            Self::ViewChanged(v) => v.clone(),
+            Self::DownloadsChanged(dl) => dl.to_wire(
+                manifest
+                    .permissions
+                    .has_library_read(LibraryReadScope::Games),
+                dl_visible,
+            ),
+            Self::PeerDataChanged {
+                ext_id,
+                keys,
+                game_keys,
+                ..
+            } => {
+                json!({ "extension": ext_id, "keys": keys, "game_keys": game_keys })
+            }
+            Self::ExtTopic {
+                from,
+                topic,
+                payload,
+            } => {
+                json!({ "from": from, "topic": topic, "payload": payload })
+            }
+        }
+    }
+
+    fn try_coalesce(&mut self, incoming: &Self) -> bool {
         match (self, incoming) {
             (
                 Self::GamesChanged {
@@ -509,61 +450,62 @@ impl ExtEvent {
                     cause,
                 },
                 Self::GamesChanged {
-                    keys: in_keys,
-                    changed: in_changed,
-                    cause: in_cause,
+                    keys: nk,
+                    changed: nc,
+                    cause: ncause,
                 },
-            ) if cause == in_cause => {
-                merge_unique(keys, in_keys, MAX_COALESCED_KEYS);
-                merge_unique(changed, in_changed, 64);
+            ) if cause == ncause => {
+                merge_unique(keys, nk, MAX_COALESCED_KEYS);
+                merge_unique(changed, nc, 64);
+                true
+            }
+            (Self::SelectionChanged { keys }, Self::SelectionChanged { keys: nk }) => {
+                *keys = nk.clone();
+                true
+            }
+            (Self::PageChanged { route }, Self::PageChanged { route: nr }) => {
+                *route = nr.clone();
+                true
+            }
+            (Self::ViewChanged(v), Self::ViewChanged(nv)) => {
+                *v = nv.clone();
+                true
+            }
+            (Self::DownloadsChanged(d), Self::DownloadsChanged(nd)) => {
+                let keep_state = !d.progress_only;
+                *d = nd.clone();
+                if keep_state {
+                    d.progress_only = false;
+                }
                 true
             }
             (
                 Self::SettingsChanged { ext_id, keys },
                 Self::SettingsChanged {
-                    ext_id: in_id,
-                    keys: in_keys,
+                    ext_id: ne,
+                    keys: nk,
                 },
-            ) if ext_id == in_id => {
-                merge_unique(keys, in_keys, 64);
-                true
-            }
-            (Self::SelectionChanged { keys }, Self::SelectionChanged { keys: in_keys }) => {
-                *keys = in_keys.clone();
-                true
-            }
-            (Self::PageChanged { route }, Self::PageChanged { route: in_route }) => {
-                *route = in_route.clone();
-                true
-            }
-            (Self::ModeChanged { mode }, Self::ModeChanged { mode: in_mode }) => {
-                *mode = in_mode.clone();
-                true
-            }
-            (Self::ViewChanged(view), Self::ViewChanged(in_view)) => {
-                *view = in_view.clone();
-                true
-            }
-            (Self::DownloadsChanged(dl), Self::DownloadsChanged(in_dl)) => {
-                let keep_immediate = !dl.progress_only || !in_dl.progress_only;
-                *dl = in_dl.clone();
-                dl.progress_only = !keep_immediate;
+            ) if ext_id == ne => {
+                merge_unique(keys, nk, 128);
                 true
             }
             (
                 Self::PeerDataChanged {
                     ext_id,
+                    version,
                     keys,
                     game_keys,
                 },
                 Self::PeerDataChanged {
-                    ext_id: in_id,
-                    keys: in_keys,
-                    game_keys: in_games,
+                    ext_id: ne,
+                    version: nv,
+                    keys: nk,
+                    game_keys: ngk,
                 },
-            ) if ext_id == in_id => {
-                merge_unique(keys, in_keys, 64);
-                merge_unique(game_keys, in_games, MAX_COALESCED_KEYS);
+            ) if ext_id == ne => {
+                *version = nv.clone();
+                merge_unique(keys, nk, 128);
+                merge_unique(game_keys, ngk, MAX_COALESCED_KEYS);
                 true
             }
             _ => false,
@@ -571,19 +513,18 @@ impl ExtEvent {
     }
 }
 
-fn merge_unique(dst: &mut Vec<String>, src: &[String], cap: usize) {
-    let mut seen: HashSet<String> = dst.iter().cloned().collect();
-    for item in src {
-        if dst.len() >= cap {
+fn merge_unique(target: &mut Vec<String>, incoming: &[String], cap: usize) {
+    let mut seen: HashSet<String> = target.iter().cloned().collect();
+    for item in incoming {
+        if target.len() >= cap {
             break;
         }
         if seen.insert(item.clone()) {
-            dst.push(item.clone());
+            target.push(item.clone());
         }
     }
 }
 
-/// Visibility predicate `(game_key, ext_has_hidden_scope) -> bool`.
 pub type VisibilityCheck = Arc<dyn Fn(&str, bool) -> bool + Send + Sync>;
 
 #[derive(Default)]
@@ -604,9 +545,6 @@ impl ExtensionEventBus {
         Self::default()
     }
 
-    /// Push `event` into the coalescing queue. Returns a drain future only when
-    /// the bus transitions from idle to draining (and at least one enabled
-    /// extension can receive `event`), preserving 0% idle CPU when unused.
     pub fn enqueue(
         self: &Arc<Self>,
         host: &Arc<ExtHostManager>,
@@ -616,54 +554,42 @@ impl ExtensionEventBus {
         if host.is_suppressed() {
             return None;
         }
-        let has_target = host
-            .enabled_manifests()
-            .iter()
-            .any(|m| event.should_deliver_to(m));
-        if !has_target {
+        let hook = event.name();
+        if host
+            .subscribers(hook)
+            .into_iter()
+            .all(|m| !event.allowed_for(&m))
+        {
             return None;
         }
 
-        let start_drain = {
-            let mut st = self.state.lock();
-            if let ExtEvent::DownloadsChanged(ref dl) = event
-                && dl.progress_only
-                && st
-                    .last_download_progress_at
-                    .is_some_and(|t| t.elapsed() < DOWNLOADS_PROGRESS_MIN_GAP)
-            {
-                // Coalesce into existing queued DownloadsChanged if present; otherwise rate-limit.
-                if let Some(existing) = st
-                    .pending
-                    .iter_mut()
-                    .rev()
-                    .find(|e| matches!(e, ExtEvent::DownloadsChanged(_)))
-                {
-                    existing.coalesce_into(&event);
-                }
-                return None;
-            }
-            let coalesced = st
-                .pending
-                .iter_mut()
-                .rev()
-                .any(|existing| existing.coalesce_into(&event));
-            if !coalesced {
-                if st.pending.len() >= MAX_QUEUE_LEN {
-                    tracing::warn!(
-                        event = event.name(),
-                        "extension event bus queue full, dropping event"
-                    );
-                    return None;
-                }
-                st.pending.push_back(event);
-            }
-            !std::mem::replace(&mut st.draining, true)
-        };
-
-        if !start_drain {
+        let mut st = self.state.lock();
+        if let ExtEvent::DownloadsChanged(ref dl) = event
+            && dl.progress_only
+            && st
+                .last_download_progress_at
+                .is_some_and(|t| t.elapsed() < DOWNLOADS_PROGRESS_MIN_GAP)
+        {
             return None;
         }
+        if let Some(last) = st.pending.back_mut()
+            && last.try_coalesce(&event)
+        {
+            return None;
+        }
+        if st.pending.len() >= MAX_QUEUE_LEN {
+            st.pending.pop_front();
+        }
+        if matches!(event, ExtEvent::DownloadsChanged(_)) {
+            st.last_download_progress_at = Some(Instant::now());
+        }
+        st.pending.push_back(event);
+        if st.draining {
+            return None;
+        }
+        st.draining = true;
+        drop(st);
+
         let bus = Arc::clone(self);
         let host = Arc::clone(host);
         Some(async move {
@@ -671,71 +597,51 @@ impl ExtensionEventBus {
         })
     }
 
-    /// Pending event count (for diagnostics and tests).
-    pub fn pending_len(&self) -> usize {
-        self.state.lock().pending.len()
-    }
-
     async fn drain_loop(self: Arc<Self>, host: Arc<ExtHostManager>, visibility: VisibilityCheck) {
         loop {
             let next = {
                 let mut st = self.state.lock();
-                let ev = st.pending.pop_front();
-                if ev.is_none() {
-                    st.draining = false;
-                } else if let Some(ExtEvent::DownloadsChanged(ref dl)) = ev
-                    && dl.progress_only
-                {
-                    st.last_download_progress_at = Some(Instant::now());
+                match st.pending.pop_front() {
+                    Some(ev) => ev,
+                    None => {
+                        st.draining = false;
+                        return;
+                    }
                 }
-                ev
             };
-            let Some(event) = next else { return };
             if host.is_suppressed() {
                 continue;
             }
-            let hook = event.name();
-            let recipients: Vec<ExtensionManifest> = host
-                .enabled_manifests()
+            let hook = next.name();
+            let targets: Vec<ExtensionManifest> = host
+                .subscribers(hook)
                 .into_iter()
-                .filter(|m| event.should_deliver_to(m))
+                .filter(|m| next.allowed_for(m))
                 .collect();
-            if recipients.is_empty() {
+            if targets.is_empty() {
                 continue;
             }
             let cancel = CancellationToken::new();
-            let deliver = stream::iter(recipients).for_each_concurrent(4, |manifest| {
+            let deliver = stream::iter(targets).for_each_concurrent(4, |manifest| {
                 let host = Arc::clone(&host);
-                let token = cancel.child_token();
-                let event = event.clone();
-                let visibility = Arc::clone(&visibility);
+                let event = next.clone();
+                let vis = Arc::clone(&visibility);
+                let token = cancel.clone();
                 async move {
-                    let can_hidden = manifest
-                        .permissions
-                        .has_library_read(LibraryReadScope::Hidden);
-                    let Some(filtered) =
-                        event.visible_to(&|game_key| visibility(game_key, can_hidden))
-                    else {
+                    let can_hidden = manifest.permissions.has_library_read(LibraryReadScope::Hidden);
+                    let Some(filtered) = event.filter_for_visibility(can_hidden, vis.as_ref()) else {
                         return;
                     };
-                    let dl_visible = match &filtered {
-                        ExtEvent::DownloadsChanged(dl) => dl
-                            .current_key
-                            .as_deref()
-                            .is_none_or(|k| visibility(k, can_hidden)),
+                    let dl_vis = match &filtered {
+                        ExtEvent::DownloadsChanged(dl) => {
+                            dl.current_key.as_deref().is_none_or(|k| vis(k, can_hidden))
+                        }
                         _ => true,
                     };
-                    let payload = filtered.payload_for(&manifest, dl_visible);
+                    let payload = filtered.payload_for(&manifest, dl_vis);
                     let key = WorkerKey::default_slot(&manifest.id);
                     if let Err(err) = host
-                        .invoke_hook_for_slot(
-                            &key,
-                            hook,
-                            payload,
-                            None,
-                            Some(EVENT_CALL_TIMEOUT_MS),
-                            token,
-                        )
+                        .invoke_hook_for_slot(&key, hook, payload, None, Some(EVENT_CALL_TIMEOUT_MS), token)
                         .await
                     {
                         tracing::debug!(ext_id = %manifest.id, hook, "event delivery failed: {err:#}");

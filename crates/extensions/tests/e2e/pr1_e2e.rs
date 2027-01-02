@@ -368,19 +368,34 @@ async fn optional_permission_prompt_grants_and_denies_on_demand() -> Result<()> 
     let m = manifest(
         ext_id,
         "1.0.0",
-        &["metadata.resolve"],
+        &["command.run"],
         ExtensionPermissions {
-            library_read: true,
-            optional_permissions: vec!["kv".into()],
+            optional_permissions: vec!["kv".into(), "library.read.games".into()],
             ..Default::default()
         },
     );
+    let host_for_lib = Arc::clone(&h.ext_host);
+    caps.bind_library(Arc::new(move |ctx, method, _params| {
+        let host = Arc::clone(&host_for_lib);
+        Box::pin(async move {
+            anyhow::ensure!(host.accepts_data_call(&ctx, &method), "data access revoked");
+            anyhow::ensure!(
+                ctx.manifest
+                    .permissions
+                    .has_library_read(irori_addon_options::LibraryReadScope::Games),
+                "missing effective library.read.games"
+            );
+            Ok(json!({ "items": ["steam:1"], "total": 1 }))
+        })
+    }));
     h.install_and_register(
         m,
         r#"
-            irori.registerHook("metadata.resolve", async () => {
+            irori.registerHook("command.run", async () => {
                 await irori.kv.set({ key: "k", value: "v" });
-                return await irori.kv.get({ key: "k" });
+                const kv = await irori.kv.get({ key: "k" });
+                const lib = await irori.library.query({});
+                return { value: kv.value, total: lib.total };
             });
         "#,
     )?;
@@ -388,25 +403,27 @@ async fn optional_permission_prompt_grants_and_denies_on_demand() -> Result<()> 
     // Denied by user prompt -> fails.
     assert!(
         h.ext_host
-            .invoke_hook(ext_id, "metadata.resolve", json!({}))
+            .invoke_hook(ext_id, "command.run", json!({}))
             .await
             .is_err()
     );
     assert_eq!(prompt_calls.load(Ordering::Relaxed), 1);
 
-    // Approved on retry -> cached for subsequent calls.
+    // Approved on retry -> both `kv` and `OpTarget::Library` (`library.read.games`) succeed and cache!
     allow.store(true, Ordering::Relaxed);
     let v1: Value = h
         .ext_host
-        .invoke_hook(ext_id, "metadata.resolve", json!({}))
+        .invoke_hook(ext_id, "command.run", json!({}))
         .await?;
     assert_eq!(v1["value"], "v");
+    assert_eq!(v1["total"], 1);
     let v2: Value = h
         .ext_host
-        .invoke_hook(ext_id, "metadata.resolve", json!({}))
+        .invoke_hook(ext_id, "command.run", json!({}))
         .await?;
     assert_eq!(v2["value"], "v");
-    assert_eq!(prompt_calls.load(Ordering::Relaxed), 2);
+    assert_eq!(v2["total"], 1);
+    assert_eq!(prompt_calls.load(Ordering::Relaxed), 3);
     h.ext_host.shutdown().await;
     Ok(())
 }

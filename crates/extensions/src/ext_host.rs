@@ -214,6 +214,7 @@ pub mod development;
 
 /// Lazy worker-pool supervisor for `irori-ext-host`.
 type DeactivatedCallback = Arc<dyn Fn(&str) + Send + Sync>;
+type LifecycleCallback = Arc<dyn Fn() + Send + Sync>;
 
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
@@ -231,6 +232,7 @@ pub struct ExtHostManager {
     scheduler: Arc<crate::event_bus::ExtensionScheduler>,
     ext_run_state: Arc<pool::ExtRunState>,
     on_ext_deactivated: Mutex<Option<DeactivatedCallback>>,
+    on_lifecycle_change: Mutex<Option<LifecycleCallback>>,
     dev_sessions: development::Sessions,
 }
 
@@ -324,19 +326,29 @@ impl ExtHostManager {
             scheduler: Arc::new(crate::event_bus::ExtensionScheduler::new()),
             ext_run_state: Arc::new(pool::ExtRunState::default()),
             on_ext_deactivated: Mutex::new(None),
+            on_lifecycle_change: Mutex::new(None),
             dev_sessions: development::Sessions::default(),
         }
     }
 
-    /// Register a callback invoked whenever an extension is disabled, unloaded,
-    /// or auto-disabled by the kill-switch (used to auto-resume `own_pause` downloads).
     pub fn set_on_ext_deactivated(&self, cb: Arc<dyn Fn(&str) + Send + Sync>) {
         *self.on_ext_deactivated.lock() = Some(cb);
+    }
+
+    pub fn set_on_lifecycle_change(&self, cb: Arc<dyn Fn() + Send + Sync>) {
+        *self.on_lifecycle_change.lock() = Some(Arc::clone(&cb));
+        cb();
     }
 
     fn notify_deactivated(&self, ext_id: &str) {
         if let Some(cb) = self.on_ext_deactivated.lock().clone() {
             cb(ext_id);
+        }
+    }
+
+    fn notify_lifecycle_change(&self) {
+        if let Some(cb) = self.on_lifecycle_change.lock().clone() {
+            cb();
         }
     }
 
@@ -390,6 +402,7 @@ impl ExtHostManager {
     pub fn set_suppressed(&self, suppressed: bool) {
         if self.suppressed.swap(suppressed, Ordering::AcqRel) != suppressed {
             self.queries.invalidate();
+            self.notify_lifecycle_change();
         }
     }
 
@@ -417,6 +430,7 @@ impl ExtHostManager {
         for id in removed {
             self.notify_deactivated(&id);
         }
+        self.notify_lifecycle_change();
     }
 
     /// Sorted list of enabled extension IDs currently tracked by the supervisor.
@@ -488,6 +502,7 @@ impl ExtHostManager {
         if let Some(ks) = self.kill_switches.lock().get_mut(id) {
             ks.reset();
         }
+        self.notify_lifecycle_change();
     }
 
     /// Resolve `irori-ext-host` beside the currently running `irori` executable.
@@ -502,8 +517,11 @@ impl ExtHostManager {
         if let Some(caps) = self.host_capabilities()
             && !manifest.permissions.data.is_empty()
         {
-            caps.data_store()
-                .register_specs(&ext_id, &manifest.permissions.data);
+            caps.data_store().register_specs(
+                &ext_id,
+                &manifest.version,
+                &manifest.permissions.data,
+            );
         }
         self.pool
             .register(WorkerKey::new(ext_id.clone(), slot_id), manifest, source);
@@ -511,6 +529,7 @@ impl ExtHostManager {
         if slot_id == DEFAULT_SLOT_ID {
             self.queries.invalidate();
         }
+        self.notify_lifecycle_change();
     }
 
     /// Validate an extension browser sign-in URL against its registered
@@ -586,8 +605,11 @@ impl ExtHostManager {
         if let Some(caps) = self.host_capabilities()
             && !manifest.permissions.data.is_empty()
         {
-            caps.data_store()
-                .register_specs(&manifest.id, &manifest.permissions.data);
+            caps.data_store().register_specs(
+                &manifest.id,
+                &manifest.version,
+                &manifest.permissions.data,
+            );
         }
         self.pool
             .register(key.clone(), manifest.clone(), source.to_owned());
@@ -595,6 +617,7 @@ impl ExtHostManager {
         if slot_id == DEFAULT_SLOT_ID {
             self.queries.invalidate();
         }
+        self.notify_lifecycle_change();
 
         let cancel = CancellationToken::new();
         match self.pool.acquire_worker(&key, &cancel).await {
@@ -618,6 +641,7 @@ impl ExtHostManager {
         }
         let handles = self.pool.unregister_ext_all_slots(id);
         self.queries.invalidate();
+        self.notify_lifecycle_change();
         for handle in handles {
             handle.shutdown().await;
         }
@@ -836,6 +860,7 @@ impl ExtHostManager {
         if tripped {
             self.auto_disabled.lock().insert(id.to_string());
             self.notify_deactivated(id);
+            self.notify_lifecycle_change();
         }
         tripped
     }

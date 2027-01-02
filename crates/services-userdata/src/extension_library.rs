@@ -22,7 +22,6 @@ pub(crate) mod structure;
 pub use history::{history_page, merge_history};
 pub use live_achievements::get_set as achievement_set_view;
 
-/// Effective read/write scopes resolved from `ExtensionPermissions` by the caller.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ExtensionScopes {
     pub read_games: bool,
@@ -53,10 +52,30 @@ impl ExtensionScopes {
             ..Default::default()
         }
     }
+    pub fn from_bits(r: u16, w: u16) -> Self {
+        Self {
+            read_games: r & 1 != 0,
+            read_playtime: r & 2 != 0,
+            read_activity: r & 4 != 0,
+            read_art: r & 8 != 0,
+            read_notes: r & 16 != 0,
+            read_paths: r & 32 != 0,
+            read_hidden: r & 64 != 0,
+            write_status: w & 1 != 0,
+            write_categories: w & 2 != 0,
+            write_structure: w & 4 != 0,
+            write_metadata: w & 8 != 0,
+            write_favourite: w & 16 != 0,
+            write_rating: w & 32 != 0,
+            write_notes: w & 64 != 0,
+            write_achievements: w & 128 != 0,
+            write_unlocks: w & 256 != 0,
+            write_playtime: w & 512 != 0,
+            write_hidden: w & 1024 != 0,
+        }
+    }
 }
 
-/// Result of a blocking extension library operation; async achievement storage
-/// and live notifications are finalized by `crates/services`.
 pub enum Operation {
     Reply(Value),
     History {
@@ -78,7 +97,6 @@ pub enum Operation {
     ),
 }
 
-/// Request context for [`execute_scoped`].
 pub(crate) struct ScopedRequest<'a> {
     pub source: &'a str,
     pub scopes: &'a ExtensionScopes,
@@ -89,7 +107,6 @@ pub(crate) struct ScopedRequest<'a> {
     pub selected_keys: &'a [String],
 }
 
-/// Legacy v1 entry point preserving existing test call signatures.
 pub fn execute(
     userdata: &UserDataService,
     lib: &LibrarySnapshot,
@@ -99,15 +116,9 @@ pub fn execute(
     hash: fn(&[u8]) -> String,
     running: impl FnOnce(&GameId) -> bool,
 ) -> Result<Operation> {
-    let running_fn = std::cell::RefCell::new(Some(running));
+    let cell = std::cell::RefCell::new(Some(running));
     let scopes = ExtensionScopes::legacy_default();
-    let check = |id: &GameId| {
-        if let Some(f) = running_fn.borrow_mut().take() {
-            f(id)
-        } else {
-            false
-        }
-    };
+    let check = |id: &GameId| cell.borrow_mut().take().is_some_and(|f| f(id));
     execute_scoped(
         userdata,
         lib,
@@ -123,10 +134,8 @@ pub fn execute(
     )
 }
 
-/// Scoped entry point covering all v1 and extended library, structure, session,
-/// undo, and achievement operations.
 pub(crate) fn execute_scoped(
-    userdata: &UserDataService,
+    ud: &UserDataService,
     lib: &LibrarySnapshot,
     req: ScopedRequest<'_>,
 ) -> Result<Operation> {
@@ -139,28 +148,27 @@ pub(crate) fn execute_scoped(
         running,
         selected_keys,
     } = req;
-    let user = userdata.snapshot();
+    let user = ud.snapshot();
+    let reply = |v: Value| Ok(Operation::Reply(v));
     match method {
         "host.library.list" => {
-            let query_win: Window = serde_json::from_value(params)?;
-            let (start, count) = query_win.bounds()?;
-            let mut total = 0;
-            let mut items = Vec::new();
-            for game in lib
+            let (start, count) = serde_json::from_value::<Window>(params)?.bounds()?;
+            let (mut total, mut items) = (0, Vec::new());
+            for g in lib
                 .games
                 .iter()
                 .filter(|g| query::visible_with_scopes(g, &user, scopes, lib.hidden_locked))
             {
                 if total >= start && items.len() < count {
-                    items.push(project(game, &user));
+                    items.push(project(g, &user));
                 }
                 total += 1;
             }
-            return Ok(Operation::Reply(json!({"items":items,"total":total})));
+            return reply(json!({"items": items, "total": total}));
         }
         "host.library.query" => {
             ensure!(scopes.read_games, "missing library.read.games");
-            return Ok(Operation::Reply(query::query(lib, &user, scopes, params)?));
+            return reply(query::query(lib, &user, scopes, params)?);
         }
         "host.library.selected" => {
             let keys: Vec<String> = selected_keys
@@ -175,85 +183,60 @@ pub(crate) fn execute_scoped(
                 })
                 .cloned()
                 .collect();
-            return Ok(Operation::Reply(json!({ "keys": keys })));
+            return reply(json!({ "keys": keys }));
         }
         "host.library.stats_period" => {
-            return Ok(Operation::Reply(query::stats_period(
-                lib, &user, scopes, params,
-            )?));
+            return reply(query::stats_period(lib, &user, scopes, params)?);
         }
         "host.library.apply_batch" => {
-            return Ok(Operation::Reply(batch_undo::apply_batch(
-                userdata, lib, source, scopes, params,
-            )?));
+            return reply(batch_undo::apply_batch(ud, lib, source, scopes, params)?);
         }
-        "host.library.undo" => {
-            return Ok(Operation::Reply(batch_undo::undo(
-                userdata, source, params,
-            )?));
-        }
+        "host.library.undo" => return reply(batch_undo::undo(ud, source, params)?),
         "host.library.undo_list" => {
-            let entries = batch_undo::ExtensionUndoLedger::list(source)?;
-            return Ok(Operation::Reply(json!({ "entries": entries })));
+            return reply(json!({ "entries": batch_undo::ExtensionUndoLedger::list(source)? }));
         }
         "host.categories.create" => {
             ensure!(scopes.write_structure, "missing library.write.structure");
-            return Ok(Operation::Reply(structure::create_category(
-                userdata, source, params,
-            )?));
+            return reply(structure::create_category(ud, source, params)?);
         }
         "host.categories.rename" => {
             ensure!(scopes.write_structure, "missing library.write.structure");
-            return Ok(Operation::Reply(structure::rename_category(
-                userdata, source, params,
-            )?));
+            return reply(structure::rename_category(ud, source, params)?);
         }
         "host.categories.delete" => {
             ensure!(scopes.write_structure, "missing library.write.structure");
-            return Ok(Operation::Reply(structure::delete_category(
-                userdata, source, params,
-            )?));
+            return reply(structure::delete_category(ud, source, params)?);
         }
-        "host.smart_categories.list" => {
-            return Ok(Operation::Reply(structure::list_smart_categories(userdata)));
-        }
+        "host.smart_categories.list" => return reply(structure::list_smart_categories(ud)),
         "host.smart_categories.create" => {
             ensure!(scopes.write_structure, "missing library.write.structure");
-            return Ok(Operation::Reply(structure::create_smart_category(
-                userdata, source, params,
-            )?));
+            return reply(structure::create_smart_category(ud, source, params)?);
         }
         "host.smart_categories.delete" => {
             ensure!(scopes.write_structure, "missing library.write.structure");
-            return Ok(Operation::Reply(structure::delete_smart_category(
-                userdata, source, params,
-            )?));
+            return reply(structure::delete_smart_category(ud, source, params)?);
         }
-        "host.statuses.list" => {
-            return Ok(Operation::Reply(structure::list_statuses()?));
-        }
+        "host.statuses.list" => return reply(structure::list_statuses()?),
         "host.statuses.create" => {
             ensure!(scopes.write_structure, "missing library.write.structure");
-            return Ok(Operation::Reply(structure::create_status(source, params)?));
+            return reply(structure::create_status(source, params)?);
         }
         "host.sessions.add_batch" => {
             ensure!(scopes.write_playtime, "missing library.write.playtime");
-            return Ok(Operation::Reply(structure::add_sessions_batch(
-                userdata, lib, source, scopes, params, hash, running,
-            )?));
+            return reply(structure::add_sessions_batch(
+                ud, lib, source, scopes, params, hash, running,
+            )?);
         }
         "host.achievements.set_set" => {
             ensure!(
                 scopes.write_achievements,
                 "missing library.write.achievements"
             );
-            return Ok(Operation::Reply(live_achievements::set_set(
-                userdata, lib, source, scopes, params,
-            )?));
+            return reply(live_achievements::set_set(ud, lib, source, scopes, params)?);
         }
         "host.achievements.update_live" => {
             ensure!(scopes.write_unlocks, "missing library.write.unlocks");
-            let o = live_achievements::update_live(userdata, lib, source, scopes, params)?;
+            let o = live_achievements::update_live(ud, lib, source, scopes, params)?;
             return Ok(Operation::LiveUnlock(
                 o.id,
                 o.updated_count,
@@ -265,38 +248,6 @@ pub(crate) fn execute_scoped(
         _ => {}
     }
 
-    execute_per_game(
-        userdata,
-        lib,
-        &user,
-        ScopedRequest {
-            source,
-            scopes,
-            method,
-            params,
-            hash,
-            running,
-            selected_keys,
-        },
-    )
-}
-
-fn execute_per_game(
-    userdata: &UserDataService,
-    lib: &LibrarySnapshot,
-    user: &UserData,
-    req: ScopedRequest<'_>,
-) -> Result<Operation> {
-    let ScopedRequest {
-        source,
-        scopes,
-        method,
-        params,
-        hash,
-        running,
-        ..
-    } = req;
-    // Per-game methods require a valid visible `key`.
     let key = params["key"].as_str().context("game required")?;
     let (runner, app) = key.split_once(':').context("game required")?;
     let id = GameId::new(Runner::from_id(runner).context("invalid game")?, app);
@@ -304,14 +255,14 @@ fn execute_per_game(
         .entry_of(&id)
         .filter(|g| {
             g.key_str().as_str() == key
-                && query::visible_with_scopes(g, user, scopes, lib.hidden_locked)
+                && query::visible_with_scopes(g, &user, scopes, lib.hidden_locked)
         })
         .context("unavailable game")?;
 
-    let value = match method {
+    let val = match method {
         "host.library.get" => {
             ensure!(
-                params.as_object().is_some_and(|args| args.len() == 1),
+                params.as_object().is_some_and(|a| a.len() == 1),
                 "unexpected parameter"
             );
             if scopes.read_activity
@@ -320,26 +271,26 @@ fn execute_per_game(
                 || scopes.read_paths
                 || scopes.read_hidden
             {
-                query::project_scoped(game, user, scopes, lib.hidden_locked)
+                query::project_scoped(game, &user, scopes, lib.hidden_locked)
             } else {
-                project(game, user)
+                project(game, &user)
             }
         }
         "host.library.update" => {
-            let edit: Edit = serde_json::from_value(params)?;
-            edit.check()?;
-            edit.commit(userdata, &id)?
+            let e: Edit = serde_json::from_value(params)?;
+            e.check()?;
+            e.commit(ud, &id)?
         }
         "host.collections.list" | "host.categories.list" => {
-            collections::list(user, key, params.clone())?
+            collections::list(&user, key, params.clone())?
         }
         "host.collections.update" | "host.categories.update" => {
-            collections::update(userdata, &id, params)?
+            collections::update(ud, &id, params)?
         }
         "host.sessions.list" => history::sessions(&id, params)?,
         "host.sessions.add" => {
             ensure!(!running(&id), "game is running");
-            history::add(userdata, source, &id, params, hash)?
+            history::add(ud, source, &id, params, hash)?
         }
         "host.achievements.list" => {
             let (start, count) = serde_json::from_value::<Window>(params)?.bounds()?;
@@ -350,13 +301,13 @@ fn execute_per_game(
             });
         }
         "host.achievements.get_set" => {
-            let src = params
+            let source = params
                 .get("source")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             return Ok(Operation::AchievementSet {
                 key: id.key(),
-                source: src,
+                source,
             });
         }
         "host.achievements.import" => {
@@ -365,11 +316,9 @@ fn execute_per_game(
         }
         _ => bail!("unsupported operation"),
     };
-    Ok(Operation::Reply(value))
+    reply(val)
 }
 
-// A sideload can use a path as an identifier. Such entries cannot safely
-// round-trip through an untrusted extension.
 pub(super) fn safe_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 256
@@ -384,32 +333,7 @@ pub(super) fn visible(game: &GameInfo, user: &UserData) -> bool {
         && !user.removed.contains_key(game.key_str().as_str())
 }
 
-impl ExtensionScopes {
-    pub fn from_bits(read: u16, write: u16) -> Self {
-        Self {
-            read_games: read & (1 << 0) != 0,
-            read_playtime: read & (1 << 1) != 0,
-            read_activity: read & (1 << 2) != 0,
-            read_art: read & (1 << 3) != 0,
-            read_notes: read & (1 << 4) != 0,
-            read_paths: read & (1 << 5) != 0,
-            read_hidden: read & (1 << 6) != 0,
-            write_status: write & (1 << 0) != 0,
-            write_categories: write & (1 << 1) != 0,
-            write_structure: write & (1 << 2) != 0,
-            write_metadata: write & (1 << 3) != 0,
-            write_favourite: write & (1 << 4) != 0,
-            write_rating: write & (1 << 5) != 0,
-            write_notes: write & (1 << 6) != 0,
-            write_achievements: write & (1 << 7) != 0,
-            write_unlocks: write & (1 << 8) != 0,
-            write_playtime: write & (1 << 9) != 0,
-            write_hidden: write & (1 << 10) != 0,
-        }
-    }
-}
-
-pub enum LaunchCommand {
+pub(crate) enum LaunchCommand {
     Start {
         id: GameId,
         key: String,
@@ -425,7 +349,7 @@ pub enum LaunchCommand {
     },
 }
 
-pub fn parse_launch_command(
+pub(crate) fn parse_launch_command(
     method: &str,
     params: &Value,
     lib: &LibrarySnapshot,
@@ -473,8 +397,7 @@ pub fn parse_visible_key(
     user: &UserData,
     can_hidden: bool,
 ) -> Result<GameId> {
-    let (runner_id, app) = key.split_once(':').context("invalid game key")?;
-    let id = GameId::new(Runner::from_id(runner_id).context("invalid runner")?, app);
+    let id = batch_undo::parse_game_id(key)?;
     ensure!(
         downloads::shareable_with_hidden(&id, lib, user, can_hidden),
         "unavailable game"
@@ -488,13 +411,12 @@ pub(crate) type BatchEvents = (
     Vec<(String, Option<String>, Option<String>)>,
 );
 
-pub(crate) fn extract_batch_events(result: &Value) -> Option<BatchEvents> {
-    if result["changed"].as_u64().unwrap_or(0) == 0 {
+pub(crate) fn extract_batch_events(r: &Value) -> Option<BatchEvents> {
+    if r["changed"].as_u64().unwrap_or(0) == 0 {
         return None;
     }
     let strs = |k: &str| {
-        result[k]
-            .as_array()
+        r[k].as_array()
             .map(|a| {
                 a.iter()
                     .filter_map(Value::as_str)
@@ -503,7 +425,7 @@ pub(crate) fn extract_batch_events(result: &Value) -> Option<BatchEvents> {
             })
             .unwrap_or_default()
     };
-    let status = result["status_changes"]
+    let status = r["status_changes"]
         .as_array()
         .map(|a| {
             a.iter()
@@ -520,38 +442,28 @@ pub(crate) fn extract_batch_events(result: &Value) -> Option<BatchEvents> {
     Some((strs("touched_keys"), strs("changed_fields"), status))
 }
 
-// Old local metadata can contain a path or a signed URL as a fallback label.
 pub(super) fn safe_text(text: &str, limit: usize) -> String {
-    let label = text.trim();
-    if label.starts_with(['/', '~'])
-        || label.contains('\\')
-        || label.contains("://")
-        || label.contains(":/")
-        || label.contains("/home/")
-        || label.contains("/Users/")
+    let l = text.trim();
+    if l.starts_with(['/', '~'])
+        || l.contains('\\')
+        || l.contains("://")
+        || l.contains(":/")
+        || l.contains("/home/")
+        || l.contains("/Users/")
     {
         return String::new();
     }
-    label
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(limit)
-        .collect()
+    l.chars().filter(|c| !c.is_control()).take(limit).collect()
 }
 
 fn project(game: &GameInfo, user: &UserData) -> Value {
-    let key = game.key_str();
-    let key = key.as_str();
+    let k = game.key_str();
+    let key = k.as_str();
     json!({
-        "key":key,
-        "app_name":game.app_name,
-        "runner":game.runner_ref().id(),
-        "title":safe_text(&game.title,240),
-        "installed":game.is_installed,
-        "is_installed":game.is_installed,
-        "playtime_mins":user.playtime.get(key).map_or(0,|p|p.total_minutes),
-        "favourite":user.favourites.contains(key),
-        "rating":user.ratings.get(key)
+        "key": key, "app_name": game.app_name, "runner": game.runner_ref().id(),
+        "title": safe_text(&game.title, 240), "installed": game.is_installed, "is_installed": game.is_installed,
+        "playtime_mins": user.playtime.get(key).map_or(0, |p| p.total_minutes),
+        "favourite": user.favourites.contains(key), "rating": user.ratings.get(key)
     })
 }
 
@@ -563,15 +475,14 @@ struct Window {
     #[serde(rename = "key")]
     _key: Option<String>,
 }
-
 impl Window {
     fn bounds(&self) -> Result<(usize, usize)> {
-        let limit = self.limit.unwrap_or(50);
+        let l = self.limit.unwrap_or(50);
         ensure!(
-            (1..=100).contains(&limit) && self.offset <= 1_000_000,
+            (1..=100).contains(&l) && self.offset <= 1_000_000,
             "invalid window"
         );
-        Ok((self.offset, limit))
+        Ok((self.offset, l))
     }
 }
 
@@ -582,7 +493,6 @@ struct Edit {
     favourite: Option<bool>,
     rating: Option<u8>,
 }
-
 impl Edit {
     fn check(&self) -> Result<()> {
         ensure!(
@@ -595,32 +505,31 @@ impl Edit {
         );
         Ok(())
     }
-    fn commit(self, userdata: &UserDataService, id: &GameId) -> Result<Value> {
-        let mut changed = false;
-        let mut allowed = false;
-        userdata.update_if(Some(id), |data| {
-            if data.hidden.contains(&self.key) || data.removed.contains_key(&self.key) {
+    fn commit(self, ud: &UserDataService, id: &GameId) -> Result<Value> {
+        let (mut changed, mut allowed) = (false, false);
+        ud.update_if(Some(id), |d| {
+            if d.hidden.contains(&self.key) || d.removed.contains_key(&self.key) {
                 return false;
             }
             allowed = true;
             if let Some(on) = self.favourite {
                 changed = if on {
-                    data.favourites.insert(self.key.clone())
+                    d.favourites.insert(self.key.clone())
                 } else {
-                    data.favourites.remove(&self.key)
+                    d.favourites.remove(&self.key)
                 };
             }
-            if let Some(stars) = self.rating {
-                changed |= if stars == 0 {
-                    data.ratings.remove(&self.key).is_some()
+            if let Some(s) = self.rating {
+                changed |= if s == 0 {
+                    d.ratings.remove(&self.key).is_some()
                 } else {
-                    data.ratings.insert(self.key.clone(), stars) != Some(stars)
+                    d.ratings.insert(self.key.clone(), s) != Some(s)
                 };
             }
             changed
         });
         ensure!(allowed, "unavailable game");
-        Ok(json!({"changed":changed}))
+        Ok(json!({ "changed": changed }))
     }
 }
 

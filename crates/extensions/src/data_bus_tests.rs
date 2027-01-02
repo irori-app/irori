@@ -45,7 +45,8 @@ fn data_bus_zero_wake_persistence_noop_epoch_and_caps() {
     let layout = Arc::new(ExtensionStorageLayout::under(tmp.path()));
     let store = PublishedDataStore::new(Arc::clone(&layout));
     let specs = sample_specs();
-    store.register_specs("ext.pub", &specs);
+    store.register_specs("ext.pub", "1.4.0", &specs);
+    assert_eq!(store.version_of("ext.pub").as_deref(), Some("1.4.0"));
 
     let notifications = Arc::new(AtomicUsize::new(0));
     let n_cb = Arc::clone(&notifications);
@@ -79,7 +80,7 @@ fn data_bus_zero_wake_persistence_noop_epoch_and_caps() {
     );
     assert!(
         store
-            .read_for_peer("ext.pub", "private_note", None, None)
+            .read_exposed("ext.pub", "private_note", None, None)
             .is_err()
     );
 
@@ -106,14 +107,14 @@ fn data_bus_zero_wake_persistence_noop_epoch_and_caps() {
     );
     assert_eq!(
         store
-            .read_for_peer("ext.pub", "score", Some("steam:1"), None)
+            .read_exposed("ext.pub", "score", Some("steam:1"), None)
             .unwrap(),
         json!(88)
     );
     let too_many: Vec<String> = (0..501).map(|i| format!("steam:{i}")).collect();
     assert!(
         store
-            .read_for_peer("ext.pub", "score", None, Some(&too_many))
+            .read_exposed("ext.pub", "score", None, Some(&too_many))
             .is_err()
     );
 
@@ -125,14 +126,14 @@ fn data_bus_zero_wake_persistence_noop_epoch_and_caps() {
     );
     assert_eq!(
         store
-            .read_for_peer("ext.pub", "featured", None, None)
+            .read_exposed("ext.pub", "featured", None, None)
             .unwrap(),
         json!(["steam:1"])
     );
 
     // Fresh PublishedDataStore hydrates `sync: true` keys from disk with zero workers!
     let reloaded = PublishedDataStore::new(layout);
-    reloaded.register_specs("ext.pub", &specs);
+    reloaded.register_specs("ext.pub", "1.4.0", &specs);
     assert_eq!(
         reloaded.read_global("ext.pub", "summary"),
         Some(json!("ready"))
@@ -167,4 +168,6 @@ fn semver_peer_spec_matching() {
         Some("1.9.3")
     ));
     assert!(permits_peer_spec(&["ext.a".into()], "ext.a", Some("3.0.0")));
+    assert!(!permits_peer_spec(&["ext.a@^1.2".into()], "ext.a", None));
+    assert!(permits_peer_spec(&["ext.a".into()], "ext.a", None));
 }

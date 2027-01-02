@@ -22,7 +22,6 @@ use super::{ExtensionScopes, safe_text};
 pub const MAX_UNDO_ENTRIES: usize = 10;
 pub const MAX_BATCH_ITEMS: usize = 500;
 
-/// Pre-mutation state of a single game for exact rollback.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct GameUndoSnapshot {
     pub favourite: bool,
@@ -37,7 +36,6 @@ pub(crate) struct GameUndoSnapshot {
     pub added_note_ids: Vec<String>,
 }
 
-/// Typed rollback payloads persisted in `ExtensionUndoLedger`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum UndoKind {
@@ -88,7 +86,6 @@ struct LedgerFile {
     entries: Vec<UndoEntry>,
 }
 
-/// Persistent per-extension undo stack capped at [`MAX_UNDO_ENTRIES`] (10).
 pub(crate) struct ExtensionUndoLedger;
 
 impl ExtensionUndoLedger {
@@ -118,19 +115,12 @@ impl ExtensionUndoLedger {
     }
 
     pub fn list(ext_id: &str) -> Result<Vec<Value>> {
-        let path = Self::path(ext_id);
-        let ledger: LedgerFile = json_store::read(&path)?.unwrap_or_default();
+        let ledger: LedgerFile = json_store::read(&Self::path(ext_id))?.unwrap_or_default();
         Ok(ledger
             .entries
             .into_iter()
             .rev()
-            .map(|e| {
-                json!({
-                    "id": e.id,
-                    "label": e.label,
-                    "created_at_unix": e.created_at_unix,
-                })
-            })
+            .map(|e| json!({ "id": e.id, "label": e.label, "created_at_unix": e.created_at_unix }))
             .collect())
     }
 
@@ -138,11 +128,11 @@ impl ExtensionUndoLedger {
         let path = Self::path(ext_id);
         let mut ledger: LedgerFile = json_store::read(&path)?.unwrap_or_default();
         let entry = match undo_id {
-            Some(target) => ledger
+            Some(t) => ledger
                 .entries
                 .iter()
-                .position(|e| e.id == target)
-                .map(|ix| ledger.entries.remove(ix)),
+                .position(|e| e.id == t)
+                .map(|i| ledger.entries.remove(i)),
             None => ledger.entries.pop(),
         };
         if entry.is_some() {
@@ -210,212 +200,196 @@ struct LinkInput {
 
 fn validate_batch_items(
     items: &[BatchItem],
-    snapshot: &UserData,
+    snap: &UserData,
     lib: &LibrarySnapshot,
-    scopes: &ExtensionScopes,
+    s: &ExtensionScopes,
 ) -> Result<()> {
-    for item in items {
-        let (runner_id, app) = item.key.split_once(':').context("invalid game key")?;
-        let runner = Runner::from_id(runner_id).context("invalid runner")?;
-        let id = GameId::new(runner, app);
-        let _game = lib
-            .entry_of(&id)
+    for it in items {
+        let id = parse_game_id(&it.key)?;
+        lib.entry_of(&id)
             .filter(|g| {
-                g.key_str().as_str() == item.key
-                    && visible_with_scopes(g, snapshot, scopes, lib.hidden_locked)
+                g.key_str().as_str() == it.key && visible_with_scopes(g, snap, s, lib.hidden_locked)
             })
             .context("unavailable game")?;
-        if item.status.is_some() {
-            ensure!(scopes.write_status, "missing library.write.status");
-        }
-        if !item.add_categories.is_empty() || !item.remove_categories.is_empty() {
-            ensure!(scopes.write_categories, "missing library.write.categories");
-            for name in item.add_categories.iter().chain(&item.remove_categories) {
-                ensure!(valid_cat_name(name), "invalid category name");
+        ensure!(
+            it.status.is_none() || s.write_status,
+            "missing library.write.status"
+        );
+        if !it.add_categories.is_empty() || !it.remove_categories.is_empty() {
+            ensure!(s.write_categories, "missing library.write.categories");
+            for c in it.add_categories.iter().chain(&it.remove_categories) {
+                ensure!(valid_cat_name(c), "invalid category name");
             }
         }
-        if item.favourite.is_some() {
-            ensure!(scopes.write_favourite, "missing library.write.favourite");
+        ensure!(
+            it.favourite.is_none() || s.write_favourite,
+            "missing library.write.favourite"
+        );
+        if let Some(r) = it.rating {
+            ensure!(s.write_rating, "missing library.write.rating");
+            ensure!(r <= crate::userdata::MAX_RATING, "invalid rating");
         }
-        if let Some(stars) = item.rating {
-            ensure!(scopes.write_rating, "missing library.write.rating");
-            ensure!(stars <= crate::userdata::MAX_RATING, "invalid rating");
+        if it.hidden.is_some() {
+            ensure!(s.write_hidden, "missing library.write.hidden");
+            ensure!(!lib.hidden_locked, "hidden library is PIN-locked");
         }
-        if item.hidden.is_some() {
-            ensure!(scopes.write_hidden, "missing library.write.hidden");
+        ensure!(
+            (it.left_off.is_none() && it.note.is_none()) || s.write_notes,
+            "missing library.write.notes"
+        );
+        if let Some(m) = &it.metadata {
+            ensure!(s.write_metadata, "missing library.write.metadata");
             ensure!(
-                !lib.hidden_locked,
-                "cannot modify hidden games while hidden library is PIN-locked"
+                m.critic_score.flatten().is_none_or(|v| v <= 100),
+                "critic_score must be 0..=100"
             );
-        }
-        if item.left_off.is_some() || item.note.is_some() {
-            ensure!(scopes.write_notes, "missing library.write.notes");
-        }
-        if let Some(meta) = &item.metadata {
-            ensure!(scopes.write_metadata, "missing library.write.metadata");
-            if let Some(Some(score)) = meta.critic_score {
-                ensure!(score <= 100, "critic_score must be 0..=100");
-            }
         }
     }
     Ok(())
 }
 
-struct BatchApplyState<'a> {
+struct BatchState<'a> {
     now: &'a str,
     today: chrono::NaiveDate,
-    created_categories: &'a mut Vec<String>,
-    changed_fields: &'a mut BTreeSet<&'static str>,
-    status_changes: &'a mut Vec<Value>,
+    created_cats: &'a mut Vec<String>,
+    fields: &'a mut BTreeSet<&'static str>,
+    statuses: &'a mut Vec<Value>,
 }
 
-fn apply_single_batch_item(
+fn apply_item(
     data: &mut UserData,
-    item: &BatchItem,
+    it: &BatchItem,
     snap: &mut GameUndoSnapshot,
-    st: &mut BatchApplyState<'_>,
+    st: &mut BatchState<'_>,
 ) -> bool {
-    let key = &item.key;
-    let mut item_changed = false;
+    let k = &it.key;
+    let mut hit = false;
+    let mut mark = |f: &'static str, ok: bool| {
+        if ok {
+            hit = true;
+            st.fields.insert(f);
+        }
+    };
 
-    if let Some(fav) = item.favourite {
-        let c = if fav {
-            data.favourites.insert(key.clone())
-        } else {
-            data.favourites.remove(key)
-        };
-        if c {
-            item_changed = true;
-            st.changed_fields.insert("favourite");
-        }
+    if let Some(fav) = it.favourite {
+        mark(
+            "favourite",
+            if fav {
+                data.favourites.insert(k.clone())
+            } else {
+                data.favourites.remove(k)
+            },
+        );
     }
-    if let Some(stars) = item.rating {
-        let c = if stars == 0 {
-            data.ratings.remove(key).is_some()
-        } else {
-            data.ratings.insert(key.clone(), stars) != Some(stars)
-        };
-        if c {
-            item_changed = true;
-            st.changed_fields.insert("rating");
-        }
+    if let Some(r) = it.rating {
+        mark(
+            "rating",
+            if r == 0 {
+                data.ratings.remove(k).is_some()
+            } else {
+                data.ratings.insert(k.clone(), r) != Some(r)
+            },
+        );
     }
-    if let Some(hid) = item.hidden {
-        let c = if hid {
-            data.hidden.insert(key.clone())
-        } else {
-            data.hidden.remove(key)
-        };
-        if c {
-            item_changed = true;
-            st.changed_fields.insert("hidden");
-        }
+    if let Some(hid) = it.hidden {
+        mark(
+            "hidden",
+            if hid {
+                data.hidden.insert(k.clone())
+            } else {
+                data.hidden.remove(k)
+            },
+        );
     }
-    if let Some(next_status) = item.status {
-        let prev = data.play_status.get(key).map(|r| r.status);
-        if prev != next_status {
-            match next_status {
-                Some(status) => {
+    if let Some(next) = it.status {
+        let prev = data.play_status.get(k).map(|r| r.status);
+        if prev != next {
+            match next {
+                Some(s) => {
                     data.play_status.insert(
-                        key.clone(),
+                        k.clone(),
                         PlayStatusRecord {
-                            status,
+                            status: s,
                             since: st.now.to_owned(),
                         },
                     );
                 }
                 None => {
-                    data.play_status.remove(key);
+                    data.play_status.remove(k);
                 }
             }
-            let hist = data.status_history.entry(key.clone()).or_default();
             record_status(
-                hist,
+                data.status_history.entry(k.clone()).or_default(),
                 StatusChange {
                     at: st.now.to_owned(),
-                    status: next_status,
+                    status: next,
                 },
             );
-            item_changed = true;
-            st.changed_fields.insert("status");
-            st.status_changes
-                .push(json!({ "key": key, "from": prev, "to": next_status }));
+            st.statuses
+                .push(json!({ "key": k, "from": prev, "to": next }));
+            mark("status", true);
         }
     }
-    for cat in &item.add_categories {
+    for cat in &it.add_categories {
         if !data.categories.contains_key(cat) && data.categories.len() < 256 {
-            st.created_categories.push(cat.clone());
+            st.created_cats.push(cat.clone());
         }
-        if data
-            .categories
-            .entry(cat.clone())
-            .or_default()
-            .insert(key.clone())
-        {
-            item_changed = true;
-            st.changed_fields.insert("categories");
-        }
+        mark(
+            "categories",
+            data.categories
+                .entry(cat.clone())
+                .or_default()
+                .insert(k.clone()),
+        );
     }
-    for cat in &item.remove_categories {
-        if data
-            .categories
-            .get_mut(cat)
-            .is_some_and(|set| set.remove(key))
-        {
-            item_changed = true;
-            st.changed_fields.insert("categories");
-        }
+    for cat in &it.remove_categories {
+        mark(
+            "categories",
+            data.categories.get_mut(cat).is_some_and(|s| s.remove(k)),
+        );
     }
-    if let Some(lo) = &item.left_off {
-        let next = lo.as_deref().and_then(|t| LeftOff::new(t, st.now));
-        let c = match next {
-            Some(v) => data.left_off.insert(key.clone(), v).is_none(),
-            None => data.left_off.remove(key).is_some(),
+    if let Some(lo) = &it.left_off {
+        let c = match lo.as_deref().and_then(|t| LeftOff::new(t, st.now)) {
+            Some(v) => data.left_off.insert(k.clone(), v).is_none(),
+            None => data.left_off.remove(k).is_some(),
         };
-        if c {
-            item_changed = true;
-            st.changed_fields.insert("notes");
-        }
+        mark("notes", c);
     }
-    if let Some(note_text) = &item.note {
-        let cleaned = safe_text(note_text, 4_000);
+    if let Some(txt) = &it.note {
+        let cleaned = safe_text(txt, 4_000);
         if !cleaned.is_empty() {
-            let note_id = crate::journal::new_id();
-            let entry = JournalEntry {
-                id: note_id.clone(),
-                text: cleaned,
-                updated: st.now.to_owned(),
-                ..Default::default()
-            };
+            let nid = crate::journal::new_id();
             data.journal
-                .entry(key.clone())
+                .entry(k.clone())
                 .or_default()
                 .entry(st.today)
                 .or_default()
-                .push(entry);
-            snap.added_note_ids.push(note_id);
-            item_changed = true;
-            st.changed_fields.insert("notes");
+                .push(JournalEntry {
+                    id: nid.clone(),
+                    text: cleaned,
+                    updated: st.now.to_owned(),
+                    ..Default::default()
+                });
+            snap.added_note_ids.push(nid);
+            mark("notes", true);
         }
     }
-    if let Some(meta) = &item.metadata {
-        let mut ov = data.overrides.get(key).cloned().unwrap_or_default();
-        let before_ov = ov.clone();
+    if let Some(meta) = &it.metadata {
+        let mut ov = data.overrides.get(k).cloned().unwrap_or_default();
+        let before = ov.clone();
         apply_metadata_patch(&mut ov, meta);
-        if ov != before_ov {
+        if ov != before {
             if ov.is_empty() {
-                data.overrides.remove(key);
+                data.overrides.remove(k);
             } else {
-                data.overrides.insert(key.clone(), ov);
+                data.overrides.insert(k.clone(), ov);
             }
-            item_changed = true;
-            st.changed_fields.insert("metadata");
+            mark("metadata", true);
         }
     }
-    item_changed
+    hit
 }
 
-/// Apply a scoped batch edit, record an atomic undo entry, and return changed metadata.
 pub(crate) fn apply_batch(
     userdata: &UserDataService,
     lib: &LibrarySnapshot,
@@ -428,245 +402,198 @@ pub(crate) fn apply_batch(
         (1..=MAX_BATCH_ITEMS).contains(&req.items.len()),
         "apply_batch requires 1..={MAX_BATCH_ITEMS} items"
     );
+    validate_batch_items(&req.items, &userdata.snapshot(), lib, scopes)?;
 
-    let snapshot = userdata.snapshot();
-    validate_batch_items(&req.items, &snapshot, lib, scopes)?;
-
-    let now = util::now_rfc3339();
-    let today = chrono::Utc::now().date_naive();
-    let mut before_map: BTreeMap<String, GameUndoSnapshot> = BTreeMap::new();
-    let mut created_categories: Vec<String> = Vec::new();
-    let mut touched_keys: BTreeSet<String> = BTreeSet::new();
-    let mut changed_fields: BTreeSet<&'static str> = BTreeSet::new();
-    let mut status_changes: Vec<Value> = Vec::new();
-    let mut any_changed = false;
+    let (now, today) = (util::now_rfc3339(), chrono::Utc::now().date_naive());
+    let (mut before, mut created_cats, mut touched, mut fields, mut statuses) = (
+        BTreeMap::new(),
+        Vec::new(),
+        BTreeSet::new(),
+        BTreeSet::new(),
+        Vec::new(),
+    );
 
     userdata.update_if(None, |data| {
-        let mut st = BatchApplyState {
+        let mut st = BatchState {
             now: &now,
             today,
-            created_categories: &mut created_categories,
-            changed_fields: &mut changed_fields,
-            status_changes: &mut status_changes,
+            created_cats: &mut created_cats,
+            fields: &mut fields,
+            statuses: &mut statuses,
         };
         for item in &req.items {
-            let snap = before_map
+            let snap = before
                 .entry(item.key.clone())
-                .or_insert_with(|| capture_game_snapshot(data, &item.key));
-            if apply_single_batch_item(data, item, snap, &mut st) {
-                any_changed = true;
-                touched_keys.insert(item.key.clone());
+                .or_insert_with(|| capture_snapshot(data, &item.key));
+            if apply_item(data, item, snap, &mut st) {
+                touched.insert(item.key.clone());
             }
         }
-        any_changed
+        !touched.is_empty()
     });
 
-    let undo_id = if any_changed {
-        before_map.retain(|k, _| touched_keys.contains(k));
-        let label = req
-            .label
-            .unwrap_or_else(|| format!("Batch edit ({} games)", touched_keys.len()));
-        Some(ExtensionUndoLedger::push(
-            ext_id,
-            label,
-            UndoKind::BatchEdit {
-                before: before_map,
-                created_categories,
-            },
-        )?)
-    } else {
-        None
-    };
+    let undo_id = (!touched.is_empty())
+        .then(|| {
+            before.retain(|k, _| touched.contains(k));
+            let label = req
+                .label
+                .unwrap_or_else(|| format!("Batch edit ({} games)", touched.len()));
+            ExtensionUndoLedger::push(
+                ext_id,
+                label,
+                UndoKind::BatchEdit {
+                    before,
+                    created_categories: created_cats,
+                },
+            )
+        })
+        .transpose()?;
 
     Ok(json!({
-        "changed": touched_keys.len(),
+        "changed": touched.len(),
         "undo_id": undo_id,
-        "touched_keys": touched_keys.into_iter().collect::<Vec<_>>(),
-        "changed_fields": changed_fields.into_iter().collect::<Vec<_>>(),
-        "status_changes": status_changes,
+        "touched_keys": touched.into_iter().collect::<Vec<_>>(),
+        "changed_fields": fields.into_iter().collect::<Vec<_>>(),
+        "status_changes": statuses,
     }))
 }
 
-/// Undo a previously recorded operation from `ext_id`'s [`ExtensionUndoLedger`].
 pub(crate) fn undo(userdata: &UserDataService, ext_id: &str, params: Value) -> Result<Value> {
-    let undo_id = params.get("undo_id").and_then(Value::as_str);
-    let Some(entry) = ExtensionUndoLedger::pop(ext_id, undo_id)? else {
+    let Some(entry) =
+        ExtensionUndoLedger::pop(ext_id, params.get("undo_id").and_then(Value::as_str))?
+    else {
         return Ok(json!({ "undone": false }));
     };
-    let label = entry.label.clone();
-    let entry_id = entry.id.clone();
-
+    let (entry_id, label) = (entry.id, entry.label);
     match entry.kind {
         UndoKind::BatchEdit {
             before,
             created_categories,
-        } => {
-            userdata.update(None, |data| {
-                for (key, snap) in before {
-                    restore_game_snapshot(data, &key, snap);
+        } => userdata.update(None, |d| {
+            for (k, snap) in before {
+                restore_snapshot(d, &k, snap);
+            }
+            for c in created_categories {
+                if d.categories.get(&c).is_some_and(BTreeSet::is_empty) {
+                    d.categories.remove(&c);
                 }
-                for cat in created_categories {
-                    if data.categories.get(&cat).is_some_and(BTreeSet::is_empty) {
-                        data.categories.remove(&cat);
-                    }
-                }
-            });
-        }
-        UndoKind::CategoryCreate { name } => {
-            userdata.update(None, |data| {
-                data.categories.remove(&name);
-                data.category_looks.remove(&name);
-            });
-        }
-        UndoKind::CategoryRename { from, to } => {
-            userdata.update(None, |data| {
-                if let Some(members) = data.categories.remove(&to) {
-                    data.categories.insert(from.clone(), members);
-                }
-                if let Some(look) = data.category_looks.remove(&to) {
-                    data.category_looks.insert(from, look);
-                }
-            });
-        }
+            }
+        }),
+        UndoKind::CategoryCreate { name } => userdata.update(None, |d| {
+            d.categories.remove(&name);
+            d.category_looks.remove(&name);
+        }),
+        UndoKind::CategoryRename { from, to } => userdata.update(None, |d| {
+            if let Some(m) = d.categories.remove(&to) {
+                d.categories.insert(from.clone(), m);
+            }
+            if let Some(l) = d.category_looks.remove(&to) {
+                d.category_looks.insert(from, l);
+            }
+        }),
         UndoKind::CategoryDelete {
             name,
             members,
             look,
-        } => {
-            userdata.update(None, |data| {
-                data.categories.insert(name.clone(), members);
-                if let Some(l) = look {
-                    data.category_looks.insert(name, l);
-                }
-            });
-        }
-        UndoKind::SmartCategoryCreate { id } => {
-            userdata.update(None, |data| {
-                data.smart_categories.remove(&id);
-            });
-        }
-        UndoKind::SmartCategoryDelete { id, category } => {
-            userdata.update(None, |data| {
-                data.smart_categories.insert(id, category);
-            });
-        }
+        } => userdata.update(None, |d| {
+            d.categories.insert(name.clone(), members);
+            if let Some(l) = look {
+                d.category_looks.insert(name, l);
+            }
+        }),
+        UndoKind::SmartCategoryCreate { id } => userdata.update(None, |d| {
+            d.smart_categories.remove(&id);
+        }),
+        UndoKind::SmartCategoryDelete { id, category } => userdata.update(None, |d| {
+            d.smart_categories.insert(id, category);
+        }),
         UndoKind::SessionsImport {
             manual_ids,
             playtime_before,
         } => {
-            let remove_set: BTreeSet<String> = manual_ids.into_iter().collect();
+            let drop_set: BTreeSet<String> = manual_ids.into_iter().collect();
             let mut all = crate::sessions::read_all();
             all.retain(|s| {
                 s.manual_id
                     .as_deref()
-                    .is_none_or(|id| !remove_set.contains(id))
+                    .is_none_or(|id| !drop_set.contains(id))
             });
             crate::sessions::replace_all(&all)?;
-            userdata.update(None, |data| {
-                for (key, prev) in playtime_before {
-                    match prev {
-                        Some(rec) => {
-                            data.playtime.insert(key, rec);
-                        }
-                        None => {
-                            data.playtime.remove(&key);
-                        }
-                    }
+            userdata.update(None, |d| {
+                for (k, p) in playtime_before {
+                    set_opt(&mut d.playtime, k, p);
                 }
             });
         }
         UndoKind::AchievementsSet { before } => {
-            super::live_achievements::restore_ext_sets(ext_id, before)?;
+            super::live_achievements::restore_ext_sets(ext_id, before)?
         }
     }
-
-    Ok(json!({
-        "undone": true,
-        "id": entry_id,
-        "label": label,
-    }))
+    Ok(json!({ "undone": true, "id": entry_id, "label": label }))
 }
 
-fn capture_game_snapshot(data: &UserData, key: &str) -> GameUndoSnapshot {
+fn set_opt<V>(map: &mut BTreeMap<String, V>, key: String, val: Option<V>) {
+    match val {
+        Some(v) => {
+            map.insert(key, v);
+        }
+        None => {
+            map.remove(&key);
+        }
+    }
+}
+
+fn capture_snapshot(d: &UserData, k: &str) -> GameUndoSnapshot {
     GameUndoSnapshot {
-        favourite: data.favourites.contains(key),
-        hidden: data.hidden.contains(key),
-        rating: data.ratings.get(key).copied(),
-        play_status: data.play_status.get(key).cloned(),
-        status_history: data.status_history.get(key).cloned().unwrap_or_default(),
-        categories: data
+        favourite: d.favourites.contains(k),
+        hidden: d.hidden.contains(k),
+        rating: d.ratings.get(k).copied(),
+        play_status: d.play_status.get(k).cloned(),
+        status_history: d.status_history.get(k).cloned().unwrap_or_default(),
+        categories: d
             .categories
             .iter()
-            .filter(|(_, m)| m.contains(key))
+            .filter(|(_, m)| m.contains(k))
             .map(|(n, _)| n.clone())
             .collect(),
-        overrides: data.overrides.get(key).cloned(),
-        left_off: data.left_off.get(key).cloned(),
+        overrides: d.overrides.get(k).cloned(),
+        left_off: d.left_off.get(k).cloned(),
         added_note_ids: Vec::new(),
     }
 }
 
-fn restore_game_snapshot(data: &mut UserData, key: &str, snap: GameUndoSnapshot) {
-    if snap.favourite {
-        data.favourites.insert(key.to_owned());
+fn restore_snapshot(d: &mut UserData, k: &str, s: GameUndoSnapshot) {
+    if s.favourite {
+        d.favourites.insert(k.to_owned());
     } else {
-        data.favourites.remove(key);
+        d.favourites.remove(k);
     }
-    if snap.hidden {
-        data.hidden.insert(key.to_owned());
+    if s.hidden {
+        d.hidden.insert(k.to_owned());
     } else {
-        data.hidden.remove(key);
+        d.hidden.remove(k);
     }
-    match snap.rating {
-        Some(r) => {
-            data.ratings.insert(key.to_owned(), r);
-        }
-        None => {
-            data.ratings.remove(key);
-        }
-    }
-    match snap.play_status {
-        Some(ps) => {
-            data.play_status.insert(key.to_owned(), ps);
-        }
-        None => {
-            data.play_status.remove(key);
-        }
-    }
-    if snap.status_history.is_empty() {
-        data.status_history.remove(key);
-    } else {
-        data.status_history
-            .insert(key.to_owned(), snap.status_history);
-    }
-    let desired: BTreeSet<&str> = snap.categories.iter().map(String::as_str).collect();
-    for (name, members) in &mut data.categories {
-        if desired.contains(name.as_str()) {
-            members.insert(key.to_owned());
+    set_opt(&mut d.ratings, k.to_owned(), s.rating);
+    set_opt(&mut d.play_status, k.to_owned(), s.play_status);
+    set_opt(
+        &mut d.status_history,
+        k.to_owned(),
+        (!s.status_history.is_empty()).then_some(s.status_history),
+    );
+    let want: BTreeSet<&str> = s.categories.iter().map(String::as_str).collect();
+    for (name, members) in &mut d.categories {
+        if want.contains(name.as_str()) {
+            members.insert(k.to_owned());
         } else {
-            members.remove(key);
+            members.remove(k);
         }
     }
-    match snap.overrides {
-        Some(ov) => {
-            data.overrides.insert(key.to_owned(), ov);
-        }
-        None => {
-            data.overrides.remove(key);
-        }
-    }
-    match snap.left_off {
-        Some(lo) => {
-            data.left_off.insert(key.to_owned(), lo);
-        }
-        None => {
-            data.left_off.remove(key);
-        }
-    }
-    if !snap.added_note_ids.is_empty()
-        && let Some(days) = data.journal.get_mut(key)
+    set_opt(&mut d.overrides, k.to_owned(), s.overrides);
+    set_opt(&mut d.left_off, k.to_owned(), s.left_off);
+    if !s.added_note_ids.is_empty()
+        && let Some(days) = d.journal.get_mut(k)
     {
-        let drop_ids: BTreeSet<&str> = snap.added_note_ids.iter().map(String::as_str).collect();
+        let drop_ids: BTreeSet<&str> = s.added_note_ids.iter().map(String::as_str).collect();
         for list in days.values_mut() {
             list.retain(|e| !drop_ids.contains(e.id.as_str()));
         }
@@ -675,14 +602,14 @@ fn restore_game_snapshot(data: &mut UserData, key: &str, snap: GameUndoSnapshot)
 }
 
 fn apply_metadata_patch(ov: &mut GameOverrides, m: &MetadataPatch) {
-    let opt_str = |v: &Option<String>, cap: usize| {
+    let os = |v: &Option<String>, cap: usize| {
         v.as_deref()
             .map(|s| safe_text(s, cap))
             .filter(|s| !s.is_empty())
     };
-    let opt_vec = |v: &Option<Vec<String>>, cap: usize| {
-        v.as_ref().map(|list| {
-            list.iter()
+    let ov_vec = |v: &Option<Vec<String>>, cap: usize| {
+        v.as_ref().map(|l| {
+            l.iter()
                 .map(|s| safe_text(s, 64))
                 .filter(|s| !s.is_empty())
                 .take(cap)
@@ -690,37 +617,37 @@ fn apply_metadata_patch(ov: &mut GameOverrides, m: &MetadataPatch) {
         })
     };
     if let Some(v) = &m.title {
-        ov.title = opt_str(v, 240);
+        ov.title = os(v, 240);
     }
     if let Some(v) = &m.sort_title {
-        ov.sort_title = opt_str(v, 240);
+        ov.sort_title = os(v, 240);
     }
     if let Some(v) = &m.description {
-        ov.description = opt_str(v, 4_000);
+        ov.description = os(v, 4_000);
     }
     if let Some(v) = &m.developer {
-        ov.developer = opt_str(v, 160);
+        ov.developer = os(v, 160);
     }
     if let Some(v) = &m.publisher {
-        ov.publisher = opt_str(v, 160);
+        ov.publisher = os(v, 160);
     }
     if let Some(v) = &m.genres {
-        ov.genres = opt_vec(v, 16);
+        ov.genres = ov_vec(v, 16);
     }
     if let Some(v) = &m.release_date {
-        ov.release_date = opt_str(v, 32);
+        ov.release_date = os(v, 32);
     }
     if let Some(v) = &m.series {
-        ov.series = opt_str(v, 160);
+        ov.series = os(v, 160);
     }
     if let Some(v) = &m.themes {
-        ov.themes = opt_vec(v, 16);
+        ov.themes = ov_vec(v, 16);
     }
     if let Some(v) = &m.critic_score {
         ov.critic_score = *v;
     }
     if let Some(v) = &m.age_ratings {
-        ov.age_ratings = opt_vec(v, 8);
+        ov.age_ratings = ov_vec(v, 8);
     }
     if let Some(links) = &m.links {
         ov.links = links
@@ -744,7 +671,7 @@ pub(crate) fn valid_cat_name(name: &str) -> bool {
 pub(crate) fn parse_game_id(key: &str) -> Result<GameId> {
     let (runner, app) = key.split_once(':').context("invalid game key")?;
     let Some(r) = Runner::from_id(runner) else {
-        bail!("invalid runner '{runner}'");
+        bail!("invalid runner '{runner}'")
     };
     Ok(GameId::new(r, app))
 }

@@ -164,30 +164,26 @@ impl KvStore {
         validate_key(game_key)?;
         validate_key(k)?;
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        conn.query_row(
-            "SELECT v FROM game_kv WHERE game_key = ?1 AND k = ?2",
-            params![game_key, k],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .context("read host.storage.game entry")
+        self.get_or_open(&mut conns, worker)?
+            .query_row(
+                "SELECT v FROM game_kv WHERE game_key = ?1 AND k = ?2",
+                params![game_key, k],
+                |r| r.get(0),
+            )
+            .optional()
+            .context("read host.storage.game")
     }
 
     pub fn game_set(&self, worker: &WorkerKey, game_key: &str, k: &str, v: &str) -> Result<()> {
         validate_key(game_key)?;
         validate_key(k)?;
         if v.len() > MAX_KV_VALUE_BYTES {
-            bail!("host.storage.game value exceeds {MAX_KV_VALUE_BYTES} byte limit");
+            bail!("host.storage.game value exceeds {MAX_KV_VALUE_BYTES} bytes");
         }
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        conn.execute(
-            "INSERT INTO game_kv (game_key, k, v) VALUES (?1, ?2, ?3) \
-             ON CONFLICT(game_key, k) DO UPDATE SET v = excluded.v",
-            params![game_key, k, v],
-        )
-        .context("write host.storage.game entry")?;
+        self.get_or_open(&mut conns, worker)?
+            .execute("INSERT INTO game_kv (game_key, k, v) VALUES (?1, ?2, ?3) ON CONFLICT(game_key, k) DO UPDATE SET v = excluded.v", params![game_key, k, v])
+            .context("write host.storage.game")?;
         Ok(())
     }
 
@@ -195,14 +191,14 @@ impl KvStore {
         validate_key(game_key)?;
         validate_key(k)?;
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        let rows = conn
+        Ok(self
+            .get_or_open(&mut conns, worker)?
             .execute(
                 "DELETE FROM game_kv WHERE game_key = ?1 AND k = ?2",
                 params![game_key, k],
             )
-            .context("delete host.storage.game entry")?;
-        Ok(rows > 0)
+            .context("delete host.storage.game")?
+            > 0)
     }
 
     pub fn game_list(
@@ -213,24 +209,17 @@ impl KvStore {
     ) -> Result<Vec<String>> {
         validate_key(game_key)?;
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        let mut stmt = conn
-            .prepare("SELECT k FROM game_kv WHERE game_key = ?1 ORDER BY k ASC")
-            .context("prepare host.storage.game list query")?;
-        let rows = stmt
-            .query_map(params![game_key], |row| row.get::<_, String>(0))
-            .context("query host.storage.game keys")?;
+        let mut stmt = self
+            .get_or_open(&mut conns, worker)?
+            .prepare("SELECT k FROM game_kv WHERE game_key = ?1 ORDER BY k ASC")?;
         let mut out = Vec::new();
-        for row in rows {
-            let key = row.context("decode host.storage.game key")?;
-            if let Some(p) = prefix
-                && !key.starts_with(p)
-            {
-                continue;
-            }
-            out.push(key);
-            if out.len() >= MAX_KV_LIST_KEYS {
-                break;
+        for row in stmt.query_map(params![game_key], |r| r.get::<_, String>(0))? {
+            let k = row?;
+            if prefix.is_none_or(|p| k.starts_with(p)) {
+                out.push(k);
+                if out.len() >= MAX_KV_LIST_KEYS {
+                    break;
+                }
             }
         }
         Ok(out)
@@ -239,53 +228,45 @@ impl KvStore {
     pub fn id_get(&self, worker: &WorkerKey, game_key: &str) -> Result<Option<String>> {
         validate_key(game_key)?;
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        conn.query_row(
-            "SELECT ext_id FROM ext_ids WHERE game_key = ?1",
-            params![game_key],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .context("read host.ids entry")
+        self.get_or_open(&mut conns, worker)?
+            .query_row(
+                "SELECT ext_id FROM ext_ids WHERE game_key = ?1",
+                params![game_key],
+                |r| r.get(0),
+            )
+            .optional()
+            .context("read host.ids")
     }
 
     pub fn id_set(&self, worker: &WorkerKey, game_key: &str, external_id: &str) -> Result<()> {
         validate_key(game_key)?;
         validate_key(external_id)?;
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        conn.execute(
-            "INSERT INTO ext_ids (game_key, ext_id) VALUES (?1, ?2) \
-             ON CONFLICT(game_key) DO UPDATE SET ext_id = excluded.ext_id",
-            params![game_key, external_id],
-        )
-        .context("write host.ids entry")?;
+        self.get_or_open(&mut conns, worker)?
+            .execute("INSERT INTO ext_ids (game_key, ext_id) VALUES (?1, ?2) ON CONFLICT(game_key) DO UPDATE SET ext_id = excluded.ext_id", params![game_key, external_id])
+            .context("write host.ids")?;
         Ok(())
     }
 
     pub fn id_delete(&self, worker: &WorkerKey, game_key: &str) -> Result<bool> {
         validate_key(game_key)?;
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        let rows = conn
+        Ok(self
+            .get_or_open(&mut conns, worker)?
             .execute("DELETE FROM ext_ids WHERE game_key = ?1", params![game_key])
-            .context("delete host.ids entry")?;
-        Ok(rows > 0)
+            .context("delete host.ids")?
+            > 0)
     }
 
     pub fn id_find(&self, worker: &WorkerKey, external_id: &str) -> Result<Vec<String>> {
         validate_key(external_id)?;
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        let mut stmt = conn
-            .prepare("SELECT game_key FROM ext_ids WHERE ext_id = ?1 ORDER BY game_key ASC")
-            .context("prepare host.ids find query")?;
-        let rows = stmt
-            .query_map(params![external_id], |row| row.get::<_, String>(0))
-            .context("query host.ids find")?;
+        let mut stmt = self
+            .get_or_open(&mut conns, worker)?
+            .prepare("SELECT game_key FROM ext_ids WHERE ext_id = ?1 ORDER BY game_key ASC")?;
         let mut out = Vec::new();
-        for row in rows {
-            out.push(row.context("decode host.ids game_key")?);
+        for row in stmt.query_map(params![external_id], |r| r.get::<_, String>(0))? {
+            out.push(row?);
             if out.len() >= MAX_KV_LIST_KEYS {
                 break;
             }
@@ -295,18 +276,12 @@ impl KvStore {
 
     pub fn id_list(&self, worker: &WorkerKey) -> Result<Vec<(String, String)>> {
         let mut conns = self.conns.lock();
-        let conn = self.get_or_open(&mut conns, worker)?;
-        let mut stmt = conn
-            .prepare("SELECT game_key, ext_id FROM ext_ids ORDER BY game_key ASC")
-            .context("prepare host.ids list query")?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .context("query host.ids list")?;
+        let mut stmt = self
+            .get_or_open(&mut conns, worker)?
+            .prepare("SELECT game_key, ext_id FROM ext_ids ORDER BY game_key ASC")?;
         let mut out = Vec::new();
-        for row in rows {
-            out.push(row.context("decode host.ids pair")?);
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            out.push(row?);
             if out.len() >= MAX_KV_LIST_KEYS {
                 break;
             }

@@ -14,9 +14,14 @@ impl super::ExtHostManager {
         let Some(manifest) = self.registered_manifest(&ctx.key) else {
             return false;
         };
+        let eff = |base: &ExtensionPermissions| {
+            self.host_capabilities()
+                .map_or_else(|| base.clone(), |c| c.effective_permissions(id, base))
+        };
+        let eff_manifest = eff(&manifest.permissions);
         if manifest.version != ctx.manifest.version
             || manifest.id != *id
-            || !crate::host_api::library::authorized(&manifest.permissions, method)
+            || !crate::host_api::library::authorized(&eff_manifest, method)
         {
             return false;
         }
@@ -30,7 +35,10 @@ impl super::ExtHostManager {
             store.ensure_allowed(id, &manifest.version).is_ok()
                 && store.read_grant(id).ok().flatten().is_some_and(|g| {
                     g.check_manifest(&manifest).is_ok()
-                        && crate::host_api::library::authorized(&g.granted_permissions, method)
+                        && crate::host_api::library::authorized(
+                            &eff(&g.granted_permissions),
+                            method,
+                        )
                 })
         })
     }

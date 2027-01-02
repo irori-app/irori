@@ -33,6 +33,7 @@ pub(super) struct ScheduleEntry {
     pub(super) next_playing: Option<Instant>,
 }
 
+#[derive(Default)]
 pub(super) struct SchedulerState {
     pub(super) entries: BTreeMap<String, ScheduleEntry>,
     pub(super) running_games: BTreeSet<String>,
@@ -41,49 +42,22 @@ pub(super) struct SchedulerState {
     pub(super) shutdown: bool,
 }
 
-impl Default for SchedulerState {
-    fn default() -> Self {
-        Self {
-            entries: BTreeMap::new(),
-            running_games: BTreeSet::new(),
-            in_flight: BTreeSet::new(),
-            playing_cancel: CancellationToken::new(),
-            shutdown: false,
-        }
-    }
-}
-
-/// Zero-idle-CPU `Notify`-based background (`every >= 15m`, `while_playing`)
-/// and in-game (`playing 10s..=10m`) extension scheduler.
+#[derive(Default)]
 pub struct ExtensionScheduler {
     pub(super) state: Mutex<SchedulerState>,
     notify: Notify,
     loop_running: AtomicBool,
 }
 
-impl Default for ExtensionScheduler {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ExtensionScheduler {
     pub fn new() -> Self {
-        Self {
-            state: Mutex::new(SchedulerState::default()),
-            notify: Notify::new(),
-            loop_running: AtomicBool::new(false),
-        }
+        Self::default()
     }
 
-    /// True when the scheduler task is currently active.
     pub fn is_loop_running(&self) -> bool {
         self.loop_running.load(Ordering::Acquire)
     }
 
-    /// Synchronize active schedule entries from the currently enabled manifests.
-    /// Returns a loop future to spawn only when at least one schedule exists
-    /// and the loop is not already running.
     pub fn sync_manifests(
         self: &Arc<Self>,
         host: &Arc<ExtHostManager>,
@@ -95,8 +69,8 @@ impl ExtensionScheduler {
             if st.shutdown {
                 return None;
             }
-            let has_running = !st.running_games.is_empty();
-            let mut next_entries = BTreeMap::new();
+            let running = !st.running_games.is_empty();
+            let mut next = BTreeMap::new();
             for m in manifests {
                 let bg = &m.permissions.background;
                 let every = bg
@@ -113,42 +87,37 @@ impl ExtensionScheduler {
                     continue;
                 }
                 let prev = st.entries.get(&m.id);
-                let next_every = every.map(|d| {
-                    prev.filter(|p| p.every == Some(d))
-                        .and_then(|p| p.next_every)
-                        .unwrap_or(now + d)
-                });
-                let next_playing = playing.and_then(|d| {
-                    has_running.then(|| {
-                        prev.filter(|p| p.playing == Some(d))
-                            .and_then(|p| p.next_playing)
-                            .unwrap_or(now + d)
-                    })
-                });
-                next_entries.insert(
+                next.insert(
                     m.id.clone(),
                     ScheduleEntry {
                         ext_id: m.id.clone(),
                         every,
                         while_playing: bg.while_playing,
                         playing,
-                        next_every,
-                        next_playing,
+                        next_every: every.map(|d| {
+                            prev.filter(|p| p.every == Some(d))
+                                .and_then(|p| p.next_every)
+                                .unwrap_or(now + d)
+                        }),
+                        next_playing: playing.and_then(|d| {
+                            running.then(|| {
+                                prev.filter(|p| p.playing == Some(d))
+                                    .and_then(|p| p.next_playing)
+                                    .unwrap_or(now + d)
+                            })
+                        }),
                     },
                 );
             }
-            st.entries = next_entries;
+            st.entries = next;
             !st.entries.is_empty()
         };
         self.notify.notify_one();
-        if has_work && !host.is_suppressed() {
-            self.maybe_start(host)
-        } else {
-            None
-        }
+        (has_work && !host.is_suppressed())
+            .then(|| self.maybe_start(host))
+            .flatten()
     }
 
-    /// Record a visible running game start; arms `playing` schedules immediately.
     pub fn notify_game_started(
         self: &Arc<Self>,
         host: &Arc<ExtHostManager>,
@@ -164,38 +133,33 @@ impl ExtensionScheduler {
             st.running_games.insert(game_key);
             if was_empty {
                 st.playing_cancel = CancellationToken::new();
-                for entry in st.entries.values_mut() {
-                    if let Some(d) = entry.playing {
-                        entry.next_playing = Some(now + d);
+                for e in st.entries.values_mut() {
+                    if let Some(d) = e.playing {
+                        e.next_playing = Some(now + d);
                     }
                 }
             }
             !st.entries.is_empty()
         };
         self.notify.notify_one();
-        if has_work && !host.is_suppressed() {
-            self.maybe_start(host)
-        } else {
-            None
-        }
+        (has_work && !host.is_suppressed())
+            .then(|| self.maybe_start(host))
+            .flatten()
     }
 
-    /// Record a running game stop; immediately cancels `playing` ticks when the
-    /// last visible game exits.
     pub fn notify_game_stopped(&self, game_key: &str) {
         let mut st = self.state.lock();
         st.running_games.remove(game_key);
         if st.running_games.is_empty() {
             st.playing_cancel.cancel();
-            for entry in st.entries.values_mut() {
-                entry.next_playing = None;
+            for e in st.entries.values_mut() {
+                e.next_playing = None;
             }
         }
         drop(st);
         self.notify.notify_one();
     }
 
-    /// Cancel all active schedules and stop the scheduler loop.
     pub fn shutdown(&self) {
         let mut st = self.state.lock();
         st.shutdown = true;
@@ -210,18 +174,11 @@ impl ExtensionScheduler {
         self: &Arc<Self>,
         host: &Arc<ExtHostManager>,
     ) -> Option<impl std::future::Future<Output = ()> + Send + 'static> {
-        if self
-            .loop_running
+        self.loop_running
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return None;
-        }
-        let sched = Arc::clone(self);
-        let host = Arc::clone(host);
-        Some(async move {
-            sched.run_loop(host).await;
-        })
+            .ok()?;
+        let (sched, host) = (Arc::clone(self), Arc::clone(host));
+        Some(async move { sched.run_loop(host).await })
     }
 
     async fn run_loop(self: Arc<Self>, host: Arc<ExtHostManager>) {
@@ -229,11 +186,11 @@ impl ExtensionScheduler {
             let (due, next_wake, stop) = self.poll_due(Instant::now(), host.is_suppressed());
             if stop {
                 self.loop_running.store(false, Ordering::Release);
-                let has_more = {
+                let more = {
                     let st = self.state.lock();
                     !st.shutdown && !st.entries.is_empty() && !host.is_suppressed()
                 };
-                if has_more
+                if more
                     && self
                         .loop_running
                         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -243,21 +200,15 @@ impl ExtensionScheduler {
                 }
                 return;
             }
-
             for (ext_id, kind, running_keys, cancel) in due {
-                let sched = Arc::clone(&self);
-                let host = Arc::clone(&host);
+                let (sched, host) = (Arc::clone(&self), Arc::clone(&host));
                 tokio::spawn(async move {
-                    let hook = match kind {
-                        ScheduleKind::Every => "background.tick",
-                        ScheduleKind::Playing => "background.playing",
-                    };
-                    let payload = match kind {
-                        ScheduleKind::Every => json!({ "kind": "every" }),
-                        ScheduleKind::Playing => json!({
-                            "kind": "playing",
-                            "running": running_keys,
-                        }),
+                    let (hook, payload) = match kind {
+                        ScheduleKind::Every => ("background.tick", json!({ "kind": "every" })),
+                        ScheduleKind::Playing => (
+                            "background.playing",
+                            json!({ "kind": "playing", "running": running_keys }),
+                        ),
                     };
                     let key = WorkerKey::default_slot(&ext_id);
                     if let Err(err) = host
@@ -270,7 +221,6 @@ impl ExtensionScheduler {
                     sched.notify.notify_one();
                 });
             }
-
             let notified = self.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
@@ -298,46 +248,46 @@ impl ExtensionScheduler {
         let mut due = Vec::new();
         let mut next_wake: Option<Instant> = None;
 
-        for entry in st.entries.values_mut() {
-            if let Some(period) = entry.every
-                && (!has_running || entry.while_playing)
+        for e in st.entries.values_mut() {
+            if let Some(period) = e.every
+                && (!has_running || e.while_playing)
             {
-                let target = entry.next_every.unwrap_or(now + period);
-                if now >= target {
-                    if !in_flight.contains(&(entry.ext_id.clone(), ScheduleKind::Every)) {
+                let target = e.next_every.unwrap_or(now + period);
+                let wake = if now >= target {
+                    if !in_flight.contains(&(e.ext_id.clone(), ScheduleKind::Every)) {
                         due.push((
-                            entry.ext_id.clone(),
+                            e.ext_id.clone(),
                             ScheduleKind::Every,
                             Vec::new(),
                             CancellationToken::new(),
                         ));
                     }
-                    let next = now + period;
-                    entry.next_every = Some(next);
-                    next_wake = Some(next_wake.map_or(next, |c| c.min(next)));
+                    e.next_every = Some(now + period);
+                    now + period
                 } else {
-                    next_wake = Some(next_wake.map_or(target, |c| c.min(target)));
-                }
+                    target
+                };
+                next_wake = Some(next_wake.map_or(wake, |c| c.min(wake)));
             }
             if has_running
-                && let Some(period) = entry.playing
-                && let Some(target) = entry.next_playing
+                && let Some(period) = e.playing
+                && let Some(target) = e.next_playing
             {
-                if now >= target {
-                    if !in_flight.contains(&(entry.ext_id.clone(), ScheduleKind::Playing)) {
+                let wake = if now >= target {
+                    if !in_flight.contains(&(e.ext_id.clone(), ScheduleKind::Playing)) {
                         due.push((
-                            entry.ext_id.clone(),
+                            e.ext_id.clone(),
                             ScheduleKind::Playing,
                             running_keys.clone(),
                             playing_cancel.child_token(),
                         ));
                     }
-                    let next = now + period;
-                    entry.next_playing = Some(next);
-                    next_wake = Some(next_wake.map_or(next, |c| c.min(next)));
+                    e.next_playing = Some(now + period);
+                    now + period
                 } else {
-                    next_wake = Some(next_wake.map_or(target, |c| c.min(target)));
-                }
+                    target
+                };
+                next_wake = Some(next_wake.map_or(wake, |c| c.min(wake)));
             }
         }
         for (ext_id, kind, _, _) in &due {

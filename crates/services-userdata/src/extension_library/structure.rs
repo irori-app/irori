@@ -1,9 +1,7 @@
-//! Library structure CRUD (`categories.{create,rename,delete}`,
-//! `smart_categories.{list,create,delete}`, `statuses.{list,create}`) and
+//! Library structure CRUD (`categories`, `smart_categories`, `statuses`) and
 //! batch session import (`sessions.add_batch`) with overlap deduplication and undo.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, ensure};
 use irori_core::Paths;
@@ -27,9 +25,9 @@ const MAX_SMART_IN_VALUES: usize = 100;
 const MAX_BATCH_SESSION_GAMES: usize = 200;
 const MAX_SESSIONS_PER_GAME: usize = 5_000;
 const MAX_SESSIONS_PER_CALL: usize = 100_000;
-const MAX_SESSION_SECS: u64 = 7 * 86_400; // 7 days
+const MAX_SESSION_SECS: u64 = 7 * 86_400;
 const MAX_PLAYTIME_MINS: u64 = 10_000_000;
-const FUTURE_LEEWAY_SECS: i64 = 86_400; // 24h
+const FUTURE_LEEWAY_SECS: i64 = 86_400;
 const OVERLAP_TOLERANCE_SECS: i64 = 60;
 
 #[derive(Deserialize)]
@@ -44,50 +42,45 @@ struct CategoryCreateInput {
     pinned: bool,
 }
 
-pub(crate) fn create_category(
-    userdata: &UserDataService,
-    ext_id: &str,
-    params: Value,
-) -> Result<Value> {
-    let input: CategoryCreateInput = serde_json::from_value(params)?;
-    ensure!(valid_cat_name(&input.name), "invalid category name");
-    let lower = input.name.to_lowercase();
+pub(crate) fn create_category(ud: &UserDataService, ext_id: &str, params: Value) -> Result<Value> {
+    let i: CategoryCreateInput = serde_json::from_value(params)?;
+    ensure!(valid_cat_name(&i.name), "invalid category name");
+    let lower = i.name.to_lowercase();
     let mut created = false;
-    userdata.update_if(None, |data| {
-        if data.categories.len() >= 256
-            || data.categories.keys().any(|k| k.to_lowercase() == lower)
-            || data
-                .smart_categories
+    ud.update_if(None, |d| {
+        if d.categories.len() >= 256
+            || d.categories.keys().any(|k| k.to_lowercase() == lower)
+            || d.smart_categories
                 .values()
                 .any(|c| c.name.to_lowercase() == lower)
         {
             return false;
         }
-        data.categories.insert(input.name.clone(), BTreeSet::new());
+        d.categories.insert(i.name.clone(), BTreeSet::new());
         let look = CategoryLook {
-            pinned: input.pinned,
-            colour: input.colour.clone(),
-            icon: input.icon.clone(),
+            pinned: i.pinned,
+            colour: i.colour.clone(),
+            icon: i.icon.clone(),
             ..Default::default()
         };
         if !look.is_empty() {
-            data.category_looks.insert(input.name.clone(), look);
+            d.category_looks.insert(i.name.clone(), look);
         }
         created = true;
         true
     });
-    let undo_id = if created {
-        Some(ExtensionUndoLedger::push(
-            ext_id,
-            format!("Create category '{}'", input.name),
-            UndoKind::CategoryCreate {
-                name: input.name.clone(),
-            },
-        )?)
-    } else {
-        None
-    };
-    Ok(json!({ "created": created, "name": input.name, "undo_id": undo_id }))
+    let undo_id = created
+        .then(|| {
+            ExtensionUndoLedger::push(
+                ext_id,
+                format!("Create category '{}'", i.name),
+                UndoKind::CategoryCreate {
+                    name: i.name.clone(),
+                },
+            )
+        })
+        .transpose()?;
+    Ok(json!({ "created": created, "name": i.name, "undo_id": undo_id }))
 }
 
 #[derive(Deserialize)]
@@ -97,106 +90,90 @@ struct CategoryRenameInput {
     to: String,
 }
 
-pub(crate) fn rename_category(
-    userdata: &UserDataService,
-    ext_id: &str,
-    params: Value,
-) -> Result<Value> {
-    let input: CategoryRenameInput = serde_json::from_value(params)?;
+pub(crate) fn rename_category(ud: &UserDataService, ext_id: &str, params: Value) -> Result<Value> {
+    let i: CategoryRenameInput = serde_json::from_value(params)?;
     ensure!(
-        valid_cat_name(&input.from) && valid_cat_name(&input.to),
+        valid_cat_name(&i.from) && valid_cat_name(&i.to),
         "invalid category name"
     );
-    let to_lower = input.to.to_lowercase();
+    let to_lower = i.to.to_lowercase();
     let mut renamed = false;
-    userdata.update_if(None, |data| {
-        if !data.categories.contains_key(&input.from)
-            || data
-                .categories
+    ud.update_if(None, |d| {
+        if !d.categories.contains_key(&i.from)
+            || d.categories
                 .keys()
-                .any(|k| k != &input.from && k.to_lowercase() == to_lower)
+                .any(|k| k != &i.from && k.to_lowercase() == to_lower)
         {
             return false;
         }
-        if let Some(members) = data.categories.remove(&input.from) {
-            data.categories.insert(input.to.clone(), members);
-            if let Some(look) = data.category_looks.remove(&input.from) {
-                data.category_looks.insert(input.to.clone(), look);
+        if let Some(m) = d.categories.remove(&i.from) {
+            d.categories.insert(i.to.clone(), m);
+            if let Some(l) = d.category_looks.remove(&i.from) {
+                d.category_looks.insert(i.to.clone(), l);
             }
             renamed = true;
         }
         renamed
     });
-    let undo_id = if renamed {
-        Some(ExtensionUndoLedger::push(
-            ext_id,
-            format!("Rename category '{}' -> '{}'", input.from, input.to),
-            UndoKind::CategoryRename {
-                from: input.from,
-                to: input.to,
-            },
-        )?)
-    } else {
-        None
-    };
+    let undo_id = renamed
+        .then(|| {
+            ExtensionUndoLedger::push(
+                ext_id,
+                format!("Rename '{}' -> '{}'", i.from, i.to),
+                UndoKind::CategoryRename {
+                    from: i.from,
+                    to: i.to,
+                },
+            )
+        })
+        .transpose()?;
     Ok(json!({ "renamed": renamed, "undo_id": undo_id }))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CategoryDeleteInput {
+struct NameOnly {
     name: String,
 }
 
-pub(crate) fn delete_category(
-    userdata: &UserDataService,
-    ext_id: &str,
-    params: Value,
-) -> Result<Value> {
-    let input: CategoryDeleteInput = serde_json::from_value(params)?;
-    ensure!(valid_cat_name(&input.name), "invalid category name");
-    let mut removed: Option<(BTreeSet<String>, Option<CategoryLook>)> = None;
-    userdata.update_if(None, |data| {
-        if let Some(members) = data.categories.remove(&input.name) {
-            let look = data.category_looks.remove(&input.name);
-            removed = Some((members, look));
+pub(crate) fn delete_category(ud: &UserDataService, ext_id: &str, params: Value) -> Result<Value> {
+    let i: NameOnly = serde_json::from_value(params)?;
+    ensure!(valid_cat_name(&i.name), "invalid category name");
+    let mut removed = None;
+    ud.update_if(None, |d| {
+        if let Some(m) = d.categories.remove(&i.name) {
+            removed = Some((m, d.category_looks.remove(&i.name)));
             true
         } else {
             false
         }
     });
-    let undo_id = if let Some((members, look)) = removed {
-        Some(ExtensionUndoLedger::push(
-            ext_id,
-            format!("Delete category '{}'", input.name),
-            UndoKind::CategoryDelete {
-                name: input.name,
-                members,
-                look,
-            },
-        )?)
-    } else {
-        None
-    };
+    let undo_id = removed
+        .map(|(members, look)| {
+            ExtensionUndoLedger::push(
+                ext_id,
+                format!("Delete category '{}'", i.name),
+                UndoKind::CategoryDelete {
+                    name: i.name,
+                    members,
+                    look,
+                },
+            )
+        })
+        .transpose()?;
     Ok(json!({ "deleted": undo_id.is_some(), "undo_id": undo_id }))
 }
 
-pub(crate) fn list_smart_categories(userdata: &UserDataService) -> Value {
-    let user = userdata.snapshot();
-    let items: Vec<Value> = user
+pub(crate) fn list_smart_categories(ud: &UserDataService) -> Value {
+    let items: Vec<Value> = ud
+        .snapshot()
         .smart_categories
         .iter()
-        .map(|(id, cat)| {
+        .map(|(id, c)| {
             json!({
-                "id": id,
-                "name": safe_text(&cat.name, 64),
-                "match": cat.matching,
-                "rules": cat.rules,
-                "leave_out": cat.leave_out,
-                "pinned": cat.look.pinned,
-                "colour": cat.look.colour,
-                "icon": cat.look.icon,
-                "created_by_ext": cat.extra.get("created_by_ext"),
+                "id": id, "name": safe_text(&c.name, 64), "match": c.matching, "rules": c.rules,
+                "leave_out": c.leave_out, "pinned": c.look.pinned, "colour": c.look.colour,
+                "icon": c.look.icon, "created_by_ext": c.extra.get("created_by_ext"),
             })
         })
         .collect();
@@ -205,7 +182,7 @@ pub(crate) fn list_smart_categories(userdata: &UserDataService) -> Value {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SmartCategoryCreateInput {
+struct SmartCategoryInput {
     name: String,
     #[serde(default, rename = "match")]
     matching: Match,
@@ -222,108 +199,94 @@ struct SmartCategoryCreateInput {
 }
 
 pub(crate) fn create_smart_category(
-    userdata: &UserDataService,
+    ud: &UserDataService,
     ext_id: &str,
     params: Value,
 ) -> Result<Value> {
-    let input: SmartCategoryCreateInput = serde_json::from_value(params)?;
-    ensure!(valid_cat_name(&input.name), "invalid smart category name");
-    let total_rules = input.rules.len().saturating_add(input.leave_out.len());
+    let i: SmartCategoryInput = serde_json::from_value(params)?;
+    ensure!(valid_cat_name(&i.name), "invalid smart category name");
     ensure!(
-        total_rules <= MAX_SMART_CONDITIONS,
-        "smart category exceeds {MAX_SMART_CONDITIONS} conditions"
+        i.rules.len().saturating_add(i.leave_out.len()) <= MAX_SMART_CONDITIONS,
+        "exceeds {MAX_SMART_CONDITIONS} conditions"
     );
-    for raw in input.rules.iter().chain(&input.leave_out) {
+    for raw in i.rules.iter().chain(&i.leave_out) {
         validate_rule_json(raw, 1)?;
     }
-    let rules: Vec<Condition> = input
-        .rules
-        .into_iter()
-        .map(serde_json::from_value)
-        .collect::<std::result::Result<_, _>>()
-        .context("invalid smart category rule")?;
-    let leave_out: Vec<Condition> = input
-        .leave_out
-        .into_iter()
-        .map(serde_json::from_value)
-        .collect::<std::result::Result<_, _>>()
-        .context("invalid smart category leave_out rule")?;
-    ensure!(
-        rules
-            .iter()
-            .chain(&leave_out)
-            .all(|c| c.rule.is_some() && c.extra.is_empty()),
-        "smart category rule contains unknown fields or unsupported rule kind"
-    );
-
-    let rule_list: Vec<crate::smart_categories::Rule> =
-        rules.into_iter().filter_map(|c| c.rule).collect();
-    let leave_list: Vec<crate::smart_categories::Rule> =
-        leave_out.into_iter().filter_map(|c| c.rule).collect();
+    let parse = |vs: Vec<Value>| -> Result<Vec<crate::smart_categories::Rule>> {
+        let cs: Vec<Condition> = vs
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<std::result::Result<_, _>>()
+            .context("invalid rule")?;
+        ensure!(
+            cs.iter().all(|c| c.rule.is_some() && c.extra.is_empty()),
+            "unknown rule field or kind"
+        );
+        Ok(cs.into_iter().filter_map(|c| c.rule).collect())
+    };
+    let (rules, leave_out) = (parse(i.rules)?, parse(i.leave_out)?);
     let id = format!(
         "ext-{}-{}",
         irori_core::paths::sanitize(ext_id),
         uuid::Uuid::new_v4().simple()
     );
-    let mut cat = SmartCategory::new(&input.name, input.matching, rule_list, leave_list);
+    let mut cat = SmartCategory::new(&i.name, i.matching, rules, leave_out);
     cat.look = CategoryLook {
-        pinned: input.pinned,
-        colour: input.colour,
-        icon: input.icon,
+        pinned: i.pinned,
+        colour: i.colour,
+        icon: i.icon,
         ..Default::default()
     };
     cat.extra
         .insert("created_by_ext".into(), Value::String(ext_id.to_owned()));
-
+    let lower = i.name.to_lowercase();
     let mut inserted = false;
-    let lower = input.name.to_lowercase();
-    userdata.update_if(None, |data| {
-        if data.smart_categories.len() >= 128
-            || data
-                .smart_categories
+    ud.update_if(None, |d| {
+        if d.smart_categories.len() >= 128
+            || d.smart_categories
                 .values()
                 .any(|c| c.name.to_lowercase() == lower)
         {
             return false;
         }
-        data.smart_categories.insert(id.clone(), cat.clone());
+        d.smart_categories.insert(id.clone(), cat.clone());
         inserted = true;
         true
     });
     ensure!(inserted, "smart category already exists or limit reached");
     let undo_id = ExtensionUndoLedger::push(
         ext_id,
-        format!("Create smart category '{}'", input.name),
+        format!("Create smart category '{}'", i.name),
         UndoKind::SmartCategoryCreate { id: id.clone() },
     )?;
-    Ok(json!({ "id": id, "name": input.name, "undo_id": undo_id }))
+    Ok(json!({ "id": id, "name": i.name, "undo_id": undo_id }))
 }
 
 fn validate_rule_json(v: &Value, depth: usize) -> Result<()> {
     ensure!(
         depth <= MAX_SMART_RULE_DEPTH,
-        "smart category rule depth exceeds {MAX_SMART_RULE_DEPTH}"
+        "smart rule depth exceeds {MAX_SMART_RULE_DEPTH}"
     );
     match v {
-        Value::Object(map) => {
-            for (k, val) in map {
+        Value::Object(m) => {
+            for (k, val) in m {
                 if (k == "in" || k == "values")
-                    && let Some(arr) = val.as_array()
+                    && let Some(a) = val.as_array()
                 {
                     ensure!(
-                        arr.len() <= MAX_SMART_IN_VALUES,
-                        "smart category 'in' list exceeds {MAX_SMART_IN_VALUES} values"
+                        a.len() <= MAX_SMART_IN_VALUES,
+                        "smart rule list exceeds {MAX_SMART_IN_VALUES}"
                     );
                 }
                 validate_rule_json(val, depth + 1)?;
             }
         }
-        Value::Array(arr) => {
+        Value::Array(a) => {
             ensure!(
-                arr.len() <= MAX_SMART_IN_VALUES,
-                "smart category array exceeds {MAX_SMART_IN_VALUES} items"
+                a.len() <= MAX_SMART_IN_VALUES,
+                "smart rule array exceeds {MAX_SMART_IN_VALUES}"
             );
-            for item in arr {
+            for item in a {
                 validate_rule_json(item, depth + 1)?;
             }
         }
@@ -334,46 +297,39 @@ fn validate_rule_json(v: &Value, depth: usize) -> Result<()> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SmartCategoryDeleteInput {
+struct IdOnly {
     id: String,
 }
 
 pub(crate) fn delete_smart_category(
-    userdata: &UserDataService,
+    ud: &UserDataService,
     ext_id: &str,
     params: Value,
 ) -> Result<Value> {
-    let input: SmartCategoryDeleteInput = serde_json::from_value(params)?;
-    let mut removed: Option<SmartCategory> = None;
-    let mut owned = false;
-    userdata.update_if(None, |data| {
-        let Some(existing) = data.smart_categories.get(&input.id) else {
-            return false;
-        };
-        if existing.extra.get("created_by_ext").and_then(Value::as_str) != Some(ext_id) {
+    let i: IdOnly = serde_json::from_value(params)?;
+    let mut removed = None;
+    ud.update_if(None, |d| {
+        if d.smart_categories
+            .get(&i.id)
+            .and_then(|c| c.extra.get("created_by_ext"))
+            .and_then(Value::as_str)
+            != Some(ext_id)
+        {
             return false;
         }
-        owned = true;
-        removed = data.smart_categories.remove(&input.id);
+        removed = d.smart_categories.remove(&i.id);
         removed.is_some()
     });
-    ensure!(
-        owned,
-        "smart category does not exist or is not owned by this extension"
-    );
-    let undo_id = if let Some(category) = removed {
-        Some(ExtensionUndoLedger::push(
-            ext_id,
-            format!("Delete smart category '{}'", category.name),
-            UndoKind::SmartCategoryDelete {
-                id: input.id,
-                category,
-            },
-        )?)
-    } else {
-        None
-    };
-    Ok(json!({ "deleted": undo_id.is_some(), "undo_id": undo_id }))
+    let cat = removed.context("smart category does not exist or is not owned by this extension")?;
+    let undo_id = ExtensionUndoLedger::push(
+        ext_id,
+        format!("Delete smart category '{}'", cat.name),
+        UndoKind::SmartCategoryDelete {
+            id: i.id,
+            category: cat,
+        },
+    )?;
+    Ok(json!({ "deleted": true, "undo_id": undo_id }))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -383,42 +339,28 @@ struct CustomStatus {
     created_by_ext: String,
 }
 
-fn custom_statuses_path() -> PathBuf {
-    Paths::get().state_dir().join("ext-statuses.json")
-}
-
 pub(crate) fn list_statuses() -> Result<Value> {
     let mut items: Vec<Value> = PlayStatus::ALL
         .iter()
         .map(|s| json!({ "id": s, "builtin": true }))
         .collect();
-    let custom: Vec<CustomStatus> = json_store::read(&custom_statuses_path())?.unwrap_or_default();
+    let custom: Vec<CustomStatus> =
+        json_store::read(&Paths::get().state_dir().join("ext-statuses.json"))?.unwrap_or_default();
     for c in custom {
-        items.push(json!({
-            "id": c.id,
-            "name": c.name,
-            "builtin": false,
-            "created_by_ext": c.created_by_ext,
-        }));
+        items.push(json!({ "id": c.id, "name": c.name, "builtin": false, "created_by_ext": c.created_by_ext }));
     }
     Ok(json!({ "items": items }))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StatusCreateInput {
-    name: String,
-}
-
 pub(crate) fn create_status(ext_id: &str, params: Value) -> Result<Value> {
-    let input: StatusCreateInput = serde_json::from_value(params)?;
-    ensure!(valid_cat_name(&input.name), "invalid status name");
-    let path = custom_statuses_path();
+    let i: NameOnly = serde_json::from_value(params)?;
+    ensure!(valid_cat_name(&i.name), "invalid status name");
+    let path = Paths::get().state_dir().join("ext-statuses.json");
     let mut list: Vec<CustomStatus> = json_store::read(&path)?.unwrap_or_default();
     ensure!(list.len() < 32, "custom status limit (32) reached");
-    let lower = input.name.to_lowercase();
-    if let Some(existing) = list.iter().find(|s| s.name.to_lowercase() == lower) {
-        return Ok(json!({ "created": false, "id": existing.id, "name": existing.name }));
+    let lower = i.name.to_lowercase();
+    if let Some(ex) = list.iter().find(|s| s.name.to_lowercase() == lower) {
+        return Ok(json!({ "created": false, "id": ex.id, "name": ex.name }));
     }
     let id = format!(
         "custom:{}",
@@ -429,101 +371,95 @@ pub(crate) fn create_status(ext_id: &str, params: Value) -> Result<Value> {
     );
     list.push(CustomStatus {
         id: id.clone(),
-        name: input.name.clone(),
+        name: i.name.clone(),
         created_by_ext: ext_id.to_owned(),
     });
     json_store::write(&path, &list)?;
-    Ok(json!({ "created": true, "id": id, "name": input.name }))
+    Ok(json!({ "created": true, "id": id, "name": i.name }))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AddSessionsBatchRequest {
+struct AddSessionsReq {
     #[serde(default)]
     label: Option<String>,
-    items: Vec<GameSessionsInput>,
+    items: Vec<GameSessionsIn>,
 }
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GameSessionsInput {
+struct GameSessionsIn {
     key: String,
     #[serde(default)]
-    sessions: Vec<BatchSessionRow>,
+    sessions: Vec<SessionRowIn>,
     #[serde(default)]
     playtime_mins: Option<u64>,
 }
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BatchSessionRow {
+struct SessionRowIn {
     #[serde(default)]
     id: Option<String>,
     started: String,
     seconds: u64,
 }
 
-type PreparedSessions = Vec<(String, Vec<(i64, i64, Session)>, Option<u64>)>;
+type Prepared = Vec<(String, Vec<(i64, i64, Session)>, Option<u64>)>;
 
-fn prepare_sessions_batch(
-    items: Vec<GameSessionsInput>,
-    userdata: &UserDataService,
+fn prepare_sessions(
+    items: Vec<GameSessionsIn>,
+    ud: &UserDataService,
     lib: &LibrarySnapshot,
     ext_id: &str,
     scopes: &ExtensionScopes,
     hash: fn(&[u8]) -> String,
     running: &dyn Fn(&irori_core::GameId) -> bool,
-) -> Result<PreparedSessions> {
-    let now = unix_now() as i64;
-    let max_stamp = now.saturating_add(FUTURE_LEEWAY_SECS);
-    let user_snap = userdata.snapshot();
-    let mut total_rows = 0usize;
-    let mut prepared = Vec::with_capacity(items.len());
-
+) -> Result<Prepared> {
+    let max_stamp = (unix_now() as i64).saturating_add(FUTURE_LEEWAY_SECS);
+    let snap = ud.snapshot();
+    let (mut total, mut out) = (0usize, Vec::with_capacity(items.len()));
     for item in items {
         let id = parse_game_id(&item.key)?;
         ensure!(
             !running(&id),
             "cannot import sessions while game is running"
         );
-        let _game = lib
-            .entry_of(&id)
+        lib.entry_of(&id)
             .filter(|g| {
                 g.key_str().as_str() == item.key
-                    && visible_with_scopes(g, &user_snap, scopes, lib.hidden_locked)
+                    && visible_with_scopes(g, &snap, scopes, lib.hidden_locked)
             })
             .context("unavailable game")?;
         ensure!(
             item.sessions.len() <= MAX_SESSIONS_PER_GAME,
-            "exceeds {MAX_SESSIONS_PER_GAME} sessions for one game"
+            "exceeds {MAX_SESSIONS_PER_GAME} sessions/game"
         );
-        total_rows = total_rows.saturating_add(item.sessions.len());
+        total = total.saturating_add(item.sessions.len());
         ensure!(
-            total_rows <= MAX_SESSIONS_PER_CALL,
-            "exceeds {MAX_SESSIONS_PER_CALL} total sessions per call"
+            total <= MAX_SESSIONS_PER_CALL,
+            "exceeds {MAX_SESSIONS_PER_CALL} total sessions"
         );
-        if let Some(mins) = item.playtime_mins {
-            ensure!(mins <= MAX_PLAYTIME_MINS, "playtime_mins exceeds limit");
-        }
-
-        let mut spans: Vec<(i64, i64, Session)> = Vec::with_capacity(item.sessions.len());
+        ensure!(
+            item.playtime_mins.is_none_or(|m| m <= MAX_PLAYTIME_MINS),
+            "playtime_mins exceeds limit"
+        );
+        let mut spans = Vec::with_capacity(item.sessions.len());
         for row in item.sessions {
-            let start = parse_rfc3339(&row.started).context("invalid session timestamp")?;
+            let st = parse_rfc3339(&row.started).context("invalid session timestamp")?;
             ensure!(
                 (1..=MAX_SESSION_SECS).contains(&row.seconds),
                 "session duration must be 1s..=7d"
             );
-            let end = start.saturating_add(row.seconds as i64);
+            let end = st.saturating_add(row.seconds as i64);
             ensure!(
-                start >= 0 && start <= max_stamp && end <= max_stamp,
+                st >= 0 && st <= max_stamp && end <= max_stamp,
                 "session timestamp out of range"
             );
-            let row_id = row
+            let rid = row
                 .id
                 .unwrap_or_else(|| format!("{}:{}", row.started, row.seconds));
-            let stable = hash(format!("{ext_id}\0{}\0{row_id}", item.key).as_bytes());
+            let stable = hash(format!("{ext_id}\0{}\0{rid}", item.key).as_bytes());
             spans.push((
-                start,
+                st,
                 end,
                 Session {
                     game: item.key.clone(),
@@ -536,75 +472,20 @@ fn prepare_sessions_batch(
             ));
         }
         spans.sort_by_key(|(s, _, _)| *s);
-        for pair in spans.windows(2) {
+        for w in spans.windows(2) {
             ensure!(
-                pair[0].1 <= pair[1].0,
+                w[0].1 <= w[1].0,
                 "overlapping sessions within the same call for '{}'",
                 item.key
             );
         }
-        prepared.push((item.key, spans, item.playtime_mins));
+        out.push((item.key, spans, item.playtime_mins));
     }
-    Ok(prepared)
-}
-
-fn apply_playtime_updates(
-    userdata: &UserDataService,
-    per_game_updates: &[(String, Vec<Session>, Option<u64>)],
-) -> (BTreeMap<String, Option<PlaytimeRecord>>, Vec<String>) {
-    let mut playtime_before: BTreeMap<String, Option<PlaytimeRecord>> = BTreeMap::new();
-    let mut touched_keys = Vec::new();
-    if per_game_updates.is_empty() {
-        return (playtime_before, touched_keys);
-    }
-    userdata.update(None, |data| {
-        for (key, sessions, mins_floor) in per_game_updates {
-            playtime_before
-                .entry(key.clone())
-                .or_insert_with(|| data.playtime.get(key).cloned());
-            let rec = data.playtime.entry(key.clone()).or_default();
-            let mut total_secs = crate::userdata::record_seconds(rec);
-            for s in sessions {
-                total_secs = total_secs.saturating_add(s.seconds);
-                let stamp = parse_rfc3339(&s.started);
-                if rec
-                    .first_played
-                    .as_deref()
-                    .and_then(parse_rfc3339)
-                    .is_none_or(|old| Some(old) > stamp)
-                {
-                    rec.first_played = Some(s.started.clone());
-                }
-                if rec
-                    .last_played
-                    .as_deref()
-                    .and_then(parse_rfc3339)
-                    .is_none_or(|old| Some(old) < stamp)
-                {
-                    rec.last_played = Some(s.started.clone());
-                }
-                if data
-                    .first_seen
-                    .get(key)
-                    .and_then(|s| parse_rfc3339(s))
-                    .is_none_or(|old| Some(old) > stamp)
-                {
-                    data.first_seen.insert(key.clone(), s.started.clone());
-                }
-            }
-            if let Some(mins) = mins_floor {
-                total_secs = total_secs.max(mins.saturating_mul(60));
-            }
-            rec.total_minutes = total_secs / 60;
-            rec.extra_seconds = total_secs % 60;
-            touched_keys.push(key.clone());
-        }
-    });
-    (playtime_before, touched_keys)
+    Ok(out)
 }
 
 pub(crate) fn add_sessions_batch(
-    userdata: &UserDataService,
+    ud: &UserDataService,
     lib: &LibrarySnapshot,
     ext_id: &str,
     scopes: &ExtensionScopes,
@@ -612,94 +493,126 @@ pub(crate) fn add_sessions_batch(
     hash: fn(&[u8]) -> String,
     running: &dyn Fn(&irori_core::GameId) -> bool,
 ) -> Result<Value> {
-    let req: AddSessionsBatchRequest = serde_json::from_value(params)?;
+    let req: AddSessionsReq = serde_json::from_value(params)?;
     ensure!(
         (1..=MAX_BATCH_SESSION_GAMES).contains(&req.items.len()),
         "add_sessions requires 1..={MAX_BATCH_SESSION_GAMES} games"
     );
-    let prepared = prepare_sessions_batch(req.items, userdata, lib, ext_id, scopes, hash, running)?;
+    let prepared = prepare_sessions(req.items, ud, lib, ext_id, scopes, hash, running)?;
 
     let mut existing = crate::sessions::read_all();
-    let existing_ids: BTreeSet<String> = existing
+    let ex_ids: BTreeSet<String> = existing
         .iter()
         .filter_map(|s| s.manual_id.clone())
         .collect();
-    let mut existing_spans: BTreeMap<String, Vec<(i64, i64)>> = BTreeMap::new();
+    let mut ex_spans: BTreeMap<String, Vec<(i64, i64)>> = BTreeMap::new();
     for s in &existing {
         if let Some(st) = parse_rfc3339(&s.started) {
-            existing_spans
+            ex_spans
                 .entry(s.game.clone())
                 .or_default()
                 .push((st, st.saturating_add(s.seconds as i64)));
         }
     }
-
-    let mut added_sessions: Vec<Session> = Vec::new();
-    let mut added_ids: Vec<String> = Vec::new();
-    let mut skipped_overlap = 0usize;
-    let mut per_game_updates: Vec<(String, Vec<Session>, Option<u64>)> = Vec::new();
-
+    let (mut added, mut added_ids, mut skipped, mut updates) =
+        (Vec::new(), Vec::new(), 0usize, Vec::new());
     for (key, spans, mins) in prepared {
-        let existing_for_game = existing_spans.get(&key);
+        let ex = ex_spans.get(&key);
         let mut game_added = Vec::new();
-        for (start, end, sess) in spans {
-            if sess
+        for (st, end, sess) in spans {
+            let dup = sess
                 .manual_id
                 .as_deref()
-                .is_some_and(|mid| existing_ids.contains(mid))
-            {
-                skipped_overlap += 1;
+                .is_some_and(|m| ex_ids.contains(m))
+                || ex.is_some_and(|l| {
+                    l.iter().any(|&(es, ee)| {
+                        st < ee.saturating_add(OVERLAP_TOLERANCE_SECS)
+                            && end > es.saturating_sub(OVERLAP_TOLERANCE_SECS)
+                    })
+                });
+            if dup {
+                skipped += 1;
                 continue;
             }
-            let overlaps = existing_for_game.is_some_and(|list| {
-                list.iter().any(|&(es, ee)| {
-                    start < ee.saturating_add(OVERLAP_TOLERANCE_SECS)
-                        && end > es.saturating_sub(OVERLAP_TOLERANCE_SECS)
-                })
-            });
-            if overlaps {
-                skipped_overlap += 1;
-                continue;
+            if let Some(m) = &sess.manual_id {
+                added_ids.push(m.clone());
             }
-            if let Some(mid) = &sess.manual_id {
-                added_ids.push(mid.clone());
-            }
-            added_sessions.push(sess.clone());
+            added.push(sess.clone());
             game_added.push(sess);
         }
         if !game_added.is_empty() || mins.is_some() {
-            per_game_updates.push((key, game_added, mins));
+            updates.push((key, game_added, mins));
         }
     }
-
-    if !added_sessions.is_empty() {
-        existing.extend(added_sessions.iter().cloned());
+    if !added.is_empty() {
+        existing.extend(added.iter().cloned());
         existing.sort_by_key(|s| parse_rfc3339(&s.started).unwrap_or(0));
         crate::sessions::replace_all(&existing)?;
     }
-
-    let (playtime_before, touched_keys) = apply_playtime_updates(userdata, &per_game_updates);
-
-    let undo_id = if !added_ids.is_empty() || !playtime_before.is_empty() {
-        let label = req
-            .label
-            .unwrap_or_else(|| format!("Import {} sessions", added_sessions.len()));
-        Some(ExtensionUndoLedger::push(
-            ext_id,
-            label,
-            UndoKind::SessionsImport {
-                manual_ids: added_ids,
-                playtime_before,
-            },
-        )?)
-    } else {
-        None
-    };
-
-    Ok(json!({
-        "added": added_sessions.len(),
-        "skipped_overlap": skipped_overlap,
-        "touched_keys": touched_keys,
-        "undo_id": undo_id,
-    }))
+    let (mut playtime_before, mut touched_keys): (
+        BTreeMap<String, Option<PlaytimeRecord>>,
+        Vec<String>,
+    ) = (BTreeMap::new(), Vec::new());
+    if !updates.is_empty() {
+        ud.update(None, |d| {
+            for (key, sessions, floor) in &updates {
+                playtime_before
+                    .entry(key.clone())
+                    .or_insert_with(|| d.playtime.get(key).cloned());
+                let rec = d.playtime.entry(key.clone()).or_default();
+                let mut secs = crate::userdata::record_seconds(rec);
+                for s in sessions {
+                    secs = secs.saturating_add(s.seconds);
+                    let ts = parse_rfc3339(&s.started);
+                    if rec
+                        .first_played
+                        .as_deref()
+                        .and_then(parse_rfc3339)
+                        .is_none_or(|o| Some(o) > ts)
+                    {
+                        rec.first_played = Some(s.started.clone());
+                    }
+                    if rec
+                        .last_played
+                        .as_deref()
+                        .and_then(parse_rfc3339)
+                        .is_none_or(|o| Some(o) < ts)
+                    {
+                        rec.last_played = Some(s.started.clone());
+                    }
+                    if d.first_seen
+                        .get(key)
+                        .and_then(|v| parse_rfc3339(v))
+                        .is_none_or(|o| Some(o) > ts)
+                    {
+                        d.first_seen.insert(key.clone(), s.started.clone());
+                    }
+                }
+                if let Some(m) = floor {
+                    secs = secs.max(m.saturating_mul(60));
+                }
+                rec.total_minutes = secs / 60;
+                rec.extra_seconds = secs % 60;
+                touched_keys.push(key.clone());
+            }
+        });
+    }
+    let undo_id = (!added_ids.is_empty() || !playtime_before.is_empty())
+        .then(|| {
+            let lbl = req
+                .label
+                .unwrap_or_else(|| format!("Import {} sessions", added.len()));
+            ExtensionUndoLedger::push(
+                ext_id,
+                lbl,
+                UndoKind::SessionsImport {
+                    manual_ids: added_ids,
+                    playtime_before,
+                },
+            )
+        })
+        .transpose()?;
+    Ok(
+        json!({ "added": added.len(), "skipped_overlap": skipped, "touched_keys": touched_keys, "undo_id": undo_id }),
+    )
 }

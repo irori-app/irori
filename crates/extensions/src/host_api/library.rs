@@ -52,7 +52,7 @@ pub(crate) fn authorized(p: &ExtensionPermissions, method: &str) -> bool {
     let Some(spec) = super::ops_table::lookup(method) else {
         return false;
     };
-    spec.target == super::ops_table::OpTarget::Library && (spec.gate)(p, &Value::Null)
+    spec.target == super::ops_table::OpTarget::Library && spec.gate.permits(p)
 }
 
 pub(crate) fn is_read_only_library_method(method: &str) -> bool {
@@ -234,21 +234,21 @@ mod tests {
         let before: ExtensionPermissions = serde_json::from_str(legacy).unwrap();
         assert_eq!(serde_json::to_string(&before).unwrap(), legacy);
         assert!(authorized(&before, "host.library.list"));
-        for (method, grant) in [
-            ("host.library.update", "library_write"),
-            ("host.collections.list", "collections_read"),
-            ("host.collections.update", "collections_write"),
-            ("host.achievements.list", "achievements_read"),
-            ("host.achievements.import", "achievements_write"),
-            ("host.sessions.list", "sessions_read"),
-            ("host.sessions.add", "sessions_write"),
-            ("host.downloads.list", "downloads_read"),
-            ("host.downloads.pause", "downloads_control"),
-            ("host.downloads.resume", "downloads_control"),
+        for (method, grant, needs_library_read) in [
+            ("host.library.update", "library_write", true),
+            ("host.collections.list", "collections_read", true),
+            ("host.collections.update", "collections_write", true),
+            ("host.achievements.list", "achievements_read", true),
+            ("host.achievements.import", "achievements_write", true),
+            ("host.sessions.list", "sessions_read", true),
+            ("host.sessions.add", "sessions_write", true),
+            ("host.downloads.list", "downloads_read", false),
+            ("host.downloads.pause", "downloads_control", false),
+            ("host.downloads.resume", "downloads_control", false),
         ] {
             let mut next: ExtensionPermissions =
                 serde_json::from_value(json!({(grant):true})).unwrap();
-            assert!(!authorized(&next, method));
+            assert_eq!(authorized(&next, method), !needs_library_read);
             assert!(!authorized(&before, method));
             next.library_read = true;
             let diff = crate::consent::PermissionDiff::compute(&before, &next);

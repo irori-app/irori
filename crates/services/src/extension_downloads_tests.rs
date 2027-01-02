@@ -70,7 +70,9 @@ fn only_visible_items_and_granted_queue_operations_are_available() {
             done: tokio::sync::watch::channel(false).0,
         });
     }
+    // Without library_read, downloads.list works and omits titles.
     let mut ctx = request();
+    ctx.manifest.permissions.library_read = false;
     let rt = b.runtime();
     let args = json!({});
     let state = rt
@@ -86,6 +88,18 @@ fn only_visible_items_and_granted_queue_operations_are_available() {
         json!([{"key":"steam:42","kind":"update","state":"queued","download_size":1024}])
     );
     assert!(!state.to_string().contains("secret"));
+
+    // With legacy library_read: true, sanitized titles are included for visible games.
+    ctx.manifest.permissions.library_read = true;
+    let with_titles = rt
+        .block_on(dispatch(
+            b.clone(),
+            ctx.clone(),
+            "host.downloads.list",
+            args.clone(),
+        ))
+        .unwrap();
+    assert_eq!(with_titles["items"][0]["title"], "secret");
     let pause = "host.downloads.pause";
     assert!(
         rt.block_on(dispatch(b.clone(), ctx.clone(), pause, args.clone()))
@@ -133,8 +147,33 @@ fn only_visible_items_and_granted_queue_operations_are_available() {
         .unwrap();
     assert_eq!(resumed, json!({"paused":false,"changed":true}));
     assert!(!b.downloads.lock().paused);
+    // Without library_read, downloads_control still works; hidden games stay hidden from list
+    // without causing pause/resume to refuse and leak their existence.
+    ctx.key = WorkerKey::default_slot("community.queue.hidden");
+    ctx.manifest.id = "community.queue.hidden".into();
     ctx.manifest.permissions.library_read = false;
-    assert!(rt.block_on(dispatch(b.clone(), ctx, pause, args)).is_err());
+    b.userdata.update(None, |d| {
+        d.hidden.insert("steam:42".into());
+    });
+    let hidden_list = rt
+        .block_on(dispatch(
+            b.clone(),
+            ctx.clone(),
+            "host.downloads.list",
+            args.clone(),
+        ))
+        .unwrap();
+    assert_eq!(hidden_list["items"], json!([]));
+    assert!(hidden_list["current"].is_null());
+    let paused_hidden = rt
+        .block_on(dispatch(b.clone(), ctx.clone(), pause, args.clone()))
+        .unwrap();
+    assert_eq!(paused_hidden, json!({"paused":true,"changed":true}));
+    let resumed_hidden = rt.block_on(dispatch(b.clone(), ctx, resume, args)).unwrap();
+    assert_eq!(resumed_hidden, json!({"paused":false,"changed":true}));
+    b.userdata.update(None, |d| {
+        d.hidden.remove("steam:42");
+    });
     let mut q = b.downloads.lock();
     q.active.clear();
     q.running = None;

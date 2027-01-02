@@ -1,9 +1,6 @@
 //! Expanded declarative settings schema for extensions (`text`, `secret`,
 //! `multiselect`, `local_origin`, `url`, `folder`, `file`, `button`, `status`,
 //! plus per-locale `translations`).
-//!
-//! Secret fields are never persisted in plaintext options files; they are
-//! routed exclusively through `irori-secrets`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +15,6 @@ pub const MAX_TEXT_SETTING_CHARS: usize = 2_048;
 pub const MAX_TRANSLATION_LOCALES: usize = 16;
 pub const MAX_TRANSLATION_KEYS: usize = 400;
 
-/// Rich control types supported by extension settings schemas.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExtensionControl {
@@ -51,12 +47,10 @@ pub enum ExtensionControl {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_len: Option<usize>,
     },
-    /// Stored exclusively in `irori-secrets`; never returned by `settings.all`.
     Secret {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder: Option<String>,
     },
-    /// User-entered LAN / loopback / Tailscale origin for `host.http.local`.
     LocalOrigin {
         #[serde(default)]
         default: String,
@@ -90,7 +84,6 @@ impl ExtensionControl {
     pub fn is_secret(&self) -> bool {
         matches!(self, Self::Secret { .. })
     }
-
     pub fn is_value_bearing(&self) -> bool {
         !matches!(
             self,
@@ -110,11 +103,7 @@ impl ExtensionControl {
                 Value::Array(default.iter().cloned().map(Value::String).collect())
             }
             Self::Number { default, .. } => Value::from(*default),
-            Self::Secret { .. }
-            | Self::Folder { .. }
-            | Self::File { .. }
-            | Self::Button { .. }
-            | Self::Status { .. } => Value::Null,
+            _ => Value::Null,
         }
     }
 
@@ -126,8 +115,8 @@ impl ExtensionControl {
             }
             Self::Multiselect { choices, .. } => value.as_array().is_some_and(|arr| {
                 let mut seen = BTreeSet::new();
-                arr.iter().all(|item| {
-                    item.as_str()
+                arr.iter().all(|v| {
+                    v.as_str()
                         .is_some_and(|s| seen.insert(s) && choices.iter().any(|c| c.value == s))
                 })
             }),
@@ -139,8 +128,8 @@ impl ExtensionControl {
             Self::Number { min, max, step, .. } => {
                 *step > 0
                     && value.as_i64().is_some_and(|n| {
-                        let (min, max, step) = (i64::from(*min), i64::from(*max), i64::from(*step));
-                        (min..=max).contains(&n) && (n - min) % step == 0
+                        let (lo, hi, st) = (i64::from(*min), i64::from(*max), i64::from(*step));
+                        (lo..=hi).contains(&n) && (n - lo) % st == 0
                     })
             }
             Self::Text { max_len, .. } => {
@@ -180,71 +169,50 @@ pub struct ExtensionSettingField {
 
 impl ExtensionSettingField {
     pub fn validate(&self) -> Result<()> {
+        ensure!(identifier(&self.id), "invalid field id");
+        ensure!(self.label.valid(), "invalid label");
         ensure!(
-            identifier(&self.id),
-            "id: use 1 to 48 ASCII letters, digits, hyphens or underscores"
+            self.description.as_ref().is_none_or(Label::valid),
+            "invalid description"
         );
-        ensure!(
-            self.label.valid(),
-            "label: supply a short label with an English fallback"
-        );
-        if let Some(desc) = &self.description {
-            ensure!(desc.valid(), "description: invalid label");
-        }
         match &self.control {
-            ExtensionControl::Number { min, max, step, .. } => {
-                ensure!(
-                    *min >= -100_000
-                        && *max <= 100_000
-                        && min < max
-                        && *step > 0
-                        && (max - min) % step == 0,
-                    "number: invalid min/max/step range"
-                );
-            }
+            ExtensionControl::Number { min, max, step, .. } => ensure!(
+                *min >= -100_000
+                    && *max <= 100_000
+                    && min < max
+                    && *step > 0
+                    && (max - min) % step == 0,
+                "invalid number range"
+            ),
             ExtensionControl::Select { choices, .. }
             | ExtensionControl::Multiselect { choices, .. } => {
-                ensure!(
-                    (1..=48).contains(&choices.len()),
-                    "choices: supply 1 to 48 items"
-                );
+                ensure!((1..=48).contains(&choices.len()), "choices: 1..=48 items");
                 let mut seen = BTreeSet::new();
                 for c in choices {
                     ensure!(
                         identifier(&c.value) && c.label.valid() && seen.insert(&c.value),
-                        "choices: unique identifier and valid label required"
+                        "invalid choice"
                     );
                 }
             }
             ExtensionControl::Button { action_id } => {
-                ensure!(
-                    identifier(action_id),
-                    "button action_id must be an ASCII identifier"
-                );
+                ensure!(identifier(action_id), "invalid action_id")
             }
-            ExtensionControl::Status {
-                data_key: Some(key),
-            } => {
-                ensure!(
-                    identifier(key),
-                    "status data_key must be an ASCII identifier"
-                );
-            }
-            ExtensionControl::Folder { pick_id: Some(pid) }
-            | ExtensionControl::File { pick_id: Some(pid) } => {
-                ensure!(identifier(pid), "pick_id must be an ASCII identifier");
+            ExtensionControl::Status { data_key: Some(k) }
+            | ExtensionControl::Folder { pick_id: Some(k) }
+            | ExtensionControl::File { pick_id: Some(k) } => {
+                ensure!(identifier(k), "invalid identifier")
             }
             _ => {}
         }
         ensure!(
             self.control.accepts(&self.control.initial()),
-            "default: use a value accepted by the control"
+            "invalid default"
         );
         Ok(())
     }
 }
 
-/// Extension settings schema supporting rich controls and optional per-locale translations.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExtensionSettingsSchema {
@@ -257,46 +225,40 @@ pub struct ExtensionSettingsSchema {
 
 impl ExtensionSettingsSchema {
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.version > 0, "settings_schema.version must be positive");
         ensure!(
-            self.fields.len() <= MAX_EXTENSION_FIELDS,
-            "settings_schema.fields: at most {MAX_EXTENSION_FIELDS} fields"
+            self.version > 0 && self.fields.len() <= MAX_EXTENSION_FIELDS,
+            "invalid schema version/size"
         );
         let mut ids = BTreeSet::new();
-        for (i, field) in self.fields.iter().enumerate() {
-            field
-                .validate()
+        for (i, f) in self.fields.iter().enumerate() {
+            f.validate()
                 .with_context(|| format!("settings_schema.fields[{i}]"))?;
-            ensure!(
-                ids.insert(&field.id),
-                "settings_schema.fields[{i}].id: duplicate field"
-            );
+            ensure!(ids.insert(&f.id), "duplicate field '{}'", f.id);
         }
         ensure!(
             self.translations.len() <= MAX_TRANSLATION_LOCALES,
-            "translations: at most {MAX_TRANSLATION_LOCALES} locales"
+            "too many locales"
         );
-        for (locale, entries) in &self.translations {
+        for (loc, entries) in &self.translations {
             ensure!(
-                !locale.is_empty()
-                    && locale.len() <= 24
-                    && locale
+                (1..=24).contains(&loc.len())
+                    && loc
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
-                "invalid translation locale '{locale}'"
+                "invalid locale '{loc}'"
             );
             ensure!(
                 entries.len() <= MAX_TRANSLATION_KEYS,
-                "translations[{locale}]: at most {MAX_TRANSLATION_KEYS} keys"
+                "too many translation keys"
             );
             for (k, v) in entries {
                 ensure!(
-                    !k.is_empty() && k.len() <= 96 && !k.chars().any(char::is_control),
-                    "invalid translation key '{k}'"
+                    (1..=96).contains(&k.len()) && !k.chars().any(char::is_control),
+                    "invalid key '{k}'"
                 );
                 ensure!(
-                    v.chars().count() <= 512 && !has_forbidden_text_chars(v),
-                    "invalid translation value for '{k}'"
+                    v.chars().count() <= 512 && !has_forbidden_chars(v),
+                    "invalid translation '{k}'"
                 );
             }
         }
@@ -307,34 +269,20 @@ impl ExtensionSettingsSchema {
         self.fields.iter().find(|f| f.id == id)
     }
 
-    /// Resolve a translation key with exact-locale then base-language fallback.
     pub fn translate<'a>(&'a self, locale: &str, key: &str) -> Option<&'a str> {
         let norm = locale.replace('_', "-");
+        let alt = locale.replace('-', "_");
         let base = norm.split('-').next().unwrap_or(&norm);
-        self.translations
-            .get(locale)
-            .and_then(|m| m.get(key))
-            .or_else(|| self.translations.get(&norm).and_then(|m| m.get(key)))
-            .or_else(|| {
-                self.translations
-                    .get(&locale.replace('-', "_"))
-                    .and_then(|m| m.get(key))
-            })
-            .or_else(|| self.translations.get(base).and_then(|m| m.get(key)))
-            .or_else(|| self.translations.get("en").and_then(|m| m.get(key)))
+        [locale, norm.as_str(), alt.as_str(), base, "en"]
+            .into_iter()
+            .find_map(|loc| self.translations.get(loc).and_then(|m| m.get(key)))
             .map(String::as_str)
     }
 }
 
-fn has_forbidden_text_chars(s: &str) -> bool {
+fn has_forbidden_chars(s: &str) -> bool {
     s.chars().any(|c| {
         c.is_control()
-            || matches!(
-                c,
-                '\u{200b}'..='\u{200f}'
-                    | '\u{202a}'..='\u{202e}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{feff}'
-            )
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
     })
 }

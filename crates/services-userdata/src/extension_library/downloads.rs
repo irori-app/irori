@@ -1,6 +1,5 @@
-//! Project a safe queue view for approved callers with real-time progress
-//! metrics (`percent`, `downloaded_bytes`, `speed_bps`, `eta_secs`), last 20
-//! sanitized finished items, `own_pause`, and hidden-game privacy.
+//! Safe download queue view (`percent`, `speed_bps`, `eta_secs`, finished items,
+//! `own_pause`, hidden-game privacy) and 6/min control tracker.
 
 use crate::{LibrarySnapshot, userdata::UserData};
 use irori_core::GameId;
@@ -11,39 +10,31 @@ use super::safe_text;
 
 const MAX_ITEMS: usize = 100;
 const MAX_FINISHED_ITEMS: usize = 20;
-const MAX_ERROR_CHARS: usize = 200;
 
-pub fn shareable(id: &GameId, library: &LibrarySnapshot, user: &UserData) -> bool {
-    library
-        .get(id)
-        .is_some_and(|game| super::visible(game, user))
+pub fn shareable(id: &GameId, lib: &LibrarySnapshot, user: &UserData) -> bool {
+    lib.get(id).is_some_and(|g| super::visible(g, user))
+}
+
+fn is_library_game(id: &GameId, lib: &LibrarySnapshot, user: &UserData) -> bool {
+    lib.get(id).is_some_and(|g| {
+        !g.is_dlc
+            && super::safe_key(&g.app_name)
+            && !user.removed.contains_key(g.key_str().as_str())
+    })
 }
 
 pub(crate) fn shareable_with_hidden(
     id: &GameId,
-    library: &LibrarySnapshot,
+    lib: &LibrarySnapshot,
     user: &UserData,
-    can_read_hidden: bool,
+    can_hidden: bool,
 ) -> bool {
-    library.get(id).is_some_and(|game| {
-        let key = game.key_str();
-        if game.is_dlc
-            || !super::safe_key(&game.app_name)
-            || user.removed.contains_key(key.as_str())
-        {
-            return false;
-        }
-        if user.hidden.contains(key.as_str()) {
-            return can_read_hidden && !library.hidden_locked;
-        }
-        true
-    })
+    is_library_game(id, lib, user)
+        && (!user.hidden.contains(id.key().as_str()) || (can_hidden && !lib.hidden_locked))
 }
 
-/// Scrub error messages to 1 line, <= 200 chars, stripping control chars, URLs, and paths.
 pub(crate) fn scrub_error(raw: &str) -> String {
-    let first_line = raw.lines().next().unwrap_or("").trim();
-    let cleaned = safe_text(first_line, MAX_ERROR_CHARS);
+    let cleaned = safe_text(raw.lines().next().unwrap_or("").trim(), 200);
     if cleaned.is_empty() {
         "download failed".to_owned()
     } else {
@@ -63,9 +54,7 @@ fn describe(item: &DownloadItem, include_title: bool) -> Option<Value> {
         DownloadKind::Update(_) => "update",
     };
     let mut obj = json!({
-        "key": item.id.key(),
-        "kind": kind,
-        "state": state,
+        "key": item.id.key(), "kind": kind, "state": state,
         "download_size": (item.download_size > 0).then_some(item.download_size),
     });
     if include_title {
@@ -92,12 +81,7 @@ fn describe_finished(item: &DownloadItem, include_title: bool) -> Value {
         DownloadKind::Install(_) => "install",
         DownloadKind::Update(_) => "update",
     };
-    let mut obj = json!({
-        "key": item.id.key(),
-        "kind": kind,
-        "state": state,
-        "finished_at": item.finished_at,
-    });
+    let mut obj = json!({ "key": item.id.key(), "kind": kind, "state": state, "finished_at": item.finished_at });
     if include_title {
         obj["title"] = json!(safe_text(&item.title, 240));
     }
@@ -115,77 +99,65 @@ pub(crate) struct QueueViewOpts {
     pub can_read_hidden: bool,
 }
 
-/// Full queue snapshot with metrics, last 20 finished items, `own_pause`, and
-/// hidden-game privacy (`current: null` when current download is hidden while
-/// `state` stays `"running"`).
 pub(crate) fn visible_queue_detailed(
     active: &[DownloadItem],
     finished: &[DownloadItem],
-    library: &LibrarySnapshot,
+    lib: &LibrarySnapshot,
     user: &UserData,
     opts: QueueViewOpts,
 ) -> Value {
-    let QueueViewOpts {
-        paused,
-        own_pause,
-        can_read_games,
-        can_read_hidden,
-    } = opts;
-    let is_vis = |id: &GameId| shareable_with_hidden(id, library, user, can_read_hidden);
-    let mut visible = active
+    let is_vis = |id: &GameId| shareable_with_hidden(id, lib, user, opts.can_read_hidden);
+    let mut vis = active
         .iter()
-        .filter(|item| is_vis(&item.id))
-        .filter_map(|item| describe(item, can_read_games));
-    let items: Vec<_> = visible.by_ref().take(MAX_ITEMS).collect();
-    let truncated = visible.next().is_some();
-
-    let first_active = active.first();
-    let state = match first_active.map(|i| i.state) {
+        .filter(|i| is_vis(&i.id))
+        .filter_map(|i| describe(i, opts.can_read_games));
+    let items: Vec<_> = vis.by_ref().take(MAX_ITEMS).collect();
+    let truncated = vis.next().is_some();
+    let first = active.first();
+    let state = match first.map(|i| i.state) {
         Some(DownloadState::Running) => "running",
         Some(DownloadState::Paused) => "paused",
-        Some(DownloadState::Queued) if paused => "paused",
+        Some(DownloadState::Queued) if opts.paused => "paused",
         Some(DownloadState::Queued) => "queued",
         _ => "idle",
     };
-    let current = first_active
+    let current = first
         .filter(|i| is_vis(&i.id))
-        .and_then(|i| describe(i, can_read_games));
-
-    let recent_finished: Vec<Value> = finished
+        .and_then(|i| describe(i, opts.can_read_games));
+    let recent: Vec<Value> = finished
         .iter()
-        .filter(|item| is_vis(&item.id))
+        .filter(|i| is_vis(&i.id))
         .take(MAX_FINISHED_ITEMS)
-        .map(|item| describe_finished(item, can_read_games))
+        .map(|i| describe_finished(i, opts.can_read_games))
         .collect();
-
-    let effective_paused = !items.is_empty() && paused;
     json!({
         "state": state,
-        "paused": effective_paused,
-        "own_pause": own_pause,
+        "paused": !items.is_empty() && opts.paused,
+        "own_pause": opts.own_pause,
         "truncated": truncated,
         "current": current,
         "items": items,
-        "finished": recent_finished,
+        "finished": recent,
     })
 }
 
+/// Queue pause/resume is allowed for library games including hidden ones so
+/// refusal cannot leak whether a hidden game is currently queued.
 pub(crate) fn controllable(
     active: &[DownloadItem],
-    library: &LibrarySnapshot,
+    lib: &LibrarySnapshot,
     user: &UserData,
 ) -> bool {
     !active.is_empty()
         && active.len() <= MAX_ITEMS
-        && active.iter().all(|item| {
+        && active.iter().all(|i| {
             matches!(
-                item.state,
+                i.state,
                 DownloadState::Queued | DownloadState::Running | DownloadState::Paused
-            ) && shareable(&item.id, library, user)
+            ) && is_library_game(&i.id, lib, user)
         })
 }
 
-/// Tracks per-extension download pauses (`own_pause`) and the 6/min control rate cap.
 #[derive(Default)]
 pub struct ExtensionDownloadTracker {
     paused_by: std::collections::BTreeSet<String>,
@@ -196,35 +168,25 @@ pub struct ExtensionDownloadTracker {
 impl ExtensionDownloadTracker {
     pub fn check_rate(&mut self, ext_id: &str) -> anyhow::Result<()> {
         let now = std::time::Instant::now();
-        let window = self.rate_windows.entry(ext_id.to_owned()).or_default();
-        let cap = std::time::Duration::from_secs(60);
-        while window
-            .front()
-            .is_some_and(|t| now.saturating_duration_since(*t) >= cap)
-        {
-            window.pop_front();
+        let w = self.rate_windows.entry(ext_id.to_owned()).or_default();
+        while w.front().is_some_and(|t| {
+            now.saturating_duration_since(*t) >= std::time::Duration::from_secs(60)
+        }) {
+            w.pop_front();
         }
-        anyhow::ensure!(
-            window.len() < 6,
-            "download control rate limit (6/min) exceeded"
-        );
-        window.push_back(now);
+        anyhow::ensure!(w.len() < 6, "download control rate limit (6/min) exceeded");
+        w.push_back(now);
         Ok(())
     }
-
     pub fn owns_pause(&self, ext_id: &str) -> bool {
         self.paused_by.contains(ext_id)
     }
-
     pub fn mark_paused(&mut self, ext_id: &str) {
         self.paused_by.insert(ext_id.to_owned());
     }
-
-    /// Release `ext_id`'s pause; returns `true` when it was the last holder.
     pub fn release_pause(&mut self, ext_id: &str) -> bool {
         self.paused_by.remove(ext_id) && self.paused_by.is_empty()
     }
-
     pub fn has_holders(&self) -> bool {
         !self.paused_by.is_empty()
     }

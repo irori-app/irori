@@ -67,8 +67,8 @@ fn echo_loop_suppression_blocks_self_mutations_and_notifies_peers() {
         changed: vec!["rating".into()],
         cause: EventCause::Ext("ext.a".into()),
     };
-    assert!(!ev_games.should_deliver_to(&ext_a));
-    assert!(ev_games.should_deliver_to(&ext_b));
+    assert!(!ev_games.allowed_for(&ext_a));
+    assert!(ev_games.allowed_for(&ext_b));
 
     let ev_status = ExtEvent::GameStatusChanged {
         key: "steam:1".into(),
@@ -76,8 +76,8 @@ fn echo_loop_suppression_blocks_self_mutations_and_notifies_peers() {
         to: Some("playing".into()),
         cause: EventCause::Ext("ext.a".into()),
     };
-    assert!(!ev_status.should_deliver_to(&ext_a));
-    assert!(ev_status.should_deliver_to(&ext_b));
+    assert!(!ev_status.allowed_for(&ext_a));
+    assert!(ev_status.allowed_for(&ext_b));
 
     let ev_ach = ExtEvent::AchievementUnlocked {
         key: "steam:1".into(),
@@ -85,8 +85,8 @@ fn echo_loop_suppression_blocks_self_mutations_and_notifies_peers() {
         name: "Win".into(),
         by: Some("ext.a".into()),
     };
-    assert!(!ev_ach.should_deliver_to(&ext_a));
-    assert!(ev_ach.should_deliver_to(&ext_b));
+    assert!(!ev_ach.allowed_for(&ext_a));
+    assert!(ev_ach.allowed_for(&ext_b));
 }
 
 #[test]
@@ -110,15 +110,15 @@ fn event_permission_gates_match_exact_scopes() {
             changed: vec![],
             cause: EventCause::User,
         }
-        .should_deliver_to(&empty)
+        .allowed_for(&empty)
     );
     assert!(
         !ExtEvent::GameStarted {
             key: "steam:1".into()
         }
-        .should_deliver_to(&empty)
+        .allowed_for(&empty)
     );
-    assert!(!ExtEvent::ViewChanged(json!({})).should_deliver_to(&empty));
+    assert!(!ExtEvent::ViewChanged(json!({})).allowed_for(&empty));
     assert!(
         !ExtEvent::DownloadsChanged(DownloadsEventPayload {
             state: "running".into(),
@@ -131,7 +131,7 @@ fn event_permission_gates_match_exact_scopes() {
             eta_secs: Some(10),
             progress_only: false,
         })
-        .should_deliver_to(&empty)
+        .allowed_for(&empty)
     );
     assert!(
         !ExtEvent::Uri {
@@ -139,7 +139,7 @@ fn event_permission_gates_match_exact_scopes() {
             path: "/cb".into(),
             query: BTreeMap::new(),
         }
-        .should_deliver_to(&empty)
+        .allowed_for(&empty)
     );
 
     let granted = make_manifest(
@@ -165,7 +165,7 @@ fn event_permission_gates_match_exact_scopes() {
                 ..Default::default()
             },
             extensions: PeerExtensionsPermissions {
-                read: vec!["ext.src".into()],
+                read: vec!["ext.src@^2.0".into()],
                 topics: vec!["ext.src".into()],
                 ..Default::default()
             },
@@ -177,16 +177,16 @@ fn event_permission_gates_match_exact_scopes() {
         ExtEvent::GameStarted {
             key: "steam:1".into()
         }
-        .should_deliver_to(&granted)
+        .allowed_for(&granted)
     );
-    assert!(ExtEvent::ViewChanged(json!({})).should_deliver_to(&granted));
+    assert!(ExtEvent::ViewChanged(json!({})).allowed_for(&granted));
     assert!(
         ExtEvent::Uri {
             ext_id: "ext.full".into(),
             path: "/cb".into(),
             query: BTreeMap::new(),
         }
-        .should_deliver_to(&granted)
+        .allowed_for(&granted)
     );
     assert!(
         !ExtEvent::Uri {
@@ -194,15 +194,35 @@ fn event_permission_gates_match_exact_scopes() {
             path: "/cb".into(),
             query: BTreeMap::new(),
         }
-        .should_deliver_to(&granted)
+        .allowed_for(&granted)
     );
     assert!(
         ExtEvent::PeerDataChanged {
             ext_id: "ext.src".into(),
+            version: Some("2.1.0".into()),
             keys: vec!["k".into()],
             game_keys: vec![],
         }
-        .should_deliver_to(&granted)
+        .allowed_for(&granted)
+    );
+    // Semver mismatch (1.0.0 vs ^2.0) or missing version must be rejected.
+    assert!(
+        !ExtEvent::PeerDataChanged {
+            ext_id: "ext.src".into(),
+            version: Some("1.0.0".into()),
+            keys: vec!["k".into()],
+            game_keys: vec![],
+        }
+        .allowed_for(&granted)
+    );
+    assert!(
+        !ExtEvent::PeerDataChanged {
+            ext_id: "ext.src".into(),
+            version: None,
+            keys: vec!["k".into()],
+            game_keys: vec![],
+        }
+        .allowed_for(&granted)
     );
     assert!(
         ExtEvent::ExtTopic {
@@ -210,7 +230,7 @@ fn event_permission_gates_match_exact_scopes() {
             topic: "ping".into(),
             payload: json!({}),
         }
-        .should_deliver_to(&granted)
+        .allowed_for(&granted)
     );
 }
 
@@ -221,7 +241,9 @@ fn visibility_filtering_and_coalescing_work() {
         changed: vec!["rating".into()],
         cause: EventCause::User,
     };
-    let filtered = ev.visible_to(&|k| k != "steam:hidden").unwrap();
+    let filtered = ev
+        .filter_for_visibility(false, &|k, _| k != "steam:hidden")
+        .unwrap();
     assert_eq!(
         filtered,
         ExtEvent::GamesChanged {
@@ -235,7 +257,7 @@ fn visibility_filtering_and_coalescing_work() {
         ExtEvent::GameStarted {
             key: "steam:hidden".into()
         }
-        .visible_to(&|k| k != "steam:hidden")
+        .filter_for_visibility(false, &|k, _| k != "steam:hidden")
         .is_none()
     );
 
@@ -250,7 +272,7 @@ fn visibility_filtering_and_coalescing_work() {
         changed: vec!["status".into()],
         cause: EventCause::User,
     };
-    assert!(a.coalesce_into(&b));
+    assert!(a.try_coalesce(&b));
     assert_eq!(
         a,
         ExtEvent::GamesChanged {
@@ -269,7 +291,7 @@ fn visibility_filtering_and_coalescing_work() {
         ext_id: "ext.a".into(),
         keys: vec!["k2".into()],
     };
-    assert!(s1.coalesce_into(&s2));
+    assert!(s1.try_coalesce(&s2));
     assert_eq!(
         s1,
         ExtEvent::SettingsChanged {

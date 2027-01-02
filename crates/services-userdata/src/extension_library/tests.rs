@@ -367,11 +367,30 @@ fn query_hidden_pin_lock_apply_batch_undo_structure_sessions_and_live_achievemen
         .is_err()
     );
 
+    // Single-game form `{ key, achievements }` is also accepted by `set_set`.
+    let Operation::Reply(single_set) = call(
+        &lib,
+        "host.achievements.set_set",
+        json!({"key": "steam:101", "achievements": [{"id": "solo_1", "name": "Solo", "unlocked": true}]}),
+    )
+    .unwrap() else {
+        panic!("expected reply");
+    };
+    assert_eq!(single_set["updated"], 1);
+    let solo_view = achievement_set_view(
+        &irori_file_achievements::index::AchievementIndex::default(),
+        "ext.test",
+        "steam:101",
+        Some("imported"),
+    );
+    assert_eq!(solo_view["total"], 1);
+    assert_eq!(solo_view["unlocked"], 1);
+
     // Empty achievements: [] removes ext's imported set.
     let Operation::Reply(cleared) = call(
         &lib,
         "host.achievements.set_set",
-        json!({"items": [{"key": "steam:101", "achievements": []}]}),
+        json!({"key": "steam:101", "achievements": []}),
     )
     .unwrap() else {
         panic!("expected reply");

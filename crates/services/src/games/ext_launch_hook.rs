@@ -31,19 +31,18 @@ impl LaunchHook for ExtensionLaunchHook {
             )
             .await;
     }
-
     async fn before_spawn(&self, b: &Backend, id: &GameId, t: &str, _: &App, _: &Gs, sb: bool) {
         self.0.before_spawn(&b.ext_host, &b.bus, id, t, sb).await;
     }
-
     fn take_launch_veto(&self, id: &GameId) -> Option<(String, String)> {
         self.0.take_veto(id)
     }
-
     async fn on_session_finished(&self, b: &Backend, id: &GameId, title: &str, _: &Gs, _: bool) {
-        let req = LaunchAfterRequest::from_game(id, title);
         b.ext_host
-            .run_launch_after(&req, irori_core::CancellationToken::new())
+            .run_launch_after(
+                &LaunchAfterRequest::from_game(id, title),
+                irori_core::CancellationToken::new(),
+            )
             .await;
     }
 }

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use irori_core::GameId;
-use irori_extensions::event_bus::ExtEvent;
+use irori_extensions::event_bus::{ExtEvent, VisibilityCheck};
 pub(crate) use irori_extensions::hooks::game_events::Change;
 use irori_extensions::hooks::game_events::{Inbox, enqueue};
 use irori_services_userdata::extension_library::{bridge, downloads::shareable, parse_visible_key};
@@ -11,29 +11,31 @@ use parking_lot::Mutex;
 
 use crate::Backend;
 
-pub(crate) fn emit_ext_event(b: &Backend, event: ExtEvent) {
+fn vis_check(b: &Backend) -> VisibilityCheck {
     let w = Arc::downgrade(&b.0);
-    let vis = Arc::new(move |k: &str, h: bool| {
+    Arc::new(move |k: &str, h: bool| {
         w.upgrade().is_some_and(|i| {
-            parse_visible_key(
-                k,
-                &Backend(i.clone()).library(),
-                &Backend(i).userdata.snapshot(),
-                h,
-            )
-            .is_ok()
+            let b = Backend(i);
+            parse_visible_key(k, &b.library(), &b.userdata.snapshot(), h).is_ok()
         })
-    });
-    if let Some(task) = bridge::enqueue_ext_event(&b.ext_host, event, vis) {
-        b.spawn(task);
+    })
+}
+
+pub(crate) fn emit_ext_event(b: &Backend, ev: ExtEvent) {
+    if let Some(t) = bridge::enqueue_ext_event(&b.ext_host, ev, vis_check(b)) {
+        b.spawn(t);
     }
 }
 
+pub(crate) async fn emit_shutdown(b: &Backend) {
+    bridge::emit_shutdown_event(&b.ext_host, vis_check(b)).await;
+}
+
 pub(crate) fn emit_downloads_changed(b: &Backend, progress_only: bool) {
-    let ev = {
-        let q = b.downloads.lock();
-        bridge::downloads_event(&q.active, q.paused, progress_only)
-    };
+    let q = b.downloads.lock();
+    let lp = |id: &GameId| b.statuses.get(id).and_then(|s| s.progress);
+    let ev = bridge::downloads_event(&q.active, q.paused, progress_only, &lp);
+    drop(q);
     emit_ext_event(b, ev);
 }
 
@@ -41,28 +43,22 @@ pub(crate) fn emit(b: &Backend, id: &GameId, change: Change) {
     let w = Arc::downgrade(&b.0);
     let vis = move |gid: &GameId| {
         w.upgrade().is_some_and(|i| {
-            shareable(
-                gid,
-                &Backend(i.clone()).library(),
-                &Backend(i).userdata.snapshot(),
-            )
+            let b = Backend(i);
+            shareable(gid, &b.library(), &b.userdata.snapshot())
         })
     };
-    if let Some(task) = enqueue(
-        &b.ext_host,
-        id,
-        change,
-        || b.get_or_init_extension(Mutex::<Inbox>::default),
-        vis,
-    ) {
-        b.spawn(task);
+    let inbox = || b.get_or_init_extension(Mutex::<Inbox>::default);
+    if let Some(t) = enqueue(&b.ext_host, id, change, inbox, vis) {
+        b.spawn(t);
     }
     let ok = shareable(id, &b.library(), &b.userdata.snapshot());
-    let (sched_fut, events) = bridge::dispatch_game_change_scheduler(&b.ext_host, id, change, ok);
-    if let Some(fut) = sched_fut {
-        b.spawn(fut);
+    let (sf, evs) = bridge::dispatch_game_change_scheduler(&b.ext_host, id, change, ok);
+    if let Some(f) = sf {
+        b.spawn(f);
     }
-    events.into_iter().for_each(|ev| emit_ext_event(b, ev));
+    for ev in evs {
+        emit_ext_event(b, ev);
+    }
 }
 
 #[cfg(test)]
