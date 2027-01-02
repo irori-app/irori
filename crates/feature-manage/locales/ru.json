@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Общая папка RomM",
   "manage.romm.platforms.folder_prompt": "Выберите папку загрузки для {platform}",
   "manage.romm.platforms.options": "Параметры платформы",
+  "manage.romm.platforms.pc_games": "Игры для ПК (Windows)",
   "manage.romm.platforms.save_failed": "Не удалось сохранить настройки платформ RomM",
   "manage.romm.platforms.tip": "Включите платформы для синхронизации и сопоставьте каждую с системой эмуляции Irori.",
   "manage.romm.platforms.title": "Платформы",

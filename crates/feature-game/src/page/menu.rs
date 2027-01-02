@@ -249,29 +249,27 @@ fn append_uninstalled_section(mut menu: PopupMenu, ctx: &MenuCtx, cx: &App) -> (
         }
         return (menu, has_leading);
     }
-    if f.sideload && ctx.game.browser_url.is_none() {
-        has_leading = true;
-        menu = menu.item(id_item(
-            &ctx.id,
-            t("game.menu.locate_program"),
-            IconName::FolderSearch,
-            !f.idle,
-            ops::locate_program,
-        ));
-    }
-    if !f.sideload && f.manages_installs {
+    // An added game has nothing to download, unless RomM lists it.
+    let downloads = !f.sideload || ctx.game.installable;
+    if f.manages_installs {
         let mut top = helpers::IdItems::new(&ctx.id, !f.idle);
         top.push_owned(
-            ctx.page.is_none(),
+            downloads && ctx.page.is_none(),
             "game.common.install_ellipsis",
             IconName::Download,
             install::open_install_sheet,
         );
         top.push_owned(
-            ctx.id.runner != Runner::Steam && !ctx.is_romm,
+            !f.sideload && ctx.id.runner != Runner::Steam && !ctx.is_romm,
             "game.menu.import",
             IconName::FolderInput,
             manage::open_import_dialog,
+        );
+        top.push_ref(
+            f.sideload && ctx.game.browser_url.is_none(),
+            "game.menu.locate_program",
+            IconName::FolderSearch,
+            ops::locate_program,
         );
         let top_items = top.into_vec();
         let added_top = !top_items.is_empty();
@@ -475,7 +473,7 @@ fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {
         menu = menu.separator().item(item);
         has_danger = true;
     }
-    if helpers::offers_romm_remove(&ctx.id, ctx.flags.viewer)
+    if helpers::offers_romm_remove(&ctx.id, ctx.game.is_installed, ctx.flags.viewer)
         || helpers::offers_store_remove(&ctx.id, &ctx.game, ctx.flags.viewer)
     {
         if !has_danger {

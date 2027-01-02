@@ -2,12 +2,13 @@
 //! The queue survives restarts; an interrupted download resumes (stores
 //! continue partial downloads).
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use irori_core::{
-    CancellationToken, Event, GameId, InstallProgress, InstallRequest, Notice, NoticeLevel,
-    Outcome, Paths, RemoveArgs, StatusKind, UpdateRequest, util,
+    CancellationToken, Event, GameId, GameInfo, InstallProgress, InstallRequest, Notice,
+    NoticeLevel, Outcome, Paths, RemoveArgs, Runner, StatusKind, UpdateRequest, util,
 };
 use irori_core_io::json_store;
 pub use irori_services_userdata::service_types::downloads::{
@@ -598,7 +599,11 @@ impl Backend {
                 self.statuses.clear(&id);
                 self.forget_update(&id);
                 self.bus.emit(Event::LibraryChanged(id.runner.clone()));
-                self.bus.notice(finished_notice(&item));
+                let game = self.store(&id.runner).and_then(|s| s.game(&id.app_name));
+                self.bus.notice(match game {
+                    Some(game) if starts_an_installer(&game) => installer_notice(&item),
+                    _ => finished_notice(&item),
+                });
                 if matches!(item.kind, DownloadKind::Install(_)) {
                     self.after_install(&id).await;
                 }
@@ -698,6 +703,36 @@ fn is_install_phase_failure(kind: &DownloadKind, last_step: Option<&str>) -> boo
         && !lower.starts_with("checking")
         && !lower.starts_with("verif")
         && !lower.starts_with("prepar")
+}
+
+/// Whether all a finished download brought is a setup program, by its name. A
+/// store runs its own installers; only games listed as added ones are left
+/// with it as their program (a PC game from RomM, say).
+fn starts_an_installer(game: &GameInfo) -> bool {
+    let Some(install) = game.install.as_ref() else {
+        return false;
+    };
+    let name = Path::new(&install.executable)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    game.runner() == Runner::Sideload
+        && name.ends_with(".exe")
+        && ["setup", "install"].iter().any(|word| name.contains(word))
+}
+
+/// The notice of a finished download that still has to be installed by hand.
+fn installer_notice(item: &DownloadItem) -> Notice {
+    Notice::new(
+        NoticeLevel::Warning,
+        format!("{} comes with an installer", item.title),
+    )
+    .keys(
+        "shell.notice.pc_installer",
+        Some("shell.notice.pc_installer_message"),
+        &[("title", &item.title)],
+    )
+    .game(item.id.clone())
 }
 
 /// The notice of a finished install or update: what it was, and how big

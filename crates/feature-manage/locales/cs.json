@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Globální složka RomM",
   "manage.romm.platforms.folder_prompt": "Vyberte složku pro stahování pro {platform}",
   "manage.romm.platforms.options": "Možnosti platformy",
+  "manage.romm.platforms.pc_games": "Hry pro PC (Windows)",
   "manage.romm.platforms.save_failed": "Nastavení platforem RomM se nepodařilo uložit",
   "manage.romm.platforms.tip": "Povolte platformy pro synchronizaci a přiřaďte každou k emulačnímu systému Irori.",
   "manage.romm.platforms.title": "Platformy",

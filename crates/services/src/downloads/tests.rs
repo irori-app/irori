@@ -192,6 +192,36 @@ fn finished_notice_says_ready_and_how_big() {
     assert!(notice.args.contains(&("size", "3.0 GiB".to_string())));
 }
 
+#[test]
+fn a_download_that_is_only_an_installer_says_so() {
+    let game = |runner, executable: &str| irori_core::GameInfo {
+        runner: Some(runner),
+        install: Some(irori_core::InstalledInfo {
+            executable: executable.into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let added = irori_core::Runner::Sideload;
+    assert!(starts_an_installer(&game(
+        added.clone(),
+        "/games/Hades/Setup_Hades_1.0.exe"
+    )));
+    assert!(!starts_an_installer(&game(
+        added.clone(),
+        "/setup/Hades.exe"
+    )));
+    assert!(!starts_an_installer(&game(added, "/games/setup.sh")));
+    assert!(!starts_an_installer(&game(
+        irori_core::Runner::Gog,
+        "setup.exe"
+    )));
+    let item = queued("a", DownloadState::Done);
+    let notice = installer_notice(&item);
+    assert_eq!(notice.title_key, Some("shell.notice.pc_installer"));
+    assert_eq!(notice.game, Some(item.id.clone()));
+}
+
 #[tokio::test]
 async fn retry_requeues_only_a_last_failure() {
     static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();

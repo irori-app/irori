@@ -373,8 +373,18 @@ fn drain_bounded_reads_all_bytes_and_caps_retained_output() {
 
 #[tokio::test]
 async fn prepare_launch_with_report_skips_live_next_hud_server() {
-    use irori_core::{GameId, GameInfo, InstallPlatform, InstalledInfo, Runner};
+    use std::sync::OnceLock;
+
+    use irori_core::{GameId, GameInfo, InstallPlatform, InstalledInfo, Paths, Runner};
     use irori_settings_schema::{AppSettings, GameSettings, GlobalHudMode, OpContext};
+
+    static ISOLATED_HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let home = ISOLATED_HOME.get_or_init(|| {
+        let root = tempfile::tempdir().unwrap();
+        Paths::init(Paths::under(root.path()));
+        root
+    });
+    let _ = home.path();
 
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("start.sh");

@@ -433,6 +433,7 @@
   "manage.romm.platforms.folder_global": "Загальна тека RomM",
   "manage.romm.platforms.folder_prompt": "Виберіть теку завантаження для {platform}",
   "manage.romm.platforms.options": "Параметри платформи",
+  "manage.romm.platforms.pc_games": "Ігри для ПК (Windows)",
   "manage.romm.platforms.save_failed": "Не вдалося зберегти налаштування платформ RomM",
   "manage.romm.platforms.tip": "Увімкніть платформи для синхронізації та зіставте кожну із системою емуляції Irori.",
   "manage.romm.platforms.title": "Платформи",

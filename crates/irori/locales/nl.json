@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "De mods van {title} staan nog in de map",
   "shell.notice.move_leftover": "{title} verplaatst, maar de oude map staat nog in {path}",
   "shell.notice.moved": "{title} verplaatst naar {path}",
+  "shell.notice.pc_installer": "{title} bevat een installatieprogramma",
+  "shell.notice.pc_installer_message": "Spelen opent het installatieprogramma. Kies daarna met ‘Uitvoerbaar bestand wijzigen’ de geïnstalleerde game.",
   "shell.notice.power_off_failed": "De computer kon niet worden uitgeschakeld",
   "shell.notice.power_off_skipped": "Er draait een spel, dus de computer blijft aan.",
   "shell.notice.power_off_soon": "De computer wordt over een minuut uitgeschakeld.",

@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Моди {title} досі в теці гри",
   "shell.notice.move_leftover": "{title} переміщено, але стара тека залишилася в {path}",
   "shell.notice.moved": "{title} переміщено до {path}",
+  "shell.notice.pc_installer": "{title} постачається з інсталятором",
+  "shell.notice.pc_installer_message": "Кнопка «Грати» відкриє інсталятор. Коли він завершить роботу, виберіть установлену гру через «Змінити виконуваний файл».",
   "shell.notice.power_off_failed": "Не вдалося вимкнути комп’ютер",
   "shell.notice.power_off_skipped": "Запущено гру, тому комп’ютер залишився ввімкненим.",
   "shell.notice.power_off_soon": "Через хвилину комп’ютер вимкнеться.",
