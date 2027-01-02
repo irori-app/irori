@@ -222,7 +222,11 @@ impl RenderOnce for ProgressSummary {
                             )
                         }),
                 )
-                .child(crate::motion::gliding_progress(self.id, progress.percent));
+                .child(crate::motion::TransferBar {
+                    id: self.id,
+                    percent: progress.percent,
+                    moving: progress.preparing.is_none(),
+                });
         }
 
         let detail = progress_text(&progress);

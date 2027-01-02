@@ -13,6 +13,14 @@ const fn web(p: &'static str, l: &'static str, k: FieldKind) -> FieldSpec {
 pub(super) const FIELDS: &[FieldSpec] = &[
     // ---- General: Downloads ----
     app(
+        "iroriDownloadCover",
+        "settings.field.download_cover.label",
+        General,
+        "settings.group.downloads",
+        Toggle,
+    )
+    .keywords(&["cover", "disc", "animation", "artwork"]),
+    app(
         "maxDownloadSpeed",
         "settings.field.max_download_speed.label",
         General,

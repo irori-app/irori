@@ -16,7 +16,6 @@ use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -510,10 +509,11 @@ fn render_pill_content(
     mode: PillMode,
     s: &Indicator,
     more: Option<gpui_kit::Div>,
-    primary: Hsla,
-    muted: Hsla,
-    warning: Hsla,
+    colors: (Hsla, Hsla, Hsla),
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
+    let (primary, muted, warning) = colors;
     match mode {
         PillMode::Countdown => h_flex()
             .min_w_0()
@@ -539,10 +539,16 @@ fn render_pill_content(
                     .debug_selector(|| "title-download-progress".into())
                     .flex_shrink_0()
                     .child(
-                        ProgressCircle::new("title-download-progress")
-                            .value(f32::from(percent))
-                            .color(primary)
-                            .flex_shrink_0(),
+                        irori_ui::motion::transfer_ring(
+                            "title-download-progress".into(),
+                            f32::from(percent),
+                            primary,
+                            false,
+                            window,
+                            cx,
+                        )
+                        .size_4()
+                        .flex_shrink_0(),
                     ),
             )
             .child(
@@ -614,7 +620,7 @@ fn render_pill_content(
 }
 
 impl Render for DownloadsPill {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sync_tick(&mut self.tick, self.state.countdown.is_some(), cx);
         let s = &self.state;
         let mode = s.pill_mode();
@@ -697,7 +703,14 @@ impl Render for DownloadsPill {
                 theme.muted_foreground,
             ),
         };
-        let content = render_pill_content(mode, s, more, primary, muted, cx.theme().warning);
+        let content = render_pill_content(
+            mode,
+            s,
+            more,
+            (primary, muted, cx.theme().warning),
+            window,
+            cx,
+        );
         let direct_action: Option<PillClickHandler> = match mode {
             PillMode::Idle => Some(Rc::new(|window, cx| {
                 open_add_download_dialog(None, window, cx)

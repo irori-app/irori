@@ -1275,6 +1275,7 @@ struct PolySpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) sprite_id: u32,
+    @location(2) local: vec2<f32>,
     @location(3) clip_distances: vec4<f32>,
 }
 
@@ -1285,7 +1286,22 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
     var out = PolySpriteVarying();
     out.position = to_device_position(unit_vertex, sprite.bounds);
-    out.tile_position = to_tile_position(unit_vertex, sprite.tile);
+    // Img::circle_transform stores spin (16 bits), axis and compression
+    // (8 bits each) in the reserved word. Transform the sampling plane,
+    // keeping layout, hit testing and scissor coordinates unchanged.
+    var uv = unit_vertex;
+    out.local = unit_vertex;
+    if (sprite.pad != 0u) {
+        let angle = f32(sprite.pad & 65535u) * (6.2831853 / 65535.0);
+        let axis = f32((sprite.pad >> 16u) & 255u) * (3.14159265 / 255.0);
+        let normal = vec2<f32>(cos(axis), sin(axis));
+        let shrink = max(0.02, 1.0 - f32(sprite.pad >> 24u) / 255.0);
+        let offset = unit_vertex - vec2<f32>(0.5);
+        let v = offset + normal * dot(offset, normal) * (1.0 / shrink - 1.0);
+        out.local = v + vec2<f32>(0.5);
+        uv = vec2<f32>(0.5) + vec2<f32>(cos(angle)*v.x + sin(angle)*v.y, cos(angle)*v.y - sin(angle)*v.x);
+    }
+    out.tile_position = to_tile_position(uv, sprite.tile);
     out.sprite_id = instance_id;
     out.clip_distances = distance_from_clip_rect(unit_vertex, sprite.bounds, sprite.content_mask);
     return out;
@@ -1293,14 +1309,22 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position);
+    let sprite = load_poly_sprite(input.sprite_id);
+    var uv = input.tile_position;
+    var pos = input.position.xy;
+    if (sprite.pad != 0u) {
+        pos = sprite.bounds.origin + input.local * sprite.bounds.size;
+        let half_texel = vec2<f32>(0.5) / vec2<f32>(textureDimensions(t_sprite, 0));
+        uv = clamp(uv, to_tile_position(vec2<f32>(0.0), sprite.tile) + half_texel,
+                       to_tile_position(vec2<f32>(1.0), sprite.tile) - half_texel);
+    }
+    let sample = textureSample(t_sprite, s_sprite, uv);
     // Alpha clip after using the derivatives.
     if (any(input.clip_distances < vec4<f32>(0.0))) {
         return vec4<f32>(0.0);
     }
 
-    let sprite = load_poly_sprite(input.sprite_id);
-    let distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
+    let distance = quad_sdf(pos, sprite.bounds, sprite.corner_radii);
 
     var color = sample;
     if (sprite.grayscale != 0u) {

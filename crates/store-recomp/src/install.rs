@@ -51,7 +51,13 @@ impl irori_depot::UrlSigner for DirectUrlSigner {
 
 fn progress_sink(ctx: &OpContext) -> irori_depot::ProgressFn {
     let sink = ctx.progress.clone();
+    let cancel = ctx.cancel.clone();
     Arc::new(move |p: irori_depot::Progress| {
+        // Depot unwinds its live counters while stopping workers. The queue
+        // snapshots this status after cancellation, before a fresh resume.
+        if cancel.is_cancelled() {
+            return;
+        }
         sink(InstallProgress {
             percent: Some(p.percent.clamp(0.0, 100.0)),
             bytes_done: Some(p.bytes_done),
@@ -763,4 +769,27 @@ impl RecompStore {
         )
         .await;
     }
+}
+
+#[cfg(test)]
+#[test]
+fn stopping_workers_preserves_recomp_progress_until_resume() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let last = Arc::new(AtomicU64::new(0));
+    let observed = last.clone();
+    let mut ctx = OpContext::detached();
+    ctx.progress = Arc::new(move |p| {
+        observed.store(p.bytes_done.unwrap_or_default(), Ordering::Relaxed);
+    });
+    let report = progress_sink(&ctx);
+    report(irori_depot::Progress {
+        bytes_done: 4096,
+        ..Default::default()
+    });
+    ctx.cancel.cancel();
+    report(irori_depot::Progress::default());
+    assert_eq!(last.load(Ordering::Relaxed), 4096);
+    ctx.cancel = irori_core::CancellationToken::new();
+    progress_sink(&ctx)(irori_depot::Progress::default());
+    assert_eq!(last.load(Ordering::Relaxed), 0);
 }

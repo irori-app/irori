@@ -204,6 +204,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "panel.removedGames" => Some("library"),
         "maxDownloadSpeed"
         | "downloadNoHttps"
+        | "iroriDownloadCover"
         | "iroriWebDownloads.defaultFolder"
         | "iroriWebDownloads.autoExtract"
         | "iroriWebDownloads.deleteArchiveAfterExtract"

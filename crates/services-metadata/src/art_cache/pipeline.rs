@@ -110,6 +110,18 @@ pub fn probe_local_thumb_source(
     LocalThumbSource::NeedsDownload
 }
 
+/// Probe local artwork without fetching it. Run on a blocking worker.
+/// Cached originals have digest names without file extensions.
+pub fn cached_dimensions(url: &str) -> Option<(u32, u32)> {
+    let path = local_path(url).unwrap_or_else(|| original_path(url));
+    image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+}
+
 /// Read only the image header of `path` to compute its `height / width` aspect ratio.
 pub fn read_aspect(path: &Path) -> Option<f32> {
     image::image_dimensions(path)

@@ -3,6 +3,9 @@
 //! reduces motion (the shell keeps `App::reduce_motion` in sync with the
 //! setting), so callers need no checks of their own.
 
+mod transfer;
+pub use transfer::{TransferBar, transfer_ring};
+
 use std::time::Duration;
 
 use gpui_kit::component::progress::Progress;
