@@ -82,6 +82,7 @@ pub use irori_services_metadata::logo_art;
 pub mod mangohud;
 pub(crate) use irori_platform::network;
 pub use irori_services_hardware::now_playing;
+pub use irori_services_hardware::power_profiles;
 pub use irori_services_metadata::media;
 pub use irori_services_metadata::screenscraper;
 pub use irori_services_userdata::play_status;

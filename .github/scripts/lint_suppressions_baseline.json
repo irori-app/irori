@@ -75,6 +75,7 @@
   "crates/platform/src/pipe.rs": 1,
   "crates/platform/src/power/mod.rs": 1,
   "crates/platform/src/power/windows.rs": 1,
+  "crates/platform/src/power_profile.rs": 1,
   "crates/platform/src/process_hardening.rs": 1,
   "crates/platform/src/screen.rs": 1,
   "crates/platform/src/sleep_watch.rs": 1,
