@@ -48,7 +48,7 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
             url: "https://shop.battle.net/",
             blurb: t("manage.stores.blurb.battlenet"),
         },
-        // Steam's games come from its own client and store opens in the browser.
+        // Steam uses the inline storefront, but has no legacy helper window.
         Runner::Steam
         | Runner::Sideload
         | Runner::Emulation
@@ -71,7 +71,7 @@ pub(crate) fn website_url_and_blurb(runner: Runner) -> Option<(&'static str, Sha
 }
 
 /// Open `runner`'s storefront home page in the user's default browser.
-pub fn open_store_in_browser(runner: Runner, cx: &mut gpui_kit::App) {
+pub(super) fn open_store_in_browser(runner: Runner, cx: &mut gpui_kit::App) {
     if let Some((url, _)) = website_url_and_blurb(runner)
         && let Some(valid) = irori_ui::web_url(url)
     {

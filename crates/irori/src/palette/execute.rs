@@ -68,7 +68,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::XboxFriends => {
             irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx);
         }
-        P::OpenStore(runner) => irori_manage::open_store_in_browser(runner, cx),
+        P::OpenStore(runner) => irori_manage::browse_store(runner, None, window, cx),
         P::LutrisScript => irori_import_dialogs::open_lutris_installer(None, window, cx),
         P::SteamClientLibrary => irori_manage::open_steam_library_dialog(window, cx),
         P::ImportSteamCollections => irori_manage::import_steam_collections(window, cx),

@@ -194,7 +194,7 @@ pub(crate) fn romm_token_expired(
 
 #[derive(Clone, Copy)]
 pub(super) enum StorefrontStyle {
-    /// Named storefront link, opened in the default browser.
+    /// Named storefront link into the Stores pane.
     Full,
 }
 
@@ -203,23 +203,20 @@ pub(super) fn render_storefront_buttons(
     style: StorefrontStyle,
     _cx: &App,
 ) -> Option<AnyElement> {
-    let (url, _) = website_url_and_blurb(runner.clone())?;
+    website_url_and_blurb(runner.clone())?;
     let open_id = ElementId::Name(format!("open-store-{}", runner.id()).into());
     let selector: SharedString = format!("store-open-{}", runner.id()).into();
-    let open_store = move |cx: &mut App| {
-        if let Some(valid) = irori_ui::web_url(url) {
-            cx.open_url(&valid);
-        }
-    };
     let el = match style {
         StorefrontStyle::Full => CapsuleBtn {
             debug_id: Some(selector),
-            icon: Some(IconName::ExternalLink),
+            icon: Some(IconName::Store),
             label: Some(t_args(
                 "manage.stores.open_store",
                 &[("store", runner.store_name())],
             )),
-            on_click: Some(Box::new(move |_, _, cx| open_store(cx))),
+            on_click: Some(Box::new(move |_, window, cx| {
+                crate::browse_store(runner.clone(), None, window, cx)
+            })),
             ..CapsuleBtn::new(open_id, CapsuleBtnVariant::Outline)
         }
         .into_any_element(),

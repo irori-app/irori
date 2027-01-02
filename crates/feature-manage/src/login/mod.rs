@@ -40,6 +40,7 @@ use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
 use regex::Regex;
 
+use crate::store_profile::Pending;
 use capture::{ClipboardWatcher, compile_capture};
 use irori_core::cmd_spec::CancellationToken;
 use window::WindowOutcome;
@@ -314,7 +315,7 @@ impl LoginDialog {
                     &view,
                     window,
                     |this, _, signed_in: &steam::SteamSignedIn, window, cx| {
-                        this.submit(signed_in.0.clone(), window, cx)
+                        this.submit(signed_in.0.clone(), None, window, cx)
                     },
                 ));
                 self.flow = FlowState::InApp(view);
@@ -420,6 +421,7 @@ impl LoginDialog {
         let store_label = login_name(&self.runner, cx);
         let title = t_args("manage.login.title", &[("store", store_label.as_ref())]).to_string();
         let hint = self.window_hint().map(|s| s.to_string());
+        let mut pending = None;
         let task = match &self.flow {
             FlowState::Ready {
                 url,
@@ -506,6 +508,7 @@ impl LoginDialog {
                         ),
                     )
                 } else {
+                    pending = Pending::begin(backend(cx), &self.runner);
                     irori_ui::run(
                         cx,
                         window::sign_in(
@@ -518,6 +521,7 @@ impl LoginDialog {
                                 hint,
                                 after_sign_in,
                             },
+                            pending.clone(),
                             cancel.clone(),
                         ),
                     )
@@ -554,7 +558,7 @@ impl LoginDialog {
                 match outcome {
                     Ok(WindowOutcome::SignedIn(text)) => {
                         this.window = SignInWindow::Closed;
-                        this.submit(text, window, cx);
+                        this.submit(text, pending, window, cx);
                     }
                     Ok(WindowOutcome::Closed) => this.window = SignInWindow::Closed,
                     Err(e) if matches!(this.flow, FlowState::Microsoft { .. }) => {
@@ -660,7 +664,7 @@ impl LoginDialog {
         };
         let text = cx.read_from_clipboard().and_then(|c| c.text());
         if let Some(secret) = self.watcher.observe(re, text.as_deref()) {
-            self.submit(secret, window, cx);
+            self.submit(secret, None, window, cx);
         }
     }
 
@@ -669,10 +673,16 @@ impl LoginDialog {
         if text.is_empty() || self.submitting {
             return;
         }
-        self.submit(text, window, cx);
+        self.submit(text, None, window, cx);
     }
 
-    fn submit(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit(
+        &mut self,
+        text: String,
+        pending: Option<std::sync::Arc<Pending>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(store) = self.store.clone() else {
             return;
         };
@@ -685,6 +695,9 @@ impl LoginDialog {
         let task_runner = runner.clone();
         let task = irori_ui::run(cx, async move {
             let user = store.account_login(slot.as_deref(), &text).await?;
+            if let Some(profile) = pending {
+                profile.bind(user.account_id.clone()).await;
+            }
             if let Err(e) = b.sync_store_playtime_for(&task_runner).await {
                 tracing::warn!(
                     "syncing {} playtime after sign-in: {e:#}",

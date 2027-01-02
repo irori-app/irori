@@ -115,7 +115,7 @@ pub struct Hooks {
     pub game_panel: Option<GamePanelFn>,
     /// Make the settings of one game for a screen that shows them in place (Big Picture).
     pub game_settings: Option<GameSettingsFn>,
-    /// Show a page of a store's website (opens in the default browser).
+    /// Show a page of a store's website in the Stores pane when supported.
     pub open_store_page: Option<StorePageFn>,
     pub steam_library_hint: Option<SteamLibraryHint>,
     /// Show achievement unlocks over a running game; returns false when unavailable.

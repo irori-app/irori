@@ -105,6 +105,26 @@ pub(crate) fn incognito_builder(context: &mut Option<WebContext>) -> WebViewBuil
     }
 }
 
+/// Match the store pane's named website data store on macOS 14+.
+/// Older versions cannot isolate a persistent profile per account.
+#[cfg(target_os = "macos")]
+pub(crate) fn account_profile<'a>(
+    builder: WebViewBuilder<'a>,
+    dir: Option<&Path>,
+) -> WebViewBuilder<'a> {
+    use wry::WebViewBuilderExtDarwin as _;
+    let Some(dir) = dir else { return builder };
+    let id = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|s| uuid::Uuid::parse_str(s).ok());
+    if let Some(id) = id.filter(|_| objc2::available!(macos = 14.0)) {
+        builder.with_data_store_identifier(*id.as_bytes())
+    } else {
+        builder.with_incognito(true)
+    }
+}
+
 /// Whether `address` is a normal web page (`http://` or `https://`).
 pub(crate) fn is_http_url(address: &str) -> bool {
     let lower = address.trim().to_ascii_lowercase();

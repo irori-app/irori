@@ -1848,7 +1848,7 @@ fn stores_capsule_tabs_share_compact_header_row_with_actions(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn stores_open_store_opens_default_browser_without_duplicate_button(cx: &mut TestAppContext) {
+fn stores_browse_in_place_and_keep_browser_fallback(cx: &mut TestAppContext) {
     setup_with(cx, || {
         vec![
             TestStore::signed_in(Runner::Legendary, "EpicUser"),
@@ -1867,7 +1867,7 @@ fn stores_open_store_opens_default_browser_without_duplicate_button(cx: &mut Tes
     });
     let (handle, _view) = cx.update(|cx| {
         gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| AccountsView::new(window, cx))
+            cx.new(|cx| crate::StoresView::new(window, cx))
         })
         .expect("window opens")
     });
@@ -1878,32 +1878,38 @@ fn stores_open_store_opens_default_browser_without_duplicate_button(cx: &mut Tes
     });
     vcx.run_until_parked();
 
-    click(&mut vcx, "store-open-legendary");
-    assert_eq!(
-        vcx.opened_url().as_deref(),
-        Some("https://store.epicgames.com/"),
-        "clicking Open store on Epic opens the default browser"
-    );
+    for (store, open, home) in [
+        (
+            "account-legendary",
+            "store-open-legendary",
+            "https://store.epicgames.com/",
+        ),
+        ("account-gog", "store-open-gog", "https://www.gog.com/"),
+    ] {
+        click(&mut vcx, store);
+        click(&mut vcx, open);
+        assert!(vcx.debug_bounds("store-browser").is_some());
+        assert!(vcx.debug_bounds("accounts-summary").is_none());
+        click(&mut vcx, "store-browser-external");
+        assert_eq!(vcx.opened_url().as_deref(), Some(home));
+        click(&mut vcx, "store-browser-close");
+        assert!(vcx.debug_bounds("store-browser").is_none());
+        assert!(vcx.debug_bounds(open).is_some());
+    }
 
-    click(&mut vcx, "account-gog");
-    click(&mut vcx, "store-open-gog");
-    assert_eq!(
-        vcx.opened_url().as_deref(),
-        Some("https://www.gog.com/"),
-        "clicking Open store on GOG opens the default browser"
-    );
-
-    vcx.update(|_, cx| {
+    vcx.update(|window, cx| {
         let stores = crate::store_window_stores(cx);
         assert!(stores.contains(&Runner::Legendary));
         assert!(stores.contains(&Runner::Gog));
         assert!(stores.contains(&Runner::Steam));
-        crate::open_store_in_browser(Runner::Steam, cx);
+        crate::browse_store(Runner::Steam, None, window, cx);
     });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("store-browser").is_some());
+    click(&mut vcx, "store-browser-external");
     assert_eq!(
         vcx.opened_url().as_deref(),
-        Some("https://store.steampowered.com/"),
-        "palette open_store_in_browser opens Steam in the default browser"
+        Some("https://store.steampowered.com/")
     );
 }
 

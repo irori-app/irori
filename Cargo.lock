@@ -5717,6 +5717,7 @@ version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
+ "dispatch2",
  "futures",
  "gpui-kit",
  "gpui-pre",
@@ -5736,12 +5737,16 @@ dependencies = [
  "irori-steam-api",
  "irori-ui",
  "irori-ui-dialogs",
+ "objc2 0.6.5",
  "qrcode",
  "regex",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "url",
+ "uuid 1.30.0",
+ "wry",
 ]
 
 [[package]]
@@ -6636,9 +6641,11 @@ dependencies = [
  "anyhow",
  "gtk",
  "muda 0.17.2",
+ "objc2 0.6.5",
  "regex",
  "serde_json",
  "tao",
+ "url",
  "uuid 1.30.0",
  "webkit2gtk",
  "winresource",

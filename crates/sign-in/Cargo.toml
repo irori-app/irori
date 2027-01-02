@@ -20,14 +20,16 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 serde_json.workspace = true
 tao = "0.34"
 uuid.workspace = true
-wry = { version = "0.53", default-features = false, features = ["os-webview", "x11"] }
+wry = { workspace = true, features = ["x11"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The version tray-icon already brings in, for the store window's Edit menu.
 muda = { version = "0.17", default-features = false }
+objc2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+url.workspace = true
 # The version Wry pins, so pop-ups share its WebKitGTK types.
 webkit2gtk = { version = "=2.0.1", features = ["v2_40"] }
 

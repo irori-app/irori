@@ -1,6 +1,6 @@
 //! The store window: a store's website in a window of its own, shown by the
 //! sign-in helper's store mode (`irori-sign-in --store`), a process of its
-//! own, so Irori's window never embeds a web engine. Each store has one
+//! own. For the inline pane see [`crate::browse_store`]. Each store has one
 //! window, which keeps the store's cookies between visits; opening another
 //! page of that store shows it there. When the window closes the store's
 //! library refreshes, so a game just bought appears. Without the helper the

@@ -16,6 +16,7 @@ mod launchers;
 mod login;
 mod steam_collections_popover;
 mod steam_library;
+mod store_profile;
 mod store_window;
 mod stores;
 #[cfg(target_os = "linux")]
@@ -52,10 +53,10 @@ pub use steam_library::{
 };
 pub use store_window::{open_store_window, store_window_stores};
 pub use stores::{
-    StoresMemory, StoresTabsAvailable, StoresView, open_mod_configs, open_mod_store,
-    open_mod_store_collection, open_store_in_browser, request_mod_store,
-    request_mod_store_collection, request_store_launcher, request_store_runner,
-    request_store_xbox_app, request_stores_tab, stores_tabs_available,
+    StoresMemory, StoresTabsAvailable, StoresView, browse_store, open_mod_configs, open_mod_store,
+    open_mod_store_collection, request_mod_store, request_mod_store_collection,
+    request_store_launcher, request_store_runner, request_store_xbox_app, request_stores_tab,
+    stores_tabs_available,
 };
 #[cfg(target_os = "linux")]
 pub use xbox::{BoxFuture, XboxAccountStore, install_xbox_store};

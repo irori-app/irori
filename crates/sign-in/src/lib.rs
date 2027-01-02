@@ -1,7 +1,6 @@
 //! `irori-sign-in`: a store's sign-in page in a window of its own.
 //!
-//! Irori runs this as a separate process so its own window never embeds a web
-//! engine: either the `irori-sign-in` helper, or (on macOS and Windows, whose
+//! Irori runs login capture in a separate process, either the `irori-sign-in` helper, or (on macOS and Windows, whose
 //! web engines come with the system) Irori itself started with
 //! [`SIGN_IN_FLAG`] first. The page is watched for what the store's login returns: every address
 //! it visits and the text of every page it loads are matched against the
@@ -11,7 +10,8 @@
 //!
 //! Usage: irori-sign-in --url <url> --capture <regex> [--capture-url <prefix>] [--title <window title>] [--hint <text>]
 //!
-//! With [`store::STORE_FLAG`] first it shows a store's website instead; see
+//! On Linux, `--store-pane` renders into GPUI over private pipes without the
+//! login watcher. With [`store::STORE_FLAG`] first it shows a store's website instead; see
 //! [`store`]. With [`microsoft::MICROSOFT_ACCOUNT_FLAG`] first it shows the
 //! Microsoft account sign-in, which needs a host bridge rather than a
 //! capture pattern; see [`microsoft`].
@@ -37,6 +37,8 @@ pub mod microsoft;
 mod pointer;
 pub mod steam;
 pub mod store;
+#[cfg(target_os = "linux")]
+mod store_pane;
 
 use extension_auth::{
     cleanup_extension_data_dir, compile_capture_regex, extension_url_allowed, is_valid_allow_host,
@@ -387,6 +389,11 @@ fn matches(re: &Regex, text: &str) -> bool {
 /// process directly.
 pub fn main(args: impl IntoIterator<Item = String>) -> u8 {
     let mut args = args.into_iter().peekable();
+    #[cfg(target_os = "linux")]
+    if args.peek().is_some_and(|a| a == "--store-pane") {
+        args.next();
+        return store_pane::main(args);
+    }
     if args.peek().is_some_and(|a| a == store::STORE_FLAG) {
         args.next();
         return store::main(args);
@@ -472,7 +479,7 @@ fn run(args: Args) -> Result<()> {
     let nav_allow_hosts: Option<Arc<[String]>> =
         extension_auth.then(|| Arc::from(args.allow_hosts.as_slice()));
     let popup_allow_hosts = nav_allow_hosts.clone();
-    // A fresh session each time: nothing from an earlier sign-in is kept.
+    // Only explicitly supplied profiles persist. Ordinary logins remain private.
     let mut web_context = if cfg!(not(target_os = "macos"))
         && let Some(dir) = args.data_dir.clone()
     {
@@ -488,6 +495,11 @@ fn run(args: Args) -> Result<()> {
     } else {
         context::incognito_builder(&mut web_context)
     };
+    #[cfg(target_os = "macos")]
+    let builder = context::account_profile(
+        builder,
+        args.data_dir.as_deref().filter(|_| !extension_auth),
+    );
     let builder = builder
         .with_url(&args.url)
         .with_ipc_handler(move |req| {
