@@ -263,6 +263,7 @@ pub enum DrawerRow {
     GameVolume,
     SystemVolume,
     OpenAudioOutputs,
+    MicMute,
     OpenMicrophone,
     InputVolume,
     SelectDevice {

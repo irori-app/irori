@@ -995,3 +995,76 @@ fn live_fps_and_layout_edits_keep_hud_visible_even_after_start_hidden_or_off(
         })
         .unwrap();
 }
+
+#[gpui_kit::test]
+fn drawer_mic_mute_and_captures_thumbnails_render_cleanly(cx: &mut TestAppContext) {
+    use irori_services::audio::Volume;
+    use irori_services::screenshots::Screenshot;
+    use std::path::PathBuf;
+
+    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |v, _, cx| {
+            // Hidden from Audio root when no microphone is detected.
+            v.game_audio.microphone = None;
+            assert!(
+                !v.audio_root_items(cx)
+                    .iter()
+                    .any(|it| it.row == DrawerRow::MicMute)
+            );
+
+            // Shown in Audio root and pinnable in Favorites when microphone is present.
+            v.game_audio.microphone = Some(Volume {
+                percent: 80,
+                muted: false,
+            });
+            assert!(
+                v.audio_root_items(cx)
+                    .iter()
+                    .any(|it| it.row == DrawerRow::MicMute),
+                "Audio root must expose quick MicMute toggle when microphone is available"
+            );
+            v.favorites = vec![favorites::Favorite::MicMute];
+            assert!(
+                v.menu_root_items()
+                    .iter()
+                    .any(|it| it.row == DrawerRow::MicMute),
+                "pinned MicMute favorite must surface in Menu shortcuts"
+            );
+
+            // Row spec reflects live muted state.
+            let unmuted_spec = v.mic_mute_row_spec();
+            assert!(matches!(
+                unmuted_spec.accessory,
+                rows::RowAccessory::Toggle(false)
+            ));
+            v.game_audio.microphone = Some(Volume {
+                percent: 80,
+                muted: true,
+            });
+            let muted_spec = v.mic_mute_row_spec();
+            assert!(matches!(
+                muted_spec.accessory,
+                rows::RowAccessory::Toggle(true)
+            ));
+
+            // Captures list renders both image and video entries without panicking on missing files.
+            v.captures = vec![
+                Screenshot {
+                    path: PathBuf::from("/nonexistent/irori_capture_01.png"),
+                    taken: 1_700_000_000,
+                    game: "gog:a".into(),
+                    video: false,
+                },
+                Screenshot {
+                    path: PathBuf::from("/nonexistent/irori_replay_01.mp4"),
+                    taken: 1_700_000_001,
+                    game: "gog:a".into(),
+                    video: true,
+                },
+            ];
+            let colors = irori_ui_bigpicture::Colors::base(cx);
+            let _el = v.render_captures_list(colors, cx);
+        })
+        .unwrap();
+}

@@ -11,16 +11,18 @@ pub enum Favorite {
     Fps,
     Hud,
     Volume,
+    MicMute,
     Brightness,
     Captures,
 }
 
 const MAX_FAVORITES: usize = 3;
 impl Favorite {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Fps,
         Self::Hud,
         Self::Volume,
+        Self::MicMute,
         Self::Brightness,
         Self::Captures,
     ];
@@ -30,6 +32,7 @@ impl Favorite {
             Self::Fps => "fps",
             Self::Hud => "hud",
             Self::Volume => "volume",
+            Self::MicMute => "mic_mute",
             Self::Brightness => "brightness",
             Self::Captures => "capture",
         }
@@ -40,6 +43,7 @@ impl Favorite {
             Self::Fps => t("bigpicture.overlay.drawer.session_cap"),
             Self::Hud => SharedString::new_static("MangoHud"),
             Self::Volume => t("bigpicture.overlay.drawer.game_volume"),
+            Self::MicMute => t("bigpicture.overlay.drawer.mic_mute"),
             Self::Brightness => t("bigpicture.system.brightness"),
             Self::Captures => t("bigpicture.overlay.drawer.captures"),
         }
@@ -108,6 +112,7 @@ impl OverlayDrawerView {
                         .clone(),
                     Favorite::Hud if self.live.hud.is_some() => DrawerRow::SessionHud,
                     Favorite::Volume if self.game_audio.game.is_some() => DrawerRow::GameVolume,
+                    Favorite::MicMute if self.game_audio.microphone.is_some() => DrawerRow::MicMute,
                     Favorite::Brightness if self.brightness.is_some() => DrawerRow::Brightness,
                     Favorite::Captures => DrawerRow::OpenCaptures,
                     _ => return None,

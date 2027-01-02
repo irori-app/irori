@@ -37,7 +37,7 @@ pub(super) struct DrawerRowSpec {
 }
 
 impl DrawerRowSpec {
-    fn plain(id: impl Into<SharedString>, icon: IconName, label: SharedString) -> Self {
+    pub(super) fn plain(id: impl Into<SharedString>, icon: IconName, label: SharedString) -> Self {
         Self {
             id: id.into(),
             icon,
@@ -60,7 +60,12 @@ impl DrawerRowSpec {
         }
     }
 
-    fn toggle(id: impl Into<SharedString>, icon: IconName, label: SharedString, on: bool) -> Self {
+    pub(super) fn toggle(
+        id: impl Into<SharedString>,
+        icon: IconName,
+        label: SharedString,
+        on: bool,
+    ) -> Self {
         Self {
             accessory: RowAccessory::Toggle(on),
             ..Self::plain(id, icon, label)
@@ -527,6 +532,7 @@ impl OverlayDrawerView {
                 t("bigpicture.overlay.drawer.audio_outputs"),
                 Some(self.device_label(false)),
             ),
+            DrawerRow::MicMute => self.mic_mute_row_spec(),
             DrawerRow::OpenMicrophone => DrawerRowSpec::chevron(
                 "ov-inputs",
                 I::Mic,

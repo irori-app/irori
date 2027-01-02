@@ -304,7 +304,7 @@ impl OverlayDrawerView {
                 self.change_audio(VolumeTarget::System, None, cx);
                 true
             }
-            DrawerRow::InputVolume => {
+            DrawerRow::InputVolume | DrawerRow::MicMute => {
                 self.change_audio(VolumeTarget::Microphone, None, cx);
                 true
             }
@@ -441,6 +441,10 @@ impl OverlayDrawerView {
                     |app| app.controller.hide_pointer = !app.controller.hide_pointer,
                     cx,
                 );
+                true
+            }
+            DrawerRow::MicMute => {
+                self.change_audio(VolumeTarget::Microphone, None, cx);
                 true
             }
             DrawerRow::ControllerProfileInfo => {

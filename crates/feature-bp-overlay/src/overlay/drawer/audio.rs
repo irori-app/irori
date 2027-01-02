@@ -1,11 +1,13 @@
 //! Audio device selection uses the backend's device IDs and reads the system
 //! selection back. Never substitute the system mixer for a missing game stream.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::{App, Context, SharedString};
 use irori_services::audio::{AudioOutput, VolumeTarget};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
+use super::rows::{DrawerRowSpec, RowAccessory};
 use super::state::SectionHeader;
 use super::{DrawerItem, DrawerPane, DrawerRow, DrawerTab, OverlayDrawerView};
 
@@ -33,8 +35,11 @@ impl OverlayDrawerView {
         items.extend([
             DrawerItem::plain(DrawerRow::SystemVolume),
             DrawerItem::plain(DrawerRow::OpenAudioOutputs),
-            DrawerItem::plain(DrawerRow::OpenMicrophone),
         ]);
+        if self.game_audio.microphone.is_some() {
+            items.push(DrawerItem::plain(DrawerRow::MicMute));
+        }
+        items.push(DrawerItem::plain(DrawerRow::OpenMicrophone));
         if self.brightness.is_some() {
             items.push(DrawerItem::plain(DrawerRow::Brightness));
         }
@@ -58,6 +63,29 @@ impl OverlayDrawerView {
         } else {
             &self.audio_outputs
         }
+    }
+
+    pub(super) fn mic_mute_row_spec(&self) -> DrawerRowSpec {
+        let Some(vol) = self.game_audio.microphone else {
+            return DrawerRowSpec {
+                accessory: RowAccessory::Badge(t("bigpicture.overlay.output_unavailable")),
+                ..DrawerRowSpec::plain(
+                    "ov-mic-mute",
+                    IconName::Mic,
+                    t("bigpicture.overlay.drawer.mic_mute"),
+                )
+            };
+        };
+        DrawerRowSpec::toggle(
+            "ov-mic-mute",
+            if vol.muted {
+                IconName::MicOff
+            } else {
+                IconName::Mic
+            },
+            t("bigpicture.overlay.drawer.mic_mute"),
+            vol.muted,
+        )
     }
 
     pub(super) fn device_label(&self, input: bool) -> SharedString {
