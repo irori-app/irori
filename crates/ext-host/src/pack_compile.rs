@@ -37,9 +37,13 @@ function scene(opts) {
   if (opts && opts.drawer) composition.drawer = opts.drawer;
   return { composition };
 }
-function stack(opts) {
-  return Object.assign({ id: (opts && opts.id) || "stack", kind: "stack" }, opts || {});
+function nodeFactory(name, id, kind) {
+  // A named, constructible function like the original SDK helpers.
+  return { [name]: function(opts) {
+    return Object.assign({ id: (opts && opts.id) || id, kind }, opts || {});
+  }}[name];
 }
+const stack = nodeFactory("stack", "stack", "stack");
 function zStack(opts) {
   const layers = Array.isArray(opts && opts.layers) ? opts.layers : [];
   const node = { id: (opts && opts.id) || "stage", kind: "stack", layers };
@@ -48,18 +52,10 @@ function zStack(opts) {
   if (opts && opts.drawer) composition.drawer = opts.drawer;
   return { composition };
 }
-function hudOverlay(opts) {
-  return Object.assign({ id: (opts && opts.id) || "hud", kind: "column" }, opts || {});
-}
-function row(opts) {
-  return Object.assign({ id: (opts && opts.id) || "row", kind: "row" }, opts || {});
-}
-function column(opts) {
-  return Object.assign({ id: (opts && opts.id) || "col", kind: "column" }, opts || {});
-}
-function grid(opts) {
-  return Object.assign({ id: (opts && opts.id) || "grid", kind: "grid" }, opts || {});
-}
+const hudOverlay = nodeFactory("hudOverlay", "hud", "column");
+const row = nodeFactory("row", "row", "row");
+const column = nodeFactory("column", "col", "column");
+const grid = nodeFactory("grid", "grid", "grid");
 function drawer(opts) {
   const out = { id: (opts && opts.id) || "all-games-drawer", kind: (opts && opts.kind) || "virtual_grid" };
   if (opts && opts.trigger_label_key !== undefined) out.trigger_label_key = opts.trigger_label_key;
@@ -73,15 +69,9 @@ function virtualOrbit(opts) {
   }
   return out;
 }
-function virtualRail(opts) {
-  return Object.assign({ id: (opts && opts.id) || "rail", kind: "virtual_rail" }, opts || {});
-}
-function virtualGrid(opts) {
-  return Object.assign({ id: (opts && opts.id) || "grid", kind: "virtual_grid" }, opts || {});
-}
-function virtualList(opts) {
-  return Object.assign({ id: (opts && opts.id) || "list", kind: "virtual_list" }, opts || {});
-}
+const virtualRail = nodeFactory("virtualRail", "rail", "virtual_rail");
+const virtualGrid = nodeFactory("virtualGrid", "grid", "virtual_grid");
+const virtualList = nodeFactory("virtualList", "list", "virtual_list");
 function extensionSlot(opts) {
   const id = (opts && opts.id) || "ext-slot";
   const spec = {
@@ -90,49 +80,22 @@ function extensionSlot(opts) {
   };
   if (opts && opts.fallback_text !== undefined) spec.fallback_text = opts.fallback_text;
   const out = { id, kind: "extension_slot", extension_slot: spec };
-  if (opts && opts.anchor !== undefined) out.anchor = opts.anchor;
-  if (opts && opts.inset !== undefined) out.inset = opts.inset;
-  if (opts && opts.z_index !== undefined) out.z_index = opts.z_index;
-  if (opts && opts.width_rem !== undefined) out.width_rem = opts.width_rem;
-  if (opts && opts.height_rem !== undefined) out.height_rem = opts.height_rem;
-  if (opts && opts.when !== undefined) out.when = opts.when;
-  if (opts && opts.variants !== undefined) out.variants = opts.variants;
-  if (opts && opts.focus_neighbors !== undefined) out.focus_neighbors = opts.focus_neighbors;
+  for (const key of ["anchor", "inset", "z_index", "width_rem", "height_rem", "when", "variants", "focus_neighbors"]) {
+    if (opts && opts[key] !== undefined) out[key] = opts[key];
+  }
   return out;
 }
-function artwork(opts) {
-  return Object.assign({ id: (opts && opts.id) || "artwork", kind: "artwork" }, opts || {});
-}
-function logo(opts) {
-  return Object.assign({ id: (opts && opts.id) || "logo", kind: "logo" }, opts || {});
-}
-function title(opts) {
-  return Object.assign({ id: (opts && opts.id) || "title", kind: "title" }, opts || {});
-}
-function metadata(opts) {
-  return Object.assign({ id: (opts && opts.id) || "metadata", kind: "metadata" }, opts || {});
-}
-function actions(opts) {
-  return Object.assign({ id: (opts && opts.id) || "actions", kind: "actions" }, opts || {});
-}
-function progress(opts) {
-  return Object.assign({ id: (opts && opts.id) || "progress", kind: "progress" }, opts || {});
-}
-function button(opts) {
-  return Object.assign({ id: (opts && opts.id) || "button", kind: "button" }, opts || {});
-}
-function spacer(opts) {
-  return Object.assign({ id: (opts && opts.id) || "spacer", kind: "spacer" }, opts || {});
-}
-function clock(opts) {
-  return Object.assign({ id: (opts && opts.id) || "clock", kind: "clock" }, opts || {});
-}
-function searchTrigger(opts) {
-  return Object.assign({ id: (opts && opts.id) || "search-trigger", kind: "search_trigger" }, opts || {});
-}
-function allGamesTrigger(opts) {
-  return Object.assign({ id: (opts && opts.id) || "all-games-trigger", kind: "all_games_trigger" }, opts || {});
-}
+const artwork = nodeFactory("artwork", "artwork", "artwork");
+const logo = nodeFactory("logo", "logo", "logo");
+const title = nodeFactory("title", "title", "title");
+const metadata = nodeFactory("metadata", "metadata", "metadata");
+const actions = nodeFactory("actions", "actions", "actions");
+const progress = nodeFactory("progress", "progress", "progress");
+const button = nodeFactory("button", "button", "button");
+const spacer = nodeFactory("spacer", "spacer", "spacer");
+const clock = nodeFactory("clock", "clock", "clock");
+const searchTrigger = nodeFactory("searchTrigger", "search-trigger", "search_trigger");
+const allGamesTrigger = nodeFactory("allGamesTrigger", "all-games-trigger", "all_games_trigger");
 function boolState(initial) {
   return { type: "bool", default: Boolean(initial) };
 }

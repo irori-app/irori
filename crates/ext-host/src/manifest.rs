@@ -9,65 +9,7 @@ pub const SUPPORTED_MANIFEST_VERSION: u32 = 1;
 /// Supported extension API version.
 pub const SUPPORTED_API_VERSION: &str = "1";
 
-/// Declarative UI slot kinds an extension may request permission to render.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum UiSlotKind {
-    GameCardBadge,
-    GamePageSection,
-    SidebarPage,
-    BigpictureShelf,
-    Named { slot_id: String },
-}
-
-impl UiSlotKind {
-    pub fn is_valid_named_id(id: &str) -> bool {
-        (1..=48).contains(&id.len())
-            && id.bytes().all(|b| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-')
-            })
-    }
-}
-
-impl Serialize for UiSlotKind {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        match self {
-            Self::GameCardBadge => serializer.serialize_str("game_card_badge"),
-            Self::GamePageSection => serializer.serialize_str("game_page_section"),
-            Self::SidebarPage => serializer.serialize_str("sidebar_page"),
-            Self::BigpictureShelf => serializer.serialize_str("bigpicture_shelf"),
-            Self::Named { slot_id } => serializer.serialize_str(&format!("slot:{slot_id}")),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for UiSlotKind {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        match raw.as_str() {
-            "game_card_badge" => Ok(Self::GameCardBadge),
-            "game_page_section" => Ok(Self::GamePageSection),
-            "sidebar_page" => Ok(Self::SidebarPage),
-            "bigpicture_shelf" => Ok(Self::BigpictureShelf),
-            other => {
-                if let Some(slot_id) = other.strip_prefix("slot:")
-                    && Self::is_valid_named_id(slot_id)
-                {
-                    return Ok(Self::Named {
-                        slot_id: slot_id.to_owned(),
-                    });
-                }
-                Err(serde::de::Error::custom(format!(
-                    "unknown ui_slot `{other}`"
-                )))
-            }
-        }
-    }
-}
+pub use irori_helper_ipc::extension_slot::UiSlotKind;
 
 /// Default per-extension heap memory ceiling (32 MiB).
 pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024;

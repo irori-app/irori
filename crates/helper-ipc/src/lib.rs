@@ -11,6 +11,7 @@
 pub mod bin_locate;
 pub mod content_length_rpc;
 pub mod extension_events;
+pub mod extension_slot;
 pub mod multiplex;
 pub mod ndjson;
 #[cfg(feature = "supervisor")]
