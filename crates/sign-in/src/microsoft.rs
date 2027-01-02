@@ -352,20 +352,16 @@ fn run(args: Args) -> Result<()> {
         })
         .with_new_window_req_handler(crate::popups::handler());
 
-    #[cfg(target_os = "linux")]
-    let webview = {
-        use tao::platform::unix::WindowExtUnix as _;
-        use wry::WebViewBuilderExtUnix as _;
-        let vbox = window
-            .default_vbox()
-            .context("the sign-in window has no container")?;
-        builder.build_gtk(vbox)?
-    };
-    #[cfg(not(target_os = "linux"))]
-    let webview = builder.build(&window)?;
+    let webview = crate::context::build_sign_in_webview(
+        builder,
+        &window,
+        "Microsoft",
+        crate::context::fatal_exit,
+    )?;
     window.set_visible(true);
 
     let proxy = event_loop.create_proxy();
+    let mut loaded_any_http = false;
     event_loop.run(move |event, _, control_flow| {
         let _keep_contexts = (&persistent_context, &ephemeral_context);
         *control_flow = ControlFlow::Wait;
@@ -375,16 +371,27 @@ fn run(args: Args) -> Result<()> {
                     eprintln!("irori-sign-in: answering the sign-in page failed: {e}");
                 }
             }
-            Event::UserEvent(PageEvent::Loaded(address)) if is_post_srf(&address) => {
-                let proxy = proxy.clone();
-                let result = webview.evaluate_script_with_callback(SERVER_DATA, move |json| {
-                    let data = serde_json::from_str::<String>(&json).unwrap_or_default();
-                    if let Message::Token(token) = parse_message(&data) {
-                        let _ = proxy.send_event(PageEvent::Token(token));
+            Event::UserEvent(PageEvent::Loaded(address)) => {
+                if crate::context::initial_load_failed(loaded_any_http, &address) {
+                    let redacted = crate::context::redact_url_for_log(&address);
+                    crate::context::fatal_exit(&format!(
+                        "Microsoft sign-in page failed to load ({redacted})"
+                    ));
+                }
+                if crate::context::is_http_url(&address) {
+                    loaded_any_http = true;
+                }
+                if is_post_srf(&address) {
+                    let proxy = proxy.clone();
+                    let result = webview.evaluate_script_with_callback(SERVER_DATA, move |json| {
+                        let data = serde_json::from_str::<String>(&json).unwrap_or_default();
+                        if let Message::Token(token) = parse_message(&data) {
+                            let _ = proxy.send_event(PageEvent::Token(token));
+                        }
+                    });
+                    if let Err(e) = result {
+                        eprintln!("irori-sign-in: reading the sign-in page failed: {e}");
                     }
-                });
-                if let Err(e) = result {
-                    eprintln!("irori-sign-in: reading the sign-in page failed: {e}");
                 }
             }
             Event::UserEvent(PageEvent::Token(token)) => {

@@ -10,9 +10,9 @@
 //! 4. Exposes [`sweep_orphaned_signin_dirs`] for startup cleanup of any
 //!    leftover folders from prior crashes.
 
+use std::ffi::OsString;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -146,14 +146,8 @@ pub async fn run_extension_auth(
         }
     };
 
-    let mut cmd = tokio::process::Command::new(&binary);
-    cmd.args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-
-    let spawn_res = irori_core_io::process::spawn_command(&mut cmd)
+    let os_args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
+    let spawn_res = irori_platform::process_util::spawn_sign_in_helper(&binary, &os_args, false)
         .with_context(|| format!("spawn extension sign-in helper {}", binary.display()));
     let mut child = match spawn_res {
         Ok(c) => c,

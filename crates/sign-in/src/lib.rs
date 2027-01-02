@@ -33,6 +33,8 @@ pub mod battlenet;
 mod context;
 mod extension_auth;
 pub mod gamejolt;
+#[cfg(target_os = "linux")]
+mod linux;
 pub mod microsoft;
 mod pointer;
 pub mod steam;
@@ -525,17 +527,13 @@ fn run(args: Args) -> Result<()> {
         })
         .with_new_window_req_handler(popups::handler_for(popup_allow_hosts));
 
-    #[cfg(target_os = "linux")]
-    let webview = {
-        use tao::platform::unix::WindowExtUnix as _;
-        use wry::WebViewBuilderExtUnix as _;
-        let vbox = window
-            .default_vbox()
-            .context("the sign-in window has no container")?;
-        builder.build_gtk(vbox)?
-    };
-    #[cfg(not(target_os = "linux"))]
-    let webview = builder.build(&window)?;
+    let fatal_cleanup_dir = args.data_dir.clone();
+    let webview = context::build_sign_in_webview(builder, &window, "", move |msg| {
+        if let Err(e) = cleanup_extension_data_dir(extension_auth, fatal_cleanup_dir.as_deref()) {
+            eprintln!("irori-sign-in: {e:#}");
+        }
+        context::fatal_exit(msg);
+    })?;
     window.set_visible(true);
 
     let proxy = event_loop.create_proxy();
@@ -567,8 +565,12 @@ fn run(args: Args) -> Result<()> {
             }
             Event::UserEvent(PageEvent::Loaded(address)) => {
                 if context::initial_load_failed(loaded_any_http, &address) {
-                    eprintln!("irori-sign-in: sign-in page failed to load ({address})");
-                    std::process::exit(1);
+                    if let Err(e) = cleanup_extension_data_dir(extension_auth, data_dir.as_deref())
+                    {
+                        eprintln!("irori-sign-in: {e:#}");
+                    }
+                    let redacted = context::redact_url_for_log(&address);
+                    context::fatal_exit(&format!("sign-in page failed to load ({redacted})"));
                 }
                 if context::is_http_url(&address) {
                     loaded_any_http = true;
@@ -688,6 +690,7 @@ mod popups {
                 return NewWindowResponse::Deny;
             }
             let view = webkit2gtk::WebView::with_related_view(&features.opener.webview);
+            crate::linux::configure_webview(&view);
             let policy_hosts = allow_hosts.clone();
             view.connect_decide_policy(move |_, decision, policy_type| {
                 if let Some(hosts) = policy_hosts.as_deref()
