@@ -1389,6 +1389,11 @@ impl X11WindowStatePtr {
         client.schedule_frame(self.x_window);
     }
 
+    pub fn schedule_frame_after(&self, delay: std::time::Duration) {
+        let client = self.state.borrow().client.clone();
+        client.schedule_frame_after(self.x_window, delay);
+    }
+
     pub fn set_active(&self, focus: bool) {
         let callback = self.callbacks.borrow_mut().active_status_change.take();
         if let Some(mut fun) = callback {
@@ -1898,7 +1903,13 @@ impl PlatformWindow for X11Window {
                 }
             }
         }
-        let needs_schedule = {
+        enum ScheduleAction {
+            None,
+            NextFrame,
+            After(std::time::Duration),
+        }
+
+        let schedule_action = {
             let mut guard = self.0.state.borrow_mut();
             let inner = &mut *guard;
             let Some(renderer) = &mut inner.renderer else {
@@ -1906,36 +1917,44 @@ impl PlatformWindow for X11Window {
             };
 
             if renderer.device_lost() {
-                let raw_window = RawWindow {
-                    connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
-                        &*self.0.xcb,
-                    ) as *mut _,
-                    screen_id: inner.x_screen_index,
-                    window_id: self.0.x_window,
-                    visual_id: inner.visual_id,
-                };
-                match renderer.recover(&raw_window) {
-                    Ok(()) => {}
-                    Err(err) => {
-                        log::warn!("GPU recovery failed, will retry on next frame: {err}");
+                inner.force_render_after_recovery = true;
+                if let Some(delay) = renderer.recovery_backoff_remaining() {
+                    ScheduleAction::After(delay)
+                } else {
+                    let raw_window = RawWindow {
+                        connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
+                            &*self.0.xcb,
+                        ) as *mut _,
+                        screen_id: inner.x_screen_index,
+                        window_id: self.0.x_window,
+                        visual_id: inner.visual_id,
+                    };
+                    match renderer.recover(&raw_window) {
+                        Ok(()) => ScheduleAction::NextFrame,
+                        Err(err) => {
+                            log::warn!("GPU recovery failed, will retry on next frame: {err}");
+                            match renderer.recovery_backoff_remaining() {
+                                Some(delay) => ScheduleAction::After(delay),
+                                None => ScheduleAction::NextFrame,
+                            }
+                        }
                     }
                 }
-
-                inner.force_render_after_recovery = true;
-                true
             } else {
                 renderer.draw(scene);
 
                 if renderer.needs_redraw() {
                     inner.force_render_after_recovery = true;
-                    true
+                    ScheduleAction::NextFrame
                 } else {
-                    false
+                    ScheduleAction::None
                 }
             }
         };
-        if needs_schedule {
-            self.0.schedule_frame();
+        match schedule_action {
+            ScheduleAction::None => {}
+            ScheduleAction::NextFrame => self.0.schedule_frame(),
+            ScheduleAction::After(delay) => self.0.schedule_frame_after(delay),
         }
     }
 
@@ -2279,5 +2298,83 @@ fn unconfigure_clears_atlas_after_renderer_release() -> anyhow::Result<()> {
     renderer.unconfigure_surface();
     assert!(atlas.get_texture_info(tile.texture_id).is_none());
     assert!(atlas.get_or_insert_with(key, &mut || Ok(None))?.is_none());
+    Ok(())
+}
+
+#[test]
+fn persistent_gpu_errors_clear_atlas_and_escalate_to_device_lost() -> anyhow::Result<()> {
+    use as_raw_xcb_connection::AsRawXcbConnection as _;
+    use gpui::{AtlasKey, ImageId, RenderImageParams};
+    use std::borrow::Cow;
+
+    let (xcb, screen_id) = XCBConnection::connect(None)?;
+    let screen = &xcb.setup().roots[screen_id];
+    let window_id = xcb.generate_id()?;
+    xcb.create_window(
+        screen.root_depth,
+        window_id,
+        screen.root,
+        0,
+        0,
+        16,
+        16,
+        0,
+        xproto::WindowClass::INPUT_OUTPUT,
+        screen.root_visual,
+        &xproto::CreateWindowAux::default(),
+    )?
+    .check()?;
+    let window = RawWindow {
+        connection: xcb.as_raw_xcb_connection().cast(),
+        screen_id,
+        window_id,
+        visual_id: screen.root_visual,
+    };
+    let config = WgpuSurfaceConfig {
+        size: gpui::size(DevicePixels(16), DevicePixels(16)),
+        transparent: false,
+        preferred_present_mode: None,
+    };
+    let gpu_context: gpui_wgpu::GpuContext = Default::default();
+    let mut renderer = WgpuRenderer::new(gpu_context.clone(), &window, config, None)?;
+    let errors = gpu_context
+        .borrow()
+        .as_ref()
+        .context("shared GPU context should be initialized")?
+        .errors()
+        .clone();
+
+    let atlas = renderer.sprite_atlas().clone();
+    let key = AtlasKey::Image(RenderImageParams {
+        image_id: ImageId(7),
+        frame_index: 0,
+    });
+    let size = gpui::size(DevicePixels(1), DevicePixels(1));
+    let tile = atlas
+        .get_or_insert_with(key, &mut || {
+            Ok(Some((size, Cow::Borrowed(&[0, 0, 0, 255]))))
+        })?
+        .context("expected an atlas tile")?;
+    assert!(atlas.get_texture_info(tile.texture_id).is_some());
+
+    // Soft-reset attempts clear the atlas and request a redraw without presenting or losing
+    // the device prematurely.
+    for attempt in 1..=gpui_wgpu::MAX_SOFT_RESET_FAILURES {
+        errors.record_error(format!(
+            "Out of Memory: In Device::create_texture (attempt {attempt})"
+        ));
+        assert!(!renderer.draw(&Scene::default()));
+        assert!(renderer.needs_redraw());
+        assert!(!renderer.device_lost());
+        assert!(atlas.get_texture_info(tile.texture_id).is_none());
+    }
+
+    // Once errors persist beyond the soft-reset budget, WgpuRenderer escalates to full
+    // device recovery (marking the shared DeviceErrorState lost) instead of looping forever.
+    errors.record_error("Validation Error: Texture with 'atlas' label is invalid".into());
+    assert!(!renderer.draw(&Scene::default()));
+    assert!(renderer.needs_redraw());
+    assert!(renderer.device_lost());
+    assert!(errors.device_lost());
     Ok(())
 }

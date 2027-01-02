@@ -31,6 +31,49 @@ pub struct DeviceErrorState {
     last_error: Mutex<(u64, Option<String>)>,
 }
 
+/// Formats a `wgpu::Error` while preserving the lower-level `source` context on
+/// `OutOfMemory` errors (whose default `Display` prints only `"Out of Memory"`).
+pub(crate) fn format_wgpu_error(error: &wgpu::Error) -> String {
+    match error {
+        wgpu::Error::OutOfMemory { source } => format!("Out of Memory: {source}"),
+        other => other.to_string(),
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) struct CapturedDeviceError {
+    pub(crate) is_oom_or_internal: bool,
+    pub(crate) message: String,
+}
+
+/// Executes `f` inside `OutOfMemory`, `Validation`, and `Internal` error scopes on native
+/// `wgpu-core` devices, where `pop()` resolves synchronously. Real `DeviceLost` errors
+/// bypass error scopes and continue triggering the device-lost callback.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn capture_device_error<T>(
+    device: &wgpu::Device,
+    f: impl FnOnce() -> T,
+) -> (T, Option<CapturedDeviceError>) {
+    let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let value = f();
+    let internal_err = gpui::block_on(internal.pop());
+    let validation_err = gpui::block_on(validation.pop());
+    let oom_err = gpui::block_on(oom.pop());
+    let captured = oom_err
+        .or(internal_err)
+        .or(validation_err)
+        .map(|err| CapturedDeviceError {
+            is_oom_or_internal: matches!(
+                err,
+                wgpu::Error::OutOfMemory { .. } | wgpu::Error::Internal { .. }
+            ),
+            message: format_wgpu_error(&err),
+        });
+    (value, captured)
+}
+
 impl DeviceErrorState {
     fn install(device: &wgpu::Device) -> Arc<Self> {
         let errors = Arc::new(Self::default());
@@ -45,14 +88,28 @@ impl DeviceErrorState {
         });
         device.on_uncaptured_error(Arc::new({
             let errors = Arc::clone(&errors);
-            move |error| errors.record(error.to_string())
+            move |error| errors.record(format_wgpu_error(&error))
         }));
         errors
     }
 
-    /// Returns true if the GPU device was lost (e.g., due to driver crash, suspend/resume).
+    /// Returns true if the GPU device was lost (e.g., due to driver crash, suspend/resume)
+    /// or escalated to full device recovery after persistent frame errors.
     pub fn device_lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
+    }
+
+    /// Marks the shared device error state as lost so this renderer and any sibling windows
+    /// sharing the same `WgpuContext` trigger full device recovery.
+    #[doc(hidden)]
+    pub fn mark_device_lost(&self) {
+        self.lost.store(true, Ordering::Relaxed);
+    }
+
+    /// Records an error caught inside an explicit error scope so renderers still observe it.
+    #[doc(hidden)]
+    pub fn record_error(&self, error: String) {
+        self.record(error);
     }
 
     fn record(&self, error: String) {

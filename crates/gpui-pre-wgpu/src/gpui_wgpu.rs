@@ -13,5 +13,6 @@ pub use wgpu_context::*;
 ))]
 pub use wgpu_renderer::WgpuHeadlessRenderer;
 pub use wgpu_renderer::{
-    GpuContext, WgpuRenderer, WgpuSurfaceConfig, scene_has_drawable_paths,
+    FrameErrorAction, GpuContext, GpuErrorRecovery, MAX_SOFT_RESET_FAILURES, WgpuRenderer,
+    WgpuSurfaceConfig, scene_has_drawable_paths,
 };

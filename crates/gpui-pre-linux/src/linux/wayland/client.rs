@@ -196,7 +196,7 @@ fn set_ime_cursor_rectangle_after_done(
 
 /// Pacing for retry ticks: a fixed 60Hz interval. Retries only occur for throttled or
 /// failed-present frames, so matching the output's actual refresh rate wouldn't be observable.
-const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
+pub(super) const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
 
 pub(crate) fn take_startup_activation_token_from_environment() -> Option<String> {
     let token = std::env::var(XDG_ACTIVATION_TOKEN_ENV_VAR)
@@ -660,13 +660,12 @@ impl WaylandClientStatePtr {
         }
     }
 
-    /// Queue a retry tick for `surface_id` one refresh interval from now. An immediate
-    /// retry would spin against the frame-rate throttle that deferred the draw in the
-    /// first place.
-    pub fn schedule_frame_retry(&self, surface_id: &ObjectId) {
+    /// Queue a retry tick for `surface_id` after `delay` (clamped to at least
+    /// `FRAME_RETRY_INTERVAL`) so recovery backoff never spins on a tight timer.
+    pub fn schedule_frame_retry_after(&self, surface_id: &ObjectId, delay: Duration) {
         if let Err(err) = self.insert_window_timer(
             surface_id,
-            Timer::from_duration(FRAME_RETRY_INTERVAL),
+            Timer::from_duration(delay.max(FRAME_RETRY_INTERVAL)),
             WaylandWindowStatePtr::retry_timer_fired,
         ) {
             log::error!("Failed to schedule frame retry: {err}");

@@ -1,3 +1,5 @@
+#[cfg(not(target_family = "wasm"))]
+use crate::capture_device_error;
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
@@ -15,11 +17,96 @@ use std::num::NonZeroU64;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+#[cfg(not(target_family = "wasm"))]
+use std::time::{Duration, Instant};
 
 const INITIAL_INSTANCE_BUFFER_SIZE: u64 = 256 * 1024;
 const MAX_INSTANCE_BUFFER_SIZE: u64 = 256 * 1024 * 1024;
 
 const INSTANCE_TEXTURE_TEXEL_SIZE: u64 = 16;
+
+/// Consecutive GPU-error frames handled with incremental resource resets before
+/// escalating to full GPU context/device recovery.
+#[doc(hidden)]
+pub const MAX_SOFT_RESET_FAILURES: u32 = 2;
+
+#[cfg(not(target_family = "wasm"))]
+const INITIAL_RECOVERY_BACKOFF: Duration = Duration::from_secs(1);
+#[cfg(not(target_family = "wasm"))]
+const MAX_RECOVERY_BACKOFF: Duration = Duration::from_secs(5);
+
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameErrorAction {
+    /// Drop transient GPU caches (path intermediates, atlas bind groups, atlas pages)
+    /// and request a fresh redraw on the existing device.
+    SoftReset,
+    /// Persistent errors survived soft resets; release resources and mark the device
+    /// lost so the platform invokes `WgpuRenderer::recover()`.
+    EscalateToDeviceRecovery,
+    /// No device-recovery path exists (WASM); stop retrying cleanly.
+    StopRetrying,
+}
+
+#[doc(hidden)]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct GpuErrorRecovery {
+    consecutive_frame_errors: u32,
+    #[cfg(not(target_family = "wasm"))]
+    consecutive_recoveries: u32,
+    #[cfg(not(target_family = "wasm"))]
+    next_recovery_at: Option<Instant>,
+}
+
+impl GpuErrorRecovery {
+    pub fn on_frame_error(&mut self, can_recover_device: bool) -> (u32, FrameErrorAction) {
+        self.consecutive_frame_errors = self.consecutive_frame_errors.saturating_add(1);
+        let action = if self.consecutive_frame_errors <= MAX_SOFT_RESET_FAILURES {
+            FrameErrorAction::SoftReset
+        } else if can_recover_device {
+            FrameErrorAction::EscalateToDeviceRecovery
+        } else {
+            FrameErrorAction::StopRetrying
+        };
+        (self.consecutive_frame_errors, action)
+    }
+
+    pub fn on_frame_succeeded(&mut self) {
+        self.consecutive_frame_errors = 0;
+        #[cfg(not(target_family = "wasm"))]
+        {
+            self.consecutive_recoveries = 0;
+            self.next_recovery_at = None;
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn consecutive_recoveries(&self) -> u32 {
+        self.consecutive_recoveries
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn backoff_remaining(&self, now: Instant) -> Option<Duration> {
+        self.next_recovery_at
+            .and_then(|deadline| deadline.checked_duration_since(now))
+            .filter(|remaining| !remaining.is_zero())
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn record_recovery_attempt(&mut self, now: Instant) {
+        self.consecutive_recoveries = self.consecutive_recoveries.saturating_add(1);
+        let shift = self.consecutive_recoveries.saturating_sub(1).min(4);
+        let backoff = INITIAL_RECOVERY_BACKOFF
+            .saturating_mul(1u32 << shift)
+            .min(MAX_RECOVERY_BACKOFF);
+        self.next_recovery_at = Some(now + backoff);
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn on_recovery_installed(&mut self) {
+        self.consecutive_frame_errors = 0;
+    }
+}
 
 /// Shader variant for backends with storage buffer support: the shared shader
 /// logic plus the storage-buffer instance transport.
@@ -189,6 +276,8 @@ impl WgpuResources {
 struct WgpuRendererCore {
     resources: WgpuResources,
     atlas: Arc<WgpuAtlas>,
+    #[cfg(not(target_family = "wasm"))]
+    errors: Arc<DeviceErrorState>,
     path_globals_offset: u64,
     gamma_offset: u64,
     instance_data_capacity: u64,
@@ -234,10 +323,9 @@ pub struct WgpuRenderer {
     opaque_alpha_mode: wgpu::CompositeAlphaMode,
     max_texture_size: u32,
     is_bgr: bool,
-    failed_frame_count: u32,
+    recovery: GpuErrorRecovery,
     device_errors: Arc<DeviceErrorState>,
     observed_error_generation: u64,
-    last_surface_error: Option<String>,
     needs_redraw: bool,
 }
 
@@ -451,10 +539,9 @@ impl WgpuRenderer {
             opaque_alpha_mode,
             max_texture_size,
             is_bgr: false,
-            failed_frame_count: 0,
+            recovery: GpuErrorRecovery::default(),
             device_errors: Arc::clone(context.errors()),
             observed_error_generation: 0,
-            last_surface_error: None,
             needs_redraw: false,
         })
     }
@@ -1039,6 +1126,53 @@ impl WgpuRenderer {
         self.max_texture_size
     }
 
+    fn observe_gpu_error(&mut self) -> Option<String> {
+        self.device_errors
+            .observe_error(&mut self.observed_error_generation)
+    }
+
+    fn soft_reset_transient_resources(&mut self) {
+        if let Some(core) = self.core_mut() {
+            core.resources.invalidate_intermediate_textures();
+            core.resources.atlas_texture_bind_groups.clear();
+        }
+        self.atlas.clear();
+        self.poll_surface_device(false);
+        self.needs_redraw = true;
+    }
+
+    fn handle_gpu_error(&mut self, error: &str) {
+        #[cfg(not(target_family = "wasm"))]
+        let can_recover_device = self.context.is_some();
+        #[cfg(target_family = "wasm")]
+        let can_recover_device = false;
+
+        let (failure_count, action) = self.recovery.on_frame_error(can_recover_device);
+        match action {
+            FrameErrorAction::SoftReset => {
+                log::error!(
+                    "GPU error during frame (attempt {failure_count} of {MAX_SOFT_RESET_FAILURES} before device recovery): {error}"
+                );
+                self.soft_reset_transient_resources();
+            }
+            FrameErrorAction::EscalateToDeviceRecovery => {
+                log::error!(
+                    "GPU errors persisted across {failure_count} consecutive frames (last error: {error}); escalating to full GPU context recovery"
+                );
+                self.atlas.clear();
+                self.destroy();
+                self.device_errors.mark_device_lost();
+                self.needs_redraw = true;
+            }
+            FrameErrorAction::StopRetrying => {
+                log::error!(
+                    "GPU errors persisted across {failure_count} consecutive frames (last error: {error}); stopping retries"
+                );
+                self.unconfigure_surface();
+            }
+        }
+    }
+
     pub fn draw(&mut self, scene: &Scene) -> bool {
         #[cfg(target_family = "wasm")]
         if self.device_lost() {
@@ -1051,55 +1185,58 @@ impl WgpuRenderer {
             return false;
         }
 
-        // Bail out early if the surface has been unconfigured (e.g. during
-        // Android background/rotation transitions).  Attempting to acquire
-        // a texture from an unconfigured surface can block indefinitely on
-        // some drivers (Adreno).
-        let RendererState::Ready { surface, core } = &mut self.state else {
+        #[cfg(not(target_family = "wasm"))]
+        if self.device_lost() {
+            self.needs_redraw = true;
             return false;
-        };
-
-        if let Some(error) = self.last_surface_error.take().or_else(|| {
-            self.device_errors
-                .observe_error(&mut self.observed_error_generation)
-        }) {
-            self.failed_frame_count += 1;
-            log::error!(
-                "GPU error during frame (failure {} of 10): {error}",
-                self.failed_frame_count
-            );
-
-            // TBD. Does retrying more actually help?
-            if self.failed_frame_count > 10 {
-                panic!("Too many consecutive GPU errors. Last error: {error}");
-            } else if self.failed_frame_count > 5 {
-                core.resources.invalidate_intermediate_textures();
-                self.atlas.clear();
-                self.needs_redraw = true;
-                self.failed_frame_count = 0;
-                return false;
-            }
-        } else {
-            self.failed_frame_count = 0;
         }
 
-        let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
-                // Textures must be destroyed before the surface can be reconfigured.
-                drop(frame);
-                surface.configure(&core.resources.device, &self.surface_config);
+        // Bail out early if the surface has been unconfigured (e.g. during
+        // Android background/rotation transitions). Attempting to acquire
+        // a texture from an unconfigured surface can block indefinitely on
+        // some drivers (Adreno).
+        if !matches!(self.state, RendererState::Ready { .. }) {
+            return false;
+        }
+
+        if let Some(error) = self.observe_gpu_error() {
+            self.handle_gpu_error(&error);
+            return false;
+        }
+
+        let acquire_result = {
+            let RendererState::Ready { surface, core } = &mut self.state else {
+                return false;
+            };
+            match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(frame) => Ok(Some(frame)),
+                wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                    // Textures must be destroyed before the surface can be reconfigured.
+                    drop(frame);
+                    surface.configure(&core.resources.device, &self.surface_config);
+                    Ok(None)
+                }
+                wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+                    surface.configure(&core.resources.device, &self.surface_config);
+                    Ok(None)
+                }
+                wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                    Ok(None)
+                }
+                wgpu::CurrentSurfaceTexture::Validation => Err("Surface texture validation error"),
+            }
+        };
+
+        let frame = match acquire_result {
+            Ok(Some(frame)) => frame,
+            Ok(None) => {
+                if let Some(error) = self.observe_gpu_error() {
+                    self.handle_gpu_error(&error);
+                }
                 return false;
             }
-            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
-                surface.configure(&core.resources.device, &self.surface_config);
-                return false;
-            }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return false;
-            }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                self.last_surface_error = Some("Surface texture validation error".to_string());
+            Err(error) => {
+                self.handle_gpu_error(error);
                 return false;
             }
         };
@@ -1115,17 +1252,49 @@ impl WgpuRenderer {
             .create_view(&wgpu::TextureViewDescriptor::default());
         let premultiplied_alpha =
             self.surface_config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
-        if let Err(error) = core.render_frame(
-            scene,
-            &frame_view,
-            size,
-            premultiplied_alpha,
-            wgpu::Color::TRANSPARENT,
-        ) {
+
+        let render_result = {
+            let RendererState::Ready { core, .. } = &mut self.state else {
+                drop(frame);
+                return false;
+            };
+            core.render_frame(
+                scene,
+                &frame_view,
+                size,
+                premultiplied_alpha,
+                wgpu::Color::TRANSPARENT,
+            )
+        };
+
+        if let Err(error) = render_result {
             log::error!("{error:#}");
             if !self.device_lost() {
+                drop(frame);
+                if let Some(gpu_error) = self.observe_gpu_error() {
+                    self.handle_gpu_error(&gpu_error);
+                }
                 return false;
             }
+            frame.present();
+            frame_view.texture().destroy();
+            self.needs_redraw = true;
+            return true;
+        }
+
+        if self.device_lost() {
+            // wgpu 29 can leave the acquired image attached when present fails on a lost device.
+            frame.present();
+            frame_view.texture().destroy();
+            self.needs_redraw = true;
+            return true;
+        }
+
+        if let Some(error) = self.observe_gpu_error() {
+            // Discard the unrendered swapchain image instead of presenting a blank frame.
+            drop(frame);
+            self.handle_gpu_error(&error);
+            return false;
         }
 
         frame.present();
@@ -1133,7 +1302,15 @@ impl WgpuRenderer {
             // wgpu 29 can leave the acquired image attached when present fails on a lost device.
             frame_view.texture().destroy();
             self.needs_redraw = true;
+            return true;
         }
+
+        if let Some(error) = self.observe_gpu_error() {
+            self.handle_gpu_error(&error);
+            return false;
+        }
+
+        self.recovery.on_frame_succeeded();
         true
     }
 }
@@ -1282,6 +1459,8 @@ impl WgpuRendererCore {
                 path_msaa_view: None,
             },
             atlas,
+            #[cfg(not(target_family = "wasm"))]
+            errors: Arc::clone(context.errors()),
             path_globals_offset,
             gamma_offset,
             instance_data_capacity,
@@ -2016,22 +2195,66 @@ impl WgpuRendererCore {
         // texture alive, so allocations written before the grow remain valid;
         // only subsequent writes land in the new allocation.
         let uses_webgl_instance_data = self.uses_webgl_instance_data;
-        let resources = self.resources_mut();
-        if uses_webgl_instance_data {
-            let max_texture_dimension = resources.device.limits().max_texture_dimension_2d;
-            let (instance_data, actual_capacity) =
-                Self::create_instance_texture(&resources.device, capacity, max_texture_dimension);
-            resources.instance_data = instance_data;
-            self.instance_data_capacity = actual_capacity;
-        } else {
-            resources.instance_data =
-                InstanceData::Storage(resources.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("instance_buffer"),
-                    size: capacity,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-            self.instance_data_capacity = capacity;
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let errors = Arc::clone(&self.errors);
+            let resources = self.resources_mut();
+            if uses_webgl_instance_data {
+                let max_texture_dimension = resources.device.limits().max_texture_dimension_2d;
+                let ((instance_data, actual_capacity), error) =
+                    capture_device_error(&resources.device, || {
+                        Self::create_instance_texture(
+                            &resources.device,
+                            capacity,
+                            max_texture_dimension,
+                        )
+                    });
+                if let Some(err) = error {
+                    errors.record_error(err.message.clone());
+                    anyhow::bail!("failed to grow instance texture: {}", err.message);
+                }
+                resources.instance_data = instance_data;
+                self.instance_data_capacity = actual_capacity;
+            } else {
+                let (buffer, error) = capture_device_error(&resources.device, || {
+                    resources.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("instance_buffer"),
+                        size: capacity,
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    })
+                });
+                if let Some(err) = error {
+                    errors.record_error(err.message.clone());
+                    anyhow::bail!("failed to grow instance buffer: {}", err.message);
+                }
+                resources.instance_data = InstanceData::Storage(buffer);
+                self.instance_data_capacity = capacity;
+            }
+        }
+        #[cfg(target_family = "wasm")]
+        {
+            let resources = self.resources_mut();
+            if uses_webgl_instance_data {
+                let max_texture_dimension = resources.device.limits().max_texture_dimension_2d;
+                let (instance_data, actual_capacity) = Self::create_instance_texture(
+                    &resources.device,
+                    capacity,
+                    max_texture_dimension,
+                );
+                resources.instance_data = instance_data;
+                self.instance_data_capacity = actual_capacity;
+            } else {
+                resources.instance_data = InstanceData::Storage(resources.device.create_buffer(
+                    &wgpu::BufferDescriptor {
+                        label: Some("instance_buffer"),
+                        size: capacity,
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    },
+                ));
+                self.instance_data_capacity = capacity;
+            }
         }
         Ok(())
     }
@@ -2187,6 +2410,21 @@ impl WgpuRenderer {
         std::mem::take(&mut self.needs_redraw)
     }
 
+    /// Returns the remaining cooldown before another full `recover()` context recreation
+    /// should be attempted, or `None` when recovery can run immediately (including when
+    /// another window has already recreated a healthy shared `WgpuContext`).
+    #[cfg(not(target_family = "wasm"))]
+    pub fn recovery_backoff_remaining(&self) -> Option<Duration> {
+        let shared_context_healthy = self
+            .context
+            .as_ref()
+            .is_some_and(|ctx| ctx.borrow().as_ref().is_some_and(|c| !c.device_lost()));
+        if shared_context_healthy {
+            return None;
+        }
+        self.recovery.backoff_remaining(Instant::now())
+    }
+
     /// Recovers from a lost GPU device by recreating the renderer with a new context.
     ///
     /// Call this after detecting `device_lost()` returns true.
@@ -2199,7 +2437,10 @@ impl WgpuRenderer {
     where
         W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
     {
-        let gpu_context = self.context.as_ref().expect("recover requires gpu_context");
+        let gpu_context = self
+            .context
+            .as_ref()
+            .context("recover requires gpu_context")?;
 
         // Check if another window already recovered the context
         let needs_new_context = gpu_context
@@ -2207,22 +2448,39 @@ impl WgpuRenderer {
             .as_ref()
             .is_none_or(|ctx| ctx.device_lost());
 
+        if needs_new_context
+            && let Some(remaining) = self.recovery.backoff_remaining(Instant::now())
+        {
+            anyhow::bail!(
+                "GPU recovery cooling down ({}ms remaining)",
+                remaining.as_millis()
+            );
+        }
+
         let window_handle = window
             .window_handle()
             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
 
         let surface = if needs_new_context {
-            log::warn!("GPU device lost, recreating context...");
+            let now = Instant::now();
+            let is_first_attempt = self.recovery.consecutive_recoveries() == 0;
+            self.recovery.record_recovery_attempt(now);
+
+            log::warn!(
+                "GPU device lost, recreating context (attempt {})...",
+                self.recovery.consecutive_recoveries()
+            );
 
             // Drop old resources to release Arc<Device>/Arc<Queue> and GPU resources
             self.state = RendererState::Released;
+            self.atlas.clear();
             *gpu_context.borrow_mut() = None;
 
-            // Wait briefly for the GPU driver to stabilize, then try to
-            // recreate the context without software renderers. If this fails
-            // the caller should request another frame and retry — the real GPU
-            // may need more time to come back (e.g. after suspend/resume).
-            std::thread::sleep(std::time::Duration::from_millis(350));
+            // Wait briefly for the GPU driver to stabilize on the initial attempt.
+            // Subsequent attempts are already paced asynchronously via exponential backoff.
+            if is_first_attempt {
+                std::thread::sleep(std::time::Duration::from_millis(350));
+            }
 
             let instance = WgpuContext::instance(Some(Box::new(window.clone())));
             let surface = create_surface(&instance, window_handle.as_raw())?;
@@ -2232,7 +2490,10 @@ impl WgpuRenderer {
             surface
         } else {
             let ctx_ref = gpu_context.borrow();
-            let instance = &ctx_ref.as_ref().unwrap().instance;
+            let instance = &ctx_ref
+                .as_ref()
+                .context("shared GPU context missing during recovery")?
+                .instance;
             create_surface(instance, window_handle.as_raw())?
         };
 
@@ -2246,11 +2507,13 @@ impl WgpuRenderer {
         };
         let gpu_context = Rc::clone(gpu_context);
         let ctx_ref = gpu_context.borrow();
-        let context = ctx_ref.as_ref().expect("context should exist");
+        let context = ctx_ref.as_ref().context("context should exist")?;
 
         self.state = RendererState::Released;
         self.atlas.handle_device_lost(context);
 
+        let mut preserved_recovery = self.recovery;
+        preserved_recovery.on_recovery_installed();
         let is_bgr = self.is_bgr;
         *self = Self::new_internal(
             Some(gpu_context.clone()),
@@ -2260,6 +2523,7 @@ impl WgpuRenderer {
             self.compositor_gpu,
             self.atlas.clone(),
         )?;
+        self.recovery = preserved_recovery;
         self.set_subpixel_layout(is_bgr);
 
         log::info!("GPU recovery complete");
