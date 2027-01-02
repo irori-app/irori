@@ -8,6 +8,8 @@ mod ff;
 mod gamepad;
 mod guide;
 mod hid;
+mod hid_common;
+mod nintendo;
 mod playstation;
 
 pub use self::ff::Device as FfDevice;

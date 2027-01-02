@@ -5,13 +5,14 @@
 // http://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
-//! Irori patch: event-driven Win32 HID transport for Sony PlayStation
-//! controllers (DualShock 4, DualSense, and DualSense Edge).
+//! Irori patch: vendor-agnostic, event-driven Win32 HID transport.
 //!
 //! Uses `SetupDiGetClassDevsW` + `HidD_*` for device discovery,
 //! `CM_Register_Notification` for PnP hotplug at 0% idle CPU, overlapped
 //! `ReadFile` on a single `WaitForMultipleObjects` worker thread, and a
-//! dedicated `GENERIC_WRITE` overlapped handle for force feedback.
+//! bounded-timeout `GENERIC_WRITE` overlapped handle for force feedback and
+//! timer-driven init. Vendor protocol logic lives in `playstation.rs` and
+//! `nintendo/`.
 
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -19,9 +20,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
-use windows::core::{GUID, HSTRING, PCWSTR};
+use windows::core::{Error as WinError, GUID, HSTRING, PCWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Register_Notification, CM_Unregister_Notification, SetupDiDestroyDeviceInfoList,
     SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
@@ -32,11 +33,13 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SP_DEVICE_INTERFACE_DETAIL_DATA_W,
 };
 use windows::Win32::Devices::HumanInterfaceDevice::{
-    HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData,
-    HidD_GetProductString, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS, PHIDP_PREPARSED_DATA,
+    HidD_FlushQueue, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid,
+    HidD_GetPreparsedData, HidD_GetProductString, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS,
+    PHIDP_PREPARSED_DATA,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_DEVICE_NOT_CONNECTED, ERROR_GEN_FAILURE, ERROR_IO_PENDING, GENERIC_READ,
+    GENERIC_WRITE, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -48,21 +51,31 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 use super::gamepad::BackendEvent;
-use super::playstation::{
-    classify_transport, default_name, diff_state, encode_rumble_report, identify_model,
-    is_gamepad_collection, parse_input_report, ControllerState, PackedPower, PlayStationModel,
-    Transport,
+use super::hid_common::{
+    self, HidDeviceInfo, HidInput, HidOutput, HidReportSink, HidSession, HidState, HidWriteError,
+    PackedPower,
 };
-use crate::{utils, EventType, PowerInfo};
+use super::{nintendo, playstation};
+use crate::{utils, EventType};
 
-/// Maximum concurrent PlayStation HID controllers (well below `MAXIMUM_WAIT_OBJECTS = 64`).
+/// Maximum concurrent HID-managed controllers (well below `MAXIMUM_WAIT_OBJECTS = 64`).
 const MAX_HID_DEVICES: usize = 8;
 /// Cap synchronous `ReadFile` drains per device per turn so one chatty pad cannot starve control events.
 const MAX_SYNC_PACKETS_PER_TURN: usize = 16;
-/// Bounded wait for an overlapped rumble write so a dropped Bluetooth pad cannot hang `gilrs-ff`.
+/// Bounded wait for an overlapped HID write so a stalled pad cannot hang `gilrs-ff` or the HID worker.
 const RUMBLE_WRITE_TIMEOUT_MS: u32 = 100;
 
-/// Metadata and shared handles describing one PlayStation HID controller.
+/// Whether `(vendor_id, product_id)` is handled by a native HID protocol session instead of WGI.
+pub(crate) fn is_supported_vid_pid(vendor_id: u16, product_id: u16) -> bool {
+    playstation::is_playstation_vid_pid(vendor_id, product_id)
+        || nintendo::is_nintendo_vid_pid(vendor_id, product_id)
+}
+
+fn open_hid_session(info: HidDeviceInfo, path_lower: &str) -> Option<HidSession> {
+    playstation::open_session(info, path_lower).or_else(|| nintendo::open_session(info, path_lower))
+}
+
+/// Metadata and shared handles describing one HID-managed controller.
 #[derive(Debug, Clone)]
 pub(crate) struct HidDeviceDescriptor {
     pub(crate) key: HSTRING,
@@ -83,10 +96,14 @@ pub(crate) struct HidEvent {
 
 impl HidEvent {
     fn new(descriptor: HidDeviceDescriptor, event: EventType) -> Self {
+        Self::with_time(descriptor, event, utils::time_now())
+    }
+
+    fn with_time(descriptor: HidDeviceDescriptor, event: EventType, time: SystemTime) -> Self {
         Self {
             descriptor,
             event,
-            time: utils::time_now(),
+            time,
         }
     }
 }
@@ -120,26 +137,17 @@ impl Drop for OwnedDevInfo {
     }
 }
 
-/// Dedicated overlapped write handle for sending PlayStation rumble reports.
+/// Dedicated `GENERIC_WRITE | FILE_FLAG_OVERLAPPED` handle with serialized `&mut self` access.
 #[derive(Debug)]
-struct HidRumbleWriter {
+struct RawHidWriter {
     handle: OwnedHandle,
     event: OwnedHandle,
-    model: PlayStationModel,
-    transport: Transport,
-    output_report_len: usize,
-    bt_seq: u8,
 }
 
-impl HidRumbleWriter {
-    fn open(
-        path_wide: &[u16],
-        model: PlayStationModel,
-        transport: Transport,
-        output_report_len: usize,
-    ) -> Option<Self> {
+impl RawHidWriter {
+    fn open(path_wide: &[u16], warn_on_fail: bool) -> Option<Self> {
         // SAFETY: `path_wide` is NUL-terminated UTF-16.
-        let handle = unsafe {
+        let handle = match unsafe {
             CreateFileW(
                 PCWSTR::from_raw(path_wide.as_ptr()),
                 GENERIC_WRITE.0,
@@ -149,34 +157,48 @@ impl HidRumbleWriter {
                 FILE_FLAG_OVERLAPPED,
                 None,
             )
-        }
-        .ok()?;
+        } {
+            Ok(h) => OwnedHandle(h),
+            Err(e) => {
+                if warn_on_fail {
+                    warn!("Failed to open HID write handle for USB init/rumble: {e}");
+                } else {
+                    debug!("Failed to open HID write handle for rumble: {e}");
+                }
+                return None;
+            }
+        };
         // SAFETY: creates a manual-reset unnamed Win32 event for overlapped writes.
-        let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
-        Some(Self {
-            handle: OwnedHandle(handle),
-            event: OwnedHandle(event),
-            model,
-            transport,
-            output_report_len,
-            bt_seq: 0,
-        })
+        let event = match unsafe { CreateEventW(None, true, false, PCWSTR::null()) } {
+            Ok(e) => OwnedHandle(e),
+            Err(e) => {
+                if warn_on_fail {
+                    warn!("CreateEventW(hid write) failed: {e}");
+                } else {
+                    debug!("CreateEventW(hid write) failed: {e}");
+                }
+                return None;
+            }
+        };
+        Some(Self { handle, event })
     }
+}
 
-    fn write_rumble(&mut self, strong: u16, weak: u16) -> bool {
-        let report = encode_rumble_report(
-            self.model,
-            self.transport,
-            strong,
-            weak,
-            self.bt_seq,
-            self.output_report_len,
-        );
-        self.bt_seq = (self.bt_seq + 1) & 0x0F;
+fn classify_write_err(e: &WinError) -> HidWriteError {
+    if e.code() == ERROR_DEVICE_NOT_CONNECTED.to_hresult()
+        || e.code() == ERROR_GEN_FAILURE.to_hresult()
+    {
+        HidWriteError::Disconnected
+    } else {
+        HidWriteError::Io
+    }
+}
 
+impl HidReportSink for RawHidWriter {
+    fn write_report(&mut self, report: &[u8]) -> Result<(), HidWriteError> {
         // SAFETY: resets event before initiating an overlapped write.
         let _ = unsafe { ResetEvent(self.event.0) };
-        let mut ov: OVERLAPPED = OVERLAPPED {
+        let mut ov = OVERLAPPED {
             hEvent: self.event.0,
             ..Default::default()
         };
@@ -185,36 +207,55 @@ impl HidRumbleWriter {
         let res = unsafe {
             WriteFile(
                 self.handle.0,
-                Some(&report),
+                Some(report),
                 Some(&mut written),
                 Some(&mut ov),
             )
         };
         match res {
-            Ok(()) => true,
+            Ok(()) => Ok(()),
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 // SAFETY: `self.event.0` is a valid event handle.
                 let waited = unsafe { WaitForSingleObject(self.event.0, RUMBLE_WRITE_TIMEOUT_MS) };
                 if waited == WAIT_OBJECT_0 {
                     // SAFETY: overlapped write completed.
-                    unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, false) }.is_ok()
+                    unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, false) }
+                        .map_err(|e| classify_write_err(&e))
                 } else {
                     if waited == WAIT_TIMEOUT {
-                        debug!("Timed out writing PlayStation HID rumble report");
+                        debug!("Timed out writing HID output report");
                     }
                     // SAFETY: cancel and wait for cancellation before `report` and `ov` drop.
                     let _ = unsafe { CancelIoEx(self.handle.0, Some(&ov)) };
                     let _ = unsafe { GetOverlappedResult(self.handle.0, &ov, &mut written, true) };
-                    false
+                    Err(if waited == WAIT_TIMEOUT {
+                        HidWriteError::TimedOut
+                    } else {
+                        HidWriteError::Io
+                    })
                 }
             }
-            Err(_) => false,
+            Err(e) => Err(classify_write_err(&e)),
         }
     }
 }
 
-/// Shared rumble slot owned by both `Gamepad`/`FfDevice` and cleared when the
-/// HID device disconnects.
+/// Owns the overlapped write handle alongside its protocol output handler.
+/// Runs protocol teardown automatically on `Drop`.
+#[derive(Debug)]
+struct HidRumbleWriter {
+    io: RawHidWriter,
+    output: Box<dyn HidOutput>,
+}
+
+impl Drop for HidRumbleWriter {
+    fn drop(&mut self) {
+        self.output.teardown(&mut self.io);
+    }
+}
+
+/// Shared rumble and control-write handle held by `Gamepad`, `FfDevice`, and
+/// `OpenHidDevice`, cleared on disconnect.
 #[derive(Debug)]
 pub(crate) struct HidRumbleSlot {
     writer: Mutex<Option<HidRumbleWriter>>,
@@ -222,8 +263,8 @@ pub(crate) struct HidRumbleSlot {
 }
 
 impl HidRumbleSlot {
-    fn new(writer: Option<HidRumbleWriter>) -> Self {
-        let supported = writer.is_some();
+    fn new(writer: Option<HidRumbleWriter>, supports_rumble: bool) -> Self {
+        let supported = writer.is_some() && supports_rumble;
         Self {
             writer: Mutex::new(writer),
             supported: AtomicBool::new(supported),
@@ -237,33 +278,37 @@ impl HidRumbleSlot {
     pub(crate) fn set_ff_state(&self, strong: u16, weak: u16) {
         if let Ok(mut guard) = self.writer.lock() {
             if let Some(writer) = guard.as_mut() {
-                if !writer.write_rumble(strong, weak) {
-                    debug!("Failed to write PlayStation HID rumble report");
+                if !writer.output.write_rumble(&mut writer.io, strong, weak) {
+                    debug!("Failed to write HID rumble report");
                 }
             }
         }
     }
 
+    fn with_sink<R>(&self, f: impl FnOnce(&mut dyn HidReportSink) -> R) -> Option<R> {
+        let mut guard = self.writer.lock().ok()?;
+        let writer = guard.as_mut()?;
+        Some(f(&mut writer.io))
+    }
+
     fn disconnect(&self) {
         self.supported.store(false, Ordering::Release);
-        if let Ok(mut guard) = self.writer.lock() {
-            *guard = None;
-        }
+        // Drop the lock guard before dropping `writer` so teardown I/O never blocks under the mutex.
+        let writer = self.writer.lock().ok().and_then(|mut guard| guard.take());
+        drop(writer);
     }
 }
 
 struct OpenHidDevice {
     path_lower: String,
     descriptor: HidDeviceDescriptor,
-    model: PlayStationModel,
-    transport: Transport,
     read_handle: OwnedHandle,
     read_event: OwnedHandle,
-    /// Heap-allocated so buffer and OVERLAPPED addresses stay pinned across `Vec` moves.
     read_buf: Box<[u8]>,
     overlapped: Box<OVERLAPPED>,
     in_flight: bool,
-    state: ControllerState,
+    state: HidState,
+    input: Box<dyn HidInput>,
 }
 
 // SAFETY: `OpenHidDevice` is only moved once into the worker thread before any
@@ -327,6 +372,9 @@ impl OpenHidDevice {
                 Err(_) => return false,
             }
         }
+        // Re-signal so `WaitForMultipleObjects` continues draining if >16 packets arrived synchronously.
+        // SAFETY: `self.read_event.0` is a valid open manual-reset Win32 event handle.
+        let _ = unsafe { SetEvent(self.read_event.0) };
         true
     }
 
@@ -355,17 +403,22 @@ impl OpenHidDevice {
 
     fn process_packet(&mut self, len: usize, tx: &Sender<BackendEvent>) {
         let packet = &self.read_buf[..len.min(self.read_buf.len())];
-        let Some(parsed) = parse_input_report(self.model, self.transport, packet) else {
+        let Some(parsed) = self.input.on_packet(packet, Instant::now()) else {
             return;
         };
+        let descriptor = &self.descriptor;
         if let Some(power) = parsed.power {
-            self.descriptor
+            descriptor
                 .power
                 .store(PackedPower::encode(power), Ordering::Relaxed);
         }
-        let descriptor = &self.descriptor;
-        diff_state(&self.state, &parsed.state, |event| {
-            let _ = tx.send(BackendEvent::Hid(HidEvent::new(descriptor.clone(), event)));
+        let timestamp = utils::time_now();
+        hid_common::diff_state(&self.state, &parsed.state, |event| {
+            let _ = tx.send(BackendEvent::Hid(HidEvent::with_time(
+                descriptor.clone(),
+                event,
+                timestamp,
+            )));
         });
         self.state = parsed.state;
     }
@@ -399,14 +452,14 @@ pub(crate) struct HidWaker {
 }
 
 impl HidWaker {
-    /// Wake the HID worker to rescan for newly attached or removed PlayStation devices.
+    /// Wake the HID worker to rescan for newly attached or removed devices.
     pub(crate) fn wake(&self) {
-        // SAFETY: `self.rescan_event.0` is a valid Win32 event handle.
+        // SAFETY: `self.rescan_event.0` is a valid open Win32 event handle.
         let _ = unsafe { SetEvent(self.rescan_event.0) };
     }
 }
 
-/// Event-driven Win32 HID PlayStation worker owned by `windows_wgi::Gilrs`.
+/// Event-driven Win32 HID worker owned by `windows_wgi::Gilrs`.
 #[derive(Debug)]
 pub(crate) struct HidWorker {
     stop_flag: Arc<AtomicBool>,
@@ -416,9 +469,8 @@ pub(crate) struct HidWorker {
 }
 
 impl HidWorker {
-    /// Enumerate already-connected PlayStation HID controllers and start the
-    /// background reader thread. Returns the worker and initial descriptors so
-    /// `Gilrs::new()` exposes connected controllers immediately.
+    /// Enumerate already-connected HID-managed controllers and start the
+    /// background reader thread.
     pub(crate) fn spawn(
         tx: Sender<BackendEvent>,
     ) -> Result<(Self, Vec<HidDeviceDescriptor>), String> {
@@ -432,17 +484,14 @@ impl HidWorker {
         let stop_event = Arc::new(OwnedHandle(stop_raw));
         let rescan_event = Arc::new(OwnedHandle(rescan_raw));
 
-        // Enumerate existing PlayStation HID controllers upfront so they are
-        // visible immediately in `Gilrs::new()`.
         let mut initial_devices = Vec::new();
-        enumerate_playstation_devices(&mut initial_devices, &HashSet::new());
+        enumerate_hid_devices(&mut initial_devices, &HashSet::new());
         let initial_descriptors: Vec<HidDeviceDescriptor> = initial_devices
             .iter()
             .map(|d| d.descriptor.clone())
             .collect();
 
         let pnp_reg = register_hid_pnp_notification(rescan_event.0);
-
         let worker_stop_flag = Arc::clone(&stop_flag);
         let worker_stop_event = Arc::clone(&stop_event);
         let worker_rescan_event = Arc::clone(&rescan_event);
@@ -482,7 +531,7 @@ impl HidWorker {
 impl Drop for HidWorker {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Release);
-        // SAFETY: wakes the worker thread out of `WaitForMultipleObjects`.
+        // SAFETY: `self.stop_event.0` is a valid open Win32 event handle.
         let _ = unsafe { SetEvent(self.stop_event.0) };
         if let Some(handle) = self.thread.take() {
             if let Err(e) = handle.join() {
@@ -563,10 +612,15 @@ fn run_hid_worker(
             handles.push(dev.read_event.0);
         }
 
+        let timeout_ms = advance_inits(&mut devices);
+
         // SAFETY: `handles` contains 2..=10 valid Win32 event handles.
-        let waited = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+        let waited = unsafe { WaitForMultipleObjects(&handles, false, timeout_ms) };
         if stop_flag.load(Ordering::Acquire) || waited == WAIT_OBJECT_0 {
             break;
+        }
+        if waited == WAIT_TIMEOUT {
+            continue;
         }
         if waited.0 == WAIT_OBJECT_0.0 + 1 {
             // SAFETY: resets rescan event before scanning so concurrent arrivals re-signal it.
@@ -597,6 +651,33 @@ fn run_hid_worker(
     // `rescan_event` and `stop_event` are dropped.
     drop(devices);
     drop(pnp_reg);
+}
+
+fn advance_inits(devices: &mut [OpenHidDevice]) -> u32 {
+    let now = Instant::now();
+    let mut earliest: Option<Instant> = None;
+    for dev in devices.iter_mut() {
+        if dev.input.next_deadline().is_some_and(|d| now >= d)
+            && dev
+                .descriptor
+                .rumble
+                .with_sink(|sink| dev.input.poll_init(now, sink))
+                .is_none()
+        {
+            warn!(
+                "HID write sink unavailable during init for {:?}; disabling init",
+                dev.descriptor.name
+            );
+            dev.input.disable_init();
+        }
+        if let Some(deadline) = dev.input.next_deadline() {
+            earliest = Some(earliest.map_or(deadline, |cur| cur.min(deadline)));
+        }
+    }
+    earliest.map_or(INFINITE, |deadline| {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        remaining.as_millis().clamp(1, (INFINITE - 1) as u128) as u32
+    })
 }
 
 fn arm_all_or_disconnect(devices: &mut Vec<OpenHidDevice>, tx: &Sender<BackendEvent>) {
@@ -631,7 +712,7 @@ fn rescan_devices(devices: &mut Vec<OpenHidDevice>, tx: &Sender<BackendEvent>) {
 
     let known: HashSet<String> = devices.iter().map(|d| d.path_lower.clone()).collect();
     let before = devices.len();
-    enumerate_playstation_devices(devices, &known);
+    enumerate_hid_devices(devices, &known);
     for dev in &devices[before..] {
         let _ = tx.send(BackendEvent::Hid(HidEvent::new(
             dev.descriptor.clone(),
@@ -722,18 +803,18 @@ fn present_hid_paths() -> HashSet<String> {
     set
 }
 
-fn enumerate_playstation_devices(out: &mut Vec<OpenHidDevice>, known: &HashSet<String>) {
+fn enumerate_hid_devices(out: &mut Vec<OpenHidDevice>, known: &HashSet<String>) {
     for_each_hid_interface_path(|path_wide, path_lower| {
         if out.len() >= MAX_HID_DEVICES || known.contains(&path_lower) {
             return;
         }
-        if let Some(dev) = try_open_playstation_device(path_wide, path_lower) {
+        if let Some(dev) = try_open_hid_device(path_wide, path_lower) {
             out.push(dev);
         }
     });
 }
 
-fn try_open_playstation_device(path_wide: &[u16], path_lower: String) -> Option<OpenHidDevice> {
+fn try_open_hid_device(path_wide: &[u16], path_lower: String) -> Option<OpenHidDevice> {
     // Open read-only first so restricted write permissions never block input detection.
     // SAFETY: `path_wide` is NUL-terminated UTF-16.
     let raw_handle = unsafe {
@@ -760,7 +841,9 @@ fn try_open_playstation_device(path_wide: &[u16], path_lower: String) -> Option<
     if !unsafe { HidD_GetAttributes(read_handle.0, &mut attrs) } {
         return None;
     }
-    let model = identify_model(attrs.VendorID, attrs.ProductID)?;
+    if !is_supported_vid_pid(attrs.VendorID, attrs.ProductID) {
+        return None;
+    }
 
     let mut preparsed = PHIDP_PREPARSED_DATA::default();
     // SAFETY: retrieves HID preparsed data, freed below.
@@ -772,51 +855,59 @@ fn try_open_playstation_device(path_wide: &[u16], path_lower: String) -> Option<
     let caps_status = unsafe { HidP_GetCaps(preparsed, &mut caps) };
     // SAFETY: frees preparsed data allocated by `HidD_GetPreparsedData`.
     let _ = unsafe { HidD_FreePreparsedData(preparsed) };
-    if caps_status.is_err()
-        || !is_gamepad_collection(caps.UsagePage, caps.Usage, caps.InputReportByteLength)
-    {
+    if caps_status.is_err() {
         return None;
     }
 
-    let transport = classify_transport(attrs.ProductID, caps.InputReportByteLength, &path_lower);
-    let name = read_product_string(read_handle.0)
-        .unwrap_or_else(|| default_name(attrs.ProductID).to_owned());
+    let info = HidDeviceInfo {
+        vendor_id: attrs.VendorID,
+        product_id: attrs.ProductID,
+        usage_page: caps.UsagePage,
+        usage: caps.Usage,
+        input_report_len: caps.InputReportByteLength,
+        output_report_len: caps.OutputReportByteLength,
+    };
+    let mut session = open_hid_session(info, &path_lower)?;
+
+    // Discard stale buffered reports from before this handle opened so they do not
+    // abort Nintendo's 80 ms USB peek window.
+    // SAFETY: `read_handle.0` is an open HID device handle.
+    let _ = unsafe { HidD_FlushQueue(read_handle.0) };
+
+    let name =
+        read_product_string(read_handle.0).unwrap_or_else(|| session.default_name.to_owned());
 
     // SAFETY: creates a manual-reset unnamed Win32 event for overlapped reads.
     let read_ev_raw = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
     let read_event = OwnedHandle(read_ev_raw);
 
-    let initial_power = if transport == Transport::Usb {
-        PackedPower::encode(PowerInfo::Wired)
-    } else {
-        PackedPower::UNKNOWN
-    };
-    let rumble_writer = HidRumbleWriter::open(
-        path_wide,
-        model,
-        transport,
-        caps.OutputReportByteLength as usize,
-    );
+    let io = RawHidWriter::open(path_wide, session.needs_write_for_init);
+    if io.is_none() {
+        session.input.disable_init();
+    }
+    let rumble_writer = io.map(|io| HidRumbleWriter {
+        io,
+        output: session.output,
+    });
     let descriptor = HidDeviceDescriptor {
         key: HSTRING::from(format!("irori-hid:{path_lower}")),
         name,
         vendor_id: attrs.VendorID,
         product_id: attrs.ProductID,
-        power: Arc::new(AtomicU8::new(initial_power)),
-        rumble: Arc::new(HidRumbleSlot::new(rumble_writer)),
+        power: Arc::new(AtomicU8::new(session.initial_power)),
+        rumble: Arc::new(HidRumbleSlot::new(rumble_writer, session.supports_rumble)),
     };
 
     Some(OpenHidDevice {
         path_lower,
         descriptor,
-        model,
-        transport,
         read_handle,
         read_event,
         read_buf: vec![0u8; caps.InputReportByteLength as usize].into_boxed_slice(),
         overlapped: Box::new(OVERLAPPED::default()),
         in_flight: false,
-        state: ControllerState::NEUTRAL,
+        state: HidState::NEUTRAL,
+        input: session.input,
     })
 }
 

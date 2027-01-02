@@ -6,8 +6,8 @@
 // copied, modified, or distributed except according to those terms.
 
 use super::guide::{GuideTracker, XInputGuide, MAX_XINPUT_SLOTS};
-use super::hid::{HidDeviceDescriptor, HidEvent, HidWaker, HidWorker};
-use super::playstation::{is_playstation_vid_pid, PackedPower};
+use super::hid::{is_supported_vid_pid, HidDeviceDescriptor, HidEvent, HidWaker, HidWorker};
+use super::hid_common::PackedPower;
 use super::FfDevice;
 use crate::native_ev_codes as nec;
 use crate::{utils, AxisInfo, Event, EventType, PlatformError, PowerInfo};
@@ -77,7 +77,7 @@ impl WgiEvent {
 }
 
 /// Irori patch: unified event stream shared between WGI and the native Win32
-/// HID PlayStation reader.
+/// HID PlayStation / Nintendo reader.
 #[derive(Debug)]
 pub(crate) enum BackendEvent {
     Wgi(WgiEvent),
@@ -91,7 +91,7 @@ fn is_hid_managed_controller(controller: &RawGameController) -> bool {
     let Ok(pid) = controller.HardwareProductId() else {
         return false;
     };
-    is_playstation_vid_pid(vid, pid)
+    is_supported_vid_pid(vid, pid)
 }
 
 /// Irori patch: a key for `controller` that stays the same while it is connected.
@@ -119,7 +119,7 @@ pub struct Gilrs {
     rx: Receiver<BackendEvent>,
     join_handle: Option<JoinHandle<()>>,
     stop_tx: Sender<ThreadSignal>,
-    /// Irori patch: native Win32 HID worker for DualSense / DualShock 4.
+    /// Irori patch: native Win32 HID worker for PlayStation / Nintendo controllers.
     hid_worker: Option<Box<HidWorker>>,
 }
 
@@ -129,7 +129,7 @@ impl Gilrs {
         let (hid_worker, initial_hid) = match HidWorker::spawn(tx.clone()) {
             Ok((worker, initial)) => (Some(Box::new(worker)), initial),
             Err(e) => {
-                warn!("PlayStation HID reader unavailable; falling back to WGI: {e}");
+                warn!("Native HID reader unavailable; falling back to WGI: {e}");
                 (None, Vec::new())
             }
         };
@@ -145,8 +145,8 @@ impl Gilrs {
         // the app is run through steam.
         // https://gitlab.com/gilrs-project/gilrs/-/issues/132
         // Irori patch: a controller that can't be read is skipped, not a reason to
-        // leave every other controller unread. PlayStation pads handled by the
-        // native HID backend are skipped here to avoid duplicates.
+        // leave every other controller unread. PlayStation / Nintendo pads handled by
+        // the native HID backend are skipped here to avoid duplicates.
         let mut gamepads = Vec::new();
         for desc in initial_hid {
             gamepads.push(Gamepad::from_hid(gamepads.len() as u32, desc));
@@ -775,7 +775,7 @@ enum GamepadBackend {
         /// mapping, this is used to access the mapped values.
         wgi_gamepad: Option<WgiGamepad>,
     },
-    /// Irori patch: native Win32 HID PlayStation controller (DualSense / DualShock 4).
+    /// Irori patch: native Win32 HID PlayStation / Nintendo controller.
     Hid(HidDeviceDescriptor),
 }
 
@@ -995,7 +995,7 @@ impl Gamepad {
     }
 
     pub(crate) fn axis_info(&self, nec: EvCode) -> Option<&AxisInfo> {
-        // If it isn't a Windows "Gamepad" (or native HID PlayStation pad) then return
+        // If it isn't a Windows "Gamepad" (or native HID PlayStation / Nintendo pad) then return
         // what we want SDL mappings to be able to use
         if matches!(
             &self.backend,
@@ -1019,7 +1019,7 @@ impl Gamepad {
             };
         }
 
-        // For Windows Gamepads (and native HID PlayStation pads), the triggers are 0..=i32::MAX
+        // For Windows Gamepads (and native HID PlayStation / Nintendo pads), the triggers are 0..=i32::MAX
         // and the thumbsticks are -i32::MAX..=i32::MAX.
         // https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepadreading#fields
         match nec {
