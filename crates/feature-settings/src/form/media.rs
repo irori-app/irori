@@ -17,7 +17,7 @@ use gpui_kit::{
 use irori_services::screenscraper::RomMedia as _;
 use irori_ui::{
     backend,
-    components::{CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, layout::grid_columns},
+    components::{CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, StoreLogo},
     i18n::{t, t_args},
     models,
     style::{KeyboardFocusable as _, TEXT_CONTRAST, legible},
@@ -72,31 +72,31 @@ impl Provider {
             )
     }
 
-    fn card(self, cx: &Context<SettingsForm>) -> (&'static str, SharedString, IconName, Hsla) {
+    fn card(self, cx: &Context<SettingsForm>) -> (&'static str, SharedString, StoreLogo, Hsla) {
         let theme = cx.theme();
         match self {
             Self::Roms => (
                 "media-roms",
                 t("settings.media.roms"),
-                IconName::Gamepad2,
+                StoreLogo::ScreenScraper,
                 theme.magenta,
             ),
             Self::Grid => (
                 "media-grid",
                 t("settings.media.grid"),
-                IconName::Image,
+                StoreLogo::SteamGridDb,
                 theme.blue,
             ),
             Self::Igdb => (
                 "media-igdb",
                 t("settings.media.igdb"),
-                IconName::LibraryBig,
+                StoreLogo::Igdb,
                 theme.primary,
             ),
             Self::Local => (
                 "media-local",
                 t("settings.media.local"),
-                IconName::DatabaseBackup,
+                StoreLogo::LaunchBox,
                 theme.success,
             ),
         }
@@ -270,7 +270,7 @@ impl SettingsForm {
 
     fn media_card(&self, item: Provider, cx: &mut Context<Self>) -> impl IntoElement {
         let c = UiColors::of(cx);
-        let (id, description, icon, color) = item.card(cx);
+        let (id, description, logo, color) = item.card(cx);
         let sel = self.media.provider == Some(item);
         let state = self.provider_state(item, cx);
         let status = self.provider_status(item, state, cx);
@@ -314,7 +314,7 @@ impl SettingsForm {
                     .w_full()
                     .gap_2()
                     .items_center()
-                    .child(icon_halo(icon, color, rems(1.95), cx).rounded(rems(0.65)))
+                    .child(icon_halo(logo.icon(), color, rems(1.95), cx).rounded(rems(0.65)))
                     .child(
                         div()
                             .flex_1()
@@ -487,7 +487,7 @@ impl SettingsForm {
         // Recompute from the current frame. A cached canvas measurement would
         // leave the grid one frame behind on resize or interface scale changes.
         let room = (viewport_rem(window) - 22.).min(61.5);
-        let cols = match grid_columns(room, 11.6, 0.75, 4) {
+        let cols = match irori_ui::components::layout::grid_columns(room, 11.6, 0.75, 4) {
             4 => 4,
             2 | 3 => 2,
             _ => 1,
