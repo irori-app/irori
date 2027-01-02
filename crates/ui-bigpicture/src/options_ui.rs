@@ -88,6 +88,19 @@ impl OptionItem {
         }
         items
     }
+
+    pub fn open_controller_studio(
+        id: irori_core::GameId,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::App,
+    ) {
+        if let Some(open) = cx
+            .try_global::<irori_ui::hooks::Hooks>()
+            .and_then(|h| h.controller_studio.clone())
+        {
+            open(id, window, cx);
+        }
+    }
 }
 
 pub enum ControlDisplay {

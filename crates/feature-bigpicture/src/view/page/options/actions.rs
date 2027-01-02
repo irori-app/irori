@@ -215,14 +215,7 @@ impl BigPictureView {
             OptionItem::ControllerProfile => {
                 self.open_picker(PickerKind::GameControllerProfile { id }, cx)
             }
-            OptionItem::ControllerStudio => {
-                if let Some(open) = cx
-                    .try_global::<irori_ui::hooks::Hooks>()
-                    .and_then(|h| h.controller_studio.clone())
-                {
-                    open(id, window, cx)
-                }
-            }
+            OptionItem::ControllerStudio => OptionItem::open_controller_studio(id, window, cx),
             OptionItem::ControllerCreatePreset => {
                 self.open_picker(PickerKind::ControllerPreset { id }, cx)
             }
