@@ -270,33 +270,6 @@ pub async fn watch_x11_popup<Layout: Copy + Send + Sync + 'static>(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn follows_game_then_surface_then_primary_on_move_and_disconnect() {
-        let main = WindowRect {
-            x: 0,
-            y: 0,
-            width: 1920,
-            height: 1080,
-        };
-        let second = WindowRect {
-            x: 1920,
-            y: 360,
-            width: 1280,
-            height: 720,
-        };
-        let outputs = [second, main];
-        assert_eq!(target(&outputs, Some(second), main, Some(1)), Some(second));
-        assert_eq!(target(&outputs, Some(main), second, Some(1)), Some(main));
-        assert_eq!(target(&outputs, None, second, Some(1)), Some(second));
-        assert_eq!(target(&[main], Some(second), second, Some(0)), Some(main));
-        assert_eq!(target(&[], None, second, None), None);
-    }
-}
-
 /// Optional Present events for the tracked game only. Dropping the connection
 /// also drops the subscription. Never infer frames from the monitor refresh rate.
 pub struct PresentationStream {
@@ -388,5 +361,32 @@ impl PresentationStream {
         conn.shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, popup, 0, 0, &[])?
             .check()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn follows_game_then_surface_then_primary_on_move_and_disconnect() {
+        let main = WindowRect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let second = WindowRect {
+            x: 1920,
+            y: 360,
+            width: 1280,
+            height: 720,
+        };
+        let outputs = [second, main];
+        assert_eq!(target(&outputs, Some(second), main, Some(1)), Some(second));
+        assert_eq!(target(&outputs, Some(main), second, Some(1)), Some(main));
+        assert_eq!(target(&outputs, None, second, Some(1)), Some(second));
+        assert_eq!(target(&[main], Some(second), second, Some(0)), Some(main));
+        assert_eq!(target(&[], None, second, None), None);
     }
 }
