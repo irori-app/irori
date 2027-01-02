@@ -161,3 +161,59 @@ fn batch_validates_before_writing_and_merges_only_touched_controls() {
     );
     assert_eq!(prefs.load(id, &schema).unwrap(), saved);
 }
+
+#[test]
+fn granular_permissions_preserve_legacy_fingerprint_and_validate_bounds() {
+    let legacy = r#"{"hosts":[],"library_read":true,"metadata_write":false,"pre_launch_hook":false,"store_adapter":false,"ui_slots":[],"kv":false,"secrets":false,"fs_read_roots":[],"launch_uri_schemes":[],"multi_account":false}"#;
+    let parsed: ExtensionPermissions = serde_json::from_str(legacy).unwrap();
+    assert_eq!(serde_json::to_string(&parsed).unwrap(), legacy);
+    assert!(parsed.has_library_read(LibraryReadScope::Games));
+    assert!(parsed.has_library_read(LibraryReadScope::Playtime));
+    assert!(!parsed.has_library_read(LibraryReadScope::Hidden));
+    assert!(!parsed.has_library_read(LibraryReadScope::Paths));
+
+    let mut bad_bg = ExtensionPermissions::default();
+    bad_bg.background.every_secs = Some(300);
+    assert!(bad_bg.validate_extended().is_err());
+    bad_bg.background.every_secs = Some(900);
+    bad_bg.background.playing_secs = Some(5);
+    assert!(bad_bg.validate_extended().is_err());
+    bad_bg.background.playing_secs = Some(601);
+    assert!(bad_bg.validate_extended().is_err());
+    bad_bg.background.playing_secs = Some(30);
+    bad_bg.network.rate_per_sec = Some(11);
+    assert!(bad_bg.validate_extended().is_err());
+    bad_bg.network.rate_per_sec = Some(5);
+    bad_bg.files.picks.push(FilePickPermission {
+        id: "roms".into(),
+        kind: FilePickKind::Folder,
+        access: FileAccess::Read,
+        purpose: "ROM folder".into(),
+        grant: FileGrantTarget::Parent,
+    });
+    assert!(bad_bg.validate_extended().is_err());
+    bad_bg.files.picks[0].kind = FilePickKind::File;
+    assert!(bad_bg.validate_extended().is_ok());
+}
+
+#[test]
+fn extension_settings_schema_validates_controls_and_translations() {
+    let schema: ExtensionSettingsSchema = serde_json::from_value(json!({
+        "version": 1,
+        "fields": [
+            { "id": "api_key", "label": "API Key", "control": { "type": "secret", "placeholder": "Paste key" } },
+            { "id": "nas_url", "label": "NAS Origin", "control": { "type": "local_origin", "default": "http://192.168.1.5:8080" } },
+            { "id": "tags", "label": "Tags", "control": { "type": "multiselect", "default": ["a"], "choices": [{ "value": "a", "label": "A" }, { "value": "b", "label": "B" }] } },
+            { "id": "sync_now", "label": "Sync", "control": { "type": "button", "action_id": "run_sync" } },
+            { "id": "state", "label": "Status", "control": { "type": "status", "data_key": "sync_state" } }
+        ],
+        "translations": {
+            "en": { "hello": "Hello" },
+            "pt": { "hello": "Ola" }
+        }
+    })).unwrap();
+    schema.validate().unwrap();
+    assert!(schema.field("api_key").unwrap().control.is_secret());
+    assert_eq!(schema.translate("pt-BR", "hello"), Some("Ola"));
+    assert_eq!(schema.translate("ja", "hello"), Some("Hello"));
+}

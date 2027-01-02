@@ -1,5 +1,4 @@
-//! The launcher binds the library provider after backend creation. The worker
-//! never supplies its own identity or grants. Simulated calls share this gate.
+//! The launcher binds the library provider after backend creation.
 use super::*;
 use crate::ExtensionPermissions;
 use futures::future::BoxFuture;
@@ -8,26 +7,54 @@ pub type LibraryHandler = Arc<
     dyn Fn(ReverseRpcContext, String, Value) -> BoxFuture<'static, Result<Value>> + Send + Sync,
 >;
 
+pub fn permission_scope_bits(p: &ExtensionPermissions) -> (u16, u16) {
+    use irori_addon_options::{LibraryReadScope as R, LibraryWriteScope as W};
+    let fold = |iter: &[bool]| {
+        iter.iter()
+            .enumerate()
+            .fold(0u16, |b, (i, &on)| b | (u16::from(on) << i))
+    };
+    let r = [
+        R::Games,
+        R::Playtime,
+        R::Activity,
+        R::Art,
+        R::Notes,
+        R::Paths,
+        R::Hidden,
+    ]
+    .map(|s| p.has_library_read(s));
+    let w = [
+        W::Status,
+        W::Categories,
+        W::Structure,
+        W::Metadata,
+        W::Favourite,
+        W::Rating,
+        W::Notes,
+        W::Achievements,
+        W::Unlocks,
+        W::Playtime,
+        W::Hidden,
+        W::Art,
+        W::CreateLocal,
+    ]
+    .map(|s| p.has_library_write(s));
+    (fold(&r), fold(&w))
+}
+
 pub(crate) fn authorized(p: &ExtensionPermissions, method: &str) -> bool {
-    p.library_read
-        && match method {
-            "host.library.list" | "host.library.get" => true,
-            "host.library.update" => p.library_write,
-            "host.collections.list" => p.collections_read,
-            "host.collections.update" => p.collections_write,
-            "host.achievements.list" => p.achievements_read,
-            "host.achievements.import" => p.achievements_write,
-            "host.sessions.list" => p.sessions_read,
-            "host.sessions.add" => p.sessions_write,
-            "host.downloads.list" => p.downloads_read,
-            "host.downloads.pause" | "host.downloads.resume" => p.downloads_control,
-            _ => false,
-        }
+    super::ops_table::lookup(method)
+        .is_some_and(|s| s.target == super::ops_table::OpTarget::Library && s.gate.permits(p))
+}
+
+pub(crate) fn is_read_only_library_method(method: &str) -> bool {
+    "host.library.list host.library.query host.library.get host.library.selected host.library.stats_period host.library.find_by_path host.library.undo_list host.collections.list host.categories.list host.smart_categories.list host.statuses.list host.achievements.list host.achievements.get_set host.sessions.list host.launch.running host.downloads.list"
+        .split(' ')
+        .any(|m| m == method)
 }
 
 impl HostCapabilities {
-    /// Register a connector to a weak backend. Standalone CLI and preview
-    /// hosts have no connector and therefore never fall back to live data.
     pub fn bind_library(&self, handler: LibraryHandler) {
         *self.library.write() = Some(handler);
     }
@@ -46,13 +73,10 @@ impl HostCapabilities {
             .read()
             .clone()
             .ok_or_else(|| rpc_err(ERR_CAPABILITY_FAILED, "library unavailable"))?;
-        // Do not let a worker queue unbounded snapshots or disk jobs.
         let _permit = self
             .library_budget
             .try_acquire()
             .map_err(|_| rpc_err(ERR_CAPABILITY_FAILED, "library busy"))?;
-        // The sandbox adds a correlation id to every outbound request.
-        // Exclude transport metadata before validating the SDK parameters.
         let mut params = req.params;
         if let Some(fields) = params.as_object_mut() {
             fields.remove("_invocation_id");
@@ -66,8 +90,6 @@ impl HostCapabilities {
     }
 }
 
-/// Offline Studio and CLI. Deliberately stateless. No access to a profile,
-/// storage, a running launcher, or the real queue.
 pub(crate) fn fixture(method: &str, params: &Value, scenario: &str) -> Result<Value> {
     use anyhow::{bail, ensure};
     use serde_json::json;
@@ -77,20 +99,22 @@ pub(crate) fn fixture(method: &str, params: &Value, scenario: &str) -> Result<Va
     );
     let empty = scenario == "empty";
     let page = |rows: Vec<Value>| -> Result<Value> {
-        let offset = params["offset"].as_u64().unwrap_or(0);
-        let limit = params["limit"].as_u64().unwrap_or(50);
+        let (offset, limit) = (
+            params["offset"].as_u64().unwrap_or(0),
+            params["limit"].as_u64().unwrap_or(50),
+        );
         ensure!(
             (1..=100).contains(&limit) && offset <= 1_000_000,
             "invalid window"
         );
         let total = if empty { 0 } else { rows.len() };
-        let items = rows
+        let items: Vec<_> = rows
             .into_iter()
             .take(total)
             .skip(offset as usize)
             .take(limit as usize)
-            .collect::<Vec<_>>();
-        Ok(json!({"total":total,"items":items}))
+            .collect();
+        Ok(json!({"total": total, "items": items}))
     };
     if !matches!(
         method,
@@ -103,28 +127,29 @@ pub(crate) fn fixture(method: &str, params: &Value, scenario: &str) -> Result<Va
     }
     let at = "2025-01-01T00:00:00Z";
     match method {
-        // The single-game hook sample lives outside the five-game Studio list.
         "host.library.get" if params["key"] == "steam:42" => Ok(json!({
             "key":"steam:42","runner":"steam","app_name":"42","title":"Lantern Trail",
             "installed":true,"is_installed":true,"playtime_mins":45,"favourite":false,"rating":4
         })),
         "host.library.list" | "host.library.get" => {
-            let mut rows=crate::dx::visual::GAMES.iter().enumerate().map(|(n,(name,installed,minutes))|json!({
-                "key":format!("steam:{n}"),"runner":"steam","app_name":n.to_string(),"title":name,
-                "installed":installed,"is_installed":installed,"playtime_mins":minutes,"favourite":false,"rating":null
-            }));
+            let mut rows = crate::dx::visual::GAMES.iter().enumerate().map(|(n, (name, installed, minutes))| {
+                json!({
+                    "key":format!("steam:{n}"),"runner":"steam","app_name":n.to_string(),"title":name,
+                    "installed":installed,"is_installed":installed,"playtime_mins":minutes,"favourite":false,"rating":null
+                })
+            });
             if method == "host.library.get" {
                 return rows
-                    .find(|item| item["key"] == params["key"])
+                    .find(|i| i["key"] == params["key"])
                     .ok_or_else(|| anyhow::anyhow!("unknown demo game"));
             }
             page(rows.collect())
         }
         "host.collections.list" => page(vec![json!("Co-op")]),
-        "host.collections.update" | "host.library.update" => Ok(json!({"changed":true})),
+        "host.collections.update" | "host.library.update" => Ok(json!({"changed": true})),
         "host.achievements.list" => page(vec![json!({"id":"first","name":"First steps","at":at})]),
         "host.achievements.import" => {
-            Ok(json!({"added":params["unlocks"].as_array().map_or(0,Vec::len)}))
+            Ok(json!({"added": params["unlocks"].as_array().map_or(0, Vec::len)}))
         }
         "host.sessions.list" if params["key"] == "steam:42" => page(vec![
             json!({"started":at,"seconds":1500,"manual":false,"crashed":false}),
@@ -133,17 +158,13 @@ pub(crate) fn fixture(method: &str, params: &Value, scenario: &str) -> Result<Va
         "host.sessions.list" => page(vec![
             json!({"started":at,"seconds":60,"manual":true,"crashed":false}),
         ]),
-        "host.sessions.add" => Ok(json!({"added":true})),
-        "host.downloads.list" => {
-            let items = if empty {
-                json!([])
-            } else {
-                json!([{"key":"steam:2","state":"queued","kind":"install","download_size":1024}])
-            };
-            Ok(json!({"paused":false,"truncated":false,"items":items}))
-        }
+        "host.sessions.add" => Ok(json!({"added": true})),
+        "host.downloads.list" => Ok(json!({
+            "paused": false, "truncated": false,
+            "items": if empty { json!([]) } else { json!([{"key":"steam:2","state":"queued","kind":"install","download_size":1024}]) }
+        })),
         "host.downloads.pause" | "host.downloads.resume" => {
-            Ok(json!({"paused":method=="host.downloads.pause","changed":true}))
+            Ok(json!({"paused": method == "host.downloads.pause", "changed": true}))
         }
         _ => bail!("unknown data capability"),
     }
@@ -183,21 +204,21 @@ mod tests {
         let before: ExtensionPermissions = serde_json::from_str(legacy).unwrap();
         assert_eq!(serde_json::to_string(&before).unwrap(), legacy);
         assert!(authorized(&before, "host.library.list"));
-        for (method, grant) in [
-            ("host.library.update", "library_write"),
-            ("host.collections.list", "collections_read"),
-            ("host.collections.update", "collections_write"),
-            ("host.achievements.list", "achievements_read"),
-            ("host.achievements.import", "achievements_write"),
-            ("host.sessions.list", "sessions_read"),
-            ("host.sessions.add", "sessions_write"),
-            ("host.downloads.list", "downloads_read"),
-            ("host.downloads.pause", "downloads_control"),
-            ("host.downloads.resume", "downloads_control"),
+        for (method, grant, needs_library_read) in [
+            ("host.library.update", "library_write", true),
+            ("host.collections.list", "collections_read", true),
+            ("host.collections.update", "collections_write", true),
+            ("host.achievements.list", "achievements_read", true),
+            ("host.achievements.import", "achievements_write", true),
+            ("host.sessions.list", "sessions_read", true),
+            ("host.sessions.add", "sessions_write", true),
+            ("host.downloads.list", "downloads_read", false),
+            ("host.downloads.pause", "downloads_control", false),
+            ("host.downloads.resume", "downloads_control", false),
         ] {
             let mut next: ExtensionPermissions =
                 serde_json::from_value(json!({(grant):true})).unwrap();
-            assert!(!authorized(&next, method));
+            assert_eq!(authorized(&next, method), !needs_library_read);
             assert!(!authorized(&before, method));
             next.library_read = true;
             let diff = crate::consent::PermissionDiff::compute(&before, &next);
@@ -209,7 +230,7 @@ mod tests {
 
     #[test]
     fn r49_catalog_receipt_still_authorizes_the_original_manifest() {
-        let bytes=br#"{"manifest_version":1,"id":"community.demo","name":"Demo","version":"1.0.0","api_version":"1","entry":"index.js","permissions":{"hosts":[],"library_read":true,"metadata_write":false,"pre_launch_hook":false,"store_adapter":false,"ui_slots":[],"kv":false,"secrets":false,"fs_read_roots":[],"launch_uri_schemes":[],"multi_account":false}}"#;
+        let bytes = br#"{"manifest_version":1,"id":"community.demo","name":"Demo","version":"1.0.0","api_version":"1","entry":"index.js","permissions":{"hosts":[],"library_read":true,"metadata_write":false,"pre_launch_hook":false,"store_adapter":false,"ui_slots":[],"kv":false,"secrets":false,"fs_read_roots":[],"launch_uri_schemes":[],"multi_account":false}}"#;
         let mut original: crate::ExtensionManifest = serde_json::from_slice(bytes).unwrap();
         let digest = crate::sha256_hex(b"/* demo */");
         let grant = crate::ExtensionGrant {

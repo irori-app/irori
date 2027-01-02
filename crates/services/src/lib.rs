@@ -773,6 +773,7 @@ impl Backend {
         self.web.cancel_torrent_preview();
         self.web.pause_web_downloads_for_shutdown();
         self.web.aria2.shutdown().await;
+        crate::games::extension_events::emit_shutdown(self).await;
         self.ext_host.shutdown().await;
         self.boot_guard.clear_after_first_frame();
         for hook in self.extensions.launch_hooks() {

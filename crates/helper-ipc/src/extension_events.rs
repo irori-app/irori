@@ -5,14 +5,60 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
-/// New notifications require explicit subscriptions. They intentionally
-/// have no legacy bit and cannot wake a version-one wildcard reader.
+/// Legacy v1 game notifications. Require explicit subscriptions and never wake
+/// a version-one wildcard reader.
 pub const GAME_EVENTS: [&str; 4] = [
     "game.started",
     "game.exited",
     "game.installed",
     "game.updated",
 ];
+
+/// Full event catalog (18 lifecycle/UI events + legacy v1 + peer/inter-ext events).
+/// Every live event requires an explicit subscription in `manifest.events`.
+pub const LIVE_EVENTS: [&str; 22] = [
+    "startup",
+    "shutdown",
+    "library.loaded",
+    "games.changed",
+    "game.status_changed",
+    "game.installed",
+    "game.uninstalled",
+    "game.started",
+    "game.stopped",
+    "game.exited",
+    "game.updated",
+    "session.recorded",
+    "achievement.unlocked",
+    "selection.changed",
+    "settings.changed",
+    "uri",
+    "mode.changed",
+    "page.changed",
+    "view.changed",
+    "downloads.changed",
+    "peer.data_changed",
+    "ext.topic",
+];
+
+/// Scheduled and extended lifecycle hooks (require explicit opt-in or permissions).
+pub const EXTENDED_HOOKS: [&str; 9] = [
+    "launch.after",
+    "background.tick",
+    "background.playing",
+    "command.run",
+    "metadata.find",
+    "metadata.fetch",
+    "metadata.test",
+    "ui.surface",
+    "search.query",
+];
+
+/// True when `name` is a live event or opt-in extended hook that must never wake
+/// a legacy v1 manifest without an explicit `events` declaration.
+pub(crate) fn is_opt_in_event(name: &str) -> bool {
+    LIVE_EVENTS.contains(&name) || EXTENDED_HOOKS.contains(&name)
+}
 
 /// Wire revision 1. Bit positions are stable across helper upgrades.
 /// Store requests route to their explicit account and never use this index.
@@ -44,7 +90,7 @@ impl ExtensionEvents {
     }
 
     pub fn accepts(&self, name: &str) -> bool {
-        if self.is_legacy() && GAME_EVENTS.contains(&name) {
+        if self.is_legacy() && is_opt_in_event(name) {
             return false;
         }
         self.0.as_ref().is_none_or(|events| {
@@ -67,7 +113,7 @@ impl<'de> Deserialize<'de> for ExtensionEvents {
         }
         let mut events = BTreeSet::new();
         for name in names {
-            if !GAME_EVENTS.contains(&name.as_str())
+            if !is_opt_in_event(name.as_str())
                 && !matches!(
                     name.as_str(),
                     "metadata.resolve"

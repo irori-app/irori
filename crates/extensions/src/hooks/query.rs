@@ -1,5 +1,4 @@
-//! Coalesce only active, identical requests. Completed responses are never a
-//! cache. All query families share the same bounded admission queue.
+//! Coalesce only active, identical requests; completed responses are never cached.
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -40,11 +39,9 @@ impl Queries {
             feeds: Group::new("feed.items"),
         }
     }
-
     pub(crate) fn invalidate(&self) {
         self.revision.fetch_add(1, Ordering::Release);
     }
-
     pub(crate) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -58,8 +55,6 @@ struct Key {
     timeout: Duration,
 }
 
-// Compute potentially large payload hashes before locking the pending map.
-// Equality still checks the complete request.
 impl Hash for Key {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.fingerprint.hash(state);
@@ -86,13 +81,11 @@ impl<T> Drop for Lease<'_, T> {
         if self.cell.is_none() {
             return;
         }
-        // Release under the map lock so two callers dropping together cannot
-        // both leave behind the same entry.
         let mut pending = self.group.pending.lock();
         drop(self.cell.take());
         if pending
             .get(&self.key)
-            .is_some_and(|cell| Arc::strong_count(cell) == 1)
+            .is_some_and(|c| Arc::strong_count(c) == 1)
         {
             pending.remove(&self.key);
         }
@@ -105,16 +98,12 @@ impl<T: Clone> Lease<'_, T> {
         let Some(cell) = self.cell.take() else {
             return Vec::new();
         };
-        // Map + one caller. Move the last result instead of cloning it, in
-        // particular for large collections and ordinary unshared requests.
         if Arc::strong_count(&cell) == 2 {
             pending.remove(&self.key);
             drop(pending);
             Arc::unwrap_or_clone(cell).into_inner().unwrap_or_default()
         } else {
-            let results = cell.get().cloned().unwrap_or_default();
-            drop(cell);
-            results
+            cell.get().cloned().unwrap_or_default()
         }
     }
 }
@@ -135,15 +124,14 @@ impl<T: Clone> Group<T> {
         cancel: CancellationToken,
         parse: impl Fn(&ExtensionManifest, Value) -> Vec<T>,
     ) -> Vec<T> {
-        let revision = host.queries.revision();
-        let eligible = host.subscribers(self.hook);
+        let (revision, eligible) = (host.queries.revision(), host.subscribers(self.hook));
         if eligible.is_empty() || cancel.is_cancelled() {
             return Vec::new();
         }
         let payload = match prepare() {
-            Ok(payload) => payload,
+            Ok(p) => p,
             Err(err) => {
-                tracing::warn!(hook=self.hook, error=%err, "cannot encode extension query");
+                tracing::warn!(hook = self.hook, error = %err, "cannot encode extension query");
                 return Vec::new();
             }
         };
@@ -168,14 +156,13 @@ impl<T: Clone> Group<T> {
             let init = cell.get_or_init(|| async {
                 let calls = stream::iter(eligible.into_iter().enumerate())
                     .map(|(index, manifest)| {
-                        let parse = &parse;
-                        let key = &lease.key;
+                        let (parse, key) = (&parse, &lease.key);
                         async move {
-                            let Some(value) = host.call_query(self.hook, &manifest.id, key).await
-                            else {
-                                return (index, Vec::new());
-                            };
-                            (index, parse(&manifest, value))
+                            let items = host
+                                .call_query(self.hook, &manifest.id, key)
+                                .await
+                                .map_or_else(Vec::new, |v| parse(&manifest, v));
+                            (index, items)
                         }
                     })
                     .buffer_unordered(host.queries.width)
@@ -185,11 +172,9 @@ impl<T: Clone> Group<T> {
                 while let Some(batch) = calls.next().await {
                     ready.push(batch);
                 }
-                ready.sort_unstable_by_key(|(index, _)| *index);
+                ready.sort_unstable_by_key(|(i, _)| *i);
                 ready.into_iter().flat_map(|(_, items)| items).collect()
             });
-            // If the initializing caller drops, OnceCell hands the next waiter
-            // the right to initialize. No detached task survives its last caller.
             tokio::select! {
                 biased;
                 () = cancel.cancelled() => return Vec::new(),
@@ -227,10 +212,10 @@ impl ExtHostManager {
             .await
         };
         match tokio::time::timeout(key.timeout, call).await {
-            Ok(Ok(value)) => Some(value),
+            Ok(Ok(v)) => Some(v),
             Ok(Err(err)) => {
                 if !CallCancelledError::is_in(&err) && !crate::ext_host::HostFailure::is_in(&err) {
-                    tracing::warn!(ext_id=id, hook, error=%err, "extension query failed");
+                    tracing::warn!(ext_id = id, hook, error = %err, "extension query failed");
                 }
                 None
             }

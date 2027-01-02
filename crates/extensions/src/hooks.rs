@@ -1,9 +1,4 @@
-//! Typed non-store extension hook contracts (`launch.before`,
-//! `metadata.resolve`, `artwork.search`, `feed.items`, and `collection.filter`)
-//! dispatched through [`crate::ExtHostManager`].
-//!
-//! Declarative UI slots (`ui.slot` / `ui.action`) live in
-//! [`crate::ui_slot_runner`].
+//! Typed non-store extension hook contracts dispatched through [`crate::ExtHostManager`].
 
 pub mod artwork;
 pub mod collection;
@@ -17,7 +12,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Request payload sent to `launch.before` extension hooks.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchBeforeRequest {
     pub runner: String,
@@ -27,8 +21,6 @@ pub struct LaunchBeforeRequest {
     pub sandboxed: bool,
 }
 
-/// Sanitized, fail-open result from an extension's `launch.before` hook
-/// (Option A: safe environment additions and optional notice only).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchBeforeDecision {
     pub ext_id: String,
@@ -36,9 +28,34 @@ pub struct LaunchBeforeDecision {
     pub safe_env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice_message: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cancel: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_reason: Option<String>,
 }
 
-/// Request payload sent to `metadata.resolve` extension hooks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchAfterRequest {
+    pub runner: String,
+    pub app_name: String,
+    pub title: String,
+    pub duration_secs: u64,
+    #[serde(default)]
+    pub crashed: bool,
+}
+
+impl LaunchAfterRequest {
+    pub fn from_game(id: &irori_core::GameId, title: &str) -> Self {
+        Self {
+            runner: id.runner.id().to_owned(),
+            app_name: id.app_name.to_string(),
+            title: title.to_owned(),
+            duration_secs: 0,
+            crashed: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetadataResolveRequest {
     pub runner: String,
@@ -48,7 +65,6 @@ pub struct MetadataResolveRequest {
     pub release_year: Option<u32>,
 }
 
-/// Sanitized metadata candidate returned by an extension's `metadata.resolve` hook.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionMetadataResult {
     pub ext_id: String,
@@ -68,24 +84,19 @@ pub struct ExtensionMetadataResult {
     pub publisher: Option<String>,
 }
 
-/// Request payload sent to `artwork.search` extension hooks.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtworkSearchRequest {
     pub runner: String,
     pub app_name: String,
     pub title: String,
-    /// Optional slot filter (`"cover"`, `"wide"`, `"background"`, `"logo"`, `"icon"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
 }
 
-/// Validated artwork candidate returned by an extension's `artwork.search` hook.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionArtworkHit {
     pub ext_id: String,
-    /// `"cover"` | `"wide"` | `"background"` | `"logo"` | `"icon"`.
     pub slot: String,
-    /// Validated `https://` URL whose host belongs to the extension's allowlist.
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
@@ -93,26 +104,22 @@ pub struct ExtensionArtworkHit {
     pub height: Option<u32>,
 }
 
-/// Validated news/feed item returned by an extension's `feed.items` hook.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedItemRecord {
     pub ext_id: String,
     pub id: String,
     pub title: String,
-    /// Validated `https://` article URL.
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
-    /// Optional validated `https://` preview image URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
 }
 
-/// Compact game snapshot sent to `collection.filter` extension hooks.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CollectionFilterInput {
     pub runner: String,
@@ -128,30 +135,23 @@ pub struct CollectionFilterInput {
     pub is_installed: bool,
 }
 
-/// Validated collection membership returned by an extension's `collection.filter` hook.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionCollectionResult {
     pub ext_id: String,
     pub id: String,
     pub name: String,
-    /// Matched game keys (`"<runner>:<app_name>"`).
     #[serde(default)]
     pub game_keys: Vec<String>,
-    /// Opt in to stable ordering when this is the only selected collection.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ranked: bool,
-    /// Preserve unrelated games and apply only an ordering to the current results.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sort_only: bool,
-    /// Make summary data available to declarative desktop widgets.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub public: bool,
-    /// Short typed scalar for the collection plus one scalar per member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub values: std::collections::BTreeMap<String, serde_json::Value>,
-    /// Optional desktop sparkline from this provider. Each point is an unsigned count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +170,8 @@ mod tests {
             ext_id: "community.env".into(),
             safe_env: BTreeMap::from([("DXVK_HUD".into(), "fps".into())]),
             notice_message: Some("HUD enabled".into()),
+            cancel: false,
+            cancel_reason: None,
         };
         let encoded = serde_json::to_string(&launch).unwrap();
         let decoded: LaunchBeforeDecision = serde_json::from_str(&encoded).unwrap();

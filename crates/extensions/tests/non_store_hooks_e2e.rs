@@ -6,6 +6,8 @@
 
 mod compat_v1;
 mod peers;
+#[path = "e2e/pr1_e2e.rs"]
+mod pr1_e2e;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -484,8 +486,8 @@ irori.registerHook("launch.before", async () => {
     let elapsed = started.elapsed();
 
     assert!(
-        elapsed >= Duration::from_millis(1_400) && elapsed < Duration::from_secs(6),
-        "launch.before must cap hanging hooks at ~1.5 s fail-open (elapsed: {elapsed:?})"
+        elapsed >= Duration::from_millis(450) && elapsed < Duration::from_secs(6),
+        "launch.before must cap hanging hooks via 500ms turn budget / 1.5s fail-open (elapsed: {elapsed:?})"
     );
     assert_eq!(
         decisions.len(),

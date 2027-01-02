@@ -1,5 +1,4 @@
-//! Helper child-process spawning, bounded stderr draining, and sliding-window
-//! crash kill-switches (`3` abnormal exits/timeouts within `60s`).
+//! Helper child-process spawning, bounded stderr draining, and sliding-window crash kill-switches.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -10,16 +9,10 @@ use anyhow::{Context as _, Result};
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 use tokio::process::{Child, Command};
 
-/// Default stderr ring/capture cap for helper workers (64 KiB).
 pub const DEFAULT_STDERR_CAP: usize = 64 * 1024;
-/// Default number of abnormal failures within [`DEFAULT_KILL_WINDOW`] that
-/// trips [`KillSwitch`].
 pub const DEFAULT_KILL_THRESHOLD: usize = 3;
-/// Default sliding window for [`KillSwitch`] (60 seconds).
 pub const DEFAULT_KILL_WINDOW: Duration = Duration::from_secs(60);
 
-/// Spawn a helper binary with piped `stdin`/`stdout`/`stderr`,
-/// `kill_on_drop(true)`, and `CREATE_NO_WINDOW` on Windows.
 pub fn spawn_piped_helper(exe: &Path, args: &[&str]) -> Result<Child> {
     let mut cmd = Command::new(exe);
     cmd.args(args)
@@ -28,49 +21,40 @@ pub fn spawn_piped_helper(exe: &Path, args: &[&str]) -> Result<Child> {
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    {
-        // CREATE_NO_WINDOW prevents flashing a console window when spawning
-        // background helpers on Windows.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    cmd.creation_flags(0x0800_0000);
     cmd.spawn()
         .with_context(|| format!("spawning helper process {}", exe.display()))
 }
 
-/// Drain a child's `stderr` to EOF so the child can never stall on a full OS
-/// pipe buffer, forwarding complete UTF-8 lines to `on_line` and retaining at
-/// most `cap` bytes in the returned buffer.
 pub async fn drain_bounded_stderr<R, F>(mut stderr: R, cap: usize, mut on_line: F) -> Vec<u8>
 where
     R: AsyncRead + Unpin,
     F: FnMut(&str),
 {
-    let mut kept = Vec::new();
-    let mut pending_line = Vec::new();
-    let mut chunk = [0u8; 4096];
-
+    let (mut kept, mut pending, mut chunk) = (Vec::new(), Vec::new(), [0u8; 4096]);
+    let mut emit = |buf: &mut Vec<u8>| {
+        let s = String::from_utf8_lossy(buf);
+        let t = s.trim();
+        if !t.is_empty() {
+            on_line(t);
+        }
+        buf.clear();
+    };
     loop {
         match stderr.read(&mut chunk).await {
             Ok(0) => break,
             Ok(n) => {
                 let slice = chunk.get(..n).unwrap_or_default();
-                if kept.len() < cap {
-                    let take = (cap - kept.len()).min(slice.len());
-                    if let Some(head) = slice.get(..take) {
-                        kept.extend_from_slice(head);
-                    }
+                if kept.len() < cap
+                    && let Some(head) = slice.get(..(cap - kept.len()).min(slice.len()))
+                {
+                    kept.extend_from_slice(head);
                 }
                 for &b in slice {
                     if b == b'\n' {
-                        let line = String::from_utf8_lossy(&pending_line);
-                        let trimmed = line.trim();
-                        if !trimmed.is_empty() {
-                            on_line(trimmed);
-                        }
-                        pending_line.clear();
-                    } else if pending_line.len() < 4096 {
-                        pending_line.push(b);
+                        emit(&mut pending);
+                    } else if pending.len() < 4096 {
+                        pending.push(b);
                     }
                 }
             }
@@ -80,19 +64,12 @@ where
             }
         }
     }
-
-    if !pending_line.is_empty() {
-        let line = String::from_utf8_lossy(&pending_line);
-        let trimmed = line.trim();
-        if !trimmed.is_empty() {
-            on_line(trimmed);
-        }
+    if !pending.is_empty() {
+        emit(&mut pending);
     }
-
     kept
 }
 
-/// Sliding-window crash/timeout kill-switch (default: 3 failures within 60 s).
 #[derive(Debug, Clone)]
 pub struct KillSwitch {
     threshold: usize,
@@ -116,19 +93,15 @@ impl KillSwitch {
             tripped: false,
         }
     }
-
     fn prune(&mut self, now: Instant) {
-        while let Some(&oldest) = self.failures.front() {
-            if now.saturating_duration_since(oldest) >= self.window {
-                self.failures.pop_front();
-            } else {
-                break;
-            }
+        while self
+            .failures
+            .front()
+            .is_some_and(|&o| now.saturating_duration_since(o) >= self.window)
+        {
+            self.failures.pop_front();
         }
     }
-
-    /// Record an abnormal exit or deadline timeout at `now`. Returns `true`
-    /// once the kill-switch is tripped.
     pub fn record_failure_at(&mut self, now: Instant) -> bool {
         self.prune(now);
         self.failures.push_back(now);
@@ -137,21 +110,16 @@ impl KillSwitch {
         }
         self.tripped
     }
-
-    /// Record a failure at [`Instant::now`].
     pub fn record_failure(&mut self) -> bool {
         self.record_failure_at(Instant::now())
     }
-
     pub fn is_tripped(&self) -> bool {
         self.tripped
     }
-
     pub fn recent_failures(&mut self, now: Instant) -> usize {
         self.prune(now);
         self.failures.len()
     }
-
     pub fn reset(&mut self) {
         self.failures.clear();
         self.tripped = false;

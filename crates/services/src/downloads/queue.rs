@@ -60,7 +60,7 @@ impl DownloadQueueSnapshot {
 #[serde(default)]
 pub(crate) struct QueueState {
     pub(crate) active: Vec<DownloadItem>,
-    finished: Vec<DownloadItem>,
+    pub(crate) finished: Vec<DownloadItem>,
     pub(crate) paused: bool,
     #[serde(skip)]
     pub(crate) running: Option<Running>,
@@ -235,7 +235,7 @@ impl Backend {
             q.save();
         }
         self.statuses.set(&id, StatusKind::Queued);
-        self.bus.emit(Event::DownloadQueueChanged);
+        self.emit_queue_changed();
         self.downloads_wake.notify_one();
     }
 
@@ -260,7 +260,7 @@ impl Backend {
         q.pause_running();
         q.save();
         drop(q);
-        self.bus.emit(Event::DownloadQueueChanged);
+        self.emit_queue_changed();
     }
 
     pub fn resume_downloads(&self) {
@@ -269,7 +269,7 @@ impl Backend {
             q.paused = false;
             q.save();
         }
-        self.bus.emit(Event::DownloadQueueChanged);
+        self.emit_queue_changed();
         self.downloads_wake.notify_one();
     }
 
@@ -292,7 +292,7 @@ impl Backend {
             q.save();
             drop(q);
             self.statuses.clear(id);
-            self.bus.emit(Event::DownloadQueueChanged);
+            self.emit_queue_changed();
             // A paused download, or one a restart left waiting, may have
             // written files already: they go as a running one's would.
             if install && !keep_files {
@@ -471,11 +471,11 @@ impl Backend {
                 }
             };
             if paused_changed && next.is_none() {
-                self.bus.emit(Event::DownloadQueueChanged);
+                self.emit_queue_changed();
             }
             match next {
                 Some((item, cancel)) => {
-                    self.bus.emit(Event::DownloadQueueChanged);
+                    self.emit_queue_changed();
                     self.reconcile_bandwidth_limits();
                     self.run_download(item, cancel).await;
                     self.reconcile_bandwidth_limits();
@@ -645,17 +645,28 @@ impl Backend {
         if let Some(done) = done_tx {
             done.send_replace(true);
         }
+        self.emit_queue_changed();
+    }
+
+    pub(crate) fn emit_queue_changed(&self) {
         self.bus.emit(Event::DownloadQueueChanged);
+        crate::games::extension_events::emit_downloads_changed(self, false);
     }
 
     /// Operation context wired to the status registry.
     pub fn op_context(&self, id: &GameId, cancel: CancellationToken) -> OpContext {
         let statuses = self.statuses.clone();
         let progress_id = id.clone();
+        let progress_backend = Arc::downgrade(&self.0);
         let step_statuses = self.statuses.clone();
         let step_id = id.clone();
         OpContext {
-            progress: Arc::new(move |p| statuses.progress(&progress_id, p)),
+            progress: Arc::new(move |p| {
+                statuses.progress(&progress_id, p);
+                if let Some(i) = progress_backend.upgrade() {
+                    crate::games::extension_events::emit_downloads_changed(&Backend(i), true);
+                }
+            }),
             cancel,
             step: Arc::new(move |s| step_statuses.context(&step_id, s)),
             // "Turn off logs" covers installs, updates and tools too.

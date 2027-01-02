@@ -280,6 +280,10 @@ impl Backend {
         }
         self.userdata.forget(id);
         self.bus.emit(Event::LibraryChanged(id.runner.clone()));
+        crate::games::extension_events::emit_ext_event(
+            self,
+            irori_extensions::event_bus::ExtEvent::GameUninstalled { key: id.key() },
+        );
         self.bus.notice(uninstalled_notice(&game.title, &problems));
         Ok(())
     }

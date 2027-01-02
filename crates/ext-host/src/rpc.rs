@@ -53,8 +53,6 @@ struct InvokeParams {
     invocation_id: Option<String>,
 }
 
-/// Serve multiplexed JSON-RPC 2.0 `Content-Length` frames (8 MiB cap) until
-/// `shutdown` or `reader` EOF. Exits cleanly and immediately on stdin EOF.
 pub async fn run_stdio_loop<R, W>(reader: R, writer: W) -> Result<()>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -64,7 +62,6 @@ where
         RpcEndpoint::spawn(reader, writer, RpcTransportConfig::worker());
     let mut registry = ExtensionRegistry::default().with_rpc_client(client.clone());
     let shutdown_flag = registry.shutdown_flag();
-
     loop {
         let next = tokio::select! {
             biased;
@@ -75,14 +72,12 @@ where
             shutdown_flag.store(true, Ordering::Release);
             break;
         };
-        let stop = handle_incoming(&mut registry, &client, incoming).await?;
-        if stop {
+        if handle_incoming(&mut registry, &client, incoming).await? {
             shutdown_flag.store(true, Ordering::Release);
             client.flush().await;
             break;
         }
     }
-
     client.close();
     Ok(())
 }
@@ -90,126 +85,100 @@ where
 async fn handle_incoming(
     registry: &mut ExtensionRegistry,
     client: &RpcClient,
-    incoming: IncomingRequest,
+    IncomingRequest { request, responder }: IncomingRequest,
 ) -> Result<bool> {
-    let IncomingRequest { request, responder } = incoming;
-    let req_id_str = request
+    let req_id = request
         .id
         .as_ref()
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let (outcome, stop) = dispatch(registry, request, req_id_str.as_deref()).await;
-
+    let (outcome, stop) = dispatch(registry, request, req_id.as_deref()).await;
     if !responder.is_notification() {
         let send_res = match outcome {
-            DispatchOutcome::Ok(val) => responder.ok(val).await,
-            DispatchOutcome::Err(code, msg) => responder.err(code, msg).await,
+            Ok(val) => responder.ok(val).await,
+            Err((code, msg)) => responder.err(code, msg).await,
         };
         if let Err(err) = send_res {
-            if client.is_closed() {
-                return Ok(true);
-            }
-            return Err(err);
+            return if client.is_closed() {
+                Ok(true)
+            } else {
+                Err(err)
+            };
         }
     }
     Ok(stop)
 }
 
-enum DispatchOutcome {
-    Ok(Value),
-    Err(i64, String),
+fn parse<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, (i64, String)> {
+    serde_json::from_value(params).map_err(|e| (ERR_INVALID_PARAMS, e.to_string()))
 }
 
 async fn dispatch(
     registry: &mut ExtensionRegistry,
     req: RpcRequest,
     req_id: Option<&str>,
-) -> (DispatchOutcome, bool) {
+) -> (Result<Value, (i64, String)>, bool) {
+    let exec_err = |e: anyhow::Error| (ERR_EXECUTION_FAILED, format!("{e:#}"));
     match req.method.as_str() {
         "ping" => (
-            DispatchOutcome::Ok(json!({
-                "ok": true,
-                "loaded": registry.loaded_count(),
-            })),
+            Ok(json!({ "ok": true, "loaded": registry.loaded_count() })),
             false,
         ),
-        "load_extension" => match serde_json::from_value::<LoadParams>(req.params) {
-            Ok(p) => {
-                let id = p.manifest.id.clone();
-                match registry.load_extension(p.manifest, &p.bundle).await {
-                    Ok(()) if p.report_events => (
-                        DispatchOutcome::Ok(
-                            json!({ "loaded": true, "observed_v1": registry.observed_hooks(&id) }),
-                        ),
-                        false,
-                    ),
-                    Ok(()) => (DispatchOutcome::Ok(json!({ "loaded": true })), false),
-                    Err(e) => (
-                        DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
-                        false,
-                    ),
+        "shutdown" => (Ok(json!({ "stopped": true })), true),
+        "load_extension" => (
+            match parse::<LoadParams>(req.params) {
+                Ok(p) => {
+                    let id = p.manifest.id.clone();
+                    registry.load_extension(p.manifest, &p.bundle).await.map_err(exec_err).map(|()| {
+                        if p.report_events {
+                            json!({ "loaded": true, "observed_v1": registry.observed_hooks(&id) })
+                        } else {
+                            json!({ "loaded": true })
+                        }
+                    })
                 }
-            }
-            Err(e) => (
-                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
-                false,
-            ),
-        },
-        "unload_extension" => match serde_json::from_value::<UnloadParams>(req.params) {
-            Ok(p) => {
-                let removed = registry.unload_extension(&p.id);
-                (DispatchOutcome::Ok(json!({ "unloaded": removed })), false)
-            }
-            Err(e) => (
-                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
-                false,
-            ),
-        },
-        "hook.invoke" => match serde_json::from_value::<InvokeParams>(req.params) {
-            Ok(p) => {
-                let inv_id = p.invocation_id.as_deref().or(req_id);
-                match registry
-                    .invoke_hook(&p.id, &p.hook, &p.payload, p.slot, p.timeout_ms, inv_id)
-                    .await
-                {
-                    Ok(val) if p.report_events => (
-                        DispatchOutcome::Ok(json!({
-                            "result": val, "observed_v1": registry.observed_hooks(&p.id)
-                        })),
-                        false,
-                    ),
-                    Ok(val) => (DispatchOutcome::Ok(val), false),
-                    Err(e) => (
-                        DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
-                        false,
-                    ),
+                Err(e) => Err(e),
+            },
+            false,
+        ),
+        "unload_extension" => (
+            parse::<UnloadParams>(req.params)
+                .map(|p| json!({ "unloaded": registry.unload_extension(&p.id) })),
+            false,
+        ),
+        "hook.invoke" => (
+            match parse::<InvokeParams>(req.params) {
+                Ok(p) => {
+                    let inv_id = p.invocation_id.as_deref().or(req_id);
+                    registry
+                        .invoke_hook(&p.id, &p.hook, &p.payload, p.slot, p.timeout_ms, inv_id)
+                        .await
+                        .map_err(exec_err)
+                        .map(|v| {
+                            if p.report_events {
+                                json!({ "result": v, "observed_v1": registry.observed_hooks(&p.id) })
+                            } else {
+                                v
+                            }
+                        })
                 }
-            }
-            Err(e) => (
-                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
-                false,
-            ),
-        },
-        "pack.compile" => match serde_json::from_value::<PackCompileParams>(req.params) {
-            Ok(p) => {
-                match crate::pack_compile::compile_pack_modules(&p.entry, &p.modules, p.timeout_ms)
-                    .await
-                {
-                    Ok(val) => (DispatchOutcome::Ok(val), false),
-                    Err(e) => (
-                        DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
-                        false,
-                    ),
+                Err(e) => Err(e),
+            },
+            false,
+        ),
+        "pack.compile" => (
+            match parse::<PackCompileParams>(req.params) {
+                Ok(p) => {
+                    crate::pack_compile::compile_pack_modules(&p.entry, &p.modules, p.timeout_ms)
+                        .await
+                        .map_err(exec_err)
                 }
-            }
-            Err(e) => (
-                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
-                false,
-            ),
-        },
-        "shutdown" => (DispatchOutcome::Ok(json!({ "stopped": true })), true),
+                Err(e) => Err(e),
+            },
+            false,
+        ),
         other => (
-            DispatchOutcome::Err(ERR_METHOD_NOT_FOUND, format!("unknown method '{other}'")),
+            Err((ERR_METHOD_NOT_FOUND, format!("unknown method '{other}'"))),
             false,
         ),
     }

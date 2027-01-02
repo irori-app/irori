@@ -89,6 +89,17 @@ impl AchievementStore {
 }
 
 impl AchievementStore {
+    /// Queue live extension-reported unlocks (capped at `LIVE_PER_GAME` per game).
+    pub(crate) fn push_live_unlocks(&self, key: &str, unlocks: Vec<irori_core::Achievement>) {
+        let mut live = self.live.lock();
+        let entry = live.entry(key.to_owned()).or_default();
+        for ach in unlocks {
+            if entry.len() < super::LIVE_PER_GAME && !entry.iter().any(|e| e.id == ach.id) {
+                entry.push(ach);
+            }
+        }
+    }
+
     /// Merge extension-provided history without modifying a store's completion,
     /// points, notifications, live session or account identity.
     pub(crate) async fn import_history(

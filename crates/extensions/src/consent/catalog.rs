@@ -1,6 +1,4 @@
-//! Bind a reviewed package to its immutable archive and to the JS and
-//! manifest the worker will use. Only the hub verifies catalog signatures.
-//! Critical revocations outlive the grant, installation and update journal.
+//! Bind reviewed catalog packages to immutable archives and revocation receipts.
 use super::*;
 use anyhow::ensure;
 
@@ -11,7 +9,7 @@ fn valid_hash(hash: &str) -> bool {
 fn version_key(version: &str) -> Result<&str> {
     let version = version.trim();
     let bare = version.strip_prefix(['v', 'V']).unwrap_or(version);
-    let core = bare.split_once('+').map_or(bare, |(core, _)| core);
+    let core = bare.split_once('+').map_or(bare, |(c, _)| c);
     ensure!(
         !core.is_empty() && core.len() <= 256 && (version == "*" || !core.contains('*')),
         "invalid catalog version"
@@ -26,7 +24,7 @@ impl ExtensionGrant {
             "extension identity does not match approval"
         );
         match (&self.catalog_zip_sha256, &self.catalog_manifest_sha256) {
-            (None, None) => Ok(()), // Legacy and explicitly imported packages
+            (None, None) => Ok(()),
             (Some(archive), Some(hash))
                 if valid_hash(archive) && *hash == sha256_hex(&serde_json::to_vec(m)?) =>
             {
@@ -56,14 +54,12 @@ impl ConsentStore {
             !versions.is_empty()
                 && versions
                     .iter()
-                    .all(|v| version_key(v).is_ok_and(|key| key == v)),
+                    .all(|v| version_key(v).is_ok_and(|k| k == v)),
             "invalid extension revocation receipt"
         );
         Ok(versions)
     }
 
-    /// Persist a verified critical decision before detaching a worker.
-    /// Returns true only for a new receipt. "*" denies every version.
     pub fn block_catalog_version(&self, id: &str, version: &str) -> Result<bool> {
         let key = version_key(version)?;
         let _guard = self.guard(id)?;
@@ -72,7 +68,7 @@ impl ConsentStore {
             return Ok(false);
         }
         if key == "*" {
-            blocked.retain(|key| key == "*");
+            blocked.retain(|k| k == "*");
         }
         transaction::grant_dir(&self.layout, id)?;
         json_store::write(&self.block_path(id), &blocked)?;
@@ -88,8 +84,6 @@ impl ConsentStore {
         Ok(())
     }
 
-    /// Commit a candidate produced by inspect_catalog_archive only after
-    /// the hub authenticated the exact ZIP and the user accepted its review.
     pub fn install_reviewed_from_catalog(
         &self,
         source: &Path,
@@ -115,8 +109,10 @@ impl ConsentStore {
         zip_sha256: Option<&str>,
     ) -> Result<ExtensionGrant> {
         let (m, body) = load_extension_dir(source)?;
-        let sha = sha256_hex(body.as_bytes());
-        let existing = self.read_grant(&review.ext_id)?;
+        let (sha, existing) = (
+            sha256_hex(body.as_bytes()),
+            self.read_grant(&review.ext_id)?,
+        );
         let mut current = ExtensionConsentReport::build(&m, sha.clone(), existing.as_ref());
         current.catalog_zip_sha256 = zip_sha256.map(str::to_ascii_lowercase);
         ensure!(

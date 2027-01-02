@@ -25,7 +25,11 @@ use super::{
 
 mod acquire;
 mod development;
+mod peers;
+pub(super) use peers::ExtRunState;
+mod registry;
 mod reverse;
+mod sample;
 use reverse::run_reverse_rpc_loop;
 
 pub(super) type WorkerShutdownHook = Arc<dyn Fn(&WorkerKey) + Send + Sync>;
@@ -37,7 +41,6 @@ const ERR_MEDIATED_FETCH: i64 = -32010;
 
 pub(super) struct RegisteredExtension {
     pub manifest: ExtensionManifest,
-    /// None for installed subscriptions. Keep only the manifest until first use.
     pub source: Option<String>,
 }
 
@@ -58,47 +61,36 @@ impl WorkerHandle {
         reverse_handler: Option<ReverseRpcHandler>,
         on_shutdown: Option<WorkerShutdownHook>,
     ) -> Arc<Self> {
-        let SpawnedWorker {
-            client,
-            incoming,
-            child,
-        } = spawned;
-        let rev_key = key.clone();
-        let rev_handle = tokio::spawn(run_reverse_rpc_loop(
-            rev_key,
+        let rev = tokio::spawn(run_reverse_rpc_loop(
+            key.clone(),
             manifest,
-            incoming,
+            spawned.incoming,
             reverse_handler,
         ));
         Arc::new(Self {
             key,
-            client,
+            client: spawned.client,
             observed: Default::default(),
-            child: tokio::sync::Mutex::new(child),
-            reverse_task: Mutex::new(Some(rev_handle)),
+            child: tokio::sync::Mutex::new(spawned.child),
+            reverse_task: Mutex::new(Some(rev)),
             on_shutdown,
         })
     }
 
     pub(super) async fn shutdown(&self) {
         if !self.client.is_closed()
-            && let Err(err) = self
+            && let Err(e) = self
                 .client
                 .call("shutdown", json!({}), SHUTDOWN_GRACE)
                 .await
         {
-            tracing::debug!(
-                ext_id = self.key.ext_id,
-                slot_id = self.key.slot_id,
-                "shutdown RPC to irori-ext-host ended: {err}"
-            );
+            tracing::debug!(ext_id = self.key.ext_id, "shutdown RPC ended: {e}");
         }
         self.client.close();
         if let Some(task) = self.reverse_task.lock().take() {
             task.abort();
         }
-        let mut child_guard = self.child.lock().await;
-        if let Some(proc) = child_guard.take() {
+        if let Some(proc) = self.child.lock().await.take() {
             shutdown_sandboxed_process(proc).await;
         }
         if let Some(hook) = &self.on_shutdown {
@@ -115,10 +107,7 @@ struct WorkerEntry {
     last_used_seq: u64,
 }
 
-mod peers;
-mod registry;
-mod sample;
-
+#[derive(Default)]
 struct PoolState {
     registered: registry::Registry,
     workers: BTreeMap<WorkerKey, WorkerEntry>,
@@ -155,17 +144,12 @@ struct InFlightGuard {
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
-        let prev = self.in_flight.fetch_sub(1, Ordering::AcqRel);
-        if prev == 1 {
+        if self.in_flight.fetch_sub(1, Ordering::AcqRel) == 1 {
             let seq = self.pool.next_seq();
-            let mut state = self.pool.state.lock();
-            if let Some(entry) = state.workers.get_mut(&self.key) {
-                entry.last_used_at = Instant::now();
-                entry.last_used_seq = seq;
+            if let Some(e) = self.pool.state.lock().workers.get_mut(&self.key) {
+                (e.last_used_at, e.last_used_seq) = (Instant::now(), seq);
             }
-            drop(state);
-            self.pool.hibernate_notify.notify_one();
-            self.pool.pool_notify.notify_waiters();
+            self.pool.notify_pool();
         }
     }
 }
@@ -178,129 +162,107 @@ struct SpawningGuard {
 
 impl WorkerPool {
     pub(super) fn new(config: ExtHostConfig, factory: Arc<dyn WorkerFactory>) -> Arc<Self> {
-        let spawn_cap = config.max_concurrent_spawns.max(1);
+        let cap = config.max_concurrent_spawns.max(1);
         Arc::new(Self {
             config,
             factory,
-            state: Mutex::new(PoolState {
-                registered: registry::Registry::default(),
-                workers: BTreeMap::new(),
-                spawning: BTreeMap::new(),
-                pending_settings: Default::default(),
-            }),
+            state: Mutex::default(),
             active_count: AtomicUsize::new(0),
             use_seq: AtomicU64::new(1),
-            spawn_semaphore: Arc::new(Semaphore::new(
-                spawn_cap.min(MAX_CONCURRENT_SPAWNS.max(spawn_cap)),
-            )),
+            spawn_semaphore: Arc::new(Semaphore::new(cap.min(MAX_CONCURRENT_SPAWNS.max(cap)))),
             pool_notify: Arc::new(Notify::new()),
             hibernate_notify: Arc::new(Notify::new()),
             reaper_running: AtomicBool::new(false),
             reverse_handler: Mutex::new(None),
             shutdown_hook: Mutex::new(None),
             consent_store: Mutex::new(None),
-            dev_grants: Mutex::new(BTreeMap::new()),
+            dev_grants: Mutex::default(),
         })
     }
 
-    pub(super) fn set_reverse_handler(&self, handler: ReverseRpcHandler) {
-        *self.reverse_handler.lock() = Some(handler);
+    fn notify_pool(&self) {
+        self.hibernate_notify.notify_one();
+        self.pool_notify.notify_waiters();
     }
 
-    pub(super) fn set_shutdown_hook(&self, hook: WorkerShutdownHook) {
-        *self.shutdown_hook.lock() = Some(hook);
+    pub(super) fn set_reverse_handler(&self, h: ReverseRpcHandler) {
+        *self.reverse_handler.lock() = Some(h);
     }
-
-    pub(super) fn set_consent_store(&self, store: Arc<ConsentStore>) {
-        *self.consent_store.lock() = Some(store);
+    pub(super) fn set_shutdown_hook(&self, h: WorkerShutdownHook) {
+        *self.shutdown_hook.lock() = Some(h);
     }
-
+    pub(super) fn set_consent_store(&self, s: Arc<ConsentStore>) {
+        *self.consent_store.lock() = Some(s);
+    }
     pub(super) fn consent_store(&self) -> Option<Arc<ConsentStore>> {
         self.consent_store.lock().clone()
     }
-
-    pub(super) fn set_dev_session_grant(&self, grant: ExtensionGrant) {
-        self.dev_grants.lock().insert(grant.ext_id.clone(), grant);
+    pub(super) fn set_dev_session_grant(&self, g: ExtensionGrant) {
+        self.dev_grants.lock().insert(g.ext_id.clone(), g);
     }
-
-    pub(super) fn clear_dev_session_grant(&self, ext_id: &str) {
-        self.dev_grants.lock().remove(ext_id);
+    pub(super) fn clear_dev_session_grant(&self, id: &str) {
+        self.dev_grants.lock().remove(id);
     }
-
-    pub(super) fn dev_session_grant(&self, ext_id: &str) -> Option<ExtensionGrant> {
-        self.dev_grants.lock().get(ext_id).cloned()
+    pub(super) fn dev_session_grant(&self, id: &str) -> Option<ExtensionGrant> {
+        self.dev_grants.lock().get(id).cloned()
     }
-
     pub(super) fn dev_session_grants(&self) -> Vec<ExtensionGrant> {
         self.dev_grants.lock().values().cloned().collect()
     }
     pub(super) fn has_active_workers(&self) -> bool {
         self.active_count.load(Ordering::Relaxed) > 0
     }
-
     pub(super) fn active_worker_count(&self) -> usize {
         self.active_count.load(Ordering::Acquire)
     }
-
     pub(super) fn active_worker_keys(&self) -> Vec<WorkerKey> {
         self.state.lock().workers.keys().cloned().collect()
     }
 
-    pub(super) fn unregister_and_take(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
-        let mut state = self.state.lock();
-        state.registered.remove(key);
-        let removed = state.workers.remove(key).map(|e| e.handle);
-        self.active_count
-            .store(state.workers.len(), Ordering::Release);
-        drop(state);
-        if removed.is_some() {
-            self.hibernate_notify.notify_one();
-            self.pool_notify.notify_waiters();
-        }
-        removed
-    }
-
-    pub(super) fn unregister_ext_all_slots(&self, ext_id: &str) -> Vec<Arc<WorkerHandle>> {
-        let mut state = self.state.lock();
-        state.registered.remove_all(ext_id);
-        let keys: Vec<WorkerKey> = state
+    fn take_workers(
+        &self,
+        mut prep: impl FnMut(&mut PoolState),
+        mut pred: impl FnMut(&WorkerKey, &WorkerEntry) -> bool,
+    ) -> Vec<Arc<WorkerHandle>> {
+        let mut st = self.state.lock();
+        prep(&mut st);
+        let keys: Vec<WorkerKey> = st
             .workers
-            .keys()
-            .filter(|k| k.ext_id == ext_id)
-            .cloned()
+            .iter()
+            .filter(|(k, e)| pred(k, e))
+            .map(|(k, _)| k.clone())
             .collect();
-        let mut handles = Vec::with_capacity(keys.len());
-        for key in keys {
-            if let Some(entry) = state.workers.remove(&key) {
-                handles.push(entry.handle);
-            }
-        }
-        self.active_count
-            .store(state.workers.len(), Ordering::Release);
-        drop(state);
+        let handles: Vec<_> = keys
+            .into_iter()
+            .filter_map(|k| st.workers.remove(&k).map(|e| e.handle))
+            .collect();
+        self.active_count.store(st.workers.len(), Ordering::Release);
+        drop(st);
         if !handles.is_empty() {
-            self.hibernate_notify.notify_one();
-            self.pool_notify.notify_waiters();
+            self.notify_pool();
         }
         handles
     }
 
-    pub(super) fn remove_worker(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
-        let mut state = self.state.lock();
-        let removed = state.workers.remove(key).map(|e| e.handle);
-        self.active_count
-            .store(state.workers.len(), Ordering::Release);
-        drop(state);
-        if removed.is_some() {
-            self.hibernate_notify.notify_one();
-            self.pool_notify.notify_waiters();
-        }
-        removed
+    pub(super) fn unregister_and_take(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
+        self.take_workers(|s| s.registered.remove(key), |k, _| k == key)
+            .into_iter()
+            .next()
     }
 
-    /// Acquire an active worker for `key`, lazily spawning and loading it if
-    /// needed while enforcing `max_concurrent_spawns` and `max_active_workers`
-    /// (with LRU eviction of idle workers).
+    pub(super) fn unregister_ext_all_slots(&self, ext_id: &str) -> Vec<Arc<WorkerHandle>> {
+        self.take_workers(
+            |s| s.registered.remove_all(ext_id),
+            |k, _| k.ext_id == ext_id,
+        )
+    }
+
+    pub(super) fn remove_worker(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
+        self.take_workers(|_| {}, |k, _| k == key)
+            .into_iter()
+            .next()
+    }
+
     pub(super) async fn acquire_worker(
         self: &Arc<Self>,
         key: &WorkerKey,
@@ -310,28 +272,26 @@ impl WorkerPool {
             if cancel.is_cancelled() {
                 return Err(CallCancelledError.into());
             }
-
-            let step = self.plan_acquire_step(key);
-            match step {
+            match self.plan_acquire_step(key) {
                 AcquireStep::Retire(old) => {
                     self.pool_notify.notify_waiters();
                     old.shutdown().await;
                 }
-                AcquireStep::Ready(acquired) => return Ok(acquired),
+                AcquireStep::Ready(a) => return Ok(a),
                 AcquireStep::NotRegistered => {
                     bail!(
-                        "extension `{}` (slot `{}`) is not loaded or registered",
+                        "extension `{}` (slot `{}`) is not registered",
                         key.ext_id,
                         key.slot_id
                     );
                 }
-                AcquireStep::WaitNotify(notified) => {
-                    tokio::pin!(notified);
-                    notified.as_mut().enable();
+                AcquireStep::WaitNotify(n) => {
+                    tokio::pin!(n);
+                    n.as_mut().enable();
                     tokio::select! {
                         biased;
                         () = cancel.cancelled() => return Err(CallCancelledError.into()),
-                        () = notified => {}
+                        () = n => {}
                     }
                 }
                 AcquireStep::Spawn {
@@ -347,124 +307,77 @@ impl WorkerPool {
         }
     }
 
-    /// Shut down every active worker whose `in_flight == 0`, strictly skipping
-    /// any worker with active calls in flight. Returns count hibernated.
     pub(super) async fn hibernate_idle(&self) -> usize {
-        let idle_handles = {
-            let mut state = self.state.lock();
-            let idle_keys: Vec<WorkerKey> = state
-                .workers
-                .iter()
-                .filter(|(_, entry)| entry.in_flight.load(Ordering::Acquire) == 0)
-                .map(|(k, _)| k.clone())
-                .collect();
-            let mut handles = Vec::with_capacity(idle_keys.len());
-            for key in idle_keys {
-                if let Some(entry) = state.workers.remove(&key) {
-                    handles.push(entry.handle);
-                }
-            }
-            self.active_count
-                .store(state.workers.len(), Ordering::Release);
-            handles
-        };
-
-        let count = idle_handles.len();
-        if count > 0 {
-            self.hibernate_notify.notify_one();
-            self.pool_notify.notify_waiters();
-            for handle in idle_handles {
-                handle.shutdown().await;
-            }
+        let idle = self.take_workers(|_| {}, |_, e| e.in_flight.load(Ordering::Acquire) == 0);
+        let n = idle.len();
+        for h in idle {
+            h.shutdown().await;
         }
-        count
+        n
     }
 
-    /// Shut down every active worker regardless of idle state (called on app exit).
     pub(super) async fn shutdown_all(&self) {
-        let handles = {
-            let mut state = self.state.lock();
-            let all: Vec<Arc<WorkerHandle>> = std::mem::take(&mut state.workers)
-                .into_values()
-                .map(|e| e.handle)
-                .collect();
-            self.active_count.store(0, Ordering::Release);
-            all
-        };
-        self.hibernate_notify.notify_one();
-        self.pool_notify.notify_waiters();
-        for handle in handles {
-            handle.shutdown().await;
+        let all = self.take_workers(|_| {}, |_, _| true);
+        self.notify_pool();
+        for h in all {
+            h.shutdown().await;
         }
     }
 
     fn plan_acquire_step(self: &Arc<Self>, key: &WorkerKey) -> AcquireStep {
-        let mut state = self.state.lock();
-
-        if state.pending_settings.contains(key) {
-            if state.spawning.contains_key(key)
-                || state
+        let mut st = self.state.lock();
+        if st.pending_settings.contains(key) {
+            if st.spawning.contains_key(key)
+                || st
                     .workers
                     .get(key)
                     .is_some_and(|e| e.in_flight.load(Ordering::Acquire) > 0)
             {
                 return AcquireStep::WaitNotify(self.pool_notify.clone().notified_owned());
             }
-            state.pending_settings.remove(key);
-            if let Some(old) = state.workers.remove(key) {
-                self.active_count
-                    .store(state.workers.len(), Ordering::Release);
+            st.pending_settings.remove(key);
+            if let Some(old) = st.workers.remove(key) {
+                self.active_count.store(st.workers.len(), Ordering::Release);
                 return AcquireStep::Retire(old.handle);
             }
         }
-        if let Some(entry) = state.workers.get_mut(key) {
-            if !entry.handle.client.is_closed() {
-                entry.in_flight.fetch_add(1, Ordering::AcqRel);
-                entry.last_used_at = Instant::now();
-                entry.last_used_seq = self.next_seq();
-                let acquired = AcquiredWorker {
-                    handle: entry.handle.clone(),
+        if let Some(e) = st.workers.get_mut(key) {
+            if !e.handle.client.is_closed() {
+                e.in_flight.fetch_add(1, Ordering::AcqRel);
+                (e.last_used_at, e.last_used_seq) = (Instant::now(), self.next_seq());
+                return AcquireStep::Ready(AcquiredWorker {
+                    handle: e.handle.clone(),
                     _guard: InFlightGuard {
                         pool: self.clone(),
                         key: key.clone(),
-                        in_flight: entry.in_flight.clone(),
+                        in_flight: e.in_flight.clone(),
                     },
-                };
-                return AcquireStep::Ready(acquired);
+                });
             }
-            state.workers.remove(key);
-            self.active_count
-                .store(state.workers.len(), Ordering::Release);
+            st.workers.remove(key);
+            self.active_count.store(st.workers.len(), Ordering::Release);
         }
-
-        if let Some(existing_wait) = state.spawning.get(key) {
-            return AcquireStep::WaitNotify(existing_wait.clone().notified_owned());
+        if let Some(w) = st.spawning.get(key) {
+            return AcquireStep::WaitNotify(w.clone().notified_owned());
         }
-
-        let Some(reg) = state.registered.entries.get(key) else {
+        let Some(reg) = st.registered.entries.get(key).cloned() else {
             return AcquireStep::NotRegistered;
         };
-        let reg_clone = Arc::clone(reg);
-
         let mut evicted = None;
-        let max_workers = self.config.max_active_workers.max(1);
-        if state.workers.len() + state.spawning.len() >= max_workers {
-            let lru_key = state
+        if st.workers.len() + st.spawning.len() >= self.config.max_active_workers.max(1) {
+            let lru = st
                 .workers
                 .iter()
                 .filter(|(_, e)| e.in_flight.load(Ordering::Acquire) == 0)
                 .min_by_key(|(_, e)| (e.last_used_at, e.last_used_seq))
                 .map(|(k, _)| k.clone());
-            if let Some(victim) = lru_key {
-                evicted = state.workers.remove(&victim).map(|e| e.handle);
-                self.active_count
-                    .store(state.workers.len(), Ordering::Release);
-            } else {
+            let Some(victim) = lru else {
                 return AcquireStep::WaitNotify(self.pool_notify.clone().notified_owned());
-            }
+            };
+            evicted = st.workers.remove(&victim).map(|e| e.handle);
+            self.active_count.store(st.workers.len(), Ordering::Release);
         }
-
-        state.reserve_spawn(key, reg_clone, evicted)
+        st.reserve_spawn(key, reg, evicted)
     }
 
     async fn spawn_and_register(
@@ -480,72 +393,51 @@ impl WorkerPool {
             key: Some(key.clone()),
             notify: spawning_notify.clone(),
         };
-
         let (effective_manifest, source) = self.verified_source(&reg).await?;
-
-        if let Some(victim) = evicted {
+        if let Some(v) = evicted {
             self.hibernate_notify.notify_one();
-            victim.shutdown().await;
+            v.shutdown().await;
         }
-
         let settings = self.resolve_settings(&effective_manifest).await?;
         let permit = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(CallCancelledError.into()),
-            acquired = self.spawn_semaphore.clone().acquire_owned() => {
-                acquired.map_err(|_| anyhow!("extension host spawn semaphore closed"))?
-            }
+            acq = self.spawn_semaphore.clone().acquire_owned() => acq.map_err(|_| anyhow!("spawn semaphore closed"))?,
         };
-
         let spawned = tokio::select! {
             biased;
-            () = cancel.cancelled() => {
-                drop(permit);
-                return Err(CallCancelledError.into());
-            }
+            () = cancel.cancelled() => { drop(permit); return Err(CallCancelledError.into()); }
             res = self.factory.spawn(key) => res?,
         };
-
-        let reverse_handler = self.reverse_handler.lock().clone();
-        let shutdown_hook = self.shutdown_hook.lock().clone();
         let handle = WorkerHandle::from_spawned(
             key.clone(),
             effective_manifest.clone(),
             spawned,
-            reverse_handler,
-            shutdown_hook,
+            self.reverse_handler.lock().clone(),
+            self.shutdown_hook.lock().clone(),
         );
-
-        let load_params = acquire::configured(&effective_manifest, &source, settings);
         let load_res = tokio::select! {
             biased;
-            () = cancel.cancelled() => {
-                drop(permit);
-                handle.shutdown().await;
-                return Err(CallCancelledError.into());
-            }
-            res = handle.client.call("load_extension", load_params, LOAD_RPC_TIMEOUT) => res,
+            () = cancel.cancelled() => { drop(permit); handle.shutdown().await; return Err(CallCancelledError.into()); }
+            res = handle.client.call("load_extension", acquire::configured(&effective_manifest, &source, settings), LOAD_RPC_TIMEOUT) => res,
         };
         drop(permit);
-
         let reply = match load_res {
-            Ok(reply) => reply,
-            Err(err) => {
+            Ok(r) => r,
+            Err(e) => {
                 handle.shutdown().await;
-                return Err(err.into_anyhow());
+                return Err(e.into_anyhow());
             }
         };
-
         let idle_ttl = if reg.manifest.is_ui_only() {
             self.config.ui_only_idle_ttl
         } else {
             self.config.general_idle_ttl
         };
-        let in_flight = Arc::new(AtomicUsize::new(1));
-        let seq = self.next_seq();
+        let (in_flight, seq) = (Arc::new(AtomicUsize::new(1)), self.next_seq());
         let installed = {
-            let mut state = self.state.lock();
-            if !state
+            let mut st = self.state.lock();
+            if !st
                 .registered
                 .entries
                 .get(key)
@@ -553,9 +445,9 @@ impl WorkerPool {
             {
                 false
             } else {
-                state.registered.negotiate(&handle, &reg, &reply);
-                state.spawning.remove(key);
-                state.workers.insert(
+                st.registered.negotiate(&handle, &reg, &reply);
+                st.spawning.remove(key);
+                st.workers.insert(
                     key.clone(),
                     WorkerEntry {
                         handle: handle.clone(),
@@ -565,8 +457,7 @@ impl WorkerPool {
                         last_used_seq: seq,
                     },
                 );
-                self.active_count
-                    .store(state.workers.len(), Ordering::Release);
+                self.active_count.store(st.workers.len(), Ordering::Release);
                 true
             }
         };
@@ -576,10 +467,15 @@ impl WorkerPool {
         }
         spawn_guard.disarm();
         spawning_notify.notify_waiters();
-        self.hibernate_notify.notify_one();
-        self.pool_notify.notify_waiters();
-        self.ensure_reaper_started();
-
+        self.notify_pool();
+        if self
+            .reaper_running
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            let pool = self.clone();
+            tokio::spawn(async move { pool.run_hibernation_reaper().await });
+        }
         Ok(AcquiredWorker {
             handle,
             _guard: InFlightGuard {
@@ -590,32 +486,18 @@ impl WorkerPool {
         })
     }
 
-    fn ensure_reaper_started(self: &Arc<Self>) {
-        if self
-            .reaper_running
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            let pool = self.clone();
-            tokio::spawn(async move {
-                pool.run_hibernation_reaper().await;
-            });
-        }
-    }
-
     async fn run_hibernation_reaper(self: Arc<Self>) {
         loop {
             let (expired, next_deadline, empty) = self.collect_expired_and_next_deadline();
             if !expired.is_empty() {
                 self.pool_notify.notify_waiters();
-                for handle in expired {
-                    handle.shutdown().await;
+                for h in expired {
+                    h.shutdown().await;
                 }
                 continue;
             }
             if empty {
                 self.reaper_running.store(false, Ordering::Release);
-                // Re-check after clearing flag to avoid missing a concurrent insert.
                 if self.active_worker_count() > 0
                     && self
                         .reaper_running
@@ -626,12 +508,11 @@ impl WorkerPool {
                 }
                 break;
             }
-
             let notified = self.hibernate_notify.notified();
             tokio::pin!(notified);
-            if let Some(deadline) = next_deadline {
+            if let Some(dl) = next_deadline {
                 tokio::select! {
-                    () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {}
+                    () = tokio::time::sleep_until(tokio::time::Instant::from_std(dl)) => {}
                     () = notified => {}
                 }
             } else {
@@ -642,39 +523,29 @@ impl WorkerPool {
 
     fn collect_expired_and_next_deadline(&self) -> (Vec<Arc<WorkerHandle>>, Option<Instant>, bool) {
         let now = Instant::now();
-        let mut state = self.state.lock();
-        if state.workers.is_empty() {
+        let mut st = self.state.lock();
+        if st.workers.is_empty() {
             self.active_count.store(0, Ordering::Release);
             return (Vec::new(), None, true);
         }
-
-        let mut expired_keys = Vec::new();
-        let mut next_deadline: Option<Instant> = None;
-        for (key, entry) in &state.workers {
-            if entry.in_flight.load(Ordering::Acquire) > 0 {
+        let (mut exp_keys, mut next) = (Vec::new(), None::<Instant>);
+        for (k, e) in &st.workers {
+            if e.in_flight.load(Ordering::Acquire) > 0 {
                 continue;
             }
-            let deadline = entry.last_used_at + entry.idle_ttl;
-            if now >= deadline {
-                expired_keys.push(key.clone());
+            let dl = e.last_used_at + e.idle_ttl;
+            if now >= dl {
+                exp_keys.push(k.clone());
             } else {
-                next_deadline = Some(match next_deadline {
-                    Some(cur) => cur.min(deadline),
-                    None => deadline,
-                });
+                next = Some(next.map_or(dl, |c| c.min(dl)));
             }
         }
-
-        let mut expired = Vec::with_capacity(expired_keys.len());
-        for key in expired_keys {
-            if let Some(entry) = state.workers.remove(&key) {
-                expired.push(entry.handle);
-            }
-        }
-        let empty = state.workers.is_empty();
-        self.active_count
-            .store(state.workers.len(), Ordering::Release);
-        (expired, next_deadline, empty)
+        let expired: Vec<_> = exp_keys
+            .into_iter()
+            .filter_map(|k| st.workers.remove(&k).map(|e| e.handle))
+            .collect();
+        self.active_count.store(st.workers.len(), Ordering::Release);
+        (expired, next, st.workers.is_empty())
     }
 
     fn next_seq(&self) -> u64 {
@@ -695,6 +566,5 @@ enum AcquireStep {
 }
 
 pub(super) fn classify_rpc_error(err: RpcCallError) -> (bool, anyhow::Error) {
-    let is_transport = err.is_transport();
-    (is_transport, err.into_anyhow())
+    (err.is_transport(), err.into_anyhow())
 }

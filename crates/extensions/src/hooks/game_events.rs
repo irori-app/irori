@@ -1,5 +1,4 @@
-//! Ordered, best-effort notifications for extensions. No subscription task,
-//! polling or helper spawn until a visible game has an interested listener.
+//! Ordered, best-effort lifecycle notifications for extensions.
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use crate::{ExtHostManager, WorkerKey};
@@ -31,7 +30,7 @@ impl Change {
 
     fn input(self, id: &GameId) -> Value {
         let mut body =
-            json!({"key":id.key(),"app_name":id.app_name.as_ref(),"runner":id.runner.id()});
+            json!({"key": id.key(), "app_name": id.app_name.as_ref(), "runner": id.runner.id()});
         if let Self::Exited { seconds, crashed } = self {
             body["seconds"] = seconds.into();
             body["crashed"] = crashed.into();
@@ -51,6 +50,7 @@ pub struct Inbox {
     pending: VecDeque<Queued>,
     draining: bool,
 }
+
 impl Inbox {
     fn push(&mut self, event: Queued) -> bool {
         if self.pending.len() >= MAX_PENDING {
@@ -69,8 +69,6 @@ impl Inbox {
     }
 }
 
-/// Returns a single drain future on the first queued notification. When
-/// nobody subscribes, neither callback is evaluated and no task is created.
 pub fn enqueue(
     host: &Arc<ExtHostManager>,
     id: &GameId,
@@ -83,14 +81,12 @@ pub fn enqueue(
         return None;
     }
     let inbox = inbox();
-    if !inbox.lock().push(Queued {
+    let pushed = inbox.lock().push(Queued {
         id: id.clone(),
         change,
         targets,
-    }) {
-        return None;
-    }
-    Some(pump(host.clone(), inbox, visible))
+    });
+    pushed.then(|| pump(host.clone(), inbox, visible))
 }
 
 async fn pump(
@@ -105,29 +101,27 @@ async fn pump(
             continue;
         }
         let hook = event.change.name();
-        let live = host.game_event_subscribers(hook);
-        let payload = event.change.input(&event.id);
-        let cancel = CancellationToken::new();
+        let (live, payload, cancel) = (
+            host.game_event_subscribers(hook),
+            event.change.input(&event.id),
+            CancellationToken::new(),
+        );
         let deliver = stream::iter(
             event
                 .targets
                 .into_iter()
-                .filter(|target| live.binary_search(target).is_ok()),
+                .filter(|t| live.binary_search(t).is_ok()),
         )
         .for_each_concurrent(4, |(id, _)| {
-            let token = cancel.child_token();
-            let body = payload.clone();
-            let host = host.clone();
+            let (token, body, host) = (cancel.child_token(), payload.clone(), host.clone());
             async move {
                 let key = WorkerKey::default_slot(&id);
-                // Ignore return values: notifications cannot modify launch
-                // arguments, roll back installs or block the application.
                 if host
                     .invoke_hook_for_slot(&key, hook, body, None, Some(1500), token)
                     .await
                     .is_err()
                 {
-                    tracing::debug!(ext_id=%id, hook, "game notification failed");
+                    tracing::debug!(ext_id = %id, hook, "game notification failed");
                 }
             }
         });

@@ -1,7 +1,5 @@
-//! Multiplexed bidirectional JSON-RPC 2.0 stdio transport with disjoint
-//! host/worker IDs (`"h:<n>"` vs `"w:<n>"`), dedicated reader/writer tasks,
-//! bounded writer backpressure (`cap = 64`), 8 MiB frame caps, and reverse-RPC
-//! concurrency/per-invocation rate limiting.
+//! Multiplexed bidirectional JSON-RPC 2.0 stdio transport (`"h:<n>"` vs `"w:<n>"`),
+//! bounded writer backpressure, 8 MiB frame caps, and reverse-RPC limiting.
 
 mod limiter;
 
@@ -24,17 +22,11 @@ use crate::content_length_rpc::{
     parse_rpc_message, read_frame, rpc_id_key, write_frame,
 };
 
-/// Bounded outgoing frame queue capacity between callers and the writer task.
 pub const DEFAULT_WRITER_CHANNEL_CAP: usize = 64;
-
-/// JSON-RPC invalid request error code.
 pub const ERR_INVALID_REQUEST: i64 = -32600;
-/// JSON-RPC frame size limit exceeded error code.
 pub const ERR_FRAME_TOO_LARGE: i64 = -32001;
-/// JSON-RPC reverse-RPC concurrency or per-invocation budget exceeded.
 pub const ERR_REVERSE_RPC_LIMIT: i64 = -32029;
 
-/// Configuration for [`RpcEndpoint::spawn`].
 #[derive(Debug, Clone)]
 pub struct RpcTransportConfig {
     pub role: RpcRole,
@@ -47,8 +39,6 @@ pub struct RpcTransportConfig {
 }
 
 impl RpcTransportConfig {
-    /// Default host-side configuration (`"h:<n>"` outgoing, enforces 8
-    /// concurrent / 64 per-invocation limits on incoming `"w:<n>"` requests).
     pub fn host() -> Self {
         Self {
             role: RpcRole::Host,
@@ -61,8 +51,6 @@ impl RpcTransportConfig {
         }
     }
 
-    /// Default worker-side configuration (`"w:<n>"` outgoing, accepts host
-    /// requests without reverse-RPC throttling on incoming calls).
     pub fn worker() -> Self {
         Self {
             role: RpcRole::Worker,
@@ -76,18 +64,12 @@ impl RpcTransportConfig {
     }
 }
 
-/// Errors returned by [`RpcClient::call`] and [`RpcClient::notify`].
 #[derive(Debug)]
 pub enum RpcCallError {
-    /// Peer returned a JSON-RPC error object; the transport remains healthy.
     Remote(RpcError),
-    /// Outgoing request exceeded `max_frame_bytes` before hitting the wire.
     FrameTooLarge { bytes: usize, max_bytes: usize },
-    /// Reverse-RPC rate or concurrency limit tripped.
     LimitExceeded(ReverseRpcLimitError),
-    /// Outgoing request timed out waiting for a response.
     Timeout,
-    /// Underlying pipe/transport failed or reached EOF.
     Transport(anyhow::Error),
 }
 
@@ -95,16 +77,10 @@ impl RpcCallError {
     pub fn is_transport(&self) -> bool {
         matches!(self, Self::Timeout | Self::Transport(_))
     }
-
     pub fn into_anyhow(self) -> anyhow::Error {
         match self {
-            Self::Remote(err) => anyhow!("RPC error ({}): {}", err.code, err.message),
-            Self::FrameTooLarge { bytes, max_bytes } => {
-                anyhow!("RPC frame ({bytes} bytes) exceeded maximum {max_bytes} byte limit")
-            }
-            Self::LimitExceeded(err) => anyhow!("{err}"),
-            Self::Timeout => anyhow!("RPC request timed out"),
             Self::Transport(err) => err,
+            other => anyhow!("{other}"),
         }
     }
 }
@@ -112,20 +88,19 @@ impl RpcCallError {
 impl std::fmt::Display for RpcCallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Remote(err) => write!(f, "RPC error ({}): {}", err.code, err.message),
+            Self::Remote(e) => write!(f, "RPC error ({}): {}", e.code, e.message),
             Self::FrameTooLarge { bytes, max_bytes } => {
                 write!(
                     f,
                     "RPC frame ({bytes} bytes) exceeded maximum {max_bytes} byte limit"
                 )
             }
-            Self::LimitExceeded(err) => write!(f, "{err}"),
-            Self::Timeout => write!(f, "RPC request timed out"),
-            Self::Transport(err) => write!(f, "{err:#}"),
+            Self::LimitExceeded(e) => write!(f, "{e}"),
+            Self::Timeout => f.write_str("RPC request timed out"),
+            Self::Transport(e) => write!(f, "{e:#}"),
         }
     }
 }
-
 impl std::error::Error for RpcCallError {}
 
 type PendingMap = HashMap<String, oneshot::Sender<std::result::Result<RpcResponse, String>>>;
@@ -145,16 +120,15 @@ impl RpcCore {
     fn mark_closed(&self, reason: impl Into<String>) {
         let reason = reason.into();
         if !self.closed.swap(true, Ordering::AcqRel) {
-            let mut slot = lock_unpoisoned(&self.close_reason);
-            *slot = Some(reason.clone());
+            *lock_unpoisoned(&self.close_reason) = Some(reason.clone());
         }
-        let waiters: Vec<_> = {
-            let mut map = lock_unpoisoned(&self.pending);
-            map.drain().map(|(_, tx)| tx).collect()
-        };
+        let waiters: Vec<_> = lock_unpoisoned(&self.pending)
+            .drain()
+            .map(|(_, tx)| tx)
+            .collect();
         for tx in waiters {
             if tx.send(Err(reason.clone())).is_err() {
-                tracing::trace!("RPC waiter dropped before transport close notification");
+                tracing::trace!("RPC waiter dropped before close notification");
             }
         }
         self.closed_notify.notify_waiters();
@@ -165,6 +139,19 @@ impl RpcCore {
             .clone()
             .unwrap_or_else(|| fallback.to_owned())
     }
+
+    fn encode_bounded(&self, msg: &RpcMessage) -> std::result::Result<Vec<u8>, RpcCallError> {
+        let bytes = serde_json::to_vec(msg)
+            .context("serializing JSON-RPC message")
+            .map_err(RpcCallError::Transport)?;
+        if bytes.len() > self.max_frame_bytes {
+            return Err(RpcCallError::FrameTooLarge {
+                bytes: bytes.len(),
+                max_bytes: self.max_frame_bytes,
+            });
+        }
+        Ok(bytes)
+    }
 }
 
 enum WriterMsg {
@@ -172,12 +159,6 @@ enum WriterMsg {
     Flush(oneshot::Sender<()>),
 }
 
-/// Handle to send outgoing JSON-RPC requests and notifications over a
-/// multiplexed bidirectional transport.
-///
-/// Dropping all clones of [`RpcClient`] (and any pending [`RpcResponder`]s)
-/// flushes remaining queued frames and closes the underlying write stream so
-/// the peer observes clean EOF.
 #[derive(Clone)]
 pub struct RpcClient {
     core: Arc<RpcCore>,
@@ -185,24 +166,24 @@ pub struct RpcClient {
 }
 
 impl RpcClient {
-    /// Allocate the next disjoint request ID (`"h:<n>"` or `"w:<n>"`).
     pub fn next_request_id(&self) -> String {
-        let seq = self.core.next_seq.fetch_add(1, Ordering::Relaxed);
-        self.core.role.format_id(seq)
+        self.core
+            .role
+            .format_id(self.core.next_seq.fetch_add(1, Ordering::Relaxed))
     }
-
-    /// Access the incoming reverse-RPC limiter associated with this endpoint.
     pub fn incoming_limiter(&self) -> &ReverseRpcLimiter {
         &self.core.incoming_limiter
     }
-
-    /// Begin a scoped incoming reverse-RPC budget for a host invocation.
     pub fn begin_invocation(&self, invocation_id: impl Into<String>) -> InvocationBudgetGuard {
         self.core.incoming_limiter.begin_invocation(invocation_id)
     }
+    pub fn is_closed(&self) -> bool {
+        self.core.closed.load(Ordering::Acquire)
+    }
+    pub fn close(&self) {
+        self.core.mark_closed("RPC transport closed locally");
+    }
 
-    /// Send a request and await the matching response up to `timeout`.
-    /// Dropping the returned future cleans up the pending waiter automatically.
     pub async fn call(
         &self,
         method: &str,
@@ -211,23 +192,7 @@ impl RpcClient {
     ) -> std::result::Result<Value, RpcCallError> {
         let id_str = self.next_request_id();
         let req = RpcRequest::new_with_id(Value::String(id_str.clone()), method, params);
-        let msg = RpcMessage::Request(req);
-        let bytes = serde_json::to_vec(&msg)
-            .context("serializing JSON-RPC request")
-            .map_err(RpcCallError::Transport)?;
-        if bytes.len() > self.core.max_frame_bytes {
-            return Err(RpcCallError::FrameTooLarge {
-                bytes: bytes.len(),
-                max_bytes: self.core.max_frame_bytes,
-            });
-        }
-        if self.is_closed() {
-            return Err(RpcCallError::Transport(anyhow!(
-                "{}",
-                self.core.close_reason_or("RPC transport closed")
-            )));
-        }
-
+        let bytes = self.core.encode_bounded(&RpcMessage::Request(req))?;
         let key = format!("s:{id_str}");
         let (tx, rx) = oneshot::channel();
         {
@@ -240,11 +205,7 @@ impl RpcClient {
             }
             pending.insert(key.clone(), tx);
         }
-        let mut guard = PendingCleanupGuard {
-            core: self.core.clone(),
-            key: Some(key),
-        };
-
+        let mut guard = PendingCleanupGuard(self.core.clone(), Some(key));
         let res = tokio::time::timeout(timeout, async {
             self.writer_tx
                 .send(WriterMsg::Frame(bytes))
@@ -265,124 +226,86 @@ impl RpcClient {
             Ok(resp.result.unwrap_or(Value::Null))
         })
         .await;
-
         match res {
             Ok(inner) => {
-                guard.disarm();
+                guard.1 = None;
                 inner
             }
             Err(_) => Err(RpcCallError::Timeout),
         }
     }
 
-    /// Send a JSON-RPC notification (no `id`, no response expected).
     pub async fn notify(
         &self,
         method: &str,
         params: Value,
     ) -> std::result::Result<(), RpcCallError> {
-        let req = RpcRequest::notification(method, params);
-        let msg = RpcMessage::Request(req);
-        let bytes = serde_json::to_vec(&msg)
-            .context("serializing JSON-RPC notification")
-            .map_err(RpcCallError::Transport)?;
-        if bytes.len() > self.core.max_frame_bytes {
-            return Err(RpcCallError::FrameTooLarge {
-                bytes: bytes.len(),
-                max_bytes: self.core.max_frame_bytes,
-            });
-        }
+        let bytes = self
+            .core
+            .encode_bounded(&RpcMessage::Request(RpcRequest::notification(
+                method, params,
+            )))?;
         self.writer_tx
             .send(WriterMsg::Frame(bytes))
             .await
             .map_err(|_| RpcCallError::Transport(anyhow!("RPC writer task closed")))
     }
 
-    /// Enqueue a raw frame through the bounded writer channel without waiting
-    /// (returns `Err` when full or closed). Useful for backpressure checks.
     pub fn try_send_notification(
         &self,
         method: &str,
         params: Value,
     ) -> std::result::Result<(), mpsc::error::TrySendError<Vec<u8>>> {
-        let req = RpcRequest::notification(method, params);
-        let bytes = serde_json::to_vec(&RpcMessage::Request(req)).unwrap_or_default();
+        let bytes = serde_json::to_vec(&RpcMessage::Request(RpcRequest::notification(
+            method, params,
+        )))
+        .unwrap_or_default();
+        let unwrap = |m| match m {
+            WriterMsg::Frame(b) => b,
+            WriterMsg::Flush(_) => Vec::new(),
+        };
         self.writer_tx
             .try_send(WriterMsg::Frame(bytes))
-            .map_err(|err| match err {
-                mpsc::error::TrySendError::Full(WriterMsg::Frame(b)) => {
-                    mpsc::error::TrySendError::Full(b)
-                }
-                mpsc::error::TrySendError::Full(WriterMsg::Flush(_)) => {
-                    mpsc::error::TrySendError::Full(Vec::new())
-                }
-                mpsc::error::TrySendError::Closed(WriterMsg::Frame(b)) => {
-                    mpsc::error::TrySendError::Closed(b)
-                }
-                mpsc::error::TrySendError::Closed(WriterMsg::Flush(_)) => {
-                    mpsc::error::TrySendError::Closed(Vec::new())
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(m) => mpsc::error::TrySendError::Full(unwrap(m)),
+                mpsc::error::TrySendError::Closed(m) => {
+                    mpsc::error::TrySendError::Closed(unwrap(m))
                 }
             })
     }
 
-    /// Wait until all previously queued outgoing frames have been written and
-    /// flushed by the dedicated writer task.
     pub async fn flush(&self) {
         let (tx, rx) = oneshot::channel();
         if self.writer_tx.send(WriterMsg::Flush(tx)).await.is_ok() && rx.await.is_err() {
-            tracing::trace!("RPC writer exited before flush acknowledgement");
+            tracing::trace!("RPC writer exited before flush ack");
         }
     }
 
-    pub fn is_closed(&self) -> bool {
-        self.core.closed.load(Ordering::Acquire)
-    }
-
-    /// Resolves immediately once the underlying transport closes (EOF or error).
     pub async fn closed(&self) {
         if self.is_closed() {
             return;
         }
         let notified = self.core.closed_notify.notified();
-        if self.is_closed() {
-            return;
+        if !self.is_closed() {
+            notified.await;
         }
-        notified.await;
-    }
-
-    pub fn close(&self) {
-        self.core.mark_closed("RPC transport closed locally");
     }
 }
 
-struct PendingCleanupGuard {
-    core: Arc<RpcCore>,
-    key: Option<String>,
-}
-
-impl PendingCleanupGuard {
-    fn disarm(&mut self) {
-        self.key = None;
-    }
-}
-
+struct PendingCleanupGuard(Arc<RpcCore>, Option<String>);
 impl Drop for PendingCleanupGuard {
     fn drop(&mut self) {
-        if let Some(key) = self.key.take() {
-            let mut map = lock_unpoisoned(&self.core.pending);
-            map.remove(&key);
+        if let Some(key) = self.1.take() {
+            lock_unpoisoned(&self.0.pending).remove(&key);
         }
     }
 }
 
-/// Incoming peer JSON-RPC request paired with a single-use [`RpcResponder`].
 pub struct IncomingRequest {
     pub request: RpcRequest,
     pub responder: RpcResponder,
 }
 
-/// Sends the JSON-RPC response for an [`IncomingRequest`] and releases the
-/// reverse-RPC concurrency permit on reply or drop.
 pub struct RpcResponder {
     id: Option<Value>,
     writer_tx: mpsc::Sender<WriterMsg>,
@@ -395,71 +318,60 @@ impl RpcResponder {
     pub fn is_notification(&self) -> bool {
         self.id.is_none()
     }
-
     pub async fn ok(self, result: Value) -> Result<()> {
         let Some(id) = self.id.clone() else {
             return Ok(());
         };
         self.respond(RpcResponse::ok(id, result)).await
     }
-
     pub async fn err(self, code: i64, message: impl Into<String>) -> Result<()> {
         let Some(id) = self.id.clone() else {
             return Ok(());
         };
         self.respond(RpcResponse::err(id, code, message)).await
     }
-
     pub async fn respond(mut self, response: RpcResponse) -> Result<()> {
         if self.replied || self.id.is_none() {
             return Ok(());
         }
         self.replied = true;
-        let payload = serde_json::to_vec(&RpcMessage::Response(response.clone()))
-            .context("encode RPC response")?;
-        let final_bytes = if payload.len() > self.max_frame_bytes {
-            let err_resp = RpcResponse::err(
+        let payload = serde_json::to_vec(&RpcMessage::Response(response.clone()))?;
+        let bytes = if payload.len() > self.max_frame_bytes {
+            serde_json::to_vec(&RpcMessage::Response(RpcResponse::err(
                 response.id,
                 ERR_FRAME_TOO_LARGE,
                 format!(
-                    "response ({} bytes) exceeded maximum {} byte frame limit",
+                    "response ({} bytes) exceeded {} byte limit",
                     payload.len(),
                     self.max_frame_bytes
                 ),
-            );
-            serde_json::to_vec(&RpcMessage::Response(err_resp))
-                .context("encode oversized-frame RPC error")?
+            )))?
         } else {
             payload
         };
         self.writer_tx
-            .send(WriterMsg::Frame(final_bytes))
+            .send(WriterMsg::Frame(bytes))
             .await
-            .map_err(|_| anyhow!("RPC writer task closed before response was sent"))
+            .map_err(|_| anyhow!("RPC writer task closed"))
     }
 }
 
-/// Multiplexed bidirectional JSON-RPC 2.0 endpoint over `AsyncRead` + `AsyncWrite`.
 pub struct RpcEndpoint;
 
 impl RpcEndpoint {
-    /// Spawn dedicated reader and writer tasks over `(reader, writer)`.
-    /// Returns the cloneable [`RpcClient`] and the receiver of incoming peer
-    /// requests (which yields `None` immediately on peer EOF).
     pub fn spawn<R, W>(
         reader: R,
-        writer: W,
+        mut writer: W,
         config: RpcTransportConfig,
     ) -> (RpcClient, mpsc::Receiver<IncomingRequest>)
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        let writer_cap = config.writer_channel_cap.max(1);
-        let incoming_cap = config.incoming_channel_cap.max(1);
-        let (writer_tx, mut writer_rx) = mpsc::channel::<WriterMsg>(writer_cap);
-        let (incoming_tx, incoming_rx) = mpsc::channel::<IncomingRequest>(incoming_cap);
-
+        let (writer_tx, mut writer_rx) =
+            mpsc::channel::<WriterMsg>(config.writer_channel_cap.max(1));
+        let (incoming_tx, incoming_rx) =
+            mpsc::channel::<IncomingRequest>(config.incoming_channel_cap.max(1));
         let core = Arc::new(RpcCore {
             role: config.role,
             max_frame_bytes: config.max_frame_bytes,
@@ -473,84 +385,71 @@ impl RpcEndpoint {
                 config.max_incoming_per_invocation,
             ),
         });
-
-        let writer_core = core.clone();
+        let w_core = core.clone();
         tokio::spawn(async move {
-            let mut writer = writer;
             while let Some(msg) = writer_rx.recv().await {
                 match msg {
                     WriterMsg::Frame(frame) => {
                         if let Err(err) = write_frame(&mut writer, &frame).await {
-                            writer_core.mark_closed(format!("RPC write failed: {err:#}"));
+                            w_core.mark_closed(format!("RPC write failed: {err:#}"));
                             break;
                         }
                     }
                     WriterMsg::Flush(done) => {
                         if done.send(()).is_err() {
-                            tracing::trace!("RPC flush caller dropped before ack");
+                            tracing::trace!("RPC flush caller dropped");
                         }
                     }
                 }
             }
         });
-
-        let reader_core = core.clone();
-        let weak_writer = writer_tx.downgrade();
-        let enforce_limits = config.enforce_incoming_limits;
+        let (r_core, weak_w, enforce) = (
+            core.clone(),
+            writer_tx.downgrade(),
+            config.enforce_incoming_limits,
+        );
         tokio::spawn(async move {
-            run_reader_loop(
-                reader,
-                reader_core,
-                weak_writer,
-                incoming_tx,
-                enforce_limits,
-            )
-            .await;
+            run_reader_loop(reader, r_core, weak_w, incoming_tx, enforce).await;
         });
-
         (RpcClient { core, writer_tx }, incoming_rx)
     }
 }
 
-async fn run_reader_loop<R>(
+async fn run_reader_loop<R: AsyncRead + Unpin>(
     reader: R,
     core: Arc<RpcCore>,
     weak_writer: mpsc::WeakSender<WriterMsg>,
     incoming_tx: mpsc::Sender<IncomingRequest>,
     enforce_limits: bool,
-) where
-    R: AsyncRead + Unpin,
-{
-    let mut buf_reader = BufReader::new(reader);
+) {
+    let mut buf = BufReader::new(reader);
     loop {
-        let frame = match read_frame(&mut buf_reader, core.max_frame_bytes).await {
-            Ok(Some(bytes)) => bytes,
+        let frame = match read_frame(&mut buf, core.max_frame_bytes).await {
+            Ok(Some(b)) => b,
             Ok(None) => {
                 core.mark_closed("RPC peer closed stream (EOF)");
                 break;
             }
-            Err(err) => {
-                core.mark_closed(format!("RPC read failed: {err:#}"));
+            Err(e) => {
+                core.mark_closed(format!("RPC read failed: {e:#}"));
                 break;
             }
         };
-
         let msg = match parse_rpc_message(&frame) {
             Ok(m) => m,
-            Err(err) => {
-                core.mark_closed(format!("malformed RPC frame: {err:#}"));
+            Err(e) => {
+                core.mark_closed(format!("malformed RPC frame: {e:#}"));
                 break;
             }
         };
-
         match msg {
             RpcMessage::Response(resp) => dispatch_response(&core, resp),
             RpcMessage::Request(req) => {
-                let Some(writer_tx) = weak_writer.upgrade() else {
+                let Some(wtx) = weak_writer.upgrade() else {
                     core.mark_closed("RPC client dropped");
                     break;
                 };
-                if !dispatch_request(&core, &writer_tx, &incoming_tx, enforce_limits, req) {
+                if !dispatch_request(&core, &wtx, &incoming_tx, enforce_limits, req) {
                     break;
                 }
             }
@@ -566,10 +465,7 @@ fn dispatch_response(core: &RpcCore, resp: RpcResponse) {
         );
         return;
     };
-    let waiter = {
-        let mut pending = lock_unpoisoned(&core.pending);
-        pending.remove(&key)
-    };
+    let waiter = lock_unpoisoned(&core.pending).remove(&key);
     if let Some(tx) = waiter {
         if tx.send(Ok(resp)).is_err() {
             tracing::trace!("RPC caller dropped before response arrived");
@@ -587,36 +483,35 @@ fn dispatch_request(
     req: RpcRequest,
 ) -> bool {
     if let Some(ref id) = req.id
-        && let Err(err) = core.role.validate_incoming_request_id(id)
+        && let Err(e) = core.role.validate_incoming_request_id(id)
     {
-        return try_send_error_response(
+        return try_send_err(
             core,
             writer_tx,
             id.clone(),
             ERR_INVALID_REQUEST,
-            format!("{err:#}"),
+            format!("{e:#}"),
         );
     }
-
     let permit = if enforce_limits && req.id.is_some() {
-        let inv_id = req.params.get("_invocation_id").and_then(Value::as_str);
-        match core.incoming_limiter.try_acquire(inv_id) {
+        match core
+            .incoming_limiter
+            .try_acquire(req.params.get("_invocation_id").and_then(Value::as_str))
+        {
             Ok(p) => Some(p),
-            Err(err) => {
-                let id = req.id.unwrap_or(Value::Null);
-                return try_send_error_response(
+            Err(e) => {
+                return try_send_err(
                     core,
                     writer_tx,
-                    id,
+                    req.id.unwrap_or(Value::Null),
                     ERR_REVERSE_RPC_LIMIT,
-                    err.to_string(),
+                    e.to_string(),
                 );
             }
         }
     } else {
         None
     };
-
     let responder = RpcResponder {
         id: req.id.clone(),
         writer_tx: writer_tx.clone(),
@@ -624,25 +519,20 @@ fn dispatch_request(
         replied: false,
         _permit: permit,
     };
-    let incoming = IncomingRequest {
+    match incoming_tx.try_send(IncomingRequest {
         request: req,
         responder,
-    };
-    match incoming_tx.try_send(incoming) {
+    }) {
         Ok(()) => true,
-        Err(mpsc::error::TrySendError::Full(dropped)) => {
-            if let Some(id) = dropped.request.id {
-                try_send_error_response(
-                    core,
-                    writer_tx,
-                    id,
-                    ERR_REVERSE_RPC_LIMIT,
-                    "incoming RPC queue saturated".to_owned(),
-                )
-            } else {
-                true
-            }
-        }
+        Err(mpsc::error::TrySendError::Full(d)) => d.request.id.is_none_or(|id| {
+            try_send_err(
+                core,
+                writer_tx,
+                id,
+                ERR_REVERSE_RPC_LIMIT,
+                "incoming RPC queue saturated".into(),
+            )
+        }),
         Err(mpsc::error::TrySendError::Closed(_)) => {
             core.mark_closed("RPC incoming request consumer dropped");
             false
@@ -650,21 +540,21 @@ fn dispatch_request(
     }
 }
 
-fn try_send_error_response(
+fn try_send_err(
     core: &RpcCore,
     writer_tx: &mpsc::Sender<WriterMsg>,
     id: Value,
     code: i64,
     message: String,
 ) -> bool {
-    let resp = RpcResponse::err(id, code, message);
-    let Ok(bytes) = serde_json::to_vec(&RpcMessage::Response(resp)) else {
+    let Ok(bytes) = serde_json::to_vec(&RpcMessage::Response(RpcResponse::err(id, code, message)))
+    else {
         return false;
     };
     match writer_tx.try_send(WriterMsg::Frame(bytes)) {
         Ok(()) => true,
         Err(mpsc::error::TrySendError::Full(_)) => {
-            core.mark_closed("RPC writer channel saturated while rejecting request");
+            core.mark_closed("RPC writer saturated while rejecting request");
             false
         }
         Err(mpsc::error::TrySendError::Closed(_)) => {
@@ -675,10 +565,7 @@ fn try_send_error_response(
 }
 
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    match mutex.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    }
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]

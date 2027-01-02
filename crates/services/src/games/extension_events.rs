@@ -1,29 +1,67 @@
-//! Send notifications only for games the extension library may reveal.
+//! Dispatch visible game & download events to extension hooks and scheduler.
+
 use std::sync::Arc;
 
 use irori_core::GameId;
+use irori_extensions::event_bus::{ExtEvent, VisibilityCheck};
 pub(crate) use irori_extensions::hooks::game_events::Change;
 use irori_extensions::hooks::game_events::{Inbox, enqueue};
+use irori_services_userdata::extension_library::{bridge, downloads::shareable, parse_visible_key};
 use parking_lot::Mutex;
 
 use crate::Backend;
-use irori_services_userdata::extension_library::downloads::shareable;
 
-pub(crate) fn emit(backend: &Backend, id: &GameId, change: Change) {
-    let owner = Arc::downgrade(&backend.0);
-    if let Some(task) = enqueue(
-        &backend.ext_host,
-        id,
-        change,
-        || backend.get_or_init_extension(Mutex::<Inbox>::default),
-        move |id| {
-            owner.upgrade().is_some_and(|b| {
-                let b = Backend(b);
-                shareable(id, &b.library(), &b.userdata.snapshot())
-            })
-        },
-    ) {
-        backend.spawn(task);
+fn vis_check(b: &Backend) -> VisibilityCheck {
+    let w = Arc::downgrade(&b.0);
+    Arc::new(move |k: &str, h: bool| {
+        w.upgrade().is_some_and(|i| {
+            let b = Backend(i);
+            parse_visible_key(k, &b.library(), &b.userdata.snapshot(), h).is_ok()
+        })
+    })
+}
+
+pub(crate) fn emit_ext_event(b: &Backend, ev: ExtEvent) {
+    if let Some(t) = b
+        .ext_host
+        .event_bus()
+        .enqueue(&b.ext_host, ev, vis_check(b))
+    {
+        b.spawn(t);
+    }
+}
+
+pub(crate) async fn emit_shutdown(b: &Backend) {
+    bridge::emit_shutdown_event(&b.ext_host, vis_check(b)).await;
+}
+
+pub(crate) fn emit_downloads_changed(b: &Backend, progress_only: bool) {
+    let q = b.downloads.lock();
+    let lp = |id: &GameId| b.statuses.get(id).and_then(|s| s.progress);
+    let ev = bridge::downloads_event(&q.active, q.paused, progress_only, &lp);
+    drop(q);
+    emit_ext_event(b, ev);
+}
+
+pub(crate) fn emit(b: &Backend, id: &GameId, change: Change) {
+    let w = Arc::downgrade(&b.0);
+    let vis = move |gid: &GameId| {
+        w.upgrade().is_some_and(|i| {
+            let b = Backend(i);
+            shareable(gid, &b.library(), &b.userdata.snapshot())
+        })
+    };
+    let inbox = || b.get_or_init_extension(Mutex::<Inbox>::default);
+    if let Some(t) = enqueue(&b.ext_host, id, change, inbox, vis) {
+        b.spawn(t);
+    }
+    let ok = shareable(id, &b.library(), &b.userdata.snapshot());
+    let (sf, evs) = bridge::dispatch_game_change_scheduler(&b.ext_host, id, change, ok);
+    if let Some(f) = sf {
+        b.spawn(f);
+    }
+    for ev in evs {
+        emit_ext_event(b, ev);
     }
 }
 

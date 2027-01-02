@@ -119,6 +119,27 @@ pub struct GameOverrides {
     /// it visible and searchable in Library.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_from_home: bool,
+    /// Optional custom sort title override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_title: Option<String>,
+    /// Optional local description override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Optional local release date override (`YYYY`, `YYYY-MM`, or `YYYY-MM-DD`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_date: Option<String>,
+    /// Optional franchise/series override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<String>,
+    /// Optional theme tags override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub themes: Option<Vec<String>>,
+    /// Optional critic score override (0..=100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub critic_score: Option<u8>,
+    /// Optional age ratings override (e.g. `ESRB:M`, `PEGI:18`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_ratings: Option<Vec<String>>,
 }
 
 /// A change of several games' details at once ("Edit details…"): each part

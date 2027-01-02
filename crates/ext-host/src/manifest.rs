@@ -1,22 +1,16 @@
-//! Extension manifest schema and default-deny capability model for
-//! `irori-ext-host` (see `docs/EXTENSIONS.md` Section 3.2).
+//! Extension manifest schema and default-deny capability model for `irori-ext-host`.
 
 use anyhow::{Result, bail};
+use irori_helper_ipc::extension_events::{GAME_EVENTS, LIVE_EVENTS};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
-/// Supported extension manifest version.
 pub const SUPPORTED_MANIFEST_VERSION: u32 = 1;
-/// Supported extension API version.
 pub const SUPPORTED_API_VERSION: &str = "1";
-
 pub use irori_helper_ipc::extension_slot::UiSlotKind;
-
-/// Default per-extension heap memory ceiling (32 MiB).
 pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
-/// Elevated heap memory ceiling for `store_adapter` extensions (64 MiB).
 pub const STORE_ADAPTER_MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
 
-/// Default-deny capability set declared in `extension.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionPermissions {
     #[serde(default)]
@@ -51,14 +45,48 @@ pub struct ExtensionPermissions {
     pub store_adapter: bool,
     #[serde(default)]
     pub ui_slots: Vec<UiSlotKind>,
+    #[serde(default)]
+    pub library_read_scopes: Vec<String>,
+    #[serde(default)]
+    pub library_write_scopes: Vec<String>,
+    #[serde(default)]
+    pub launch: Map<String, Value>,
+    #[serde(default)]
+    pub background: Map<String, Value>,
+    #[serde(default)]
+    pub extensions: Map<String, Value>,
+    #[serde(default)]
+    pub ui: Map<String, Value>,
 }
 
-/// Parsed `extension.json` manifest.
+fn flag(m: &Map<String, Value>, k: &str) -> bool {
+    m.get(k).and_then(Value::as_bool).unwrap_or(false)
+}
+fn has_u64(m: &Map<String, Value>, k: &str) -> bool {
+    m.get(k).and_then(Value::as_u64).is_some()
+}
+fn has_arr(m: &Map<String, Value>, k: &str) -> bool {
+    m.get(k)
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty())
+}
+
+impl ExtensionPermissions {
+    fn has_read_games(&self) -> bool {
+        self.library_read || self.library_read_scopes.iter().any(|s| s == "games")
+    }
+    fn can_observe_launch(&self) -> bool {
+        flag(&self.launch, "observe") || (self.game_events && self.library_read)
+    }
+    fn can_hook_launch(&self) -> bool {
+        flag(&self.launch, "hook") || self.pre_launch_hook || flag(&self.launch, "veto")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionManifest {
-    /// Host-supplied resolved scalar values. Never read from addon files here.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub settings: std::collections::BTreeMap<String, serde_json::Value>,
+    pub settings: std::collections::BTreeMap<String, Value>,
     pub manifest_version: u32,
     pub id: String,
     pub name: String,
@@ -72,10 +100,11 @@ pub struct ExtensionManifest {
     pub events: irori_helper_ipc::extension_events::ExtensionEvents,
     #[serde(default)]
     pub permissions: ExtensionPermissions,
+    #[serde(default)]
+    pub contributes_uri: bool,
 }
 
 impl ExtensionManifest {
-    /// Validate manifest version, API version, identifier syntax, and host allowlist.
     pub fn validate(&self) -> Result<()> {
         if self.manifest_version != SUPPORTED_MANIFEST_VERSION {
             bail!(
@@ -101,7 +130,7 @@ impl ExtensionManifest {
             bail!("extension manifest is missing a name");
         }
         let p = &self.permissions;
-        if !p.library_read
+        if !p.has_read_games()
             && (p.library_write
                 || p.collections_read
                 || p.collections_write
@@ -115,23 +144,20 @@ impl ExtensionManifest {
         {
             bail!("data and game event permissions require library_read");
         }
-        let settings = &self.settings;
-        if settings.len() > 24
-            || settings.iter().any(|(key, v)| {
-                key.is_empty()
-                    || key.len() > 48
-                    || matches!(key.as_str(), "constructor" | "prototype" | "__proto__")
-                    || !key
+        if self.settings.len() > 48
+            || self.settings.iter().any(|(k, v)| {
+                k.is_empty()
+                    || k.len() > 48
+                    || matches!(k.as_str(), "constructor" | "prototype" | "__proto__")
+                    || !k
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-                    || !(v.is_boolean()
-                        || v.as_i64().is_some_and(|n| (-10000..=10000).contains(&n))
-                        || v.as_str().is_some_and(|s| s.len() <= 48))
+                    || !valid_setting_value(v)
             })
         {
             bail!("invalid extension settings");
         }
-        for host in &self.permissions.hosts {
+        for host in &p.hosts {
             if !host.starts_with("https://") {
                 bail!("extension host permission '{host}' must use https://");
             }
@@ -139,8 +165,6 @@ impl ExtensionManifest {
         Ok(())
     }
 
-    /// QuickJS heap limit for this extension: 64 MiB for `store_adapter`,
-    /// 32 MiB for general and UI-only extensions.
     pub const fn heap_limit_bytes(&self) -> usize {
         if self.permissions.store_adapter {
             STORE_ADAPTER_MEMORY_LIMIT_BYTES
@@ -149,64 +173,78 @@ impl ExtensionManifest {
         }
     }
 
-    /// Enforce default-deny permissions before invoking `hook`.
     pub fn authorize_hook(&self, hook: &str, requested_slot: Option<&UiSlotKind>) -> Result<()> {
         if !self.events.accepts(hook) {
             bail!("extension '{}' does not subscribe to '{hook}'", self.id);
         }
-        match hook {
-            "metadata.resolve" | "collection.filter" => {
-                if !self.permissions.library_read {
-                    bail!(
-                        "extension '{}' lacks 'library_read' permission for '{hook}'",
-                        self.id
-                    );
-                }
-            }
-            "artwork.search" | "feed.items" => {
-                if self.permissions.hosts.is_empty() {
-                    bail!(
-                        "extension '{}' lacks 'hosts' permission for '{hook}'",
-                        self.id
-                    );
-                }
-            }
-            name if irori_helper_ipc::extension_events::GAME_EVENTS.contains(&name) => {
-                if !self.permissions.game_events || !self.permissions.library_read {
-                    bail!(
-                        "extension '{}' lacks game_events or library_read for '{hook}'",
-                        self.id
-                    );
-                }
-            }
-            "launch.before" => {
-                if !self.permissions.pre_launch_hook {
-                    bail!("extension '{}' lacks 'pre_launch_hook' permission", self.id);
-                }
-            }
+        let p = &self.permissions;
+        let (ok, perm) = match hook {
+            "metadata.resolve"
+            | "metadata.find"
+            | "metadata.fetch"
+            | "metadata.test"
+            | "collection.filter"
+            | "library.loaded"
+            | "games.changed"
+            | "game.status_changed"
+            | "game.uninstalled"
+            | "achievement.unlocked"
+            | "selection.changed" => (p.has_read_games(), "library_read"),
+            "artwork.search" | "feed.items" => (!p.hosts.is_empty(), "hosts"),
+            "launch.before" | "launch.after" => (p.can_hook_launch(), "pre_launch_hook"),
+            "background.tick" => (
+                has_u64(&p.background, "every_secs"),
+                "background.every_secs",
+            ),
+            "background.playing" => (
+                has_u64(&p.background, "playing_secs"),
+                "background.playing_secs",
+            ),
+            "command.run" | "search.query" => (true, ""),
             "ui.slot" | "ui.action" => {
                 let Some(slot) = requested_slot else {
                     bail!("'{hook}' requires a valid 'slot' parameter");
                 };
-                if !self.permissions.ui_slots.contains(slot) {
-                    bail!(
-                        "extension '{}' lacks ui_slots permission for '{slot:?}'",
-                        self.id
-                    );
-                }
+                (p.ui_slots.contains(slot), "ui_slots")
             }
-            other if other.starts_with("store.") => {
-                if !self.permissions.store_adapter {
-                    bail!(
-                        "extension '{}' lacks 'store_adapter' permission for '{other}'",
-                        self.id
-                    );
-                }
+            "ui.surface" => (
+                !p.ui_slots.is_empty() || flag(&p.ui, "desktop") || flag(&p.ui, "layout"),
+                "ui",
+            ),
+            "game.started" | "game.stopped" | "session.recorded" => {
+                (p.can_observe_launch(), "launch.observe")
             }
+            name if GAME_EVENTS.contains(&name) => {
+                (p.game_events && p.has_read_games(), "game_events")
+            }
+            "downloads.changed" => (p.downloads_read, "downloads_read"),
+            "view.changed" => (flag(&p.ui, "desktop"), "ui.desktop"),
+            "uri" => (self.contributes_uri, "contributes_uri"),
+            "peer.data_changed" => (has_arr(&p.extensions, "read"), "extensions.read"),
+            "ext.topic" => (has_arr(&p.extensions, "topics"), "extensions.topics"),
+            name if LIVE_EVENTS.contains(&name) => (true, ""),
+            other if other.starts_with("store.") => (p.store_adapter, "store_adapter"),
             other => bail!("unknown extension hook '{other}'"),
+        };
+        if !ok {
+            bail!(
+                "extension '{}' lacks '{perm}' permission for '{hook}'",
+                self.id
+            );
         }
         Ok(())
     }
+}
+
+fn valid_setting_value(v: &Value) -> bool {
+    v.is_null()
+        || v.is_boolean()
+        || v.as_i64()
+            .is_some_and(|n| (-100_000..=100_000).contains(&n))
+        || v.as_str().is_some_and(|s| s.len() <= 2_048)
+        || v.as_array().is_some_and(|a| {
+            a.len() <= 48 && a.iter().all(|i| i.as_str().is_some_and(|s| s.len() <= 64))
+        })
 }
 
 #[cfg(test)]

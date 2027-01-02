@@ -1,8 +1,4 @@
 //! Isolated offline `pack.compile` evaluator inside `irori-ext-host`.
-//!
-//! Creates an ephemeral QuickJS runtime with zero `host.*` APIs, zero network,
-//! zero filesystem, zero env access, 32 MiB heap cap, 512 KiB stack cap, and
-//! a strict 500 ms deadline enforced via atomic interrupt handler.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,139 +12,44 @@ use serde_json::Value;
 use crate::manifest::DEFAULT_MEMORY_LIMIT_BYTES;
 use crate::sandbox::DEFAULT_STACK_LIMIT_BYTES;
 
-/// Hard maximum execution deadline for `pack.compile` (500 ms).
 pub const MAX_COMPILE_TIMEOUT_MS: u64 = 500;
-/// Hard maximum module count accepted by `pack.compile`.
 pub const MAX_COMPILE_MODULES: usize = 64;
-/// Hard maximum total source bytes across all modules (1 MiB).
 pub const MAX_COMPILE_TOTAL_BYTES: usize = 1024 * 1024;
-/// Hard maximum output JSON bytes emitted by `pack.compile` (2 MiB).
 pub const MAX_COMPILE_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 
-/// Built-in declarative SDK helpers exposed when importing `"irori-pack"` or
-/// `"./irori-pack.d.ts"`.
 const BUILTIN_SDK_JS: &str = r#"
-function definePack(spec) {
-  return spec;
-}
-function scene(opts) {
-  const composition = { version: 2, root: opts && opts.root ? opts.root : { id: "root", kind: "column" } };
-  if (opts && opts.state) composition.state = opts.state;
-  if (opts && opts.drawer) composition.drawer = opts.drawer;
-  return { composition };
-}
-function nodeFactory(name, id, kind) {
-  // A named, constructible function like the original SDK helpers.
-  return { [name]: function(opts) {
-    return Object.assign({ id: (opts && opts.id) || id, kind }, opts || {});
-  }}[name];
-}
-const stack = nodeFactory("stack", "stack", "stack");
-function zStack(opts) {
-  const layers = Array.isArray(opts && opts.layers) ? opts.layers : [];
-  const node = { id: (opts && opts.id) || "stage", kind: "stack", layers };
-  const composition = { version: 2, root: node };
-  if (opts && opts.state) composition.state = opts.state;
-  if (opts && opts.drawer) composition.drawer = opts.drawer;
-  return { composition };
-}
-const hudOverlay = nodeFactory("hudOverlay", "hud", "column");
-const row = nodeFactory("row", "row", "row");
-const column = nodeFactory("column", "col", "column");
-const grid = nodeFactory("grid", "grid", "grid");
-function drawer(opts) {
-  const out = { id: (opts && opts.id) || "all-games-drawer", kind: (opts && opts.kind) || "virtual_grid" };
-  if (opts && opts.trigger_label_key !== undefined) out.trigger_label_key = opts.trigger_label_key;
-  return out;
-}
-function virtualOrbit(opts) {
-  const out = Object.assign({ id: (opts && opts.id) || "orbit", kind: "virtual_orbit" }, opts || {});
-  if (typeof out.follow_selection === "boolean") {
-    out.orbit = Object.assign({ follow_selection: out.follow_selection }, out.orbit || {});
-    delete out.follow_selection;
-  }
-  return out;
-}
-const virtualRail = nodeFactory("virtualRail", "rail", "virtual_rail");
-const virtualGrid = nodeFactory("virtualGrid", "grid", "virtual_grid");
-const virtualList = nodeFactory("virtualList", "list", "virtual_list");
-function extensionSlot(opts) {
-  const id = (opts && opts.id) || "ext-slot";
-  const spec = {
-    provider: (opts && opts.provider) || "",
-    slot: (opts && opts.slot) || "",
-  };
-  if (opts && opts.fallback_text !== undefined) spec.fallback_text = opts.fallback_text;
-  const out = { id, kind: "extension_slot", extension_slot: spec };
-  for (const key of ["anchor", "inset", "z_index", "width_rem", "height_rem", "when", "variants", "focus_neighbors"]) {
-    if (opts && opts[key] !== undefined) out[key] = opts[key];
-  }
-  return out;
-}
-const artwork = nodeFactory("artwork", "artwork", "artwork");
-const logo = nodeFactory("logo", "logo", "logo");
-const title = nodeFactory("title", "title", "title");
-const metadata = nodeFactory("metadata", "metadata", "metadata");
-const actions = nodeFactory("actions", "actions", "actions");
-const progress = nodeFactory("progress", "progress", "progress");
-const button = nodeFactory("button", "button", "button");
-const spacer = nodeFactory("spacer", "spacer", "spacer");
-const clock = nodeFactory("clock", "clock", "clock");
-const searchTrigger = nodeFactory("searchTrigger", "search-trigger", "search_trigger");
-const allGamesTrigger = nodeFactory("allGamesTrigger", "all-games-trigger", "all_games_trigger");
-function boolState(initial) {
-  return { type: "bool", default: Boolean(initial) };
-}
-function enumState(initial, variants) {
-  return { type: "enum", default: String(initial), variants: Array.isArray(variants) ? variants : [] };
-}
-function setState(key, value) {
-  return { action: "set_state", key: String(key), value };
-}
-function toggleState(key) {
-  return { action: "toggle_state", key: String(key) };
-}
-function toggleAllGames() {
-  return { action: "toggle_all_games" };
-}
-function openSearch() {
-  return { action: "open_search" };
-}
-function openAppearance() {
-  return { action: "open_appearance" };
-}
-function fr(value) {
-  return { unit: "fr", value };
-}
-function rem(value) {
-  return { unit: "rem", value };
-}
-function pct(value) {
-  return { unit: "percent", value };
-}
-function autoTrack() {
-  return { unit: "auto" };
-}
-function minmax(min_rem, max_fr) {
-  return { unit: "min_max", min_rem, max_fr };
-}
-function variant(rule) {
-  return rule;
-}
+const nf = (name, id, kind) => ({ [name]: function(o) { return Object.assign({ id: (o && o.id) || id, kind }, o || {}); } })[name];
+const scene = (o) => { const c = { version: 2, root: (o && o.root) || { id: "root", kind: "column" } }; if (o && o.state) c.state = o.state; if (o && o.drawer) c.drawer = o.drawer; return { composition: c }; };
+const zStack = (o) => { const c = { version: 2, root: { id: (o && o.id) || "stage", kind: "stack", layers: Array.isArray(o && o.layers) ? o.layers : [] } }; if (o && o.state) c.state = o.state; if (o && o.drawer) c.drawer = o.drawer; return { composition: c }; };
+const drawer = (o) => { const out = { id: (o && o.id) || "all-games-drawer", kind: (o && o.kind) || "virtual_grid" }; if (o && o.trigger_label_key !== undefined) out.trigger_label_key = o.trigger_label_key; return out; };
+const virtualOrbit = (o) => { const out = Object.assign({ id: (o && o.id) || "orbit", kind: "virtual_orbit" }, o || {}); if (typeof out.follow_selection === "boolean") { out.orbit = Object.assign({ follow_selection: out.follow_selection }, out.orbit || {}); delete out.follow_selection; } return out; };
+const extensionSlot = (o) => { const spec = { provider: (o && o.provider) || "", slot: (o && o.slot) || "" }; if (o && o.fallback_text !== undefined) spec.fallback_text = o.fallback_text; const out = { id: (o && o.id) || "ext-slot", kind: "extension_slot", extension_slot: spec }; for (const k of ["anchor","inset","z_index","width_rem","height_rem","when","variants","focus_neighbors"]) if (o && o[k] !== undefined) out[k] = o[k]; return out; };
 const __sdk = {
-  definePack, scene, stack, zStack, hudOverlay, row, column, grid, drawer,
-  virtualOrbit, virtualRail, virtualGrid, virtualList, extensionSlot,
-  artwork, logo, title, metadata, actions, progress, button, spacer, clock,
-  searchTrigger, allGamesTrigger,
-  boolState, enumState, setState, toggleState, toggleAllGames, openSearch, openAppearance,
-  fr, rem, pct, autoTrack, minmax, variant,
+  definePack: (s) => s, scene, zStack, drawer, virtualOrbit, extensionSlot, variant: (r) => r,
+  boolState: (i) => ({ type: "bool", default: Boolean(i) }),
+  enumState: (i, v) => ({ type: "enum", default: String(i), variants: Array.isArray(v) ? v : [] }),
+  setState: (k, v) => ({ action: "set_state", key: String(k), value: v }),
+  toggleState: (k) => ({ action: "toggle_state", key: String(k) }),
+  toggleAllGames: () => ({ action: "toggle_all_games" }),
+  openSearch: () => ({ action: "open_search" }),
+  openAppearance: () => ({ action: "open_appearance" }),
+  fr: (v) => ({ unit: "fr", value: v }), rem: (v) => ({ unit: "rem", value: v }),
+  pct: (v) => ({ unit: "percent", value: v }), autoTrack: () => ({ unit: "auto" }),
+  minmax: (min_rem, max_fr) => ({ unit: "min_max", min_rem, max_fr }),
 };
+for (const [n, id, k] of [
+  ["stack","stack","stack"],["hudOverlay","hud","column"],["row","row","row"],["column","col","column"],
+  ["grid","grid","grid"],["virtualRail","rail","virtual_rail"],["virtualGrid","grid","virtual_grid"],
+  ["virtualList","list","virtual_list"],["artwork","artwork","artwork"],["logo","logo","logo"],
+  ["title","title","title"],["metadata","metadata","metadata"],["actions","actions","actions"],
+  ["progress","progress","progress"],["button","button","button"],["spacer","spacer","spacer"],
+  ["clock","clock","clock"],["searchTrigger","search-trigger","search_trigger"],
+  ["allGamesTrigger","all-games-trigger","all_games_trigger"],
+]) __sdk[n] = nf(n, id, k);
 Object.assign(exports, __sdk);
 exports.default = __sdk;
 "#;
 
-/// Compile a stripped JS module map in an isolated ephemeral QuickJS runtime
-/// and return its default export as canonical JSON.
 pub async fn compile_pack_modules(
     entry: &str,
     modules: &BTreeMap<String, String>,
@@ -167,45 +68,36 @@ pub async fn compile_pack_modules(
         total_bytes <= MAX_COMPILE_TOTAL_BYTES,
         "pack.compile modules ({total_bytes} bytes) exceed {MAX_COMPILE_TOTAL_BYTES} byte limit"
     );
-
     let budget_ms = timeout_ms
         .unwrap_or(MAX_COMPILE_TIMEOUT_MS)
         .clamp(1, MAX_COMPILE_TIMEOUT_MS);
     let deadline_at = Instant::now() + Duration::from_millis(budget_ms);
-    let interrupt_flag = Arc::new(AtomicBool::new(false));
-    let interrupt_for_handler = interrupt_flag.clone();
-
+    let interrupt = Arc::new(AtomicBool::new(false));
+    let flag_h = interrupt.clone();
     let runtime = AsyncRuntime::new().context("creating ephemeral QuickJS runtime")?;
     runtime.set_memory_limit(DEFAULT_MEMORY_LIMIT_BYTES).await;
     runtime.set_max_stack_size(DEFAULT_STACK_LIMIT_BYTES).await;
     runtime
         .set_interrupt_handler(Some(Box::new(move || {
-            interrupt_for_handler.load(Ordering::Acquire) || Instant::now() >= deadline_at
+            flag_h.load(Ordering::Acquire) || Instant::now() >= deadline_at
         })))
         .await;
-
     let context = AsyncContext::full(&runtime)
         .await
         .context("creating ephemeral QuickJS context")?;
-
     let script = build_bundle_script(entry, modules)?;
-    let flag_for_timeout = interrupt_flag.clone();
     let eval_fut = context.with(move |ctx: Ctx<'_>| -> Result<String> {
-        let json_str: String = ctx
-            .eval(script.as_bytes())
-            .map_err(|err| format_js_error(&ctx, err))?;
-        Ok(json_str)
+        ctx.eval(script.as_bytes())
+            .map_err(|err| format_js_error(&ctx, err))
     });
-
     let raw_json = match tokio::time::timeout(Duration::from_millis(budget_ms + 50), eval_fut).await
     {
         Ok(res) => res?,
         Err(_) => {
-            flag_for_timeout.store(true, Ordering::Release);
+            interrupt.store(true, Ordering::Release);
             bail!("pack.compile exceeded {budget_ms} ms execution deadline");
         }
     };
-
     ensure!(
         raw_json.len() <= MAX_COMPILE_OUTPUT_BYTES,
         "pack.compile output ({} bytes) exceeds {MAX_COMPILE_OUTPUT_BYTES} byte limit",
@@ -224,85 +116,75 @@ fn format_js_error(ctx: &Ctx<'_>, err: rquickjs::Error) -> anyhow::Error {
     if matches!(err, rquickjs::Error::Exception) {
         let caught = ctx.catch();
         if let Some(exc) = caught.as_exception() {
-            let msg = exc.message().unwrap_or_default();
-            let stack = exc.stack().unwrap_or_default();
-            if stack.is_empty() {
-                return anyhow!("pack.compile JS exception: {msg}");
-            }
-            return anyhow!("pack.compile JS exception: {msg}\n{stack}");
+            let (msg, stack) = (
+                exc.message().unwrap_or_default(),
+                exc.stack().unwrap_or_default(),
+            );
+            return if stack.is_empty() {
+                anyhow!("pack.compile JS exception: {msg}")
+            } else {
+                anyhow!("pack.compile JS exception: {msg}\n{stack}")
+            };
         }
         return anyhow!("pack.compile JS exception: {caught:?}");
     }
     anyhow!("pack.compile QuickJS error: {err}")
 }
 
-fn build_bundle_script(entry: &str, modules: &BTreeMap<String, String>) -> Result<String> {
-    let mut out = String::new();
-    out.push_str("(function(){\n'use strict';\n");
-    // Ensure deterministic pure compilation: forbid any accidental host globals.
-    out.push_str("const __modules = Object.create(null);\n");
-    out.push_str("const __cache = Object.create(null);\n");
-    out.push_str("function __norm(base, spec) {\n");
-    out.push_str("  if (spec === 'irori-pack' || spec === './irori-pack' || spec === './irori-pack.d.ts' || spec === './irori-pack.ts' || spec === './irori-pack.js' || spec.endsWith('/irori-pack') || spec.endsWith('/irori-pack.d.ts')) return '__builtin__:irori-pack';\n");
-    out.push_str("  if (!spec.startsWith('./') && !spec.startsWith('../')) throw new Error('Disallowed import: ' + spec);\n");
-    out.push_str("  const parts = base.split('/').slice(0, -1).concat(spec.split('/'));\n");
-    out.push_str("  const stack = [];\n");
-    out.push_str("  for (const p of parts) {\n");
-    out.push_str("    if (!p || p === '.') continue;\n");
-    out.push_str("    if (p === '..') { if (stack.length === 0) throw new Error('Import escapes project: ' + spec); stack.pop(); }\n");
-    out.push_str("    else stack.push(p);\n");
-    out.push_str("  }\n");
-    out.push_str("  return './' + stack.join('/');\n");
-    out.push_str("}\n");
-    out.push_str("function __require(base, spec) {\n");
-    out.push_str("  const key = __norm(base, spec);\n");
-    out.push_str(
-        "  if (Object.prototype.hasOwnProperty.call(__cache, key)) return __cache[key];\n",
-    );
-    out.push_str("  const factory = __modules[key];\n");
-    out.push_str("  if (!factory) throw new Error('Module not found: ' + key);\n");
-    out.push_str("  const exports = {};\n");
-    out.push_str("  __cache[key] = exports;\n");
-    out.push_str("  factory((s) => __require(key, s), exports);\n");
-    out.push_str("  return exports;\n");
-    out.push_str("}\n");
+const LOADER_PRELUDE: &str = r#"(function(){
+'use strict';
+const __modules = Object.create(null), __cache = Object.create(null);
+function __norm(base, spec) {
+  if (spec === 'irori-pack' || spec === './irori-pack' || spec === './irori-pack.d.ts' || spec === './irori-pack.ts' || spec === './irori-pack.js' || spec.endsWith('/irori-pack') || spec.endsWith('/irori-pack.d.ts')) return '__builtin__:irori-pack';
+  if (!spec.startsWith('./') && !spec.startsWith('../')) throw new Error('Disallowed import: ' + spec);
+  const stack = [];
+  for (const p of base.split('/').slice(0, -1).concat(spec.split('/'))) {
+    if (!p || p === '.') continue;
+    if (p === '..') { if (!stack.length) throw new Error('Import escapes project: ' + spec); stack.pop(); }
+    else stack.push(p);
+  }
+  return './' + stack.join('/');
+}
+function __require(base, spec) {
+  const key = __norm(base, spec);
+  if (Object.prototype.hasOwnProperty.call(__cache, key)) return __cache[key];
+  const f = __modules[key];
+  if (!f) throw new Error('Module not found: ' + key);
+  const exports = (__cache[key] = {});
+  f((s) => __require(key, s), exports);
+  return exports;
+}
+__modules['__builtin__:irori-pack'] = function(require, exports) {
+"#;
 
-    out.push_str("__modules['__builtin__:irori-pack'] = function(require, exports) {\n");
+fn build_bundle_script(entry: &str, modules: &BTreeMap<String, String>) -> Result<String> {
+    let mut out = String::from(LOADER_PRELUDE);
     out.push_str(BUILTIN_SDK_JS);
     out.push_str("\n};\n");
-
     for (key, source) in modules {
-        let transformed = rewrite_esm_to_cjs(source);
-        let key_json = serde_json::to_string(key)?;
+        let (transformed, key_json) = (rewrite_esm_to_cjs(source), serde_json::to_string(key)?);
         out.push_str(&format!(
             "__modules[{key_json}] = function(require, exports) {{\n{transformed}\n}};\n"
         ));
     }
-
     let entry_json = serde_json::to_string(entry)?;
     out.push_str(&format!(
-        "const __entry = __require('./', {entry_json});\n\
-         const __val = __entry && Object.prototype.hasOwnProperty.call(__entry, 'default') ? __entry.default : __entry;\n\
-         if (!__val || typeof __val !== 'object') throw new Error('pack entry must export default manifest object');\n\
-         return JSON.stringify(__val);\n\
-         }})();\n"
+        "const __e = __require('./', {entry_json});\n\
+         const __v = __e && Object.prototype.hasOwnProperty.call(__e, 'default') ? __e.default : __e;\n\
+         if (!__v || typeof __v !== 'object') throw new Error('pack entry must export default manifest object');\n\
+         return JSON.stringify(__v);\n}})();\n"
     ));
     Ok(out)
 }
 
-/// Rewrite simple ES module `import` and `export` declarations into CommonJS
-/// `require(...)` / `exports.*` statements so QuickJS executes them without
-/// needing a native filesystem loader.
 fn rewrite_esm_to_cjs(source: &str) -> String {
-    let mut out = String::with_capacity(source.len() + 64);
-    let mut exported = Vec::new();
+    let (mut out, mut exported) = (String::with_capacity(source.len() + 64), Vec::new());
     let lines: Vec<&str> = source.lines().collect();
     let mut i = 0usize;
     while let Some(&line) = lines.get(i) {
         let trimmed = line.trim();
         if trimmed.starts_with("import ") {
-            let mut joined = trimmed.to_string();
-            let mut consumed = 1usize;
+            let (mut joined, mut consumed) = (trimmed.to_string(), 1usize);
             while !joined.contains(" from ") && i + consumed < lines.len() {
                 if let Some(&next) = lines.get(i + consumed) {
                     joined.push(' ');
@@ -310,9 +192,7 @@ fn rewrite_esm_to_cjs(source: &str) -> String {
                 }
                 consumed += 1;
             }
-            if let Some(rest) = joined.strip_prefix("import ")
-                && let Some(rewritten) = rewrite_import_line(rest)
-            {
+            if let Some(rewritten) = joined.strip_prefix("import ").and_then(rewrite_import_line) {
                 out.push_str(&rewritten);
                 out.push('\n');
                 i += consumed;
@@ -326,38 +206,27 @@ fn rewrite_esm_to_cjs(source: &str) -> String {
             i += 1;
             continue;
         }
-        if let Some(rest) = trimmed.strip_prefix("export const ")
-            && let Some(name) = leading_ident(rest)
-        {
-            out.push_str("const ");
-            out.push_str(rest);
-            out.push('\n');
-            exported.push(name.to_string());
-            i += 1;
-            continue;
+        let mut matched_export = false;
+        for (prefix, kw) in [
+            ("export const ", "const "),
+            ("export let ", "let "),
+            ("export function ", "function "),
+        ] {
+            if let Some(rest) = trimmed.strip_prefix(prefix)
+                && let Some(name) = leading_ident(rest)
+            {
+                out.push_str(kw);
+                out.push_str(rest);
+                out.push('\n');
+                exported.push(name.to_string());
+                matched_export = true;
+                break;
+            }
         }
-        if let Some(rest) = trimmed.strip_prefix("export let ")
-            && let Some(name) = leading_ident(rest)
-        {
-            out.push_str("let ");
-            out.push_str(rest);
+        if !matched_export {
+            out.push_str(line);
             out.push('\n');
-            exported.push(name.to_string());
-            i += 1;
-            continue;
         }
-        if let Some(rest) = trimmed.strip_prefix("export function ")
-            && let Some(name) = leading_ident(rest)
-        {
-            out.push_str("function ");
-            out.push_str(rest);
-            out.push('\n');
-            exported.push(name.to_string());
-            i += 1;
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
         i += 1;
     }
     for name in exported {
@@ -368,20 +237,17 @@ fn rewrite_esm_to_cjs(source: &str) -> String {
 
 fn rewrite_import_line(rest: &str) -> Option<String> {
     let (clause, from_part) = rest.split_once(" from ")?;
-    let spec = from_part.trim().trim_end_matches(';').trim();
-    let clause = clause.trim();
+    let (spec, clause) = (from_part.trim().trim_end_matches(';').trim(), clause.trim());
     if let Some(inner) = clause.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
-        // Convert `a as b` to `a: b` for JS destructuring.
         let bindings = inner
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|item| {
-                if let Some((orig, alias)) = item.split_once(" as ") {
-                    format!("{}: {}", orig.trim(), alias.trim())
-                } else {
-                    item.to_string()
-                }
+            .map(|it| {
+                it.split_once(" as ").map_or_else(
+                    || it.to_string(),
+                    |(o, a)| format!("{}: {}", o.trim(), a.trim()),
+                )
             })
             .collect::<Vec<_>>()
             .join(", ");

@@ -1,5 +1,4 @@
-//! Store explicit choices only. Defaults can evolve and a downgrade can
-//! recover its own values. Validation and migration never write on read.
+//! Store explicit addon option choices only; validation never writes on read.
 use super::{Field, Owner, Schema, Target};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -39,8 +38,6 @@ impl Selection {
     fn compatible(f: &Field, s: &Saved) -> bool {
         f.target == s.target && f.control.name() == s.control && f.control.accepts(&s.value)
     }
-    /// Copy compatible local picks only. Removing a local choice reveals
-    /// the saved shared choice. An incompatible upgrade never applies it.
     pub fn overlay(&mut self, local: &Self, schema: &Schema) {
         for f in &schema.fields {
             if let Some(saved) = local.0.get(&f.id).filter(|s| Self::compatible(f, s)) {
@@ -48,15 +45,13 @@ impl Selection {
             }
         }
     }
-
     pub fn values(&self, schema: &Schema) -> BTreeMap<String, Value> {
         schema
             .fields
             .iter()
-            .map(|field| (field.id.clone(), self.get(field)))
+            .map(|f| (f.id.clone(), self.get(f)))
             .collect()
     }
-    /// Changed fields only. An absent override explicitly restores the default.
     pub fn changes(&self, original: &Self, schema: &Schema) -> BTreeMap<String, Option<Value>> {
         schema
             .fields
@@ -95,19 +90,19 @@ struct History {
 
 impl History {
     fn compatible(&self, schema: &Schema) -> Selection {
-        let mut selection = self
+        let mut sel = self
             .versions
             .range(..=schema.version)
             .next_back()
             .map(|(_, s)| s.clone())
             .unwrap_or_default();
-        selection.0.retain(|id, s| {
+        sel.0.retain(|id, s| {
             schema
                 .fields
                 .iter()
                 .any(|f| f.id == *id && Selection::compatible(f, s))
         });
-        selection
+        sel
     }
 }
 
@@ -138,23 +133,23 @@ impl Store {
             Owner::Pack => "packs",
             Owner::Extension => "extensions",
         };
-        let relative = Path::new("addon-options").join(subject).join(format!(
+        let rel = Path::new("addon-options").join(subject).join(format!(
             "{}.json",
             hex::encode(Sha256::digest(id.as_bytes()))
         ));
-        irori_core_io::archive_guard::ensure_no_symlinks(&self.config, &relative)?;
-        Ok(self.config.join(relative))
+        irori_core_io::archive_guard::ensure_no_symlinks(&self.config, &rel)?;
+        Ok(self.config.join(rel))
     }
 
     fn read(&self, path: &Path) -> Result<History> {
         match std::fs::symlink_metadata(path) {
-            Ok(meta) => ensure!(
-                meta.is_file() && meta.len() <= MAX_BYTES,
+            Ok(m) => ensure!(
+                m.is_file() && m.len() <= MAX_BYTES,
                 "options: expected a bounded regular file"
             ),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(History::default()),
             Err(e) => return Err(e.into()),
-        };
+        }
         let file = std::fs::File::open(path)?;
         ensure!(
             file.metadata()?.is_file(),
@@ -180,8 +175,6 @@ impl Store {
         Ok(self.read(&self.path(id)?)?.compatible(schema))
     }
 
-    /// Re-read under the write lock so two open views changing different
-    /// controls cannot clobber each other. None restores the author's default.
     pub fn change(
         &self,
         id: &str,
@@ -192,8 +185,6 @@ impl Store {
         self.change_many(id, schema, [(key, value)])
     }
 
-    /// Apply just the edited fields to the latest profile, with one write.
-    /// A stale draft cannot overwrite an unrelated change in another window.
     pub fn change_many<'a>(
         &self,
         id: &str,

@@ -51,7 +51,7 @@ Active workspace crates: 111. Excluded vendored crates: 10.
 | `crates/addon-options` | `irori-addon-options` | 5 | 1 | Typed data only. Targets are closed, localizable and never paths, calls, permissions or secret inputs. All readers validate before using a schema. |
 | `crates/app-update` | `irori-app-update` | 1 | 4 | Irori's application update checker, package-manager handoff, and staged self-updater. |
 | `crates/engines` | `irori-engines` | 16 | 5 | Engines: the emulators and game engines that play games Irori has no store for (RetroArch and its cores, DuckStation, PPSSPP, Dolphin, ScummVM, DOSBox Staging, …). Wine and Prot... |
-| `crates/extensions` | `irori-extensions` | 7 | 8 | Boot-sentinel safe-mode recovery, declarative UI slot schema/validation, lazy out-of-process supervision of `irori-ext-host`, mediated host capabilities, OS sandbox drivers, con... |
+| `crates/extensions` | `irori-extensions` | 8 | 8 | Boot-sentinel safe-mode recovery, declarative UI slot schema/validation, lazy out-of-process supervision of `irori-ext-host`, mediated host capabilities, OS sandbox drivers, con... |
 | `crates/extras` | `irori-extras` | 22 | 3 | Integrations beyond the stores: desktop/menu/Steam shortcuts, the `irori://` / `heroic://` URL protocol, extra game information from wikis, AreWeAntiCheatYet data, Heroic's know... |
 | `crates/file-achievements` | `irori-file-achievements` | 5 | 3 | Achievements that games keep in their own files: the unlocks Steam API emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and offline copies, local trophy and ac... |
 | `crates/framegen` | `irori-framegen` | 1 | 3 | One-click user-scope installer for Linux Frame Generation Vulkan implicit layers (`afmf-linux`, `lsfg-vk` v2+, and `MAKO Renderer`) from their official release channels. |
@@ -106,7 +106,7 @@ Active workspace crates: 111. Excluded vendored crates: 10.
 | `crates/services-metadata` | `irori-services-metadata` | 1 | 14 | Game metadata enrichment, artwork caching and automatic fill, media playback (trailers, ambient music, YouTube/HLS), ScreenScraper, LaunchBox, IGDB, GameDB, Lutris, Wikipedia, V... |
 | `crates/services-mods` | `irori-services-mods` | 7 | 7 | Mod management, mod store, Nexus download watcher, and Steam Workshop service extensions for [`irori_services::Backend`]. |
 | `crates/services-prefixes` | `irori-services-prefixes` | 7 | 9 | Prefix-first Wine/Proton management service satellite for [`irori_services::Backend`]. |
-| `crates/services-userdata` | `irori-services-userdata` | 5 | 9 | User library data, snapshots, smart categories, search index, play journal, sessions, play status, field rules, backup path remapping, status registry, and multi-account store w... |
+| `crates/services-userdata` | `irori-services-userdata` | 5 | 10 | User library data, snapshots, smart categories, search index, play journal, sessions, play status, field rules, backup path remapping, status registry, and multi-account store w... |
 | `crates/services-web-downloads` | `irori-services-web-downloads` | 1 | 12 | Web direct downloads, BitTorrent (`aria2c`) supervision, cloud debrid resolution, and archive/setup installation services for Irori. |
 
 ## 5a. Shared UI Primitives and Bridges

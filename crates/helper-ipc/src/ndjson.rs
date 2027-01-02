@@ -5,33 +5,23 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
-/// Default maximum byte length for a single NDJSON line (64 KiB).
 pub const DEFAULT_MAX_LINE_BYTES: usize = 64 * 1024;
 
-/// Cancel-safe variant of [`read_ndjson_line`] that accumulates partial bytes
-/// into caller-owned `buf`, making it safe to poll inside `tokio::select!`.
-///
-/// Clears `buf` before returning a complete line or an oversize error.
-/// Returns `Ok(None)` on clean EOF when `buf` is empty.
-pub async fn read_ndjson_line_into<R>(
+pub async fn read_ndjson_line_into<R: AsyncBufRead + Unpin>(
     reader: &mut R,
     buf: &mut Vec<u8>,
     max_bytes: usize,
-) -> Result<Option<String>>
-where
-    R: AsyncBufRead + Unpin,
-{
+) -> Result<Option<String>> {
     loop {
         let available = reader.fill_buf().await.context("reading NDJSON stream")?;
         if available.is_empty() {
             if buf.is_empty() {
                 return Ok(None);
             }
-            let bytes = std::mem::take(buf);
-            let line = String::from_utf8(bytes).context("NDJSON frame is not valid UTF-8")?;
+            let line = String::from_utf8(std::mem::take(buf))
+                .context("NDJSON frame is not valid UTF-8")?;
             return Ok(Some(line.trim_end_matches('\r').to_owned()));
         }
-
         if let Some(pos) = available.iter().position(|&b| b == b'\n') {
             if buf.len().saturating_add(pos) > max_bytes {
                 reader.consume(pos + 1);
@@ -46,10 +36,10 @@ where
             if bytes.last() == Some(&b'\r') {
                 bytes.pop();
             }
-            let line = String::from_utf8(bytes).context("NDJSON frame is not valid UTF-8")?;
-            return Ok(Some(line));
+            return Ok(Some(
+                String::from_utf8(bytes).context("NDJSON frame is not valid UTF-8")?,
+            ));
         }
-
         let chunk_len = available.len();
         if buf.len().saturating_add(chunk_len) > max_bytes {
             reader.consume(chunk_len);
@@ -61,55 +51,41 @@ where
     }
 }
 
-/// Read a single `\n`-delimited UTF-8 line without ever buffering more than
-/// `max_bytes` in memory. Returns `Ok(None)` on clean EOF before any bytes.
-pub async fn read_ndjson_line<R>(reader: &mut R, max_bytes: usize) -> Result<Option<String>>
-where
-    R: AsyncBufRead + Unpin,
-{
-    let mut buf = Vec::new();
-    read_ndjson_line_into(reader, &mut buf, max_bytes).await
+pub async fn read_ndjson_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<String>> {
+    read_ndjson_line_into(reader, &mut Vec::new(), max_bytes).await
 }
 
-/// Cancel-safe variant of [`read_ndjson`] backed by caller-owned `buf`.
-pub async fn read_ndjson_into<R, T>(
+pub async fn read_ndjson_into<R: AsyncBufRead + Unpin, T: DeserializeOwned>(
     reader: &mut R,
     buf: &mut Vec<u8>,
     max_bytes: usize,
-) -> Result<Option<T>>
-where
-    R: AsyncBufRead + Unpin,
-    T: DeserializeOwned,
-{
+) -> Result<Option<T>> {
     loop {
         let Some(line) = read_ndjson_line_into(reader, buf, max_bytes).await? else {
             return Ok(None);
         };
-        if line.trim().is_empty() {
-            continue;
+        if !line.trim().is_empty() {
+            return Ok(Some(
+                serde_json::from_str(&line).context("parsing NDJSON frame")?,
+            ));
         }
-        let value = serde_json::from_str(&line).context("parsing NDJSON frame")?;
-        return Ok(Some(value));
     }
 }
 
-/// Read and deserialize the next non-empty NDJSON value bounded by `max_bytes`.
-/// Returns `Ok(None)` on clean EOF.
-pub async fn read_ndjson<R, T>(reader: &mut R, max_bytes: usize) -> Result<Option<T>>
-where
-    R: AsyncBufRead + Unpin,
-    T: DeserializeOwned,
-{
-    let mut buf = Vec::new();
-    read_ndjson_into(reader, &mut buf, max_bytes).await
+pub async fn read_ndjson<R: AsyncBufRead + Unpin, T: DeserializeOwned>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<T>> {
+    read_ndjson_into(reader, &mut Vec::new(), max_bytes).await
 }
 
-/// Serialize `value` as a single JSON line and flush it to `writer`.
-pub async fn write_ndjson<W, T>(writer: &mut W, value: &T) -> Result<()>
-where
-    W: AsyncWrite + Unpin,
-    T: Serialize,
-{
+pub async fn write_ndjson<W: AsyncWrite + Unpin, T: Serialize>(
+    writer: &mut W,
+    value: &T,
+) -> Result<()> {
     let mut encoded = serde_json::to_vec(value).context("serializing NDJSON frame")?;
     if encoded.contains(&b'\n') {
         bail!("serialized NDJSON frame unexpectedly contained a newline");
@@ -119,12 +95,9 @@ where
         .write_all(&encoded)
         .await
         .context("writing NDJSON frame")?;
-    writer.flush().await.context("flushing NDJSON stream")?;
-    Ok(())
+    writer.flush().await.context("flushing NDJSON stream")
 }
 
-/// Synchronously validate and deserialize a single NDJSON byte slice bounded by
-/// `max_bytes` (also exercised by `fuzz/fuzz_targets/helper_ipc.rs`).
 pub fn parse_ndjson_frame<T: DeserializeOwned>(line: &[u8], max_bytes: usize) -> Result<T> {
     if line.len() > max_bytes {
         bail!("NDJSON frame exceeded maximum size of {max_bytes} bytes");

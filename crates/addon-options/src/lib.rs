@@ -3,8 +3,24 @@
 #![forbid(unsafe_code)]
 
 // Shared wire declaration only. Options cannot change requested or granted access.
+mod data_spec;
+pub use data_spec::{
+    DataScope, DataValueType, MAX_DATA_ENTRY_BYTES, MAX_DECLARED_DATA_KEYS, MAX_GAME_LIST_LEN,
+    PublishedDataKeySpec, validate_data_specs,
+};
+mod extension_schema;
+pub use extension_schema::{
+    ExtensionControl, ExtensionSettingField, ExtensionSettingsSchema, MAX_EXTENSION_FIELDS,
+    MAX_TEXT_SETTING_CHARS, MAX_TRANSLATION_KEYS, MAX_TRANSLATION_LOCALES,
+};
 mod permissions;
-pub use permissions::ExtensionPermissions;
+pub use permissions::{
+    AuthPermissions, BackgroundPermissions, ExtensionPermissions, FileAccess, FileGrantTarget,
+    FilePickKind, FilePickPermission, FilesPermissions, ImagesPermissions, LaunchPermissions,
+    LibraryReadScope, LibraryWriteScope, MAX_BACKGROUND_PLAYING_SECS, MAX_NETWORK_RATE_PER_SEC,
+    MIN_BACKGROUND_EVERY_SECS, MIN_BACKGROUND_PLAYING_SECS, NetworkPermissions,
+    PeerExtensionsPermissions, TlsPolicy, UiPermissions,
+};
 mod store;
 pub use store::{Selection, Store};
 
@@ -79,7 +95,7 @@ impl Label {
             }
         }
     }
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         let valid = |s: &str| {
             !s.trim().is_empty()
                 && s.chars().count() <= 80

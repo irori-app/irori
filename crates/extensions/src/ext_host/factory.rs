@@ -1,5 +1,4 @@
-//! Process spawning and teardown for `irori-ext-host` workers using the OS
-//! sandbox driver (`crate::sandbox`).
+//! Process spawning and teardown for `irori-ext-host` workers.
 
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -55,10 +54,10 @@ impl ProcessWorkerFactory {
             return Ok(p.clone());
         }
         let exe = std::env::current_exe().context("locate current executable")?;
-        let dir = exe
+        Ok(exe
             .parent()
-            .context("current executable has no parent directory")?;
-        Ok(dir.join(super::EXT_HOST_BIN_NAME))
+            .context("current executable has no parent directory")?
+            .join(super::EXT_HOST_BIN_NAME))
     }
 }
 
@@ -67,8 +66,7 @@ impl WorkerFactory for ProcessWorkerFactory {
         Some(self.health.clone())
     }
     fn spawn(&self, _key: &WorkerKey) -> WorkerSpawnFuture {
-        let bin_res = self.resolve_binary();
-        let health = self.health.clone();
+        let (bin_res, health) = (self.resolve_binary(), self.health.clone());
         Box::pin(async move { health.start(bin_res, false).await })
     }
 }
@@ -94,10 +92,7 @@ pub(crate) async fn spawn_worker_for_probe(
         {
             Ok(_) => return Ok((worker, "os_wrapper")),
             Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    "OS sandbox wrapper failed startup handshake for irori-ext-host; falling back to process_hardening"
-                );
+                tracing::warn!(error = %err, "OS sandbox wrapper failed handshake; falling back to process_hardening");
                 worker.client.close();
                 if let Some(child) = worker.child {
                     shutdown_sandboxed_process(child).await;
@@ -119,7 +114,7 @@ pub(crate) async fn spawn_worker_for_probe(
 }
 
 fn attach_rpc_pipes(mut proc: SandboxedProcess) -> Result<SpawnedWorker> {
-    match &mut proc {
+    let (client, incoming) = match &mut proc {
         SandboxedProcess::Tokio(child) => {
             let stdin = child.stdin.take().context("extension host missing stdin")?;
             let stdout = child
@@ -129,12 +124,7 @@ fn attach_rpc_pipes(mut proc: SandboxedProcess) -> Result<SpawnedWorker> {
             if let Some(stderr) = child.stderr.take() {
                 spawn_stderr_drain(stderr);
             }
-            let (client, incoming) = RpcEndpoint::spawn(stdout, stdin, RpcTransportConfig::host());
-            Ok(SpawnedWorker {
-                client,
-                incoming,
-                child: Some(proc),
-            })
+            RpcEndpoint::spawn(stdout, stdin, RpcTransportConfig::host())
         }
         #[cfg(windows)]
         SandboxedProcess::WindowsRestricted(worker) => {
@@ -153,14 +143,14 @@ fn attach_rpc_pipes(mut proc: SandboxedProcess) -> Result<SpawnedWorker> {
             if let Some(stderr) = worker.stderr.take() {
                 spawn_stderr_drain(tokio::fs::File::from_std(stderr));
             }
-            let (client, incoming) = RpcEndpoint::spawn(stdout, stdin, RpcTransportConfig::host());
-            Ok(SpawnedWorker {
-                client,
-                incoming,
-                child: Some(proc),
-            })
+            RpcEndpoint::spawn(stdout, stdin, RpcTransportConfig::host())
         }
-    }
+    };
+    Ok(SpawnedWorker {
+        client,
+        incoming,
+        child: Some(proc),
+    })
 }
 
 fn spawn_stderr_drain<R: tokio::io::AsyncRead + Unpin + Send + 'static>(stderr: R) {
