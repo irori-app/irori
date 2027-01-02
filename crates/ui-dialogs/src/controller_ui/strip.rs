@@ -188,7 +188,7 @@ pub struct ControllerStripSpec {
 
 pub type RefreshCallback = std::rc::Rc<dyn Fn(&mut App)>;
 
-fn slot_label(ix: usize) -> SharedString {
+pub fn slot_label(ix: usize) -> SharedString {
     t_args(
         "settings.controllers.player_slot",
         &[("index", &(ix + 1).to_string())],
@@ -243,6 +243,35 @@ pub fn render_controller_strip(
     controllers: &[ControllerInfo],
     spec: ControllerStripSpec,
     on_refresh: Option<RefreshCallback>,
+    cx: &App,
+) -> AnyElement {
+    render_strip(controllers, spec, on_refresh, false, cx)
+}
+
+/// In the Devices grid, each card already owns selection, name and battery.
+pub fn render_grid_toolbar(
+    controllers: &[ControllerInfo],
+    refresh: RefreshCallback,
+    cx: &App,
+) -> AnyElement {
+    render_strip(
+        controllers,
+        ControllerStripSpec {
+            id_prefix: "overview-controllers",
+            extra_action: None,
+            footer: None,
+        },
+        Some(refresh),
+        true,
+        cx,
+    )
+}
+
+fn render_strip(
+    controllers: &[ControllerInfo],
+    spec: ControllerStripSpec,
+    on_refresh: Option<RefreshCallback>,
+    grid: bool,
     cx: &App,
 ) -> AnyElement {
     let (c, strong, prefix) = (UiColors::of(cx), hairline_strong(cx), spec.id_prefix);
@@ -315,25 +344,30 @@ pub fn render_controller_strip(
                 .min_w(rems(12.0))
                 .gap_2()
                 .debug_selector(|| "overview-status-text".into())
-                .child(dot(0.5, c.success))
-                .child(neutral_pill_tag(slot_label(slot_ix), cx))
-                .child(
-                    div()
-                        .min_w_0()
-                        .max_w(rems(20.0))
-                        .truncate()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(c.fg)
-                        .child(pad.name.clone()),
-                )
-                .child(neutral_pill_tag(kind_text(pad.kind), cx))
-                .children(render_connection_badge(
-                    ElementId::Name(format!("{prefix}-conn").into()),
-                    pad.connection,
-                    cx,
-                ))
-                .children(battery_el)
+                .when(grid, |el| {
+                    el.child(txt_xs(t("settings.field.panel_button_map.label"), c.muted))
+                })
+                .when(!grid, |el| {
+                    el.child(dot(0.5, c.success))
+                        .child(neutral_pill_tag(slot_label(slot_ix), cx))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .max_w(rems(20.0))
+                                .truncate()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(c.fg)
+                                .child(pad.name.clone()),
+                        )
+                        .child(neutral_pill_tag(kind_text(pad.kind), cx))
+                        .children(render_connection_badge(
+                            ElementId::Name(format!("{prefix}-conn").into()),
+                            pad.connection,
+                            cx,
+                        ))
+                        .children(battery_el)
+                })
                 .children(calibrated.then(|| {
                     semantic_pill_tag(t("settings.controllers.calibrated"), c.primary, cx)
                 }))
@@ -379,7 +413,7 @@ pub fn render_controller_strip(
             .into_any_element()
     };
 
-    let selector_row = (controllers.len() > 1).then(|| {
+    let selector_row = (!grid && controllers.len() > 1).then(|| {
         let active_ix = active.map_or(0, |(ix, _)| ix);
         let count_tag = semantic_pill_tag(
             t_args(
@@ -406,6 +440,9 @@ pub fn render_controller_strip(
             .into_any_element()
     });
 
+    if grid && active.is_some() {
+        return main_row;
+    }
     SectionCard::new()
         .opt_row(selector_row)
         .row(main_row)

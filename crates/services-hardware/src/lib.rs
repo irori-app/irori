@@ -17,6 +17,7 @@ pub mod now_playing;
 pub mod sc_controller;
 pub mod screenshots;
 pub mod text_inject;
+pub mod universal;
 pub mod wifi;
 pub mod windows_sandbox;
 

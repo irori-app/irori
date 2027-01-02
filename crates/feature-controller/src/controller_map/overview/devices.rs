@@ -42,15 +42,13 @@ impl ButtonMapPanel {
         prefs: &ControllerPrefs,
         shown: ControllerKind,
         available: (f32, f32),
-        strip: AnyElement,
+        (pads, strip): (&[ControllerInfo], AnyElement),
         controls: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
-        let (width, height) = available;
-        let wide = width >= 55.;
-        let span = if wide { (width - 1.) / 2. } else { width };
-        let preview = self.render_device_preview(prefs, shown, (span, height), cx);
+        let wide = available.0 >= 55.;
+        let preview = self.render_device_preview(prefs, shown, available, pads, cx);
         let buttons = panel_card(cx)
             .child(
                 row_between()
@@ -178,12 +176,13 @@ impl ButtonMapPanel {
             .track_focus(&self.focus)
             .gap_3()
             .child(strip)
+            .child(preview)
             .child(
                 col()
                     .gap_3()
                     .when(wide, |d| d.flex_row().items_start())
-                    .child(pane().child(preview).child(buttons))
-                    .child(pane().child(nav).child(profiles)),
+                    .child(pane().child(buttons).child(profiles))
+                    .child(pane().child(nav)),
             )
             .into_any_element()
     }

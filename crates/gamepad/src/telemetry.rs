@@ -140,6 +140,21 @@ impl Default for LivePadSnapshot {
 }
 
 impl LivePadSnapshot {
+    /// Normalized travel for triggers, or a binary level on digital-only pads.
+    /// Keep the measured travel when a controller reports both signals.
+    pub fn button_level(&self, button: PadButton) -> f32 {
+        let travel = match button {
+            PadButton::LeftTrigger => self.left_trigger,
+            PadButton::RightTrigger => self.right_trigger,
+            _ => 0.,
+        };
+        if travel == 0. && self.is_pressed(button) {
+            1.
+        } else {
+            travel.clamp(0., 1.)
+        }
+    }
+
     /// Whether `button` is currently held down in this snapshot.
     pub fn is_pressed(&self, button: PadButton) -> bool {
         (self.pressed_mask & button_bit(button)) != 0
@@ -162,6 +177,7 @@ pub enum RumblePattern {
 /// One-shot rumble pulse request sent from GPUI to the `gilrs` reader thread.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RumbleCommand {
+    pub(crate) reader_id: Option<usize>,
     /// Heavy low-frequency motor strength (`0.0..=1.0`, left grip).
     pub strong: f32,
     /// Light high-frequency motor strength (`0.0..=1.0`, right grip).
@@ -173,6 +189,12 @@ pub struct RumbleCommand {
 }
 
 impl RumbleCommand {
+    /// Address the selected hardware even if a different pad moved last.
+    pub fn for_controller(mut self, pad: &super::ControllerInfo) -> Self {
+        self.reader_id = pad.reader_id;
+        self
+    }
+
     pub fn new(strong: f32, weak: f32, duration: Duration) -> Self {
         Self::with_pattern(strong, weak, duration, RumblePattern::Steady)
     }
@@ -184,6 +206,7 @@ impl RumbleCommand {
         pattern: RumblePattern,
     ) -> Self {
         Self {
+            reader_id: None,
             strong: strong.clamp(0.0, 1.0),
             weak: weak.clamp(0.0, 1.0),
             duration_ms: (duration.as_millis() as u32).clamp(100, 1500),
@@ -194,6 +217,7 @@ impl RumbleCommand {
     /// Immediately stop any active vibration on the controller.
     pub fn stop() -> Self {
         Self {
+            reader_id: None,
             strong: 0.0,
             weak: 0.0,
             duration_ms: 0,
@@ -209,6 +233,7 @@ pub struct TelemetryBridge {
     active_listeners: AtomicUsize,
     reset_epoch: AtomicU64,
     latest: Mutex<LivePadSnapshot>,
+    devices: Mutex<Vec<(usize, LivePadSnapshot)>>,
     pending_rumble: Mutex<Option<RumbleCommand>>,
     waker: Mutex<Option<gilrs::Waker>>,
 }
@@ -244,6 +269,8 @@ impl TelemetryBridge {
             latest.right_sectors = [0.0; CIRCULARITY_SECTORS];
             latest.reset_epoch = next;
         }
+        // The previous session may have ended while a key was still held.
+        self.devices.lock().clear();
         self.wake_reader();
         next
     }
@@ -258,6 +285,31 @@ impl TelemetryBridge {
 
     pub fn latest(&self) -> LivePadSnapshot {
         self.latest.lock().clone()
+    }
+
+    pub(crate) fn publish_devices(&self, devices: impl Iterator<Item = (usize, LivePadSnapshot)>) {
+        let mut slots = self.devices.lock();
+        slots.clear();
+        slots.extend(devices);
+    }
+
+    /// Lookup by live hardware slot, never by model name or shared profile.
+    pub fn for_controller(&self, pad: &super::ControllerInfo) -> Option<LivePadSnapshot> {
+        let Some(id) = pad.reader_id else {
+            // A provider without a gilrs handle has only a primary snapshot.
+            let snap = self.latest();
+            return (snap.identity == pad.identity()).then_some(snap);
+        };
+        self.devices
+            .lock()
+            .iter()
+            .find(|(slot, sample)| {
+                *slot == id
+                    && sample.identity.vendor == pad.vendor
+                    && sample.identity.product == pad.product
+                    && sample.identity.name == pad.name
+            })
+            .map(|(_, sample)| sample.clone())
     }
 
     pub fn queue_rumble(&self, cmd: RumbleCommand) {
@@ -359,6 +411,30 @@ mod tests {
             (480..=520).contains(&after_idle),
             "idle gap must not distort rate, got {after_idle}"
         );
+    }
+
+    #[test]
+    fn identical_models_have_distinct_inputs_and_vibration_targets() {
+        let bridge = TelemetryBridge::default();
+        let mut pad = crate::ControllerInfo::new("Pro", ControllerKind::Nintendo, None, None);
+        let sample = |mask| LivePadSnapshot {
+            identity: pad.identity(),
+            pressed_mask: mask,
+            ..Default::default()
+        };
+        bridge.publish_devices([(2, sample(1)), (7, sample(4))].into_iter());
+        pad.reader_id = Some(7);
+        assert_eq!(bridge.for_controller(&pad).unwrap().pressed_mask, 4);
+        assert_eq!(
+            RumbleCommand::stop().for_controller(&pad).reader_id,
+            Some(7)
+        );
+        let second = pad.clone();
+        pad.reader_id = Some(2);
+        assert!(!pad.same_device(&second));
+        assert_eq!(bridge.for_controller(&pad).unwrap().pressed_mask, 1);
+        bridge.request_reset();
+        assert!(bridge.for_controller(&pad).is_none());
     }
 
     #[test]

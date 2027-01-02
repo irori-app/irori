@@ -859,6 +859,8 @@ fn compatibility_and_launch_keep_their_registered_controls() {
         "iroriSessionTrackProcess",
         "iroriSessionTrackFolder",
         "language",
+        "iroriControllerBackend",
+        "iroriUniversalProfile",
         "iroriControllerProfile",
         "iroriScControllerProfile",
         "iroriVirtualXboxPad",

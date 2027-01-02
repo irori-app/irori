@@ -603,10 +603,10 @@ fn devices_overview_exposes_profile_shortcut_and_keyboard_list(cx: &mut TestAppC
         "open-big-screen-settings",
         "device-profiles",
         "device-buttons-toggle",
-        "device-test",
     ] {
         assert!(vcx.debug_bounds(id).is_some(), "missing {id}");
     }
+    assert!(vcx.debug_bounds("device-test").is_none());
     let hit = vcx
         .debug_bounds("device-buttons-toggle")
         .expect("toggle")

@@ -78,6 +78,8 @@ pub fn setting_key_label(key: &str) -> String {
         "beforeLaunchScriptPath" => t("ui.settings_transfer.key.before_launch_script").into(),
         "iroriBeforeLaunchScriptAlongside" => t("ui.settings_transfer.key.script_alongside").into(),
         "afterLaunchScriptPath" => t("ui.settings_transfer.key.after_launch_script").into(),
+        "iroriUniversalProfile" => t("settings.controller_map.universal.profile").into(),
+        "iroriControllerBackend" => t("settings.controller_map.universal.backend").into(),
         "iroriControllerProfile" => t("ui.settings_transfer.key.controller_profile").into(),
         "iroriRetinaMode" => t("ui.settings_transfer.key.retina_mode").into(),
         "iroriRosetta" => "Rosetta".into(),

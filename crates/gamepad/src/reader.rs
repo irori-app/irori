@@ -9,6 +9,7 @@ mod events;
 #[cfg(target_os = "linux")]
 mod guide;
 mod probe;
+mod samples;
 #[cfg(target_os = "linux")]
 pub(crate) mod steam;
 mod trigger;
@@ -489,10 +490,13 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
             reader.live_reset_epoch = reset_epoch;
             reader.clear_telemetry_peaks();
             if telemetry_active {
+                if let Some(id) = reader.live_pad_id {
+                    reader.sync_live_snapshot_from_pad(id, &gilrs);
+                }
                 reader.live_snap.left_sectors = reader.left_sectors;
                 reader.live_snap.right_sectors = reader.right_sectors;
                 reader.live_snap.reset_epoch = reset_epoch;
-                reader.flush_telemetry(now);
+                reader.flush_telemetry(now, &gilrs);
             }
         }
         if telemetry_active {
@@ -511,13 +515,13 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
                     })
                 {
                     reader.sync_live_snapshot_from_pad(id, &gilrs);
-                    reader.flush_telemetry(now);
+                    reader.flush_telemetry(now, &gilrs);
                 }
             }
             if reader.live_dirty
                 && now.duration_since(reader.last_telemetry_sent) >= TELEMETRY_INTERVAL
             {
-                reader.flush_telemetry(now);
+                reader.flush_telemetry(now, &gilrs);
             }
         }
         reader.telemetry_was_active = telemetry_active;
@@ -767,6 +771,9 @@ impl Reader {
         if self.held.is_empty() {
             self.repeater.reset();
         }
+        // A new device list needs a fresh baseline even if every stick is idle.
+        self.shared.telemetry.publish_devices(std::iter::empty());
+        self.telemetry_was_active = false;
         self.publish_controllers(gilrs);
     }
 

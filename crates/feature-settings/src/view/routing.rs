@@ -354,8 +354,7 @@ impl SettingsView {
             (idx + len - 1) % len
         };
         if let Some(tab) = tabs.get(next) {
-            self.apply_subtab_id(self.section, tab.id, window, cx);
-            self.open(self.section, false, window, cx);
+            self.set_subtab(tab.id, window, cx);
         }
     }
 }

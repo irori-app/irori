@@ -54,6 +54,7 @@ USER_INSTALLED = {
 }
 # Windows and macOS system programs.
 OTHER_OS = {
+    "ojd",
     "cmd",
     "cmd.exe",
     "open",

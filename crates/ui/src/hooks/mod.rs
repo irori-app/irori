@@ -200,6 +200,7 @@ pub struct Hooks {
     pub controllers_panel: Option<ViewFn>,
     pub steam_guide_overlay_panel: Option<ViewFn>,
     pub button_map_panel: Option<ButtonMapPanelFn>,
+    pub controller_studio: Option<GameFn>,
     pub controller_test_panel: Option<ControllerTestPanelFn>,
     pub replay_panel: Option<ReplayPanelFn>,
     pub optiscaler_panel: Option<OptiscalerPanelFn>,

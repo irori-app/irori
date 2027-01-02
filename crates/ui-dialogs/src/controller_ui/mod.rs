@@ -2,6 +2,7 @@
 //! overlay shortcut controls used by `feature-settings` (`overlay*`) and
 //! `feature-controller`.
 
+pub mod osk;
 pub mod overlay_shortcuts;
 pub mod strip;
 
@@ -200,4 +201,100 @@ pub fn render_text_keycap(label: impl Into<SharedString>, cx: &App) -> AnyElemen
         .px_1p5()
         .font_semibold()
         .into_any_element()
+}
+
+pub fn controller_modes() -> Vec<(String, gpui_kit::SharedString)> {
+    use irori_ui::i18n::t;
+    let external = if cfg!(windows) {
+        "PadForge"
+    } else if cfg!(target_os = "macos") {
+        "OpenJoystickDriver (beta)"
+    } else {
+        "InputPlumber"
+    };
+    vec![
+        ("native".into(), "Irori".into()),
+        ("auto".into(), t("settings.controller_map.automatic")),
+        ("external".into(), external.into()),
+        ("off".into(), t("settings.preview.off")),
+    ]
+}
+
+/// Keep names and eligibility consistent across global and game settings.
+pub fn layout_choices(
+    prefs: &irori_settings_schema::controller_prefs::universal::Preferences,
+    include_preview: bool,
+) -> Vec<(String, SharedString)> {
+    use irori_settings_schema::controller_prefs::universal::{DESK, Layout, SWAP};
+    use irori_ui::i18n::t;
+    let mut rows = vec![
+        (SWAP.to_owned(), t("settings.controller_map.universal.swap")),
+        (
+            DESK.to_owned(),
+            t("settings.controller_map.universal.keyboard"),
+        ),
+    ];
+    rows.extend(prefs.profiles.iter().filter_map(|raw| {
+        let layout = if include_preview {
+            Layout::preview(raw)
+        } else {
+            Layout::decode(raw)
+        }?;
+        Some((layout.id, layout.name.into()))
+    }));
+    rows
+}
+
+/// The first item always inherits the matching global option. The native
+/// fallback has a distinct off value that must survive upgrades.
+pub fn controller_choices(prefs: &ControllerPrefs, path: &str) -> Vec<(String, SharedString)> {
+    use irori_settings_schema::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
+    use irori_ui::i18n::{t, t_args};
+    let universal = &prefs.universal;
+    let (mut values, global) = match path {
+        "iroriControllerBackend" => (
+            controller_modes(),
+            if universal.mode.is_empty() {
+                "native"
+            } else {
+                universal.mode.as_str()
+            },
+        ),
+        "iroriUniversalProfile" => (layout_choices(universal, false), universal.active.as_str()),
+        _ => {
+            let mut rows = vec![
+                (
+                    GAME_PROFILE_OFF.to_owned(),
+                    t("settings.field.controller_profile.off"),
+                ),
+                (
+                    DEFAULT_GAME_PROFILE_ID.to_owned(),
+                    t("settings.controller_map.games.profile_default"),
+                ),
+            ];
+            rows.extend(
+                prefs
+                    .game_profiles
+                    .iter()
+                    .map(|p| (p.id.clone(), p.name.clone().into())),
+            );
+            (rows, prefs.active_game_profile_id())
+        }
+    };
+    let inherited = if path == "iroriControllerProfile" && !prefs.game_remap_enabled {
+        t("settings.field.controller_profile.follow_global_off")
+    } else {
+        values
+            .iter()
+            .find(|(id, _)| id == global)
+            .map(|(_, s)| {
+                t_args(
+                    "settings.field.controller_profile.follow_global_active",
+                    &[("profile", s.as_ref())],
+                )
+            })
+            .unwrap_or_else(|| t("settings.field.controller_profile.follow_global"))
+    };
+    values.insert(0, (String::new(), inherited));
+    values
 }

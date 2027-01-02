@@ -20,6 +20,7 @@ use irori_core::GameId;
 use irori_ui::hooks::{ButtonMapMode, ControllerTestHandle};
 
 pub use controller_map::ButtonMapPanel;
+pub use controller_map::studio::open_game_studio;
 pub use controllers::ControllersPanel;
 pub use i18n::CATALOGS;
 pub use replay::ReplayPanel;
@@ -57,7 +58,10 @@ pub fn controller_test_panel_handle(window: &mut Window, cx: &mut App) -> Contro
     ControllerTestHandle {
         view,
         set_telemetry_active: Rc::new(move |active, cx| {
-            entity.update(cx, |p, cx| p.set_telemetry_active(active, cx));
+            // Visibility can end a session, but only the user starts input capture.
+            if !active {
+                entity.update(cx, |p, cx| p.set_telemetry_active(false, cx));
+            }
         }),
     }
 }

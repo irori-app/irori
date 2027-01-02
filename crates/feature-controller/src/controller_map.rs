@@ -7,17 +7,19 @@ mod profiles;
 mod stage;
 #[cfg(feature = "steam-controller")]
 mod steam_controller;
+pub(crate) mod studio;
 #[cfg(test)]
 mod tests;
+mod universal;
 pub mod wizard;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -34,9 +36,7 @@ use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
 use irori_ui::gamepad::drawing::{Colours, Part, Shape};
-use irori_ui::gamepad::{
-    self, ControllerKind, GamepadInput, PadButton, RumbleCommand, RumblePattern,
-};
+use irori_ui::gamepad::{self, ControllerKind, GamepadInput, PadButton};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, group_panel};
 use irori_ui::theme::UiColors;
@@ -195,7 +195,13 @@ pub(super) fn menu_choice(
 pub(super) fn notify_refresh(cx: &Context<ButtonMapPanel>) -> RefreshCallback {
     let this = cx.entity().downgrade();
     std::rc::Rc::new(move |cx: &mut App| {
-        let _ = this.update(cx, |_, cx| cx.notify());
+        this.update(cx, |this, cx| {
+            if this.mode == PanelMode::Games {
+                this.discover(cx)
+            }
+            cx.notify()
+        })
+        .ok();
     })
 }
 
@@ -203,6 +209,7 @@ pub(super) fn studio_svg_colours(cx: &App) -> Colours {
     let c = UiColors::of(cx);
     let body = c.secondary.blend(c.fg.opacity(0.095));
     Colours {
+        light: !cx.theme().mode.is_dark(),
         body: hex(body),
         outline: hex(c.border.blend(c.fg.opacity(0.24))),
         part: hex(c.muted_bg.blend(c.fg.opacity(0.055))),
@@ -360,6 +367,8 @@ pub(super) enum ProfileNameMode {
 
 pub struct ButtonMapPanel {
     pub(super) mode: PanelMode,
+    universal: universal::Controls,
+    studio: Option<Box<studio::Studio>>,
     navigation_only: bool,
     devices_only: bool,
     hovered_shortcut: Option<HoveredShortcut>,
@@ -368,7 +377,6 @@ pub struct ButtonMapPanel {
     button_list_open: bool,
     pub(super) editing_nav_input: Option<GamepadInput>,
     pub(super) editing_game_btn: Option<PadButton>,
-    pub(super) overview_rumble_until: Option<Instant>,
     pub(super) deleting_profile: bool,
     pub(super) profile_usage_for: Option<String>,
     pub(super) profile_usage_games: Vec<(irori_core::GameId, String)>,
@@ -377,7 +385,8 @@ pub struct ButtonMapPanel {
     pub(super) steam_bar_open: bool,
     pub(super) has_mangohud_bin: bool,
     pub(super) uinput_status: gamepad::UinputStatus,
-    pub(super) base_svgs: HashMap<(Shape, Colours), Arc<Image>>,
+    live_sheets: HashMap<Shape, (Hsla, Hsla, Arc<Image>)>,
+    pub(super) base_svgs: HashMap<(Shape, Colours, bool), Arc<Image>>,
     pub(super) window_handle: gpui_kit::AnyWindowHandle,
     calibrate: CalibrateState,
     telemetry_active: bool,
@@ -427,18 +436,32 @@ impl ButtonMapPanel {
                 .placeholder(t("settings.controller_map.games.profile_name_placeholder"))
         });
         let mut subscriptions = vec![
-            cx.observe(&settings, |_, _, cx| cx.notify()),
-            cx.observe(&selected, |this, _, cx| {
-                this.preview_button = None;
+            cx.observe(&settings, |panel, model, cx| {
+                if let Some(s) = &mut panel.studio {
+                    s.refresh_map(&model.read(cx).app.controller);
+                }
                 cx.notify()
             }),
-            cx.on_focus_out(&focus, window, |this, _, _, cx| this.stop_editing(cx)),
+            cx.observe(&selected, |this, _, cx| {
+                this.preview_button = None;
+                this.calibrate.reset_measurements();
+                cx.notify()
+            }),
+            cx.on_focus_out(&focus, window, |this, _, _, cx| {
+                if let Some(s) = &mut this.studio {
+                    s.cancel_trial();
+                }
+                this.stop_editing(cx);
+            }),
             cx.on_focus_lost(window, |this, _, cx| this.pause_active_session(cx)),
             cx.observe_window_activation(window, |this, w, cx| {
                 if !w.is_window_active() {
                     this.pause_active_session(cx);
-                } else if this.mode == PanelMode::Test && this.telemetry_active {
-                    this.acquire_calibration_guards(cx);
+                } else if this.studio.is_some() && w.has_active_dialog(cx) {
+                    this.capture_studio(w, cx);
+                }
+                if this.devices_only {
+                    cx.notify();
                 }
             }),
             cx.subscribe_in(
@@ -452,9 +475,21 @@ impl ButtonMapPanel {
             ),
         ];
         if let Some(model) = gamepad::model(cx) {
-            subscriptions.push(cx.observe(&model, |this, model, cx| {
+            subscriptions.push(cx.observe_in(&model, window, |this, model, w, cx| {
+                if let Some(studio) = &mut this.studio {
+                    let live = model.read(cx).telemetry().clone();
+                    if studio.on_snapshot(&live, w, cx) {
+                        cx.notify();
+                    }
+                    return;
+                }
                 if this.mode == PanelMode::Test && this.telemetry_active {
-                    this.calibrate.absorb(model.read(cx).telemetry());
+                    if let Some(pad) = active_controller(cx) {
+                        this.calibrate.track_device(&pad);
+                        this.calibrate.absorb(&Self::device_sample(&pad, cx));
+                    } else {
+                        this.set_telemetry_active(false, cx);
+                    }
                 }
                 cx.notify();
             }));
@@ -492,6 +527,9 @@ impl ButtonMapPanel {
         }
         let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| {
+            for (_, (_, _, img)) in this.live_sheets.drain() {
+                irori_ui::art::drop_image_asset_in(img, window_handle, cx);
+            }
             for (_, img) in this.base_svgs.drain() {
                 irori_ui::art::drop_image_asset_in(img, window_handle, cx);
             }
@@ -499,6 +537,8 @@ impl ButtonMapPanel {
         .detach();
         Self {
             mode,
+            studio: None,
+            universal: universal::Controls::new(mode == PanelMode::Games, window, cx),
             navigation_only: false,
             devices_only: false,
             hovered_shortcut: None,
@@ -507,7 +547,6 @@ impl ButtonMapPanel {
             button_list_open: false,
             editing_nav_input: None,
             editing_game_btn: None,
-            overview_rumble_until: None,
             deleting_profile: false,
             profile_usage_for: None,
             profile_usage_games: Vec::new(),
@@ -516,6 +555,7 @@ impl ButtonMapPanel {
             steam_bar_open: false,
             has_mangohud_bin,
             uinput_status: backend(cx).uinput_status(),
+            live_sheets: HashMap::new(),
             base_svgs: HashMap::with_capacity(6),
             window_handle,
             calibrate: CalibrateState::default(),
@@ -530,35 +570,9 @@ impl ButtonMapPanel {
     }
 
     fn pause_active_session(&mut self, cx: &mut Context<Self>) {
+        self.release_studio();
         self.stop_editing(cx);
-        self.release_calibration_guards();
-    }
-
-    pub fn set_telemetry_active(&mut self, active: bool, cx: &mut Context<Self>) {
-        if self.telemetry_active == active {
-            return;
-        }
-        self.telemetry_active = active;
-        if active && self.mode == PanelMode::Test {
-            self.acquire_calibration_guards(cx);
-        } else {
-            self.release_calibration_guards();
-        }
-        cx.notify();
-    }
-
-    fn acquire_calibration_guards(&mut self, cx: &mut Context<Self>) {
-        if self.telemetry_guard.is_none() {
-            self.telemetry_guard = gamepad::start_telemetry(cx);
-        }
-        if self.cal_capture.is_none() {
-            self.cal_capture = Some(gamepad::capture_buttons_raw(cx, |_, _, _, _| {}));
-        }
-    }
-
-    fn release_calibration_guards(&mut self) {
-        self.telemetry_guard = None;
-        self.cal_capture = None;
+        self.set_telemetry_active(false, cx);
     }
 
     fn begin_button_capture(
@@ -599,34 +613,6 @@ impl ButtonMapPanel {
                 this.capture = None;
             }
         });
-    }
-
-    pub(super) fn trigger_overview_rumble(&mut self, cx: &mut Context<Self>) {
-        let dur = Duration::from_millis(450);
-        gamepad::trigger_rumble(
-            RumbleCommand::with_pattern(0.85, 0.85, dur, RumblePattern::Steady),
-            cx,
-        );
-        self.overview_rumble_until = Some(Instant::now() + dur);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(dur).await;
-            let _ = this.update(cx, |this, cx| {
-                if this
-                    .overview_rumble_until
-                    .is_some_and(|u| Instant::now() >= u)
-                {
-                    this.overview_rumble_until = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn is_overview_rumbling(&self) -> bool {
-        self.overview_rumble_until
-            .is_some_and(|u| Instant::now() < u)
     }
 
     pub(super) fn start_editing_game(
@@ -681,11 +667,14 @@ impl ButtonMapPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if (self.editing_game_btn.is_some() || self.editing_nav_input.is_some())
+        if (self.editing_game_btn.is_some()
+            || self.editing_nav_input.is_some()
+            || self.telemetry_active)
             && event.keystroke.key.eq_ignore_ascii_case("escape")
             && !event.keystroke.modifiers.modified()
         {
             cx.stop_propagation();
+            self.set_telemetry_active(false, cx);
             self.stop_editing(cx);
         }
     }
@@ -717,60 +706,56 @@ impl ButtonMapPanel {
 
 impl Render for ButtonMapPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.studio.is_some() {
+            return self.render_studio(window, cx);
+        }
         if self.mode == PanelMode::Overview {
+            // Frame-owned state drops on tab changes even when Settings caches the view.
+            // Only the explicit Test session captures navigation.
+            if self.devices_only
+                && window.is_window_active()
+                && gamepad::model(cx).is_some_and(|m| !m.read(cx).controllers().is_empty())
+            {
+                window.use_state(cx, |_, cx| gamepad::start_telemetry(cx));
+            }
             return self.render_overview(window, cx);
         }
         let prefs = Self::prefs(cx);
         let shown = ButtonMap::from_prefs(&prefs).display_kind(Self::actual_kind(cx));
-        let live = gamepad::model(cx)
-            .map(|m| m.read(cx).telemetry().clone())
-            .unwrap_or_default();
         let (controllers, selected_pad) = (connected_controllers(cx), active_controller(cx));
+        let live = if self.mode == PanelMode::Test {
+            selected_pad
+                .as_ref()
+                .filter(|_| self.telemetry_active)
+                .map(|pad| Self::device_sample(pad, cx))
+                .unwrap_or_default()
+        } else {
+            gamepad::model(cx)
+                .map(|m| m.read(cx).telemetry().clone())
+                .unwrap_or_default()
+        };
         let pad = Self::active_game_pad(shown, cx);
-        let is_games = self.mode == PanelMode::Games;
-        if is_games {
-            self.ensure_profile_usage_loaded(prefs.active_game_profile_id(), cx);
-        }
-
-        let games_strip = is_games.then(|| {
-            let spec = ControllerStripSpec {
-                id_prefix: "games-controllers",
-                extra_action: None,
-                footer: None,
-            };
-            render_controller_strip(&controllers, spec, Some(notify_refresh(cx)), cx)
-        });
-        let games_toolbar = is_games.then(|| self.render_games_toolbar(&prefs, &pad, cx));
-        let games_extras = self.render_games_extras(is_games, &prefs, cx);
-        let steam_card = (is_games
-            && prefs.profile_has_remaps(
-                prefs.active_game_profile_id(),
-                &pad.identity().profile_key(),
-            ))
-        .then(|| self.render_steam_launch_card(&prefs, &pad, cx));
-        let hero_stage = self.render_hero_stage(
-            stage::HeroStageCtx {
-                prefs: &prefs,
-                pad: &pad,
-                selected_pad,
-                shown,
-                live: &live,
-            },
-            window,
-            cx,
-        );
+        let stage = stage::HeroStageCtx {
+            prefs: &prefs,
+            pad: &pad,
+            selected_pad,
+            shown,
+            live: &live,
+        };
+        let content = if self.mode == PanelMode::Games {
+            self.render_games_panel(stage, &controllers, window, cx)
+        } else {
+            self.render_hero_stage(stage, window, cx)
+        };
 
         col()
             .gap_3()
             .track_focus(&self.focus)
-            .when(self.editing_game_btn.is_some(), |el| {
-                el.capture_key_down(cx.listener(Self::on_key_down))
-            })
-            .children(games_strip)
-            .children(games_toolbar)
-            .children(games_extras)
-            .children(steam_card)
-            .child(hero_stage)
+            .when(
+                self.editing_game_btn.is_some() || self.telemetry_active,
+                |el| el.capture_key_down(cx.listener(Self::on_key_down)),
+            )
+            .child(content)
             .into_any_element()
     }
 }

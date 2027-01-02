@@ -31,6 +31,8 @@ pub(super) fn area(spec: &FieldSpec) -> &'static str {
         "iroriSessionTrackMode"
         | "iroriSessionTrackProcess"
         | "iroriSessionTrackFolder"
+        | "iroriControllerBackend"
+        | "iroriUniversalProfile"
         | "iroriControllerProfile"
         | "iroriScControllerProfile"
         | "iroriVirtualXboxPad" => SESSION,

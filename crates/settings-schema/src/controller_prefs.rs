@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 mod sdl;
+pub mod universal;
 pub use sdl::{
     build_sdl_mapping_line, button_id_to_sdl_key, combine_steam_launch_options,
     current_sdl_platform, default_sdl_base_mapping, fallback_usb_guid,
@@ -140,6 +141,9 @@ pub struct SdlControllerProfile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ControllerPrefs {
+    /// Portable layouts only. Platform grants and device links stay on this machine.
+    #[serde(default, skip_serializing_if = "universal::Preferences::is_empty")]
+    pub universal: universal::Preferences,
     /// Hide the mouse pointer on controller input until the mouse moves
     /// (`hidePointer`, on unless turned off).
     pub hide_pointer: bool,
@@ -187,6 +191,7 @@ pub struct ControllerPrefs {
 impl Default for ControllerPrefs {
     fn default() -> Self {
         Self {
+            universal: Default::default(),
             hide_pointer: true,
             desktop_navigation: true,
             confirm_button: ConfirmButton::Auto,

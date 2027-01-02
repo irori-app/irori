@@ -93,3 +93,22 @@ fn reset_with_epoch_ignores_stale_in_flight_sector_peaks() {
     let acc = state.left_accuracy_pct().expect("fresh sectors merged");
     assert!((acc - 100.0).abs() < 0.1, "expected 100%, got {acc}");
 }
+
+#[test]
+fn replacing_a_pad_clears_tested_buttons_but_battery_changes_do_not() {
+    let mut state = CalibrateState::default();
+    let mut pad = ControllerInfo::new("first", gamepad::ControllerKind::Xbox, None, None);
+    state.track_device(&pad);
+    state.absorb(&LivePadSnapshot {
+        pressed_mask: button_bit(PadButton::LeftShoulder),
+        left_trigger: 0.7,
+        ..Default::default()
+    });
+    pad.battery = gamepad::Battery::Discharging(70);
+    state.track_device(&pad);
+    assert_eq!(state.tested_count(), 1);
+    pad.name = "second".into();
+    state.track_device(&pad);
+    assert_eq!(state.tested_count(), 0);
+    assert_eq!(state.left_trigger_peak(), 0.);
+}

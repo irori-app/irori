@@ -9,8 +9,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
-    div, rems,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, rems,
 };
 use irori_ui::components::CapsuleBtnVariant as V;
 use irori_ui::gamepad::bindings::CALIBRATION_ORDER;
@@ -84,8 +84,12 @@ impl ButtonMapPanel {
         };
         let dur = Duration::from_millis(pattern_spec(pattern).1);
         let scale = f32::from(self.calibrate.rumble_intensity_pct.clamp(10, 100)) / 100.0;
+        let Some(pad) = crate::controllers::active_controller(cx) else {
+            return;
+        };
         gamepad::trigger_rumble(
-            RumbleCommand::with_pattern(strong * scale, weak * scale, dur, pattern),
+            RumbleCommand::with_pattern(strong * scale, weak * scale, dur, pattern)
+                .for_controller(&pad),
             cx,
         );
         self.calibrate.rumble_visual = Some((side, Instant::now() + dur));
@@ -180,18 +184,16 @@ impl ButtonMapPanel {
             cx.theme().radius,
             cx.theme().mono_font_family.clone(),
         );
-        let (t_btn, t_key, t_raw, t_tr) = if left {
+        let (t_btn, t_key, t_tr) = if left {
             (
                 PadButton::LeftTrigger,
                 "settings.controller_map.cal.left_trigger",
-                snap.left_trigger,
                 &self.calibrate.left_trigger,
             )
         } else {
             (
                 PadButton::RightTrigger,
                 "settings.controller_map.cal.right_trigger",
-                snap.right_trigger,
                 &self.calibrate.right_trigger,
             )
         };
@@ -211,17 +213,6 @@ impl ButtonMapPanel {
             )
         };
 
-        let hdr = |btn, key, val: SharedString, vc, m_on: bool, bold: bool| {
-            let l = row()
-                .gap_1p5()
-                .min_w_0()
-                .child(neutral_pill_tag(calibration_cap_label(btn, shown), cx))
-                .child(txt_xs_bold(t(key), c.fg).min_w_0().truncate());
-            let r = txt_xs(val, vc)
-                .when(bold, |d| d.font_semibold())
-                .when(m_on, |d| d.font_family(mono.clone()));
-            row_between().gap_1p5().child(l).child(r)
-        };
         let t_stat = |key, pct: u32, vc| {
             row()
                 .gap_1()
@@ -234,7 +225,7 @@ impl ButtonMapPanel {
                 .child(txt_xs_bold(val, vc).when(m_on, |d| d.font_family(mono.clone())))
         };
 
-        let t_val = t_raw.clamp(0.0, 1.0);
+        let t_val = snap.button_level(t_btn);
         let (t_pct, pk, rel) = (
             (t_val * 100.0).round() as u32,
             (t_tr.peak * 100.0).round() as u32,
@@ -268,14 +259,24 @@ impl ButtonMapPanel {
             } else {
                 c.bg.opacity(0.5)
             })
-            .child(hdr(
-                t_btn,
-                t_key,
-                format!("{t_pct}%").into(),
-                if t_act { c.success_fg } else { c.muted },
-                true,
-                true,
-            ))
+            .child(
+                row_between()
+                    .gap_1p5()
+                    .child(
+                        row()
+                            .gap_1p5()
+                            .min_w_0()
+                            .child(neutral_pill_tag(calibration_cap_label(t_btn, shown), cx))
+                            .child(txt_xs_bold(t(t_key), c.fg).min_w_0().truncate()),
+                    )
+                    .child(
+                        txt_xs_bold(
+                            format!("{t_pct}%"),
+                            if t_act { c.success_fg } else { c.muted },
+                        )
+                        .font_family(mono.clone()),
+                    ),
+            )
             .child(bar)
             .child(
                 row_between()
@@ -327,14 +328,13 @@ impl ButtonMapPanel {
             } else {
                 c.bg.opacity(0.5)
             })
-            .child(hdr(
-                s_btn,
-                s_key,
-                coord,
-                if s_act { c.fg } else { c.muted },
-                s_act,
-                false,
-            ))
+            .child(
+                row()
+                    .gap_1p5()
+                    .child(neutral_pill_tag(calibration_cap_label(s_btn, shown), cx))
+                    .child(txt_xs_bold(t(s_key), c.fg)),
+            )
+            .child(txt_xs(coord, if s_act { c.fg } else { c.muted }).font_family(mono.clone()))
             .child(render_stick_circularity_canvas(
                 s_tr.sectors,
                 s_xy,
@@ -361,8 +361,9 @@ impl ButtonMapPanel {
             );
 
         v_flex()
+            .debug_selector(move || format!("test-{}-panel", if left { "left" } else { "right" }))
             .flex_1()
-            .min_w(rems(11.5))
+            .min_w(rems(super::MIN_WING_REM))
             .max_w(rems(wing_max_w))
             .gap_2()
             .child(trigger_box)
@@ -418,15 +419,21 @@ impl ButtonMapPanel {
             .children(CALIBRATION_ORDER.into_iter().map(|btn| {
                 let bit = button_bit(btn);
                 let (bar_c, txt_c) = if (snap.pressed_mask & bit) != 0 {
-                    (c.primary, c.primary)
+                    (c.success, c.success)
                 } else if (self.calibrate.tested_mask & bit) != 0 {
-                    (c.success, c.fg)
+                    (c.success.opacity(0.4), c.fg)
                 } else {
                     (c.secondary, c.muted)
                 };
                 v_flex()
                     .flex_1()
-                    .min_w(rems(2.15))
+                    .min_w(rems(
+                        if matches!(btn, PadButton::Select | PadButton::Start) {
+                            3.7
+                        } else {
+                            2.15
+                        },
+                    ))
                     .gap_1()
                     .items_center()
                     .child(div().w_full().h(rems(0.24)).rounded_full().bg(bar_c))
@@ -534,7 +541,7 @@ impl ButtonMapPanel {
                 "cal-rumble-run",
                 V::Primary,
                 IconName::Vibrate,
-                "settings.subtab.controller.test",
+                "settings.controller_map.overview.test_rumble",
             )
         };
         let mut test_action = btn_ic(

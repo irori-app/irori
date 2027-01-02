@@ -5362,6 +5362,36 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
         assert_eq!(items, expected);
     });
 
+    // The shell installs Studio only when the controller editor is available.
+    let opened = std::sync::Arc::new(std::sync::Mutex::new(None));
+    cx.update_window(handle, |_, w, cx| {
+        let previous = cx
+            .try_global::<irori_ui::hooks::Hooks>()
+            .cloned()
+            .unwrap_or_default();
+        let out = opened.clone();
+        irori_ui::hooks::install(
+            irori_ui::hooks::Hooks {
+                controller_studio: Some(std::sync::Arc::new(move |id, _, _| {
+                    *out.lock().unwrap() = Some(id)
+                })),
+                ..previous.clone()
+            },
+            cx,
+        );
+        view.update(cx, |v, cx| {
+            let option = super::page::options::OptionItem::ControllerStudio;
+            assert!(
+                v.options_items(&alpha, state, super::OptionsTab::Controller, cx)
+                    .contains(&option)
+            );
+            v.activate_option_item(option, &alpha, w, cx);
+        });
+        irori_ui::hooks::install(previous, cx);
+    })
+    .unwrap();
+    assert_eq!(opened.lock().unwrap().as_ref(), Some(&alpha_id));
+
     // Select "Off for this game" via PickerKind::GameControllerProfile (index 1).
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {

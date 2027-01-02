@@ -84,6 +84,8 @@ pub enum ConnectionKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ControllerInfo {
+    // Ephemeral reader slot, separate from persistent profile identity.
+    pub(crate) reader_id: Option<usize>,
     /// Device name as reported by the driver or SDL mapping.
     pub name: String,
     pub kind: ControllerKind,
@@ -111,6 +113,7 @@ impl ControllerInfo {
         product: Option<u16>,
     ) -> Self {
         Self {
+            reader_id: None,
             name: name.into(),
             kind,
             battery: Battery::Unknown,
@@ -121,6 +124,14 @@ impl ControllerInfo {
             sdl_guid: None,
             bluetooth: None,
         }
+    }
+
+    /// Compare hardware slots independently of the battery and connection status.
+    pub fn same_device(&self, other: &Self) -> bool {
+        self.reader_id == other.reader_id
+            && self.vendor == other.vendor
+            && self.product == other.product
+            && self.name == other.name
     }
 
     /// Who this controller is, to tell a new one from one already there.

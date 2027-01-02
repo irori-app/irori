@@ -5385,3 +5385,26 @@ fn gdrive_zero_friction_json_import_picker_and_expired_states(cx: &mut TestAppCo
         s.sync.copies = CopyPrefs::default();
     });
 }
+
+#[gpui_kit::test]
+fn controller_test_link_can_reopen_after_returning_to_devices(cx: &mut TestAppContext) {
+    use irori_ui::nav::{Route, navigate, navigator};
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("controller".into(), window, cx)
+    });
+    let test = Route::Settings("controller/test".into());
+    for _ in 0..3 {
+        cx.update_window(handle, |_, window, cx| {
+            navigate(test.clone(), cx);
+            view.update(cx, |v, cx| {
+                v.set_section("controller/test", window, cx);
+                v.set_subtab_for_test("overview", window, cx);
+            });
+            assert_eq!(
+                navigator(cx).read(cx).current(),
+                &Route::Settings("controller/overview".into())
+            );
+        })
+        .unwrap();
+    }
+}

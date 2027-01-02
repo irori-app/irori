@@ -7,16 +7,17 @@ use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyElement, App, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels, Point,
+    AnyElement, App, Context, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels, Point,
     Styled as _, Window, canvas, div, point, px, rems,
 };
 use irori_ui::gamepad::bindings::CALIBRATION_ORDER;
 use irori_ui::gamepad::telemetry::{
     CIRCULARITY_SECTORS, SECTOR_MIN_RADIUS, button_bit, record_circularity_sector,
 };
-use irori_ui::gamepad::{LivePadSnapshot, RumblePattern};
+use irori_ui::gamepad::{self, ControllerInfo, LivePadSnapshot, PadButton, RumblePattern};
 use irori_ui::theme::UiColors;
 
+pub(super) const MIN_WING_REM: f32 = 11.5;
 const MIN_CIRCULARITY_SECTORS: usize = 8;
 const DRIFT_WARN_THRESHOLD: f32 = 0.04;
 const DRIFT_MAX_REST_RADIUS: f32 = 0.25;
@@ -106,6 +107,7 @@ impl TriggerTracker {
 }
 
 pub(super) struct CalibrateState {
+    device: Option<ControllerInfo>,
     left_stick: StickTracker,
     right_stick: StickTracker,
     min_reset_epoch: u64,
@@ -121,6 +123,7 @@ pub(super) struct CalibrateState {
 impl Default for CalibrateState {
     fn default() -> Self {
         Self {
+            device: None,
             left_stick: StickTracker::default(),
             right_stick: StickTracker::default(),
             min_reset_epoch: 0,
@@ -136,6 +139,13 @@ impl Default for CalibrateState {
 }
 
 impl CalibrateState {
+    pub(super) fn track_device(&mut self, pad: &ControllerInfo) {
+        if self.device.as_ref().is_none_or(|old| !old.same_device(pad)) {
+            self.reset_measurements();
+            self.device = Some(pad.clone());
+        }
+    }
+
     pub fn reset_measurements(&mut self) {
         self.left_stick = StickTracker::default();
         self.right_stick = StickTracker::default();
@@ -158,8 +168,10 @@ impl CalibrateState {
             self.left_stick.merge_sectors(&snap.left_sectors);
             self.right_stick.merge_sectors(&snap.right_sectors);
         }
-        self.left_trigger.record(snap.left_trigger);
-        self.right_trigger.record(snap.right_trigger);
+        self.left_trigger
+            .record(snap.button_level(PadButton::LeftTrigger));
+        self.right_trigger
+            .record(snap.button_level(PadButton::RightTrigger));
     }
 
     pub fn active_rumble(&self) -> Option<RumbleSide> {
@@ -304,6 +316,47 @@ fn render_stick_circularity_canvas(
             .size_full(),
         )
         .into_any_element()
+}
+
+impl super::ButtonMapPanel {
+    pub(super) fn device_sample(pad: &ControllerInfo, cx: &App) -> LivePadSnapshot {
+        gamepad::shared_config(cx)
+            .and_then(|s| s.telemetry.for_controller(pad))
+            .unwrap_or_default()
+    }
+
+    pub fn set_telemetry_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        if self.telemetry_active == active {
+            return;
+        }
+        self.telemetry_active = active;
+        if active && self.mode == super::PanelMode::Test {
+            self.calibrate
+                .reset_with_epoch(gamepad::reset_telemetry(cx));
+            self.acquire_calibration_guards(cx);
+            if let Some(pad) = crate::controllers::active_controller(cx) {
+                self.calibrate.track_device(&pad);
+                self.calibrate.absorb(&Self::device_sample(&pad, cx));
+            }
+        } else {
+            self.release_calibration_guards();
+        }
+        cx.notify();
+    }
+
+    fn acquire_calibration_guards(&mut self, cx: &mut Context<Self>) {
+        if self.telemetry_guard.is_none() {
+            self.telemetry_guard = gamepad::start_telemetry(cx);
+        }
+        if self.cal_capture.is_none() {
+            self.cal_capture = Some(gamepad::capture_buttons_raw(cx, |_, _, _, _| {}));
+        }
+    }
+
+    fn release_calibration_guards(&mut self) {
+        self.telemetry_guard = None;
+        self.cal_capture = None;
+    }
 }
 
 #[cfg(test)]

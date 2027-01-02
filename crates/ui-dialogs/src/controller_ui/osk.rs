@@ -1,4 +1,4 @@
-//! Pure state and 2D navigation for Big Picture's controller on-screen
+//! Pure state and 2D navigation for the shared controller on-screen
 //! keyboard (OSK). Tested without a GPUI window.
 
 use irori_ui::gamepad::GamepadInput;

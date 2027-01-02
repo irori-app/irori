@@ -11,9 +11,9 @@ use super::super::input::{
     AxisChange, Chord, ControllerKind, GamepadInput, HoldRelease, PadButton, PadIdentity,
     SelectStartEvent,
 };
-use super::super::telemetry::{CIRCULARITY_SECTORS, RumbleCommand, RumblePattern, button_bit};
+use super::super::telemetry::{CIRCULARITY_SECTORS, RumbleCommand, RumblePattern};
 use super::probe::{ConnectionProbe, detect_connection_kind, face_fix};
-use super::{HoldEvent, Message, Reader, Source, TRIGGER_PRESS, battery, pad_button};
+use super::{HoldEvent, Message, Reader, Source, battery, pad_button};
 use crate::{CAPTURE_CALIBRATED, CAPTURE_NONE};
 
 /// Compute `(play_for, ramp)` in `gilrs` 50ms ticks for `RumblePattern::Pulse`
@@ -32,7 +32,7 @@ pub(super) fn pulse_envelope_ticks(duration_ms: u32) -> (Ticks, Ticks) {
 }
 
 #[inline]
-fn norm_axis(v: f32) -> f32 {
+pub(super) fn norm_axis(v: f32) -> f32 {
     let clamped = v.clamp(-1.0, 1.0);
     if clamped.abs() < 1e-4 { 0.0 } else { clamped }
 }
@@ -73,70 +73,12 @@ impl Reader {
         let Some(device) = self.devices.get(&id) else {
             return;
         };
-        let pad = gilrs.gamepad(id);
-        let lx = norm_axis(pad.value(Axis::LeftStickX));
-        // gilrs reports Y up-positive; invert for screen coordinates (down-positive).
-        let ly = norm_axis(-pad.value(Axis::LeftStickY));
-        let rx = norm_axis(pad.value(Axis::RightStickX));
-        let ry = norm_axis(-pad.value(Axis::RightStickY));
-        let read_trigger = |btn: Button, axis: Axis| -> f32 {
-            if let Some(data) = pad.button_data(btn) {
-                return data.value().clamp(0.0, 1.0);
-            }
-            if let Some(data) = pad.axis_data(axis) {
-                return ((data.value() + 1.0) * 0.5).clamp(0.0, 1.0);
-            }
-            0.0
-        };
-        let lt = read_trigger(Button::LeftTrigger2, Axis::LeftZ);
-        let rt = read_trigger(Button::RightTrigger2, Axis::RightZ);
-
-        let mut mask = 0u32;
-        for (raw_btn, pad_btn) in [
-            (Button::South, PadButton::South),
-            (Button::East, PadButton::East),
-            (Button::West, PadButton::West),
-            (Button::North, PadButton::North),
-            (Button::LeftTrigger, PadButton::LeftShoulder),
-            (Button::RightTrigger, PadButton::RightShoulder),
-            (Button::LeftTrigger2, PadButton::LeftTrigger),
-            (Button::RightTrigger2, PadButton::RightTrigger),
-            (Button::LeftThumb, PadButton::LeftStickClick),
-            (Button::RightThumb, PadButton::RightStickClick),
-            (Button::Select, PadButton::Select),
-            (Button::Start, PadButton::Start),
-            (Button::Mode, PadButton::Guide),
-            (Button::DPadUp, PadButton::DPadUp),
-            (Button::DPadDown, PadButton::DPadDown),
-            (Button::DPadLeft, PadButton::DPadLeft),
-            (Button::DPadRight, PadButton::DPadRight),
-        ] {
-            if pad.is_pressed(raw_btn) {
-                let fixed = face_fix(pad_btn, device.swap_north_west);
-                mask |= button_bit(fixed);
-            }
-        }
-        if lt >= TRIGGER_PRESS {
-            mask |= button_bit(PadButton::LeftTrigger);
-        }
-        if rt >= TRIGGER_PRESS {
-            mask |= button_bit(PadButton::RightTrigger);
-        }
-
-        if self.live_snap.identity != device.identity {
-            self.live_snap.identity = device.identity.clone();
-        }
-        self.live_snap.kind = device.kind;
-        self.live_snap.left_stick = (lx, ly);
-        self.live_snap.right_stick = (rx, ry);
+        Self::read_controls(&mut self.live_snap, device, id, gilrs);
         self.live_snap.left_sectors = self.left_sectors;
         self.live_snap.right_sectors = self.right_sectors;
         self.live_snap.reset_epoch = self.live_reset_epoch;
-        self.live_snap.left_trigger = lt.clamp(0.0, 1.0);
-        self.live_snap.right_trigger = rt.clamp(0.0, 1.0);
-        self.live_snap.pressed_mask = mask;
         self.live_snap.polling_hz = self.polling_meter.hz();
-        self.live_snap.rumble_supported = pad.is_ff_supported();
+
         self.live_dirty = true;
     }
 
@@ -190,13 +132,6 @@ impl Reader {
         }
     }
 
-    pub(super) fn flush_telemetry(&mut self, now: Instant) {
-        self.live_dirty = false;
-        self.last_telemetry_sent = now;
-        self.shared.telemetry.publish(self.live_snap.clone());
-        let _ = self.tx.unbounded_send(Message::Telemetry);
-    }
-
     pub(super) fn stop_rumble(&mut self) {
         if let Some((effect, _)) = self.active_rumble.take() {
             let _ = effect.stop();
@@ -208,17 +143,28 @@ impl Reader {
         if cmd.strong <= 0.01 && cmd.weak <= 0.01 {
             return;
         }
-        let target_id = self
-            .live_pad_id
-            .filter(|id| self.devices.get(id).is_some_and(|d| !d.ignored))
-            .or_else(|| {
-                gilrs
-                    .gamepads()
-                    .find(|(id, pad)| {
-                        self.devices.get(id).is_some_and(|d| !d.ignored) && pad.is_ff_supported()
-                    })
-                    .map(|(id, _)| id)
-            });
+        let target_id = if let Some(target) = cmd.reader_id {
+            gilrs
+                .gamepads()
+                .find(|(id, pad)| {
+                    usize::from(*id) == target
+                        && pad.is_ff_supported()
+                        && self.devices.get(id).is_some_and(|d| !d.ignored)
+                })
+                .map(|(id, _)| id)
+        } else {
+            self.live_pad_id
+                .filter(|id| self.devices.get(id).is_some_and(|d| !d.ignored))
+                .or_else(|| {
+                    gilrs
+                        .gamepads()
+                        .find(|(id, pad)| {
+                            self.devices.get(id).is_some_and(|d| !d.ignored)
+                                && pad.is_ff_supported()
+                        })
+                        .map(|(id, _)| id)
+                })
+        };
         let Some(id) = target_id else {
             return;
         };
@@ -389,6 +335,7 @@ impl Reader {
                     battery: pad_battery,
                 });
                 ControllerInfo {
+                    reader_id: Some(usize::from(id)),
                     name: pad.name().to_string(),
                     kind: dev.map(|d| d.kind).unwrap_or_default(),
                     battery: pad_battery,

@@ -37,6 +37,14 @@ use super::{
 pub(super) const ADVANCE_DELAY: Duration = Duration::from_millis(160);
 const STAGE_WIDTH_REM: f32 = 28.0;
 
+#[derive(PartialEq)]
+struct Spotlight {
+    shape: Shape,
+    colours: Colours,
+    lit: Vec<Part>,
+    target: PadButton,
+}
+
 fn should_reduce_motion(cx: &App) -> bool {
     cx.reduce_motion()
         || (cx.has_global::<irori_ui::Models>() && irori_ui::style::reduce_motion(cx))
@@ -114,7 +122,7 @@ pub(crate) struct CalibrationWizard {
     advance_task: Option<Task<()>>,
     capture: Option<gamepad::ButtonCapture>,
     images: Entity<LruImageCache>,
-    stage_svg: Option<(String, Arc<Image>)>,
+    stage_svg: Option<(Spotlight, Arc<Image>)>,
     window_handle: gpui_kit::AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -295,6 +303,7 @@ impl CalibrationWizard {
         let (c, t) = (UiColors::of(cx), cx.theme());
         let (ring, radius_lg) = (t.ring, t.radius_lg);
         let colours = Colours {
+            light: !cx.theme().mode.is_dark(),
             body: hex(c.secondary),
             outline: hex(c.border),
             part: hex(c.muted_bg),
@@ -315,7 +324,12 @@ impl CalibrationWizard {
             STAGE_WIDTH_REM,
             STAGE_WIDTH_REM * drawing::HEIGHT / drawing::WIDTH,
         );
-        let svg = drawing::svg(shape, &colours, &lit, &[Part::Button(target_btn)], false);
+        let key = Spotlight {
+            shape,
+            colours,
+            lit,
+            target: target_btn,
+        };
         let (sx, sy) = drawing::spot(shape, Part::Button(target_btn));
         let (fraction_w, fraction_h) = drawing::button_size_fraction(shape, target_btn);
         let (pw, ph) = (fraction_w * bw + 0.18, fraction_h * bh + 0.18);
@@ -325,10 +339,17 @@ impl CalibrationWizard {
         );
 
         let image = match &self.stage_svg {
-            Some((cached, img)) if cached == &svg => Arc::clone(img),
+            Some((cached, img)) if cached == &key => Arc::clone(img),
             _ => {
-                let next = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec()));
-                if let Some((_, old)) = self.stage_svg.replace((svg, Arc::clone(&next))) {
+                let svg = drawing::svg(
+                    shape,
+                    &key.colours,
+                    &key.lit,
+                    &[Part::Button(target_btn)],
+                    false,
+                );
+                let next = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+                if let Some((_, old)) = self.stage_svg.replace((key, Arc::clone(&next))) {
                     let h = self.window_handle;
                     cx.defer(move |cx| irori_ui::art::drop_image_asset_in(old, h, cx));
                 }

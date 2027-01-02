@@ -691,6 +691,8 @@ impl FieldSpec {
                     | "panel.save-backups"
                     | "panel.artwork"
                     | "panel.steamLaunchOptions"
+                    | "iroriControllerBackend"
+                    | "iroriUniversalProfile"
                     | "iroriControllerProfile"
                     | "iroriScControllerProfile"
                     | "iroriVirtualXboxPad"

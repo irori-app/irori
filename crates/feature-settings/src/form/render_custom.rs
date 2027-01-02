@@ -6,13 +6,13 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::HostPlatform;
 use irori_settings_schema::TrayIconMode;
-use irori_settings_schema::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models};
@@ -487,51 +487,21 @@ impl SettingsForm {
     ) -> AnyElement {
         let controller = models(cx).settings.read(cx).app.controller.clone();
         let current = self.string_value(path);
-        let default_label = t("settings.controller_map.games.profile_default");
-        let global_profile_name: SharedString = match controller.active_game_profile_id() {
-            DEFAULT_GAME_PROFILE_ID => default_label.clone(),
-            id => controller
-                .game_profile(id)
-                .map(|p| SharedString::from(p.name.clone()))
-                .unwrap_or_else(|| default_label.clone()),
-        };
-        let follow_label: SharedString = if controller.game_remap_enabled {
-            t_args(
-                "settings.field.controller_profile.follow_global_active",
-                &[("profile", global_profile_name.as_ref())],
-            )
-        } else {
-            t("settings.field.controller_profile.follow_global_off")
-        };
-        let off_label = t("settings.field.controller_profile.off");
-        let selected_label: SharedString = if current.is_empty() {
-            follow_label.clone()
-        } else if current == GAME_PROFILE_OFF {
-            off_label.clone()
-        } else if current == DEFAULT_GAME_PROFILE_ID {
-            default_label.clone()
-        } else {
-            controller
-                .game_profile(&current)
-                .map(|p| SharedString::from(p.name.clone()))
-                .unwrap_or_else(|| SharedString::from(current.clone()))
-        };
-
-        let mut choices: Vec<(String, SharedString)> = vec![
-            (String::new(), follow_label),
-            (GAME_PROFILE_OFF.to_owned(), off_label),
-            (DEFAULT_GAME_PROFILE_ID.to_owned(), default_label),
-        ];
-        choices.extend(
-            controller
-                .game_profiles
-                .iter()
-                .map(|p| (p.id.clone(), SharedString::from(p.name.clone()))),
-        );
-
+        let choices = irori_ui_dialogs::controller_ui::controller_choices(&controller, path);
+        let selected_label = choices
+            .iter()
+            .find(|(id, _)| id == &current)
+            .map(|(_, s)| s.clone())
+            .unwrap_or_else(|| {
+                if path == "iroriUniversalProfile" {
+                    t("settings.controller_map.universal.missing")
+                } else {
+                    current.clone().into()
+                }
+            });
         let form = cx.entity().downgrade();
-        let dropdown = Button::new("field-iroriControllerProfile")
-            .debug_selector(|| "field-iroriControllerProfile".into())
+        let dropdown = Button::new(SharedString::from(format!("field-{path}")))
+            .debug_selector(move || format!("field-{path}"))
             .outline()
             .small()
             .rounded(CAPSULE_RADIUS)
@@ -540,7 +510,7 @@ impl SettingsForm {
             .label(selected_label)
             .dropdown_menu(move |mut menu, _, _| {
                 for (ix, (val, label)) in choices.iter().enumerate() {
-                    if ix == 2 {
+                    if ix == 2 && path == "iroriControllerProfile" {
                         menu = menu.separator();
                     }
                     let form = form.clone();
@@ -549,12 +519,7 @@ impl SettingsForm {
                     menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(
                         move |_, window, cx| {
                             let _ = form.update(cx, |this, cx| {
-                                this.write(
-                                    "iroriControllerProfile",
-                                    Value::String(val.clone()),
-                                    window,
-                                    cx,
-                                );
+                                this.write(path, Value::String(val.clone()), window, cx);
                             });
                         },
                     ));
@@ -566,6 +531,23 @@ impl SettingsForm {
             .flex_wrap()
             .items_center()
             .child(dropdown)
+            .when(
+                path == "iroriControllerProfile"
+                    && matches!(
+                        irori_settings_schema::controller_prefs::universal::mode(
+                            &controller.universal.mode,
+                            &self.string_value("iroriControllerBackend")
+                        ),
+                        irori_settings_schema::controller_prefs::universal::Mode::Auto
+                            | irori_settings_schema::controller_prefs::universal::Mode::External
+                    ),
+                |row| {
+                    row.child(irori_ui::settings_widgets::neutral_pill_tag(
+                        t("settings.controller_map.universal.fallback"),
+                        cx,
+                    ))
+                },
+            )
             .into_any_element()
     }
 

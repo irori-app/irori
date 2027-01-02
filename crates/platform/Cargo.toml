@@ -33,6 +33,7 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "g
 zbus = { version = "5", default-features = false, features = ["async-io", "p2p"] }
 # Wait on x11rb's descriptor using the same reactor as the portal.
 async-io = "2"
+serde_yaml_ng.workspace = true
 # Global shortcut key grabs on X11 sessions without the portal (`XGrabKey`),
 # XTest key injection for the OSK and RandR outputs for the in-game drawer.
 x11rb = { version = "0.13.1", default-features = false, features = ["xtest", "randr"] }
@@ -49,6 +50,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_WiFi",
     "Win32_Networking_WinSock",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_LibraryLoader",

@@ -9,6 +9,7 @@ pub mod bluetooth;
 pub mod brightness;
 pub mod capture;
 pub mod confined_fs;
+pub mod controller_link;
 pub mod desktop_theme;
 pub mod displays;
 pub mod follow;
