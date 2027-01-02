@@ -71,6 +71,44 @@ fn a_launch_with_minimized_or_no_gui_opens_no_window() {
 }
 
 #[test]
+fn startup_window_policy_handles_silent_shortcuts_tray_and_legacy_setting() {
+    let silent = parse(&["--launch", "gog/1", "--minimized"]);
+    assert!(silent.launch_only());
+    assert!(silent.launches_silently(false));
+    assert!(silent.start_hidden(false, false, false, false));
+    assert!(!silent.open_on_tray_unavailable(false, false));
+    assert!(!silent.start_hidden(true, true, true, true));
+    assert!(!silent.open_on_tray_unavailable(true, true));
+
+    let legacy = parse(&["--launch", "gog/1"]);
+    assert!(legacy.launch_only());
+    assert!(!legacy.launches_silently(false));
+    assert!(legacy.launches_silently(true));
+    assert!(!legacy.start_hidden(false, true, false, false));
+    assert!(legacy.open_on_tray_unavailable(false, false));
+    assert!(legacy.start_hidden(false, false, false, true));
+    assert!(!legacy.open_on_tray_unavailable(false, true));
+
+    // Untrusted deep link always asks confirmation in a window.
+    let link = parse(&["irori://launch/gog/1"]);
+    assert!(!link.launch_only());
+    assert!(!link.launches_silently(true));
+    assert!(!link.start_hidden(false, true, true, true));
+
+    // Plain --minimized preserves the Linux tray-unavailable safety net.
+    let tray_only = parse(&["--minimized"]);
+    assert!(tray_only.start_hidden(false, true, false, false));
+    assert!(!tray_only.start_hidden(false, false, false, false));
+    assert!(tray_only.open_on_tray_unavailable(false, false));
+
+    // --open-launcher remains hidden when tray is available.
+    let launcher = parse(&["--open-launcher", "battlenet"]);
+    assert!(!launcher.launch_only());
+    assert!(launcher.start_hidden(false, true, false, false));
+    assert!(launcher.open_on_tray_unavailable(false, false));
+}
+
+#[test]
 fn parses_flags_and_urls() {
     assert_eq!(
         parse(&["--launch", "gog/1207658924"]).launch,

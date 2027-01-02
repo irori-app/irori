@@ -68,14 +68,7 @@ async fn shell_link(
     launcher: Option<&LauncherCommand>,
     icon: Option<&Path>,
 ) -> Result<bool> {
-    let args = launcher.map(|l| {
-        l.launch_args(&game.id())
-            .into_iter()
-            .skip(1)
-            .map(|a| irori_core::cmd_spec::windows_arg(&a))
-            .collect::<Vec<_>>()
-            .join(" ")
-    });
+    let args = launcher.map(|l| l.windows_shortcut_args(&game.id()));
     let data = serde_json::json!({"path": path, "owner": format!("Irori:{}", game.id().key()),
         "program": launcher.map(|l| &l.program), "cwd": launcher.map(|l| &l.working_dir), "args": args,
         "icon": icon});
@@ -125,11 +118,6 @@ fn owned_bundle(path: &Path, game: &GameInfo) -> bool {
         .is_some_and(|id| id == game.id().key())
 }
 
-#[cfg(target_os = "macos")]
-fn shell_arg(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
-}
-
 /// Turns a PNG icon into another icon format.
 type Convert = fn(&[u8]) -> Result<Vec<u8>>;
 
@@ -173,14 +161,9 @@ async fn write_shortcut(
             "This app bundle belongs to another application"
         );
         tokio::fs::create_dir_all(path.join("Contents/MacOS")).await?;
-        let argv = launcher
-            .launch_args(&game.id())
-            .iter()
-            .map(|a| shell_arg(a))
-            .collect::<Vec<_>>()
-            .join(" ");
         let script = path.join("Contents/MacOS/launch");
-        crate::util::write_atomic(&script, format!("#!/bin/sh\nexec {argv}\n").as_bytes()).await?;
+        crate::util::write_atomic(&script, launcher.macos_launch_script(&game.id()).as_bytes())
+            .await?;
         tokio::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).await?;
         let mut info = plist::Dictionary::new();
         if let Some(icon) = icon {
@@ -405,6 +388,7 @@ mod tests {
         let exe = irori_core::platform::bundle_executable(&path).unwrap();
         let script = std::fs::read_to_string(exe).unwrap();
         assert!(script.contains("'/tmp/a'\\''b/irori'"));
+        assert!(script.contains("'--minimized'"));
         let other = GameInfo {
             app_name: "other".into(),
             ..game.clone()
