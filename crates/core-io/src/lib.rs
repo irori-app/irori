@@ -21,6 +21,7 @@ pub mod json_store;
 pub mod live_file;
 pub mod log_cap;
 pub mod net;
+pub mod prefix_links;
 pub mod process;
 pub mod relocation;
 pub mod session_config;
