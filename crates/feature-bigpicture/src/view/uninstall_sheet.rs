@@ -68,6 +68,8 @@ impl BigPictureView {
     pub(crate) fn open_uninstall_sheet(&mut self, id: GameId, cx: &mut Context<Self>) {
         self.uninstall_opts = RemoveArgs {
             delete_files: id.runner != Runner::Emulation,
+            // Removing a RomM game for good would also stop syncing it.
+            keep_in_library: irori_ui_dialogs::library_model::romm::is_romm_pc_game(&id),
             ..Default::default()
         };
         self.overlay = Some(Overlay::Uninstall { id, choice: 0 });
@@ -154,7 +156,7 @@ impl BigPictureView {
         let managed = irori_ui::backend(cx).store_manages_installs(&id.runner);
         let opts = self.uninstall_options_for(&id, cx);
 
-        let desc = if crate::model::is_romm_game(&id) {
+        let desc = if irori_ui_dialogs::library_model::romm::is_romm_game(&id) {
             t("bigpicture.uninstall.romm_description")
         } else if id.runner == Runner::Emulation {
             t("bigpicture.uninstall.emulation_note")

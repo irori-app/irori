@@ -748,7 +748,7 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
     }
     // Gamescope gives its children an X server and no Wayland socket, so
     // Wine's Wayland driver would leave gamescope's window empty.
-    if gs.enable_wine_wayland && !crate::wrappers::gamescope_enabled(&gs.gamescope) {
+    if gs.enable_wine_wayland && !crate::wrappers::uses_gamescope(gs) {
         if proton {
             apply_proton_wayland_env(&mut env, gs, false);
         } else {

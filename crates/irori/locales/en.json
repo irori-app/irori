@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "The mods of {title} are still in its folder",
   "shell.notice.move_leftover": "{title} moved, but its old folder is still at {path}",
   "shell.notice.moved": "{title} moved to {path}",
+  "shell.notice.pc_installer": "{title} comes with an installer",
+  "shell.notice.pc_installer_message": "Play opens the installer. When it finishes, use Change executable to choose the installed game.",
   "shell.notice.power_off_failed": "Couldn’t power off the computer",
   "shell.notice.power_off_skipped": "A game is running, so the computer was left on.",
   "shell.notice.power_off_soon": "The computer powers off in a minute.",

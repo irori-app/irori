@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Die Mods von {title} liegen noch in seinem Ordner",
   "shell.notice.move_leftover": "{title} verschoben, aber der alte Ordner liegt noch unter {path}",
   "shell.notice.moved": "{title} nach {path} verschoben",
+  "shell.notice.pc_installer": "{title} enthält ein Installationsprogramm",
+  "shell.notice.pc_installer_message": "„Spielen“ öffnet das Installationsprogramm. Wähle danach mit „Programmdatei ändern“ das installierte Spiel aus.",
   "shell.notice.power_off_failed": "Der Computer konnte nicht heruntergefahren werden",
   "shell.notice.power_off_skipped": "Ein Spiel läuft, daher bleibt der Computer eingeschaltet.",
   "shell.notice.power_off_soon": "Der Computer wird in einer Minute heruntergefahren.",

@@ -1,7 +1,7 @@
 //! Optional refresh using the configured metadata priority.
 use super::*;
 impl MetadataService {
-    pub(super) async fn refresh_ordered_library(
+    pub(crate) async fn refresh_ordered_library(
         &self,
         ids: &[GameId],
         cancel: CancellationToken,

@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Моды {title} всё ещё в папке игры",
   "shell.notice.move_leftover": "{title} перемещено, но старая папка осталась в {path}",
   "shell.notice.moved": "{title} перемещено в {path}",
+  "shell.notice.pc_installer": "{title} поставляется с установщиком",
+  "shell.notice.pc_installer_message": "Кнопка «Играть» откроет установщик. Когда он завершит работу, выберите установленную игру через «Сменить исполняемый файл».",
   "shell.notice.power_off_failed": "Не удалось выключить компьютер",
   "shell.notice.power_off_skipped": "Запущена игра, поэтому компьютер остался включённым.",
   "shell.notice.power_off_soon": "Через минуту компьютер выключится.",

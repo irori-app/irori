@@ -25,6 +25,8 @@ mod icons;
 mod instance;
 mod launcher_sync;
 mod lutris;
+#[cfg(test)]
+mod main_tests;
 #[cfg(not(target_os = "linux"))]
 mod menu_theme;
 mod pages;
@@ -68,8 +70,9 @@ use futures::channel::mpsc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{
-    App, AppContext as _, Focusable as _, QuitMode, WindowDecorations, WindowHandle, WindowOptions,
-    px, size,
+    App, AppContext as _, DisplayId, Focusable as _, QuitMode, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, px,
+    size,
 };
 use irori_core::{GameId, Paths};
 use irori_services::Backend;
@@ -482,6 +485,34 @@ fn restrict_logs_dir() {
     }
 }
 
+const MAIN_WINDOW_TITLE: &str = "Irori";
+
+/// Build the main application window's options, setting the OS window title
+/// while preserving `TitleBar::window_options()`'s transparent custom title bar
+/// and client-side decoration flags across Windows, Linux, and macOS.
+fn main_window_options(
+    bounds: WindowBounds,
+    display_id: Option<DisplayId>,
+    window_background: WindowBackgroundAppearance,
+) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(bounds),
+        display_id,
+        window_min_size: Some(size(px(800.), px(540.))),
+        app_id: Some("app.irori.Irori".into()),
+        titlebar: Some(TitlebarOptions {
+            title: Some(MAIN_WINDOW_TITLE.into()),
+            ..TitleBar::title_bar_options()
+        }),
+        // Irori draws its own title bar; ask Wayland compositors not to add one.
+        window_decorations: Some(WindowDecorations::Client),
+        // The backdrop from the first frame, so a translucent window never
+        // flashes opaque. The shell keeps it in step from here on.
+        window_background,
+        ..TitleBar::window_options()
+    }
+}
+
 fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     #[cfg(target_os = "macos")]
     cx.activate(true);
@@ -517,18 +548,11 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         .flatten();
     let (bounds, display_id) =
         placement::open_bounds_with_preferred(&app_settings.ui, preferred_display, cx);
-    let options = WindowOptions {
-        window_bounds: Some(bounds),
+    let options = main_window_options(
+        bounds,
         display_id,
-        window_min_size: Some(size(px(800.), px(540.))),
-        app_id: Some("app.irori.Irori".into()),
-        // Irori draws its own title bar; ask Wayland compositors not to add one.
-        window_decorations: Some(WindowDecorations::Client),
-        // The backdrop from the first frame, so a translucent window never
-        // flashes opaque. The shell keeps it in step from here on.
-        window_background: irori_ui::glass::window_background(shell::initial_glass(&route, cx)),
-        ..TitleBar::window_options()
-    };
+        irori_ui::glass::window_background(shell::initial_glass(&route, cx)),
+    );
     nav::navigator(cx).update(cx, |n, cx| n.replace(route, cx));
     let armed = helpers::arm_boot_sentinel(&irori_ui::backend(cx));
     match gpui_kit::open_window(options, cx, |window, cx| {
