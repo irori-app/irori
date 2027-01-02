@@ -273,8 +273,12 @@ pub fn validate_emulator_launch(
             _ => EmulatorLaunchCheck::MissingRom(format!("ROM file not found: {rom_path}")),
         },
         Err(e) => {
+            let not_found = e.chain().any(|c| {
+                c.downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+            });
             let msg = format!("{e:#}");
-            if msg.contains("No such file") || msg.contains("not found") {
+            if not_found || msg.contains("No such file") || msg.contains("not found") {
                 EmulatorLaunchCheck::MissingRom(msg)
             } else {
                 EmulatorLaunchCheck::NotPlayable(msg)

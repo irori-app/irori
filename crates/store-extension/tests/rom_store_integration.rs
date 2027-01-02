@@ -246,7 +246,7 @@ async fn rom_download_auth_cover_uninstall_emulator_steam_and_remove_owned() -> 
     // Emulator & Steam launch validation
     assert_eq!(
         validate_emulator_launch(&files, "community.romm", "snes9x", &handle_id, "smw.sfc"),
-        EmulatorLaunchCheck::Ready(roms_dir.join("smw.sfc"))
+        EmulatorLaunchCheck::Ready(std::fs::canonicalize(roms_dir.join("smw.sfc"))?)
     );
     assert!(matches!(
         validate_emulator_launch(
