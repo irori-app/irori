@@ -66,12 +66,12 @@ impl LibraryView {
         let col_tabs = crate::views::all_collection_tabs(&user);
         let active_tab =
             crate::chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
-        let extra_chips = crate::chips::active_filter_chips(&filter, active_tab.as_ref(), &user);
+        let active = crate::chips::toolbar_filter_count(&filter, active_tab.as_ref());
         let has_query = !filter.query.trim().is_empty();
         // Never repeat the count already displayed on the active collection tab.
         // Only show a compact "{shown} of {total}" counter when search or extra
         // filters actually narrow the current view.
-        let narrowed_label = (total > 0 && (has_query || !extra_chips.is_empty())).then(|| {
+        let narrowed_label = (total > 0 && (has_query || active > 0)).then(|| {
             let counts = &self.frame.chip_counts;
             let tab_total = active_tab
                 .as_ref()

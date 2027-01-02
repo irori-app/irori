@@ -177,24 +177,22 @@ fn emulated_preset_defaults_to_system_grouping_and_matches_when_ungrouped() {
 }
 
 #[test]
-fn active_filter_chips_omit_active_tab_criterion_and_remove_individually() {
-    crate::i18n::register();
-    let user = UserData::default();
+fn toolbar_counts_extra_criteria_without_counting_tabs_or_search() {
+    let badge = |filter: &ViewFilter| {
+        let tab = active_tab_for_collections(filter, None, &[]);
+        toolbar_filter_count(filter, tab.as_ref())
+    };
+    let mut filter = PresetChip::Installed.filter();
+    filter.query = "Portal".into();
+    assert_eq!(badge(&filter), 0);
 
-    // Installed tab alone produces no redundant filter chip.
-    let installed = PresetChip::Installed.filter();
-    assert!(active_filter_chips(&installed, Some(&TabKey::Installed), &user).is_empty());
-
-    // Adding a store criterion drops active_tab and surfaces both chips;
-    // removing the store chip restores Installed cleanly.
-    let mut combined = installed.clone();
-    combined.store = StoreFilter::Store(Runner::Steam);
-    let chips = active_filter_chips(&combined, None, &user);
-    assert_eq!(chips.len(), 2);
-    assert_eq!(chips[0].kind, FilterChipKind::Store);
-    assert_eq!(chips[1].kind, FilterChipKind::Install);
-
-    remove_filter_chip(&mut combined, FilterChipKind::Store);
-    assert_eq!(combined, installed);
-    assert!(active_filter_chips(&combined, Some(&TabKey::Installed), &user).is_empty());
+    filter.store = StoreFilter::Store(Runner::Steam);
+    assert_eq!(badge(&filter), 2);
+    filter.install = InstallFilter::Any;
+    assert_eq!(badge(&filter), 1);
+    filter.reset_filters();
+    assert_eq!(badge(&filter), 0);
+    assert_eq!(filter.query, "Portal");
+    assert_eq!(badge(&PresetChip::Emulated.filter()), 0);
+    assert_eq!(badge(&PresetChip::Favourites.filter()), 0);
 }

@@ -397,7 +397,17 @@ impl ChipCountCache {
     }
 }
 
-/// Criterion represented by one removable inline filter chip in the toolbar.
+/// A matching tab already represents all of its narrowing criteria. Search
+/// and organization have separate controls and are excluded by active_count.
+pub fn toolbar_filter_count(filter: &ViewFilter, active_tab: Option<&TabKey>) -> usize {
+    if active_tab.is_some() {
+        0
+    } else {
+        filter.active_count()
+    }
+}
+
+/// Criterion in a library filter description.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FilterChipKind {
     Store,
@@ -428,47 +438,14 @@ pub enum FilterChipKind {
     ExcludedCategories,
 }
 
-impl FilterChipKind {
-    pub fn id(self) -> &'static str {
-        match self {
-            FilterChipKind::Store => "store",
-            FilterChipKind::Account => "account",
-            FilterChipKind::Platform => "platform",
-            FilterChipKind::Install => "install",
-            FilterChipKind::Favourites => "favourites",
-            FilterChipKind::Hidden => "hidden",
-            FilterChipKind::Offline => "offline",
-            FilterChipKind::HideThirdParty => "hide-third-party",
-            FilterChipKind::Updates => "updates",
-            FilterChipKind::HideUnavailable => "hide-unavailable",
-            FilterChipKind::HasAchievements => "has-achievements",
-            FilterChipKind::AchievementStatuses => "achievement-statuses",
-            FilterChipKind::Released => "released",
-            FilterChipKind::ReleaseYears => "release-years",
-            FilterChipKind::Systems => "systems",
-            FilterChipKind::ExoCollections => "exo-collections",
-            FilterChipKind::Statuses => "statuses",
-            FilterChipKind::MaxAge => "max-age",
-            FilterChipKind::Modes => "modes",
-            FilterChipKind::Controller => "controller",
-            FilterChipKind::Genres => "genres",
-            FilterChipKind::Tags => "tags",
-            FilterChipKind::Developers => "developers",
-            FilterChipKind::Publishers => "publishers",
-            FilterChipKind::Categories => "categories",
-            FilterChipKind::ExcludedCategories => "excluded-categories",
-        }
-    }
-}
-
-/// One removable inline filter chip displayed next to the Filters button.
+/// A localized criterion in the filter summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FilterChip {
     pub kind: FilterChipKind,
     pub label: String,
 }
 
-/// Active filter criteria that should surface as inline removable chips.
+/// Descriptions of the active criteria, excluding those implicit in the tab.
 ///
 /// When `active_tab` already communicates the sole implicit criterion (for
 /// example `Installed`, `Favorites`, or a single dynamic collection), that
@@ -738,49 +715,6 @@ pub fn active_filter_chips(
     }
 
     out
-}
-
-/// Clear the single filter criterion represented by `kind` without disturbing
-/// other active criteria, search text, sorting, or grouping.
-pub fn remove_filter_chip(filter: &mut ViewFilter, kind: FilterChipKind) {
-    match kind {
-        FilterChipKind::Store => filter.clear_stores(),
-        FilterChipKind::Account => filter.account = None,
-        FilterChipKind::Platform => filter.platform = None,
-        FilterChipKind::Install => filter.install = InstallFilter::Any,
-        FilterChipKind::Favourites => filter.favourites_only = false,
-        FilterChipKind::Hidden => filter.hidden = HiddenMode::Hide,
-        FilterChipKind::Offline => filter.offline_only = false,
-        FilterChipKind::HideThirdParty => filter.hide_third_party = false,
-        FilterChipKind::Updates => filter.updates_only = false,
-        FilterChipKind::HideUnavailable => filter.hide_unavailable = false,
-        FilterChipKind::HasAchievements => filter.has_achievements_only = false,
-        FilterChipKind::AchievementStatuses => filter.achievement_statuses.clear(),
-        FilterChipKind::Released => filter.released = ReleaseWindow::Any,
-        FilterChipKind::ReleaseYears => filter.release_years.clear(),
-        FilterChipKind::Systems => filter.systems.clear(),
-        FilterChipKind::ExoCollections => filter.exo_collections.clear(),
-        FilterChipKind::Statuses => filter.statuses.clear(),
-        FilterChipKind::MaxAge => {
-            filter.max_age = None;
-            filter.include_unrated = false;
-        }
-        FilterChipKind::Modes => filter.modes.clear(),
-        FilterChipKind::Controller => filter.controller = None,
-        FilterChipKind::Genres => filter.genres.clear(),
-        FilterChipKind::Tags => filter.tags.clear(),
-        FilterChipKind::Developers => filter.developers.clear(),
-        FilterChipKind::Publishers => filter.publishers.clear(),
-        FilterChipKind::Categories => {
-            filter.categories.clear();
-            filter.smart_categories.clear();
-            filter.ext_collections.clear();
-        }
-        FilterChipKind::ExcludedCategories => {
-            filter.excluded_categories.clear();
-            filter.excluded_smart_categories.clear();
-        }
-    }
 }
 
 #[cfg(test)]

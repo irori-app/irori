@@ -9,7 +9,6 @@ use irori_core::GameInfo;
 use irori_services::{CategoryIndex, LibrarySnapshot, UserData};
 pub use irori_ui::ext_collections::{ExtCollection, ExtCollectionsState};
 
-use crate::chips::{FilterChip, FilterChipKind};
 use crate::filter::ViewFilter;
 
 pub(crate) fn retain_collections_and_query_terms(
@@ -87,50 +86,6 @@ pub(crate) fn retain_collections_and_query_terms(
             col_terms.iter().all(hit) && !exc_col_terms.iter().any(hit)
         });
     }
-}
-
-pub(crate) fn append_ext_collection_chip(
-    chips: &mut Vec<FilterChip>,
-    filter: &ViewFilter,
-    user: &UserData,
-    ext: &[ExtCollection],
-) {
-    if filter.ext_collections.is_empty() {
-        return;
-    }
-    let names = category_names_with_ext(filter, user, ext);
-    if names.is_empty() {
-        return;
-    }
-    let heading = category_heading_with_ext(filter, user, ext);
-    let (key, arg) = if names.len() == 1 {
-        ("library.filter.describe.category", "name")
-    } else {
-        ("library.filter.describe.categories", "names")
-    };
-    let label = irori_ui::i18n::t_args(key, &[(arg, &heading)]).to_string();
-    if let Some(existing) = chips
-        .iter_mut()
-        .find(|c| c.kind == FilterChipKind::Categories)
-    {
-        existing.label = label;
-    } else {
-        chips.push(FilterChip {
-            kind: FilterChipKind::Categories,
-            label,
-        });
-    }
-}
-
-pub(crate) fn toolbar_filter_chips(
-    filter: &ViewFilter,
-    active_tab: Option<&crate::views::TabKey>,
-    user: &UserData,
-    cx: &App,
-) -> Vec<FilterChip> {
-    let mut chips = crate::chips::active_filter_chips(filter, active_tab, user);
-    append_ext_collection_chip(&mut chips, filter, user, &current(cx));
-    chips
 }
 
 pub(crate) struct ExtFilterCtx<'a> {
