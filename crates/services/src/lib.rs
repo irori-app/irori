@@ -20,9 +20,7 @@ pub use irori_services_metadata::artwork_fill;
 mod background;
 #[path = "launch_support/background_game.rs"]
 mod background_game;
-pub use irori_services_hardware::bluetooth;
-pub use irori_services_hardware::brightness;
-pub use irori_services_hardware::capture;
+pub use irori_services_hardware::{bluetooth, brightness, capture, game_pause};
 pub use irori_services_userdata::backup_paths;
 #[path = "library_ops/category_file.rs"]
 pub mod category_file;
@@ -779,6 +777,7 @@ impl Backend {
     /// Gracefully stop active web downloads and shut down any on-demand `aria2c`
     /// daemon before application exit.
     pub async fn shutdown(&self) {
+        self.hw.resume_all_manually_paused().await;
         self.web.cancel_torrent_preview();
         self.web.pause_web_downloads_for_shutdown();
         self.web.aria2.shutdown().await;

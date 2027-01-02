@@ -12,6 +12,7 @@ pub mod capture;
 pub mod discord;
 pub mod displays;
 pub mod drives;
+pub mod game_pause;
 pub mod gpu_hide;
 pub mod now_playing;
 pub mod sc_controller;
@@ -65,6 +66,7 @@ pub struct HardwareInner {
     pub(crate) on_running_games: OnceLock<RunningGamesLookup>,
     pub(crate) on_active_sandbox_games: OnceLock<ActiveSandboxLookup>,
     pub(crate) on_sandbox_of: OnceLock<SandboxOfLookup>,
+    pub(crate) on_game_pause: OnceLock<game_pause::GamePauseHooks>,
 }
 
 impl Deref for HardwareService {
@@ -101,6 +103,7 @@ impl HardwareService {
             on_running_games: OnceLock::new(),
             on_active_sandbox_games: OnceLock::new(),
             on_sandbox_of: OnceLock::new(),
+            on_game_pause: OnceLock::new(),
         }))
     }
 
@@ -134,6 +137,12 @@ impl HardwareService {
     ) {
         if self.on_sandbox_of.set(Arc::new(cb)).is_err() {
             tracing::warn!("HardwareService sandbox_of lookup already wired");
+        }
+    }
+
+    pub fn set_game_pause_hooks(&self, hooks: Arc<dyn game_pause::GamePauseStore>) {
+        if self.on_game_pause.set(hooks).is_err() {
+            tracing::warn!("HardwareService game_pause hooks already wired");
         }
     }
 

@@ -6,6 +6,7 @@ mod audio;
 mod chrome;
 mod favorites;
 mod game_panes;
+mod game_pause;
 mod live;
 mod metrics;
 mod navigation;
@@ -118,7 +119,10 @@ fn install_open_drawer(
         if matches && let Some(open) = global_state(cx).open.take() {
             open.lease.borrow_mut().take();
             #[cfg(target_os = "linux")]
-            notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
+            {
+                game_pause::auto_resume_if_paused(open.meta.game_id.clone(), cx);
+                notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
+            }
         }
     });
     #[cfg(target_os = "linux")]
@@ -157,7 +161,10 @@ pub(crate) fn close(cx: &mut App) {
     cx.defer(move |cx| remove_window(handle, cx));
     open.lease.borrow_mut().take();
     #[cfg(target_os = "linux")]
-    notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
+    {
+        game_pause::auto_resume_if_paused(open.meta.game_id.clone(), cx);
+        notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
+    }
 }
 
 fn remove_window(handle: AnyWindowHandle, cx: &mut App) {
@@ -273,6 +280,7 @@ pub struct OverlayDrawerView {
     hud_active_at_open: bool,
     pub(super) gamescope_live: GamescopeLiveState,
     pub(super) gamescope_integration: bool,
+    game_pause: game_pause::GamePauseUiState,
     pub(super) achievements: std::sync::Arc<Vec<Achievement>>,
     achievement_interest: Option<irori_services::achievements::AchievementInterest>,
     achievement_revision: u64,
@@ -405,6 +413,7 @@ impl OverlayDrawerView {
         }
         let session_launched = backend.playing_for(&game_id).is_some();
         let hud_active_at_open = game_settings.show_mangohud;
+        let pause_status = backend.hw.game_pause_status(&game_id);
         let mut view = Self {
             game_id,
             game_title,
@@ -437,6 +446,7 @@ impl OverlayDrawerView {
             hud_active_at_open,
             gamescope_live: GamescopeLiveState::default(),
             gamescope_integration: false,
+            game_pause: game_pause::GamePauseUiState::new(pause_status),
             achievements: Default::default(),
             achievement_interest: None,
             achievement_revision: 0,
@@ -453,6 +463,7 @@ impl OverlayDrawerView {
         };
         cx.on_release(|this: &mut Self, cx| {
             this.mode_revert_task = None;
+            game_pause::auto_resume_if_paused(this.game_id.clone(), cx);
             if let Some(confirm) = this.mode_confirm.take() {
                 let b = irori_ui::backend(cx);
                 let b_task = b.clone();

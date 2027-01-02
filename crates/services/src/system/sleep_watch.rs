@@ -36,7 +36,7 @@ fn should_pause_game_on_sleep(
 
 /// Inspect cached metadata for `game` to decide whether it is an online or
 /// anti-cheat title that must never receive `SIGSTOP`.
-fn game_is_online_or_anticheat(game: Option<&GameInfo>) -> (bool, bool) {
+pub(crate) fn game_is_online_or_anticheat(game: Option<&GameInfo>) -> (bool, bool) {
     let Some(info) = game else {
         return (false, false);
     };
@@ -107,17 +107,29 @@ impl Backend {
         self.bus.emit(Event::SystemSuspending);
 
         let pause_pref = self.settings.app().big_picture.pause_game_on_sleep;
-        let snapshot: Vec<(GameId, u32, bool)> = {
+        let snapshot: Vec<(GameId, u32, bool, bool)> = {
             let running = self.running.lock();
             running
                 .iter()
-                .map(|(id, g)| (id.clone(), g.pid, g.watch.is_some()))
+                .map(|(id, g)| {
+                    (
+                        id.clone(),
+                        g.pid,
+                        g.watch.is_some(),
+                        g.background.manual_paused,
+                    )
+                })
                 .collect()
         };
 
         let mut muted_games = Vec::new();
         let mut paused_games = Vec::new();
-        for (id, pid, delegated) in snapshot {
+        for (id, pid, delegated, manually_paused) in snapshot {
+            if manually_paused {
+                // Already paused and muted by the in-game overlay drawer; do not
+                // double-SIGSTOP or prematurely unpause/unmute it on system wake.
+                continue;
+            }
             if let Ok(audio) = self.hw.audio(&id).await
                 && audio.game.is_some_and(|v| !v.muted)
                 && self.hw.toggle_mute(&id, VolumeTarget::Game).await.is_ok()
@@ -146,12 +158,26 @@ impl Backend {
         };
 
         for (id, pid) in paused_games {
+            let still_manual = self
+                .running
+                .lock()
+                .get(&id)
+                .is_some_and(|g| g.background.manual_paused);
+            if still_manual {
+                continue;
+            }
             if irori_platform::sleep_watch::resume_process_group(pid) {
                 tracing::info!("resumed game {id} (pgid {pid}) after wake");
             }
         }
         for id in muted_games {
-            if self.is_running(&id)
+            let still_manual = self
+                .running
+                .lock()
+                .get(&id)
+                .is_some_and(|g| g.background.manual_paused);
+            if !still_manual
+                && self.is_running(&id)
                 && let Ok(audio) = self.hw.audio(&id).await
                 && audio.game.is_some_and(|v| v.muted)
                 && let Err(err) = self.hw.toggle_mute(&id, VolumeTarget::Game).await

@@ -37,7 +37,7 @@ pub(super) struct DrawerRowSpec {
 }
 
 impl DrawerRowSpec {
-    fn plain(id: impl Into<SharedString>, icon: IconName, label: SharedString) -> Self {
+    pub(super) fn plain(id: impl Into<SharedString>, icon: IconName, label: SharedString) -> Self {
         Self {
             id: id.into(),
             icon,
@@ -48,7 +48,7 @@ impl DrawerRowSpec {
         }
     }
 
-    fn chevron(
+    pub(super) fn chevron(
         id: impl Into<SharedString>,
         icon: IconName,
         label: SharedString,
@@ -60,14 +60,19 @@ impl DrawerRowSpec {
         }
     }
 
-    fn toggle(id: impl Into<SharedString>, icon: IconName, label: SharedString, on: bool) -> Self {
+    pub(super) fn toggle(
+        id: impl Into<SharedString>,
+        icon: IconName,
+        label: SharedString,
+        on: bool,
+    ) -> Self {
         Self {
             accessory: RowAccessory::Toggle(on),
             ..Self::plain(id, icon, label)
         }
     }
 
-    fn stepper(
+    pub(super) fn stepper(
         id: impl Into<SharedString>,
         icon: IconName,
         label: SharedString,
@@ -79,7 +84,7 @@ impl DrawerRowSpec {
         }
     }
 
-    fn badge(
+    pub(super) fn badge(
         id: impl Into<SharedString>,
         icon: IconName,
         label: SharedString,
@@ -106,6 +111,7 @@ impl OverlayDrawerView {
                     Some(self.game_title.clone().into()),
                 )
             },
+            DrawerRow::ToggleGamePause => self.game_pause_row_spec(),
             DrawerRow::EditFavorites => DrawerRowSpec::chevron(
                 "ov-edit-pins",
                 I::Star,

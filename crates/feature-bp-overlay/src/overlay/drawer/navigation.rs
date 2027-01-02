@@ -14,7 +14,9 @@ impl OverlayDrawerView {
         self.achievement_interest = None;
         self.stack.set_root_tab(tab);
         self.scroll.scroll_to_item(0);
-        if tab == DrawerTab::Audio {
+        if tab == DrawerTab::Menu {
+            self.refresh_game_pause(cx);
+        } else if tab == DrawerTab::Audio {
             self.refresh_audio(cx);
         } else if tab == DrawerTab::Performance {
             self.refresh_gamescope_live(cx);
@@ -49,6 +51,7 @@ impl OverlayDrawerView {
             self.scroll.scroll_to_item(self.stack.focused_row());
             cx.notify();
         } else {
+            super::game_pause::auto_resume_if_paused(self.game_id.clone(), cx);
             (self.on_close)(cx);
         }
     }
@@ -104,6 +107,7 @@ impl OverlayDrawerView {
         match input {
             GamepadInput::Guide => {
                 self.physical_keyboard = false;
+                super::game_pause::auto_resume_if_paused(self.game_id.clone(), cx);
                 (self.on_close)(cx);
             }
             GamepadInput::Back => self.go_back(cx),
