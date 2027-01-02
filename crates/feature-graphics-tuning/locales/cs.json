@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori smaže soubory, které nainstaloval a které se nezměnily, včetně modu RenoDX. ReShade.ini, vaše předvolby a soubory, které jste změnili, zůstanou ve složce hry.",
   "settings.reshade.remove.title": "Odebrat ReShade z „{title}“?",
   "settings.reshade.removed_notice": "ReShade odebrán z „{title}“",
-  "settings.reshade.steam.updated": "Možnosti spuštění „{title}“ ve Steamu teď odpovídají ReShade",
   "settings.reshade.step.checking": "Kontroluje se hra…",
   "settings.reshade.step.compiler": "Stahuje se d3dcompiler_47…",
   "settings.reshade.step.reshade": "Stahuje se ReShade…",

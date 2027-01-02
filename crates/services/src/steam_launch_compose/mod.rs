@@ -9,6 +9,8 @@
 mod backend;
 mod merge;
 #[cfg(test)]
+use merge::merge_into_steam_line;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +29,7 @@ use crate::vkbasalt::vkbasalt_scope_name;
 
 pub use backend::{cached_has_gamemode_bin, cached_mako_bin};
 use backend::{push_steam_vkbasalt, steam_mangohud_will_load};
-pub use merge::merge_into_steam_line;
+pub use merge::{SteamProposal, propose_steam_line};
 use merge::{WrapperChainInput, append_canonical_wrappers};
 
 /// Whether Steam Launch Options are being composed globally or for one game.

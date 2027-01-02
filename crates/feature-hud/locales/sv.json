@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "Visa / dölj HUD",
   "settings.hud.toggle_preset.help": "Tryck på den här tangentkombinationen i spel för att växla mellan Iroris HUD-förval.",
   "settings.hud.toggle_preset.label": "Växla förinställning",
-  "settings.hud.unsupported": "FPS-överlägg är inte tillgängligt på den här plattformen.",
-  "settings.steam_launch.save": "Spara i Steam"
+  "settings.hud.unsupported": "FPS-överlägg är inte tillgängligt på den här plattformen."
 }

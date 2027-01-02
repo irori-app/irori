@@ -970,7 +970,13 @@ impl SteamStore {
     /// and whether they can be changed now.
     pub async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState> {
         let steamid = self.session_for_app(app_name).map(|s| s.steamid);
-        compat::launch_options_state(&self.steam_dir(), steamid, app_name).await
+        compat::launch_options_state(
+            &self.steam_dir(),
+            steamid,
+            app_name,
+            &self.files.config_root,
+        )
+        .await
     }
 
     /// Set the game's launch options in Steam to `line`, or clear them for
@@ -1658,11 +1664,14 @@ impl Store<irori_settings_schema::GameSettings> for SteamStore {
                 library.bottle_apps.contains(app_name),
             )
         };
-        let args = client::game_args(
-            &request.settings.launcher_args,
-            &request.extra_args,
-            cfg!(windows) || windows_build,
-        );
+        let args = self
+            .launch_args_once(
+                app_name,
+                &request.settings.launcher_args,
+                &request.extra_args,
+                cfg!(windows) || windows_build,
+            )
+            .await;
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
         let silent = (self.settings)().steam_silent_launch;
         let client_args = self.steam_client_args();

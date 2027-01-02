@@ -11,25 +11,40 @@ fn manifest(enabled: bool) -> Manifest {
 
 #[test]
 fn steams_line_follows_reshade() {
+    use irori_services::steam_launch_compose::{
+        SteamLaunchComposition, SteamProposal, propose_steam_line,
+    };
+    use irori_settings_schema::steam_sync::{LaunchOptionsState, LaunchRecord};
     let on = manifest(true);
-    let line = wanted_line(Some("-novid"), Some(&on), &[])
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        line,
-        "WINEDLLOVERRIDES='dxgi=n,b;d3dcompiler_47=n,b' %command% -novid"
-    );
-    assert_eq!(wanted_line(Some(&line), Some(&on), &[]), None);
-    // Turned off: the overrides leave, the rest of the line stays.
-    assert_eq!(
-        wanted_line(Some(&line), Some(&manifest(false)), &[]),
-        Some(Some("-novid".to_string()))
-    );
-    // Removed: the remembered DLLs leave; an empty line clears it.
-    let removed = vec!["dxgi".to_string(), "d3dcompiler_47".to_string()];
-    let only = "WINEDLLOVERRIDES='dxgi=n,b;d3dcompiler_47=n,b' %command%";
-    assert_eq!(wanted_line(Some(only), None, &removed), Some(None));
-    assert_eq!(wanted_line(None, None, &[]), None);
+    let mut comp = SteamLaunchComposition::default();
+    comp.dll_overrides = on.overrides;
+    comp.command = Some("WINEDLLOVERRIDES".into());
+    for original in [Some("-novid".to_string()), None] {
+        let mut state = LaunchOptionsState {
+            line: original.clone(),
+            ..Default::default()
+        };
+        let SteamProposal::Apply(Some(line)) =
+            propose_steam_line(&state, &comp, &Default::default())
+        else {
+            panic!("expected ReShade options")
+        };
+        assert!(line.contains("dxgi=n,b;d3dcompiler_47=n,b"));
+        state.line = Some(line);
+        state.record = Some(LaunchRecord {
+            version: 1,
+            original: original.clone(),
+            applied: state.line.clone(),
+        });
+        assert_eq!(
+            propose_steam_line(&state, &comp, &Default::default()),
+            SteamProposal::Current
+        );
+        assert_eq!(
+            propose_steam_line(&state, &Default::default(), &Default::default()),
+            SteamProposal::Apply(original)
+        );
+    }
 }
 
 #[test]

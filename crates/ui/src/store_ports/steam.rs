@@ -87,13 +87,7 @@ pub struct SteamGuideOverlayState {
     pub can_close_steam: bool,
 }
 
-/// Launch options snapshot read from Steam's `localconfig.vdf`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LaunchOptionsState {
-    pub line: Option<String>,
-    pub steam_running: bool,
-    pub can_close_steam: bool,
-}
+pub use irori_settings_schema::steam_sync::LaunchOptionsState;
 
 /// Returned in the error chain when Steam is running and would overwrite edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,6 +338,14 @@ pub trait SteamPort: Send + Sync {
         bail!("Steam compatibility tools unavailable")
     }
     async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState>;
+    async fn apply_edit(
+        &self,
+        _app: &str,
+        _edit: irori_settings_schema::steam_sync::SteamEdit,
+        _restart: bool,
+    ) -> Result<bool> {
+        bail!("Steam settings unavailable")
+    }
     async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()>;
     async fn guide_overlay_state(&self) -> Result<SteamGuideOverlayState> {
         Ok(SteamGuideOverlayState::default())

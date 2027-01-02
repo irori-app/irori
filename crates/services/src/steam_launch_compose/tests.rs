@@ -762,3 +762,71 @@ fn next_hud_steam_compose_uses_mangohud_limiter_without_classic_bin() {
     assert!(!cmd.contains("DXVK_CONFIG"), "{cmd}");
     assert!(comp.features.contains(&SteamLaunchFeature::FpsCap(60)));
 }
+
+#[test]
+fn no_irori_features_preserves_a_hand_written_steam_command() {
+    let line = "MANGOHUD=1 gamescope -W 2560 -H 1440 -f -- %command% -novid";
+    let state = irori_settings_schema::steam_sync::LaunchOptionsState {
+        line: Some(line.into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        propose_steam_line(&state, &Default::default(), &Default::default()),
+        SteamProposal::Current
+    );
+}
+
+#[test]
+fn managed_changes_restore_original_and_external_changes_require_review() {
+    use irori_settings_schema::steam_sync::{LaunchOptionsState, LaunchRecord};
+    let mut state = LaunchOptionsState {
+        line: Some("-novid".into()),
+        ..Default::default()
+    };
+    let comp = SteamLaunchComposition {
+        command: Some("MANGOHUD=1 %command%".into()),
+        env_vars: vec![("MANGOHUD".into(), "1".into())],
+        ..Default::default()
+    };
+    let extras = SteamGameLaunchExtras::default();
+    let applied = Some("MANGOHUD=1 %command% -novid".to_owned());
+    assert_eq!(
+        propose_steam_line(&state, &comp, &extras),
+        SteamProposal::Apply(applied.clone())
+    );
+    state.record = Some(LaunchRecord {
+        version: 1,
+        original: state.line.clone(),
+        applied: applied.clone(),
+    });
+    state.line = applied;
+    assert_eq!(
+        propose_steam_line(&state, &comp, &extras),
+        SteamProposal::Current
+    );
+    assert_eq!(
+        propose_steam_line(&state, &Default::default(), &extras),
+        SteamProposal::Apply(Some("-novid".into()))
+    );
+    state.line = Some("-novid -new".into());
+    assert!(matches!(
+        propose_steam_line(&state, &comp, &extras),
+        SteamProposal::Review(_)
+    ));
+    state.record = None;
+    for line in [
+        "MANGOHUD=0 %command%",
+        "gamescope -f -- %command%",
+        "sh -c '%command% && echo ok'",
+        "%command% %command%",
+    ] {
+        state.line = Some(line.into());
+        assert!(
+            matches!(
+                propose_steam_line(&state, &comp, &extras),
+                SteamProposal::Review(_)
+            ),
+            "{line}"
+        );
+    }
+}

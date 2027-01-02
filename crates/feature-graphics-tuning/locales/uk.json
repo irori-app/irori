@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori видалить установлені ним файли, які не змінилися, разом із модом RenoDX. ReShade.ini, ваші пресети та змінені вами файли залишаться в теці гри.",
   "settings.reshade.remove.title": "Видалити ReShade з «{title}»?",
   "settings.reshade.removed_notice": "ReShade видалено з «{title}»",
-  "settings.reshade.steam.updated": "Параметри запуску «{title}» у Steam тепер відповідають ReShade",
   "settings.reshade.step.checking": "Перевірка гри…",
   "settings.reshade.step.compiler": "Завантаження d3dcompiler_47…",
   "settings.reshade.step.reshade": "Завантаження ReShade…",

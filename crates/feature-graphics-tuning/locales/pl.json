@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori usuwa zainstalowane pliki, które się nie zmieniły, łącznie z modem RenoDX. ReShade.ini, twoje presety i zmienione przez ciebie pliki zostają w folderze gry.",
   "settings.reshade.remove.title": "Usunąć ReShade z „{title}”?",
   "settings.reshade.removed_notice": "Usunięto ReShade z „{title}”",
-  "settings.reshade.steam.updated": "Opcje uruchamiania „{title}” w Steam są teraz zgodne z ReShade",
   "settings.reshade.step.checking": "Sprawdzanie gry…",
   "settings.reshade.step.compiler": "Pobieranie d3dcompiler_47…",
   "settings.reshade.step.reshade": "Pobieranie ReShade…",

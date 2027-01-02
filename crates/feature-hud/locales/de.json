@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "HUD ein- / ausblenden",
   "settings.hud.toggle_preset.help": "Drücke diese Tastenkombination im Spiel, um durch Iroris HUD-Voreinstellungen zu schalten.",
   "settings.hud.toggle_preset.label": "Vorlage wechseln",
-  "settings.hud.unsupported": "Das FPS-Overlay ist auf dieser Plattform nicht verfügbar.",
-  "settings.steam_launch.save": "In Steam speichern"
+  "settings.hud.unsupported": "Das FPS-Overlay ist auf dieser Plattform nicht verfügbar."
 }

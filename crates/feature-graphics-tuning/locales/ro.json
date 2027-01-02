@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori șterge fișierele instalate care nu s-au schimbat, inclusiv modul RenoDX. ReShade.ini, presetările tale și fișierele pe care le-ai modificat rămân în folderul jocului.",
   "settings.reshade.remove.title": "Elimini ReShade din „{title}”?",
   "settings.reshade.removed_notice": "ReShade eliminat din „{title}”",
-  "settings.reshade.steam.updated": "Opțiunile de lansare ale „{title}” din Steam urmează acum ReShade",
   "settings.reshade.step.checking": "Se verifică jocul…",
   "settings.reshade.step.compiler": "Se descarcă d3dcompiler_47…",
   "settings.reshade.step.reshade": "Se descarcă ReShade…",

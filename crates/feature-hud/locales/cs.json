@@ -302,6 +302,5 @@
   "settings.hud.toggle_hud.label": "Zobrazit / skrýt HUD",
   "settings.hud.toggle_preset.help": "Stisknutím této kombinace kláves ve hře přepnete mezi předvolbami HUD aplikace Irori.",
   "settings.hud.toggle_preset.label": "Přepnout předvolbu",
-  "settings.hud.unsupported": "FPS překryv není na této platformě k dispozici.",
-  "settings.steam_launch.save": "Uložit do Steamu"
+  "settings.hud.unsupported": "FPS překryv není na této platformě k dispozici."
 }

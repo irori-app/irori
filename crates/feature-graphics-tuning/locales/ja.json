@@ -678,7 +678,6 @@
   "settings.reshade.remove.description_renodx": "Irori がインストールしたファイルのうち変更されていないものを、RenoDX の MOD も含めて削除します。ReShade.ini、プリセット、変更したファイルはゲームのフォルダーに残ります。",
   "settings.reshade.remove.title": "「{title}」から ReShade を削除しますか？",
   "settings.reshade.removed_notice": "「{title}」から ReShade を削除しました",
-  "settings.reshade.steam.updated": "Steam の「{title}」の起動オプションを ReShade に合わせました",
   "settings.reshade.step.checking": "ゲームを確認しています…",
   "settings.reshade.step.compiler": "d3dcompiler_47 をダウンロードしています…",
   "settings.reshade.step.reshade": "ReShade をダウンロードしています…",

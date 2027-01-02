@@ -21,12 +21,14 @@ use crate::widgets::{disclosure_row, group_panel};
 pub(super) const SESSION: &str = "launch-session";
 pub(super) const INTEGRATIONS: &str = "launch-integrations";
 pub(super) const SANDBOX: &str = "launch-sandbox";
+const STEAM: &str = "launch-steam";
 const COMMAND: &str = "launch-command";
 const ENVIRONMENT: &str = "launch-environment";
 const PROGRAMS: &str = "launch-programs";
 
 pub(super) fn area(spec: &FieldSpec) -> &'static str {
     match spec.path {
+        "panel.steamLaunchOptions" => STEAM,
         "panel.launchPresets" | "panel.howItStarts" => spec.path,
         "iroriSessionTrackMode"
         | "iroriSessionTrackProcess"
@@ -51,7 +53,7 @@ pub(super) fn area(spec: &FieldSpec) -> &'static str {
 
 fn order(path: &str) -> u8 {
     match path {
-        "panel.steamLaunchOptions" | "panel.launchPrograms" | "wrapperOptions" => 0,
+        "panel.launchPrograms" | "wrapperOptions" => 0,
         "launcherArgs" | "enviromentOptions" => 1,
         "language" => 2,
         "panel.actions" => 4,
@@ -61,7 +63,7 @@ fn order(path: &str) -> u8 {
 
 impl SettingsForm {
     pub(super) fn reveal_launch(&mut self, spec: &FieldSpec) {
-        if matches!(area(spec), SESSION | INTEGRATIONS | SANDBOX) {
+        if matches!(area(spec), SESSION | INTEGRATIONS | SANDBOX | STEAM) {
             self.pref_open.insert(area(spec));
         }
     }
@@ -171,6 +173,16 @@ impl SettingsForm {
                 ("settings.launch.scripts_label", IconName::Folder)
             }
             PROGRAMS => ("settings.launch.companions_scripts", IconName::Folder),
+            STEAM => {
+                return Some(self.launch_disclosure(
+                    STEAM,
+                    t("settings.field.panel_steam_launch.label"),
+                    IconName::Terminal,
+                    Some(t("settings.section.advanced")),
+                    rows,
+                    cx,
+                ));
+            }
             SESSION => {
                 let mode = self.value("iroriSessionTrackMode").and_then(|v| v.as_str());
                 let badge = fields
@@ -219,7 +231,8 @@ impl SettingsForm {
         let programs = self.launch_card(PROGRAMS, fields, window, cx);
         let integrations = self.render_launch_integrations_card(fields, window, cx);
         let sandbox = self.render_launch_sandbox_card(fields, window, cx);
-        let left = [command, preview, session];
+        let steam = self.launch_card(STEAM, fields, window, cx);
+        let left = [command, preview, session, steam];
         let right = [environment, programs, integrations, sandbox];
         let wide = viewport_rem(window) >= 76.
             && left.iter().any(Option::is_some)

@@ -2492,7 +2492,6 @@
   "crates/ui-dialogs/src/perf/mutate.rs::set_rtss_limiter": 1,
   "crates/ui-dialogs/src/perf/snapshot.rs::PerfAvailability": 1,
   "crates/ui-dialogs/src/perf/steam_guide.rs::BeforeCopyFn": 1,
-  "crates/ui-dialogs/src/perf/steam_launch_bar.rs::OnSteamSaved": 1,
   "crates/ui-dialogs/src/perf/steam_launch_bar.rs::pending_steam_count": 1,
   "crates/ui-dialogs/src/rich_text/mod.rs::clear_image_caches": 1,
   "crates/ui-dialogs/src/rich_text/news_video.rs::NewsVideoPlayer": 1,
