@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Modurile pentru {title} sunt încă în folderul jocului",
   "shell.notice.move_leftover": "{title} a fost mutat, dar folderul vechi este încă în {path}",
   "shell.notice.moved": "{title} a fost mutat în {path}",
+  "shell.notice.pc_installer": "{title} vine cu un program de instalare",
+  "shell.notice.pc_installer_message": "Joacă deschide programul de instalare. La final, folosește „Schimbă executabilul” pentru a alege jocul instalat.",
   "shell.notice.power_off_failed": "Computerul nu a putut fi oprit",
   "shell.notice.power_off_skipped": "Rulează un joc, așa că computerul a rămas pornit.",
   "shell.notice.power_off_soon": "Computerul se oprește peste un minut.",

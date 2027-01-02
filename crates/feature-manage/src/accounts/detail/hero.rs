@@ -2,11 +2,11 @@
 //! a KPI strip for connected stores.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    SharedString, Styled as _, StyledImage as _, div, rems,
+    SharedString, Styled as _, StyledImage as _, div, px, rems,
 };
 use irori_core::Runner;
 use irori_ui::components::{PillTone, pill_div};
@@ -243,6 +243,10 @@ pub(crate) fn activity_layers(
     use gpui_kit::component::v_flex;
     use irori_ui::components::art_img;
     let c = UiColors::of(cx);
+    // Match `render_source_hero`'s `rounded(radius_lg)` + `border_1()`: GPUI's
+    // `overflow_hidden()` clips to a rectangle, so image and scrim layers must
+    // carry the inner corner radius themselves.
+    let art_radius = (cx.theme().radius_lg - px(1.)).max(px(0.));
     let img = recent
         .and_then(|s| s.game.hero_art())
         .filter(|u| !u.trim().is_empty())
@@ -251,24 +255,29 @@ pub(crate) fn activity_layers(
         div()
             .absolute()
             .inset_0()
+            .rounded(art_radius)
+            .overflow_hidden()
             .debug_selector(|| "store-recent-art".into())
-            .child(img.size_full().object_fit(ObjectFit::Cover))
-            .child(scrim_overlay(
-                90.,
-                c.bg.opacity(0.99),
-                c.bg.opacity(0.12),
-                0.94,
-            ))
-            .child(scrim_overlay(
-                0.,
-                c.bg.opacity(0.86),
-                c.bg.opacity(0.),
-                0.56,
-            ))
+            .child(
+                img.absolute()
+                    .inset_0()
+                    .size_full()
+                    .rounded(art_radius)
+                    .object_fit(ObjectFit::Cover)
+                    .debug_selector(|| "store-recent-art-img".into()),
+            )
+            .child(
+                scrim_overlay(90., c.bg.opacity(0.99), c.bg.opacity(0.12), 0.94)
+                    .rounded(art_radius),
+            )
+            .child(
+                scrim_overlay(0., c.bg.opacity(0.86), c.bg.opacity(0.), 0.56).rounded(art_radius),
+            )
     } else {
         div()
             .absolute()
             .inset_0()
+            .rounded(art_radius)
             .overflow_hidden()
             .debug_selector(|| "store-brand-art".into())
             .child(

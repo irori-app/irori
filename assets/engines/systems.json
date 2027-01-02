@@ -595,7 +595,8 @@
       },
       "engines": [
         "duckstation",
-        "retroarch:swanstation"
+        "retroarch:swanstation",
+        "retroarch:mednafen_psx_hw"
       ]
     },
     {
@@ -769,7 +770,8 @@
         "nintendo 3ds"
       ],
       "engines": [
-        "azahar"
+        "azahar",
+        "fusion3ds"
       ]
     },
     {
@@ -2506,6 +2508,195 @@
       "engines": [
         "retroarch:hatarib",
         "retroarch:hatari"
+      ]
+    },
+    {
+      "id": "vsmile",
+      "name": "VTech V.Smile",
+      "short": "V.SMILE",
+      "maker": "VTech",
+      "year": 2004,
+      "libretro": "VTech - V.Smile",
+      "colors": [
+        "#2f6fae",
+        "#f0a030"
+      ],
+      "extensions": [
+        "bin",
+        "rom",
+        "vsm"
+      ],
+      "folders": [
+        "vsmile",
+        "v.smile",
+        "v smile",
+        "vtech v.smile",
+        "vsmilebaby",
+        "v.smile baby"
+      ],
+      "folderOnly": true,
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "vsmile.zip",
+            "subdir": "mame/bios"
+          }
+        ]
+      },
+      "engines": [
+        "vdream",
+        "retroarch:mame"
+      ]
+    },
+    {
+      "id": "gameandwatch",
+      "name": "Game & Watch",
+      "short": "G&W",
+      "maker": "Nintendo",
+      "year": 1980,
+      "libretro": "Handheld Electronic Game",
+      "colors": [
+        "#5b1a1a",
+        "#d9c27a"
+      ],
+      "extensions": [
+        "mgw"
+      ],
+      "folders": [
+        "gameandwatch",
+        "game and watch",
+        "game & watch",
+        "game-and-watch",
+        "gw",
+        "g&w"
+      ],
+      "engines": [
+        "retroarch:gw"
+      ]
+    },
+    {
+      "id": "pc98",
+      "name": "NEC PC-98",
+      "short": "PC-98",
+      "maker": "NEC",
+      "year": 1982,
+      "libretro": "NEC - PC-98",
+      "colors": [
+        "#25324a",
+        "#c8ccd2"
+      ],
+      "extensions": [
+        "d98",
+        "98d",
+        "fdi",
+        "fdd",
+        "2hd",
+        "tfd",
+        "d88",
+        "88d",
+        "hdm",
+        "xdf",
+        "dup",
+        "hdi",
+        "thd",
+        "nhd",
+        "hdd",
+        "hdn"
+      ],
+      "folders": [
+        "pc98",
+        "pc-98",
+        "pc 98",
+        "pc9800",
+        "pc-9800",
+        "pc-9801",
+        "pc9801"
+      ],
+      "folderOnly": true,
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "font.bmp",
+            "subdir": "np2kai"
+          },
+          {
+            "name": "bios.rom",
+            "subdir": "np2kai"
+          },
+          {
+            "name": "itf.rom",
+            "subdir": "np2kai"
+          },
+          {
+            "name": "sound.rom",
+            "subdir": "np2kai"
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:np2kai"
+      ]
+    },
+    {
+      "id": "rpgmaker",
+      "name": "RPG Maker 2000/2003",
+      "short": "RPGM",
+      "maker": "Various",
+      "year": 2000,
+      "libretro": "RPG Maker",
+      "colors": [
+        "#20406e",
+        "#e8c25a"
+      ],
+      "extensions": [
+        "ldb",
+        "easyrpg"
+      ],
+      "folders": [
+        "rpgmaker",
+        "rpg maker",
+        "rpgmaker2000",
+        "rpg maker 2000",
+        "rpgmaker2003",
+        "rpg maker 2003",
+        "easyrpg"
+      ],
+      "folderOnly": true,
+      "folderGames": true,
+      "folderMain": [
+        "RPG_RT.ldb",
+        "RPG_RT.LDB",
+        "rpg_rt.ldb"
+      ],
+      "engines": [
+        "retroarch:easyrpg"
+      ]
+    },
+    {
+      "id": "model3",
+      "name": "Sega Model 3",
+      "short": "M3",
+      "maker": "Sega",
+      "year": 1996,
+      "colors": [
+        "#10346e",
+        "#e8e8e8"
+      ],
+      "extensions": [
+        "zip"
+      ],
+      "folders": [
+        "model3",
+        "model 3",
+        "segamodel3",
+        "sega model 3",
+        "supermodel"
+      ],
+      "folderOnly": true,
+      "engines": [
+        "supermodel"
       ]
     }
   ]

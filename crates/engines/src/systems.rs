@@ -697,3 +697,5 @@ mod tests;
 mod wave1_tests;
 #[cfg(test)]
 mod wave2_tests;
+#[cfg(test)]
+mod wave3_tests;

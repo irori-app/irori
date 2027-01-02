@@ -96,7 +96,8 @@ pub(crate) async fn sandbox_wrapper(
         tool_dirs,
         overlay_dirs,
         home: sandbox::sandbox_home(target.id),
-        gamescope: !parts.gamescope.is_empty(),
+        gamescope: !parts.gamescope.is_empty()
+            || crate::wrappers::has_outer_gamescope_wrapper(settings),
     };
     sandbox::wrapper(target.id, plan).await
 }

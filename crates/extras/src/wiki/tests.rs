@@ -6,6 +6,7 @@ fn title_cleaning() {
         clean_title("Tom Clancy's: R6™ <Siege>!"),
         "Tom Clancys R6 Siege"
     );
+    assert_eq!(clean_title("Game© 2024™ Edition®"), "Game 2024 Edition");
     assert_eq!(
         clean_title("S.T.A.L.K.E.R. - Shadow"),
         "S.T.A.L.K.E.R. - Shadow"

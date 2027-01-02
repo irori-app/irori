@@ -64,5 +64,13 @@ mod platform;
 mod windows_wgi_guide;
 
 #[cfg(all(test, not(target_os = "windows")))]
+#[path = "windows_wgi/hid_common.rs"]
+mod hid_common;
+
+#[cfg(all(test, not(target_os = "windows")))]
 #[path = "windows_wgi/playstation.rs"]
 mod windows_wgi_playstation;
+
+#[cfg(all(test, not(target_os = "windows")))]
+#[path = "windows_wgi/nintendo/mod.rs"]
+mod windows_wgi_nintendo;

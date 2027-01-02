@@ -194,3 +194,120 @@ async fn renamed_steam_game_retries_only_with_a_verified_wiki_title() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn search_strips_trademark_and_copyright_symbols_from_outbound_terms() {
+    let server = TestServer::start(|req| {
+        if req.path.starts_with("/api/search/site/init") {
+            return Resp::json(serde_json::json!({"token": "tok-strip"}));
+        }
+        if req.path == "/api/search/site" {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(
+                body["searchTerms"],
+                serde_json::json!(["Assassin's", "Creed", "Origins"])
+            );
+            return Resp::json(serde_json::json!({
+                "data": [{
+                    "game_id": 46402,
+                    "game_name": "Assassin's Creed Origins",
+                    "comp_main": 108000
+                }]
+            }));
+        }
+        Resp::status(404)
+    });
+
+    let found = search_at(&server.base(), "Assassin's Creed® Origins™ ©")
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].game_id, Some(46402));
+
+    let reqs_before = server.requests().len();
+    assert!(search_at(&server.base(), "® ™ ©").await.unwrap().is_empty());
+    assert_eq!(
+        server.requests().len(),
+        reqs_before,
+        "symbol-only query must not hit HLTB over HTTP"
+    );
+}
+
+#[tokio::test]
+async fn search_game_strips_trademark_and_copyright_marks_across_automatic_paths() {
+    use crate::wiki::{PcGamingWikiInfo, StoreIds};
+    use irori_core::{GameInfo, Runner};
+
+    let server = TestServer::start(|req| {
+        if req.path.starts_with("/api/search/site/init") {
+            return Resp::json(serde_json::json!({"token": "tok-auto"}));
+        }
+        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+        let terms = body["searchTerms"].as_array().unwrap();
+        for term in terms {
+            let s = term.as_str().unwrap();
+            assert!(
+                !s.contains(['®', '™', '©']),
+                "outbound HLTB term still contained trademark/copyright symbol: {s:?}"
+            );
+        }
+        if body["searchTerms"] == serde_json::json!(["Diablo", "II:", "Resurrected"]) {
+            return Resp::json(serde_json::json!({"data": [{
+                "game_id": 88890,
+                "game_name": "Diablo II: Resurrected",
+                "profile_platform": "PC",
+                "comp_main": 118800
+            }]}));
+        }
+        if body["searchTerms"] == serde_json::json!(["Original", "Name"]) {
+            return Resp::json(serde_json::json!({"data": [{
+                "game_id": 99001,
+                "game_name": "Original Name",
+                "profile_platform": "PC",
+                "comp_main": 36000
+            }]}));
+        }
+        if body["searchTerms"] == serde_json::json!(["Hades"]) {
+            return Resp::json(serde_json::json!({"data": [{
+                "game_id": 62941,
+                "game_name": "Hades - Deluxe Edition",
+                "profile_platform": "PC",
+                "comp_main": 84888
+            }]}));
+        }
+        Resp::json(serde_json::json!({"data": []}))
+    });
+
+    let mut ids = StoreIds::of(&GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "55555".into(),
+        ..Default::default()
+    });
+    ids.platform = Some("PC".into());
+
+    // 1. Primary title with trademark and NBSP.
+    let direct = search_game_at(&server.base(), "Diablo®\u{a0}II: Resurrected™", &ids, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(direct.game_id, Some(88890));
+
+    // 2. Verified PCGamingWiki page_name carrying trademark/copyright marks.
+    let page = PcGamingWikiInfo {
+        steam_id: "55555".into(),
+        page_name: Some("Original™ Name©".into()),
+        ..Default::default()
+    };
+    let renamed = search_game_at(&server.base(), "Renamed Store Title®", &ids, Some(&page))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(renamed.game_id, Some(99001));
+
+    // 3. Edition-suffixed title carrying trademark/copyright marks.
+    let edition = search_game_at(&server.base(), "Hades™ - Deluxe Edition©", &ids, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(edition.game_id, Some(62941));
+}

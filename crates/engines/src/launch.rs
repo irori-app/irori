@@ -6,6 +6,7 @@
 //! tracks it like any other game, so wrappers, playtime, logs and the
 //! failed-start sheet all apply.
 
+mod mame_core;
 mod scummvm;
 
 pub use scummvm::ScummvmLaunch;
@@ -274,7 +275,7 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         .or_else(|| installation.program.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let vars = Vars {
-        rom: game.path.display().to_string(),
+        rom: mame_core::content(core, game, &rom_dir, &home)?,
         rom_dir: rom_dir.display().to_string(),
         rom_dir_name: rom_dir
             .file_name()
@@ -459,8 +460,21 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         spec = spec.env(k.clone(), vars.expand(v));
     }
     std::fs::create_dir_all(&home).with_context(|| format!("creating {}", home.display()))?;
-    spec.cwd = Some(scummvm::launch_cwd(manifest.kind, game, rom_dir));
+    spec.cwd = Some(working_dir(manifest, installation, game, rom_dir));
     Ok(spec)
+}
+
+/// The folder the engine starts in.
+fn working_dir(
+    manifest: &EngineManifest,
+    installation: &Installation,
+    game: &GameFile,
+    rom_dir: PathBuf,
+) -> PathBuf {
+    match installation.program.parent() {
+        Some(dir) if manifest.launch.start_in_program_dir && dir.is_dir() => dir.to_path_buf(),
+        _ => scummvm::launch_cwd(manifest.kind, game, rom_dir),
+    }
 }
 
 /// `$XDG_DATA_HOME`, else `~/.local/share`.

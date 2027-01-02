@@ -12,6 +12,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
+use irori_core::text::{fold_char, is_ignorable};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, HeaderMap, HeaderValue, REFERER, USER_AGENT};
@@ -284,9 +285,7 @@ pub fn parse_search(json: &serde_json::Value) -> Vec<HowLongToBeat> {
 /// and "Pokemon".
 pub(crate) fn fold(title: &str) -> String {
     let mut plain = String::with_capacity(title.len());
-    title
-        .chars()
-        .for_each(|c| irori_core::text::fold_char(c, |f| plain.push(f)));
+    title.chars().for_each(|c| fold_char(c, |f| plain.push(f)));
     let words: Vec<String> = plain
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -361,7 +360,8 @@ pub(super) fn match_platform<'a>(
 /// A shorter search query is only for discovery. The full edition must
 /// still match before any result may be used automatically.
 pub(super) fn alternate_query(title: &str) -> Option<&str> {
-    let lower = title.to_ascii_lowercase();
+    let trimmed = title.trim_end_matches(|c: char| c.is_whitespace() || is_ignorable(c));
+    let lower = trimmed.to_ascii_lowercase();
     [
         " game of the year edition",
         " deluxe edition",
@@ -375,9 +375,9 @@ pub(super) fn alternate_query(title: &str) -> Option<&str> {
     .find_map(|suffix| {
         lower
             .strip_suffix(suffix)
-            .and_then(|s| title.get(..s.len()))
+            .and_then(|s| trimmed.get(..s.len()))
     })
-    .map(|s| s.trim_end_matches([' ', '-', '–', ':']))
+    .map(|s| s.trim_end_matches(|c: char| matches!(c, ' ' | '-' | '–' | ':') || is_ignorable(c)))
     .filter(|s| !s.is_empty())
 }
 
@@ -431,13 +431,20 @@ async fn search_game_at(
     Ok(None)
 }
 
+/// Drop trademark, copyright, and zero-width marks from an HLTB search query.
+pub fn sanitize_query(query: &str) -> String {
+    let clean: String = query.chars().filter(|&c| !is_ignorable(c)).collect();
+    clean.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// HLTB's site search for `query`, most popular first.
 pub async fn search(query: &str) -> Result<Vec<HowLongToBeat>> {
     search_at(SITE, query).await
 }
 
 async fn search_at(site: &str, query: &str) -> Result<Vec<HowLongToBeat>> {
-    let terms: Vec<&str> = query.split_whitespace().collect();
+    let clean = sanitize_query(query);
+    let terms: Vec<&str> = clean.split_whitespace().collect();
     if terms.is_empty() {
         return Ok(Vec::new());
     }
@@ -455,19 +462,14 @@ async fn search_at(site: &str, query: &str) -> Result<Vec<HowLongToBeat>> {
         .error_for_status()?
         .json()
         .await?;
-    let token = init
-        .get("token")
-        .and_then(|t| t.as_str())
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| anyhow::anyhow!("HowLongToBeat gave no search token"))?;
-    let hp_key = init
-        .get("hpKey")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty());
-    let hp_val = init
-        .get("hpVal")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty());
+    let field = |k: &str| {
+        init.get(k)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    };
+    let token =
+        field("token").ok_or_else(|| anyhow::anyhow!("HowLongToBeat gave no search token"))?;
+    let (hp_key, hp_val) = (field("hpKey"), field("hpVal"));
     let mut body = serde_json::json!({
         "searchType": "games",
         "searchTerms": terms,

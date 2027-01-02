@@ -247,9 +247,18 @@ async fn native_launch_environment() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn gamescope_with_mangohud_and_overlay_standby_creates_live_session() {
+    use std::sync::OnceLock;
+
     if find_on_path("gamescope").is_none() || find_on_path("mangohud").is_none() {
         return;
     }
+    static ISOLATED_HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let home = ISOLATED_HOME.get_or_init(|| {
+        let root = tempfile::tempdir().unwrap();
+        irori_core::Paths::init(irori_core::Paths::under(root.path()));
+        root
+    });
+    let _ = home.path();
     let id = GameId::new(Runner::Gog, "gs-mango-live");
     let g = game();
     let mut app = AppSettings::default();

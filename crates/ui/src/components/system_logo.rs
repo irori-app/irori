@@ -6,84 +6,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Hsla, Image, ImageFormat, IntoElement, ObjectFit, Rems, RenderOnce, Rgba, Styled as _,
-    StyledImage as _, Window, img,
+    StyledImage as _, Window, img, rgb,
 };
 
 const SYSTEM_LOGOS_ZST: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/assets/system_logos.zst"));
 
-/// Keep in lockstep with `SYSTEM_LOGO_IDS` in `crates/ui/build.rs`.
-const LOGO_IDS: &[&str] = &[
-    "32x",
-    "3do",
-    "3ds",
-    "amiga",
-    "amstradcpc",
-    "apple2gs",
-    "arcade",
-    "atari2600",
-    "atari5200",
-    "atari7800",
-    "atari800",
-    "atarist",
-    "c64",
-    "cdi",
-    "coleco",
-    "doom",
-    "dos",
-    "dreamcast",
-    "dreamm",
-    "gamecube",
-    "gamegear",
-    "gb",
-    "gba",
-    "gbc",
-    "genesis",
-    "if",
-    "intellivision",
-    "jaguar",
-    "lynx",
-    "msx",
-    "n64",
-    "naomi",
-    "nds",
-    "neogeocd",
-    "nes",
-    "ngp",
-    "odyssey2",
-    "pce",
-    "pcecd",
-    "pcfx",
-    "pokemini",
-    "ps2",
-    "ps3",
-    "ps4",
-    "ps5",
-    "psp",
-    "psvita",
-    "psx",
-    "saturn",
-    "scummvm",
-    "segacd",
-    "sg1000",
-    "sms",
-    "snes",
-    "switch",
-    "switch2",
-    "vectrex",
-    "virtualboy",
-    "wii",
-    "wiiu",
-    "win3x",
-    "win9x",
-    "wonderswan",
-    "x68000",
-    "xbox",
-    "xbox360",
-    "zxspectrum",
-];
+/// The bundled ids, in the bundle's order (`SYSTEM_LOGO_IDS` in `build.rs`).
+const LOGO_IDS: &[&str] = &include!(concat!(env!("OUT_DIR"), "/system_logo_ids.rs"));
 
 fn lookup(id: &str) -> Option<(usize, &'static str)> {
     LOGO_IDS
@@ -99,11 +32,16 @@ fn hsla_to_rgb(color: Hsla) -> (u8, u8, u8) {
     (to_u8(rgba.r), to_u8(rgba.g), to_u8(rgba.b))
 }
 
-type LogoCache = Option<(u32, HashMap<&'static str, Arc<Image>>)>;
+/// Maximum distinct `(is_dark, rgb)` tint buckets retained simultaneously
+/// (active theme ink + dark-glass cover overlay ink).
+const MAX_LOGO_TINT_KEYS: usize = 2;
 
-/// Cache of tinted SVG images for the active theme foreground colour.
-/// Cleared whenever the RGB key changes so memory stays bounded to `LOGO_IDS.len()`.
-static LOGO_CACHE: Mutex<LogoCache> = Mutex::new(None);
+type LogoCache = Vec<(u32, HashMap<&'static str, Arc<Image>>)>;
+
+/// Cache of tinted SVG images for up to [`MAX_LOGO_TINT_KEYS`] active ink keys.
+/// Evicts the least-recently-used key when switching themes so memory stays
+/// bounded while light themes mixing surface and dark-overlay logos never thrash.
+static LOGO_CACHE: Mutex<LogoCache> = Mutex::new(Vec::new());
 static ASPECT_CACHE: Mutex<Option<HashMap<&'static str, f32>>> = Mutex::new(None);
 
 fn parse_viewbox_aspect(svg: &str) -> Option<f32> {
@@ -219,6 +157,12 @@ fn lift_dark_svg_fills(svg: &str, ink_hex: &str) -> String {
     out
 }
 
+fn cache_key(ink: Hsla, is_dark: bool) -> (u32, u8, u8, u8) {
+    let (r, g, b) = hsla_to_rgb(ink);
+    let key = (u32::from(is_dark) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    (key, r, g, b)
+}
+
 fn system_image(
     idx: usize,
     id: &'static str,
@@ -227,18 +171,27 @@ fn system_image(
     window: &mut Window,
     cx: &mut App,
 ) -> Arc<Image> {
-    let (r, g, b) = hsla_to_rgb(ink);
-    let key = (u32::from(is_dark) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    let (key, r, g, b) = cache_key(ink, is_dark);
     let (image, evicted) = {
         let mut guard = LOGO_CACHE
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let evicted = match guard.as_ref() {
-            Some((cached_key, _)) if *cached_key == key => None,
-            _ => guard.take().map(|(_, map)| map),
+        let mut evicted: Vec<HashMap<&'static str, Arc<Image>>> = Vec::new();
+        let pos = if let Some(existing) = guard.iter().position(|(k, _)| *k == key) {
+            let last = guard.len().saturating_sub(1);
+            if existing != last {
+                let entry = guard.remove(existing);
+                guard.push(entry);
+            }
+            guard.len().saturating_sub(1)
+        } else {
+            while guard.len() >= MAX_LOGO_TINT_KEYS {
+                evicted.push(guard.remove(0).1);
+            }
+            guard.push((key, HashMap::with_capacity(LOGO_IDS.len())));
+            guard.len().saturating_sub(1)
         };
-        let (_, map) = guard.get_or_insert_with(|| (key, HashMap::with_capacity(LOGO_IDS.len())));
-        let image = if let Some(cached) = map.get(id) {
+        let image = if let Some(cached) = guard.get(pos).and_then(|(_, map)| map.get(id)) {
             cached.clone()
         } else {
             let raw = cx
@@ -264,12 +217,14 @@ fn system_image(
                 Err(e) => e.into_bytes(),
             };
             let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
-            map.insert(id, image.clone());
+            if let Some((_, map)) = guard.get_mut(pos) {
+                map.insert(id, image.clone());
+            }
             image
         };
         (image, evicted)
     };
-    if let Some(old_map) = evicted {
+    for old_map in evicted {
         for (_, old) in old_map {
             crate::art::drop_image_asset(old, Some(window), cx);
         }
@@ -279,11 +234,13 @@ fn system_image(
 
 /// Remove every cached system logo from GPUI's global asset table.
 pub fn clear_system_logo_cache(cx: &mut App) {
-    let old = LOGO_CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take();
-    if let Some((_, map)) = old {
+    let old = {
+        let mut guard = LOGO_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *guard)
+    };
+    for (_, map) in old {
         for (_, img) in map {
             img.remove_asset(cx);
         }
@@ -297,6 +254,12 @@ pub struct SystemLogo {
     id: &'static str,
     width: Rems,
     height: Rems,
+    /// Render with light foreground ink and dark-fill lifting even in light
+    /// themes, for dark-glass overlays on cover art and hero banners.
+    pub on_dark_surface: bool,
+    /// Optional corner radius applied directly to the rendered SVG image (for
+    /// full-bleed square badges such as Switch and Switch 2).
+    pub radius: Option<Rems>,
 }
 
 impl SystemLogo {
@@ -307,6 +270,8 @@ impl SystemLogo {
             id,
             width,
             height,
+            on_dark_surface: false,
+            radius: None,
         })
     }
 
@@ -343,18 +308,17 @@ impl SystemLogo {
 
 impl RenderOnce for SystemLogo {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let image = system_image(
-            self.idx,
-            self.id,
-            theme.foreground,
-            theme.mode.is_dark(),
-            window,
-            cx,
-        );
+        let (ink, is_dark) = if self.on_dark_surface {
+            (rgb(0xf1f3f5).into(), true)
+        } else {
+            let theme = cx.theme();
+            (theme.foreground, theme.mode.is_dark())
+        };
+        let image = system_image(self.idx, self.id, ink, is_dark, window, cx);
         img(image)
             .w(self.width)
             .h(self.height)
+            .when_some(self.radius, |el, r| el.rounded(r))
             .object_fit(ObjectFit::Contain)
             .flex_shrink_0()
     }

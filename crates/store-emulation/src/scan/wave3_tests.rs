@@ -307,3 +307,41 @@ fn scans_wave2_systems_from_es_de_folders_and_loose_pcfx_cue() {
     );
     assert_eq!(found.unrecognized, 0);
 }
+
+#[test]
+fn scans_vsmile_game_and_watch_pc98_rpg_maker_and_model3() {
+    let dir = tempfile::tempdir().unwrap();
+    let roms = dir.path().join("roms");
+    touch(&roms.join("vsmile/Alphabet Park Adventure (USA).bin"), b"x");
+    touch(&roms.join("gameandwatch/Ball.mgw"), b"x");
+    touch(&roms.join("pc98/Touhou Reiiden.hdi"), b"x");
+    touch(&roms.join("rpgmaker/Yume Nikki/RPG_RT.ldb"), b"x");
+    touch(&roms.join("rpgmaker/Yume Nikki/RPG_RT.exe"), b"x");
+    touch(&roms.join("rpgmaker/Yume Nikki/Map0001.lmu"), b"x");
+    touch(&roms.join("model3/scud.zip"), b"x");
+    let found = scan(
+        std::slice::from_ref(&roms),
+        &no_overrides(),
+        &ScanCache::new(),
+        &dir.path().join("playlists"),
+        &|_| {},
+    );
+    let mut got: Vec<(&str, &str)> = found
+        .entries
+        .iter()
+        .map(|e| (e.system.as_str(), e.title.as_str()))
+        .collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [
+            ("gameandwatch", "Ball"),
+            ("model3", "scud"),
+            ("pc98", "Touhou Reiiden"),
+            ("rpgmaker", "Yume Nikki"),
+            ("vsmile", "Alphabet Park Adventure"),
+        ]
+    );
+    let rpg = found.entries.iter().find(|e| e.system == "rpgmaker");
+    assert!(rpg.is_some_and(|e| e.path.ends_with("RPG_RT.ldb")));
+}

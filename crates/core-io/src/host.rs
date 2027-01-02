@@ -7,7 +7,8 @@
 //! manifest's `--talk-name=org.freedesktop.Flatpak` allows. Outside a Flatpak
 //! every function here works on this system directly.
 
-use std::ffi::OsString;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -324,11 +325,138 @@ pub fn tied_command(spec: CommandSpec) -> CommandSpec {
     }
 }
 
+fn is_flatpak_spawn_program(program: &Path) -> bool {
+    program
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == "flatpak-spawn")
+}
+
+fn flatpak_spawn_option_takes_value(arg: &OsStr) -> bool {
+    matches!(
+        arg.to_str(),
+        Some(
+            "--directory"
+                | "--env"
+                | "--unset-env"
+                | "--env-fd"
+                | "--forward-fd"
+                | "--app-path"
+                | "--usr-path"
+                | "--sandbox-flag"
+                | "--sandbox-expose"
+                | "--sandbox-expose-ro"
+                | "--sandbox-expose-path"
+                | "--sandbox-expose-path-ro"
+                | "--sandbox-a11y-own-name"
+                | "--sandbox-own-name"
+        )
+    )
+}
+
+fn try_merge_flatpak_spawn(spec: &mut CommandSpec, watch_bus: bool) -> bool {
+    if !is_flatpak_spawn_program(&spec.program) {
+        return false;
+    }
+
+    let mut has_host = false;
+    let mut has_directory = false;
+    let mut existing_env: HashMap<String, String> = HashMap::new();
+    let mut existing_unset: HashSet<String> = HashSet::new();
+    let mut watch_bus_indices: Vec<usize> = Vec::new();
+
+    let mut i = 0;
+    while let Some(arg) = spec.args.get(i) {
+        if arg == "--" || arg == "-" || !arg.as_encoded_bytes().starts_with(b"-") {
+            break;
+        }
+        if arg == "--host" {
+            has_host = true;
+        } else if arg == "--watch-bus" {
+            watch_bus_indices.push(i);
+        } else if arg == "--directory" || arg.as_encoded_bytes().starts_with(b"--directory=") {
+            has_directory = true;
+        } else if let Some(s) = arg.to_str() {
+            if let Some(pair) = s.strip_prefix("--env=") {
+                if let Some((k, v)) = pair.split_once('=') {
+                    existing_env.insert(k.to_string(), v.to_string());
+                }
+            } else if let Some(key) = s.strip_prefix("--unset-env=") {
+                existing_unset.insert(key.to_string());
+            } else if s == "--env" {
+                if let Some(pair) = spec.args.get(i + 1).and_then(|v| v.to_str())
+                    && let Some((k, v)) = pair.split_once('=')
+                {
+                    existing_env.insert(k.to_string(), v.to_string());
+                }
+            } else if s == "--unset-env"
+                && let Some(key) = spec.args.get(i + 1).and_then(|v| v.to_str())
+            {
+                existing_unset.insert(key.to_string());
+            }
+        }
+
+        if flatpak_spawn_option_takes_value(arg) && i + 1 < spec.args.len() {
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+
+    if !has_host {
+        return false;
+    }
+
+    let mut options_end = i;
+    let has_watch_bus = !watch_bus_indices.is_empty();
+    if !watch_bus && has_watch_bus {
+        for idx in watch_bus_indices.into_iter().rev() {
+            spec.args.remove(idx);
+            options_end -= 1;
+        }
+    }
+
+    let mut to_insert: Vec<OsString> = Vec::new();
+    if watch_bus && !has_watch_bus {
+        to_insert.push(OsString::from("--watch-bus"));
+    }
+    if let Some(dir) = spec.cwd.take()
+        && !has_directory
+    {
+        let mut option = OsString::from("--directory=");
+        option.push(dir);
+        to_insert.push(option);
+    }
+    for (key, value) in std::mem::take(&mut spec.env) {
+        if existing_env.get(&key).map(String::as_str) != Some(value.as_str()) {
+            to_insert.push(OsString::from(format!("--env={key}={value}")));
+        }
+    }
+    for key in std::mem::take(&mut spec.env_remove) {
+        if existing_unset.insert(key.clone()) {
+            to_insert.push(OsString::from(format!("--unset-env={key}")));
+        }
+    }
+
+    if !to_insert.is_empty() {
+        spec.args.splice(options_end..options_end, to_insert);
+    }
+    true
+}
+
 /// `spec` wrapped in `flatpak-spawn --host`. Its variables, removed
 /// variables and folder become `flatpak-spawn` options, since the host
 /// program starts from the host session's environment, not the sandbox's.
 /// `watch_bus` ends the host program when `flatpak-spawn` exits.
-pub fn flatpak_spawn(spec: CommandSpec, watch_bus: bool) -> CommandSpec {
+///
+/// If `spec` already invokes `flatpak-spawn --host` (for example via a host
+/// Gamescope wrapper), options are merged into the existing invocation instead
+/// of double-wrapping, synchronizing `--watch-bus` and forwarding any remaining
+/// `cwd`, `env`, and `env_remove` before the target command.
+pub fn flatpak_spawn(mut spec: CommandSpec, watch_bus: bool) -> CommandSpec {
+    if try_merge_flatpak_spawn(&mut spec, watch_bus) {
+        return spec;
+    }
     let mut wrapped = CommandSpec::new("flatpak-spawn").arg("--host");
     if watch_bus {
         wrapped = wrapped.arg("--watch-bus");

@@ -189,3 +189,16 @@ impl MetadataService {
         true
     }
 }
+
+#[test]
+fn screenscraper_knows_systems_by_iroris_ids() {
+    for (system, id) in [
+        ("lynx", 28),
+        ("jaguar", 27),
+        ("coleco", 48),
+        ("vsmile", 120),
+    ] {
+        assert!(irori_engines::systems::get(system).is_some(), "{system}");
+        assert_eq!(irori_extras::screenscraper::system_id(system), Some(id));
+    }
+}

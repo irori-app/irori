@@ -77,26 +77,20 @@ pub(super) fn ellipsize_caption(text: SharedString, max_chars: usize) -> SharedS
     out.into()
 }
 
-/// Source pill leading icon (`StoreLogo::Steam` for Steam, bundled Lucide icons otherwise).
-pub(super) fn source_icon(source: ArtSource, color: gpui_kit::Hsla) -> AnyElement {
-    if source == ArtSource::Steam
-        && let Some(logo) = StoreLogo::of_runner(&irori_core::Runner::Steam)
-    {
-        return logo.icon().xsmall().text_color(color).into_any_element();
+/// A source's leading icon: the service's own mark where Irori has one, else a Lucide icon.
+pub(super) fn source_icon(source: ArtSource) -> Icon {
+    match source {
+        ArtSource::Steam => StoreLogo::Steam.icon(),
+        ArtSource::SteamGridDb => StoreLogo::SteamGridDb.icon(),
+        ArtSource::LaunchBox => StoreLogo::LaunchBox.icon(),
+        ArtSource::Lutris => StoreLogo::Lutris.icon(),
+        ArtSource::Igdb => StoreLogo::Igdb.icon(),
+        ArtSource::ScreenScraper => StoreLogo::ScreenScraper.icon(),
+        ArtSource::All => Icon::new(IconName::Layers),
+        ArtSource::GameDb => Icon::new(IconName::DatabaseBackup),
+        ArtSource::Vndb => Icon::new(IconName::BookOpen),
+        ArtSource::Web => Icon::new(IconName::Globe),
     }
-    let icon = match source {
-        ArtSource::All => IconName::Layers,
-        ArtSource::Steam | ArtSource::LaunchBox | ArtSource::Lutris => IconName::Gamepad2,
-        ArtSource::GameDb => IconName::DatabaseBackup,
-        ArtSource::SteamGridDb => IconName::LayoutGrid,
-        ArtSource::Igdb => IconName::DatabaseBackup,
-        ArtSource::Vndb => IconName::BookOpen,
-        ArtSource::ScreenScraper | ArtSource::Web => IconName::Globe,
-    };
-    Icon::new(icon)
-        .xsmall()
-        .text_color(color)
-        .into_any_element()
 }
 
 /// Whether dimensions `(w, h)` qualify for the compact `HD` pill on a tile.

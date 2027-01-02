@@ -190,6 +190,13 @@ pub struct Rom {
     pub multi: bool,
     #[serde(deserialize_with = "null_as_default")]
     pub has_multiple_files: bool,
+    /// A game owned on a disc or cartridge: RomM holds no file for it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub is_physical: bool,
+    /// Details only, such as a game of a linked Steam account: RomM holds no
+    /// file for it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub is_metadata_only: bool,
     #[serde(default, deserialize_with = "lenient_opt_u64")]
     pub ra_id: Option<u64>,
     #[serde(default, deserialize_with = "lenient_opt_string")]

@@ -1,5 +1,3 @@
-//! Mapping between Irori emulation system IDs and ScreenScraper `systemeid`.
-
 /// Return the ScreenScraper `systemeid` for an Irori system identifier.
 pub fn system_id(system: &str) -> Option<u32> {
     Some(match system {
@@ -29,26 +27,28 @@ pub fn system_id(system: &str) -> Option<u32> {
         "pcfx" => 72,
         "3do" => 29,
         "cdi" => 133,
-        "neogeo" => 142,
         "neogeocd" => 70,
         "ngp" => 25,
-        "ngpc" => 82,
         "wonderswan" => 45,
-        "wonderswancolor" => 46,
         "amstradcpc" => 65,
         "atari2600" => 26,
         "atari5200" => 40,
         "atari7800" => 41,
         "atari800" => 43,
-        "atarilynx" => 28,
-        "atarijaguar" => 27,
+        "lynx" => 28,
+        "jaguar" => 27,
         "atarist" => 42,
-        "colecovision" => 48,
+        "coleco" => 48,
         "intellivision" => 115,
         "c64" => 66,
         "amiga" => 64,
         "msx" => 113,
         "x68000" => 79,
+        "pc98" => 208,
+        "gameandwatch" => 52,
+        "vsmile" => 120,
+        "model3" => 55,
+        "rpgmaker" => 231,
         "psx" | "ps1" => 57,
         "ps2" => 58,
         "ps3" => 59,
@@ -61,7 +61,6 @@ pub fn system_id(system: &str) -> Option<u32> {
         "dos" => 135,
         "scummvm" => 123,
         "windows" | "win3x" | "win9x" => 138,
-        "pico8" => 234,
         _ => return None,
     })
 }

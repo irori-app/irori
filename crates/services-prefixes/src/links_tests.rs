@@ -72,3 +72,42 @@ fn remove_linked_folder_refuses_real_dirs_and_symlink_parent_traversal() {
     assert!(remove_linked_folder(&prefix, "drive_c/escaped/victim").is_err());
     assert!(std::fs::symlink_metadata(&outside_link).is_ok());
 }
+
+#[test]
+fn create_linked_folder_rejects_wine_system_paths_and_list_skips_file_symlinks() {
+    let root = init_paths();
+    let pfx = root.join("prefixes/links-filter");
+    let host_dir = root.join("host-filter-mods");
+    let host_dll = root.join("host-wine/kernel32.dll");
+    std::fs::create_dir_all(pfx.join("drive_c/windows/system32")).unwrap();
+    std::fs::create_dir_all(pfx.join("drive_c/Program Files/Common Files")).unwrap();
+    std::fs::create_dir_all(pfx.join("drive_c/users/alice")).unwrap();
+    std::fs::create_dir_all(&host_dir).unwrap();
+    std::fs::create_dir_all(host_dll.parent().unwrap()).unwrap();
+    std::fs::write(&host_dll, b"dll").unwrap();
+
+    // Wine-managed system and shell paths must be refused so add/list stay consistent.
+    assert!(create_linked_folder(&pfx, "drive_c/windows/Custom", &host_dir).is_err());
+    assert!(create_linked_folder(&pfx, "dosdevices/x:", &host_dir).is_err());
+    assert!(create_linked_folder(&pfx, "drive_c/users/alice/Documents", &host_dir).is_err());
+
+    // Symlinked DLL files inside and outside drive_c/windows must not appear in list_linked_folders.
+    std::os::unix::fs::symlink(&host_dll, pfx.join("drive_c/windows/system32/kernel32.dll"))
+        .unwrap();
+    std::os::unix::fs::symlink(
+        &host_dll,
+        pfx.join("drive_c/Program Files/Common Files/msado15.dll"),
+    )
+    .unwrap();
+    create_linked_folder(&pfx, "drive_c/Mods", &host_dir).unwrap();
+
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    crate::register(&backend);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        use crate::PrefixServiceExt as _;
+        let listed = backend.list_linked_folders(&pfx).await;
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].rel_path, "drive_c/Mods");
+    });
+}

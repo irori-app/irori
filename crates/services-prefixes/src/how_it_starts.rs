@@ -122,28 +122,49 @@ fn ms_store_preview(aumid: &str) -> HowItStarts {
     }
 }
 
-fn flatpak_preview_command(
+fn has_configured_session_watch(settings: &irori_settings_schema::GameSettings) -> bool {
+    match settings.session_track_mode {
+        irori_settings_schema::SessionTrackMode::Process => {
+            settings.session_track_process.trim().chars().count() >= 3
+        }
+        irori_settings_schema::SessionTrackMode::Folder => {
+            !settings.session_track_folder.trim().is_empty()
+        }
+        irori_settings_schema::SessionTrackMode::Auto => false,
+    }
+}
+
+fn assemble_flatpak_preview(
+    mut preview: LaunchPreview,
     flatpak_id: &str,
     working_dir: &str,
     args: Vec<String>,
     in_flatpak: bool,
-) -> (PathBuf, Vec<String>) {
-    let mut fp_args = Vec::with_capacity(args.len() + 3);
-    fp_args.push("run".to_string());
+    watch_bus: bool,
+) -> HowItStarts {
+    let wrappers: Vec<Vec<String>> = preview
+        .wrappers
+        .drain(..)
+        .filter(|w| !irori_core_io::flatpak::is_mangohud_wrapper(w))
+        .collect();
+    let mut cmd = irori_core::cmd_spec::CommandSpec::new("flatpak").arg("run");
     if let Some(dir) = irori_core_io::flatpak::resolve_cwd(flatpak_id, working_dir) {
-        fp_args.push(format!("--cwd={}", dir.display()));
+        cmd = cmd.arg(format!("--cwd={}", dir.display())).cwd(dir);
     }
-    fp_args.push(flatpak_id.to_string());
-    fp_args.extend(args);
-    if in_flatpak {
-        let mut host_args = Vec::with_capacity(fp_args.len() + 2);
-        host_args.push("--host".to_string());
-        host_args.push("flatpak".to_string());
-        host_args.extend(fp_args);
-        (PathBuf::from("flatpak-spawn"), host_args)
+    cmd = cmd.arg(flatpak_id).args(args);
+    let wrapped = cmd.wrapped(&wrappers);
+    let effective = if in_flatpak {
+        irori_core_io::host::flatpak_spawn(wrapped, watch_bus)
     } else {
-        (PathBuf::from("flatpak"), fp_args)
-    }
+        wrapped
+    };
+    let effective_args: Vec<String> = effective
+        .args
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    preview.sandboxed = false;
+    assemble(preview, Some(effective.program), None, effective_args)
 }
 
 impl Svc {
@@ -203,17 +224,14 @@ impl Svc {
         let windows = platform == InstallPlatform::Windows && !preview.without_wine;
         let mut args = split_program_args(windows, &settings.launcher_args);
         if let Some(flatpak_id) = game.flatpak_app_id.as_deref() {
-            let (program, fp_args) = flatpak_preview_command(
+            return Ok(assemble_flatpak_preview(
+                preview,
                 flatpak_id,
                 &settings.working_dir,
                 args,
                 irori_core_io::host::is_flatpak(),
-            );
-            preview
-                .wrappers
-                .retain(|w| !irori_core_io::flatpak::is_mangohud_wrapper(w));
-            preview.sandboxed = false;
-            return Ok(assemble(preview, Some(program), None, fp_args));
+                !has_configured_session_watch(&settings),
+            ));
         }
         let mut program = irori_runtime::without_wine::launch_program(&settings, &game);
         // An Intel Mac program goes through Rosetta, as the launch does.

@@ -973,3 +973,123 @@ fn stores_buttons_collection_pickers_respect_selection_and_cancel(cx: &mut TestA
         assert!(vcx.debug_bounds(confirm).is_none());
     }
 }
+
+#[gpui_kit::test]
+fn pass2_steam_shelf_switches_to_library_and_hero_clips_backdrop_corners(cx: &mut TestAppContext) {
+    crate::ui_tests::setup_with(cx, || vec![Pass2TestStore::steam_with_accounts()]);
+    let _settings_guard = crate::ui_tests::write_settings_lock();
+    let (mut vcx, view) = open_root_window(cx, 1920., 1080., AccountsView::new);
+    let temp = tempfile::tempdir().expect("tempdir");
+    let path = temp.path().join("hero.png");
+    image::RgbaImage::from_pixel(64, 32, image::Rgba([24, 88, 160, 255]))
+        .save(&path)
+        .expect("hero fixture");
+    let art_path = path.to_string_lossy().into_owned();
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| this.select_store_runner(Runner::Steam, cx));
+        models(cx).library.clone().update(cx, |lib, cx| {
+            let mut snapshot = irori_services::LibrarySnapshot::default();
+            for index in 0..4 {
+                let game = Arc::new(GameInfo {
+                    runner: Some(Runner::Steam),
+                    app_name: index.to_string(),
+                    title: format!("Steam Game {index}"),
+                    is_installed: index < 2,
+                    art_background: Some(art_path.clone()),
+                    ..Default::default()
+                });
+                if index == 0 {
+                    let record = Arc::make_mut(&mut lib.user)
+                        .playtime
+                        .entry(game.id().key())
+                        .or_default();
+                    record.last_played = Some("2026-01-04T12:00:00Z".into());
+                    record.total_minutes = 90;
+                }
+                snapshot.games.push(game);
+            }
+            lib.snapshot = Arc::new(snapshot);
+            cx.notify();
+        });
+    });
+    draw(&mut vcx);
+    wait_for_selector(&mut vcx, "store-recent-art");
+
+    // Steam with both installed and uninstalled games offers the same Installed / Library
+    // shelf switcher as the other stores.
+    assert!(vcx.debug_bounds("store-shelf-installed").is_some());
+    assert!(vcx.debug_bounds("store-shelf-library").is_some());
+    assert!(vcx.debug_bounds("store-installed-cover").is_some());
+    assert!(vcx.debug_bounds("store-library-cover").is_none());
+
+    click(&mut vcx, "store-shelf-library");
+    assert!(vcx.debug_bounds("store-library-cover").is_some());
+    assert!(vcx.debug_bounds("store-installed-cover").is_none());
+
+    click(&mut vcx, "store-shelf-installed");
+    assert!(vcx.debug_bounds("store-installed-cover").is_some());
+    assert!(vcx.debug_bounds("store-library-cover").is_none());
+
+    // Hero backdrop image and scrims must match the inner hero frame and carry rounded corners
+    // so no sharp rectangular corners poke past the rounded border at top or bottom.
+    let hero_bounds = vcx
+        .debug_bounds("store-detail-steam")
+        .expect("steam hero bounds");
+    let art_bounds = vcx
+        .debug_bounds("store-recent-art")
+        .expect("steam hero art bounds");
+    let img_bounds = vcx
+        .debug_bounds("store-recent-art-img")
+        .expect("steam hero art image bounds");
+    assert_eq!(
+        img_bounds, art_bounds,
+        "hero backdrop image must match the backdrop frame rather than overflowing by aspect ratio"
+    );
+    vcx.update(|window, cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        let scale = window.scale_factor();
+        let expected_inset = (art_bounds.origin.x - hero_bounds.origin.x).max(px(0.));
+        let expected_radius = (cx.theme().radius_lg - expected_inset).max(px(0.));
+        let scaled_art = art_bounds.scale(scale);
+        let scrim_quads: Vec<_> = window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.bounds == scaled_art && q.border_widths.top.0 == 0.)
+            .collect();
+        assert!(
+            scrim_quads.len() >= 2,
+            "expected two hero backdrop scrim quads matching art bounds {scaled_art:?} (hero={hero_bounds:?}, art={art_bounds:?}), found {}",
+            scrim_quads.len()
+        );
+        let min_radius = (expected_radius - px(0.5)).max(px(0.)).scale(scale);
+        for q in &scrim_quads {
+            assert!(
+                q.corner_radii.top_left >= min_radius
+                    && q.corner_radii.top_right >= min_radius
+                    && q.corner_radii.bottom_left >= min_radius
+                    && q.corner_radii.bottom_right >= min_radius,
+                "hero backdrop scrim quad must be rounded (expected >= {min_radius:?}, got {:?})",
+                q.corner_radii
+            );
+        }
+    });
+
+    // When Steam has only uninstalled library games, show Library covers directly without a switcher.
+    vcx.update(|_, cx| {
+        models(cx).library.clone().update(cx, |lib, cx| {
+            let mut snapshot = irori_services::LibrarySnapshot::default();
+            snapshot.games.push(Arc::new(GameInfo {
+                runner: Some(Runner::Steam),
+                app_name: "99".into(),
+                title: "Backlog Steam Game".into(),
+                is_installed: false,
+                ..Default::default()
+            }));
+            lib.snapshot = Arc::new(snapshot);
+            cx.notify();
+        });
+    });
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("store-library-cover").is_some());
+    assert!(vcx.debug_bounds("store-shelf-installed").is_none());
+}
