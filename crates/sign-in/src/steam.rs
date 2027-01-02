@@ -196,17 +196,7 @@ fn run(args: Args) -> Result<()> {
         })
         .with_new_window_req_handler(crate::popups::handler());
 
-    #[cfg(target_os = "linux")]
-    let webview = {
-        use tao::platform::unix::WindowExtUnix as _;
-        use wry::WebViewBuilderExtUnix as _;
-        let vbox = window
-            .default_vbox()
-            .context("the sign-in window has no container")?;
-        builder.build_gtk(vbox)?
-    };
-    #[cfg(not(target_os = "linux"))]
-    let webview = builder.build(&window)?;
+    let webview = context::build_sign_in_webview(builder, &window, "Steam", context::fatal_exit)?;
     window.set_visible(true);
 
     let mut loaded_any_http = false;
@@ -217,8 +207,8 @@ fn run(args: Args) -> Result<()> {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => true,
             Event::UserEvent(PageEvent::Loaded(address)) => {
                 if context::initial_load_failed(loaded_any_http, address) {
-                    eprintln!("irori-sign-in: Steam sign-in page failed to load ({address})");
-                    std::process::exit(1);
+                    let redacted = context::redact_url_for_log(address);
+                    context::fatal_exit(&format!("Steam sign-in page failed to load ({redacted})"));
                 }
                 if context::is_http_url(address) {
                     loaded_any_http = true;

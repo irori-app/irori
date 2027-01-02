@@ -88,13 +88,15 @@ async fn run_extension_auth_creates_0700_ephemeral_dir_and_deletes_after_exit() 
     let cache_dir = tmp.path().join("cache");
     let helper = tmp.path().join("fake-sign-in");
     let observed_file = tmp.path().join("observed.txt");
+    let observed_env = tmp.path().join("observed-env.txt");
 
     // Stub helper inspects --data-dir, writes a file inside it, and prints captured token.
     std::fs::write(
         &helper,
         format!(
-            "#!/bin/sh\nDATA_DIR=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --data-dir) DATA_DIR=\"$2\"; shift 2 ;;\n    *) shift ;;\n  esac\ndone\nprintf '%s' \"$DATA_DIR\" > '{}'\nprintf 'cookie' > \"$DATA_DIR/profile.dat\"\nprintf 'code=TOKEN123\\n'\n",
-            observed_file.display()
+            "#!/bin/sh\nDATA_DIR=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --data-dir) DATA_DIR=\"$2\"; shift 2 ;;\n    *) shift ;;\n  esac\ndone\nprintf '%s' \"$DATA_DIR\" > '{}'\nprintf '%s' \"${{WEBKIT_DISABLE_DMABUF_RENDERER:-}}\" > '{}'\nprintf 'cookie' > \"$DATA_DIR/profile.dat\"\nprintf 'code=TOKEN123\\n'\n",
+            observed_file.display(),
+            observed_env.display()
         ),
     )
     .unwrap();
@@ -113,6 +115,14 @@ async fn run_extension_auth_creates_0700_ephemeral_dir_and_deletes_after_exit() 
         .await
         .unwrap();
     assert_eq!(res.captured, "code=TOKEN123");
+
+    #[cfg(target_os = "linux")]
+    {
+        let dmabuf_val = std::fs::read_to_string(&observed_env).unwrap();
+        let expected =
+            std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").unwrap_or_else(|_| "1".to_string());
+        assert_eq!(dmabuf_val, expected);
+    }
 
     let used_dir = PathBuf::from(std::fs::read_to_string(&observed_file).unwrap());
     assert!(used_dir.starts_with(cache_dir.join(SIGN_IN_EPHEMERAL_SUBDIR)));

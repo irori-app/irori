@@ -105,6 +105,88 @@ pub(crate) fn incognito_builder(context: &mut Option<WebContext>) -> WebViewBuil
     }
 }
 
+/// Environment variable controlling WebKitGTK's DMA-BUF renderer on Linux.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) const WEBKIT_DMABUF_ENV: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+
+/// Whether WebKitGTK hardware acceleration should be disabled on Linux.
+/// Defaults to `true` so sign-in and store windows render reliably via
+/// Cairo/SHM across X11/Wayland/Flatpak/NVIDIA stacks; setting
+/// `WEBKIT_DISABLE_DMABUF_RENDERER=0` (or `false`) opts back into GPU
+/// compositing for debugging.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn should_disable_webkit_gpu_from(dmabuf_env: Option<&OsStr>) -> bool {
+    let Some(raw) = dmabuf_env else {
+        return true;
+    };
+    let Some(text) = raw.to_str() else {
+        return true;
+    };
+    let trimmed = text.trim();
+    !trimmed.eq("0") && !trimmed.eq_ignore_ascii_case("false")
+}
+
+/// Evaluate [`should_disable_webkit_gpu_from`] against the live process
+/// environment.
+#[cfg(target_os = "linux")]
+pub(crate) fn should_disable_webkit_gpu() -> bool {
+    should_disable_webkit_gpu_from(std::env::var_os(WEBKIT_DMABUF_ENV).as_deref())
+}
+
+/// Strip userinfo, query parameters, and fragments from a URL before logging it
+/// to `stderr`, so OAuth codes, `ST` tokens, or session parameters never leak
+/// into logs.
+pub(crate) fn redact_url_for_log(address: &str) -> String {
+    let trimmed = address.trim();
+    let without_frag = trimmed
+        .split_once('#')
+        .map_or(trimmed, |(before, _)| before);
+    let without_query = without_frag
+        .split_once('?')
+        .map_or(without_frag, |(before, _)| before);
+    let Some((scheme, rest)) = without_query.split_once("://") else {
+        return without_query.to_string();
+    };
+    let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if path.is_empty() {
+        if rest.ends_with('/') {
+            format!("{scheme}://{host}/")
+        } else {
+            format!("{scheme}://{host}")
+        }
+    } else {
+        format!("{scheme}://{host}/{path}")
+    }
+}
+
+/// Print a fatal sign-in window diagnostic to `stderr` and exit with status 1
+/// so Irori falls back to the system browser (or displays the failure reason
+/// with a reopen action for Microsoft sign-in).
+pub(crate) fn fatal_exit(message: &str) {
+    eprintln!("irori-sign-in: {message}");
+    std::process::exit(1);
+}
+
+/// Build a sign-in WebView attached to `window`, applying Linux WebKitGTK
+/// rendering hardening and fatal load/WebProcess guards.
+#[cfg(target_os = "linux")]
+pub(crate) use crate::linux::build_sign_in_webview;
+
+/// Build a sign-in WebView attached to `window` on macOS and Windows.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn build_sign_in_webview<F>(
+    builder: WebViewBuilder<'_>,
+    window: &tao::window::Window,
+    _scope: &'static str,
+    _on_fatal: F,
+) -> anyhow::Result<wry::WebView>
+where
+    F: Fn(&str) + 'static,
+{
+    Ok(builder.build(window)?)
+}
+
 /// Whether `address` is a normal web page (`http://` or `https://`).
 pub(crate) fn is_http_url(address: &str) -> bool {
     let lower = address.trim().to_ascii_lowercase();
@@ -210,5 +292,43 @@ mod tests {
         assert!(!initial_load_failed(true, "chrome-error://chromewebdata/"));
         assert!(!initial_load_failed(false, "https://auth.gog.com/auth"));
         assert!(!initial_load_failed(false, "about:blank"));
+    }
+
+    #[test]
+    fn webkit_gpu_disable_defaults_on_and_respects_explicit_opt_out() {
+        assert!(should_disable_webkit_gpu_from(None));
+        assert!(should_disable_webkit_gpu_from(Some(OsStr::new("1"))));
+        assert!(should_disable_webkit_gpu_from(Some(OsStr::new("true"))));
+        assert!(should_disable_webkit_gpu_from(Some(OsStr::new(""))));
+        assert!(!should_disable_webkit_gpu_from(Some(OsStr::new("0"))));
+        assert!(!should_disable_webkit_gpu_from(Some(OsStr::new(" 0 "))));
+        assert!(!should_disable_webkit_gpu_from(Some(OsStr::new("false"))));
+        assert!(!should_disable_webkit_gpu_from(Some(OsStr::new("FALSE"))));
+    }
+
+    #[test]
+    fn redacts_query_fragment_and_userinfo_from_logged_urls() {
+        assert_eq!(
+            redact_url_for_log(
+                "https://login.live.com/ppsecure/InlineLogin.srf?id=80604&code=SECRET#frag"
+            ),
+            "https://login.live.com/ppsecure/InlineLogin.srf"
+        );
+        assert_eq!(
+            redact_url_for_log("https://user:pass@us.account.battle.net/login/?ST=US-secret"),
+            "https://us.account.battle.net/login/"
+        );
+        assert_eq!(
+            redact_url_for_log("chrome-error://chromewebdata/"),
+            "chrome-error://chromewebdata/"
+        );
+        assert_eq!(
+            redact_url_for_log("about:neterror?e=dnsNotFound"),
+            "about:neterror"
+        );
+        assert_eq!(
+            redact_url_for_log("https://example.com"),
+            "https://example.com"
+        );
     }
 }

@@ -427,7 +427,7 @@ fn emit_payload_and_exit(payload: &str) -> ! {
 
 #[derive(Debug)]
 enum PageEvent {
-    Loaded,
+    Loaded(String),
     Authenticated,
     StToken(String),
 }
@@ -463,6 +463,7 @@ fn run(mode: Mode, args: Args) -> Result<()> {
         .with_title(&args.title)
         .with_inner_size(LogicalSize::new(560., 760.))
         .with_min_inner_size(LogicalSize::new(400., 520.))
+        .with_visible(false)
         .build(&event_loop)
         .context("opening the Battle.net sign-in window")?;
 
@@ -495,37 +496,38 @@ fn run(mode: Mode, args: Args) -> Result<()> {
         .with_on_page_load_handler(move |event, address| match mode {
             Mode::Account => {
                 if matches!(event, PageLoadEvent::Finished)
-                    && let Err(e) = loaded.send_event(PageEvent::Loaded)
+                    && let Err(e) = loaded.send_event(PageEvent::Loaded(address))
                 {
                     eprintln!("irori-sign-in: reporting Battle.net page load failed: {e}");
                 }
             }
             Mode::Services => {
-                if let Some(token) = extract_st_token(&address)
-                    && let Err(e) = loaded.send_event(PageEvent::StToken(token))
+                if let Some(token) = extract_st_token(&address) {
+                    if let Err(e) = loaded.send_event(PageEvent::StToken(token)) {
+                        eprintln!("irori-sign-in: reporting Battle.net login token failed: {e}");
+                    }
+                } else if matches!(event, PageLoadEvent::Finished)
+                    && let Err(e) = loaded.send_event(PageEvent::Loaded(address))
                 {
-                    eprintln!("irori-sign-in: reporting Battle.net login token failed: {e}");
+                    eprintln!("irori-sign-in: reporting Battle.net page load failed: {e}");
                 }
             }
         })
         .with_new_window_req_handler(crate::popups::handler());
 
-    #[cfg(target_os = "linux")]
-    let webview = {
-        use tao::platform::unix::WindowExtUnix as _;
-        use wry::WebViewBuilderExtUnix as _;
-        let vbox = window
-            .default_vbox()
-            .context("the sign-in window has no container")?;
-        builder.build_gtk(vbox)?
-    };
-    #[cfg(not(target_os = "linux"))]
-    let webview = builder.build(&window)?;
+    let webview = crate::context::build_sign_in_webview(
+        builder,
+        &window,
+        "Battle.net",
+        crate::context::fatal_exit,
+    )?;
+    window.set_visible(true);
 
     #[cfg(target_os = "macos")]
     let _menu = crate::menu::install(&serde_json::Map::new());
 
     let mut authenticated = false;
+    let mut loaded_any_http = false;
     let mut next_check = Instant::now() + RECHECK;
     event_loop.run(move |event, _, control_flow| {
         let _keep_context = &web_context;
@@ -546,7 +548,16 @@ fn run(mode: Mode, args: Args) -> Result<()> {
                 next_check = Instant::now() + RECHECK;
                 poll_sign_in(&webview, mode, authenticated);
             }
-            Event::UserEvent(PageEvent::Loaded) => {
+            Event::UserEvent(PageEvent::Loaded(address)) => {
+                if crate::context::initial_load_failed(loaded_any_http, &address) {
+                    let redacted = crate::context::redact_url_for_log(&address);
+                    crate::context::fatal_exit(&format!(
+                        "Battle.net sign-in page failed to load ({redacted})"
+                    ));
+                }
+                if crate::context::is_http_url(&address) {
+                    loaded_any_http = true;
+                }
                 poll_sign_in(&webview, mode, authenticated);
             }
             Event::WindowEvent {

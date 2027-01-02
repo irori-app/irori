@@ -775,11 +775,13 @@ fn build(builder: WebViewBuilder<'_>, window: &Window) -> Result<WebView> {
     #[cfg(target_os = "linux")]
     {
         use tao::platform::unix::WindowExtUnix as _;
-        use wry::WebViewBuilderExtUnix as _;
+        use wry::{WebViewBuilderExtUnix as _, WebViewExtUnix as _};
         let vbox = window
             .default_vbox()
             .context("the store window has no container")?;
-        Ok(builder.build_gtk(vbox)?)
+        let webview = builder.build_gtk(vbox)?;
+        crate::linux::configure_webview(&webview.webview());
+        Ok(webview)
     }
     #[cfg(not(target_os = "linux"))]
     Ok(builder.build_as_child(window)?)
