@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -343,6 +344,45 @@ class CiRustCacheCleanTests(unittest.TestCase):
         self.assertIn("--filter-platform", calls[1][0])
         self.assertIn("x86_64-pc-windows-msvc", calls[1][0])
         self.assertNotIn("--all-features", calls[1][0])
+
+    def test_load_kept_packages_drop_vendored_excludes_vendored_and_dependents(self) -> None:
+        def fake_check_output(cmd: list[str], **kwargs: object) -> str:
+            if "--no-deps" in cmd:
+                return '{"workspace_members": ["ws#irori"]}'
+            return json.dumps(
+                {
+                    "packages": [
+                        {"id": "ws#irori", "name": "irori", "source": None, "targets": []},
+                        {"id": "path#gpui-pre", "name": "gpui-pre", "source": None, "targets": []},
+                        {
+                            "id": "reg#gpui-kit",
+                            "name": "gpui-kit",
+                            "source": "registry+https://github.com/rust-lang/crates.io-index",
+                            "targets": [],
+                        },
+                        {
+                            "id": "reg#image",
+                            "name": "image",
+                            "source": "registry+https://github.com/rust-lang/crates.io-index",
+                            "targets": [],
+                        },
+                    ],
+                    "resolve": {
+                        "nodes": [
+                            {"id": "ws#irori", "dependencies": ["reg#gpui-kit", "reg#image"]},
+                            {"id": "reg#gpui-kit", "dependencies": ["path#gpui-pre"]},
+                            {"id": "path#gpui-pre", "dependencies": []},
+                            {"id": "reg#image", "dependencies": []},
+                        ]
+                    },
+                }
+            )
+
+        with mock.patch.object(ci_rust_cache.subprocess, "check_output", side_effect=fake_check_output):
+            kept = ci_rust_cache.load_kept_packages(
+                Path("."), host_triple="x86_64-unknown-linux-gnu", drop_vendored=True
+            )
+        self.assertEqual([p["name"] for p in kept], ["image"])
 
 
 if __name__ == "__main__":
