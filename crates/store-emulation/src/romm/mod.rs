@@ -9,6 +9,7 @@
 pub(crate) mod fs;
 pub mod install;
 pub mod mapping;
+pub mod pc_games;
 pub mod state;
 pub mod sync;
 
@@ -16,6 +17,8 @@ pub mod sync;
 mod excluded_tests;
 #[cfg(test)]
 mod folder_rom_tests;
+#[cfg(test)]
+mod pc_games_tests;
 #[cfg(test)]
 mod platform_options_tests;
 #[cfg(test)]
@@ -27,7 +30,8 @@ use std::path::{Component, Path, PathBuf};
 use irori_core::ExtraInfo;
 use serde::{Deserialize, Serialize};
 
-pub use mapping::map_platform;
+pub use mapping::{PC_TARGET, map_platform};
+pub use pc_games::{RommPcGame, RommPcListener};
 pub use state::{
     RommConnectInput, RommExcludedGame, RommPlatformConfig, RommState, RommStatusSnapshot,
     RommSyncReport,

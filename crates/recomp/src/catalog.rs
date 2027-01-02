@@ -1,6 +1,6 @@
 //! Tolerant schema and title-grouping logic for `pc-catalog.json`.
 
-mod de;
+pub(crate) mod de;
 mod ops;
 #[cfg(test)]
 mod tests;
@@ -13,9 +13,10 @@ use serde::{Deserialize, Serialize};
 pub use ops::{parse_bytes, parse_reader};
 
 use de::{
-    bool_lenient, de_arc_entries, enum_lenient, lenient_digest_map, lenient_string_map,
-    lenient_struct_vec, opt_enum_lenient, opt_string_lenient, opt_struct_lenient, opt_u64_lenient,
-    ser_arc_entries, string_lenient, u32_lenient, vec_string_lenient,
+    bool_lenient, de_arc_entries, enum_lenient, lenient_string_map, lenient_struct_map,
+    lenient_struct_vec, lenient_vec_string_map, opt_enum_lenient, opt_string_lenient,
+    opt_struct_lenient, opt_u32_lenient, opt_u64_lenient, ser_arc_entries, string_lenient,
+    u32_lenient, vec_string_lenient,
 };
 
 /// Community catalog feed providing a recompilation entry or build.
@@ -63,6 +64,33 @@ impl QuiverInfo {
     }
 }
 
+/// Editorial spotlight metadata attached to entries in `banner` / `banners`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BannerInfo {
+    #[serde(deserialize_with = "opt_string_lenient")]
+    pub tag: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
+    pub kind: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
+    pub at: Option<String>,
+    #[serde(deserialize_with = "opt_u32_lenient")]
+    pub rank: Option<u32>,
+}
+
+/// Version-gated app bucket emitted under `apps_min` in `pc-catalog.json`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct AppsMinBucket {
+    #[serde(deserialize_with = "string_lenient")]
+    pub(crate) min: String,
+    #[serde(
+        deserialize_with = "de_arc_entries",
+        serialize_with = "ser_arc_entries"
+    )]
+    pub(crate) apps: Vec<Arc<CatalogEntry>>,
+}
+
 /// Top-level PC recompilation catalog.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -85,6 +113,35 @@ pub struct Catalog {
     /// Legacy or renamed app ids redirected to their current canonical id.
     #[serde(deserialize_with = "lenient_string_map")]
     pub replaced: BTreeMap<String, String>,
+    /// Cross-OS ordered list of spotlight banner app ids.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "vec_string_lenient"
+    )]
+    pub banner: Vec<String>,
+    /// Per-OS 6-game spotlight banner app id lists (`linux`, `windows`, `macos`).
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "lenient_vec_string_map"
+    )]
+    pub banners: BTreeMap<String, Vec<String>>,
+    /// Per-app spotlight tag metadata (`bannerInfo`).
+    #[serde(
+        default,
+        rename = "bannerInfo",
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "lenient_struct_map"
+    )]
+    pub banner_info: BTreeMap<String, BannerInfo>,
+    /// Version-gated upstream app buckets absorbed during parsing when supported.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient_struct_vec"
+    )]
+    pub(crate) apps_min: Vec<AppsMinBucket>,
 }
 
 /// A console or platform origin listed in the catalog (`n64`, `x360`, `ps2`…).
@@ -232,6 +289,8 @@ pub struct CatalogEntry {
     #[serde(deserialize_with = "opt_string_lenient")]
     pub repo: Option<String>,
     #[serde(deserialize_with = "opt_string_lenient")]
+    pub host: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub gitlab: Option<String>,
     #[serde(deserialize_with = "opt_string_lenient")]
     pub server: Option<String>,
@@ -283,7 +342,7 @@ pub struct CatalogEntry {
     pub systems: Vec<String>,
     #[serde(deserialize_with = "lenient_string_map")]
     pub assets: BTreeMap<String, String>,
-    #[serde(deserialize_with = "lenient_digest_map")]
+    #[serde(deserialize_with = "lenient_struct_map")]
     pub files: BTreeMap<String, FileDigest>,
     #[serde(deserialize_with = "vec_string_lenient")]
     pub features: Vec<String>,

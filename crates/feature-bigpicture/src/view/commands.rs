@@ -17,7 +17,7 @@ use irori_ui::models;
 
 use super::{BigPictureView, Overlay};
 use crate::model::{
-    GameAction, GameState, default_install_request, default_platform, install_dir_for, is_romm_game,
+    GameAction, GameState, default_install_request, default_platform, install_dir_for,
 };
 use crate::text::store_name;
 
@@ -78,7 +78,8 @@ impl BigPictureView {
             external: !irori_ui::backend(cx).store_manages_installs(&id.runner),
             read_only: id.runner.is_read_only(),
             needs_prepare: false,
-            sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
+            sync_romm: irori_ui_dialogs::library_model::romm::from_romm(&id)
+                && irori_ui::hooks::romm_configured(cx),
         }
     }
 

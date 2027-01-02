@@ -104,6 +104,8 @@
   "shell.notice.mods_not_restored": "Módy hry {title} jsou stále v její složce",
   "shell.notice.move_leftover": "{title} přesunuto, ale stará složka zůstala v {path}",
   "shell.notice.moved": "{title} přesunuto do {path}",
+  "shell.notice.pc_installer": "{title} obsahuje instalátor",
+  "shell.notice.pc_installer_message": "Tlačítko Hrát otevře instalátor. Po dokončení vyberte nainstalovanou hru pomocí volby „Změnit spustitelný soubor“.",
   "shell.notice.power_off_failed": "Počítač se nepodařilo vypnout",
   "shell.notice.power_off_skipped": "Běží hra, proto počítač zůstal zapnutý.",
   "shell.notice.power_off_soon": "Počítač se za minutu vypne.",

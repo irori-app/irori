@@ -25,6 +25,7 @@ use irori_services::Backend;
 use irori_services_backups::RemovedGamesServiceExt as _;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
+use irori_ui_dialogs::library_model::romm::from_romm;
 
 use super::LibraryView;
 use super::bulk::{count_title, counted, listed_games_block, notify_failed_one};
@@ -48,12 +49,12 @@ impl RemovalPlan {
 
     /// Whether any picked game is a RomM catalog entry.
     pub fn has_romm(&self) -> bool {
-        self.remove.iter().any(|g| is_romm_game(g))
+        self.remove.iter().any(|g| from_romm(&g.id()))
     }
 
     /// Whether every picked game to remove is a RomM catalog entry.
     pub fn only_romm(&self) -> bool {
-        !self.remove.is_empty() && self.remove.iter().all(|g| is_romm_game(g))
+        !self.remove.is_empty() && self.remove.iter().all(|g| from_romm(&g.id()))
     }
 
     /// Whether any picked game to remove is a store's.
@@ -65,10 +66,6 @@ impl RemovalPlan {
     pub fn only_store(&self) -> bool {
         !self.remove.is_empty() && self.remove.iter().all(|g| is_store_game(g))
     }
-}
-
-fn is_romm_game(game: &GameInfo) -> bool {
-    *game.runner_ref() == Runner::Emulation && game.app_name.starts_with("romm:")
 }
 
 /// A store's game, not one added by hand, a ROM, or a Recomp port.

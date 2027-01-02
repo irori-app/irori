@@ -1030,19 +1030,13 @@ pub fn default_platform(game: &GameInfo) -> InstallPlatform {
     game.default_platform()
 }
 
-/// Whether `id` identifies a RomM catalog entry (`Runner::Emulation` with the
-/// `romm:` prefix), checked without depending on `store-emulation`.
-pub fn is_romm_game(id: &GameId) -> bool {
-    id.runner == Runner::Emulation && id.app_name.starts_with("romm:")
-}
-
 /// Target install folder for `id` in Big Picture: RomM entries use
 /// `effective_romm_download_folder()`, while PC stores use `install_folder`.
 pub fn install_dir_for(
     app: &irori_settings_schema::AppSettings,
     id: &GameId,
 ) -> std::path::PathBuf {
-    if is_romm_game(id) {
+    if irori_ui_dialogs::library_model::romm::is_romm_game(id) {
         app.effective_romm_download_folder()
     } else {
         irori_core::paths::expand_home(&app.install_folder(&id.runner))
