@@ -410,3 +410,104 @@ fn folder_queue_never_repeats_last_track_across_reshuffle() {
         prev = Some(cur);
     }
 }
+
+#[gpui_kit::test]
+fn desktop_focus_blur_clear_and_quick_toggle_mute_keep_single_stream_state(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let paths_root =
+        std::env::temp_dir().join(format!("irori-ui-ambient-desktop-{}", std::process::id()));
+    let _ = irori_core::Paths::init(irori_core::Paths::under(&paths_root));
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend starts");
+    backend.settings.update_app(|s| {
+        s.ambient_media.scope = irori_settings_schema::AmbientMediaScope::Both;
+        s.ambient_media.global_music = Some("/tmp/cool_edge.mp3".into());
+    });
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::init(backend.clone(), cx);
+        let ctrl = controller(cx);
+        ctrl.update(cx, |this, cx| {
+            this.set_surface(Surface::Desktop, cx);
+            this.set_desktop_route_allowed(true, cx);
+            this.set_window_active(Surface::Desktop, true, cx);
+
+            let key = queue::BgmSource::Global.key();
+            let path = PathBuf::from("/tmp/cool_edge.mp3");
+            let label = SharedString::from("Cool Edge");
+
+            // Seed an active BGM track as if the settle timer fired and started playback.
+            this.bgm_pending_key = None;
+            let gen1 = this.bgm_gen;
+            assert!(
+                this.pick_bgm_track(
+                    bgm::BgmPick {
+                        generation: gen1,
+                        source_key: &key,
+                        source_path: &path,
+                        label: &label,
+                        kind: MusicSourceKind::Global,
+                        is_dir: false,
+                        probed_duration: Some(Duration::from_secs(180)),
+                        tracks: Vec::new(),
+                        saved: None,
+                        main_track: None,
+                    },
+                    cx,
+                )
+                .is_some()
+            );
+            assert!(this.now_playing_pill().is_some());
+
+            // 1. Rapid pause / unpause while active keeps the existing BGM entry
+            // and never schedules a duplicate pending stream.
+            this.toggle_mute(cx);
+            assert!(this.is_muted());
+            assert!(this.bgm.is_some());
+            assert!(this.bgm_pending_key.is_none());
+            this.toggle_mute(cx);
+            assert!(!this.is_muted());
+            assert!(this.bgm.is_some());
+            assert!(this.bgm_pending_key.is_none());
+
+            // 2. Losing window focus (blur / virtual desktop switch) stops BGM,
+            // clears the pill, and records SavedPos; returning schedules once.
+            this.set_window_active(Surface::Desktop, false, cx);
+            assert!(this.bgm.is_none());
+            assert!(this.now_playing_pill().is_none());
+            assert!(this.saved_positions.contains_key(&key));
+
+            this.set_window_active(Surface::Desktop, true, cx);
+            assert_eq!(this.bgm_pending_key.as_deref(), Some(key.as_str()));
+
+            // Repeated blur/focus cycles never accumulate stale active state.
+            this.set_window_active(Surface::Desktop, false, cx);
+            assert!(this.bgm.is_none());
+            assert!(this.bgm_pending_key.is_none());
+            this.set_window_active(Surface::Desktop, true, cx);
+            assert_eq!(this.bgm_pending_key.as_deref(), Some(key.as_str()));
+        });
+    });
+
+    // 3. Clearing library music stops BGM and removes any pending schedule.
+    backend.settings.update_app(|s| {
+        s.ambient_media.global_music = None;
+    });
+    cx.update(|cx| {
+        let settings = crate::models::models(cx).settings.clone();
+        settings.update(cx, |m, cx| {
+            m.app = backend.settings.app();
+            cx.notify();
+        });
+        let ctrl = controller(cx);
+        ctrl.update(cx, |this, cx| {
+            this.reconcile(cx);
+            assert!(this.bgm.is_none());
+            assert!(this.bgm_pending_key.is_none());
+            assert!(this.now_playing_pill().is_none());
+        });
+    });
+}

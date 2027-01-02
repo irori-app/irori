@@ -89,7 +89,7 @@ impl AmbientMediaController {
             self.saved_positions.remove(&key);
         }
         self.bgm_failures = 0;
-        self.stop_bgm(true);
+        self.stop_bgm(true, cx);
         self.bgm_pending_key = Some(key.clone());
         let settle = Duration::from_millis(if is_theme { 120 } else { super::BGM_SETTLE_MS });
         self.bgm_settle = Some(cx.spawn(async move |this, cx| {
@@ -153,7 +153,7 @@ impl AmbientMediaController {
             false
         };
         self.bgm_failures = 0;
-        self.stop_bgm(false);
+        self.stop_bgm(false, cx);
         self.spawn_bgm(
             BgmSpawn {
                 source_key: key,
@@ -241,8 +241,8 @@ impl AmbientMediaController {
         self.bgm_gen += 1;
     }
 
-    /// Immediately stop any active BGM stream with zero fade-out so OS file
-    /// handles release synchronously on Windows.
+    /// Immediately stop any active or retiring BGM stream with zero fade-out so
+    /// OS file handles release synchronously on Windows.
     pub fn stop_bgm_immediate(&mut self) {
         self.clear_bgm_tasks();
         if let Some(bgm) = self.bgm.take()
@@ -250,33 +250,41 @@ impl AmbientMediaController {
         {
             stream.stop_immediate();
         }
+        if let Some(retiring) = self.retiring_bgm.take() {
+            retiring.stop_immediate();
+        }
         stop_bgm_immediate_global();
     }
 
-    pub(super) fn stop_bgm(&mut self, save_pos: bool) {
+    pub(super) fn stop_bgm(&mut self, save_pos: bool, cx: &App) {
         self.clear_bgm_tasks();
-        // Dropping `ActiveBgm` drops `MusicStream`, triggering a 0.6 s fade-out.
-        if let Some(bgm) = self.bgm.take()
-            && save_pos
-        {
-            let elapsed = bgm.offset + bgm.started_at.elapsed();
-            let offset = match bgm.duration {
-                Some(d) if !d.is_zero() => {
-                    Duration::from_secs_f64(elapsed.as_secs_f64() % d.as_secs_f64())
+        if let Some(bgm) = self.bgm.take() {
+            if let Some(stream) = bgm.stream.lock().take() {
+                stream.begin_stop();
+                if let Some(prev) = self.retiring_bgm.replace(stream) {
+                    run_infallible(cx, async move { prev.stop_immediate_async().await }).detach();
                 }
-                _ => elapsed,
-            };
-            if self.saved_positions.len() >= MAX_SAVED_POSITIONS {
-                self.saved_positions.clear();
             }
-            self.saved_positions.insert(
-                bgm.source_key,
-                SavedPos {
-                    track: bgm.track,
-                    offset,
-                    duration: bgm.duration,
-                },
-            );
+            if save_pos {
+                let elapsed = bgm.offset + bgm.started_at.elapsed();
+                let offset = match bgm.duration {
+                    Some(d) if !d.is_zero() => {
+                        Duration::from_secs_f64(elapsed.as_secs_f64() % d.as_secs_f64())
+                    }
+                    _ => elapsed,
+                };
+                if self.saved_positions.len() >= MAX_SAVED_POSITIONS {
+                    self.saved_positions.clear();
+                }
+                self.saved_positions.insert(
+                    bgm.source_key,
+                    SavedPos {
+                        track: bgm.track,
+                        offset,
+                        duration: bgm.duration,
+                    },
+                );
+            }
         }
     }
 
@@ -307,9 +315,13 @@ impl AmbientMediaController {
         let b = backend(cx);
         let probe_path = source_path.clone();
         let cached_queue = self.folder_queues.get(&source_path).cloned();
+        let retiring = self.retiring_bgm.take();
         // A chosen file may have been deleted since the last visit.
         let refresh_for_main = main_track.is_some();
         let resolve = run_infallible(cx, async move {
+            if let Some(prev) = retiring {
+                prev.stop_immediate_async().await;
+            }
             let probe = b.metadata.probe_local_media(probe_path.clone()).await;
             let tracks = if probe.is_dir {
                 match cached_queue {
@@ -369,12 +381,13 @@ impl AmbientMediaController {
                 .play_music_pcm(track, start, loop_single, volume, paused);
             let (_dummy_tx, dummy_rx) = tokio::sync::mpsc::channel(1);
             let mut events = std::mem::replace(&mut stream.events, dummy_rx);
+            let mut stream_slot = Some(stream);
             let ok = this
                 .update(cx, |this, _| {
                     if let Some(b) = &mut this.bgm
                         && b.generation == generation
                     {
-                        *b.stream.lock() = Some(stream);
+                        *b.stream.lock() = stream_slot.take();
                         *ACTIVE_BGM_SLOT.lock() = Arc::downgrade(&b.stream);
                         b.started_at = Instant::now();
                         return true;
@@ -383,6 +396,12 @@ impl AmbientMediaController {
                 })
                 .unwrap_or(false);
             if !ok {
+                if let Some(stale) = stream_slot {
+                    cx.update(|cx| {
+                        run_infallible(cx, async move { stale.stop_immediate_async().await })
+                            .detach();
+                    });
+                }
                 return;
             }
             if let Some(dt) = dur_task
