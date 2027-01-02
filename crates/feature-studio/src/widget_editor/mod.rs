@@ -8,7 +8,6 @@ use crate::host::{
     hooks::addons,
     i18n::t,
     settings::widgets::*,
-    style::KeyboardFocusable as _,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement, ObjectFit,
@@ -26,7 +25,9 @@ use gpui_kit::{
 use irori_packs::desktop::Inheritance as _;
 #[cfg(test)]
 use irori_packs::share::studio::widgets_edit::move_tile;
-use irori_packs::share::studio::widgets_edit::{PanelMutation, apply_panel_mutation};
+use irori_packs::share::studio::widgets_edit::{
+    PanelMutation as TileEdit, apply_desk, apply_panel_mutation,
+};
 use irori_ui_widgets::widgets::{Labels as _, art, caption, grid, images, media, panel, shelf};
 use pictures::supports_game_image;
 
@@ -108,24 +109,19 @@ enum Edit {
     Copy,
     Paste,
     Choose,
-    Add(Source),
+    Tile(TileEdit),
     Select(usize, usize),
-    Remove,
-    RemovePart,
-    Clone,
-    Move(usize),
     Append,
-    Finish(Finish),
-    Span(u8),
-    Rows(u8),
-    Filter(Filter),
-    Value(String),
-    Hide,
     Import,
     Export,
     Reset,
     Preview,
     Apply,
+}
+impl From<TileEdit> for Edit {
+    fn from(value: TileEdit) -> Self {
+        Self::Tile(value)
+    }
 }
 fn theme(cx: &App) -> Panel {
     crate::host::pack_theme::scene::desktop(LIB, cx)
@@ -373,6 +369,21 @@ impl Editor {
             }
         }
     }
+    fn mutate<T>(
+        &mut self,
+        op: T,
+        apply: impl FnOnce(&mut Panel, &mut usize, &mut usize, &mut bool, T) -> Result<(), &'static str>,
+    ) {
+        if let Err(key) = apply(
+            &mut self.panel,
+            &mut self.selection,
+            &mut self.layer,
+            &mut self.append,
+            op,
+        ) {
+            self.error = Some(t(key));
+        }
+    }
     fn edit(&mut self, op: Edit, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -407,16 +418,19 @@ impl Editor {
             .is_some_and(|t| t.layout.locked)
             && matches!(
                 op,
-                Edit::Move(_)
-                    | Edit::Remove
-                    | Edit::Span(_)
+                Edit::Tile(TileEdit::Move(_) | TileEdit::Remove | TileEdit::Span(_))
                     | Edit::Set(Set::Layout(_) | Set::Place(_))
             )
         {
             self.error = Some(t("addons.widgets.lock"));
             return;
         }
-        if !self.panel.valid() && !matches!(op, Edit::Reset | Edit::Remove | Edit::RemovePart) {
+        if !self.panel.valid()
+            && !matches!(
+                op,
+                Edit::Reset | Edit::Tile(TileEdit::Remove | TileEdit::RemovePart)
+            )
+        {
             self.error = Some(t("addons.widgets.length"));
             return;
         }
@@ -440,7 +454,7 @@ impl Editor {
                 self.advanced_shelf = !self.advanced_shelf;
                 return;
             }
-            Edit::Set(set) => self.change(set),
+            Edit::Set(set) => self.mutate(set, apply_desk),
             Edit::Choose => return self.choose_file(true, w, cx),
             Edit::Preview => {
                 self.preview = if self.preview.is_some() {
@@ -489,36 +503,8 @@ impl Editor {
                 self.layer = layer;
                 self.append = false;
             }
-            other => {
-                let mutation = match other {
-                    Edit::Add(source) => Some(PanelMutation::Add(source)),
-                    Edit::Rows(rows) => Some(PanelMutation::Rows(rows)),
-                    Edit::Remove => Some(PanelMutation::Remove),
-                    Edit::RemovePart => Some(PanelMutation::RemovePart),
-                    Edit::Clone => Some(PanelMutation::Clone),
-                    Edit::Move(j) => Some(PanelMutation::Move(j)),
-                    Edit::Span(n) => Some(PanelMutation::Span(n)),
-                    Edit::Finish(f) => Some(PanelMutation::Finish(f)),
-                    Edit::Filter(f) => Some(PanelMutation::Filter(f)),
-                    Edit::Value(v) => Some(PanelMutation::Value(v)),
-                    Edit::Hide => Some(PanelMutation::Hide),
-                    _ => None,
-                };
-                match mutation {
-                    Some(op) => {
-                        if let Err(key) = apply_panel_mutation(
-                            &mut self.panel,
-                            &mut self.selection,
-                            &mut self.layer,
-                            &mut self.append,
-                            op,
-                        ) {
-                            self.error = Some(t(key));
-                        }
-                    }
-                    None => self.error = Some(t("addons.widgets.limit")),
-                }
-            }
+            Edit::Tile(mutation) => self.mutate(mutation, apply_panel_mutation),
+            _ => self.error = Some(t("addons.widgets.limit")),
         }
         self.sync(w, cx);
     }
@@ -531,12 +517,12 @@ fn row() -> Div {
         .w_full()
         .min_w_0()
 }
-fn choice_row<T: Copy + PartialEq + std::fmt::Debug>(
+fn choice_row<T: Copy + PartialEq + std::fmt::Debug, E: Into<Edit>>(
     mut group: Div,
     prefix: &str,
     current: T,
     options: impl IntoIterator<Item = (T, SharedString)>,
-    select: impl Fn(T) -> Edit,
+    select: impl Fn(T) -> E,
     cx: &Context<Editor>,
 ) -> Div {
     for (value, name) in options {
@@ -544,6 +530,22 @@ fn choice_row<T: Copy + PartialEq + std::fmt::Debug>(
         group = group.child(button(id, name, current == value, select(value), cx));
     }
     group
+}
+fn three_sizes<E: Into<Edit>>(
+    group: Div,
+    prefix: &str,
+    value: u8,
+    edit: impl Fn(u8) -> E,
+    cx: &Context<Editor>,
+) -> Div {
+    choice_row(
+        group,
+        prefix,
+        value,
+        (1..=3).map(|n| (n, n.to_string().into())),
+        edit,
+        cx,
+    )
 }
 fn label(s: impl Into<SharedString>) -> Div {
     div()
@@ -557,44 +559,16 @@ fn button(
     id: impl Into<SharedString>,
     title: impl Into<SharedString>,
     on: bool,
-    op: Edit,
+    op: impl Into<Edit>,
     cx: &Context<Editor>,
 ) -> Stateful<Div> {
-    let accent = cx.theme().primary;
-    let title = title.into();
-    let id = id.into();
-    div()
-        .id(id.clone())
-        .debug_selector(move || id.clone().into())
-        .keyboard_focusable(cx)
-        .aria_label(title.clone())
-        .cursor_pointer()
-        .role(gpui_kit::Role::Button)
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_w_0()
-        .max_w_full()
-        .min_h(rems(2.))
-        .px_2()
-        .rounded_lg()
-        .border_1()
-        .border_color(if on {
-            accent.opacity(0.8)
-        } else {
-            cx.theme().border.opacity(0.6)
-        })
-        .bg(if on {
-            accent.opacity(0.16)
-        } else {
-            cx.theme().foreground.opacity(0.055)
-        })
-        .hover(move |s| s.bg(accent.opacity(0.22)))
-        .child(div().min_w_0().text_sm().truncate().child(title))
-        .on_click(cx.listener(move |ed, _, w, cx| {
+    let op = op.into();
+    crate::chip(id.into(), title.into(), on, crate::Chip::Widget, cx).on_click(cx.listener(
+        move |ed, _, w, cx| {
             cx.stop_propagation();
             ed.edit(op.clone(), w, cx)
-        }))
+        },
+    ))
 }
 impl Render for Editor {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -611,42 +585,18 @@ impl Render for Editor {
             .max(12.);
         let height = (available.height / w.rem_size() - 12.5).clamp(9., 55.);
         let narrow = width < 39.;
-        let mut tools = row()
-            .child(button(
-                "widget-import",
-                t("addons.label.import"),
-                false,
-                Edit::Import,
-                cx,
-            ))
-            .child(button(
-                "widget-reset",
-                if self.personal {
-                    t("addons.widgets.restore")
-                } else {
-                    t("library.look.reset")
-                },
-                self.reset,
-                Edit::Reset,
-                cx,
-            ))
-            .child(button(
-                "widget-preview",
-                t("addons.label.preview"),
-                self.preview.is_some(),
-                Edit::Preview,
-                cx,
-            ))
-            .child(label(t("library.look.focus_sidebar_rows")));
-        for n in 1..=3 {
-            tools = tools.child(button(
-                format!("widget-rows-{n}"),
-                n.to_string(),
-                self.panel.rows == n,
-                Edit::Rows(n),
-                cx,
-            ));
-        }
+        let reset = if self.personal {
+            t("addons.widgets.restore")
+        } else {
+            t("library.look.reset")
+        };
+        let tools = toolbar!(button, row(), cx;
+            "widget-import" => t("addons.label.import"), Edit::Import;
+            "widget-reset" => reset, Edit::Reset, self.reset;
+            "widget-preview" => t("addons.label.preview"), Edit::Preview, self.preview.is_some();
+        )
+        .child(label(t("library.look.focus_sidebar_rows")));
+        let tools = three_sizes(tools, "widget-rows", self.panel.rows, TileEdit::Rows, cx);
         let heading = if self.personal {
             "addons.widgets.local"
         } else {

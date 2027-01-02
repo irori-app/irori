@@ -191,7 +191,7 @@ impl AddonsView {
                     .rounded(CAPSULE_RADIUS)
                     .icon(IconName::FolderOpen)
                     .label(t("settings.addons.action.install_folder"))
-                    .on_click(cx.listener(|this, _, w, cx| this.pick_local_folder(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.pick_local(true, w, cx))),
             )
             .child(
                 Button::new("addons-install-archive")
@@ -201,7 +201,7 @@ impl AddonsView {
                     .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Plus)
                     .label(t("settings.addons.action.install_file"))
-                    .on_click(cx.listener(|this, _, w, cx| this.pick_local_archive(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.pick_local(false, w, cx))),
             );
 
         header_actions.child(
@@ -415,7 +415,7 @@ impl Render for AddonsView {
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Plus)
                             .label(t("settings.addons.action.install_file"))
-                            .on_click(cx.listener(|this, _, w, cx| this.pick_local_archive(w, cx))),
+                            .on_click(cx.listener(|this, _, w, cx| this.pick_local(false, w, cx))),
                     );
             }
             body = body.child(empty);

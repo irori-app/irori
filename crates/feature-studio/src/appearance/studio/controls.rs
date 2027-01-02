@@ -181,20 +181,17 @@ impl Sheet {
             _ => (I::ChevronRight, "more", "settings.stepper.increase"),
         };
         let id = format!("studio-{tag}-{ix}");
-        let view = cx.entity();
         CapsuleBtn::new(ElementId::Name(id.clone().into()), CapsuleBtnVariant::Ghost)
             .btn_icon(icon)
             .tip_a11y(format!("{} · {}", key.title(), t(hint)).into())
             .debug(id)
             .off(self.busy || off)
-            .on_press(move |_, w, cx| {
-                view.update(cx, |ed, cx| {
-                    if let Some(s) = &mut ed.studio {
-                        s.index = ix;
-                    }
-                    ed.adjust(delta, w, cx);
-                })
-            })
+            .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                if let Some(s) = &mut ed.studio {
+                    s.index = ix;
+                }
+                ed.adjust(delta, w, cx);
+            }))
             .into_any_element()
     }
 
@@ -214,7 +211,6 @@ impl Sheet {
             ("studio-prev", false, "ui.collections.previous"),
             ("studio-next", true, "ui.collections.next"),
         ] {
-            let v = cx.entity();
             if next {
                 pages = pages.child(muted(cx, format!("{} / {n}", s.index / PAGE + 1)));
             }
@@ -222,7 +218,7 @@ impl Sheet {
                 CapsuleBtn::ghost(id, t(label))
                     .debug(id)
                     .off(self.busy)
-                    .on_press(move |_, w, cx| v.update(cx, |ed, cx| ed.page(next, w, cx))),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| ed.page(next, w, cx))),
             );
         }
         body = body.child(pages);

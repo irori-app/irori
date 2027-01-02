@@ -12,7 +12,7 @@ fn actions(
     row().children(
         items
             .into_iter()
-            .map(|(id, name, change)| setting(id, name, false, change, cx)),
+            .map(|(id, name, change)| btn(id, name, false, change, cx)),
     )
 }
 pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<Sheet>) -> Div {
@@ -41,17 +41,14 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
     };
     let advanced = d.tool == Tool::Arrange;
     let selected = l.areas.get(&d.sel.node);
-    let mut choices = row();
-    for (i, (key, r)) in nodes.iter().enumerate() {
-        choices = choices.child(btn(
-            format!("select-{i}"),
-            name(*r),
-            key == &d.sel.node,
-            Command::Node(key.clone()),
-            cx,
-        ));
-    }
     if advanced {
+        let choices = indexed(
+            row(),
+            "select",
+            &nodes,
+            |_, (key, r)| (name(*r), key == &d.sel.node, Command::Node(key.clone())),
+            cx,
+        );
         pane = pane.child(title(t("addons.scene.layers"))).child(choices);
     }
     if sel.is_none() || !advanced {
@@ -75,7 +72,7 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
                 tile = tile.child(wire);
             }
             modes = modes.child(
-                setting(key, t(key), l.view == Some(view), Change::View(view), cx)
+                btn(key, t(key), l.view == Some(view), Change::View(view), cx)
                     .flex_col()
                     .gap_2()
                     .py_2()
@@ -88,7 +85,7 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
     if let Some(r) = sel.filter(|_| advanced) {
         if r.shelf() {
             let enabled = l.orbit.as_ref().is_some_and(|o| o.node == d.sel.node);
-            pane = pane.child(setting(
+            pane = pane.child(btn(
                 "toggle-orbit",
                 t("addons.compose.orbit"),
                 enabled,
@@ -96,9 +93,9 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
                 cx,
             ));
         }
-        pane = pane.child(setting(
+        pane = pane.child(btn(
             "delete-area",
-            format!("− {}", name(sel)).into(),
+            format!("− {}", name(sel)),
             false,
             Change::Delete,
             cx,
@@ -119,7 +116,7 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
         ));
     }
     if l.areas.is_empty() {
-        return pane.child(setting(
+        return pane.child(btn(
             "map-canvas",
             t("addons.scene.canvas"),
             true,
@@ -156,7 +153,7 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
             format!("insert-{i}"),
             format!("+ {}", region_title(r)),
             false,
-            Command::Modify(Change::Add(r, d.sel.node.clone())),
+            Change::Add(r, d.sel.node.clone()),
             cx,
         )
         .flex_col()
@@ -179,23 +176,18 @@ pub(super) fn panel(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<
         .child(gallery)
 }
 fn scope(d: &Desk, doc: &Scene, cx: &Context<Sheet>) -> Div {
-    let mut choices = row();
-    for (i, k) in [
+    let categories = [
         "game.common.platform",
         "library.smart.rule.category",
         "library.smart.quick.category",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        choices = choices.child(btn(
-            format!("scope-{i}"),
-            t(k),
-            i == d.filter,
-            Command::Filter(i),
-            cx,
-        ));
-    }
+    ];
+    let choices = indexed(
+        row(),
+        "scope",
+        categories,
+        |i, k| (t(k), i == d.filter, Command::Filter(i)),
+        cx,
+    );
     let mut presets = row();
     for (i, name) in ["favourites", "linux", "windows", "Arcade"]
         .into_iter()
@@ -218,26 +210,20 @@ fn scope(d: &Desk, doc: &Scene, cx: &Context<Sheet>) -> Div {
             format!("context-{i}"),
             format!("+ {}", scope_label(&scope)),
             false,
-            Command::Modify(Change::Rule(scope)),
+            Change::Rule(scope),
             cx,
         ));
     }
     let count = doc.cards.as_ref().map_or(0, |b| b.layouts.len());
     let mut actions = row();
     if d.sel.index > 0 {
-        actions = actions.child(setting(
-            "earlier",
-            "↑".into(),
-            false,
-            Change::Priority(-1),
-            cx,
-        ));
+        actions = actions.child(btn("earlier", "↑", false, Change::Priority(-1), cx));
     }
     if d.sel.index + 1 < count {
-        actions = actions.child(setting("later", "↓".into(), false, Change::Priority(1), cx));
+        actions = actions.child(btn("later", "↓", false, Change::Priority(1), cx));
     }
     if count > 1 {
-        actions = actions.child(setting(
+        actions = actions.child(btn(
             "delete-rule",
             t("library.categories.delete"),
             false,
@@ -266,18 +252,15 @@ fn orbit(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
     let Some(p) = o.states.get(key) else {
         return div();
     };
-    let mut states = row();
-    for (i, k) in o.states.keys().enumerate() {
-        states = states.child(btn(
-            format!("pose-{i}"),
-            k.clone(),
-            k == key,
-            Command::Pose(k.clone()),
-            cx,
-        ));
-    }
+    let mut states = indexed(
+        row(),
+        "pose",
+        o.states.keys(),
+        |_, k| (k.clone(), k == key, Command::Pose(k.clone())),
+        cx,
+    );
     if o.states.len() < 6 {
-        states = states.child(setting("add-pose", "+".into(), false, Change::State, cx));
+        states = states.child(btn("add-pose", "+", false, Change::State, cx));
     }
     let mut visible = row();
     for n in [3, 5, 7, 9] {
@@ -285,24 +268,21 @@ fn orbit(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
             format!("visible-{n}"),
             n.to_string(),
             p.visible == n,
-            Command::Modify(Change::Visible(n)),
+            Change::Visible(n),
             cx,
         ));
     }
-    let mut points = row();
-    for i in 0..4 {
-        points = points.child(btn(
-            format!("depth-{i}"),
-            (i + 1).to_string(),
-            d.point == i,
-            Command::Point(i),
-            cx,
-        ));
-    }
+    let points = indexed(
+        row(),
+        "depth",
+        1..=4,
+        |i, n| (n.to_string(), d.point == i, Command::Point(i)),
+        cx,
+    );
     let mut out = section()
         .child(title(t("addons.compose.orbit")))
         .child(states)
-        .child(setting(
+        .child(btn(
             "initial",
             t("ui.studio.start"),
             o.initial == key,
@@ -347,65 +327,58 @@ fn orbit(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
     .into_iter()
     .enumerate()
     {
-        let mut line = row().child(title(name)).child(btn(
+        let line = row().child(title(name)).child(btn(
             format!("stay-{i}"),
             "–",
             !p.on.contains_key(&e),
-            Command::Modify(Change::Link(e, None)),
+            Change::Link(e, None),
             cx,
         ));
-        for (j, k) in o.states.keys().enumerate() {
-            line = line.child(btn(
-                format!("go-{i}-{j}"),
-                k.clone(),
-                p.on.get(&e) == Some(k),
-                Command::Modify(Change::Link(e, Some(k.clone()))),
-                cx,
-            ));
-        }
-        out = out.child(line);
+        out = out.child(indexed(
+            line,
+            &format!("go-{i}"),
+            o.states.keys(),
+            |_, k| {
+                (
+                    k.clone(),
+                    p.on.get(&e) == Some(k),
+                    Change::Link(e, Some(k.clone())),
+                )
+            },
+            cx,
+        ));
     }
     out
 }
 fn timing(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
     let mut steps = row();
     let mut rail = h_flex().gap_1().w_full();
+    let duration = o.duration();
     for (i, s) in o.steps.iter().enumerate() {
-        steps = steps.child(btn(
-            format!("step-{i}"),
-            (i + 1).to_string(),
-            i == d.sel.step,
-            Command::Step(i),
-            cx,
-        ));
-        rail = rail.child(
+        let select = |id, label| {
             btn(
-                format!("clip-{i}"),
-                format!("{} ms", s.ms),
+                format!("{id}-{i}"),
+                label,
                 i == d.sel.step,
                 Command::Step(i),
                 cx,
             )
-            .w(relative(s.ms as f32 / o.duration().max(1) as f32 * 0.92)),
-        );
+        };
+        steps = steps.child(select("step", (i + 1).to_string()));
+        let width = s.ms as f32 / duration.max(1) as f32 * 0.92;
+        rail = rail.child(select("clip", format!("{} ms", s.ms)).w(relative(width)));
     }
-    if o.steps.len() < 6 && o.duration() <= 584 {
-        steps = steps.child(setting("add-step", "+".into(), false, Change::AddStep, cx));
+    if o.steps.len() < 6 && duration <= 584 {
+        steps = steps.child(btn("add-step", "+", false, Change::AddStep, cx));
     }
     if !o.steps.is_empty() {
-        steps = steps.child(setting(
-            "remove-step",
-            "−".into(),
-            false,
-            Change::RemoveStep,
-            cx,
-        ));
+        steps = steps.child(btn("remove-step", "−", false, Change::RemoveStep, cx));
     }
     let mut out = section()
         .child(title(format!(
             "{} · {} ms",
             t("addons.compose.timeline"),
-            o.duration()
+            duration
         )))
         .child(rail)
         .child(title(t("addons.compose.frame")))
@@ -454,7 +427,7 @@ fn timing(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
             Value::Duration,
             [
                 16.,
-                (600 - o.duration()) as f32 + f32::from(s.ms),
+                (600 - duration) as f32 + f32::from(s.ms),
                 f32::from(s.ms),
             ],
             width,

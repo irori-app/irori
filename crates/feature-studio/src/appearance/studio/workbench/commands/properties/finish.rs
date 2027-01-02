@@ -5,25 +5,12 @@ use scenes::{Art, Dock, Spotlight, Tone, Widget};
 
 macro_rules! select {
     ($i:expr,$rows:expr,$field:ident,$title:expr,$choices:expr) => {{
-        let mut row = vec![$i.value(
-            $title.to_string(),
-            Style {
-                $field: None,
-                ..$i.style
-            },
-            |s| s.$field.is_some(),
-        )];
-        for (v, label) in $choices {
-            let mut b = $i.set(
-                label,
-                Style {
-                    $field: Some(v),
-                    ..$i.style
-                },
-            );
-            b.active = $i.displayed.$field.unwrap_or_default() == v;
-            row.push(b);
-        }
+        let row = $i.style_choices(
+            $title,
+            |s| s.$field,
+            |s, value| Style { $field: value, ..s },
+            $choices,
+        );
         $rows.push(Section::Finish.row(row));
     }};
 }

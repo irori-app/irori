@@ -299,7 +299,6 @@ impl Sheet {
                 );
             }
             for surface in choices.copied() {
-                let owner = cx.entity();
                 let btn = CapsuleBtn::new(
                     ElementId::Name(format!("look-{}", surface.id).into()),
                     if current == surface {
@@ -311,8 +310,9 @@ impl Sheet {
                 let mut btn = btn.btn_icon(I::Monitor);
                 btn.label = Some(crate::labels::label(surface));
                 btn.toggled = Some(surface == current);
-                destinations = destinations.child(btn.off(self.busy).on_press(move |_, w, cx| {
-                    owner.update(cx, |ed, cx| {
+                destinations = destinations.child(btn.off(self.busy).on_press(on_sheet(
+                    cx.entity(),
+                    move |ed, w, cx| {
                         if let Some(s) = &mut ed.studio {
                             s.work.surface = Some(surface);
                             s.work.selected.clear();
@@ -324,8 +324,8 @@ impl Sheet {
                         }
                         ed.sync_layout(cx);
                         cx.notify();
-                    })
-                }));
+                    },
+                )));
             }
         }
         destinations
@@ -341,7 +341,6 @@ impl Sheet {
         let draft = &self.session.current().draft;
         let surface = s.work.surface;
         let mut rail = h_flex().gap_1().flex_wrap().w_full();
-        let owner = cx.entity();
         let mut gallery = button("look-gallery", t("addons.lab.market"), s.look.market);
         if !s.look.market {
             gallery.variant = CapsuleBtnVariant::Ghost;
@@ -351,7 +350,7 @@ impl Sheet {
                 .btn_icon(I::Library)
                 .md()
                 .off(self.busy)
-                .on_press(move |_, w, cx| owner.update(cx, |ed, cx| ed.toggle_market(w, cx))),
+                .on_press(on_sheet(cx.entity(), Sheet::toggle_market)),
         );
         if s.look.market {
             return panel

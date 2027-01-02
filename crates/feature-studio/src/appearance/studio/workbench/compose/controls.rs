@@ -4,45 +4,16 @@ pub(super) fn btn(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
     on: bool,
-    cmd: Command,
+    cmd: impl Into<Command>,
     cx: &Context<Sheet>,
 ) -> Stateful<Div> {
-    let label = text.into();
-    let id = id.into();
-    let accent = cx.theme().primary;
-    div()
-        .id(id.clone())
-        .debug_selector(move || id.clone().into())
-        .keyboard_focusable(cx)
-        .cursor_pointer()
-        .aria_label(label.clone())
-        .role(gpui_kit::Role::Button)
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_w_0()
-        .max_w_full()
-        .min_h(rems(1.85))
-        .px_2()
-        .rounded_md()
-        .border_1()
-        .border_color(if on {
-            accent.opacity(0.6)
-        } else {
-            accent.opacity(0.)
-        })
-        .bg(if on {
-            accent.opacity(0.15)
-        } else {
-            cx.theme().foreground.opacity(0.045)
-        })
-        .text_sm()
-        .hover(move |s| s.bg(accent.opacity(0.22)))
-        .child(div().min_w_0().truncate().child(label))
-        .on_click(cx.listener(move |ed, _, w, cx| {
+    let cmd = cmd.into();
+    crate::chip(id.into(), text.into(), on, crate::Chip::Composition, cx).on_click(cx.listener(
+        move |ed, _, w, cx| {
             cx.stop_propagation();
             ed.command(cmd.clone(), w, cx)
-        }))
+        },
+    ))
 }
 pub(super) fn row() -> Div {
     h_flex().w_full().flex_wrap().gap_1().min_w_0()
@@ -56,15 +27,6 @@ pub(super) fn title(label: impl Into<SharedString>) -> Div {
         .font_semibold()
         .child(label.into())
 }
-pub(super) fn setting(
-    id: &'static str,
-    label: SharedString,
-    on: bool,
-    change: Change,
-    cx: &Context<Sheet>,
-) -> Stateful<Div> {
-    btn(id, label, on, Command::Modify(change), cx)
-}
 pub(super) fn slider(
     d: &Desk,
     key: &'static str,
@@ -77,12 +39,19 @@ pub(super) fn slider(
     let accent = cx.theme().primary;
     let range = (hi - lo).max(0.0001);
     let k = ((v - lo) / range).clamp(0., 1.);
-    let value = match field {
-        Value::Turn | Value::Roll => format!("{v:.0}°"),
-        Value::Duration => format!("{v:.0} ms"),
-        Value::Threshold(..) => format!("{v:.0}"),
-        Value::Depth(_) => format!("{v:.2}"),
-        _ => format!("{:.0}%", 100. * v),
+    let (value, delta) = match field {
+        Value::Turn | Value::Roll => (format!("{v:.0}°"), 1.),
+        Value::Duration => (format!("{v:.0} ms"), 10.),
+        Value::Threshold(..) => (format!("{v:.0}"), 1.),
+        Value::Depth(_) => (format!("{v:.2}"), 0.05),
+        _ => (format!("{:.0}%", 100. * v), 0.01),
+    };
+    let bar = || {
+        div()
+            .absolute()
+            .top(rems(0.45))
+            .rounded_full()
+            .h(rems(0.22))
     };
     let track = div()
         .id(key)
@@ -91,24 +60,8 @@ pub(super) fn slider(
         .relative()
         .h(rems(1.15))
         .cursor_col_resize()
-        .child(
-            div()
-                .absolute()
-                .top(rems(0.45))
-                .w_full()
-                .rounded_full()
-                .h(rems(0.22))
-                .bg(cx.theme().border),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(rems(0.45))
-                .w(relative(k))
-                .rounded_full()
-                .h(rems(0.22))
-                .bg(accent),
-        )
+        .child(bar().w_full().bg(cx.theme().border))
+        .child(bar().w(relative(k)).bg(accent))
         .child(
             div()
                 .absolute()
@@ -119,19 +72,12 @@ pub(super) fn slider(
                 .size(rems(0.68))
                 .bg(accent),
         );
-    let delta = match field {
-        Value::Turn | Value::Roll => 1.,
-        Value::Duration => 10.,
-        Value::Threshold(..) => 1.,
-        Value::Depth(_) => 0.05,
-        _ => 0.01,
-    };
     let adjust = |sign: f32, name: &'static str| {
         btn(
             format!("{key}-{name}"),
             name,
             false,
-            Command::Modify(Change::Set(field, (v + sign * delta).clamp(lo, hi))),
+            Change::Set(field, (v + sign * delta).clamp(lo, hi)),
             cx,
         )
     };
@@ -203,24 +149,10 @@ fn starters(d: &Desk, doc: Option<&Scene>, width: f32, cx: &Context<Sheet>) -> D
     }
     ui = ui.child(tiles);
     if let Some(clear) = d.confirm {
-        ui = ui.child(
-            row()
-                .justify_center()
-                .child(setting(
-                    "confirm-library",
-                    t("addons.compose.replace"),
-                    true,
-                    Change::Start(clear),
-                    cx,
-                ))
-                .child(btn(
-                    "cancel-library",
-                    t("settings.common.cancel"),
-                    false,
-                    Command::Cancel,
-                    cx,
-                )),
-        );
+        ui = ui.child(toolbar!(btn, row().justify_center(), cx;
+            "confirm-library" => t("addons.compose.replace"), Change::Start(clear), true;
+            "cancel-library" => t("settings.common.cancel"), Command::Cancel;
+        ));
     } else if doc.is_some_and(|scene| scene.composition.is_some()) {
         if doc.is_some_and(|d| layout_at(d, 0).is_some()) {
             ui = ui.child(btn(
@@ -231,7 +163,7 @@ fn starters(d: &Desk, doc: Option<&Scene>, width: f32, cx: &Context<Sheet>) -> D
                 cx,
             ));
         } else {
-            ui = ui.child(setting(
+            ui = ui.child(btn(
                 "current-library",
                 t("ui.exe_picker.badge_current"),
                 true,
@@ -242,20 +174,28 @@ fn starters(d: &Desk, doc: Option<&Scene>, width: f32, cx: &Context<Sheet>) -> D
     }
     ui
 }
+/// List controls keep positional IDs even when their translated labels change.
+pub(super) fn indexed<T, S: Into<SharedString>, C: Into<Command>>(
+    group: Div,
+    prefix: &str,
+    items: impl IntoIterator<Item = T>,
+    control: impl Fn(usize, T) -> (S, bool, C),
+    cx: &Context<Sheet>,
+) -> Div {
+    group.children(items.into_iter().enumerate().map(|(i, item)| {
+        let (label, active, command) = control(i, item);
+        btn(format!("{prefix}-{i}"), label, active, command, cx)
+    }))
+}
 pub(super) fn rules(doc: &Scene, d: &Desk, cx: &Context<Sheet>) -> Div {
-    let mut r = row();
-    if let Some(b) = doc.cards.as_ref() {
-        for (i, l) in b.layouts.iter().enumerate() {
-            r = r.child(btn(
-                format!("board-rule-{i}"),
-                scope_label(&l.when),
-                i == d.sel.index,
-                Command::Rule(i),
-                cx,
-            ));
-        }
-    }
-    r
+    let Some(book) = &doc.cards else { return row() };
+    indexed(
+        row(),
+        "board-rule",
+        &book.layouts,
+        |i, l| (scope_label(&l.when), i == d.sel.index, Command::Rule(i)),
+        cx,
+    )
 }
 pub(super) fn scope_label(s: &stage::Scope) -> SharedString {
     let mut items = Vec::new();
@@ -395,21 +335,10 @@ impl Sheet {
         let bar = if playing {
             rules(doc, d, cx)
         } else {
-            row()
-                .child(btn(
-                    "starter-gallery",
-                    t("addons.scene.choose"),
-                    false,
-                    Command::Presets,
-                    cx,
-                ))
-                .child(btn(
-                    "scope-toggle",
-                    scope_label(&l.when),
-                    d.tool == Tool::Scope,
-                    Command::Tool(Tool::Scope),
-                    cx,
-                ))
+            toolbar!(btn, row(), cx;
+                "starter-gallery" => t("addons.scene.choose"), Command::Presets;
+                "scope-toggle" => scope_label(&l.when), Command::Tool(Tool::Scope), d.tool == Tool::Scope;
+            )
                 .child(muted(
                     cx,
                     format!(

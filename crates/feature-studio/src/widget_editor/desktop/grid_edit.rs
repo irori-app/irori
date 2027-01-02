@@ -3,30 +3,13 @@ use gallery::Move;
 impl Editor {
     pub(in crate::widget_editor) fn layout_panel(&self, cx: &Context<Self>) -> Div {
         let p = &self.panel;
-        let mut d = v_flex().w_full().gap_2().child(
-            row()
-                .child(button(
-                    "grid-mode",
-                    t("addons.scene.grid"),
-                    p.desk.grid,
-                    Edit::Set(Set::Grid),
-                    cx,
-                ))
-                .child(button(
-                    "grid-fill",
-                    t("addons.label.fill"),
-                    false,
-                    Edit::Set(Set::Fill),
-                    cx,
-                ))
-                .child(button(
-                    "grid-direction",
-                    if p.desk.vertical { "↕" } else { "↔" },
-                    p.desk.vertical,
-                    Edit::Set(Set::Vertical),
-                    cx,
-                )),
+        let direction = if p.desk.vertical { "↕" } else { "↔" };
+        let controls = toolbar!(button, row(), cx;
+            "grid-mode" => t("addons.scene.grid"), Edit::Set(Set::Grid), p.desk.grid;
+            "grid-fill" => t("addons.label.fill"), Edit::Set(Set::Fill);
+            "grid-direction" => direction, Edit::Set(Set::Vertical), p.desk.vertical;
         );
+        let mut d = v_flex().w_full().gap_2().child(controls);
         let Some(tile) = p.tiles.get(self.selection) else {
             return d.child(label(t("addons.widgets.hint")));
         };
@@ -60,21 +43,13 @@ impl Editor {
                     .iter()
                     .position(|r| r.contains(x, y))
                     .and_then(|k| active.get(k).map(|(idx, _)| *idx));
-                let name = occupant.map_or_else(
-                    || {
-                        if y < 6 {
-                            "＋".to_string()
-                        } else {
-                            "·".to_string()
-                        }
-                    },
-                    |i| {
-                        p.tiles
-                            .get(i)
-                            .and_then(|t| t.parts.first())
-                            .map_or_else(String::new, |part| caption(part).to_string())
-                    },
-                );
+                let part = occupant.and_then(|i| p.tiles.get(i)?.parts.first());
+                let name = match (occupant, part) {
+                    (_, Some(part)) => caption(part).to_string(),
+                    (Some(_), None) => String::new(),
+                    (None, _) if y < 6 => "＋".into(),
+                    _ => "·".into(),
+                };
                 let cell = (y * 6 + x) as u8;
                 let op = match occupant {
                     Some(i) => Edit::Select(i, 0),
@@ -89,40 +64,16 @@ impl Editor {
                     cx,
                 )
                 .h(rems(2.9))
-                .when_some(occupant, |d, i| {
-                    if let Some(icon) = p
-                        .tiles
-                        .get(i)
-                        .and_then(|t| t.parts.first())
-                        .map(|part| part.source.icon())
-                    {
-                        d.flex_col_reverse()
-                            .gap_1()
-                            .child(gpui_kit::component::Icon::new(icon))
-                    } else {
-                        d
-                    }
+                .when_some(part, |d, part| {
+                    d.flex_col_reverse()
+                        .gap_1()
+                        .child(gpui_kit::component::Icon::new(part.source.icon()))
                 })
                 .flex_1()
-                .when_some(occupant, |b, i| {
-                    b.on_drag(
-                        Move {
-                            owner: cx.entity_id(),
-                            index: i,
-                        },
-                        |d, _, _, cx| cx.new(|_| d.clone()),
-                    )
-                })
+                .when_some(occupant, |b, i| Move::source(b, i, cx))
                 .when(y < 6, |b| {
-                    b.drag_over::<Move>(move |d, _, _, _| d.bg(accent.opacity(0.4)))
-                        .on_drop(cx.listener(move |ed, m: &Move, w, cx| {
-                            if m.owner == cx.entity_id() && m.index < ed.panel.tiles.len() {
-                                ed.selection = m.index;
-                                ed.layer = 0;
-                                ed.edit(Edit::Set(Set::Place(cell)), w, cx);
-                                cx.stop_propagation();
-                            }
-                        }))
+                    let zone = b.drag_over::<Move>(move |d, _, _, _| d.bg(accent.opacity(0.4)));
+                    Move::target(zone, move || Edit::Set(Set::Place(cell)), cx)
                 });
                 line = line.child(b);
             }
@@ -136,56 +87,52 @@ impl Editor {
             return d;
         };
         let l = &tl.layout;
-        let mut zones = row();
-        for (zone, name) in [
-            (Zone::Top, t("addons.widgets.top")),
-            (Zone::Bottom, t("addons.widgets.bottom")),
-            (Zone::Left, t("addons.widgets.left")),
-            (Zone::Right, t("addons.widgets.right")),
-            (Zone::Sidebar, t("library.look.focus_sidebar")),
-            (Zone::Game, t("ui.logs.source.game")),
-            (Zone::Banner, t("addons.studio.banner")),
-            (Zone::Home, t("ui.studio.start")),
-        ] {
-            zones = zones.child(button(
-                format!("zone-{zone:?}"),
-                name,
-                l.zone == zone,
-                Edit::Set(Set::Layout(Layout { zone, ..l.clone() })),
-                cx,
-            ));
-        }
-        let mut width = row().child(label(t("settings.pair.width")));
-        let mut height = row().child(label(t("addons.studio.height")));
-        for n in 1..=3 {
-            width = width.child(button(
-                format!("w-{n}"),
-                n.to_string(),
-                tl.span == n,
-                Edit::Span(n),
-                cx,
-            ));
-            height = height.child(button(
-                format!("h-{n}"),
-                n.to_string(),
-                l.height == n,
-                Edit::Set(Set::Layout(Layout {
-                    height: n,
+        let layout = |l| Edit::Set(Set::Layout(l));
+        let zones = choice_row(
+            row(),
+            "zone",
+            l.zone,
+            [
+                (Zone::Top, t("addons.widgets.top")),
+                (Zone::Bottom, t("addons.widgets.bottom")),
+                (Zone::Left, t("addons.widgets.left")),
+                (Zone::Right, t("addons.widgets.right")),
+                (Zone::Sidebar, t("library.look.focus_sidebar")),
+                (Zone::Game, t("ui.logs.source.game")),
+                (Zone::Banner, t("addons.studio.banner")),
+                (Zone::Home, t("ui.studio.start")),
+            ],
+            |zone| layout(Layout { zone, ..l.clone() }),
+            cx,
+        );
+        let labeled = |key| row().child(label(t(key)));
+        let width = three_sizes(
+            labeled("settings.pair.width"),
+            "w",
+            tl.span,
+            TileEdit::Span,
+            cx,
+        );
+        let height = three_sizes(
+            labeled("addons.studio.height"),
+            "h",
+            l.height,
+            |height| {
+                layout(Layout {
+                    height,
                     ..l.clone()
-                })),
-                cx,
-            ));
-        }
-        let mut pages = row().child(label(t("addons.widgets.page")));
-        for page in 0..6 {
-            pages = pages.child(button(
-                format!("page-{page}"),
-                (page + 1).to_string(),
-                l.page == page,
-                Edit::Set(Set::Layout(Layout { page, ..l.clone() })),
-                cx,
-            ));
-        }
+                })
+            },
+            cx,
+        );
+        let pages = choice_row(
+            labeled("addons.widgets.page"),
+            "page",
+            l.page,
+            (0..6).map(|page| (page, (page + 1).to_string().into())),
+            |page| layout(Layout { page, ..l.clone() }),
+            cx,
+        );
         d = d.child(
             row()
                 .child(label(format!(

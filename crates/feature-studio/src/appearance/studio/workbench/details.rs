@@ -206,13 +206,12 @@ impl Details {
             ("scene-cancel", "settings.common.cancel", false),
             ("scene-save", "settings.common.save", true),
         ] {
-            let view = cx.entity();
             row = row.child(
                 button(id, t(key), accept)
                     .debug(id)
-                    .on_press(move |_, w, cx| {
-                        view.update(cx, |ed, cx| ed.invoke(Action::Finish(accept), w, cx))
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        ed.invoke(Action::Finish(accept), w, cx)
+                    })),
             );
         }
         form.child(row)

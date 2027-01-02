@@ -2,7 +2,6 @@
 //! Adding the reviewed copy stages a new name in the same cancellable dialog.
 use super::*;
 use anyhow::Result;
-use gpui_kit::PathPromptOptions;
 use irori_packs::share::profile::Review;
 use std::{
     path::{Path, PathBuf},
@@ -46,20 +45,14 @@ impl Dialog {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.spawn_blocking(job).await? });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = task.await;
-            if let Err(err) = this.update_in(cx, move |d, w, cx| {
-                d.busy = false;
-                match result {
-                    Ok(value) => accept(d, value, w, cx),
-                    Err(err) => notify_error(t("addons.mix.copy"), &err, w, cx),
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("profile transfer closed: {err:#}");
+        irori_ui::state::complete_in(w, cx, task, move |d, result, w, cx| {
+            d.busy = false;
+            match result {
+                Ok(value) => accept(d, value, w, cx),
+                Err(err) => notify_error(t("addons.mix.copy"), &err, w, cx),
             }
-        })
-        .detach();
+            cx.notify();
+        });
     }
 
     fn pick_copy(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -68,27 +61,14 @@ impl Dialog {
         }
         self.busy = true;
         cx.notify();
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("addons.mix.copy")),
-        });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, move |d, w, cx| {
-                d.busy = false;
-                cx.notify();
-                if let Ok(Ok(Some(paths))) = result
-                    && let Some(path) = paths.into_iter().next()
-                {
-                    d.inspect(Some(path), w, cx);
-                }
-            }) {
-                tracing::debug!("profile picker closed: {err:#}");
+        let rx = irori_ui::components::dialog_controls::pick_path(false, t("addons.mix.copy"), cx);
+        irori_ui::state::complete_in(w, cx, rx, move |d, result, w, cx| {
+            d.busy = false;
+            cx.notify();
+            if let Some(path) = result {
+                d.inspect(Some(path), w, cx);
             }
-        })
-        .detach();
+        });
     }
 
     pub(super) fn inspect(
@@ -171,27 +151,21 @@ impl Dialog {
         self.busy = true;
         cx.notify();
         let rx = cx.prompt_for_new_path(Path::new("."), Some("Irori.irori-profile.json"));
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, move |d, w, cx| {
-                d.busy = false;
-                cx.notify();
-                if let Ok(Ok(Some(path))) = result {
-                    d.transfer(
-                        w,
-                        cx,
-                        move || review.save_new(&path),
-                        |d, _, w, cx| {
-                            d.review = None;
-                            notify_success(t("addons.mix.copy"), w, cx);
-                        },
-                    );
-                }
-            }) {
-                tracing::debug!("profile export closed: {err:#}");
+        irori_ui::state::complete_in(w, cx, rx, move |d, result, w, cx| {
+            d.busy = false;
+            cx.notify();
+            if let Ok(Ok(Some(path))) = result {
+                d.transfer(
+                    w,
+                    cx,
+                    move || review.save_new(&path),
+                    |d, _, w, cx| {
+                        d.review = None;
+                        notify_success(t("addons.mix.copy"), w, cx);
+                    },
+                );
             }
-        })
-        .detach();
+        });
     }
 
     pub(super) fn review_copy(&self, file: &Review, cx: &Context<Self>) -> AnyElement {

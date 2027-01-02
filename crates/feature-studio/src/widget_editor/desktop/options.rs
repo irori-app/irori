@@ -34,7 +34,7 @@ impl Editor {
                 format!("mode-{i}"),
                 text,
                 p.value == v || (p.value.is_empty() && v == "90"),
-                Edit::Value(v.to_owned()),
+                TileEdit::Value(v.to_owned()),
                 cx,
             ));
         }

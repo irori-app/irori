@@ -13,36 +13,28 @@ impl Editor {
         let i = self.selection;
         let mut move_row = row();
         if i > 0 {
-            move_row = move_row.child(button("widget-left", "←", false, Edit::Move(i - 1), cx));
+            move_row = move_row.child(button("widget-left", "←", false, TileEdit::Move(i - 1), cx));
         }
         if i + 1 < self.panel.tiles.len() {
-            move_row = move_row.child(button("widget-right", "→", false, Edit::Move(i + 1), cx));
-        }
-        move_row = move_row
-            .child(button(
-                "widget-duplicate",
-                t("addons.scene.duplicate"),
+            move_row = move_row.child(button(
+                "widget-right",
+                "→",
                 false,
-                Edit::Clone,
-                cx,
-            ))
-            .child(button(
-                "widget-remove",
-                t("library.categories.delete"),
-                false,
-                Edit::Remove,
-                cx,
-            ));
-        let mut sizes = row().child(label(t("settings.pair.width")));
-        for n in 1..=3 {
-            sizes = sizes.child(button(
-                format!("widget-span-{n}"),
-                n.to_string(),
-                tile.span == n,
-                Edit::Span(n),
+                TileEdit::Move(i + 1),
                 cx,
             ));
         }
+        let move_row = toolbar!(button, move_row, cx;
+            "widget-duplicate" => t("addons.scene.duplicate"), TileEdit::Clone;
+            "widget-remove" => t("library.categories.delete"), TileEdit::Remove;
+        );
+        let sizes = three_sizes(
+            row().child(label(t("settings.pair.width"))),
+            "widget-span",
+            tile.span,
+            TileEdit::Span,
+            cx,
+        );
         let colors = choice_row(
             row(),
             "widget-style",
@@ -52,7 +44,7 @@ impl Editor {
                 (Finish::Accent, t("addons.widgets.accent")),
                 (Finish::Outline, t("settings.addons.layout.border")),
             ],
-            Edit::Finish,
+            TileEdit::Finish,
             cx,
         );
         let mut parts = row();
@@ -79,7 +71,7 @@ impl Editor {
                 "widget-remove-layer",
                 "−",
                 false,
-                Edit::RemovePart,
+                TileEdit::RemovePart,
                 cx,
             ));
         }
@@ -136,7 +128,7 @@ impl Editor {
                     format!("widget-filter-{f:?}"),
                     t(key),
                     p.filter == f,
-                    Edit::Filter(f),
+                    TileEdit::Filter(f),
                     cx,
                 ));
             }
@@ -206,7 +198,7 @@ impl Editor {
                     format!("widget-value-{n}"),
                     title,
                     p.value == v,
-                    Edit::Value(v),
+                    TileEdit::Value(v),
                     cx,
                 ));
             }
@@ -217,7 +209,7 @@ impl Editor {
                 "widget-hide",
                 t("addons.widgets.hide"),
                 p.hide_empty,
-                Edit::Hide,
+                TileEdit::Hide,
                 cx,
             ));
         }

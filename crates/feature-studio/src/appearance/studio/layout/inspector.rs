@@ -49,20 +49,17 @@ impl Sheet {
             ("mock-desk", "1280 × 800", 1280),
             ("mock-wide", "1920 × 1080", 1920),
         ] {
-            let owner = cx.entity();
             widths = widths.child(
                 button(id, label.into(), width == s.width)
                     .off(self.busy)
-                    .on_press(move |_, w, cx| {
-                        owner.update(cx, |ed, cx| {
-                            if let Some(s) = &mut ed.studio {
-                                s.width = width;
-                                s.work.preset_width = None;
-                                s.focus.focus(w, cx);
-                                cx.notify();
-                            }
-                        })
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        if let Some(s) = &mut ed.studio {
+                            s.width = width;
+                            s.work.preset_width = None;
+                            s.focus.focus(w, cx);
+                            cx.notify();
+                        }
+                    })),
             );
         }
         widths
@@ -118,7 +115,6 @@ impl Sheet {
                 }
                 let symbol = if forward { "+" } else { "−" };
                 let id = format!("studio-{key}-{}", if forward { "next" } else { "prev" });
-                let owner = cx.entity();
                 let mut btn = CapsuleBtn::new(
                     ElementId::Name(id.clone().into()),
                     CapsuleBtnVariant::Outline,
@@ -128,10 +124,9 @@ impl Sheet {
                     btn.debug(id)
                         .tip_a11y(format!("{label} · {value} · {symbol}").into())
                         .off(self.busy || if forward { !inc } else { !dec })
-                        .on_press(move |_, w, cx| {
-                            owner
-                                .update(cx, |ed, cx| ed.region(Edit::Adjust(field, forward), w, cx))
-                        }),
+                        .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                            ed.region(Edit::Adjust(field, forward), w, cx)
+                        })),
                 );
             }
             line

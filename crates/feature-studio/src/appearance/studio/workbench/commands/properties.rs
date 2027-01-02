@@ -533,30 +533,36 @@ impl Inspector<'_> {
 
     fn badge_choices(&self) -> Row {
         use scenes::Badge::*;
-        let mut row = vec![self.value(
-            t("settings.addons.action.reset").to_string(),
-            Style {
-                badge: None,
-                ..self.style
-            },
-            |style| style.badge.is_some(),
-        )];
-        for (badge, name) in [
-            (Caption, t("addons.scene.layer")),
-            (Star, label(Kind::Badges)),
-            (Title, label(Kind::Title)),
-            (Installation, t("bigpicture.shelf.installed")),
-            (Achievements, label(Kind::Achievements)),
-        ] {
-            let mut choice = self.set(
-                name,
-                Style {
-                    badge: Some(badge),
-                    ..self.style
-                },
-            );
-            choice.active = self.displayed.badge.unwrap_or_default() == badge;
-            row.push(choice);
+        self.style_choices(
+            t("settings.addons.action.reset"),
+            |s| s.badge,
+            |s, badge| Style { badge, ..s },
+            [
+                (Caption, t("addons.scene.layer")),
+                (Star, label(Kind::Badges)),
+                (Title, label(Kind::Title)),
+                (Installation, t("bigpicture.shelf.installed")),
+                (Achievements, label(Kind::Achievements)),
+            ],
+        )
+    }
+
+    fn style_choices<T: Copy + Default + PartialEq, L: Into<SharedString>>(
+        &self,
+        title: SharedString,
+        read: fn(Style) -> Option<T>,
+        write: fn(Style, Option<T>) -> Style,
+        choices: impl IntoIterator<Item = (T, L)>,
+    ) -> Row {
+        let reset = self.value(title.to_string(), write(self.style, None), |s| {
+            read(s).is_some()
+        });
+        let current = read(self.displayed).unwrap_or_default();
+        let mut row = vec![reset];
+        for (value, label) in choices {
+            let mut button = self.set(label, write(self.style, Some(value)));
+            button.active = current == value;
+            row.push(button);
         }
         row
     }

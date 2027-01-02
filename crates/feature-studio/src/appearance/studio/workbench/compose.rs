@@ -1,6 +1,6 @@
 //! Desktop-only board authoring. No live launcher data enters the design.
 use super::*;
-use crate::host::{pack_theme::studio_art::region_title, style::KeyboardFocusable as _};
+use crate::host::pack_theme::studio_art::region_title;
 use gpui_kit::{Div, StatefulInteractiveElement as _, component::StyledExt as _, px, relative};
 use irori_packs::share::studio::compose as model;
 use model::{Change, PointKind, Selection, Value, edit, orbit_key, stage as layout_at};
@@ -85,6 +85,11 @@ enum Command {
     Cancel,
     Presets,
     Local,
+}
+impl From<Change> for Command {
+    fn from(change: Change) -> Self {
+        Self::Modify(change)
+    }
 }
 impl Desk {
     fn new(doc: Option<&Scene>, w: &mut Window, cx: &mut Context<Sheet>) -> Self {

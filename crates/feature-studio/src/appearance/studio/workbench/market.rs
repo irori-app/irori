@@ -351,8 +351,6 @@ impl Sheet {
                 }),
             );
         }
-        let owner = cx.entity();
-        let review = owner.clone();
         let mut nav = h_flex()
             .w_full()
             .flex_wrap()
@@ -362,26 +360,23 @@ impl Sheet {
                 button("market-folder", t("addons.lab.folder"), false)
                     .tip(format!("{} · O", t("addons.lab.folder")).into())
                     .off(self.busy)
-                    .on_press(move |_, w, cx| owner.update(cx, |ed, cx| ed.folder(w, cx))),
+                    .on_press(on_sheet(cx.entity(), Sheet::folder)),
             )
             .child(
                 button("market-share", t("addons.share.review"), false)
                     .off(self.busy)
-                    .on_press(move |_, w, cx| {
-                        review.update(cx, |ed, cx| {
-                            ed.change_page(Page::Start, w, cx);
-                            if !ed.name.read(cx).value().trim().is_empty() {
-                                ed.build(w, cx);
-                            }
-                        })
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        ed.change_page(Page::Start, w, cx);
+                        if !ed.name.read(cx).value().trim().is_empty() {
+                            ed.build(w, cx);
+                        }
+                    })),
             );
         if count > 3 {
             for (id, mark, key) in [
                 ("gallery-previous", "‹", "pageup"),
                 ("gallery-next", "›", "pagedown"),
             ] {
-                let view = cx.entity();
                 let total = count.div_ceil(3);
                 let to = if key == "pageup" {
                     (page + total - 1) % total
@@ -390,11 +385,9 @@ impl Sheet {
                 };
                 let caption = format!("{mark}  {}/{}", to + 1, total);
                 nav = nav.child(button(id, caption.into(), false).off(self.busy).on_press(
-                    move |_, w, cx| {
-                        view.update(cx, |ed, cx| {
-                            ed.market_key(key, w, cx);
-                        });
-                    },
+                    on_sheet(cx.entity(), move |ed, w, cx| {
+                        ed.market_key(key, w, cx);
+                    }),
                 ));
             }
         }

@@ -178,23 +178,10 @@ impl Editor {
             .child(motion)
             .child(label(t("addons.shelf.corners")))
             .child(masks)
-            .child(
-                row()
-                    .child(button(
-                        "stage-gradient",
-                        t("addons.widgets.gradient"),
-                        s.gradient,
-                        op(Change::Gradient),
-                        cx,
-                    ))
-                    .child(button(
-                        "stage-shadow",
-                        t("addons.studio.ink"),
-                        s.shadow,
-                        op(Change::Shadow),
-                        cx,
-                    )),
-            )
+            .child(toolbar!(button, row(), cx;
+                "stage-gradient" => t("addons.widgets.gradient"), op(Change::Gradient), s.gradient;
+                "stage-shadow" => t("addons.studio.ink"), op(Change::Shadow), s.shadow;
+            ))
             .child(button(
                 "stage-follow",
                 t("addons.stage.follow"),

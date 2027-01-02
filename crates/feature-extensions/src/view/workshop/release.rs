@@ -147,6 +147,44 @@ impl Draft {
         self.error = None;
         true
     }
+    fn transfer<T: Send + 'static>(
+        &mut self,
+        path: impl Future<Output = Option<PathBuf>> + 'static,
+        context: &'static str,
+        job: impl FnOnce(PathBuf) -> Result<T> + Send + 'static,
+        accept: fn(&mut Self, T, &mut Window, &mut Context<Self>),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let b = backend(cx);
+        cx.spawn_in(w, async move |this, cx| {
+            let result = if let Some(path) = path.await {
+                Some(
+                    b.spawn_blocking(move || job(path))
+                        .await
+                        .context(context)
+                        .and_then(|r| r),
+                )
+            } else {
+                None
+            };
+            if let Err(err) = this.update_in(cx, move |s, w, cx| {
+                s.busy = false;
+                match result {
+                    Some(Ok(value)) => accept(s, value, w, cx),
+                    Some(Err(e)) => s.error = Some(format!("{e:#}")),
+                    None => {}
+                }
+                cx.notify();
+            }) {
+                tracing::debug!("Review closed: {err}");
+            }
+        })
+        .detach();
+    }
     fn reply(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some((digest, review)) = self
             .saved
@@ -155,114 +193,63 @@ impl Draft {
         else {
             return;
         };
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("settings.addons.studio.reply")),
-        });
-        self.busy = true;
-        self.error = None;
+        let rx = irori_ui::components::dialog_controls::pick_path(
+            false,
+            t("settings.addons.studio.reply"),
+            cx,
+        );
         self.feedback = None;
-        cx.notify();
-        let b = backend(cx);
-        cx.spawn_in(w, async move |this, cx| {
-            let result = if let Ok(Ok(Some(files))) = rx.await
-                && let Some(path) = files.into_iter().next()
-            {
-                Some(
-                    b.spawn_blocking(move || {
-                        let data =
-                            irori_packs::validate::read_bounded_no_symlink(&path, 16 * 1024)?;
-                        receipt(&data, &digest, review.review())
-                    })
-                    .await
-                    .context("review response")
-                    .and_then(|r| r),
-                )
-            } else {
-                None
-            };
-            if let Err(err) = this.update(cx, move |s, cx| {
-                s.busy = false;
-                match result {
-                    Some(Ok(text)) => s.feedback = Some(text),
-                    Some(Err(e)) => s.error = Some(format!("{e:#}")),
-                    None => {}
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("Review closed: {err}");
-            }
-        })
-        .detach();
+        self.transfer(
+            rx,
+            "review response",
+            move |path| {
+                let data = irori_packs::validate::read_bounded_no_symlink(&path, 16 * 1024)?;
+                receipt(&data, &digest, review.review())
+            },
+            |s, text, _, _| s.feedback = Some(text),
+            w,
+            cx,
+        );
     }
     fn choose_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.complete(0..5, cx) {
             return;
         }
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("settings.addons.workshop.preview")),
-        });
+        let rx = irori_ui::components::dialog_controls::pick_path(
+            false,
+            t("settings.addons.workshop.preview"),
+            cx,
+        );
         let zip = self.archive.clone();
         let values: Vec<_> = self
             .fields
             .iter()
             .map(|x| x.read(cx).value().to_string())
             .collect();
-        self.busy = true;
-        self.error = None;
-        cx.notify();
-        let b = backend(cx);
-        cx.spawn_in(w, async move |this, cx| {
-            let result = if let Ok(Ok(Some(files))) = rx.await
-                && let Some(path) = files.into_iter().next()
-            {
-                Some(
-                    b.spawn_blocking(move || -> Result<Checked> {
-                        let meta = metadata(&values)?;
-                        let packet = extension_review(
-                            zip.as_ref().clone(),
-                            meta,
-                            &path,
-                            dx::check_submission,
-                        )?;
-                        let digest = packet.confirmation()?;
-                        let details = serde_json::to_string_pretty(packet.review())?;
-                        let image = Arc::new(Image::from_bytes(
-                            ImageFormat::Png,
-                            packet.preview_png().context("missing preview")?.to_owned(),
-                        ));
-                        Ok(Checked {
-                            packet: Arc::new(packet),
-                            image,
-                            details,
-                            digest,
-                        })
-                    })
-                    .await
-                    .context("review")
-                    .and_then(|r| r),
-                )
-            } else {
-                None
-            };
-            if let Err(err) = this.update(cx, move |s, cx| {
-                s.busy = false;
-                match result {
-                    Some(Ok(r)) => s.review = Some(r),
-                    Some(Err(e)) => s.error = Some(format!("{e:#}")),
-                    None => {}
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("Review closed: {err}");
-            }
-        })
-        .detach();
+        self.transfer(
+            rx,
+            "review",
+            move |path| {
+                let meta = metadata(&values)?;
+                let packet =
+                    extension_review(zip.as_ref().clone(), meta, &path, dx::check_submission)?;
+                let digest = packet.confirmation()?;
+                let details = serde_json::to_string_pretty(packet.review())?;
+                let image = Arc::new(Image::from_bytes(
+                    ImageFormat::Png,
+                    packet.preview_png().context("missing preview")?.to_owned(),
+                ));
+                Ok(Checked {
+                    packet: Arc::new(packet),
+                    image,
+                    details,
+                    digest,
+                })
+            },
+            |s, checked, _, _| s.review = Some(checked),
+            w,
+            cx,
+        );
     }
     fn save_packet(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(review) = self.review.as_ref().filter(|_| self.approved && !self.busy) else {
@@ -270,42 +257,21 @@ impl Draft {
         };
         let (packet, digest) = (review.packet.clone(), review.digest.clone());
         let rx = cx.prompt_for_new_path(Path::new("."), Some("extension.review.zip"));
-        self.busy = true;
-        self.error = None;
-        cx.notify();
-        let b = backend(cx);
-        cx.spawn_in(w, async move |this, cx| {
-            let result = if let Ok(Ok(Some(dest))) = rx.await {
-                Some(
-                    b.spawn_blocking(move || -> Result<String> {
-                        packet.save_new(&dest, &digest)?;
-                        let bytes =
-                            irori_packs::validate::read_bounded_no_symlink(&dest, 9 * 1024 * 1024)?;
-                        Ok(irori_extensions::sha256_hex(&bytes))
-                    })
-                    .await
-                    .context("save review")
-                    .and_then(|r| r),
-                )
-            } else {
-                None
-            };
-            if let Err(err) = this.update_in(cx, move |s, w, cx| {
-                s.busy = false;
-                match result {
-                    Some(Ok(digest)) => {
-                        s.saved = Some(digest);
-                        irori_ui::toast::notify_success(t("addons.label.export"), w, cx);
-                    }
-                    Some(Err(e)) => s.error = Some(format!("{e:#}")),
-                    None => {}
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("Review closed: {err}");
-            }
-        })
-        .detach();
+        self.transfer(
+            async move { rx.await.ok()?.ok()? },
+            "save review",
+            move |dest| {
+                packet.save_new(&dest, &digest)?;
+                let bytes = irori_packs::validate::read_bounded_no_symlink(&dest, 9 * 1024 * 1024)?;
+                Ok(irori_extensions::sha256_hex(&bytes))
+            },
+            |s, digest, w, cx| {
+                s.saved = Some(digest);
+                irori_ui::toast::notify_success(t("addons.label.export"), w, cx);
+            },
+            w,
+            cx,
+        );
     }
 }
 impl Render for Draft {

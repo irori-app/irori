@@ -7,40 +7,33 @@ pub(super) fn conditions(
 }
 
 pub(super) fn condition_fields(
-    mut c: Conditions,
+    c: Conditions,
     explicit: bool,
     mut make: impl FnMut(SharedString, Conditions) -> OptionButton,
 ) -> Row {
     let mut row = vec![];
-    macro_rules! field {
-        ($key:expr,$name:ident) => {{
-            let v = c.$name;
-            c.$name = match v {
-                None => Some(true),
-                Some(true) => Some(false),
-                Some(false) => None,
+    let mut field = |name: SharedString, slot: fn(&mut Conditions) -> &mut Option<bool>| {
+        let mut next = c;
+        let value = *slot(&mut next);
+        *slot(&mut next) = options::cycle(value, &[true, false]);
+        let label = if explicit {
+            inspector::condition_label(name, value)
+        } else {
+            let flag = match value {
+                None => "○",
+                Some(true) => "✓",
+                Some(false) => "×",
             };
-            let name = t($key);
-            let label = if explicit {
-                inspector::condition_label(name, v)
-            } else {
-                let flag = match v {
-                    None => "○",
-                    Some(true) => "✓",
-                    Some(false) => "×",
-                };
-                format!("{flag} {name}").into()
-            };
-            let mut b = make(label, c);
-            b.active = v.is_some();
-            row.push(b);
-            c.$name = v;
-        }};
-    }
-    field!("library.collection.icon_group.media", media);
-    field!("addons.label.installed", installed);
-    field!("game.header.achievements", achievements);
-    field!("settings.addons.extensions", provider);
+            format!("{flag} {name}").into()
+        };
+        let mut button = make(label, next);
+        button.active = value.is_some();
+        row.push(button);
+    };
+    field(t("library.collection.icon_group.media"), |c| &mut c.media);
+    field(t("addons.label.installed"), |c| &mut c.installed);
+    field(t("game.header.achievements"), |c| &mut c.achievements);
+    field(t("settings.addons.extensions"), |c| &mut c.provider);
     let name = t("addons.scene.block.game.play_with.portable");
     let mut portable = make(
         if explicit {
@@ -49,11 +42,7 @@ pub(super) fn condition_fields(
             name
         },
         Conditions {
-            below_rem: if c.below_rem.is_some() {
-                None
-            } else {
-                Some(75)
-            },
+            below_rem: c.below_rem.is_none().then_some(75),
             ..c
         },
     );

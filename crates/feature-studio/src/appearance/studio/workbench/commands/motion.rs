@@ -149,8 +149,8 @@ impl Inspector<'_> {
         let id = &self.node.id;
         let target = self.resolved.find(id).unwrap_or(self.node);
         let supported = |event: &Event| target.receives(template, *event);
-        let mut events = template.events().iter().copied().filter(supported);
-        let Some(first) = events.next() else {
+        let events = template.events().iter().copied().filter(supported);
+        let Some(first) = events.clone().next() else {
             // Provide a direct way to the real recipient instead of a
             // timeline whose preview cannot be reproduced in the app.
             let mut links = vec![];
@@ -185,20 +185,13 @@ impl Inspector<'_> {
                 }
             });
         rows.push(
-            template
-                .events()
-                .iter()
-                .filter(|e| supported(e))
+            events
                 .map(|e| {
-                    OptionButton::new(
-                        if advanced {
-                            format!("{} ≤ {} ms", title(*e, template), e.limit_ms()).into()
-                        } else {
-                            title(*e, template)
-                        },
-                        Action::Event(*e),
-                        event == *e,
-                    )
+                    let mut name = title(e, template);
+                    if advanced {
+                        name = format!("{name} ≤ {} ms", e.limit_ms()).into();
+                    }
+                    OptionButton::new(name, Action::Event(e), event == e)
                 })
                 .collect(),
         );
@@ -254,32 +247,21 @@ impl Inspector<'_> {
                 })
                 .collect(),
         );
+        let defaults = Rule::preset(event, id, false);
         macro_rules! adjust {
-            ($key:expr,$field:ident,$by:expr,$max:expr,$unit:expr) => {{
+            ($key:expr, $field:ident, $by:expr, $max:expr, $unit:expr) => {{
                 let current = rule.$field;
+                let updated = |value| Rule {
+                    $field: value,
+                    ..rule.clone()
+                };
+                let reset = format!("{} · {}{} ↺", t($key), current, $unit);
                 rows.push(vec![
-                    set(
-                        "−".into(),
-                        Rule {
-                            $field: current.saturating_sub($by),
-                            ..rule.clone()
-                        },
-                        false,
-                    ),
-                    set(
-                        format!("{} · {}{} ↺", t($key), current, $unit),
-                        Rule {
-                            $field: Rule::preset(event, id, false).$field,
-                            ..rule.clone()
-                        },
-                        true,
-                    ),
+                    set("−".into(), updated(current.saturating_sub($by)), false),
+                    set(reset, updated(defaults.$field), true),
                     set(
                         "+".into(),
-                        Rule {
-                            $field: current.saturating_add($by).min($max),
-                            ..rule.clone()
-                        },
+                        updated(current.saturating_add($by).min($max)),
                         false,
                     ),
                 ]);

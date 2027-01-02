@@ -2,7 +2,7 @@
 //! Importing never changes store records. The comparison lives only in this view.
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-use gpui_kit::{PathPromptOptions, component::h_flex, div};
+use gpui_kit::{component::h_flex, div};
 use irori_extensions::dx::snapshot::{
     MAX_BYTES, MAX_GAMES, MAX_SESSIONS, read_file, save_file, validate,
 };
@@ -96,24 +96,11 @@ impl Transfer {
         self.page = 0;
         cx.notify();
         let pick = (!export).then(|| {
-            cx.prompt_for_paths(PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: false,
-                prompt: Some(t("addons.label.import")),
-            })
+            irori_ui::components::dialog_controls::pick_path(false, t("addons.label.import"), cx)
         });
         let b = backend(cx);
         cx.spawn_in(w, async move |this, cx| {
-            let file = if let Some(rx) = pick {
-                rx.await
-                    .ok()
-                    .and_then(Result::ok)
-                    .flatten()
-                    .and_then(|paths| paths.into_iter().next())
-            } else {
-                None
-            };
+            let file = if let Some(rx) = pick { rx.await } else { None };
             let read = b.clone();
             let result = b
                 .spawn_blocking(move || match file {

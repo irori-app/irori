@@ -1,6 +1,16 @@
 //! Editable defaults and independent resets for the simple inspector.
 use super::*;
 
+/// The inherited value comes before the first explicit option and after the last.
+pub(super) fn cycle<T: PartialEq + Copy>(current: Option<T>, choices: &[T]) -> Option<T> {
+    match current {
+        None => choices.first().copied(),
+        Some(value) => choices
+            .get(choices.iter().position(|v| *v == value)? + 1)
+            .copied(),
+    }
+}
+
 fn origin(active: bool) -> SharedString {
     t(if active {
         "addons.scene.origin.base"
@@ -132,113 +142,90 @@ impl Inspector<'_> {
                 rows.push(vec![b, reset]);
             }
         };
+        // Derive both the edit and its independent reset from the same typed field.
+        macro_rules! option {
+            ($field:ident, $name:expr, $label:expr, $next:expr) => {
+                add(
+                    $name,
+                    o.$field.map($label),
+                    scenes::Options { $field: $next, ..o },
+                    scenes::Options { $field: None, ..o },
+                )
+            };
+        }
+        let template = self.surface.template();
         if !direct
-            && self.surface.template() == Some(Template::Game)
+            && template == Some(Template::Game)
             && (can_move_cover || o.cover_right.is_some())
         {
-            let side = match o.cover_right {
-                _ if !can_move_cover => None,
-                None => Some(false),
-                Some(false) => Some(true),
-                Some(true) => None,
+            let side = |right| {
+                t(if right {
+                    "addons.label.right"
+                } else {
+                    "addons.label.left"
+                })
             };
-            add(
+            let choices: &[bool] = if can_move_cover { &[false, true] } else { &[] };
+            option!(
+                cover_right,
                 label(Kind::Cover),
-                o.cover_right.map(|right| {
-                    t(if right {
-                        "addons.label.right"
-                    } else {
-                        "addons.label.left"
-                    })
-                }),
-                scenes::Options {
-                    cover_right: side,
-                    ..o
-                },
-                scenes::Options {
-                    cover_right: None,
-                    ..o
-                },
+                side,
+                cycle(o.cover_right, choices)
             );
         }
         if matches!(
-            self.surface.template(),
+            template,
             Some(Template::Home | Template::Game | Template::Library)
         ) {
-            let density = match o.density {
-                None => Some(Density::Comfortable),
-                Some(Density::Comfortable) => Some(Density::Compact),
-                Some(Density::Compact) => Some(Density::Spacious),
-                Some(Density::Spacious) => None,
-            };
-            add(
+            let densities = [Density::Comfortable, Density::Compact, Density::Spacious];
+            option!(
+                density,
                 t("addons.studio.density"),
-                o.density.map(crate::labels::density),
-                scenes::Options { density, ..o },
-                scenes::Options { density: None, ..o },
+                crate::labels::density,
+                cycle(o.density, &densities)
             );
         }
-        if self.surface.template() == Some(Template::Library)
+        if template == Some(Template::Library)
             && self.resolved.first_of_kind(Kind::Information).is_some()
         {
-            let details = match o.details {
-                None => Some(true),
-                Some(true) => Some(false),
-                Some(false) => None,
-            };
-            add(
+            option!(
+                details,
                 t("settings.detail_rows.group_details"),
-                o.details.map(crate::labels::detail_label),
-                scenes::Options { details, ..o },
-                scenes::Options { details: None, ..o },
+                crate::labels::detail_label,
+                cycle(o.details, &[true, false])
             );
         }
         if self.surface.id == "desktop.library" {
             if self.resolved.first_of_kind(Kind::Filters).is_some() {
-                let filter_label = match o.filter_label {
-                    None => Some(true),
-                    Some(true) => Some(false),
-                    Some(false) => None,
-                };
-                add(
+                option!(
+                    filter_label,
                     t("library.toolbar.filters"),
-                    o.filter_label.map(crate::labels::filter_label),
-                    scenes::Options { filter_label, ..o },
-                    scenes::Options {
-                        filter_label: None,
-                        ..o
-                    },
+                    crate::labels::filter_label,
+                    cycle(o.filter_label, &[true, false])
                 );
             }
-            let caption = match o.caption {
-                None => Some(CoverCaption::Full),
-                Some(CoverCaption::Full) => Some(CoverCaption::Title),
-                Some(CoverCaption::Title) => Some(CoverCaption::Hover),
-                Some(CoverCaption::Hover) => Some(CoverCaption::None),
-
-                Some(CoverCaption::None) => None,
-            };
-            add(
+            let captions = [
+                CoverCaption::Full,
+                CoverCaption::Title,
+                CoverCaption::Hover,
+                CoverCaption::None,
+            ];
+            option!(
+                caption,
                 t("addons.scene.block.library.edit.slot.cover"),
-                o.caption.map(crate::labels::caption_label),
-                scenes::Options { caption, ..o },
-                scenes::Options { caption: None, ..o },
+                crate::labels::caption_label,
+                cycle(o.caption, &captions)
             );
-            let row_size = match o.row_size {
-                None => Some(ListRowSize::Medium),
-                Some(ListRowSize::Medium) => Some(ListRowSize::Compact),
-                Some(ListRowSize::Compact) => Some(ListRowSize::Large),
-
-                Some(ListRowSize::Large) => None,
-            };
-            add(
+            let sizes = [
+                ListRowSize::Medium,
+                ListRowSize::Compact,
+                ListRowSize::Large,
+            ];
+            option!(
+                row_size,
                 t("library.look.row_size"),
-                o.row_size.map(crate::labels::row_label),
-                scenes::Options { row_size, ..o },
-                scenes::Options {
-                    row_size: None,
-                    ..o
-                },
+                crate::labels::row_label,
+                cycle(o.row_size, &sizes)
             );
         }
         let intensity = match o.intensity {
@@ -246,24 +233,17 @@ impl Inspector<'_> {
             Some(v) if v > 25 => Some(v - 25),
             Some(_) => None,
         };
-        add(
+        option!(
+            intensity,
             t("addons.scene.block.library.look.bg_strength"),
-            o.intensity.map(|n| format!("{n}%").into()),
-            scenes::Options { intensity, ..o },
-            scenes::Options {
-                intensity: None,
-                ..o
-            },
+            |n| format!("{n}%").into(),
+            intensity
         );
         if advanced {
             // Keep all actions reachable on narrow displays and by controller.
-            if options.len() > 3 {
-                let rest = options.split_off(3);
-                rows.push(options);
-                rows.push(rest);
-            } else {
-                rows.push(options);
-            }
+            let rest = (options.len() > 3).then(|| options.split_off(3));
+            rows.push(options);
+            rows.extend(rest);
         }
     }
 }

@@ -235,16 +235,15 @@ impl Sheet {
                 ("studio-zoom-reset", format!("{}%", ws.zoom).into(), 100),
                 ("studio-zoom-in", "+".into(), ws.zoom + 5),
             ] {
-                let owner = view.clone();
                 let tip = format!("{} · {zoom}%", t("ui.media.in")).into();
                 row = row.child(
                     CapsuleBtn::ghost(id, text)
                         .debug(id)
                         .tip_a11y(tip)
                         .off(sheet.busy || !(75..=250).contains(&zoom))
-                        .on_press(move |_, w, cx| {
-                            owner.update(cx, |ed, cx| ed.invoke(Action::Zoom(zoom), w, cx))
-                        }),
+                        .on_press(on_sheet(view.clone(), move |ed, w, cx| {
+                            ed.invoke(Action::Zoom(zoom), w, cx)
+                        })),
                 );
             }
         } else {

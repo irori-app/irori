@@ -86,7 +86,7 @@ impl Offers {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Change {
     Layout(bool),
     Motion(bool),
@@ -204,134 +204,109 @@ impl Support {
             rows.extend(layout_switch);
             rows.extend(motion_switch);
         }
+        // Keep the GPUI button builder independent of the option's value type.
+        macro_rules! option {
+            ($field:ident, $change:ident, $key:literal, $values:expr, $label:expr) => {
+                if let Some(default) = self.options.$field {
+                    let current = saved.and_then(|p| p.$field);
+                    let change = Change::$change;
+                    let values = $values.into_iter().map(|v| (change(Some(v)), ($label)(v)));
+                    rows.push(choices(
+                        surface,
+                        $key,
+                        values.collect(),
+                        change(current),
+                        change(Some(default)),
+                        change(None),
+                        &edit,
+                    ));
+                }
+            };
+        }
         if layout && self.layout {
-            if let Some(default) = self.options.cover_right {
-                rows.push(choices(
-                    surface,
-                    "addons.scene.block.library.edit.slot.cover",
-                    vec![
-                        (false, t("addons.label.left")),
-                        (true, t("addons.label.right")),
-                    ],
-                    saved.and_then(|p| p.cover_right),
-                    default,
-                    Change::Cover,
-                    &edit,
-                ));
-            }
-            if let Some(default) = self.options.details {
-                rows.push(choices(
-                    surface,
-                    "settings.detail_rows.group_details",
-                    [true, false]
-                        .into_iter()
-                        .map(|v| (v, irori_ui_widgets::labels::detail_label(v)))
-                        .collect(),
-                    saved.and_then(|p| p.details),
-                    default,
-                    Change::Details,
-                    &edit,
-                ));
-            }
-            if let Some(default) = self.options.filter_label {
-                rows.push(choices(
-                    surface,
-                    "library.toolbar.filters",
-                    [true, false]
-                        .into_iter()
-                        .map(|v| (v, irori_ui_widgets::labels::filter_label(v)))
-                        .collect(),
-                    saved.and_then(|p| p.filter_label),
-                    default,
-                    Change::FilterLabel,
-                    &edit,
-                ));
-            }
-            if let Some(default) = self.options.caption {
-                rows.push(choices(
-                    surface,
-                    "addons.scene.block.library.edit.slot.cover",
-                    [
-                        CoverCaption::Full,
-                        CoverCaption::Title,
-                        CoverCaption::Hover,
-                        CoverCaption::None,
-                    ]
-                    .into_iter()
-                    .map(|v| (v, irori_ui_widgets::labels::caption_label(v)))
-                    .collect(),
-                    saved.and_then(|p| p.caption),
-                    default,
-                    Change::Caption,
-                    &edit,
-                ));
-            }
-            if let Some(default) = self.options.row_size {
-                rows.push(choices(
-                    surface,
-                    "library.look.row_size",
-                    [
-                        ListRowSize::Medium,
-                        ListRowSize::Compact,
-                        ListRowSize::Large,
-                    ]
-                    .into_iter()
-                    .map(|v| (v, irori_ui_widgets::labels::row_label(v)))
-                    .collect(),
-                    saved.and_then(|p| p.row_size),
-                    default,
-                    Change::RowSize,
-                    &edit,
-                ));
-            }
-            if let Some(default) = self.options.density {
-                rows.push(choices(
-                    surface,
-                    "addons.studio.density",
-                    [Density::Compact, Density::Comfortable, Density::Spacious]
-                        .into_iter()
-                        .map(|d| (d, density(d)))
-                        .collect(),
-                    saved.and_then(|p| p.density),
-                    default,
-                    Change::Density,
-                    &edit,
-                ));
-            }
+            use irori_ui_widgets::labels::{caption_label, detail_label, filter_label, row_label};
+            option!(
+                cover_right,
+                Cover,
+                "addons.scene.block.library.edit.slot.cover",
+                [false, true],
+                |right| if right {
+                    t("addons.label.right")
+                } else {
+                    t("addons.label.left")
+                }
+            );
+            option!(
+                details,
+                Details,
+                "settings.detail_rows.group_details",
+                [true, false],
+                detail_label
+            );
+            option!(
+                filter_label,
+                FilterLabel,
+                "library.toolbar.filters",
+                [true, false],
+                filter_label
+            );
+            option!(
+                caption,
+                Caption,
+                "addons.scene.block.library.edit.slot.cover",
+                [
+                    CoverCaption::Full,
+                    CoverCaption::Title,
+                    CoverCaption::Hover,
+                    CoverCaption::None
+                ],
+                caption_label
+            );
+            option!(
+                row_size,
+                RowSize,
+                "library.look.row_size",
+                [
+                    ListRowSize::Medium,
+                    ListRowSize::Compact,
+                    ListRowSize::Large
+                ],
+                row_label
+            );
+            option!(
+                density,
+                Density,
+                "addons.studio.density",
+                [Density::Compact, Density::Comfortable, Density::Spacious],
+                density
+            );
         }
         if motion
             && self.motion
             && let Some(default) = self.options.intensity
         {
-            let current = saved.and_then(|p| p.intensity);
-            let mut values = vec![0u8, 25, 50, 75, 100];
-            values.extend(current);
-            values.push(default);
+            let mut values = vec![0u8, 25, 50, 75, 100, default];
+            values.extend(saved.and_then(|p| p.intensity));
             values.sort_unstable();
             values.dedup();
-            rows.push(choices(
-                surface,
+            option!(
+                intensity,
+                Intensity,
                 "addons.scene.block.library.look.bg_strength",
-                values
-                    .into_iter()
-                    .map(|n| (n, format!("{n}%").into()))
-                    .collect(),
-                current,
-                default,
-                Change::Intensity,
-                &edit,
-            ));
+                values,
+                |n| format!("{n}%").into()
+            );
         }
     }
 }
 
-fn choices<T: Copy + PartialEq + 'static>(
+fn choices(
     surface: Surface,
     key: &'static str,
-    values: Vec<(T, SharedString)>,
-    current: Option<T>,
-    default: T,
-    change: fn(Option<T>) -> Change,
+    values: Vec<(Change, SharedString)>,
+    current: Change,
+    default: Change,
+    reset: Change,
     edit: &Edit,
 ) -> AnyElement {
     use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant};
@@ -346,8 +321,7 @@ fn choices<T: Copy + PartialEq + 'static>(
         .find(|(v, _)| *v == default)
         .map(|(_, text)| format!("{fallback} · {text}").into())
         .unwrap_or(fallback);
-    let all =
-        std::iter::once((None, name)).chain(values.into_iter().map(|(v, label)| (Some(v), label)));
+    let all = std::iter::once((reset, name)).chain(values);
     for (i, (v, name)) in all.enumerate() {
         let id = surface.id;
         let selected = current == v;
@@ -367,7 +341,7 @@ fn choices<T: Copy + PartialEq + 'static>(
             b.md()
                 .debug(selector)
                 .tip_a11y(format!("{} · {} · {name}", label(surface), t(key)).into())
-                .on_press(move |_, w, cx| edit(change(v), w, cx)),
+                .on_press(move |_, w, cx| edit(v, w, cx)),
         );
     }
     row.into_any_element()

@@ -310,3 +310,19 @@ pub fn enqueue_blocking(cx: &App, f: impl FnOnce(&Backend) + Send + 'static) {
 #[cfg(test)]
 #[path = "state_tests.rs"]
 mod tests;
+
+/// Delivery stays bound to the original editor even if another dialog has replaced it.
+pub fn complete_in<V: 'static, T: 'static>(
+    w: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::Context<V>,
+    pending: impl Future<Output = T> + 'static,
+    accept: impl FnOnce(&mut V, T, &mut gpui_kit::Window, &mut gpui_kit::Context<V>) + 'static,
+) {
+    cx.spawn_in(w, async move |this, cx| {
+        let result = pending.await;
+        if let Err(err) = this.update_in(cx, move |view, w, cx| accept(view, result, w, cx)) {
+            tracing::debug!("Dialog closed: {err:#}");
+        }
+    })
+    .detach();
+}

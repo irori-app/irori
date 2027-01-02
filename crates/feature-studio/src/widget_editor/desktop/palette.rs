@@ -9,13 +9,16 @@ fn option(
     button(id, name, next == p, Edit::Set(Set::Search(next)), cx)
 }
 fn dimension(
-    name: SharedString,
     id: &str,
     n: u8,
     range: (u8, u8),
     set: impl Fn(u8) -> Search,
     cx: &Context<Editor>,
 ) -> Div {
+    let name = match id {
+        "width" | "results" => t("settings.pair.width"),
+        _ => t("addons.studio.height"),
+    };
     let mut r = row().child(label(name));
     for (v, title) in [
         (n.saturating_sub(2).max(range.0), "−"),
@@ -52,137 +55,98 @@ fn dimension(
 impl Editor {
     pub(in crate::widget_editor) fn search_panel(&self, cx: &Context<Self>) -> Div {
         let p = self.panel.desk.search;
-        let mut pos = row();
-        for (trigger, k) in [
-            (Trigger::Left, "addons.widgets.left"),
-            (Trigger::Center, "addons.studio.center"),
-            (Trigger::Right, "addons.widgets.right"),
-            (Trigger::Sidebar, "library.look.focus_sidebar"),
-            (Trigger::Bottom, "addons.widgets.bottom"),
-        ] {
-            pos = pos.child(option(
-                format!("trigger-{trigger:?}"),
-                t(k),
-                p,
-                Search { trigger, ..p },
+        let edit = |next| Edit::Set(Set::Search(next));
+        let pos = choice_row(
+            row(),
+            "trigger",
+            p.trigger,
+            [
+                (Trigger::Left, t("addons.widgets.left")),
+                (Trigger::Center, t("addons.studio.center")),
+                (Trigger::Right, t("addons.widgets.right")),
+                (Trigger::Sidebar, t("library.look.focus_sidebar")),
+                (Trigger::Bottom, t("addons.widgets.bottom")),
+            ],
+            |trigger| edit(Search { trigger, ..p }),
+            cx,
+        );
+        let looks = choice_row(
+            row(),
+            "look",
+            p.look,
+            [
+                (Look::Standard, t("library.look.reset")),
+                (Look::Icon, t("settings.art.icon")),
+                (Look::Compact, t("library.look.row_size_compact")),
+                (Look::Expanded, t("addons.studio.text")),
+            ],
+            |look| edit(Search { look, ..p }),
+            cx,
+        );
+        let dialog = choice_row(
+            row(),
+            "anchor",
+            p.anchor,
+            [
+                (Anchor::Auto, t("addons.scene.origin.auto")),
+                (Anchor::Top, t("addons.widgets.top")),
+                (Anchor::Center, t("addons.studio.center")),
+                (Anchor::Bottom, t("addons.widgets.bottom")),
+                (Anchor::Left, t("addons.widgets.left")),
+                (Anchor::Right, t("addons.widgets.right")),
+            ],
+            |anchor| edit(Search { anchor, ..p }),
+            cx,
+        );
+        let toggle =
+            |id: &'static str, title: SharedString, field: fn(&mut Search) -> &mut bool| {
+                let mut next = p;
+                let value = field(&mut next);
+                let active = *value;
+                *value = !active;
+                button(id, title, active, edit(next), cx)
+            };
+        let size = |id, range, field: fn(&mut Search) -> &mut u8| {
+            let mut original = p;
+            let current = *field(&mut original);
+            dimension(
+                id,
+                current,
+                range,
+                |value| {
+                    let mut next = p;
+                    *field(&mut next) = value;
+                    next
+                },
                 cx,
-            ));
-        }
-        let mut looks = row();
-        for (look, k) in [
-            (Look::Standard, "library.look.reset"),
-            (Look::Icon, "settings.art.icon"),
-            (Look::Compact, "library.look.row_size_compact"),
-            (Look::Expanded, "addons.studio.text"),
-        ] {
-            looks = looks.child(option(
-                format!("look-{look:?}"),
-                t(k),
-                p,
-                Search { look, ..p },
-                cx,
-            ));
-        }
-        let mut dialog = row();
-        for (anchor, k) in [
-            (Anchor::Auto, "addons.scene.origin.auto"),
-            (Anchor::Top, "addons.widgets.top"),
-            (Anchor::Center, "addons.studio.center"),
-            (Anchor::Bottom, "addons.widgets.bottom"),
-            (Anchor::Left, "addons.widgets.left"),
-            (Anchor::Right, "addons.widgets.right"),
-        ] {
-            dialog = dialog.child(option(
-                format!("anchor-{anchor:?}"),
-                t(k),
-                p,
-                Search { anchor, ..p },
-                cx,
-            ));
-        }
+            )
+        };
+        let outline = toggle("outline", t("settings.addons.layout.border"), |s| {
+            &mut s.outline
+        });
+        let clear = toggle("clear", t("addons.widgets.clear"), |s| &mut s.clear);
+        let preview = toggle("preview", t("addons.label.preview"), |s| &mut s.preview);
+        let reset = button(
+            "reset-palette",
+            t("library.look.reset"),
+            false,
+            edit(Search::default()),
+            cx,
+        );
         v_flex()
             .w_full()
             .gap_2()
             .child(label(format!("Ctrl+K · {}", t("addons.compose.position"))))
             .child(pos)
             .child(looks)
-            .child(dimension(
-                t("settings.pair.width"),
-                "width",
-                p.width,
-                (8, 52),
-                |width| Search { width, ..p },
-                cx,
-            ))
-            .child(dimension(
-                t("addons.studio.height"),
-                "height",
-                p.height,
-                (16, 24),
-                |height| Search { height, ..p },
-                cx,
-            ))
-            .child(
-                row()
-                    .child(button(
-                        "outline",
-                        t("settings.addons.layout.border"),
-                        p.outline,
-                        Edit::Set(Set::Search(Search {
-                            outline: !p.outline,
-                            ..p
-                        })),
-                        cx,
-                    ))
-                    .child(button(
-                        "clear",
-                        t("addons.widgets.clear"),
-                        p.clear,
-                        Edit::Set(Set::Search(Search {
-                            clear: !p.clear,
-                            ..p
-                        })),
-                        cx,
-                    )),
-            )
+            .child(size("width", (8, 52), |s| &mut s.width))
+            .child(size("height", (16, 24), |s| &mut s.height))
+            .child(row().child(outline).child(clear))
             .child(label(t("addons.studio.panel")))
             .child(dialog)
-            .child(dimension(
-                t("settings.pair.width"),
-                "results",
-                p.results,
-                (24, 68),
-                |results| Search { results, ..p },
-                cx,
-            ))
-            .child(dimension(
-                t("addons.studio.height"),
-                "lines",
-                p.lines,
-                (12, 36),
-                |lines| Search { lines, ..p },
-                cx,
-            ))
-            .child(
-                row()
-                    .child(button(
-                        "preview",
-                        t("addons.label.preview"),
-                        p.preview,
-                        Edit::Set(Set::Search(Search {
-                            preview: !p.preview,
-                            ..p
-                        })),
-                        cx,
-                    ))
-                    .child(button(
-                        "reset-palette",
-                        t("library.look.reset"),
-                        false,
-                        Edit::Set(Set::Search(Search::default())),
-                        cx,
-                    )),
-            )
+            .child(size("results", (24, 68), |s| &mut s.results))
+            .child(size("lines", (12, 36), |s| &mut s.lines))
+            .child(row().child(preview).child(reset))
     }
     pub(in crate::widget_editor) fn search_preview(
         &self,

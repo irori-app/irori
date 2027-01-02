@@ -213,13 +213,12 @@ impl Sheet {
             ("compare-next", true, "›", "ui.collections.next"),
         ] {
             let Some(item) = c.step(next) else { continue };
-            let owner = cx.entity();
             let mut btn = CapsuleBtn::outline(id, arrow.into())
                 .debug(id)
                 .off(self.busy || item == c.selected)
-                .on_press(move |_, w, cx| {
-                    owner.update(cx, |ed, cx| ed.show_comparison(item, w, cx))
-                });
+                .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                    ed.show_comparison(item, w, cx)
+                }));
             let hint: SharedString = format!("{} · {}", t(key), item.label()).into();
             btn.a11y_label = Some(hint.clone());
             btn.tooltip = Some(hint);
@@ -230,17 +229,15 @@ impl Sheet {
         }
         let item = Item::Palette;
         if c.items.contains(&item) {
-            let owner = cx.entity();
             menu = menu.child(
                 button("studio-prev-desktop", item.label(), c.selected == item)
                     .off(self.busy || c.selected == item)
-                    .on_press(move |_, w, cx| {
-                        owner.update(cx, |ed, cx| ed.show_comparison(item, w, cx))
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        ed.show_comparison(item, w, cx)
+                    })),
             );
         }
         if self.comparing.is_some() && c.pair.is_some() {
-            let owner = cx.entity();
             let current = s.width;
             let next = match current {
                 960 => 1280,
@@ -254,15 +251,13 @@ impl Sheet {
                     .debug("pair-width")
                     .off(self.busy)
                     .tip_a11y(format!("{current} → {next} px").into())
-                    .on_press(move |_, w, cx| {
-                        owner.update(cx, |ed, cx| {
-                            if let Some(s) = &mut ed.studio {
-                                s.width = next;
-                                s.work.preset_width = Some(next);
-                                ed.refresh_comparison(w, cx);
-                            }
-                        })
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        if let Some(s) = &mut ed.studio {
+                            s.width = next;
+                            s.work.preset_width = Some(next);
+                            ed.refresh_comparison(w, cx);
+                        }
+                    })),
             );
         }
         let content = if let Some(pair) = &c.pair {
@@ -296,7 +291,6 @@ impl Sheet {
                 summary = summary.child(t("settings.media.images"));
             }
         }
-        let owner = cx.entity();
         let title = format!(
             "{} · {} {}",
             t("addons.studio.dependencies"),
@@ -306,14 +300,12 @@ impl Sheet {
         summary = summary.child(
             CapsuleBtn::outline("studio-deps", title.into())
                 .debug("studio-deps")
-                .on_press(move |_, _, cx| {
-                    owner.update(cx, |ed, cx| {
-                        if let Some(c) = ed.studio.as_mut().and_then(|s| s.comparison.as_mut()) {
-                            c.details = !c.details;
-                            cx.notify();
-                        }
-                    })
-                }),
+                .on_press(on_sheet(cx.entity(), move |ed, _, cx| {
+                    if let Some(c) = ed.studio.as_mut().and_then(|s| s.comparison.as_mut()) {
+                        c.details = !c.details;
+                        cx.notify();
+                    }
+                })),
         );
         v_flex()
             .gap_2()

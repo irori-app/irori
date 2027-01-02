@@ -521,46 +521,40 @@ impl Sheet {
         cx.notify();
         let draft = suggested.ends_with(".irori-draft");
         let rx = cx.prompt_for_new_path(Path::new("."), Some(suggested));
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, move |ed, w, cx| {
-                ed.busy = false;
-                cx.notify();
-                if let Ok(Ok(Some(path))) = result {
-                    let name = path
-                        .file_name()
-                        .map(|f| f.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let recent =
-                        draft.then(|| recent::updated(&ed.recent, &path, ed.session.current()));
-                    let saved_rev = ed.session.revision();
-                    let saved_name = draft.then(|| ed.name.read(cx).value().to_string());
-                    ed.work(
-                        w,
-                        cx,
-                        move || {
-                            save(&path)?;
-                            if let Some(items) = &recent {
-                                recent::store(items);
+        crate::complete(w, cx, rx, move |ed, result, w, cx| {
+            ed.busy = false;
+            cx.notify();
+            if let Ok(Ok(Some(path))) = result {
+                let name = path
+                    .file_name()
+                    .map(|f| f.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let recent =
+                    draft.then(|| recent::updated(&ed.recent, &path, ed.session.current()));
+                let saved_rev = ed.session.revision();
+                let saved_name = draft.then(|| ed.name.read(cx).value().to_string());
+                ed.work(
+                    w,
+                    cx,
+                    move || {
+                        save(&path)?;
+                        if let Some(items) = &recent {
+                            recent::store(items);
+                        }
+                        Ok(recent)
+                    },
+                    move |ed, items, w, cx| {
+                        if let Some(items) = items {
+                            ed.recent = items;
+                            if ed.session.revision() == saved_rev {
+                                ed.session.mark_saved();
+                                ed.saved_name = saved_name;
                             }
-                            Ok(recent)
-                        },
-                        move |ed, items, w, cx| {
-                            if let Some(items) = items {
-                                ed.recent = items;
-                                if ed.session.revision() == saved_rev {
-                                    ed.session.mark_saved();
-                                    ed.saved_name = saved_name;
-                                }
-                            }
-                            notify_success(name, w, cx)
-                        },
-                    );
-                }
-            }) {
-                tracing::debug!("studio closed: {err:#}");
+                        }
+                        notify_success(name, w, cx)
+                    },
+                );
             }
-        })
-        .detach();
+        });
     }
 }

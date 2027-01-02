@@ -1,5 +1,5 @@
 use super::*;
-pub(super) use irori_packs::share::studio::widgets_edit::{DeskSet as Set, apply_desk};
+pub(super) use irori_packs::share::studio::widgets_edit::DeskSet as Set;
 mod grid_edit;
 mod options;
 mod palette;
@@ -15,17 +15,6 @@ pub(super) enum Tool {
     Stage,
 }
 impl Editor {
-    pub(super) fn change(&mut self, op: Set) {
-        if let Err(key) = apply_desk(
-            &mut self.panel,
-            &mut self.selection,
-            &mut self.layer,
-            &mut self.append,
-            op,
-        ) {
-            self.error = Some(t(key));
-        }
-    }
     pub(super) fn example(&self, cx: &App) -> Option<Arc<GameInfo>> {
         let lib = crate::host::models(cx).library.read(cx);
         lib.snapshot
@@ -73,23 +62,10 @@ impl Editor {
             .w_full()
             .gap_2()
             .child(label(t("addons.label.versions")));
-        d = d.child(
-            row()
-                .child(button(
-                    "copy-panel",
-                    t("ui.logs.copy"),
-                    false,
-                    Edit::Copy,
-                    cx,
-                ))
-                .child(button(
-                    "paste-panel",
-                    t("manage.store_window.paste"),
-                    false,
-                    Edit::Paste,
-                    cx,
-                )),
-        );
+        d = d.child(toolbar!(button, row(), cx;
+            "copy-panel" => t("ui.logs.copy"), Edit::Copy;
+            "paste-panel" => t("manage.store_window.paste"), Edit::Paste;
+        ));
         for (i, s) in self.panel.snapshots.iter().enumerate() {
             d = d.child(
                 row()
