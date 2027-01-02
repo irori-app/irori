@@ -1,0 +1,294 @@
+//! Local-only fixture runner. No Backend, user storage, account, real HTTP
+//! client or consent store is constructed for the test session.
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result, bail};
+use irori_core_io::process::CancellationToken;
+use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
+use serde_json::{Value, json};
+
+use super::{
+    ExtCliOutput, first_positional, flag_value, requested_permissions, validate,
+    validate_extension_dir,
+};
+use crate::consent::load_extension_dir;
+use crate::ext_host::{
+    DEFAULT_SLOT_ID, ExtHostManager, ExtensionManifest, ReverseRpcContext, WorkerKey,
+};
+use crate::host_api::http::validate_declared_origin;
+use crate::ui_slot::{UiSlotKind, validate_action_outcome, validate_slot_tree};
+
+const DEFAULT_TIME: i64 = 1_735_689_600_000;
+const MAX_FIXTURE: usize = 256 * 1024;
+const CLOCK: &str = r#"(() => {
+    const Original = Date;
+    const time = __TIME__;
+    const frozen = new Proxy(Original, {
+        apply: () => new Original(time).toString(),
+        construct: (target, args, ctor) => Reflect.construct(target, args.length ? args : [time], ctor),
+        get: (target, key, receiver) => key === "now" ? () => time : Reflect.get(target, key, receiver)
+    });
+    globalThis.Date = frozen;
+})();
+"#;
+
+pub(super) fn run(args: &[String]) -> Result<ExtCliOutput> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let result = execute(args, ExtHostManager::new());
+    let (exit_code, report) = match result {
+        Ok(report) => (0, report),
+        Err(err) => (1, json!({"ok":false,"error":format!("{err:#}")})),
+    };
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    if json {
+        stdout = format!("{}\n", serde_json::to_string_pretty(&report)?);
+    } else if exit_code == 0 {
+        stdout = format!(
+            "{} (offline, {} ms)\nRequested permissions: {}\n",
+            report["id"].as_str().unwrap_or_default(),
+            report["now_ms"],
+            report["permissions"]
+        );
+        if let Some(events) = report["results"].as_object() {
+            for (name, outcome) in events {
+                stdout.push_str(&format!("{name}: {outcome}\n"));
+            }
+        }
+    } else {
+        stderr = format!(
+            "irori ext test: {}\n",
+            report["error"].as_str().unwrap_or_default()
+        );
+    }
+    Ok(ExtCliOutput {
+        exit_code,
+        stdout,
+        stderr,
+    })
+}
+
+fn read_fixture(file: &str) -> Result<Value> {
+    let bytes = validate::read_regular_bounded(Path::new(file), MAX_FIXTURE)?;
+    let v: Value = serde_json::from_slice(&bytes)
+        .with_context(|| format!("{file}: expected a JSON object"))?;
+    if !v.is_object() {
+        bail!("{file}: provide a JSON object");
+    }
+    Ok(v)
+}
+
+fn execute(args: &[String], host: ExtHostManager) -> Result<Value> {
+    let flags = ["--event", "--input", "--now-ms", "--responses"];
+    let args: Vec<_> = args
+        .iter()
+        .filter(|a| a.as_str() != "--json")
+        .cloned()
+        .collect();
+    for flag in flags {
+        if args.iter().filter(|a| *a == flag).count() > 1 {
+            bail!("{flag}: specify only one value");
+        }
+        if args.last().is_some_and(|s| s == flag)
+            || flag_value(&args, flag).is_some_and(|v| v.starts_with("--"))
+        {
+            bail!("{flag}: supply a value after this option");
+        }
+    }
+    let dir = first_positional(&args, &flags, "irori ext test").map_err(anyhow::Error::msg)?;
+    let checked = validate_extension_dir(&dir, false);
+    if !checked.is_ok() {
+        bail!("{}", validate::format_human_ext_report(&checked));
+    }
+    let (manifest, bundle) = load_extension_dir(&dir)?;
+    let now = flag_value(&args, "--now-ms")
+        .map(|n| n.parse::<i64>())
+        .transpose()
+        .context("--now-ms: use an integer Unix timestamp in milliseconds")?
+        .unwrap_or(DEFAULT_TIME);
+    if now.unsigned_abs() > 8_640_000_000_000_000 {
+        bail!("--now-ms: choose a valid JavaScript Date");
+    }
+    let events: Vec<_> = match flag_value(&args, "--event") {
+        Some(name) => vec![name.as_str()],
+        None => manifest.events.declared().collect(),
+    };
+    if events.is_empty() || events.contains(&"store.*") {
+        bail!("extension.json events: choose an individual hook with --event NAME");
+    }
+    for event in &events {
+        if !manifest.events.accepts(event) || !manifest.permits_event(event) {
+            bail!(
+                "extension.json events: {event} is unavailable. Check the subscription and the matching permission."
+            );
+        }
+    }
+    let input = flag_value(&args, "--input")
+        .map(|f| read_fixture(f))
+        .transpose()?;
+    if input.is_some() && events.len() != 1 {
+        bail!("--input: select one event with --event NAME");
+    }
+    let responses = flag_value(&args,"--responses").map(|f|read_fixture(f)).transpose()?
+        .unwrap_or_else(||json!({"https://example.org/covers.json":{"covers":["https://example.org/lantern.jpg"]}}));
+    let responses = Arc::new(responses);
+    host.set_reverse_rpc_handler(Arc::new(move |ctx, request| {
+        let result = mock(&ctx, &request, &responses).map_err(|err| RpcError {
+            code: -32000,
+            message: err.to_string(),
+            data: None,
+        });
+        Box::pin(async move { result })
+    }));
+    // Use indirect eval to preserve the bundle's own directive prologue.
+    let source = format!(
+        "{}(0,eval)({});",
+        CLOCK.replace("__TIME__", &now.to_string()),
+        serde_json::to_string(&bundle)?
+    );
+    host.register_extension(DEFAULT_SLOT_ID, manifest.clone(), source);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let results = rt.block_on(async {
+        let result = exercise(&host, &manifest, &events, input).await;
+        host.shutdown().await;
+        result
+    })?;
+    Ok(json!({"ok":true,"id":manifest.id,"now_ms":now,
+        "permissions":requested_permissions(&manifest.permissions)?, "results":results}))
+}
+
+fn mock(ctx: &ReverseRpcContext, req: &RpcRequest, responses: &Value) -> Result<Value> {
+    match req.method.as_str() {
+        "host.ping" => Ok(json!({"ok":true,"ext_id":ctx.key.ext_id,"slot_id":ctx.key.slot_id})),
+        "host.http.fetch" => {
+            let url = req.params["url"]
+                .as_str()
+                .context("host.http.fetch requires url")?;
+            validate_declared_origin(&ctx.manifest.permissions.hosts, url)
+                .map_err(|err| anyhow::anyhow!("permissions.hosts: {err}"))?;
+            let body = responses
+                .get(url)
+                .context("missing mock. Use --responses with a URL to JSON body map")?;
+            Ok(
+                json!({"status":200,"headers":{"content-type":"application/json"},"body":body.to_string()}),
+            )
+        }
+        _ => bail!(
+            "{} is unavailable in offline tests. No credentials, storage or network are connected.",
+            req.method
+        ),
+    }
+}
+
+async fn exercise(
+    host: &ExtHostManager,
+    manifest: &ExtensionManifest,
+    events: &[&str],
+    input: Option<Value>,
+) -> Result<Value> {
+    let key = WorkerKey::default_slot(&manifest.id);
+    let mut output = serde_json::Map::new();
+    let samples: Vec<Value> =
+        serde_json::from_str(SAMPLES).context("read bundled hook fixtures")?;
+    for &event in events {
+        let payload = input
+            .clone()
+            .unwrap_or_else(|| sample(&samples, event, manifest));
+        let slot = if matches!(event, "ui.slot" | "ui.action") {
+            Some(
+                serde_json::from_value::<UiSlotKind>(payload["slot"].clone())
+                    .context("input.slot: use a declared UI slot")?,
+            )
+        } else {
+            None
+        };
+        if let Some(kind) = &slot {
+            let slot_name = kind.as_str();
+            if !manifest
+                .permissions
+                .ui_slots
+                .iter()
+                .any(|key| key == slot_name.as_ref())
+            {
+                bail!("input.slot: slot is missing from permissions.ui_slots");
+            }
+            if event == "ui.action" {
+                if !kind.is_interactive() || !manifest.events.accepts("ui.slot") {
+                    bail!("ui.action needs ui.slot and a game page, sidebar, or named slot button");
+                }
+                crate::ui_slot::validate_action_id(
+                    payload
+                        .get("action_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                )?;
+            }
+        }
+        let timeout = samples
+            .iter()
+            .find(|row| row["key"] == event)
+            .and_then(|row| row["ms"].as_u64())
+            .unwrap_or(2_000);
+        let slot_str = slot.as_ref().map(UiSlotKind::as_str);
+        let value = host.invoke_hook_for_slot(&key,event,payload,slot_str.as_deref(),Some(timeout),CancellationToken::new())
+            .await.with_context(||format!("{} {event}: check registerHook, fixture data and the installed irori-ext-host helper",manifest.entry))?;
+        if let Some(slot) = slot
+            && !value.is_null()
+        {
+            if event == "ui.action" {
+                validate_action_outcome(
+                    slot,
+                    &serde_json::from_value(value.clone())
+                        .context("ui.action: return an action outcome")?,
+                )?;
+            } else {
+                let root = value.get("root").unwrap_or(&value);
+                validate_slot_tree(
+                    slot,
+                    &serde_json::from_value(root.clone())
+                        .context("ui.slot: return a valid UI node")?,
+                )?;
+            }
+        }
+        output.insert(event.to_owned(), value);
+    }
+    Ok(Value::Object(output))
+}
+
+const SAMPLES: &str = include_str!("../../fixtures/hooks.json");
+
+fn sample(samples: &[Value], event: &str, m: &ExtensionManifest) -> Value {
+    let mut input = samples
+        .iter()
+        .find(|sample| sample.get("key").and_then(Value::as_str) == Some(event))
+        .and_then(|sample| sample.get("input"))
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if matches!(event, "ui.slot" | "ui.action") {
+        let slots = &m.permissions.ui_slots;
+        let slot = if event == "ui.action" {
+            slots
+                .iter()
+                .find(|s| matches!(s.as_str(), "game_page_section" | "sidebar_page"))
+        } else {
+            slots.first()
+        }
+        .map(String::as_str);
+        if matches!(slot, Some("sidebar_page" | "bigpicture_shelf")) {
+            input = json!({"slot":slot,"os":"linux"});
+            if event == "ui.action" {
+                input["action_id"] = json!("refresh");
+            }
+        } else {
+            input["slot"] = json!(slot);
+        }
+    }
+    input
+}
+
+#[cfg(test)]
+#[path = "test_runner_tests.rs"]
+mod tests;

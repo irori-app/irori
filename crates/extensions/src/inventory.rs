@@ -95,6 +95,9 @@ pub fn list_installed_extensions(
         );
         return Vec::new();
     }
+    if !suppressed {
+        consent.recover_changes();
+    }
     let Ok(entries) = std::fs::read_dir(&root) else {
         return Vec::new();
     };
@@ -229,23 +232,26 @@ pub fn inspect_local_extension(
         );
     };
 
-    let (manifest, bundle) = match load_extension_dir(&staging_dir) {
-        Ok(loaded) => loaded,
-        Err(err) => {
-            if cleanup_staging
-                && staging_dir.exists()
-                && let Err(clean_err) = fs_guard::remove_dir_all(&staging_dir)
-            {
-                tracing::warn!(
-                    path = %staging_dir.display(),
-                    "failed cleaning staging dir after manifest error: {clean_err:#}"
-                );
+    let (manifest, bundle, existing) =
+        match load_extension_dir(&staging_dir).and_then(|(manifest, bundle)| {
+            let existing = consent.read_grant(&manifest.id)?;
+            Ok((manifest, bundle, existing))
+        }) {
+            Ok(loaded) => loaded,
+            Err(err) => {
+                if cleanup_staging
+                    && staging_dir.exists()
+                    && let Err(clean_err) = fs_guard::remove_dir_all(&staging_dir)
+                {
+                    tracing::warn!(
+                        path = %staging_dir.display(),
+                        "failed cleaning staging dir after manifest error: {clean_err:#}"
+                    );
+                }
+                return Err(err);
             }
-            return Err(err);
-        }
-    };
+        };
     let sha = sha256_hex(bundle.as_bytes());
-    let existing = consent.read_grant(&manifest.id)?;
     let is_upgrade = existing.is_some();
     let report = ExtensionConsentReport::build(&manifest, sha, existing.as_ref());
 
@@ -261,7 +267,26 @@ pub fn inspect_local_extension(
 /// enforcing entry count caps, unpacked byte caps, path traversal checks, and
 /// symlink rejection via `archive_guard`.
 pub fn extract_extension_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
-    let validation = validate_extension_zip(zip_path, false)?;
+    extract_checked(zip_path, dest_dir, false)
+}
+
+/// Stage already authenticated archive bytes under private temporary paths.
+/// The strict profile used by the hub also rejects local IDs and invalid versions.
+pub fn inspect_catalog_archive(
+    bytes: &[u8],
+    consent: &ConsentStore,
+) -> Result<(StagedExtensionCandidate, tempfile::TempDir)> {
+    let dir = tempfile::tempdir()?;
+    let zip = dir.path().join("candidate.irori-ext.zip");
+    let dest = dir.path().join("source");
+    std::fs::write(&zip, bytes)?;
+    extract_checked(&zip, &dest, true)?;
+    let candidate = inspect_local_extension(&dest, consent)?;
+    Ok((candidate, dir))
+}
+
+fn extract_checked(zip_path: &Path, dest_dir: &Path, hub: bool) -> Result<()> {
+    let validation = validate_extension_zip(zip_path, hub)?;
     if !validation.is_ok() {
         let first_err = validation
             .diagnostics
@@ -334,7 +359,9 @@ mod tests {
     fn write_ext(dir: &Path, id: &str, bundle: &str) {
         std::fs::create_dir_all(dir).unwrap();
         let manifest = ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),

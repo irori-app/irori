@@ -18,6 +18,32 @@ use crate::validate::{
     DiagnosticFix, DiagnosticSeverity, ValidationReport, apply_fixes_to_pack_dir, validate_pack_dir,
 };
 
+/// Accept one path after consuming options that take a value.
+pub fn first_positional(
+    args: &[String],
+    val_flags: &[&str],
+    ctx: &str,
+) -> std::result::Result<PathBuf, String> {
+    let (mut pos, mut skip) = (None, false);
+    for a in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if val_flags.contains(&a.as_str()) {
+            skip = true;
+            continue;
+        }
+        if a.starts_with('-') {
+            return Err(format!("unknown option '{a}'"));
+        }
+        if pos.replace(PathBuf::from(a)).is_some() {
+            return Err(format!("unexpected argument '{a}'"));
+        }
+    }
+    pos.ok_or_else(|| format!("missing path for `{ctx}`"))
+}
+
 /// Result returned by pack CLI handlers for thin shell wrappers to print and exit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliOutput {
@@ -96,7 +122,7 @@ pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Resu
         }
     };
     let manifest_path = opts.dir.join("manifest.json");
-    if manifest_path.exists() {
+    if std::fs::symlink_metadata(&manifest_path).is_ok() {
         bail!("refusing to overwrite existing {}", manifest_path.display());
     }
     std::fs::create_dir_all(&opts.dir)
@@ -118,7 +144,7 @@ pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Resu
 
     let version = id.as_ref().map(|_| "0.1.0".to_string());
     let starter = MinimalStarterManifest {
-        schema: PACK_SCHEMA_URL.to_string(),
+        schema: install_editor_schema(&opts.dir, PACK_SCHEMA_URL)?,
         manifest_version: PACK_MANIFEST_VERSION_V2,
         id,
         name: display_name,
@@ -149,6 +175,9 @@ pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Resu
 /// Validate a pack directory or `.irori-pack.zip` archive, optionally applying
 /// `--fix` auto-repairs on directories and emitting JSON with `--json`.
 pub fn handle_pack_check(opts: &PackCheckOptions) -> Result<CliOutput> {
+    check_with_policy(opts, false)
+}
+pub fn check_with_policy(opts: &PackCheckOptions, strict: bool) -> Result<CliOutput> {
     let is_dir = opts.target.is_dir();
     let is_file = opts.target.is_file();
     if !is_dir && !is_file {
@@ -187,7 +216,14 @@ pub fn handle_pack_check(opts: &PackCheckOptions) -> Result<CliOutput> {
         }
     }
 
-    let exit_code = i32::from(!report.is_ok());
+    let exit_code = i32::from(
+        !report.is_ok()
+            || (strict
+                && report
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.severity == DiagnosticSeverity::Warning)),
+    );
     let stdout = if opts.json {
         serde_json::to_string_pretty(&report).context("serialize validation report")? + "\n"
     } else {
@@ -260,6 +296,25 @@ pub fn handle_pack_build(opts: &PackBuildOptions) -> Result<CliOutput> {
     })
 }
 
+/// Keep the canonical schema ID inside the document, but resolve the editor
+/// hint from the project folder and the unpacked ZIP, even without a network.
+fn install_editor_schema(dir: &std::path::Path, url: &str) -> Result<String> {
+    use std::io::Write as _;
+    let (_, name) = url
+        .rsplit_once('/')
+        .context("missing editor schema filename")?;
+    let target = dir.join(name);
+    let mut file = tempfile::NamedTempFile::new_in(dir).context("stage theme editor schema")?;
+    file.write_all(include_bytes!("pack-v2.schema.json"))?;
+    file.persist_noclobber(&target).with_context(|| {
+        format!(
+            "cannot create {} without overwriting existing files",
+            target.display()
+        )
+    })?;
+    Ok(format!("./{name}"))
+}
+
 fn title_case_from_dir(dir: &str) -> String {
     let words: Vec<String> = dir
         .split(['-', '_', ' '])
@@ -327,99 +382,8 @@ fn format_human_report(report: &ValidationReport, applied_fixes: usize) -> Strin
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    #[test]
-    fn pack_new_check_fix_and_build_roundtrip() {
-        let tmp = tempfile::tempdir().unwrap();
-        let draft_dir = tmp.path().join("ember-dusk");
-
-        // 1. Minimal local draft passes local check, fails --hub.
-        let created = create_starter(
-            &PackNewOptions {
-                dir: draft_dir.clone(),
-                name: Some("Ember Dusk".to_string()),
-                id: None,
-                author: None,
-            },
-            ValidationProfile::LocalDraft,
-        )
-        .unwrap();
-        assert_eq!(created.exit_code, 0);
-
-        let local_check = handle_pack_check(&PackCheckOptions {
-            target: draft_dir.clone(),
-            fix: false,
-            hub: false,
-            json: true,
-        })
-        .unwrap();
-        assert_eq!(local_check.exit_code, 0);
-        let parsed: ValidationReport = serde_json::from_str(&local_check.stdout).unwrap();
-        assert!(
-            parsed
-                .diagnostics
-                .iter()
-                .any(|d| d.code == "manifest.draft_only")
-        );
-        assert_eq!(parsed.pack_id.as_deref(), Some("local.ember-dusk"));
-
-        let hub_fail = handle_pack_check(&PackCheckOptions {
-            target: draft_dir.clone(),
-            fix: false,
-            hub: true,
-            json: false,
-        })
-        .unwrap();
-        assert_eq!(hub_fail.exit_code, 1);
-
-        // 2. Hub-ready pack with low contrast gets repaired by --fix and builds cleanly.
-        let hub_dir = tmp.path().join("community.ember-dusk");
-        let created_hub = handle_pack_new(&PackNewOptions {
-            dir: hub_dir.clone(),
-            name: Some("Ember Dusk".to_string()),
-            id: Some("community.ember-dusk".to_string()),
-            author: Some("Irori".to_string()),
-        })
-        .unwrap();
-        assert_eq!(created_hub.exit_code, 0);
-
-        // Corrupt foreground contrast to test --fix.
-        let manifest_path = hub_dir.join("manifest.json");
-        let broken = std::fs::read_to_string(&manifest_path)
-            .unwrap()
-            .replace("#f3effa", "#1a1820");
-        std::fs::write(&manifest_path, broken).unwrap();
-
-        let fixed = handle_pack_check(&PackCheckOptions {
-            target: hub_dir.clone(),
-            fix: true,
-            hub: true,
-            json: false,
-        })
-        .unwrap();
-        assert_eq!(fixed.exit_code, 0, "stdout: {}", fixed.stdout);
-        assert!(fixed.stdout.contains("Applied 1 automatic color fix"));
-        assert!(fixed.stdout.contains("seed.foreground: #1a1820 -> "));
-
-        // 3. Build .irori-pack.zip and verify check on the built archive succeeds.
-        let zip_out = tmp.path().join("ember.irori-pack.zip");
-        let built = handle_pack_build(&PackBuildOptions {
-            source_dir: hub_dir,
-            output: Some(zip_out.clone()),
-        })
-        .unwrap();
-        assert_eq!(built.exit_code, 0, "stderr: {}", built.stderr);
-        assert!(zip_out.is_file());
-
-        let zip_check = handle_pack_check(&PackCheckOptions {
-            target: zip_out,
-            fix: false,
-            hub: true,
-            json: true,
-        })
-        .unwrap();
-        assert_eq!(zip_check.exit_code, 0);
-    }
-}
+#[cfg(test)]
+#[path = "editor_tests.rs"]
+mod editor_tests;

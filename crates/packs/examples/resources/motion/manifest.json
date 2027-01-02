@@ -1,0 +1,28 @@
+{
+  "manifest_version": 2,
+  "id": "community.brisa",
+  "name": "Brisa",
+  "version": "0.1.0",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "targets": [
+    "desktop"
+  ],
+  "scenes": {
+    "desktop.game": {
+      "motion": {
+        "version": 1,
+        "rules": [
+          {
+            "event": "page",
+            "target": "surface",
+            "effect": "fade",
+            "duration_ms": 180,
+            "intensity": 60,
+            "curve": "smooth"
+          }
+        ]
+      }
+    }
+  }
+}

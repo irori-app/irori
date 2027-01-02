@@ -2895,6 +2895,17 @@ impl Window {
         self.rendered_frame.scene.quads.clone()
     }
 
+    /// Observe final image positions without requesting a screenshot or retaining art.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_image_bounds(&self) -> Vec<Bounds<ScaledPixels>> {
+        self.rendered_frame
+            .scene
+            .polychrome_sprites
+            .iter()
+            .map(|sprite| sprite.bounds)
+            .collect()
+    }
+
     /// Returns the underlines in the most recently rendered frame's scene.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_underlines(&self) -> Vec<Underline> {
@@ -4219,6 +4230,57 @@ impl Window {
         self.element_offset_stack.push(offset);
         let result = f(self);
         self.element_offset_stack.pop();
+        result
+    }
+
+    /// Animate a single ready image between two consecutive page renders.
+    /// No image handles, hit targets or timers are retained by this scope.
+    pub fn with_shared_image(
+        &mut self,
+        key: u64,
+        detail: bool,
+        duration_ms: u16,
+        now: Instant,
+        paint: impl FnOnce(&mut Self),
+    ) {
+        self.invalidator.debug_assert_paint();
+        let first = self.next_frame.scene.polychrome_sprites.len();
+        paint(self);
+        if self.is_visible()
+            && self.next_frame.scene.share_artwork(
+                &self.rendered_frame.scene,
+                first,
+                key,
+                detail,
+                duration_ms,
+                now,
+            )
+        {
+            self.request_animation_frame();
+        }
+    }
+
+    /// Project only the primitives painted by this closure. The outer clip,
+    /// hit targets, prepaint and text measurement stay in layout coordinates.
+    pub fn with_paint_transform<R>(
+        &mut self,
+        origin: Point<Pixels>,
+        delta: Point<Pixels>,
+        zoom: f32,
+        opacity: f32,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint();
+        if zoom == 1. && delta == Point::default() {
+            return self.with_element_opacity(Some(opacity), f);
+        }
+        let scale = self.scale_factor();
+        let clip = self.snapped_content_mask().bounds;
+        self.next_frame
+            .scene
+            .begin_visual(origin.scale(scale), delta.scale(scale), zoom, clip);
+        let result = self.with_element_opacity(Some(opacity), f);
+        self.next_frame.scene.pop_visual();
         result
     }
 

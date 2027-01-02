@@ -1,0 +1,18 @@
+{
+  "manifest_version": 2,
+  "id": "community.caderno",
+  "name": "Caderno",
+  "version": "0.1.0",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "targets": [
+    "desktop",
+    "bigpicture"
+  ],
+  "desktop": {
+    "font": "serif"
+  },
+  "bigpicture": {
+    "font": "system"
+  }
+}

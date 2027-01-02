@@ -14,6 +14,8 @@ fn extension_builder_wraps_multi_account_and_keeps_single_account_unwrapped() {
             version: "1.0.0".into(),
             api_version: "1".into(),
             entry: "index.js".into(),
+            events: Default::default(),
+            options: None,
             permissions: irori_extensions::ExtensionPermissions {
                 store_adapter: true,
                 multi_account: multi,

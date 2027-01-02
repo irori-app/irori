@@ -1,0 +1,39 @@
+{
+  "manifest_version": 2,
+  "id": "community.irori-panel",
+  "name": "Irori Painel",
+  "author": "Irori contributors",
+  "version": "1.0.0",
+  "min_irori_version": "1.7.1",
+  "requires_features": ["scenes.desktop.library.widgets.v1"],
+  "license": "MIT",
+  "allow_remix": true,
+  "targets": ["desktop"],
+  "seed": {
+    "mode": "dark",
+    "background": "#0c0e12",
+    "surface": "#141820",
+    "foreground": "#f1f3f5",
+    "accent": "#ff7f45"
+  },
+  "assets": { "preview": "preview.webp" },
+  "scenes": {
+    "desktop.library": {
+      "widgets": {
+        "version": 1,
+        "rows": 3,
+        "tiles": [],
+        "desk": {
+          "shelf": {
+            "recipe": "panel",
+            "effect": "lift",
+            "playback": "visible",
+            "gap": 2,
+            "radius": 3,
+            "highlights": true
+          }
+        }
+      }
+    }
+  }
+}

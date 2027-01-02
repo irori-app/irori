@@ -1,0 +1,78 @@
+{
+  "$schema": "https://addons.irori.app/schemas/pack-v2.schema.json",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "manifest_version": 2,
+  "version": "1.0.0",
+  "seed": {
+    "background": "#121016",
+    "surface": "#1c1824",
+    "foreground": "#f3effa",
+    "accent": "#ff6b2c"
+  },
+  "id": "community.cinema",
+  "name": "Cinema",
+  "targets": [
+    "desktop",
+    "bigpicture"
+  ],
+  "desktop": {
+    "game_page": {
+      "version": 1,
+      "header": "cinema",
+      "banner": true,
+      "align": "center",
+      "inspector_percent": 26,
+      "stack_below_rem": 64,
+      "regions": [
+        {
+          "block": "media"
+        },
+        {
+          "block": "information"
+        },
+        {
+          "block": "achievements"
+        },
+        {
+          "block": "extensions"
+        }
+      ]
+    },
+    "overlay": {
+      "version": 1,
+      "accent": "#ef936a",
+      "radius_rem": 0.9,
+      "typography_scale": 1.12
+    },
+    "transitions": {
+      "version": 1,
+      "open": "fade",
+      "close": "fade",
+      "content": "tint",
+      "focus": "tint"
+    }
+  },
+  "bigpicture": {
+    "layout_preset": "cinema",
+    "home": {
+      "version": 1,
+      "hero": "large",
+      "density": "standard",
+      "rows": [
+        {
+          "shelf": "continue_playing"
+        },
+        {
+          "shelf": "installed"
+        },
+        {
+          "shelf": "extensions"
+        },
+        {
+          "shelf": "collections"
+        }
+      ]
+    }
+  }
+}

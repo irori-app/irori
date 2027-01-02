@@ -52,6 +52,7 @@ fn make_entry(
         seed: (kind == AddonKind::Pack).then(|| sample_seed("#ff6b2c")),
         preview_url: None,
         tags: tags.into_iter().map(str::to_owned).collect(),
+        details: None,
         l10n: BTreeMap::new(),
     }
 }

@@ -12,9 +12,14 @@ use tokio::sync::{Barrier, Notify};
 use super::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
 use super::*;
 
+#[path = "options_tests.rs"]
+mod option_tests;
+
 fn sample_manifest(id: &str, ui_only: bool) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: format!("Ext {id}"),
         version: "1.0.0".into(),
@@ -90,9 +95,23 @@ impl WorkerFactory for MockFactory {
                 while let Some(inc) = worker_in.recv().await {
                     match inc.request.method.as_str() {
                         "load_extension" => {
-                            let _ = inc.responder.ok(json!({ "loaded": true })).await;
+                            let reply = if inc.request.params["bundle"] == "legacy-badge"
+                                && inc.request.params["report_events"] == true
+                            {
+                                json!({"loaded": true, "observed_v1": 32})
+                            } else {
+                                json!({"loaded": true})
+                            };
+                            inc.responder.ok(reply).await.unwrap();
                         }
                         "hook.invoke" => {
+                            if inc.request.params["report_events"] == true {
+                                inc.responder
+                                    .ok(json!({"observed_v1": 96, "result": 41}))
+                                    .await
+                                    .unwrap();
+                                continue;
+                            }
                             let hold_pair = worker_behavior.hold_hook.lock().clone();
                             let should_hold = inc.request.params["payload"]["hold"]
                                 .as_bool()
@@ -199,6 +218,40 @@ async fn lazy_manager_spawns_nothing_until_explicit_invocation() {
 
     mgr.shutdown().await;
     assert!(!mgr.is_running().await);
+}
+
+#[tokio::test]
+async fn development_checks_respect_pool_capacity_and_never_publish() {
+    let (host, behavior) = mock_manager(ExtHostConfig {
+        max_active_workers: 1,
+        ..Default::default()
+    });
+    let manifest = sample_manifest("community.dev-check", true);
+    let source = "/* draft */";
+    let id = manifest.id.clone();
+    let grant = ExtensionGrant {
+        ext_id: id.clone(),
+        version: manifest.version.clone(),
+        bundle_sha256: crate::sha256_hex(source.as_bytes()),
+        granted_permissions: manifest.permissions.clone(),
+        revoked_hosts: vec![],
+        granted_at_unix: 0,
+    };
+    assert!(host.probe_dev_edit(&manifest, source).await.is_err());
+    host.set_dev_session_grant(grant);
+    host.set_suppressed(true);
+    assert!(host.probe_dev_edit(&manifest, source).await.is_err());
+    host.set_suppressed(false);
+    host.probe_dev_edit(&manifest, source).await.unwrap();
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 1);
+    assert_eq!(behavior.shutdown_count.load(Ordering::Acquire), 1);
+    assert!(host.enabled_extensions().is_empty());
+    assert_eq!(host.active_worker_count(), 0);
+    host.load_extension(&manifest, source).await.unwrap();
+    assert!(host.probe_dev_edit(&manifest, source).await.is_err());
+    assert_eq!(host.active_worker_count(), 1);
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 2);
+    host.shutdown().await;
 }
 
 #[tokio::test]
@@ -678,4 +731,49 @@ fn rpc_timeout_for_honors_custom_timeout_and_clamps_to_sandbox_cap() {
     assert_eq!(rpc_timeout_for(Some(150)), Duration::from_millis(1_150));
     assert_eq!(rpc_timeout_for(Some(15_000)), Duration::from_secs(16));
     assert_eq!(rpc_timeout_for(Some(99_000)), Duration::from_secs(31));
+}
+
+#[tokio::test]
+async fn learn_legacy_hooks_only_from_active_workers() {
+    let (mgr, behavior) = mock_manager(ExtHostConfig::default());
+    let id = "ext.legacy";
+    let key = WorkerKey::new(id, DEFAULT_SLOT_ID);
+    let manifest = sample_manifest(id, true);
+    mgr.register_extension(DEFAULT_SLOT_ID, manifest.clone(), "legacy-badge".into());
+    assert_eq!(mgr.subscribers("metadata.resolve").len(), 1);
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 0);
+    let value = mgr.invoke_hook(id, "ui.slot", json!({})).await.unwrap();
+    assert!(mgr.subscribers("metadata.resolve").is_empty());
+    assert_eq!(value, 41);
+    assert!(mgr.can_handle_action(&key, "game_card_badge"));
+    assert_eq!(mgr.registered_ui_slot(&key, "game_card_badge"), Some(true));
+    assert_eq!(mgr.hibernate_idle().await, 1);
+    assert!(mgr.subscribers("metadata.resolve").is_empty());
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 1);
+    mgr.register_extension(DEFAULT_SLOT_ID, manifest, String::new());
+    assert_eq!(mgr.subscribers("metadata.resolve").len(), 1);
+    mgr.invoke_hook(id, "ui.slot", json!({})).await.unwrap();
+    assert_eq!(mgr.subscribers("metadata.resolve").len(), 1);
+}
+
+#[tokio::test]
+async fn unloading_during_load_does_not_restore_the_old_worker() {
+    let (mgr, behavior) = mock_manager(ExtHostConfig::default());
+    let id = "ext.unload";
+    mgr.register_extension(
+        DEFAULT_SLOT_ID,
+        sample_manifest(id, true),
+        "legacy-badge".into(),
+    );
+    let (result, ()) = tokio::join!(biased;
+        mgr.invoke_hook(id, "ui.slot", json!({})),
+        async {
+            assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 1);
+            mgr.unload_extension_slot(DEFAULT_SLOT_ID, id).await.unwrap();
+        }
+    );
+    assert!(CallCancelledError::is_in(&result.unwrap_err()));
+    assert_eq!(behavior.shutdown_count.load(Ordering::Acquire), 1);
+    assert_eq!(mgr.active_worker_count(), 0);
+    assert!(mgr.subscribers("metadata.resolve").is_empty());
 }

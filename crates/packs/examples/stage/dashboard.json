@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "desk": {
+    "stage": {
+      "rail": "bottom",
+      "entrance": "cascade",
+      "mask": "cut",
+      "gradient": true,
+      "shadow": true,
+      "panes": {
+        "collection": [
+          24,
+          0,
+          76,
+          72
+        ],
+        "left": [
+          0,
+          0,
+          24,
+          100
+        ],
+        "bottom": [
+          24,
+          72,
+          76,
+          28
+        ]
+      },
+      "links": {
+        "game-clock": "clock"
+      },
+      "timing": {
+        "collection": 75,
+        "left": 0,
+        "bottom": 170
+      },
+      "presentation": "dashboard"
+    }
+  },
+  "rows": 3,
+  "tiles": [
+    {
+      "id": "clock",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "clock"
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "playtime"
+        }
+      ]
+    },
+    {
+      "id": "tracker",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "activity"
+        }
+      ]
+    },
+    {
+      "id": "weekly",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "extension",
+          "value": "example.pulso:weekly",
+          "hide_empty": true,
+          "binding": {
+            "series": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "game-clock",
+      "layout": {
+        "zone": "game"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "clock"
+        }
+      ]
+    },
+    {
+      "id": "recent",
+      "layout": {
+        "zone": "bottom"
+      },
+      "span": 3,
+      "parts": [
+        {
+          "source": "shelf",
+          "binding": {
+            "click": "toggle",
+            "query": {
+              "order": "minutes",
+              "limit": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "cover",
+      "layout": {
+        "zone": "bottom"
+      },
+      "span": 2,
+      "parts": [
+        {
+          "source": "selection",
+          "value": "banner",
+          "binding": {
+            "follow": true
+          }
+        }
+      ]
+    }
+  ]
+}

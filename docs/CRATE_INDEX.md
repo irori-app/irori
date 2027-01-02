@@ -6,20 +6,20 @@ AI agents should query `.github/scripts/catalog.py` instead of loading this full
 
 Regenerate with `python3 .github/scripts/catalog.py --write-index`.
 
-Active workspace crates: 107. Excluded vendored crates: 10.
+Active workspace crates: 109. Excluded vendored crates: 10.
 
 ## 1. Foundation and Transfer
 
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
 | `crates/core` | `irori-core` | 78 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
-| `crates/core-io` | `irori-core-io` | 67 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
+| `crates/core-io` | `irori-core-io` | 69 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
 | `crates/depot` | `irori-depot` | 24 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
-| `crates/helper-ipc` | `irori-helper-ipc` | 3 | 0 | Bounded stdio IPC codecs and helper-process supervision primitives shared across Irori's isolated worker processes (`irori --galaxy-service` and `irori-ext-host`). |
+| `crates/helper-ipc` | `irori-helper-ipc` | 4 | 0 | Bounded stdio IPC codecs and helper-process supervision primitives shared across Irori's isolated worker processes (`irori --galaxy-service` and `irori-ext-host`). |
 | `crates/rich-text` | `irori-rich-text` | 2 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
 | `crates/secrets` | `irori-secrets` | 24 | 0 | Files that hold secrets: store logins and private branch passwords. |
 | `crates/service-types` | `irori-service-types` | 2 | 1 | Pure service DTOs, play-status state models, search folding helpers, library sort/score/enrichment types, download queue records, and headless port traits (... |
-| `crates/settings-schema` | `irori-settings-schema` | 61 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
+| `crates/settings-schema` | `irori-settings-schema` | 62 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
 | `crates/test-server` | `irori-test-server` | 0 | 0 | Minimal in-process offline HTTP/1.1 server for tests (no network access). |
 
 ## 2. Protocol, Archive, and Companion Crates
@@ -48,9 +48,10 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
+| `crates/addon-options` | `irori-addon-options` | 3 | 1 | Typed data only. Targets are closed, localizable and never paths, calls, permissions or secret inputs. All readers validate before using a schema. |
 | `crates/app-update` | `irori-app-update` | 1 | 4 | Irori's application update checker, package-manager handoff, and staged self-updater. |
 | `crates/engines` | `irori-engines` | 16 | 5 | Engines: the emulators and game engines that play games Irori has no store for (RetroArch and its cores, DuckStation, PPSSPP, Dolphin, ScummVM, DOSBox Staging, …). Wine and Prot... |
-| `crates/extensions` | `irori-extensions` | 7 | 7 | Unified declarative Theme and Layout Packs, boot-sentinel safe-mode recovery, declarative UI slot schema/validation, lazy out-of-process supervision of `irori-ext-host`, mediate... |
+| `crates/extensions` | `irori-extensions` | 7 | 8 | Boot-sentinel safe-mode recovery, declarative UI slot schema/validation, lazy out-of-process supervision of `irori-ext-host`, mediated host capabilities, OS sandbox drivers, con... |
 | `crates/extras` | `irori-extras` | 22 | 3 | Integrations beyond the stores: desktop/menu/Steam shortcuts, the `irori://` / `heroic://` URL protocol, extra game information from wikis, AreWeAntiCheatYet data, Heroic's know... |
 | `crates/file-achievements` | `irori-file-achievements` | 5 | 3 | Achievements that games keep in their own files: the unlocks Steam API emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and offline copies, local trophy and ac... |
 | `crates/framegen` | `irori-framegen` | 1 | 3 | One-click user-scope installer for Linux Frame Generation Vulkan implicit layers (`afmf-linux`, `lsfg-vk` v2+, and `MAKO Renderer`) from their official release channels. |
@@ -58,7 +59,8 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 | `crates/ludusavi` | `irori-ludusavi` | 1 | 4 | Ludusavi CLI client, managed installer, backup mapping and title matching, prefix-aware restore planning, and pre-restore undo snapshots. |
 | `crates/media-hls` | `irori-media-hls` | 1 | 2 | Low-latency HLS resolver, playlist slicer, and authenticated loopback segment proxy for remote store trailers and paired HLS streams. |
 | `crates/mods` | `irori-mods` | 8 | 4 | Irori's per-game mod manager, below the UI and the backend. |
-| `crates/packs` | `irori-packs` | 7 | 3 | Declarative Theme and Layout Pack v2 core (`irori-packs`). |
+| `crates/pack-scenes` | `irori-pack-scenes` | 1 | 4 | Declarative v1 and v2 scene IR, card templates, Orbit curve math, typed data-binding expressions, reactive scene state, multi-file JSONC resolution, and offline TypeScript/JavaS... |
+| `crates/packs` | `irori-packs` | 8 | 5 | Declarative Theme and Layout Pack v2 core (`irori-packs`). |
 | `crates/platform` | `irori-platform` | 8 | 2 | OS and hardware platform bridges for Irori. |
 | `crates/reshade` | `irori-reshade` | 3 | 5 | ReShade per game, below the UI and the backend, on a layer every graphics mod shares ([`layer`]). |
 | `crates/rtss` | `irori-rtss` | 1 | 4 | Windows Performance HUD integration backed by an external, user-managed RivaTuner Statistics Server (`RTSS`). |
@@ -104,7 +106,7 @@ Active workspace crates: 107. Excluded vendored crates: 10.
 | `crates/services-metadata` | `irori-services-metadata` | 1 | 14 | Game metadata enrichment, artwork caching and automatic fill, media playback (trailers, ambient music, YouTube/HLS), ScreenScraper, LaunchBox, IGDB, GameDB, Lutris, Wikipedia, V... |
 | `crates/services-mods` | `irori-services-mods` | 7 | 7 | Mod management, mod store, Nexus download watcher, and Steam Workshop service extensions for [`irori_services::Backend`]. |
 | `crates/services-prefixes` | `irori-services-prefixes` | 7 | 9 | Prefix-first Wine/Proton management service satellite for [`irori_services::Backend`]. |
-| `crates/services-userdata` | `irori-services-userdata` | 5 | 8 | User library data, snapshots, smart categories, search index, play journal, sessions, play status, field rules, backup path remapping, status registry, and multi-account store w... |
+| `crates/services-userdata` | `irori-services-userdata` | 5 | 9 | User library data, snapshots, smart categories, search index, play journal, sessions, play status, field rules, backup path remapping, status registry, and multi-account store w... |
 | `crates/services-web-downloads` | `irori-services-web-downloads` | 1 | 12 | Web direct downloads, BitTorrent (`aria2c`) supervision, cloud debrid resolution, and archive/setup installation services for Irori. |
 
 ## 5a. Shared UI Primitives and Bridges

@@ -38,6 +38,7 @@
 /crates/xbox/ @countradooku @EdwardTheBanker
 
 # Layer 3: Domain and runtime engines
+/crates/addon-options/ @EdwardTheBanker @countradooku
 /crates/app-update/ @countradooku @EdwardTheBanker
 /crates/engines/ @countradooku @EdwardTheBanker
 /crates/extensions/ @countradooku @EdwardTheBanker
@@ -49,6 +50,7 @@
 /crates/ludusavi/ @countradooku @EdwardTheBanker
 /crates/media-hls/ @EdwardTheBanker @countradooku
 /crates/mods/ @countradooku @EdwardTheBanker
+/crates/pack-scenes/ @EdwardTheBanker @countradooku
 /crates/packs/ @EdwardTheBanker @countradooku
 /crates/platform/ @countradooku @EdwardTheBanker
 /crates/reshade/ @countradooku @EdwardTheBanker

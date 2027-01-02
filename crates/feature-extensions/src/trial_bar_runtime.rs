@@ -231,6 +231,7 @@ pub(super) fn synthetic_seed_pack(
         desktop: None,
         bigpicture: None,
         assets: PackAssets::default(),
+        options: None,
         l10n: BTreeMap::new(),
         extra: BTreeMap::new(),
     };

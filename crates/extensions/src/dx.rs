@@ -2,6 +2,7 @@
 //! for `irori ext {new, check, build}` ready to be invoked from
 //! `crates/irori/src/headless.rs` (Pilar 2.4).
 
+mod test_runner;
 mod validate;
 
 use std::io::Write as _;
@@ -15,6 +16,7 @@ use zip::{CompressionMethod, ZipWriter};
 
 use crate::ext_host::ExtensionPermissions;
 
+pub use self::validate::check_submission;
 pub use self::validate::{
     ExtDiagnostic, ExtDiagnosticSeverity, ExtValidationReport, validate_extension_dir,
     validate_extension_zip,
@@ -35,13 +37,23 @@ pub fn irori_d_ts() -> &'static str {
         .as_str()
 }
 
-/// Schema URL written into starter `extension.json` files.
+/// Canonical ID of the bundled offline schema.
 pub const EXTENSION_SCHEMA_URL: &str = "https://addons.irori.app/schemas/extension-v1.schema.json";
 
 /// Maximum entries accepted in an `.irori-ext.zip` archive.
 pub const MAX_EXT_ARCHIVE_ENTRIES: usize = 64;
 /// Maximum total unpacked size of an `.irori-ext.zip` archive (4 MiB).
 pub const MAX_EXT_ARCHIVE_UNPACKED_BYTES: u64 = 4 * 1024 * 1024;
+
+const SCHEMA: &str = include_str!("dx/extension-v1.schema.json");
+
+fn requested_permissions(permissions: &ExtensionPermissions) -> Result<serde_json::Value> {
+    let mut value = serde_json::to_value(permissions)?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.retain(|_, value| value == true || value.as_array().is_some_and(|a| !a.is_empty()));
+    }
+    Ok(value)
+}
 
 /// Starter template kind for `irori ext new <dir> --kind <kind>`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -50,6 +62,8 @@ pub enum ExtensionKind {
     General,
     UiSlot,
     StoreAdapter,
+    Collection,
+    Artwork,
 }
 
 impl FromStr for ExtensionKind {
@@ -59,9 +73,11 @@ impl FromStr for ExtensionKind {
         match s.trim().to_ascii_lowercase().as_str() {
             "general" | "metadata" => Ok(Self::General),
             "ui" | "ui-slot" | "ui_slot" => Ok(Self::UiSlot),
+            "collection" => Ok(Self::Collection),
+            "artwork" | "cover" => Ok(Self::Artwork),
             "store" | "store-adapter" | "store_adapter" => Ok(Self::StoreAdapter),
             other => bail!(
-                "unknown extension kind `{other}` (expected: general, ui-slot, store-adapter)"
+                "unknown extension kind `{other}` (expected: general, ui-slot, store-adapter, collection, artwork)"
             ),
         }
     }
@@ -82,10 +98,13 @@ struct StarterManifest {
     manifest_version: u32,
     id: String,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    options: Option<serde_json::Value>,
     version: String,
     api_version: String,
     entry: String,
-    permissions: ExtensionPermissions,
+    events: &'static [&'static str],
+    permissions: serde_json::Value,
 }
 
 /// Dispatch `irori ext {new, check, build}` CLI arguments into structured output.
@@ -98,9 +117,10 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
         })
     };
     let Some((sub, rest)) = args.split_first() else {
-        return err("expected subcommand: new, check, or build");
+        return err("expected subcommand: new, check, test, or build");
     };
     match sub.as_str() {
+        "test" => test_runner::run(rest),
         "new" => match first_positional(rest, &["--kind"], "irori ext new") {
             Ok(dir) => {
                 let kind = match flag_value(rest, "--kind") {
@@ -138,7 +158,7 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
             }
             Err(m) => err(&m),
         },
-        _ => err("unknown subcommand (expected: new, check, build)"),
+        _ => err("unknown subcommand (expected: new, check, test, build)"),
     }
 }
 
@@ -174,13 +194,11 @@ fn first_positional(
 /// Scaffold a new extension directory containing `extension.json` (with
 /// `$schema`), `irori.d.ts`, and a starter `index.js` bundle.
 pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
-    let manifest_path = dir.join("extension.json");
-    if manifest_path.exists() {
-        bail!("refusing to overwrite existing {}", manifest_path.display());
-    }
     std::fs::create_dir_all(dir)
         .with_context(|| format!("create extension directory {}", dir.display()))?;
-
+    if !dir.symlink_metadata()?.is_dir() {
+        bail!("choose a real directory for the new project");
+    }
     let raw_name = dir
         .file_name()
         .and_then(|s| s.to_str())
@@ -201,29 +219,60 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
 
     let (permissions, starter_js) = starter_template(kind, &display_name);
     let manifest = StarterManifest {
-        schema: EXTENSION_SCHEMA_URL.to_string(),
+        schema: "./extension-v1.schema.json".to_owned(),
         manifest_version: 1,
         id: ext_id.clone(),
         name: display_name,
+        options:(kind==ExtensionKind::UiSlot).then(||serde_json::json!({
+            "version":1,"fields":[{
+                "id":"uppercase","label":{"en":"Uppercase badge","pt_BR":"Selo em maiúsculas"},"target":"setting",
+                "control":{"type":"toggle","default":false}
+            }]
+        })),
         version: "0.1.0".to_string(),
         api_version: "1".to_string(),
         entry: "index.js".to_string(),
-        permissions,
+        events: match kind {
+            ExtensionKind::General => &["metadata.resolve"],
+            ExtensionKind::UiSlot => &["ui.slot"],
+            ExtensionKind::StoreAdapter => &["store.descriptor", "store.games"],
+            ExtensionKind::Collection => &["collection.filter"],
+            ExtensionKind::Artwork => &["artwork.search"],
+        },
+        permissions: requested_permissions(&permissions)?,
     };
     let manifest_json =
         serde_json::to_string_pretty(&manifest).context("serialize starter extension.json")?;
 
-    std::fs::write(&manifest_path, format!("{manifest_json}\n"))
-        .with_context(|| format!("write {}", manifest_path.display()))?;
-    std::fs::write(dir.join("irori.d.ts"), irori_d_ts())
-        .with_context(|| format!("write {}", dir.join("irori.d.ts").display()))?;
-    std::fs::write(dir.join("index.js"), starter_js)
-        .with_context(|| format!("write {}", dir.join("index.js").display()))?;
+    let manifest_json = format!("{manifest_json}\n");
+    let files = [
+        ("extension.json", manifest_json.as_str()),
+        ("irori.d.ts", irori_d_ts()),
+        ("extension-v1.schema.json", SCHEMA),
+        ("index.js", starter_js.as_str()),
+    ];
+    for (name, _) in &files {
+        let path = dir.join(name);
+        match path.symlink_metadata() {
+            Ok(_) => bail!(
+                "refusing to overwrite existing {}. Choose an empty directory.",
+                path.display()
+            ),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err).with_context(|| format!("check {}", path.display())),
+        }
+    }
+    for (name, text) in files {
+        let path = dir.join(name);
+        std::fs::File::create_new(&path)
+            .and_then(|mut f| f.write_all(text.as_bytes()))
+            .with_context(|| format!("write {}", path.display()))?;
+    }
 
     Ok(ExtCliOutput {
         exit_code: 0,
         stdout: format!(
-            "Created extension `{ext_id}` ({kind:?}) in {}\n",
+            "Created extension `{ext_id}` ({kind:?}) in {0}\nTry: irori ext test \"{0}\"\n",
             dir.display()
         ),
         stderr: String::new(),
@@ -294,7 +343,24 @@ pub fn handle_ext_build_to(dir: &Path, output: Option<&Path>) -> Result<ExtCliOu
         }
     };
 
-    let files = collect_package_files(dir)?;
+    let mut files = collect_package_files(dir)?;
+    if out_path.try_exists()? {
+        let destination = out_path.canonicalize()?;
+        if out_path.symlink_metadata()?.file_type().is_symlink()
+            || (!out_path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                && destination.starts_with(dir.canonicalize()?))
+        {
+            bail!("refusing to replace a project file or symlink. Choose a ZIP output file.");
+        }
+        for (index, (_, path)) in files.iter().enumerate() {
+            if path.canonicalize()? == destination {
+                files.remove(index);
+                break;
+            }
+        }
+    }
     if files.len() > MAX_EXT_ARCHIVE_ENTRIES {
         bail!(
             "extension contains {} files, exceeding archive limit of {MAX_EXT_ARCHIVE_ENTRIES}",
@@ -302,14 +368,13 @@ pub fn handle_ext_build_to(dir: &Path, output: Option<&Path>) -> Result<ExtCliOu
         );
     }
 
-    let out_file = std::fs::File::create(&out_path)
-        .with_context(|| format!("create archive {}", out_path.display()))?;
-    let mut writer = ZipWriter::new(out_file);
+    let mut writer = ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let mut total_bytes: u64 = 0;
 
     for (rel_name, src_path) in &files {
-        let data = std::fs::read(src_path)
+        let remaining = MAX_EXT_ARCHIVE_UNPACKED_BYTES.saturating_sub(total_bytes);
+        let data = validate::read_regular_bounded(src_path, remaining as usize)
             .with_context(|| format!("read {} for archive", src_path.display()))?;
         total_bytes = total_bytes.saturating_add(data.len() as u64);
         if total_bytes > MAX_EXT_ARCHIVE_UNPACKED_BYTES {
@@ -322,9 +387,22 @@ pub fn handle_ext_build_to(dir: &Path, output: Option<&Path>) -> Result<ExtCliOu
             .write_all(&data)
             .with_context(|| format!("write zip entry `{rel_name}`"))?;
     }
-    writer.finish().context("finalize extension archive")?;
-
-    let archive_bytes = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+    let bytes = writer
+        .finish()
+        .context("finalize extension archive")?
+        .into_inner();
+    let packed = validate::check_zip_reader(std::io::Cursor::new(&bytes), true)?;
+    if !packed.is_ok() {
+        bail!("{}", validate::format_human_ext_report(&packed));
+    }
+    if report.bundle_sha256 != packed.bundle_sha256
+        || report.ext_id != packed.ext_id
+        || report.version != packed.version
+    {
+        bail!("the extension changed during build. Review the files and try again.");
+    }
+    let archive_bytes = bytes.len();
+    irori_core_io::json_store::write_bytes(&out_path, &bytes)?;
     let bundle_sha = report.bundle_sha256.as_deref().unwrap_or("");
     Ok(ExtCliOutput {
         exit_code: 0,
@@ -350,14 +428,13 @@ fn starter_template(kind: ExtensionKind, display_name: &str) -> (ExtensionPermis
 // {display_name} - Irori metadata extension starter.
 
 irori.registerHook("metadata.resolve", async (payload) => {{
-  return {{ summary: "Provided by {display_name}", input: payload }};
+  return {{ summary: payload.title + " reviewed by {display_name}" }};
 }});
 "#
             ),
         ),
         ExtensionKind::UiSlot => (
             ExtensionPermissions {
-                library_read: true,
                 ui_slots: vec!["game_card_badge".to_string()],
                 ..Default::default()
             },
@@ -366,49 +443,51 @@ irori.registerHook("metadata.resolve", async (payload) => {{
 // {display_name} - Irori declarative UI slot extension starter.
 
 irori.registerHook("ui.slot", async () => {{
-  return {{ type: "badge", label: "{display_name}", tone: "accent" }};
+  const text = "{display_name}";
+  const label = irori.settings?.uppercase ? text.toUpperCase() : text;
+  return {{ type: "badge", label, tone: "accent" }};
 }});
 "#
             ),
         ),
         ExtensionKind::StoreAdapter => (
+            ExtensionPermissions { store_adapter: true, ..Default::default() },
+            format!(r#"/// <reference path="./irori.d.ts" />
+// A read-only catalogue. No account or credentials needed.
+irori.registerHook("store.descriptor", () => ({{
+  display_name: "{display_name}", read_only: true, manages_installs: false,
+  has_client: false, has_account: false, refreshes_offline: true
+}}));
+irori.registerHook("store.games", () => [
+  {{ app_name: "lantern", title: "Lantern Trail", installable: false, genres: ["Puzzle"] }}
+]);
+"#),
+        ),
+        ExtensionKind::Collection => (
+            ExtensionPermissions { library_read: true, ..Default::default() },
+            r#"/// <reference path="./irori.d.ts" />
+// Try editing a game's tags in the input fixture.
+irori.registerHook("collection.filter", ({ games }) => [{
+  id: "puzzles", name: "Installed puzzles",
+  game_keys: games.filter(game => game.is_installed && game.tags.includes("Puzzle"))
+                  .map(game => game.key)
+}]);
+"#.into(),
+        ),
+        ExtensionKind::Artwork => (
             ExtensionPermissions {
-                store_adapter: true,
-                kv: true,
-                secrets: true,
+                hosts: vec!["https://example.org".to_owned()],
                 ..Default::default()
             },
-            format!(
-                r#"/// <reference path="./irori.d.ts" />
-// {display_name} - Irori store adapter extension starter.
-
-irori.registerHook("store.descriptor", async () => {{
-  return {{
-    display_name: "{display_name}",
-    manages_installs: true,
-    has_account: false,
-  }};
-}});
-
-irori.registerHook("store.games", async () => {{
-  // Fetch your catalog with irori.callHost("host.http.fetch", {{ url: "https://..." }})
-  // after declaring the exact https:// origin in extension.json permissions.hosts.
-  return [];
-}});
-
-irori.registerHook("store.download_plan", async (_payload) => {{
-  return {{ version: "1.0.0", executable: "", files: [] }};
-}});
-
-irori.registerHook("store.launch_plan", async (payload) => {{
-  return {{
-    kind: "executable",
-    executable: payload.executable || "",
-    args: [],
-  }};
-}});
-"#
-            ),
+            r#"/// <reference path="./irori.d.ts" />
+// ext test supplies this JSON locally. Replace the sample origin in both files.
+irori.registerHook("artwork.search", async ({ slot }) => {
+  if (slot && slot !== "cover") return [];
+  const response = await irori.callHost("host.http.fetch", { url: "https://example.org/covers.json" });
+  if (response.status !== 200) return [];
+  return JSON.parse(response.body).covers.map(url => ({ slot: "cover", url }));
+});
+"#.into(),
         ),
     }
 }
@@ -424,7 +503,10 @@ fn collect_recursive(root: &Path, cur: &Path, out: &mut Vec<(String, PathBuf)>) 
     for entry in std::fs::read_dir(cur).with_context(|| format!("read {}", cur.display()))? {
         let entry = entry?;
         let name = entry.file_name();
-        let name_str = name.to_string_lossy();
+        let name_str = name.to_str().context("extension filenames must be UTF-8")?;
+        if name_str.contains('\\') {
+            bail!("extension filenames cannot contain backslashes");
+        }
         if name_str.starts_with('.') {
             continue;
         }
@@ -441,6 +523,9 @@ fn collect_recursive(root: &Path, cur: &Path, out: &mut Vec<(String, PathBuf)>) 
                 .context("compute relative package path")?;
             let key = rel.to_string_lossy().replace('\\', "/");
             out.push((key, path));
+            if out.len() > MAX_EXT_ARCHIVE_ENTRIES {
+                bail!("extension exceeds the {MAX_EXT_ARCHIVE_ENTRIES} file limit");
+            }
         }
     }
     Ok(())

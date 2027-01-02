@@ -4,7 +4,9 @@
 //! small JSON tree validated here for slot capability, nesting depth, node count,
 //! and safe `https://` link targets before `crates/ui-kit` renders it natively.
 
-use anyhow::{Result, bail};
+use std::borrow::Cow;
+
+use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -16,26 +18,130 @@ pub const MAX_SLOT_NODES: usize = 64;
 pub const MAX_SHELF_ENTRIES: usize = 32;
 /// Maximum text length for any single declarative string field.
 pub const MAX_TEXT_CHARS: usize = 512;
+/// Maximum data points in a `sparkline` node.
+pub const MAX_SPARKLINE_POINTS: usize = 64;
+/// Maximum bars in a `bar_chart` node.
+pub const MAX_BAR_CHART_BARS: usize = 32;
+/// Maximum metrics in a `stat_grid` node.
+pub const MAX_STAT_GRID_ITEMS: usize = 16;
+/// Maximum chips in a `chip_list` node.
+pub const MAX_CHIP_LIST_ITEMS: usize = 32;
+/// Maximum tabs in a `tabs` node.
+pub const MAX_SLOT_TABS: usize = 12;
 
 /// Declarative UI host surfaces exposed to functional extensions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum UiSlotKind {
     GameCardBadge,
     GamePageSection,
     SidebarPage,
     BigpictureShelf,
+    Named { slot_id: String },
 }
 
 impl UiSlotKind {
-    pub fn as_str(self) -> &'static str {
+    pub fn is_valid_named_id(id: &str) -> bool {
+        (1..=48).contains(&id.len())
+            && id.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-')
+            })
+    }
+
+    pub fn named(slot_id: impl Into<String>) -> Result<Self> {
+        let slot_id = slot_id.into();
+        ensure!(
+            Self::is_valid_named_id(&slot_id),
+            "named ui_slot id `{slot_id}` must match [a-z0-9_.-]{{1,48}}"
+        );
+        Ok(Self::Named { slot_id })
+    }
+
+    pub fn as_str(&self) -> Cow<'_, str> {
         match self {
-            Self::GameCardBadge => "game_card_badge",
-            Self::GamePageSection => "game_page_section",
-            Self::SidebarPage => "sidebar_page",
-            Self::BigpictureShelf => "bigpicture_shelf",
+            Self::GameCardBadge => Cow::Borrowed("game_card_badge"),
+            Self::GamePageSection => Cow::Borrowed("game_page_section"),
+            Self::SidebarPage => Cow::Borrowed("sidebar_page"),
+            Self::BigpictureShelf => Cow::Borrowed("bigpicture_shelf"),
+            Self::Named { slot_id } => Cow::Owned(format!("slot:{slot_id}")),
         }
     }
+
+    pub fn is_interactive(&self) -> bool {
+        matches!(
+            self,
+            Self::GamePageSection | Self::SidebarPage | Self::Named { .. }
+        )
+    }
+}
+
+impl Serialize for UiSlotKind {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for UiSlotKind {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        match raw.as_str() {
+            "game_card_badge" => Ok(Self::GameCardBadge),
+            "game_page_section" => Ok(Self::GamePageSection),
+            "sidebar_page" => Ok(Self::SidebarPage),
+            "bigpicture_shelf" => Ok(Self::BigpictureShelf),
+            other => {
+                if let Some(slot_id) = other.strip_prefix("slot:")
+                    && Self::is_valid_named_id(slot_id)
+                {
+                    return Ok(Self::Named {
+                        slot_id: slot_id.to_owned(),
+                    });
+                }
+                Err(serde::de::Error::custom(format!(
+                    "unknown ui_slot `{other}`"
+                )))
+            }
+        }
+    }
+}
+
+/// One bar in a declarative `bar_chart` node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiSlotBar {
+    pub label: String,
+    pub value: f32,
+    #[serde(default)]
+    pub tone: Option<String>,
+}
+
+/// One cell in a declarative `stat_grid` node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiSlotMetric {
+    pub label: String,
+    pub value: String,
+    #[serde(default)]
+    pub tone: Option<String>,
+}
+
+/// One pill/chip in a declarative `chip_list` node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiSlotChip {
+    pub label: String,
+    #[serde(default)]
+    pub tone: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+/// One selectable tab header in a declarative `tabs` node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiSlotTab {
+    pub id: String,
+    pub label: String,
 }
 
 /// One ordered game entry returned by a `bigpicture_shelf` slot.
@@ -103,6 +209,37 @@ pub enum UiSlotNode {
         #[serde(default)]
         entries: Vec<UiSlotShelfEntry>,
     },
+    Sparkline {
+        values: Vec<u16>,
+        #[serde(default)]
+        label: Option<String>,
+    },
+    BarChart {
+        bars: Vec<UiSlotBar>,
+        #[serde(default)]
+        height_rem: Option<f32>,
+    },
+    StatGrid {
+        columns: u8,
+        items: Vec<UiSlotMetric>,
+    },
+    ChipList {
+        items: Vec<UiSlotChip>,
+    },
+    Image {
+        url: String,
+        #[serde(default)]
+        aspect: Option<f32>,
+        #[serde(default)]
+        fit: Option<String>,
+        #[serde(default)]
+        alt: Option<String>,
+    },
+    Tabs {
+        active: String,
+        tabs: Vec<UiSlotTab>,
+        content: Box<UiSlotNode>,
+    },
 }
 
 /// Context payload passed to `ui.slot` hooks for `game_page_section`.
@@ -142,15 +279,41 @@ pub struct UiActionOutcome {
 /// Validate a declarative slot tree against `slot` surface rules, depth/node caps,
 /// and link safety.
 pub fn validate_slot_tree(slot: UiSlotKind, root: &UiSlotNode) -> Result<()> {
+    validate_slot_tree_with_hosts(&slot, root, &[])
+}
+
+/// Validate a declarative slot tree including `Image` URL allowlist checks
+/// against the extension's granted `permissions.hosts`.
+pub fn validate_slot_tree_with_hosts(
+    slot: &UiSlotKind,
+    root: &UiSlotNode,
+    allowed_hosts: &[String],
+) -> Result<()> {
     let mut node_count = 0usize;
     let mut badge_count = 0usize;
-    validate_node(slot, root, 1, &mut node_count, &mut badge_count)
+    validate_node(
+        slot,
+        root,
+        1,
+        &mut node_count,
+        &mut badge_count,
+        allowed_hosts,
+    )
 }
 
 /// Validate a `ui.action` outcome against slot tree rules and bounded text caps.
 pub fn validate_action_outcome(slot: UiSlotKind, outcome: &UiActionOutcome) -> Result<()> {
+    validate_action_outcome_with_hosts(&slot, outcome, &[])
+}
+
+/// Validate a `ui.action` outcome including `Image` host allowlist checks.
+pub fn validate_action_outcome_with_hosts(
+    slot: &UiSlotKind,
+    outcome: &UiActionOutcome,
+    allowed_hosts: &[String],
+) -> Result<()> {
     if let Some(node) = &outcome.node {
-        validate_slot_tree(slot, node)?;
+        validate_slot_tree_with_hosts(slot, node, allowed_hosts)?;
     }
     if let Some(copy_text) = &outcome.copy_text {
         validate_text("action.copy_text", copy_text)?;
@@ -163,6 +326,36 @@ pub fn validate_action_outcome(slot: UiSlotKind, outcome: &UiActionOutcome) -> R
         if notice.contains('\0') {
             bail!("action.notice must not contain NUL bytes");
         }
+    }
+    Ok(())
+}
+
+fn image_url_allowed(url_str: &str, allowed_hosts: &[String]) -> Result<()> {
+    validate_https_href(url_str)?;
+    let parsed = Url::parse(url_str).map_err(|e| anyhow::anyhow!("invalid image URL: {e}"))?;
+    let origin = format!(
+        "https://{}{}",
+        parsed.host_str().unwrap_or_default().to_ascii_lowercase(),
+        parsed.port().map_or(String::new(), |p| format!(":{p}"))
+    );
+    let permitted = allowed_hosts.iter().any(|allowed| {
+        let trimmed = allowed.trim_end_matches('/').to_ascii_lowercase();
+        trimmed == origin
+            || url_str
+                .to_ascii_lowercase()
+                .starts_with(&format!("{trimmed}/"))
+    });
+    ensure!(
+        permitted,
+        "image URL `{url_str}` is not permitted by extension permissions.hosts"
+    );
+    Ok(())
+}
+
+pub(crate) fn validate_action_id(id: &str) -> Result<()> {
+    validate_text("button.action_id", id)?;
+    if id.trim().is_empty() || id.chars().any(char::is_control) {
+        bail!("button.action_id must be nonempty and contain no control characters");
     }
     Ok(())
 }
@@ -194,11 +387,12 @@ pub fn validate_https_href(href: &str) -> Result<()> {
 }
 
 fn validate_node(
-    slot: UiSlotKind,
+    slot: &UiSlotKind,
     node: &UiSlotNode,
     depth: usize,
     node_count: &mut usize,
     badge_count: &mut usize,
+    allowed_hosts: &[String],
 ) -> Result<()> {
     if depth > MAX_SLOT_DEPTH {
         bail!("declarative UI tree exceeds maximum depth of {MAX_SLOT_DEPTH}");
@@ -245,18 +439,19 @@ fn validate_node(
             }
             _ => bail!("bigpicture_shelf slot requires a root `shelf` node"),
         },
-        UiSlotKind::GamePageSection | UiSlotKind::SidebarPage => {
-            validate_section_node(slot, node, depth, node_count, badge_count)
+        UiSlotKind::GamePageSection | UiSlotKind::SidebarPage | UiSlotKind::Named { .. } => {
+            validate_section_node(slot, node, depth, node_count, badge_count, allowed_hosts)
         }
     }
 }
 
 fn validate_section_node(
-    slot: UiSlotKind,
+    slot: &UiSlotKind,
     node: &UiSlotNode,
     depth: usize,
     node_count: &mut usize,
     badge_count: &mut usize,
+    allowed_hosts: &[String],
 ) -> Result<()> {
     match node {
         UiSlotNode::Badge { label, tone } => {
@@ -281,10 +476,7 @@ fn validate_section_node(
         }
         UiSlotNode::Button { label, action_id } => {
             validate_text("button.label", label)?;
-            validate_text("button.action_id", action_id)?;
-            if action_id.trim().is_empty() {
-                bail!("button.action_id cannot be empty");
-            }
+            validate_action_id(action_id)?;
         }
         UiSlotNode::Link { label, href } => {
             validate_text("link.label", label)?;
@@ -295,13 +487,141 @@ fn validate_section_node(
                 validate_text("card.title", t)?;
             }
             for child in children {
-                validate_node(slot, child, depth + 1, node_count, badge_count)?;
+                validate_node(
+                    slot,
+                    child,
+                    depth + 1,
+                    node_count,
+                    badge_count,
+                    allowed_hosts,
+                )?;
             }
         }
         UiSlotNode::Row { children } | UiSlotNode::Column { children } => {
             for child in children {
-                validate_node(slot, child, depth + 1, node_count, badge_count)?;
+                validate_node(
+                    slot,
+                    child,
+                    depth + 1,
+                    node_count,
+                    badge_count,
+                    allowed_hosts,
+                )?;
             }
+        }
+        UiSlotNode::Sparkline { values, label } => {
+            ensure!(
+                !values.is_empty() && values.len() <= MAX_SPARKLINE_POINTS,
+                "sparkline.values must contain 1..={MAX_SPARKLINE_POINTS} points"
+            );
+            if let Some(l) = label {
+                validate_text("sparkline.label", l)?;
+            }
+        }
+        UiSlotNode::BarChart { bars, height_rem } => {
+            ensure!(
+                !bars.is_empty() && bars.len() <= MAX_BAR_CHART_BARS,
+                "bar_chart.bars must contain 1..={MAX_BAR_CHART_BARS} bars"
+            );
+            if let Some(h) = height_rem {
+                ensure!(
+                    h.is_finite() && (1.0..=32.0).contains(h),
+                    "bar_chart.height_rem must be within 1.0..=32.0"
+                );
+            }
+            for bar in bars {
+                validate_text("bar_chart.label", &bar.label)?;
+                ensure!(
+                    bar.value.is_finite() && bar.value >= 0.0,
+                    "bar_chart.value must be finite and non-negative"
+                );
+                if let Some(t) = &bar.tone {
+                    validate_text("bar_chart.tone", t)?;
+                }
+            }
+        }
+        UiSlotNode::StatGrid { columns, items } => {
+            ensure!(
+                (1..=4).contains(columns),
+                "stat_grid.columns must be within 1..=4"
+            );
+            ensure!(
+                !items.is_empty() && items.len() <= MAX_STAT_GRID_ITEMS,
+                "stat_grid.items must contain 1..={MAX_STAT_GRID_ITEMS} metrics"
+            );
+            for item in items {
+                validate_text("stat_grid.label", &item.label)?;
+                validate_text("stat_grid.value", &item.value)?;
+                if let Some(t) = &item.tone {
+                    validate_text("stat_grid.tone", t)?;
+                }
+            }
+        }
+        UiSlotNode::ChipList { items } => {
+            ensure!(
+                items.len() <= MAX_CHIP_LIST_ITEMS,
+                "chip_list.items exceeds {MAX_CHIP_LIST_ITEMS} items"
+            );
+            for chip in items {
+                validate_text("chip_list.label", &chip.label)?;
+                if let Some(t) = &chip.tone {
+                    validate_text("chip_list.tone", t)?;
+                }
+                if let Some(i) = &chip.icon {
+                    validate_text("chip_list.icon", i)?;
+                }
+            }
+        }
+        UiSlotNode::Image {
+            url,
+            aspect,
+            fit,
+            alt,
+        } => {
+            image_url_allowed(url, allowed_hosts)?;
+            if let Some(a) = aspect {
+                ensure!(
+                    a.is_finite() && (0.25..=4.0).contains(a),
+                    "image.aspect must be within 0.25..=4.0"
+                );
+            }
+            if let Some(f) = fit {
+                ensure!(
+                    matches!(f.as_str(), "cover" | "contain" | "scale_down"),
+                    "image.fit must be `cover`, `contain`, or `scale_down`"
+                );
+            }
+            if let Some(a) = alt {
+                validate_text("image.alt", a)?;
+            }
+        }
+        UiSlotNode::Tabs {
+            active,
+            tabs,
+            content,
+        } => {
+            ensure!(
+                (1..=MAX_SLOT_TABS).contains(&tabs.len()),
+                "tabs must contain 1..={MAX_SLOT_TABS} items"
+            );
+            validate_action_id(active)?;
+            let mut has_active = false;
+            for tab in tabs {
+                validate_action_id(&tab.id)?;
+                validate_text("tabs.label", &tab.label)?;
+                if tab.id == *active {
+                    has_active = true;
+                }
+            }
+            ensure!(has_active, "tabs.active `{active}` must match one of tabs");
+            validate_node(
+                slot,
+                content,
+                depth + 1,
+                node_count,
+                badge_count,
+                allowed_hosts,
+            )?;
         }
         UiSlotNode::Icon { .. } | UiSlotNode::Shelf { .. } => {
             bail!("node type not permitted in {} slot", slot.as_str());
@@ -311,222 +631,5 @@ fn validate_section_node(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validates_allowed_slot_trees_and_rejects_disallowed_nodes() {
-        let badge = UiSlotNode::Badge {
-            label: "14h".into(),
-            tone: Some("accent".into()),
-        };
-        validate_slot_tree(UiSlotKind::GameCardBadge, &badge).unwrap();
-
-        let bad_badge = UiSlotNode::Button {
-            label: "Click".into(),
-            action_id: "x".into(),
-        };
-        assert!(validate_slot_tree(UiSlotKind::GameCardBadge, &bad_badge).is_err());
-
-        let section = UiSlotNode::Card {
-            title: Some("HowLongToBeat".into()),
-            children: vec![
-                UiSlotNode::Metric {
-                    label: "Main Story".into(),
-                    value: "14h".into(),
-                },
-                UiSlotNode::Progress {
-                    label: Some("Completion".into()),
-                    value: 0.75,
-                },
-                UiSlotNode::Link {
-                    label: "Details".into(),
-                    href: "https://example.org/game/1".into(),
-                },
-            ],
-        };
-        validate_slot_tree(UiSlotKind::GamePageSection, &section).unwrap();
-
-        let bad_link = UiSlotNode::Link {
-            label: "XSS".into(),
-            href: "javascript:alert(1)".into(),
-        };
-        assert!(validate_slot_tree(UiSlotKind::GamePageSection, &bad_link).is_err());
-
-        let shelf = UiSlotNode::Shelf {
-            title: "Short Games".into(),
-            entries: vec![UiSlotShelfEntry {
-                runner: "steam".into(),
-                app_name: "620".into(),
-                subtitle: Some("3h".into()),
-            }],
-        };
-        validate_slot_tree(UiSlotKind::BigpictureShelf, &shelf).unwrap();
-    }
-
-    #[test]
-    fn enforces_depth_and_node_caps() {
-        let mut node = UiSlotNode::Text {
-            text: "leaf".into(),
-            muted: false,
-        };
-        for _ in 0..MAX_SLOT_DEPTH {
-            node = UiSlotNode::Column {
-                children: vec![node],
-            };
-        }
-        assert!(validate_slot_tree(UiSlotKind::GamePageSection, &node).is_err());
-
-        let many = UiSlotNode::Column {
-            children: (0..MAX_SLOT_NODES)
-                .map(|i| UiSlotNode::Text {
-                    text: format!("item {i}"),
-                    muted: false,
-                })
-                .collect(),
-        };
-        assert!(validate_slot_tree(UiSlotKind::GamePageSection, &many).is_err());
-    }
-
-    #[test]
-    fn validates_https_links_and_action_outcomes() {
-        assert!(validate_https_href("https://github.com/gab496218-ui/launchfix").is_ok());
-        assert!(validate_https_href("http://github.com/gab496218-ui/launchfix").is_err());
-        assert!(validate_https_href("javascript:alert(1)").is_err());
-        assert!(validate_https_href("https://user:pass@github.com/repo").is_err());
-        assert!(validate_https_href("https://github.com/foo bar").is_err());
-
-        let valid = UiActionOutcome {
-            node: Some(UiSlotNode::Card {
-                title: Some("Launchfix".into()),
-                children: vec![UiSlotNode::Text {
-                    text: "Updated".into(),
-                    muted: true,
-                }],
-            }),
-            copy_text: Some("PROTON_ENABLE_NVAPI=1 %command%".into()),
-            notice: Some("Copied launch options".into()),
-        };
-        assert!(validate_action_outcome(UiSlotKind::GamePageSection, &valid).is_ok());
-
-        let oversized = UiActionOutcome {
-            copy_text: Some("x".repeat(MAX_TEXT_CHARS + 1)),
-            ..Default::default()
-        };
-        assert!(validate_action_outcome(UiSlotKind::GamePageSection, &oversized).is_err());
-
-        let with_nul = UiActionOutcome {
-            copy_text: Some("abc\0def".into()),
-            ..Default::default()
-        };
-        assert!(validate_action_outcome(UiSlotKind::GamePageSection, &with_nul).is_err());
-    }
-
-    #[test]
-    fn irori_d_ts_matches_ui_slot_schema() {
-        let dts = crate::dx::irori_d_ts();
-        for expected in [
-            "type: \"badge\"; label: string; tone?: UiSlotTone",
-            "type: \"icon\"; name: string",
-            "type: \"heading\"; text: string",
-            "type: \"text\"; text: string; muted?: boolean",
-            "type: \"metric\"; label: string; value: string",
-            "type: \"progress\"; label?: string; value: number",
-            "type: \"button\"; label: string; action_id: string",
-            "type: \"link\"; label: string; href: string",
-            "type: \"card\"; title?: string; children?: UiSlotNode[]",
-            "type: \"row\"; children?: UiSlotNode[]",
-            "type: \"column\"; children?: UiSlotNode[]",
-            "type: \"shelf\"; title: string; entries?: UiSlotShelfEntry[]",
-            "export interface GamePageSlotPayload",
-            "export interface UiActionPayload",
-            "export interface UiActionOutcome",
-        ] {
-            assert!(
-                dts.contains(expected),
-                "irori.d.ts missing expected schema declaration: {expected}"
-            );
-        }
-        assert!(
-            !dts.contains("key_value"),
-            "irori.d.ts must not contain stale key_value variant"
-        );
-    }
-
-    #[test]
-    fn validates_sidebar_page_slot_trees_and_enforces_limits() {
-        assert_eq!(UiSlotKind::SidebarPage.as_str(), "sidebar_page");
-        let serialized = serde_json::to_string(&UiSlotKind::SidebarPage).unwrap();
-        assert_eq!(serialized, "\"sidebar_page\"");
-        let parsed: UiSlotKind = serde_json::from_str(&serialized).unwrap();
-        assert_eq!(parsed, UiSlotKind::SidebarPage);
-
-        let page = UiSlotNode::Column {
-            children: vec![
-                UiSlotNode::Heading {
-                    text: "Backlog Tracker".into(),
-                },
-                UiSlotNode::Card {
-                    title: Some("Summary".into()),
-                    children: vec![
-                        UiSlotNode::Row {
-                            children: vec![
-                                UiSlotNode::Badge {
-                                    label: "Active".into(),
-                                    tone: Some("success".into()),
-                                },
-                                UiSlotNode::Button {
-                                    label: "Refresh".into(),
-                                    action_id: "refresh".into(),
-                                },
-                            ],
-                        },
-                        UiSlotNode::Link {
-                            label: "Docs".into(),
-                            href: "https://example.org/sidebar".into(),
-                        },
-                    ],
-                },
-            ],
-        };
-        validate_slot_tree(UiSlotKind::SidebarPage, &page).unwrap();
-
-        let bad_icon = UiSlotNode::Icon {
-            name: "star".into(),
-        };
-        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &bad_icon).is_err());
-
-        let bad_shelf = UiSlotNode::Shelf {
-            title: "Shelf".into(),
-            entries: vec![],
-        };
-        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &bad_shelf).is_err());
-
-        let bad_link = UiSlotNode::Link {
-            label: "Bad".into(),
-            href: "javascript:void(0)".into(),
-        };
-        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &bad_link).is_err());
-
-        let mut deep = UiSlotNode::Text {
-            text: "leaf".into(),
-            muted: false,
-        };
-        for _ in 0..MAX_SLOT_DEPTH {
-            deep = UiSlotNode::Column {
-                children: vec![deep],
-            };
-        }
-        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &deep).is_err());
-
-        let too_many = UiSlotNode::Column {
-            children: (0..MAX_SLOT_NODES)
-                .map(|i| UiSlotNode::Text {
-                    text: format!("row {i}"),
-                    muted: false,
-                })
-                .collect(),
-        };
-        assert!(validate_slot_tree(UiSlotKind::SidebarPage, &too_many).is_err());
-    }
-}
+#[path = "ui_slot_tests.rs"]
+mod tests;
