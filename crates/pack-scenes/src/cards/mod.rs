@@ -81,27 +81,15 @@ pub struct Binding {
     #[serde(default)]
     pub values: Values,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Values {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reverse: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub badges: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub accent: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub gap: Option<f32>,
+sparse_overlay! {
+    Values {
+        reverse: bool,
+        badges: bool,
+        accent: bool,
+        gap: f32,
+    }
 }
 impl Values {
-    pub fn overlay(self, instance: Self) -> Self {
-        Self {
-            reverse: instance.reverse.or(self.reverse),
-            badges: instance.badges.or(self.badges),
-            accent: instance.accent.or(self.accent),
-            gap: instance.gap.or(self.gap),
-        }
-    }
     fn validate(self) -> Result<()> {
         ensure!(
             self.gap.is_none_or(|n| (0.0..=2.).contains(&n)),

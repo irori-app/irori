@@ -49,47 +49,24 @@ impl Editor {
             cx,
         );
         let mut output = v_flex().gap_3().w_full().child(chooser).child(tabs);
-        let mut controls = row()
-            .child(button(
-                "paste-shelf",
-                t("manage.store_window.paste"),
-                false,
-                Edit::Paste,
-                cx,
-            ))
-            .child(button(
-                "stage-open",
-                t("addons.studio.flow"),
-                false,
-                Edit::Tool(Tool::Stage),
-                cx,
-            ));
+        let controls = toolbar!(button, row(), cx;
+            "paste-shelf" => t("manage.store_window.paste"), Edit::Paste;
+            "stage-open" => t("addons.studio.flow"), Edit::Tool(Tool::Stage);
+        );
         if s.recipe == Recipe::Classic {
             return output.child(controls).child(self.board(cx));
         }
-        controls = controls
-            .child(button(
-                "shelf-samples",
-                t("addons.studio.samples"),
-                !self.real_games,
-                if self.real_games {
-                    Edit::Set(Set::MyGames)
-                } else {
-                    Edit::Tool(Tool::Shelf)
-                },
-                cx,
-            ))
-            .child(button(
-                "shelf-live",
-                t("addons.lab.games"),
-                self.real_games,
-                if self.real_games {
-                    Edit::Tool(Tool::Shelf)
-                } else {
-                    Edit::Set(Set::MyGames)
-                },
-                cx,
-            ));
+        let source = |live| {
+            if live == self.real_games {
+                Edit::Tool(Tool::Shelf)
+            } else {
+                Edit::Set(Set::MyGames)
+            }
+        };
+        let controls = toolbar!(button, controls, cx;
+            "shelf-samples" => t("addons.studio.samples"), source(false), !self.real_games;
+            "shelf-live" => t("addons.lab.games"), source(true), self.real_games;
+        );
         output = output.child(controls);
         if self.real_games {
             if self.live_shelf.is_none() {
@@ -265,22 +242,20 @@ impl Editor {
             toggles = toggles.child(button(id, t(key), on, set(next), cx));
         }
         d = d.child(toggles);
-        let mut effects = row();
-        for (effect, key) in [
-            (Effect::Outline, "library.look.hover_outline"),
-            (Effect::Zoom, "addons.scene.zoom"),
-            (Effect::Glow, "addons.shelf.glow"),
-            (Effect::Lift, "library.look.hover_lift"),
-            (Effect::Swing, "addons.shelf.swing"),
-        ] {
-            effects = effects.child(button(
-                format!("focus-{effect:?}"),
-                t(key),
-                s.effect == effect,
-                set(Shelf { effect, ..s }),
-                cx,
-            ))
-        }
+        let effects = choice_row(
+            row(),
+            "focus",
+            s.effect,
+            [
+                (Effect::Outline, t("library.look.hover_outline")),
+                (Effect::Zoom, t("addons.scene.zoom")),
+                (Effect::Glow, t("addons.shelf.glow")),
+                (Effect::Lift, t("library.look.hover_lift")),
+                (Effect::Swing, t("addons.shelf.swing")),
+            ],
+            |effect| set(Shelf { effect, ..s }),
+            cx,
+        );
         d.child(label(t("addons.scene.select")))
             .child(effects)
             .child(label(t("settings.field.ui_animated_artwork.label")))

@@ -19,103 +19,25 @@ pub const MAX_JSONC_FILE_BYTES: usize = 512 * 1024;
 /// Strip `//` line comments, `/* ... */` block comments, and trailing commas
 /// before `]` or `}` while preserving string literals and escape sequences.
 pub(crate) fn strip_jsonc(input: &str) -> Result<String> {
-    let chars: Vec<char> = input.chars().collect();
-    let mut no_comments = String::with_capacity(input.len());
-    let mut i = 0;
-    let mut in_str = false;
-
-    while let Some(&ch) = chars.get(i) {
-        if in_str {
-            no_comments.push(ch);
-            if ch == '\\' {
-                if let Some(&esc) = chars.get(i + 1) {
-                    no_comments.push(esc);
-                    i += 2;
-                    continue;
-                }
-            } else if ch == '"' {
-                in_str = false;
-            }
-            i += 1;
+    let mut chars = input.chars().peekable();
+    let mut out = String::with_capacity(input.len());
+    let mut comma = None;
+    while let Some(ch) = chars.next() {
+        if ch == '/' && crate::lex::comment(&mut chars, "JSONC", || out.push('\n'))? {
             continue;
         }
-        if ch == '"' {
-            in_str = true;
-            no_comments.push(ch);
-            i += 1;
-        } else if ch == '/' && chars.get(i + 1) == Some(&'/') {
-            i += 2;
-            while let Some(&c) = chars.get(i) {
-                if c == '\n' {
-                    no_comments.push('\n');
-                    i += 1;
-                    break;
-                }
-                i += 1;
+        if !ch.is_whitespace() {
+            // Only whitespace and comment newlines can follow a pending comma.
+            if matches!(ch, ']' | '}')
+                && let Some(pos) = comma
+            {
+                out.remove(pos);
             }
-        } else if ch == '/' && chars.get(i + 1) == Some(&'*') {
-            i += 2;
-            let mut closed = false;
-            while let Some(&c) = chars.get(i) {
-                if c == '*' && chars.get(i + 1) == Some(&'/') {
-                    closed = true;
-                    i += 2;
-                    break;
-                }
-                if c == '\n' {
-                    no_comments.push('\n');
-                }
-                i += 1;
-            }
-            ensure!(closed, "unterminated block comment in JSONC");
-        } else {
-            no_comments.push(ch);
-            i += 1;
+            comma = (ch == ',').then_some(out.len());
         }
-    }
-
-    // Remove trailing commas immediately before `]` or `}` (outside strings).
-    let stripped_chars: Vec<char> = no_comments.chars().collect();
-    let mut out = String::with_capacity(no_comments.len());
-    let mut j = 0;
-    in_str = false;
-    while let Some(&ch) = stripped_chars.get(j) {
-        if in_str {
-            out.push(ch);
-            if ch == '\\' {
-                if let Some(&esc) = stripped_chars.get(j + 1) {
-                    out.push(esc);
-                    j += 2;
-                    continue;
-                }
-            } else if ch == '"' {
-                in_str = false;
-            }
-            j += 1;
-            continue;
-        }
+        out.push(ch);
         if ch == '"' {
-            in_str = true;
-            out.push(ch);
-            j += 1;
-        } else if ch == ',' {
-            let mut look = j + 1;
-            while let Some(&w) = stripped_chars.get(look) {
-                if w.is_whitespace() {
-                    look += 1;
-                } else {
-                    break;
-                }
-            }
-            if matches!(stripped_chars.get(look), Some(']' | '}')) {
-                j += 1;
-            } else {
-                out.push(ch);
-                j += 1;
-            }
-        } else {
-            out.push(ch);
-            j += 1;
+            crate::lex::literal(&mut chars, ch, &mut out);
         }
     }
     Ok(out)

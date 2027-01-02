@@ -432,3 +432,11 @@ fn release_images<const N: usize>(images: Option<[Arc<RenderImage>; N]>, cx: &mu
         });
     }
 }
+
+/// Keep the originating sheet alive for the lifetime of its button.
+fn on_sheet(
+    view: Entity<Sheet>,
+    action: impl Fn(&mut Sheet, &mut Window, &mut Context<Sheet>) + 'static,
+) -> impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) {
+    move |_, w, cx| view.update(cx, |sheet, cx| action(sheet, w, cx))
+}

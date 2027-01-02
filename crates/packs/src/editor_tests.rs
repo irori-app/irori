@@ -20,6 +20,7 @@ fn generated_folder_and_zip_resolve_the_same_local_schema() {
     let doc: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
     assert_eq!(doc["$schema"], "./pack-v2.schema.json");
     let schema = std::fs::read(dir.join("pack-v2.schema.json")).unwrap();
+    assert_eq!(schema.as_slice(), include_bytes!("pack-v2.schema.json"));
     let schema_json: serde_json::Value = serde_json::from_slice(&schema).unwrap();
     assert_eq!(schema_json["$id"], crate::PACK_SCHEMA_URL);
     assert_eq!(

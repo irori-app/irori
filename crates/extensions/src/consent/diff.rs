@@ -13,60 +13,29 @@ impl PermissionDiff {
             diff_string_sets(&previous.launch_uri_schemes, &next.launch_uri_schemes);
 
         let (mut added_flags, mut removed_flags) = diff_string_sets(&previous.peers, &next.peers);
-        let flag_pairs = [
-            ("library_read", previous.library_read, next.library_read),
-            (
-                "metadata_write",
-                previous.metadata_write,
-                next.metadata_write,
-            ),
-            ("library_write", previous.library_write, next.library_write),
-            (
-                "collections_read",
-                previous.collections_read,
-                next.collections_read,
-            ),
-            (
-                "collections_write",
-                previous.collections_write,
-                next.collections_write,
-            ),
-            (
-                "achievements_read",
-                previous.achievements_read,
-                next.achievements_read,
-            ),
-            (
-                "achievements_write",
-                previous.achievements_write,
-                next.achievements_write,
-            ),
-            ("sessions_read", previous.sessions_read, next.sessions_read),
-            (
-                "sessions_write",
-                previous.sessions_write,
-                next.sessions_write,
-            ),
-            (
-                "downloads_read",
-                previous.downloads_read,
-                next.downloads_read,
-            ),
-            (
-                "downloads_control",
-                previous.downloads_control,
-                next.downloads_control,
-            ),
-            ("game_events", previous.game_events, next.game_events),
-            (
-                "pre_launch_hook",
-                previous.pre_launch_hook,
-                next.pre_launch_hook,
-            ),
-            ("store_adapter", previous.store_adapter, next.store_adapter),
-            ("kv", previous.kv, next.kv),
-            ("secrets", previous.secrets, next.secrets),
-            ("multi_account", previous.multi_account, next.multi_account),
+        macro_rules! flags {
+            ($($field:ident),* $(,)?) => {
+                [$( (stringify!($field), previous.$field, next.$field) ),*]
+            };
+        }
+        let flag_pairs = flags![
+            library_read,
+            metadata_write,
+            library_write,
+            collections_read,
+            collections_write,
+            achievements_read,
+            achievements_write,
+            sessions_read,
+            sessions_write,
+            downloads_read,
+            downloads_control,
+            game_events,
+            pre_launch_hook,
+            store_adapter,
+            kv,
+            secrets,
+            multi_account,
         ];
         for (name, old_val, new_val) in flag_pairs {
             match (old_val, new_val) {

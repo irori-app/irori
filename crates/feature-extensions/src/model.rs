@@ -159,103 +159,52 @@ pub fn capability_items(
 ) -> Vec<CapabilityItem> {
     let is_added = |flag: &str| diff.is_some_and(|d| d.added_flags.iter().any(|f| f == flag));
     let mut items = Vec::new();
+    macro_rules! capability {
+        ($field:ident, $key:literal, $elevated:literal) => {
+            (stringify!($field), $key, perms.$field, $elevated)
+        };
+    }
     let specs = [
-        (
-            "store_adapter",
-            "settings.addons.perm.store_adapter",
-            perms.store_adapter,
-            true,
-        ),
-        (
-            "multi_account",
-            "settings.addons.perm.multi_account",
-            perms.multi_account,
-            false,
-        ),
-        ("kv", "settings.addons.perm.kv", perms.kv, false),
-        (
-            "secrets",
-            "settings.addons.perm.secrets",
-            perms.secrets,
-            true,
-        ),
-        (
-            "library_read",
-            "settings.addons.perm.library_read",
-            perms.library_read,
-            false,
-        ),
-        (
-            "metadata_write",
-            "settings.addons.perm.metadata_write",
-            perms.metadata_write,
-            true,
-        ),
-        (
-            "library_write",
-            "settings.addons.perm.library_write",
-            perms.library_write,
-            true,
-        ),
-        (
-            "collections_read",
+        capability!(store_adapter, "settings.addons.perm.store_adapter", true),
+        capability!(multi_account, "settings.addons.perm.multi_account", false),
+        capability!(kv, "settings.addons.perm.kv", false),
+        capability!(secrets, "settings.addons.perm.secrets", true),
+        capability!(library_read, "settings.addons.perm.library_read", false),
+        capability!(metadata_write, "settings.addons.perm.metadata_write", true),
+        capability!(library_write, "settings.addons.perm.library_write", true),
+        capability!(
+            collections_read,
             "settings.addons.perm.collections_read",
-            perms.collections_read,
-            true,
+            true
         ),
-        (
-            "collections_write",
+        capability!(
+            collections_write,
             "settings.addons.perm.collections_write",
-            perms.collections_write,
-            true,
+            true
         ),
-        (
-            "achievements_read",
+        capability!(
+            achievements_read,
             "settings.addons.perm.achievements_read",
-            perms.achievements_read,
-            true,
+            true
         ),
-        (
-            "achievements_write",
+        capability!(
+            achievements_write,
             "settings.addons.perm.achievements_write",
-            perms.achievements_write,
-            true,
+            true
         ),
-        (
-            "sessions_read",
-            "settings.addons.perm.sessions_read",
-            perms.sessions_read,
-            true,
-        ),
-        (
-            "sessions_write",
-            "settings.addons.perm.sessions_write",
-            perms.sessions_write,
-            true,
-        ),
-        (
-            "downloads_read",
-            "settings.addons.perm.downloads_read",
-            perms.downloads_read,
-            true,
-        ),
-        (
-            "downloads_control",
+        capability!(sessions_read, "settings.addons.perm.sessions_read", true),
+        capability!(sessions_write, "settings.addons.perm.sessions_write", true),
+        capability!(downloads_read, "settings.addons.perm.downloads_read", true),
+        capability!(
+            downloads_control,
             "settings.addons.perm.downloads_control",
-            perms.downloads_control,
-            true,
+            true
         ),
-        (
-            "game_events",
-            "settings.addons.perm.game_events",
-            perms.game_events,
-            true,
-        ),
-        (
-            "pre_launch_hook",
+        capability!(game_events, "settings.addons.perm.game_events", true),
+        capability!(
+            pre_launch_hook,
             "settings.addons.perm.pre_launch_hook",
-            perms.pre_launch_hook,
-            true,
+            true
         ),
     ];
     for (flag, key, enabled, elevated) in specs {

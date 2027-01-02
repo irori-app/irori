@@ -18,20 +18,14 @@ impl Sheet {
         cx.notify();
         let b = backend(cx);
         let task = crate::host::run(cx, async move { b.spawn_blocking(job).await? });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = task.await;
-            if let Err(err) = this.update_in(cx, move |sheet, w, cx| {
-                sheet.busy = false;
-                match result {
-                    Ok(value) => accept(sheet, value, w, cx),
-                    Err(err) => notify_error(t("addons.share.wrong"), &err, w, cx),
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("share closed: {err:#}");
+        crate::complete(w, cx, task, move |sheet, result, w, cx| {
+            sheet.busy = false;
+            match result {
+                Ok(value) => accept(sheet, value, w, cx),
+                Err(err) => notify_error(t("addons.share.wrong"), &err, w, cx),
             }
-        })
-        .detach();
+            cx.notify();
+        });
     }
 
     pub(super) fn pick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -45,25 +39,12 @@ impl Sheet {
             return;
         }
         self.stop_preview();
-        self.busy = true;
-        cx.notify();
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("addons.share.added")),
-        });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, move |sheet, w, cx| {
-                sheet.busy = false;
-                cx.notify();
-                let Ok(Ok(Some(paths))) = result else {
-                    return;
-                };
-                let Some(path) = paths.into_iter().next() else {
-                    return;
-                };
+        self.pick_path(
+            t("addons.share.added"),
+            false,
+            w,
+            cx,
+            move |sheet, path, w, cx| {
                 sheet.work(
                     w,
                     cx,
@@ -76,11 +57,37 @@ impl Sheet {
                         sheet.edit(cx);
                     },
                 );
-            }) {
-                tracing::debug!("file picker closed: {err:#}");
+            },
+        );
+    }
+
+    /// Busy covers both the system picker and any work started by its callback.
+    /// Closing the sheet before selection must never update a later dialog.
+    pub(super) fn pick_path(
+        &mut self,
+        prompt: SharedString,
+        folder: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        accept: impl FnOnce(&mut Self, std::path::PathBuf, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        self.busy = true;
+        cx.notify();
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: Some(prompt),
+        });
+        crate::complete(w, cx, rx, move |sheet, result, w, cx| {
+            sheet.busy = false;
+            cx.notify();
+            if let Ok(Ok(Some(paths))) = result
+                && let Some(path) = paths.into_iter().next()
+            {
+                accept(sheet, path, w, cx);
             }
-        })
-        .detach();
+        });
     }
 
     pub(super) fn save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -94,31 +101,25 @@ impl Sheet {
         self.busy = true;
         cx.notify();
         let rx = cx.prompt_for_new_path(Path::new("."), Some(&file.filename()));
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, move |sheet, w, cx| {
-                sheet.busy = false;
-                cx.notify();
-                let Ok(Ok(Some(path))) = result else {
-                    return;
-                };
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                sheet.work(
-                    w,
-                    cx,
-                    move || file.save_new(&path),
-                    move |_, (), w, cx| {
-                        w.close_dialog(cx);
-                        notify_success(name, w, cx);
-                    },
-                );
-            }) {
-                tracing::debug!("save picker closed: {err:#}");
-            }
-        })
-        .detach();
+        crate::complete(w, cx, rx, move |sheet, result, w, cx| {
+            sheet.busy = false;
+            cx.notify();
+            let Ok(Ok(Some(path))) = result else {
+                return;
+            };
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            sheet.work(
+                w,
+                cx,
+                move || file.save_new(&path),
+                move |_, (), w, cx| {
+                    w.close_dialog(cx);
+                    notify_success(name, w, cx);
+                },
+            );
+        });
     }
 }

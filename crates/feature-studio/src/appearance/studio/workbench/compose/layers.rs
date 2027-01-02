@@ -51,24 +51,11 @@ fn field_name(f: Text) -> SharedString {
 pub(super) fn layers(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context<Sheet>) -> Div {
     let mut out = inspector::section()
         .child(title(t("addons.compose.preview")))
-        .child(
-            row()
-                .child(btn(
-                    "simulate-games",
-                    t("library.caption.installed"),
-                    d.installed,
-                    Command::Installed,
-                    cx,
-                ))
-                .child(btn(
-                    "simulate-played",
-                    t("ui.play_status.played"),
-                    d.played,
-                    Command::Played,
-                    cx,
-                ))
-                .child(btn("simulate-fav", "★", d.fav, Command::Favourite, cx)),
-        );
+        .child(toolbar!(btn, row(), cx;
+            "simulate-games" => t("library.caption.installed"), Command::Installed, d.installed;
+            "simulate-played" => t("ui.play_status.played"), Command::Played, d.played;
+            "simulate-fav" => "★", Command::Favourite, d.fav;
+        ));
     let Some(r) =
         model::card_id(doc, l.view).and_then(|key| doc.cards.as_ref()?.definitions.get(key))
     else {
@@ -115,7 +102,7 @@ pub(super) fn layers(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context
                 t(name)
             ),
             on || off,
-            Command::Modify(Change::Signal(v)),
+            Change::Signal(v),
             cx,
         ));
     }
@@ -124,14 +111,14 @@ pub(super) fn layers(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context
         p.kind,
         Field::Title | Field::Status | Field::Time | Field::Year | Field::Developer | Field::Store
     ) {
-        let mut bindings = row().child(setting(
+        let bindings = row().child(btn(
             "reset-bind",
             t("library.look.reset"),
             false,
             Change::Bind(None),
             cx,
         ));
-        for (i, f) in [
+        let fields = [
             Text::Platform,
             Text::Year,
             Text::Minutes,
@@ -140,18 +127,15 @@ pub(super) fn layers(d: &Desk, doc: &Scene, l: &Layout, width: f32, cx: &Context
             Text::Publisher,
             Text::Percent,
             Text::Developer,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            bindings = bindings.child(btn(
-                format!("bind-{i}"),
-                field_name(f),
-                layer.and_then(|l| l.bind) == Some(f),
-                Command::Modify(Change::Bind(Some(f))),
-                cx,
-            ));
-        }
+        ];
+        let active = layer.and_then(|l| l.bind);
+        let bindings = indexed(
+            bindings,
+            "bind",
+            fields,
+            |_, f| (field_name(f), active == Some(f), Change::Bind(Some(f))),
+            cx,
+        );
         out = out.child(title(t("addons.studio.widget"))).child(bindings);
     }
     out = out.child(slider(
@@ -209,7 +193,7 @@ fn comparisons(
                 format!("new-{key}-{i}"),
                 format!("+ {}", t(label)),
                 false,
-                Command::Modify(Change::Test(
+                Change::Test(
                     any,
                     None,
                     Some(Test {
@@ -217,7 +201,7 @@ fn comparisons(
                         op: Op::Ge,
                         value,
                     }),
-                )),
+                ),
                 cx,
             ));
         }
@@ -242,11 +226,7 @@ fn comparisons(
                     format!("{key}-{i}-{sym}"),
                     sym,
                     test.op == op,
-                    Command::Modify(Change::Test(
-                        any,
-                        Some(i),
-                        Some(Test { op, ..test.clone() }),
-                    )),
+                    Change::Test(any, Some(i), Some(Test { op, ..test.clone() })),
                     cx,
                 ));
             }
@@ -254,7 +234,7 @@ fn comparisons(
                 format!("remove-{key}-{i}"),
                 "×",
                 false,
-                Command::Modify(Change::Test(any, Some(i), None)),
+                Change::Test(any, Some(i), None),
                 cx,
             ));
             let lo = if test.field == Metric::Year {

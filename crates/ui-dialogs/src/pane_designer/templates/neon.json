@@ -1,106 +1,21 @@
 {
+  "version": 1,
+  "rows": 1,
   "desk": {
-    "stage": {
-      "panes": {},
-      "presentation": "arcade",
-      "rail": "native",
-      "entrance": "native",
-      "mask": "native",
-      "shadow": false,
-      "gradient": true,
-      "follow_orbit": false,
-      "links": {},
-      "timing": {}
-    },
+    "stage": {"presentation": "arcade", "mask": "native", "gradient": true},
     "shelf": {
       "on_hover": true,
       "format": "large",
       "artwork": "square",
       "recipe": "panel",
       "effect": "swing",
-      "playback": "inherit",
-      "gap": 2,
       "radius": 2,
-      "titles": false,
-      "tint": false,
-      "highlights": false,
-      "economy": false
+      "highlights": false
     }
   },
-  "version": 1,
   "tiles": [
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 12,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "random",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "accent",
-      "span": 2
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 14,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "achievements",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "accent",
-      "span": 2
-    },
-    {
-      "layout": {
-        "zone": "top",
-        "page": 0,
-        "folder": "",
-        "cell": 16,
-        "height": 1,
-        "locked": false,
-        "frame": "off",
-        "fit": "cover",
-        "motion": false
-      },
-      "parts": [
-        {
-          "source": "retro",
-          "filter": "all",
-          "value": "",
-          "title": "",
-          "hide_empty": false
-        }
-      ],
-      "finish": "accent",
-      "span": 2
-    }
-  ],
-  "rows": 1
+    {"layout": {"cell": 12}, "parts": [{"source": "random"}], "finish": "accent", "span": 2},
+    {"layout": {"cell": 14}, "parts": [{"source": "achievements"}], "finish": "accent", "span": 2},
+    {"layout": {"cell": 16}, "parts": [{"source": "retro"}], "finish": "accent", "span": 2}
+  ]
 }

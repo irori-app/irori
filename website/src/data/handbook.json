@@ -1,0 +1,702 @@
+{
+  "en": [
+    {
+      "id": "install",
+      "title": "Use a theme",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "keywords": "install theme appearance icon pack icons sound slots preview trial keep discard instalar tema aparência pacote ícones som prévia manter descartar",
+      "steps": [
+        "Have a .irori-pack.zip or a folder containing manifest.json ready. Open Settings, then Appearance. Note the current primary and icon packs.",
+        "Choose Import file for a ZIP or Import folder for a directory. Check its name and origin. Look for the pack in Installed before applying it.",
+        "Choose your current icons explicitly, then choose the new primary pack. You can also select a sound pack independently. For a catalogue trial, compare the result before choosing Keep or Discard.",
+        "Try a catalogue preview and choose Discard. Check the old colours and the icon you picked. Only choose Keep when you want to replace the saved look."
+      ],
+      "check": "The colours change and the existing icons survive a restart.",
+      "fix": "Select the previous primary pack. To remove the new one, deselect it in every slot, then uninstall it from the installed list."
+    },
+    {
+      "id": "aurora",
+      "title": "Make a theme",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "minutes": 5,
+      "image": "addons/compare",
+      "alt": "Theme Studio before and after comparison at 1280 × 800. The Compact example uses fictional games. Capture in Portuguese.",
+      "keywords": "theme pack new build check manifest.json seed accent background foreground surface tema paleta fundo superfície texto destaque aurora pack-dev Theme Studio compare undo redo review zip compartilhar aparência rascunho sem terminal .irori-draft",
+      "steps": [
+        "In Settings, open Appearance, then Packs. Write down the current theme and choose your icons explicitly. Open Theme Studio and select Current to work on a copy. If Studio is missing, open the guide in a browser, use the colour lab and import the folder containing manifest.json.",
+        "Name the copy Aurora. On Desktop set background #0d1926, surface #192d40, text #eef8ff and accent #7aebc3. Compare the two cards. If a warning appears, repair contrast and compare again.",
+        "Compare the desktop palette at 1280 × 800. Save a draft to continue later.",
+        "Select Review ZIP. Keep the manifest and generated preview. Leave optional files out. Choose Test locally, then Save after the clean-profile check passes. To export the current look without editing, choose Share appearance in Packs.",
+        "In a fresh profile import the saved ZIP, select Aurora and compare the accent and card spacing with your reference. To undo, choose the original pack. Other people keep their own icon choices."
+      ],
+      "check": "The saved ZIP imports in a clean profile and the original theme is unchanged. A draft alone cannot be installed.",
+      "fix": "If a colour differs, check the selected Desktop or Big Screen pack and any local colour overrides. Switch back to your original pack to undo.",
+      "experimental": true
+    },
+    {
+      "id": "badge",
+      "title": "Build a badge",
+      "scope": "desktop",
+      "version": "api1",
+      "kind": "extension",
+      "minutes": 5,
+      "image": "addons/badge",
+      "alt": "The Pronto badge in the lower left of a fictional Solstice cover. The text comes from the offline test response. Capture in Portuguese.",
+      "keywords": "extension irori ext new check build test --ext-dev badge ui-slot ui.slot irori.d.ts game_card_badge selo cartão desenvolver extensão teste unknown_ui_slot",
+      "steps": [
+        "Without code, choose Create an extension → Visual → Badges. Enter Ready, save as community.ready and choose Test offline. You can stop here.",
+        "To try JavaScript, run the first two commands below. In community.lantern/index.js change Community Lantern to Ready. Save and run the remaining commands.",
+        "Only the badge permission is needed. Try for this session shows the result on your own covers after approval. Quit Irori to end the trial."
+      ],
+      "commands": "irori ext new community.lantern --kind ui-slot\nirori ext check community.lantern --hub\nirori ext test community.lantern --event ui.slot --json\nirori ext build community.lantern\nirori ext check community.lantern.irori-ext.zip --hub",
+      "check": "The result contains a badge with the new label. The simulated run installs nothing.",
+      "fix": "If the command is missing, skip the test line and use irori --ext-dev community.lantern in a test profile. Read the permission prompt. Close that session to stop the example."
+    },
+    {
+      "id": "recovery",
+      "title": "Start safely after a broken change",
+      "scope": "all",
+      "version": "all",
+      "kind": "all",
+      "keywords": "safe mode --safe-mode crash blank black screen recover modo seguro travamento tela preta recuperar",
+      "steps": [
+        "Quit Irori completely, including its tray icon. Start it once from a terminal using the command below.",
+        "Open Add-ons. Disable the last extension you enabled or restore the previous pack selection. Restart normally.",
+        "If irori-ext-host is missing, repair Irori with a complete package from your distributor. Return to Addons and choose Retry. Safe mode does not restore a missing file."
+      ],
+      "commands": "irori --safe-mode",
+      "check": "The library opens using the original controls.",
+      "fix": "If the issue persists, keep the originals and report the failing step with the app version. Remove account names and private paths from logs.",
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "minutes": 2
+    },
+    {
+      "id": "legacy",
+      "title": "Migrate a legacy pack",
+      "scope": "all",
+      "version": "v1",
+      "kind": "pack",
+      "keywords": "legacy v1 migrate targets .irori-theme.json converter antigo migração manifest_version",
+      "steps": [
+        "Keep an untouched copy. Validate the old folder before editing. Create a separate v2 folder with a stable ID and transfer the seed colours first.",
+        "Check each resource folder before selecting it. A legacy .irori-theme.json is a single Big Screen theme. Use the legacy importer on builds that support it."
+      ],
+      "commands": "irori pack new aurora --id community.aurora --name Aurora",
+      "check": "The original still opens. The copy can be validated separately.",
+      "fix": "If a block is unknown, keep it in the original and migrate one resource at a time.",
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "minutes": 2
+    },
+    {
+      "id": "build",
+      "title": "Local validation passes but the ZIP fails",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "build local. draft hub --hub id version hub_semver hub_id_format invalid_manifest reverse-DNS rascunho versão",
+      "steps": [
+        "Local drafts may omit a version or use local. IDs. For sharing, set id to community.aurora and version to 0.1.0 in manifest.json. Give your own project a unique ID."
+      ],
+      "commands": "irori pack check aurora --hub",
+      "check": "The strict check succeeds.",
+      "fix": "Correct the first reported field, then rebuild. Keep the previous archive until the new one passes.",
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "minutes": 2
+    },
+    {
+      "id": "trust",
+      "title": "The catalogue cannot be verified",
+      "scope": "all",
+      "version": "all",
+      "kind": "all",
+      "keywords": "offline empty catalog catalogue signature expired trust root missing invalid unverified rede vazio assinatura expirada confiança irori_addons_root_json trust_missing signature_invalid expired rollback verification_failed catálogo indisponível",
+      "steps": [
+        "An empty verified list means there are no matching entries. For connection errors, check the network and system time. For a trust error, check the release source and date.",
+        "If the catalogue remains unavailable, import a trusted folder or ZIP in Appearance, Packs."
+      ],
+      "check": "The verification warning clears on a trusted release.",
+      "fix": "Never paste an unknown key or bypass verification. Keep using your existing permitted local packs. Report the error code to the maintainer.",
+      "image": "addons/trust",
+      "alt": "The built-in guide to catalogue verification. It also works offline. Capture in Portuguese.",
+      "minutes": 2
+    },
+    {
+      "id": "permissions",
+      "title": "An update asks for a new domain",
+      "scope": "all",
+      "version": "api1",
+      "kind": "extension",
+      "keywords": "permissions hosts invalid_host domains consent grant secrets update storage permissões acesso domínio atualização consentimento",
+      "steps": [
+        "Compare the new permissions with the feature you expect. A cover search may need a specific HTTPS origin. A static badge should not need access to your account. Decline if the reason is unclear."
+      ],
+      "check": "No new permission is granted without approval.",
+      "fix": "If the old version is also blocked, leave the extension disabled. Use native features until a trusted update is available.",
+      "image": "library",
+      "alt": "The desktop game library where card badges appear",
+      "minutes": 2
+    },
+    {
+      "id": "covers",
+      "title": "Cover shape and controller focus",
+      "scope": "big",
+      "kind": "pack",
+      "version": "v2",
+      "keywords": "card cover cartão capa controller focus shape controle bigpicture.covers.shape bigpicture.focus.style ring glow both",
+      "steps": [
+        "Set bigpicture.covers.shape to portrait, square or landscape. The lab uses portrait by default. The Auto option in Irori follows the artwork of each system.",
+        "Use ring, glow or both for bigpicture.focus.style. The default ring keeps the selection visible over busy artwork."
+      ],
+      "check": "Move one game to the right on a shelf. The focus indicator follows it.",
+      "fix": "A local cover preference takes priority. Clear it before comparing with the pack.",
+      "image": "bigpicture/handheld-compact",
+      "alt": "Game covers and selection in the compact handheld layout",
+      "minutes": 2
+    },
+    {
+      "id": "cards",
+      "title": "Desktop card density",
+      "scope": "desktop",
+      "kind": "pack",
+      "version": "v2",
+      "keywords": "desktop.card.density desktop.layout.card_density cover card capa cartão grade tamanho densidade",
+      "steps": [
+        "In Appearance, Packs, follow the theme for card density. desktop.card.density accepts compact, comfortable and spacious. This setting takes precedence over desktop.layout.card_density."
+      ],
+      "check": "Compare the number of visible cards at the same window size and zoom.",
+      "fix": "An explicit library preference takes priority. Re-enable the theme switch and compare at the same zoom.",
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "minutes": 2
+    },
+    {
+      "id": "colors",
+      "title": "Colour and contrast",
+      "scope": "all",
+      "kind": "pack",
+      "version": "v2",
+      "keywords": "seed.background seed.surface seed.foreground seed.accent highlight wcag contrast cor fundo superfície destaque cor não mudou",
+      "steps": [
+        "Use six-digit hex colours. Start with #121016 for the background, #1c1824 for surfaces, #f3effa for text and #ff6b2c for the accent. Without a separate highlight the accent is used."
+      ],
+      "check": "Check text against both backgrounds at 4.5 to 1 or higher. Aim for at least 3 to 1 for the selection indicator.",
+      "fix": "Check the active palette, artwork accent and contrast correction. Increase the brightness difference before changing hue.",
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "minutes": 2
+    },
+    {
+      "id": "terminal",
+      "title": "Build Aurora from a folder",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "aurora --id pack new --hub check build zip pack-dev highlight local. version versão",
+      "steps": [
+        "In an empty directory, run the first command. Edit seed in aurora/manifest.json. Use the four Aurora colours and remove highlight if you want it to follow the accent.",
+        "Run the remaining commands and import the ZIP in another profile. Use irori --pack-dev ./aurora to preview local edits in a development session."
+      ],
+      "check": "The strict folder and ZIP checks both succeed.",
+      "fix": "Correct the first reported field, then rebuild. Keep the previous archive until the new one passes.",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "experimental": false,
+      "commands": "irori pack new aurora --id community.aurora --name Aurora\nirori pack check aurora --hub\nirori pack build aurora --output aurora.irori-pack.zip\nirori pack check aurora.irori-pack.zip"
+    },
+    {
+      "id": "icons",
+      "title": "My icons changed after restarting",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "icons glyphs sounds inherit default ícones glifos sons herdar padrão @irori reiniciar reboot slots",
+      "steps": [
+        "Open Appearance, Packs and check the icon selection. Inherit follows the primary pack. Irori restores the built-in icons. Select a named pack to keep it independently.",
+        "Set sounds the same way. Switch only the primary pack, close Irori fully and reopen."
+      ],
+      "check": "The colours change and the existing icons survive a restart.",
+      "fix": "If the named pack is missing, reinstall the original ZIP. Restore the explicit choice.",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "experimental": false
+    },
+    {
+      "id": "unchanged",
+      "title": "My colour did not change",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "colour did not change color accent override bigpicture.seed prioridade destaque cor não mudou contraste",
+      "steps": [
+        "Check which surface you changed. Big Screen can have its own palette. Open the theme information and choose Customize. Restore the accent field, save, then compare again."
+      ],
+      "check": "The accent follows the active pack unless accessibility requires a correction.",
+      "fix": "Check the active palette, artwork accent and contrast correction. Increase the brightness difference before changing hue.",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Appearance settings in Irori on desktop",
+      "experimental": false
+    },
+    {
+      "id": "layout",
+      "title": "Arrange the game page and try motion",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "desktop.game_page bigpicture.home layout compact cinema regions ordem home shelves prateleiras controle reorder scenes animation motion layer grid cover camadas movimento animação capa Studio",
+      "steps": [
+        "Open Theme Studio, Layout. Choose the Desktop game page and Compact. Select the cover, choose Right and adjust the width. Undo and redo to compare.",
+        "Open Motion. Select the selection event, choose Expressive and play it. Use the preview controls to test narrow screens or missing art. Reduced motion takes priority.",
+        "Save a draft, review the ZIP, test it locally and save it. Import the ZIP in Appearance. Select this pack and enable layout and motion for the game page. Keep your icons in their own slot."
+      ],
+      "check": "Return to an installed game. Check the position of the cover and that Play still works. Restart to check the saved choice.",
+      "fix": "Turn off motion or layout for that screen, or restore your previous profile. Use Classic regions to edit the fallback.",
+      "minutes": 4,
+      "image": "addons/layout",
+      "alt": "Compact layout with the selected cover on the left. The inspector shows position and width controls in Portuguese.",
+      "experimental": true
+    },
+    {
+      "id": "overlay",
+      "title": "Style Quick Access safely",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "desktop.overlay desktop.transitions radius_rem typography_scale transition overlay motion sobreposição transições movimento",
+      "steps": [
+        "Pick Cinema for Desktop. In Packs enable Overlay and, separately, Overlay transitions. Open Quick Access and move from Resume to Achievements."
+      ],
+      "check": "Resume keeps the native style. Reduce motion stops the effect.",
+      "fix": "Turn off both switches. High contrast and safe mode use the native drawer.",
+      "minutes": 2,
+      "image": "addons/overlay",
+      "alt": "Achievements selected below Resume in the Quick Access overlay. Capture in Portuguese.",
+      "experimental": true
+    },
+    {
+      "id": "options",
+      "title": "Let other people customize a theme",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "options.fields options.version customize settings choices default valor redefinir opções autor",
+      "steps": [
+        "Choose Options in Studio. Enable the settings people can change and keep stable identifiers when updating your manifest. Test the exported ZIP before distributing it.",
+        "In Installed choose the theme, then Customize. Adjust a value with Left or Right. Save with Enter or A."
+      ],
+      "check": "Reopening the controls shows your choice for this pack only.",
+      "fix": "Restore a field with Backspace or Delete. Escape leaves without saving.",
+      "minutes": 2,
+      "image": "addons/controls",
+      "alt": "The Options tab in Studio with the setting for allowing copies. Capture in Portuguese.",
+      "experimental": true
+    },
+    {
+      "id": "events",
+      "title": "Choose callbacks and permissions",
+      "scope": "all",
+      "version": "api1",
+      "kind": "extension",
+      "keywords": "events ui.slot ui.action launch.before metadata.resolve collection.filter artwork.search feed.items store-adapter storage irori.settings timeout --ext-dev",
+      "steps": [
+        "Use irori --help to check for ext test and the collection starter first. On 1.7.1, use the badge example instead.",
+        "The badge subscribes to ui.slot in events. In permissions.ui_slots it requests game_card_badge. Subscribing to an event grants no host access. A badge needs no network or account access.",
+        "Try the collection example below. Use --kind store-adapter or --kind artwork in a new folder to inspect a different starter. Review extension.json and the generated irori.d.ts before enabling anything."
+      ],
+      "check": "The dry run reports only registered callbacks.",
+      "fix": "Disable a failing extension, close development mode and check the error in Installed. Reproduce it with fictional input.",
+      "minutes": 2,
+      "image": "library",
+      "alt": "The desktop game library where card badges appear",
+      "experimental": false,
+      "commands": "irori ext new community.puzzles --kind collection\nirori ext test community.puzzles"
+    },
+    {
+      "id": "release",
+      "title": "Prepare a review copy",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "submit review credits licença redistribuir license prepare publicar release notes allow_remix",
+      "steps": [
+        "Review ZIP lists what will travel with the theme. Add only files you can share, with author and licence. Keep private pictures, game paths and accounts out.",
+        "Test locally. Select Prepare for review, read the contents and confirm the local save. Allow copies only if you want other creators to start from your design."
+      ],
+      "check": "You have a review packet. Publication still requires a separate review.",
+      "fix": "Go back to Edit to remove an asset or replace its credits. A private draft remains editable.",
+      "minutes": 2,
+      "image": "addons/review",
+      "alt": "Brisa test archive after a clean installation, with the review option. Capture in Portuguese.",
+      "experimental": true
+    }
+  ],
+  "pt-BR": [
+    {
+      "id": "install",
+      "title": "Personalizar o Irori",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "keywords": "install theme appearance icon pack icons sound slots preview trial keep discard instalar tema aparência pacote ícones som prévia manter descartar",
+      "steps": [
+        "Use um .irori-pack.zip ou uma pasta com manifest.json. Abra Configurações e depois Aparência. Anote o pacote principal e o de ícones atuais.",
+        "Escolha Importar arquivo para um ZIP ou Importar pasta para um diretório. Confira o nome e a origem. Procure o pacote em Instalados antes de aplicá-lo.",
+        "Escolha explicitamente os ícones atuais antes de trocar o pacote principal. Você também pode escolher os sons separadamente. Ao experimentar um item do catálogo, compare o resultado antes de manter ou descartar.",
+        "Experimente uma prévia do catálogo e escolha Descartar. Confira as cores anteriores e o ícone escolhido. Use Manter quando quiser salvar o novo visual."
+      ],
+      "check": "As cores mudam e os mesmos ícones continuam após reiniciar.",
+      "fix": "Selecione o pacote principal anterior. Para remover o novo, retire-o dos espaços em uso e desinstale-o na lista de instalados."
+    },
+    {
+      "id": "aurora",
+      "title": "Criar meu primeiro tema",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "minutes": 5,
+      "image": "addons/compare",
+      "alt": "Comparação entre antes e depois no Theme Studio em 1280 × 800. O exemplo Compacto usa jogos fictícios.",
+      "keywords": "theme pack new build check manifest.json seed accent background foreground surface tema paleta fundo superfície texto destaque aurora pack-dev Theme Studio compare undo redo review zip compartilhar aparência rascunho sem terminal .irori-draft",
+      "steps": [
+        "Em Configurações, abra Aparência e depois Pacotes. Anote o tema atual e escolha seus ícones explicitamente. Entre no Theme Studio e escolha Atual para trabalhar numa cópia. Se o Studio não aparecer, abra o guia no navegador, use o laboratório de cores e importe a pasta com manifest.json.",
+        "Dê à cópia o nome Aurora. No Desktop, use fundo #0d1926, superfície #192d40, texto #eef8ff e destaque #7aebc3. Compare os cartões. Se surgir um aviso, corrija o contraste e compare de novo.",
+        "Compare a paleta do desktop em 1280 × 800. Salve o rascunho para continuar depois.",
+        "Escolha Revisar ZIP. Mantenha o manifesto e a prévia gerada. Deixe os arquivos opcionais de fora. Use Testar localmente e, quando o teste em perfil limpo passar, Salvar. Para exportar o visual atual sem editar, use Compartilhar aparência em Pacotes.",
+        "Em um perfil novo, importe o ZIP salvo, selecione Aurora e compare o destaque e o formato das capas com a referência. Para desfazer, selecione o pacote original. Outras pessoas mantêm as próprias escolhas de ícones."
+      ],
+      "check": "O ZIP salvo funciona em um perfil limpo e o tema original continua intacto. Um rascunho sozinho não pode ser instalado.",
+      "fix": "Se uma cor mudar, confira o pacote de Desktop ou Big Screen e os ajustes de cor locais. Selecione o pacote original para desfazer.",
+      "experimental": true
+    },
+    {
+      "id": "badge",
+      "title": "Desenvolver uma extensão",
+      "scope": "desktop",
+      "version": "api1",
+      "kind": "extension",
+      "minutes": 5,
+      "image": "addons/badge",
+      "alt": "O selo Pronto no canto inferior esquerdo da capa fictícia de Solstice. O texto veio da resposta do teste offline.",
+      "keywords": "extension irori ext new check build test --ext-dev badge ui-slot ui.slot irori.d.ts game_card_badge selo cartão desenvolver extensão teste unknown_ui_slot",
+      "steps": [
+        "Sem código, escolha Criar uma extensão → Visual → Insígnias. Digite Pronto, salve como community.ready e escolha Testar offline. Pode parar aqui.",
+        "Para testar JavaScript, execute os dois primeiros comandos abaixo. Em community.lantern/index.js, troque Community Lantern por Pronto. Salve e execute os outros comandos.",
+        "Só é preciso permitir o selo. Testar nesta sessão mostra o resultado nas suas capas após a aprovação. Feche o Irori para encerrar."
+      ],
+      "commands": "irori ext new community.lantern --kind ui-slot\nirori ext check community.lantern --hub\nirori ext test community.lantern --event ui.slot --json\nirori ext build community.lantern\nirori ext check community.lantern.irori-ext.zip --hub",
+      "check": "O resultado mostra um selo com o novo texto. O teste simulado não instala nada.",
+      "fix": "Se o comando não existir, pule a linha de teste e rode irori --ext-dev community.lantern em um perfil de teste. Leia as permissões. Encerre a sessão para parar o exemplo."
+    },
+    {
+      "id": "recovery",
+      "title": "Recuperar o Irori em modo seguro",
+      "scope": "all",
+      "version": "all",
+      "kind": "all",
+      "keywords": "safe mode --safe-mode crash blank black screen recover modo seguro travamento tela preta recuperar",
+      "steps": [
+        "Feche o Irori por completo, inclusive na bandeja. Inicie pelo terminal com o comando abaixo.",
+        "Abra Complementos. Desative a última extensão habilitada ou restaure a seleção de pacotes anterior. Reinicie normalmente.",
+        "Se faltar o irori-ext-host, repare o Irori com o pacote completo da sua distribuição. Volte aos complementos e tente novamente. O modo seguro não restaura arquivos ausentes."
+      ],
+      "commands": "irori --safe-mode",
+      "check": "A biblioteca abre com os controles originais.",
+      "fix": "Se persistir, preserve os originais e informe a etapa com falha e a versão do aplicativo. Remova contas e caminhos privados dos registros.",
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "minutes": 2
+    },
+    {
+      "id": "legacy",
+      "title": "Migrar um pacote antigo",
+      "scope": "all",
+      "version": "v1",
+      "kind": "pack",
+      "keywords": "legacy v1 migrate targets .irori-theme.json converter antigo migração manifest_version",
+      "steps": [
+        "Guarde uma cópia sem alterações. Valide a pasta antiga. Crie uma pasta v2 separada com ID estável e transfira primeiro as cores de seed.",
+        "Confira cada pasta de recursos antes da seleção. Um .irori-theme.json é um tema avulso de Big Screen. Use o importador de temas antigos em versões compatíveis."
+      ],
+      "commands": "irori pack new aurora --id community.aurora --name Aurora",
+      "check": "O original ainda abre. A cópia pode ser validada separadamente.",
+      "fix": "Se um bloco for desconhecido, preserve-o no original e migre um recurso por vez.",
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "minutes": 2
+    },
+    {
+      "id": "build",
+      "title": "O tema passa na validação mas não gera ZIP",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "build local. draft hub --hub id version hub_semver hub_id_format invalid_manifest reverse-DNS rascunho versão",
+      "steps": [
+        "Rascunhos locais podem omitir a versão ou usar IDs local. Para compartilhar, preencha id com community.aurora e version com 0.1.0 em manifest.json. Escolha um ID exclusivo para o seu projeto."
+      ],
+      "commands": "irori pack check aurora --hub",
+      "check": "A verificação estrita passa.",
+      "fix": "Corrija o primeiro campo indicado e gere o ZIP de novo. Guarde o arquivo anterior até validar o novo.",
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "minutes": 2
+    },
+    {
+      "id": "trust",
+      "title": "O catálogo não abre",
+      "scope": "all",
+      "version": "all",
+      "kind": "all",
+      "keywords": "offline empty catalog catalogue signature expired trust root missing invalid unverified rede vazio assinatura expirada confiança irori_addons_root_json trust_missing signature_invalid expired rollback verification_failed catálogo indisponível",
+      "steps": [
+        "Uma lista verificada vazia indica que não há resultados. Para erros de conexão, confira rede e relógio. Se a confiança falhar, confira a origem da versão instalada e a data.",
+        "Se o catálogo continuar indisponível, importe uma pasta ou ZIP local de origem conhecida em Aparência, Pacotes."
+      ],
+      "check": "O aviso desaparece em uma versão com verificação válida.",
+      "fix": "Não cole uma chave desconhecida nem ignore a verificação. Continue usando pacotes locais permitidos e envie o código do erro ao mantenedor.",
+      "image": "addons/trust",
+      "alt": "O guia de verificação do catálogo dentro do Irori. Também funciona sem rede.",
+      "minutes": 2
+    },
+    {
+      "id": "permissions",
+      "title": "Uma atualização pede outro domínio",
+      "scope": "all",
+      "version": "api1",
+      "kind": "extension",
+      "keywords": "permissions hosts invalid_host domains consent grant secrets update storage permissões acesso domínio atualização consentimento",
+      "steps": [
+        "Compare as novas permissões com o recurso esperado. Uma busca de capas pode precisar de uma origem HTTPS específica. Um selo estático dispensa acesso à sua conta. Recuse se a finalidade não estiver clara."
+      ],
+      "check": "A recusa não concede novas permissões.",
+      "fix": "Se a versão antiga também estiver bloqueada, deixe a extensão desativada. Use os recursos nativos até haver atualização confiável.",
+      "image": "library",
+      "alt": "Biblioteca no desktop onde aparecem os selos dos cartões",
+      "minutes": 2
+    },
+    {
+      "id": "covers",
+      "title": "Formato da capa e foco do controle",
+      "scope": "big",
+      "kind": "pack",
+      "version": "v2",
+      "keywords": "card cover cartão capa controller focus shape controle bigpicture.covers.shape bigpicture.focus.style ring glow both",
+      "steps": [
+        "Defina bigpicture.covers.shape como portrait, square ou landscape. O laboratório começa em portrait. A opção automática do Irori acompanha a arte de cada sistema.",
+        "Use ring, glow ou both em bigpicture.focus.style. O contorno padrão destaca a seleção sobre capas detalhadas."
+      ],
+      "check": "Avance um jogo na prateleira. O indicador de foco acompanha a seleção.",
+      "fix": "Uma preferência local de capa tem prioridade. Remova esse ajuste antes de comparar com o pacote.",
+      "image": "bigpicture/handheld-compact",
+      "alt": "Capas de jogos e seleção no layout compacto para portátil",
+      "minutes": 2
+    },
+    {
+      "id": "cards",
+      "title": "Densidade dos cartões no desktop",
+      "scope": "desktop",
+      "kind": "pack",
+      "version": "v2",
+      "keywords": "desktop.card.density desktop.layout.card_density cover card capa cartão grade tamanho densidade",
+      "steps": [
+        "Em Aparência, Pacotes, siga a densidade de cartões do tema. desktop.card.density aceita compact, comfortable e spacious. O campo tem prioridade sobre desktop.layout.card_density."
+      ],
+      "check": "Compare quantos cartões aparecem com o mesmo tamanho de janela e zoom.",
+      "fix": "A preferência explícita da biblioteca tem prioridade. Reative o controle do tema e compare com o mesmo zoom.",
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "minutes": 2
+    },
+    {
+      "id": "colors",
+      "title": "Cores e contraste",
+      "scope": "all",
+      "kind": "pack",
+      "version": "v2",
+      "keywords": "seed.background seed.surface seed.foreground seed.accent highlight wcag contrast cor fundo superfície destaque cor não mudou",
+      "steps": [
+        "Use códigos hexadecimais de seis dígitos. Comece com #121016 no fundo, #1c1824 na superfície, #f3effa no texto e #ff6b2c no destaque. Sem um highlight separado, vale a cor de destaque."
+      ],
+      "check": "Confira texto sobre os dois fundos com razão de pelo menos 4,5 para 1. Para o indicador de seleção, procure pelo menos 3 para 1.",
+      "fix": "Confira a paleta ativa, o destaque pela arte e a correção de contraste. Aumente a diferença de brilho antes de trocar a tonalidade.",
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "minutes": 2
+    },
+    {
+      "id": "terminal",
+      "title": "Gerar Aurora a partir de uma pasta",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "aurora --id pack new --hub check build zip pack-dev highlight local. version versão",
+      "steps": [
+        "Em um diretório vazio, execute o primeiro comando. Edite seed em aurora/manifest.json. Use as quatro cores de Aurora e remova highlight se quiser que acompanhe o destaque.",
+        "Execute os comandos restantes e importe o ZIP em outro perfil. Use irori --pack-dev ./aurora para ver edições locais durante o desenvolvimento."
+      ],
+      "check": "A pasta e o ZIP passam nas verificações.",
+      "fix": "Corrija o primeiro campo indicado e gere o ZIP de novo. Guarde o arquivo anterior até validar o novo.",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "experimental": false,
+      "commands": "irori pack new aurora --id community.aurora --name Aurora\nirori pack check aurora --hub\nirori pack build aurora --output aurora.irori-pack.zip\nirori pack check aurora.irori-pack.zip"
+    },
+    {
+      "id": "icons",
+      "title": "Os ícones mudaram ao reiniciar",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "icons glyphs sounds inherit default ícones glifos sons herdar padrão @irori reiniciar reboot slots",
+      "steps": [
+        "Abra Aparência, Pacotes e confira a seleção de ícones. Herdar acompanha o pacote principal. Irori restaura os ícones internos. Selecione um pacote pelo nome para mantê-lo de forma independente.",
+        "Faça o mesmo com os sons. Troque só o pacote principal, feche o Irori por completo e abra de novo."
+      ],
+      "check": "As cores mudam e os mesmos ícones continuam após reiniciar.",
+      "fix": "Se o pacote escolhido sumiu, reinstale o ZIP original. Restaure a escolha explícita.",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "experimental": false
+    },
+    {
+      "id": "unchanged",
+      "title": "A cor não mudou",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "colour did not change color accent override bigpicture.seed prioridade destaque cor não mudou contraste",
+      "steps": [
+        "Confira qual tela foi alterada. O Big Screen pode ter paleta própria. Abra as informações do tema e escolha Personalizar. Restaure o campo de destaque, salve e compare de novo."
+      ],
+      "check": "O destaque acompanha o pacote ativo, salvo correções de acessibilidade.",
+      "fix": "Confira a paleta ativa, o destaque pela arte e a correção de contraste. Aumente a diferença de brilho antes de trocar a tonalidade.",
+      "minutes": 2,
+      "image": "settings-appearance",
+      "alt": "Configurações de aparência no Irori para desktop",
+      "experimental": false
+    },
+    {
+      "id": "layout",
+      "title": "Organizar a página do jogo e testar movimento",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "desktop.game_page bigpicture.home layout compact cinema regions ordem home shelves prateleiras controle reorder scenes animation motion layer grid cover camadas movimento animação capa Studio",
+      "steps": [
+        "No Theme Studio, abra Layout. Selecione a página do jogo do Desktop e Compacto. Selecione a capa, escolha Direita e ajuste a largura. Use Desfazer e Refazer para comparar.",
+        "Em Movimento, escolha Seleção e Expressivo. Clique em Reproduzir. Em Prévia do layout, teste uma tela estreita ou a falta de arte. Movimento reduzido tem prioridade.",
+        "Salve um rascunho, revise o ZIP, teste localmente e salve o arquivo. Importe o ZIP em Aparência. Selecione o pacote e ative layout e movimento para a página do jogo. Preserve os ícones escolhendo o pacote correspondente no campo de ícones."
+      ],
+      "check": "Abra um jogo instalado. Confira a posição da capa e o botão Jogar. Reinicie para conferir a preferência salva.",
+      "fix": "Desative movimento ou layout nessa tela ou restaure o perfil anterior. Use Regiões clássicas para editar a alternativa compatível.",
+      "minutes": 4,
+      "image": "addons/layout",
+      "alt": "Layout Compacto com a capa selecionada à esquerda e os controles de posição e largura no painel lateral.",
+      "experimental": true
+    },
+    {
+      "id": "overlay",
+      "title": "Personalizar o acesso rápido",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "desktop.overlay desktop.transitions radius_rem typography_scale transition overlay motion sobreposição transições movimento",
+      "steps": [
+        "Escolha Cinema no Desktop. Em Pacotes, ative Sobreposição e, separadamente, Transições da sobreposição. Abra o acesso rápido e avance de Retomar para Conquistas."
+      ],
+      "check": "Retomar mantém o estilo nativo. Reduzir movimento interrompe o efeito.",
+      "fix": "Desligue as duas opções. Alto contraste e modo seguro usam o painel nativo.",
+      "minutes": 2,
+      "image": "addons/overlay",
+      "alt": "Conquistas selecionadas abaixo de Retomar na sobreposição de acesso rápido.",
+      "experimental": true
+    },
+    {
+      "id": "options",
+      "title": "Permitir ajustes no seu tema",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "options.fields options.version customize settings choices default valor redefinir opções autor",
+      "steps": [
+        "Abra Opções no Studio. Ative os ajustes que as pessoas podem alterar e preserve os identificadores ao atualizar o manifesto. Teste o ZIP exportado antes de distribuí-lo.",
+        "Em Instalados, escolha o tema e depois Personalizar. Ajuste um valor com esquerda ou direita. Salve com Enter ou A."
+      ],
+      "check": "Ao reabrir os controles, o valor aparece só nesse pacote.",
+      "fix": "Restaure um campo com Backspace ou Delete. Esc sai sem salvar.",
+      "minutes": 2,
+      "image": "addons/controls",
+      "alt": "Aba Opções do Studio com o controle para permitir cópias.",
+      "experimental": true
+    },
+    {
+      "id": "events",
+      "title": "Escolher eventos e permissões",
+      "scope": "all",
+      "version": "api1",
+      "kind": "extension",
+      "keywords": "events ui.slot ui.action launch.before metadata.resolve collection.filter artwork.search feed.items store-adapter storage irori.settings timeout --ext-dev",
+      "steps": [
+        "Confira em irori --help se a versão inclui ext test e o modelo collection. Na 1.7.1, use o exemplo do selo.",
+        "O selo assina ui.slot em events. Em permissions.ui_slots, pede game_card_badge. Assinar um evento não concede acesso ao aplicativo. Um selo dispensa rede e contas.",
+        "Teste o exemplo de coleção abaixo. Use --kind store-adapter ou --kind artwork em uma pasta nova para examinar outro modelo. Confira extension.json e o irori.d.ts gerado antes de habilitar qualquer pacote."
+      ],
+      "check": "O teste local informa os eventos registrados.",
+      "fix": "Desative a extensão com falha, feche o modo de desenvolvimento e confira o erro em Instalados. Reproduza com dados fictícios.",
+      "minutes": 2,
+      "image": "library",
+      "alt": "Biblioteca no desktop onde aparecem os selos dos cartões",
+      "experimental": false,
+      "commands": "irori ext new community.puzzles --kind collection\nirori ext test community.puzzles"
+    },
+    {
+      "id": "release",
+      "title": "Preparar uma cópia para revisão",
+      "scope": "all",
+      "version": "v2",
+      "kind": "pack",
+      "keywords": "submit review credits licença redistribuir license prepare publicar release notes allow_remix",
+      "steps": [
+        "Revisar ZIP lista o que acompanha o tema. Inclua só arquivos que você pode distribuir, com autor e licença. Deixe fotos pessoais, caminhos de jogos e contas de fora.",
+        "Teste localmente. Selecione Preparar para revisão, leia o conteúdo e confirme o salvamento local. Permita cópias apenas se quiser que outros criadores usem seu visual como ponto de partida."
+      ],
+      "check": "Você recebe um arquivo para revisão. A publicação depende de avaliação posterior.",
+      "fix": "Volte a Editar para remover um recurso ou corrigir os créditos. Um rascunho privado permanece editável.",
+      "minutes": 2,
+      "image": "addons/review",
+      "alt": "Pacote de teste Brisa após instalação limpa, com a opção de preparar para revisão.",
+      "experimental": true
+    }
+  ],
+  "chrome": {
+    "en": {
+      "title": "Themes and extensions",
+      "check": "Check the result",
+      "fix": "If it did not work",
+      "more": "More guides"
+    },
+    "pt-BR": {
+      "title": "Temas e extensões",
+      "check": "Como conferir",
+      "fix": "Se não funcionar",
+      "more": "Outros guias"
+    }
+  }
+}

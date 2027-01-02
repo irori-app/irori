@@ -18,29 +18,24 @@ impl Sheet {
     }
 
     pub(in crate::appearance) fn release_button(&self, cx: &Context<Self>) -> AnyElement {
-        let v = cx.entity();
         CapsuleBtn::outline("studio-release", t("addons.studio.prepare"))
             .debug("studio-release")
             .off(self.busy || !self.ready.as_ref().is_some_and(|r| r.passed))
-            .on_press(move |_, w, cx| {
-                v.update(cx, |ed, cx| {
-                    if let Some(s) = &mut ed.studio {
-                        let name = cx.new(|cx| {
-                            InputState::new(w, cx).placeholder(t("addons.studio.creator"))
-                        });
-                        name.focus_handle(cx).focus(w, cx);
-                        s.release = Some(Release {
-                            name,
-                            license: cx.new(|cx| InputState::new(w, cx).placeholder("CC0-1.0")),
-                            notes: cx.new(|cx| {
-                                InputState::new(w, cx).placeholder(t("addons.studio.notes"))
-                            }),
-                            packet: None,
-                        });
-                        cx.notify();
-                    }
-                })
-            })
+            .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                if let Some(s) = &mut ed.studio {
+                    let name =
+                        cx.new(|cx| InputState::new(w, cx).placeholder(t("addons.studio.creator")));
+                    name.focus_handle(cx).focus(w, cx);
+                    s.release = Some(Release {
+                        name,
+                        license: cx.new(|cx| InputState::new(w, cx).placeholder("CC0-1.0")),
+                        notes: cx
+                            .new(|cx| InputState::new(w, cx).placeholder(t("addons.studio.notes"))),
+                        packet: None,
+                    });
+                    cx.notify();
+                }
+            }))
             .into_any_element()
     }
 
@@ -86,22 +81,19 @@ impl Sheet {
     ) -> Option<AnyElement> {
         let ed = view.read(cx);
         let form = ed.release()?;
-        let back = view.clone();
         let action = view.clone();
         let edit = CapsuleBtn::ghost("release-back", t("settings.common.cancel"))
             .debug("release-back")
             .off(ed.busy)
-            .on_press(move |_, _, cx| {
-                back.update(cx, |ed, cx| {
-                    if let Some(s) = &mut ed.studio
-                        && let Some(form) = &mut s.release
-                        && form.packet.take().is_none()
-                    {
-                        s.release = None;
-                    }
-                    cx.notify();
-                })
-            });
+            .on_press(on_sheet(view.clone(), move |ed, _, cx| {
+                if let Some(s) = &mut ed.studio
+                    && let Some(form) = &mut s.release
+                    && form.packet.take().is_none()
+                {
+                    s.release = None;
+                }
+                cx.notify();
+            }));
         let next = if let Some((packet, digest)) = &form.packet {
             let p = packet.clone();
             let hash = digest.clone();

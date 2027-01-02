@@ -33,57 +33,53 @@ fn settings(
     if current.is_none() {
         return bar;
     }
-    for (id, label, next) in [
-        (
-            "duration",
-            format!("{} · {} ms", t("addons.scene.duration"), v.duration),
-            Transition {
-                duration: if v.duration >= 1200 {
-                    100
-                } else {
-                    v.duration + 100
-                },
-                ..v
-            },
-        ),
-        (
-            "delay",
-            format!("{} · {} ms", t("addons.scene.delay"), v.delay),
-            Transition {
-                delay: (v.delay + 50) % 550,
-                ..v
-            },
-        ),
-        (
-            "intensity",
-            format!("{} · {}%", t("addons.scene.scale"), v.intensity),
-            Transition {
-                intensity: if v.intensity >= 150 {
-                    25
-                } else {
-                    v.intensity + 25
-                },
-                ..v
-            },
-        ),
-        (
-            "repeat",
-            format!("↻ × {}", v.repeat),
-            Transition {
-                repeat: v.repeat % 3 + 1,
-                ..v
-            },
-        ),
-    ] {
-        bar = bar.child(chip(
+    let adjust = |id: &str, label: String, next| {
+        chip(
             format!("{prefix}-{id}"),
             label,
             false,
             Some(next),
             dispatch.clone(),
             cx,
+        )
+    };
+    let duration = if v.duration >= 1200 {
+        100
+    } else {
+        v.duration + 100
+    };
+    let intensity = if v.intensity >= 150 {
+        25
+    } else {
+        v.intensity + 25
+    };
+    bar = bar
+        .child(adjust(
+            "duration",
+            format!("{} · {} ms", t("addons.scene.duration"), v.duration),
+            Transition { duration, ..v },
+        ))
+        .child(adjust(
+            "delay",
+            format!("{} · {} ms", t("addons.scene.delay"), v.delay),
+            Transition {
+                delay: (v.delay + 50) % 550,
+                ..v
+            },
+        ))
+        .child(adjust(
+            "intensity",
+            format!("{} · {}%", t("addons.scene.scale"), v.intensity),
+            Transition { intensity, ..v },
+        ))
+        .child(adjust(
+            "repeat",
+            format!("↻ × {}", v.repeat),
+            Transition {
+                repeat: v.repeat % 3 + 1,
+                ..v
+            },
         ));
-    }
     if pane {
         use TransitionAxis as A;
         for (axis, label) in [

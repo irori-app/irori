@@ -5,8 +5,36 @@ use gpui_kit::{EntityId, MouseButton};
 
 #[derive(Clone)]
 pub(super) struct Move {
-    pub(super) owner: EntityId,
-    pub(super) index: usize,
+    owner: EntityId,
+    index: usize,
+}
+impl Move {
+    pub(super) fn source(
+        button: Stateful<Div>,
+        index: usize,
+        cx: &Context<Editor>,
+    ) -> Stateful<Div> {
+        let drag = Self {
+            owner: cx.entity_id(),
+            index,
+        };
+        button.on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
+    }
+
+    pub(super) fn target(
+        button: Stateful<Div>,
+        action: impl Fn() -> Edit + 'static,
+        cx: &Context<Editor>,
+    ) -> Stateful<Div> {
+        button.on_drop(cx.listener(move |ed, drag: &Self, w, cx| {
+            if drag.owner == cx.entity_id() && drag.index < ed.panel.tiles.len() {
+                ed.selection = drag.index;
+                ed.layer = 0;
+                ed.edit(action(), w, cx);
+                cx.stop_propagation();
+            }
+        }))
+    }
 }
 impl Render for Move {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -99,10 +127,6 @@ impl Editor {
         let mut list = row();
         for (i, tile) in self.panel.tiles.iter().enumerate() {
             let p = &tile.parts[0];
-            let drag = Move {
-                owner: cx.entity_id(),
-                index: i,
-            };
             let accent = cx.theme().primary;
             let item = button(
                 format!("widget-select-{i}"),
@@ -116,16 +140,9 @@ impl Editor {
             .child(Icon::new(IconName::GripVertical).small())
             .w(rems(7.8 + 2.2 * f32::from(tile.span)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
+            .map(|item| Move::source(item, i, cx))
             .drag_over::<Move>(move |s, _, _, _| s.border_color(accent).bg(accent.opacity(0.25)))
-            .on_drop(cx.listener(move |ed, d: &Move, w, cx| {
-                if d.owner == cx.entity_id() && d.index < ed.panel.tiles.len() {
-                    ed.selection = d.index;
-                    ed.layer = 0;
-                    ed.edit(Edit::Move(i), w, cx);
-                    cx.stop_propagation();
-                }
-            }));
+            .map(|item| Move::target(item, move || TileEdit::Move(i).into(), cx));
             list = list.child(item);
         }
         bar = bar.child(list);
@@ -164,11 +181,17 @@ impl Editor {
                 continue;
             }
             count_visible += 1;
-            let mut button = button(format!("widget-add-{i}"), s.name(), false, Edit::Add(s), cx)
-                .flex_col_reverse()
-                .py_2()
-                .gap_2()
-                .w(rems((width - 0.4) / count - 0.3));
+            let mut button = button(
+                format!("widget-add-{i}"),
+                s.name(),
+                false,
+                TileEdit::Add(s),
+                cx,
+            )
+            .flex_col_reverse()
+            .py_2()
+            .gap_2()
+            .w(rems((width - 0.4) / count - 0.3));
             button = button.child(thumbnail(s, i, &self.catalog, cx));
             grid = grid.child(button);
         }

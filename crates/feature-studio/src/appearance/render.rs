@@ -136,12 +136,14 @@ impl Sheet {
         {
             return row.into_any_element();
         }
-        let compact = crate::host::style::visible_size(window).width / window.rem_size() < 43.;
+        let width = crate::host::style::visible_size(window).width / window.rem_size();
+        let compact = width < 43.;
         let name = ed.name.read(cx).value();
-        let changed = ed.saved_name.as_ref().map_or_else(
-            || ed.session.is_dirty() || ed.session.current().draft.name != name.as_ref(),
-            |last| ed.session.is_dirty() || last.as_str() != name.as_ref(),
-        );
+        let saved = ed
+            .saved_name
+            .as_deref()
+            .unwrap_or(&ed.session.current().draft.name);
+        let changed = ed.session.is_dirty() || saved != name.as_ref();
         let name = if name.is_empty() {
             state.source.clone()
         } else {
@@ -171,60 +173,54 @@ impl Sheet {
             (false, "studio-undo", "bigpicture.hint.undo", I::Undo2),
             (true, "studio-redo", "bigpicture.hint.redo", I::Redo2),
         ] {
-            let owner = view.clone();
             row = row.child(
                 CapsuleBtn::icon_only(id, icon, t(key))
                     .debug(id)
                     .off(ed.busy || !ed.session.can_step(forward))
-                    .on_press(move |_, w, cx| {
-                        owner.update(cx, |ed, cx| ed.history(forward, w, cx))
-                    }),
+                    .on_press(on_sheet(view.clone(), move |ed, w, cx| {
+                        ed.history(forward, w, cx)
+                    })),
             );
         }
-        let label = t("ui.studio.library.title");
-        let toolbar = if crate::host::style::visible_size(window).width / window.rem_size() < 72. {
-            CapsuleBtn::icon_only("studio-library", I::ListFilter, label)
-        } else {
-            CapsuleBtn::outline("studio-library", label).btn_icon(I::ListFilter)
-        };
-        row = row.child(
-            toolbar
-                .debug("studio-library")
+        let responsive =
+            |id, label, icon, short, full: fn(&'static str, SharedString) -> CapsuleBtn| {
+                match short {
+                    Some(symbol) => CapsuleBtn::icon_only(id, symbol, label),
+                    None => full(id, label).btn_icon(icon),
+                }
+                .debug(id)
                 .off(ed.busy)
-                .on_press(|_, w, cx| irori_ui_dialogs::library_toolbar::open(w, cx)),
-        );
-        let widgets = view.clone();
-        let btn = if compact
-            || crate::host::style::visible_size(window).width / window.rem_size() < 57.
-        {
-            CapsuleBtn::icon_only("studio-widgets", I::Package, t("ui.studio.widgets"))
-        } else {
-            CapsuleBtn::outline("studio-widgets", t("ui.studio.widgets"))
-                .btn_icon(I::LayoutDashboard)
+            };
+        let outline = CapsuleBtn::outline;
+        let ghost = |id, label, icon| {
+            responsive(id, label, icon, compact.then_some(icon), CapsuleBtn::ghost)
         };
-        row = row.child(
-            btn.debug("studio-widgets")
-                .off(ed.busy)
-                .on_press(move |_, w, cx| Self::open_widgets(&widgets, w, cx)),
+        let library = responsive(
+            "studio-library",
+            t("ui.studio.library.title"),
+            I::ListFilter,
+            (width < 72.).then_some(I::ListFilter),
+            outline,
         );
-        let fullscreen = view.clone();
-        let board = view.clone();
+        let widgets = responsive(
+            "studio-widgets",
+            t("ui.studio.widgets"),
+            I::LayoutDashboard,
+            (width < 57.).then_some(I::Package),
+            outline,
+        );
         let key = if ed.desk.is_some() {
             t("game.page.back")
         } else {
             t("addons.compose.editor")
         };
-        let visual = if compact {
-            CapsuleBtn::icon_only("studio-compose", I::Grid3x3, key)
-        } else {
-            CapsuleBtn::ghost("studio-compose", key).btn_icon(I::Grid3x3)
-        };
+        let owner = view.clone();
         row = row
+            .child(library.on_press(|_, w, cx| irori_ui_dialogs::library_toolbar::open(w, cx)))
+            .child(widgets.on_press(move |_, w, cx| Self::open_widgets(&owner, w, cx)))
             .child(
-                visual
-                    .debug("studio-compose")
-                    .off(ed.busy)
-                    .on_press(move |_, w, cx| board.update(cx, |ed, cx| ed.visual_toggle(w, cx))),
+                ghost("studio-compose", key, I::Grid3x3)
+                    .on_press(on_sheet(view.clone(), Sheet::visual_toggle)),
             )
             .child(
                 CapsuleBtn::icon_only(
@@ -233,20 +229,13 @@ impl Sheet {
                     t("shell.palette.toggle_fullscreen"),
                 )
                 .debug("studio-fullscreen")
-                .on_press(move |_, w, cx| {
-                    fullscreen.update(cx, |ed, cx| {
-                        ed.restore_screen = !w.is_fullscreen();
-                        w.toggle_fullscreen();
-                        cx.notify();
-                    })
-                }),
+                .on_press(on_sheet(view.clone(), move |ed, w, cx| {
+                    ed.restore_screen = !w.is_fullscreen();
+                    w.toggle_fullscreen();
+                    cx.notify();
+                })),
             );
-        let draft = view.clone();
-        let save = if compact {
-            CapsuleBtn::icon_only("studio-save", I::Save, t("addons.studio.save"))
-        } else {
-            CapsuleBtn::ghost("studio-save", t("addons.studio.save")).btn_icon(I::Save)
-        };
+        let save = ghost("studio-save", t("addons.studio.save"), I::Save);
         row = row
             .child(
                 div()
@@ -255,26 +244,17 @@ impl Sheet {
                     .border_l_1()
                     .border_color(cx.theme().border),
             )
-            .child(
-                save.debug("studio-save")
-                    .off(ed.busy)
-                    .on_press(move |_, w, cx| draft.update(cx, |ed, cx| ed.save_draft(w, cx))),
-            );
+            .child(save.on_press(on_sheet(view.clone(), Sheet::save_draft)));
         if state.pane != studio::Page::Start {
-            let export = view.clone();
-            row = row.child(
-                if state.pane == studio::Page::Compare
-                    && crate::host::style::visible_size(window).width / window.rem_size() > 70.
-                {
-                    CapsuleBtn::outline("share-review", t("addons.share.review"))
-                        .btn_icon(I::Package)
-                } else {
-                    CapsuleBtn::icon_only("share-review", I::Package, t("addons.share.review"))
-                }
-                .debug("share-review")
-                .off(ed.busy)
-                .on_press(move |_, w, cx| export.update(cx, |ed, cx| ed.build(w, cx))),
+            let expanded = state.pane == studio::Page::Compare && width > 70.;
+            let review = responsive(
+                "share-review",
+                t("addons.share.review"),
+                I::Package,
+                (!expanded).then_some(I::Package),
+                outline,
             );
+            row = row.child(review.on_press(on_sheet(view.clone(), Sheet::build)));
         }
         row.into_any_element()
     }
@@ -297,31 +277,26 @@ impl Sheet {
             return Self::try_footer(view, cx);
         }
         if sheet.in_gallery() && sheet.ready.is_none() && sheet.adding.is_none() {
-            let owner = view.clone();
             return modal_footer(
                 None,
                 vec![
                     CapsuleBtn::outline("gallery-return", t("addons.look.looks"))
                         .debug("gallery-return")
                         .off(sheet.busy)
-                        .on_press(move |_, w, cx| {
-                            owner.update(cx, |ed, cx| ed.toggle_market(w, cx))
-                        })
+                        .on_press(on_sheet(view.clone(), Sheet::toggle_market))
                         .into_any_element(),
                 ],
                 cx,
             );
         }
         let busy = sheet.busy;
-        let back = view.clone();
-        let next = view.clone();
         let mut buttons = Vec::new();
         if sheet.adding.is_some() || sheet.ready.is_some() {
             buttons.push(
                 CapsuleBtn::ghost("share-edit", t("settings.common.edit"))
                     .debug("share-edit")
                     .off(busy)
-                    .on_press(move |_, _, cx| back.update(cx, |s, cx| s.edit(cx)))
+                    .on_press(on_sheet(view.clone(), move |s, _, cx| s.edit(cx)))
                     .into_any_element(),
             );
         } else {
@@ -342,7 +317,9 @@ impl Sheet {
                     .md()
                     .debug("studio-try")
                     .off(busy)
-                    .on_press(move |_, w, cx| next.update(cx, |s, cx| s.try_now(true, w, cx)))
+                    .on_press(on_sheet(view.clone(), move |s, w, cx| {
+                        s.try_now(true, w, cx)
+                    }))
                     .into_any_element(),
             );
             if let Some(status) = Self::status_bar(view, window, cx) {
@@ -358,26 +335,25 @@ impl Sheet {
             return modal_footer(None, buttons, cx);
         }
         let action = if let Some(r) = &sheet.ready {
-            let test = view.clone();
             buttons.push(
                 CapsuleBtn::outline("share-check", t("addons.share.check"))
                     .debug("share-check")
                     .off(busy || r.passed)
-                    .on_press(move |_, w, cx| test.update(cx, |s, cx| s.check(w, cx)))
+                    .on_press(on_sheet(view.clone(), Sheet::check))
                     .into_any_element(),
             );
             CapsuleBtn::primary("share-save", t("settings.common.save"))
                 .debug("share-save")
-                .on_press(move |_, w, cx| next.update(cx, |s, cx| s.save(w, cx)))
+                .on_press(on_sheet(view.clone(), Sheet::save))
         } else if sheet.adding.is_some() {
             CapsuleBtn::primary("share-pick", t("addons.share.added"))
                 .debug("share-pick")
                 .off(!sheet.rights || busy)
-                .on_press(move |_, w, cx| next.update(cx, |s, cx| s.pick(w, cx)))
+                .on_press(on_sheet(view.clone(), Sheet::pick))
         } else {
             CapsuleBtn::primary("share-review", t("addons.share.review"))
                 .debug("share-review")
-                .on_press(move |_, w, cx| next.update(cx, |s, cx| s.build(w, cx)))
+                .on_press(on_sheet(view.clone(), Sheet::build))
         };
         buttons.push(action.busy(busy).into_any_element());
         modal_footer(None, buttons, cx)
@@ -426,7 +402,6 @@ impl Sheet {
                 .files
                 .iter()
                 .any(|f| f.kind() == kind);
-            let view = cx.entity();
             let label = t(match kind {
                 Media::Wallpaper => "settings.art.background",
                 Media::Font => "settings.field.ui_font_family.label",
@@ -436,16 +411,14 @@ impl Sheet {
                 button(id, label, selected)
                     .tip(kind.path().into())
                     .off(self.busy)
-                    .on_press(move |_, w, cx| {
-                        view.update(cx, |s, cx| {
-                            s.adding = Some(kind);
-                            s.rights = false;
-                            s.credit.update(cx, |v, cx| v.set_value("", w, cx));
-                            s.license.update(cx, |v, cx| v.set_value("", w, cx));
-                            s.credit.focus_handle(cx).focus(w, cx);
-                            cx.notify();
-                        })
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |s, w, cx| {
+                        s.adding = Some(kind);
+                        s.rights = false;
+                        s.credit.update(cx, |v, cx| v.set_value("", w, cx));
+                        s.license.update(cx, |v, cx| v.set_value("", w, cx));
+                        s.credit.focus_handle(cx).focus(w, cx);
+                        cx.notify();
+                    })),
             );
         }
         body.child(muted(cx, t("addons.share.assets")))
@@ -454,8 +427,6 @@ impl Sheet {
     }
 
     fn media(&self, kind: Media, cx: &mut Context<Self>) -> AnyElement {
-        let rights = cx.entity();
-        let remove = cx.entity();
         let existing = self
             .session
             .current()
@@ -483,12 +454,10 @@ impl Sheet {
                         .child(
                             CapsuleBtn::ghost("share-remove", t("settings.common.remove"))
                                 .off(self.busy)
-                                .on_press(move |_, _, cx| {
-                                    remove.update(cx, |s, cx| {
-                                        s.session.change(|d| d.files.retain(|a| a.kind() != kind));
-                                        s.edit(cx);
-                                    })
-                                }),
+                                .on_press(on_sheet(cx.entity(), move |s, _, cx| {
+                                    s.session.change(|d| d.files.retain(|a| a.kind() != kind));
+                                    s.edit(cx);
+                                })),
                         ),
                 )
             })
@@ -499,12 +468,10 @@ impl Sheet {
             .child(
                 button("share-rights", t("addons.share.rights"), self.rights)
                     .off(self.busy)
-                    .on_press(move |_, _, cx| {
-                        rights.update(cx, |s, cx| {
-                            s.rights = !s.rights;
-                            cx.notify();
-                        })
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |s, _, cx| {
+                        s.rights = !s.rights;
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }

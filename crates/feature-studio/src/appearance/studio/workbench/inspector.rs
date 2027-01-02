@@ -39,46 +39,41 @@ impl Section {
         }
     }
 
-    fn title(self) -> SharedString {
-        t(match self {
-            Self::Position => "bigpicture.perf.position",
-            Self::Size => "settings.storage.sort_size",
-            Self::Layout => "settings.hud.tab.layout",
-            Self::Grid => "addons.scene.grid",
-            Self::Finish => "addons.studio.finish",
-            Self::Visibility => "addons.scene.origin.visibility",
-            Self::Conditions => "addons.scene.gate",
-            Self::Layer => "addons.scene.layer",
-            Self::Options => "bigpicture.page.options",
-        })
-    }
-
-    pub(super) fn icon(self) -> I {
-        use gpui_kit::assets::IconName;
+    fn metadata(self) -> (&'static str, I, &'static str) {
         match self {
-            Self::Position => IconName::Grid2x2,
-            Self::Size => IconName::Scaling,
-            Self::Layout => IconName::LayoutDashboard,
-            Self::Grid => IconName::LayoutGrid,
-            Self::Finish => IconName::Layers,
-            Self::Visibility => IconName::Eye,
-            Self::Conditions => IconName::ListFilter,
-            Self::Layer => IconName::Layers,
-            Self::Options => IconName::Settings2,
-        }
-    }
-
-    pub(super) fn id(self) -> &'static str {
-        match self {
-            Self::Position => "studio-group-position",
-            Self::Size => "studio-group-size",
-            Self::Layout => "studio-group-layout",
-            Self::Grid => "studio-group-grid",
-            Self::Finish => "studio-group-finish",
-            Self::Visibility => "studio-group-visibility",
-            Self::Conditions => "studio-group-conditions",
-            Self::Layer => "studio-group-layer",
-            Self::Options => "studio-group-options",
+            Self::Position => (
+                "bigpicture.perf.position",
+                I::Grid2x2,
+                "studio-group-position",
+            ),
+            Self::Size => (
+                "settings.storage.sort_size",
+                I::Scaling,
+                "studio-group-size",
+            ),
+            Self::Layout => (
+                "settings.hud.tab.layout",
+                I::LayoutDashboard,
+                "studio-group-layout",
+            ),
+            Self::Grid => ("addons.scene.grid", I::LayoutGrid, "studio-group-grid"),
+            Self::Finish => ("addons.studio.finish", I::Layers, "studio-group-finish"),
+            Self::Visibility => (
+                "addons.scene.origin.visibility",
+                I::Eye,
+                "studio-group-visibility",
+            ),
+            Self::Conditions => (
+                "addons.scene.gate",
+                I::ListFilter,
+                "studio-group-conditions",
+            ),
+            Self::Layer => ("addons.scene.layer", I::Layers, "studio-group-layer"),
+            Self::Options => (
+                "bigpicture.page.options",
+                I::Settings2,
+                "studio-group-options",
+            ),
         }
     }
 
@@ -138,7 +133,7 @@ impl Workspace {
             let section = key(&row);
             if previous != Some(section) {
                 self.rows.push(vec![OptionButton::new(
-                    section.title(),
+                    t(section.metadata().0),
                     Action::Fold(section),
                     self.folded & section.bit() == 0,
                 )]);
@@ -275,12 +270,13 @@ pub(super) fn line(
     };
     let mut line = h_flex().min_w_0().w_full();
     if let Action::Fold(section) = first.action {
+        let (_, icon, id) = section.metadata();
         let title = h_flex()
             .w_full()
             .gap_2()
             .px_1()
             .font_semibold()
-            .child(Icon::new(section.icon()).small().text_color(accent))
+            .child(Icon::new(icon).small().text_color(accent))
             .child(
                 div()
                     .flex_1()
@@ -298,7 +294,7 @@ pub(super) fn line(
                 .text_color(muted),
             );
         return Some(
-            line.debug_selector(move || section.id().into())
+            line.debug_selector(move || id.into())
                 .rounded_md()
                 .bg(if first.active {
                     accent.opacity(0.09)

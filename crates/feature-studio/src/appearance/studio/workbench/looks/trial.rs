@@ -122,20 +122,17 @@ impl Sheet {
             (true, "look-original", "ui.exe_picker.badge_current"),
             (false, "look-new", "addons.look.try"),
         ] {
-            let view = cx.entity();
             row = row.child(
                 button(id, t(key), s.work.original == old)
                     .md()
                     .off(self.busy)
-                    .on_press(move |_, w, cx| {
-                        view.update(cx, |ed, cx| {
-                            if let Some(s) = &mut ed.studio {
-                                s.work.original = old;
-                                s.focus.focus(w, cx);
-                                cx.notify();
-                            }
-                        })
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        if let Some(s) = &mut ed.studio {
+                            s.work.original = old;
+                            s.focus.focus(w, cx);
+                            cx.notify();
+                        }
+                    })),
             );
         }
         if let Some(surface) = s.work.surface {
@@ -163,7 +160,6 @@ impl Sheet {
                 if !enabled {
                     continue;
                 }
-                let v = cx.entity();
                 let active = s.look.opt_in.get(index).copied().unwrap_or_default();
                 let label = if active {
                     format!("✓ {}", t(key)).into()
@@ -173,18 +169,16 @@ impl Sheet {
                 row = row.child(
                     button(id, label, active)
                         .off(s.work.original || self.busy)
-                        .on_press(move |_, _, cx| {
-                            v.update(cx, |ed, cx| {
-                                if let Some(value) = ed
-                                    .studio
-                                    .as_mut()
-                                    .and_then(|s| s.look.opt_in.get_mut(index))
-                                {
-                                    *value = !*value;
-                                    cx.notify();
-                                }
-                            })
-                        }),
+                        .on_press(on_sheet(cx.entity(), move |ed, _, cx| {
+                            if let Some(value) = ed
+                                .studio
+                                .as_mut()
+                                .and_then(|s| s.look.opt_in.get_mut(index))
+                            {
+                                *value = !*value;
+                                cx.notify();
+                            }
+                        })),
                 );
             }
         }
@@ -238,24 +232,24 @@ impl Sheet {
 
     pub(in crate::appearance) fn try_footer(view: &Entity<Self>, cx: &mut App) -> AnyElement {
         let sheet = view.read(cx);
-        let owner = view.clone();
         let mut buttons = vec![
             CapsuleBtn::outline("look-back", t("settings.common.edit"))
                 .md()
                 .debug("look-back")
                 .off(sheet.busy)
-                .on_press(move |_, w, cx| owner.update(cx, |ed, cx| ed.try_now(false, w, cx)))
+                .on_press(on_sheet(view.clone(), move |ed, w, cx| {
+                    ed.try_now(false, w, cx)
+                }))
                 .into_any_element(),
         ];
         if studio_mixer(cx).is_some() {
-            let owner = view.clone();
             buttons.push(
                 CapsuleBtn::primary("look-install", t("addons.look.install"))
                     .md()
                     .debug("look-install")
                     .off(sheet.busy || sheet.studio.as_ref().is_none_or(|s| s.work.original))
                     .busy(sheet.busy)
-                    .on_press(move |_, w, cx| owner.update(cx, |ed, cx| ed.install_look(w, cx)))
+                    .on_press(on_sheet(view.clone(), Sheet::install_look))
                     .into_any_element(),
             );
         }

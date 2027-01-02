@@ -9,8 +9,8 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    SharedString, Styled as _, Subscription, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window,
 };
 use irori_packs::{InstalledPack, ValidationProfile};
 use irori_services::Backend;
@@ -178,17 +178,9 @@ impl PackSlotsPanel {
         } else {
             t("settings.addons.local.import_zip_prompt")
         };
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: !directories,
-            directories,
-            multiple: false,
-            prompt: Some(prompt),
-        });
+        let rx = irori_ui::components::dialog_controls::pick_path(directories, prompt, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
+            let Some(path) = rx.await else {
                 return;
             };
             if let Err(err) = this.update_in(cx, |_, w, cx| {

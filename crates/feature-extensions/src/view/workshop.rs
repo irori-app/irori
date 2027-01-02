@@ -2,7 +2,7 @@
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::{
-    ElementId, PathPromptOptions,
+    ElementId,
     component::{Disableable as _, WindowExt as _},
 };
 use irori_extensions::{ExtensionKind as Kind, dx};
@@ -250,42 +250,34 @@ impl Studio {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.spawn_blocking(job).await? });
-        cx.spawn_in(w, async move |this, cx| {
-            let next = task.await;
-            if let Err(e) = this.update_in(cx, move |s, w, cx| {
-                s.busy = false;
-                match next {
-                    Err(err) => s.result = Some(Err(err)),
-                    Ok(p) => {
-                        s.visual = p.visual.is_some();
-                        if let Some(r) = &p.visual {
-                            s.name
-                                .update(cx, |v, cx| v.set_value(r.title.clone(), w, cx));
-                            s.recipe = r.clone();
-                            s.sync_web(w, cx);
-                            s.previous = None;
-                        }
-                        s.lab = Lab::default();
-                        s.project = Some(p);
+        irori_ui::state::complete_in(w, cx, task, move |s, next, w, cx| {
+            s.busy = false;
+            match next {
+                Err(err) => s.result = Some(Err(err)),
+                Ok(p) => {
+                    s.visual = p.visual.is_some();
+                    if let Some(r) = &p.visual {
+                        s.name
+                            .update(cx, |v, cx| v.set_value(r.title.clone(), w, cx));
+                        s.recipe = r.clone();
+                        s.sync_web(w, cx);
+                        s.previous = None;
                     }
+                    s.lab = Lab::default();
+                    s.project = Some(p);
                 }
-                cx.notify();
-            }) {
-                tracing::debug!("Project window closed: {e:#}");
             }
-        })
-        .detach();
+            cx.notify();
+        });
     }
     fn open_project(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("settings.addons.picker.folder_prompt")),
-        });
+        let rx = irori_ui::components::dialog_controls::pick_path(
+            true,
+            t("settings.addons.picker.folder_prompt"),
+            cx,
+        );
         cx.spawn_in(w, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await
-                && let Some(path) = paths.into_iter().next()
+            if let Some(path) = rx.await
                 && let Err(e) = this.update_in(cx, move |s, w, cx| {
                     if !s.busy {
                         s.load_project(move || Project::read(path, None), w, cx);

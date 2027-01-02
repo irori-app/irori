@@ -159,7 +159,6 @@ impl Sheet {
             .snapshot
             .games
             .is_empty();
-        let owner = cx.entity();
         line = line.child(
             button("studio-live", t("addons.lab.games"), on)
                 .tip(t(if empty {
@@ -168,30 +167,27 @@ impl Sheet {
                     "addons.lab.private"
                 }))
                 .off(self.busy || empty && !on)
-                .on_press(move |_, w, cx| {
-                    owner.update(cx, |ed, cx| {
-                        if let Some(s) = &mut ed.studio
-                            && s.trying
-                            && !ed.busy
-                        {
-                            s.work.local = if s.work.local.game(0).is_some() {
-                                Library::default()
-                            } else {
-                                Library::open(cx)
-                            };
-                            if !on && s.work.local.games.is_empty() {
-                                crate::host::toast::notify_warning(t("addons.scene.empty"), w, cx);
-                            }
-                            s.focus.focus(w, cx);
-                            cx.notify();
+                .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                    if let Some(s) = &mut ed.studio
+                        && s.trying
+                        && !ed.busy
+                    {
+                        s.work.local = if s.work.local.game(0).is_some() {
+                            Library::default()
+                        } else {
+                            Library::open(cx)
+                        };
+                        if !on && s.work.local.games.is_empty() {
+                            crate::host::toast::notify_warning(t("addons.scene.empty"), w, cx);
                         }
-                    })
-                }),
+                        s.focus.focus(w, cx);
+                        cx.notify();
+                    }
+                })),
         );
         if s.work.local.games.len() > 1 {
             for (id, symbol, next) in [("studio-previous", "‹", false), ("studio-next", "›", true)]
             {
-                let owner = cx.entity();
                 line = line.child(
                     button(id, symbol.into(), false)
                         .off(self.busy)
@@ -200,23 +196,21 @@ impl Sheet {
                         } else {
                             "settings.logs.source.app_previous"
                         }))
-                        .on_press(move |_, w, cx| {
-                            owner.update(cx, |ed, cx| {
-                                if let Some(s) = &mut ed.studio
-                                    && s.trying
-                                    && !ed.busy
-                                {
-                                    let local = &mut s.work.local;
-                                    let len = local.games.len();
-                                    if len > 1 {
-                                        local.cursor =
-                                            (local.cursor + if next { 1 } else { len - 1 }) % len;
-                                    }
-                                    s.focus.focus(w, cx);
-                                    cx.notify();
+                        .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                            if let Some(s) = &mut ed.studio
+                                && s.trying
+                                && !ed.busy
+                            {
+                                let local = &mut s.work.local;
+                                let len = local.games.len();
+                                if len > 1 {
+                                    local.cursor =
+                                        (local.cursor + if next { 1 } else { len - 1 }) % len;
                                 }
-                            })
-                        }),
+                                s.focus.focus(w, cx);
+                                cx.notify();
+                            }
+                        })),
                 );
             }
         }

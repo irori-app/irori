@@ -138,6 +138,7 @@ pub struct LibraryView {
     density: Density,
     /// The interface preferences, for the background behind the covers.
     widget_home: bool,
+    shelf_toolbar: bool,
     shelf: Option<gpui_kit::AnyView>,
     ui_prefs: UiPrefs,
     /// The latest top row write holds the strong reference until it finishes.
@@ -387,6 +388,7 @@ impl LibraryView {
             suppress_filter_sync: false,
             density: ui.density,
             widget_home: false,
+            shelf_toolbar: false,
             shelf: None,
             ui_prefs: ui.clone(),
             top_write: None,
@@ -1023,6 +1025,12 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &ShowFocus, w, cx| {
                 this.on_show_layout(LibraryLayout::Focus, w, cx)
             }))
+            .on_action(cx.listener(
+                |this, _: &irori_ui::hooks::addons::ToggleShelfToolbar, _, cx| {
+                    this.shelf_toolbar = !this.shelf_toolbar;
+                    cx.notify();
+                },
+            ))
             .on_action(cx.listener(|this, _: &NextLibraryView, w, cx| {
                 this.on_show_layout(layouts::next_layout(this.layout), w, cx)
             }))

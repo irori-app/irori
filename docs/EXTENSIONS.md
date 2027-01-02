@@ -31,6 +31,8 @@ To keep Irori's core workspace fast, auditable, and lean over 5+ years, new opti
 
 ## 2. Unified Declarative Theme and Layout Packs
 
+For user installation steps, Theme Studio workflows, `pack.ts` authoring, and `composition.version: 2` layout examples, see [docs/THEMES.md](THEMES.md) and [docs/THEMES.pt-BR.md](THEMES.pt-BR.md).
+
 Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/theming/appearance.rs`) and Big Picture themes (`crates/ui-bigpicture/src/theme/mod.rs` and `crates/ui-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
 
 ### 2.1 Create your first theme (v2)

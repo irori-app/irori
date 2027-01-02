@@ -1,32 +1,17 @@
 {
+  "version": 1,
+  "rows": 1,
   "desk": {
-    "stage": {
-      "panes": {},
-      "presentation": "minimal",
-      "rail": "native",
-      "entrance": "native",
-      "mask": "native",
-      "shadow": false,
-      "gradient": false,
-      "follow_orbit": false,
-      "links": {},
-      "timing": {}
-    },
+    "stage": {"presentation": "minimal", "mask": "native"},
     "shelf": {
       "format": "square",
       "artwork": "square",
       "recipe": "icons",
-      "effect": "outline",
-      "playback": "inherit",
       "gap": 1,
       "radius": 1,
       "titles": true,
-      "tint": false,
-      "highlights": false,
-      "economy": false
+      "highlights": false
     }
   },
-  "version": 1,
-  "tiles": [],
-  "rows": 1
+  "tiles": []
 }

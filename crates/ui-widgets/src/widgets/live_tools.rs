@@ -15,6 +15,7 @@ fn control(
     id: String,
     icon: I,
     title: SharedString,
+    full: bool,
     cx: &App,
     action: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -25,6 +26,7 @@ fn control(
         .aria_label(title)
         .keyboard_focusable(cx)
         .size(rems(2.))
+        .when(full, |d| d.w_full())
         .items_center()
         .justify_center()
         .rounded_full()
@@ -55,47 +57,61 @@ pub(super) fn music(
     let system = external
         .as_ref()
         .is_some_and(|e| e.playing || ambient.is_none());
-    let compact = style.is_some_and(|s| s.compact_player) && width >= 10.;
+    let compact = style.is_some_and(|s| s.compact_player);
+    let small = compact && width < 18.;
     let mut info = v_flex().flex_1().min_w_0().gap_1();
+    let art_size = rems(if compact { (width * 0.35).min(10.) } else { 3. });
     let mut line = h_flex().items_center().gap_2().min_w_0();
-    let (playing, skip) =
-        if let Some(e) = external.filter(|_| system) {
-            if let Some(art) = irori_ui::models::now_playing_art_img(128, cx) {
-                line = line.child(
-                    art.size(rems(if compact { (width * 0.36).min(8.) } else { 3. }))
-                        .rounded_md()
-                        .object_fit(ObjectFit::Cover),
-                );
-            }
-            info =
-                info.child(div().truncate().text_sm().font_semibold().child(
-                    if e.title.is_empty() {
+    let (playing, skip) = if let Some(e) = external.filter(|_| system) {
+        if let Some(art) = irori_ui::models::now_playing_art_img(128, cx) {
+            line = line.child(art.size(art_size).rounded_md().object_fit(ObjectFit::Cover));
+        } else if compact {
+            line = line.child(
+                h_flex()
+                    .justify_center()
+                    .items_center()
+                    .size(art_size)
+                    .rounded_lg()
+                    .bg(cx.theme().primary.opacity(0.13))
+                    .child(Icon::new(I::Music).large()),
+            );
+        }
+        info = info
+            .child(
+                div()
+                    .truncate()
+                    .text_sm()
+                    .when(compact && !small, |d| d.text_lg())
+                    .font_semibold()
+                    .child(if e.title.is_empty() {
                         e.identity
                     } else {
                         e.title
-                    },
-                ))
-                .child(
+                    }),
+            )
+            .when(!small, |d| {
+                d.child(
                     div()
                         .truncate()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(e.artist),
-                );
-            (e.playing, true)
-        } else if let Some(a) = ambient {
-            info = info.child(div().truncate().child(a.label));
-            (!a.muted, a.can_skip)
-        } else {
-            return (!p.hide_empty).then(|| {
-                h_flex()
-                    .gap_2()
-                    .child(Icon::new(I::Music))
-                    .child(caption(p))
-                    .child(t("addons.widgets.live.missing"))
-                    .into_any_element()
+                )
             });
-        };
+        (e.playing, true)
+    } else if let Some(a) = ambient {
+        info = info.child(div().truncate().child(a.label));
+        (!a.muted, a.can_skip)
+    } else {
+        return (!p.hide_empty).then(|| {
+            h_flex()
+                .gap_2()
+                .child(Icon::new(I::Music))
+                .child(caption(p))
+                .child(t("addons.widgets.live.missing"))
+                .into_any_element()
+        });
+    };
     let play = match (system, playing) {
         (true, true) => I::Pause,
         (true, false) => I::Play,
@@ -134,6 +150,7 @@ pub(super) fn music(
             format!("music-{index}-{n}"),
             icon,
             t(label),
+            compact,
             cx,
             move |_, cx| {
                 let delta = if n == 3 { -5 } else { 5 };
@@ -163,7 +180,7 @@ pub(super) fn music(
     }
     if compact {
         return Some(
-            line.child(info.child(controls.shadow_md()))
+            line.child(info.child(controls.when(!small, |d| d.mt_2()).shadow_md()))
                 .into_any_element(),
         );
     }
@@ -281,6 +298,7 @@ pub(super) fn friend_strip(
             format!("friends-refresh-{i}"),
             if loading { I::Clock } else { I::RefreshCw },
             t("addons.widgets.live.refresh"),
+            false,
             cx,
             move |_, cx| refresh(&owner, cx),
         ));
@@ -315,6 +333,7 @@ pub(super) fn friend_strip(
             format!("friends-open-{i}"),
             I::Users,
             t("addons.widgets.live.title"),
+            false,
             cx,
             move |w, cx| open_friends_dialog(source, w, cx),
         ))

@@ -13,50 +13,40 @@ impl Editor {
         let i = self.selection;
         let mut move_row = row();
         if i > 0 {
-            move_row = move_row.child(button("widget-left", "←", false, Edit::Move(i - 1), cx));
+            move_row = move_row.child(button("widget-left", "←", false, TileEdit::Move(i - 1), cx));
         }
         if i + 1 < self.panel.tiles.len() {
-            move_row = move_row.child(button("widget-right", "→", false, Edit::Move(i + 1), cx));
-        }
-        move_row = move_row
-            .child(button(
-                "widget-duplicate",
-                t("addons.scene.duplicate"),
+            move_row = move_row.child(button(
+                "widget-right",
+                "→",
                 false,
-                Edit::Clone,
-                cx,
-            ))
-            .child(button(
-                "widget-remove",
-                t("library.categories.delete"),
-                false,
-                Edit::Remove,
-                cx,
-            ));
-        let mut sizes = row().child(label(t("settings.pair.width")));
-        for n in 1..=3 {
-            sizes = sizes.child(button(
-                format!("widget-span-{n}"),
-                n.to_string(),
-                tile.span == n,
-                Edit::Span(n),
+                TileEdit::Move(i + 1),
                 cx,
             ));
         }
-        let mut colors = row();
-        for (f, k) in [
-            (Finish::Plain, "library.look.reset"),
-            (Finish::Accent, "addons.widgets.accent"),
-            (Finish::Outline, "settings.addons.layout.border"),
-        ] {
-            colors = colors.child(button(
-                format!("widget-style-{f:?}"),
-                t(k),
-                tile.finish == f,
-                Edit::Finish(f),
-                cx,
-            ));
-        }
+        let move_row = toolbar!(button, move_row, cx;
+            "widget-duplicate" => t("addons.scene.duplicate"), TileEdit::Clone;
+            "widget-remove" => t("library.categories.delete"), TileEdit::Remove;
+        );
+        let sizes = three_sizes(
+            row().child(label(t("settings.pair.width"))),
+            "widget-span",
+            tile.span,
+            TileEdit::Span,
+            cx,
+        );
+        let colors = choice_row(
+            row(),
+            "widget-style",
+            tile.finish,
+            [
+                (Finish::Plain, t("library.look.reset")),
+                (Finish::Accent, t("addons.widgets.accent")),
+                (Finish::Outline, t("settings.addons.layout.border")),
+            ],
+            TileEdit::Finish,
+            cx,
+        );
         let mut parts = row();
         for (j, p) in tile.parts.iter().enumerate() {
             parts = parts.child(button(
@@ -81,7 +71,7 @@ impl Editor {
                 "widget-remove-layer",
                 "−",
                 false,
-                Edit::RemovePart,
+                TileEdit::RemovePart,
                 cx,
             ));
         }
@@ -90,21 +80,9 @@ impl Editor {
         };
         let side = side
             .child(label(caption(active_part)))
-            .when(
-                matches!(
-                    active_part.source,
-                    Source::Resume
-                        | Source::Pin
-                        | Source::Random
-                        | Source::Shelf
-                        | Source::Picture
-                        | Source::Selection
-                        | Source::Rediscover
-                        | Source::Slideshow
-                        | Source::Extension
-                ),
-                |d| d.child(self.image_sources(Some(tile), cx)),
-            )
+            .when(supports_game_image(active_part.source), |d| {
+                d.child(self.image_sources(Some(tile), cx))
+            })
             .child(move_row)
             .child(self.interactions(tile, cx))
             .child(self.special(tile, cx))
@@ -113,7 +91,7 @@ impl Editor {
             .child(parts)
             .child(label(t("library.edit.field.title")))
             .child(Input::new(&self.name));
-        self.part_controls(side, &tile.parts[self.layer], cx)
+        self.part_controls(side, active_part, cx)
     }
     fn part_controls(&self, mut side: Div, p: &Part, cx: &Context<Self>) -> Div {
         if matches!(
@@ -150,7 +128,7 @@ impl Editor {
                     format!("widget-filter-{f:?}"),
                     t(key),
                     p.filter == f,
-                    Edit::Filter(f),
+                    TileEdit::Filter(f),
                     cx,
                 ));
             }
@@ -220,7 +198,7 @@ impl Editor {
                     format!("widget-value-{n}"),
                     title,
                     p.value == v,
-                    Edit::Value(v),
+                    TileEdit::Value(v),
                     cx,
                 ));
             }
@@ -231,7 +209,7 @@ impl Editor {
                 "widget-hide",
                 t("addons.widgets.hide"),
                 p.hide_empty,
-                Edit::Hide,
+                TileEdit::Hide,
                 cx,
             ));
         }

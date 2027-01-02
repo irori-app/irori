@@ -3,12 +3,7 @@ use super::*;
 use gpui_kit::{Pixels, linear_color_stop, linear_gradient};
 impl Deck {
     pub(super) fn social_index(&self) -> Option<usize> {
-        if !self.panel.desk.shelf.console?.social_header {
-            return None;
-        }
-        self.panel.tiles.iter().position(|t| {
-            plan::visible_widget(t) && t.parts.len() == 1 && t.parts[0].source == Source::Friends
-        })
+        plan::social_index(&self.panel)
     }
     pub(super) fn social(&self, cx: &mut App) -> Option<Div> {
         let i = self.social_index()?;
@@ -55,13 +50,13 @@ pub(super) fn finish(
     frame.child(tile)
 }
 pub(super) fn dots(cx: &App) -> impl IntoElement {
-    let tint = cx.theme().foreground.opacity(0.08);
+    let tint = cx.theme().foreground.opacity(0.12);
     gpui_kit::canvas(
         |_, _, _| {},
         move |bounds, _, w, _| {
             use gpui_kit::{Bounds, fill, point, size};
             let step = w.rem_size() * 1.12;
-            let r = step * 0.065;
+            let r = step * 0.085;
             for y in 0..(bounds.size.height / step).min(96.) as usize {
                 for x in 0..(bounds.size.width / step).min(192.) as usize {
                     let origin =

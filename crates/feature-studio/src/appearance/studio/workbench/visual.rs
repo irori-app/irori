@@ -145,36 +145,20 @@ fn format(index: usize, column: usize, wide: bool, b: &OptionButton, cx: &App) -
                 .size_full(),
         );
     let art = h_flex().justify_center().h(rems(2.6)).w_full().child(ratio);
-    v_flex()
-        .relative()
-        .flex_1()
-        .min_w_0()
-        .h(rems(4.5))
-        .gap_1()
-        .items_center()
-        .justify_center()
-        .child(art)
-        .child(
-            div()
-                .max_w_full()
-                .truncate()
-                .text_xs()
-                .child(b.label.clone()),
+    labeled_tile(art, b, 4.5).relative().when(b.active, |el| {
+        el.child(
+            h_flex()
+                .absolute()
+                .top_0()
+                .right_0()
+                .size(rems(0.95))
+                .rounded_full()
+                .justify_center()
+                .bg(cx.theme().primary)
+                .text_color(cx.theme().primary_foreground)
+                .child(Icon::new(I::Check).xsmall()),
         )
-        .when(b.active, |el| {
-            el.child(
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .size(rems(0.95))
-                    .rounded_full()
-                    .justify_center()
-                    .bg(cx.theme().primary)
-                    .text_color(cx.theme().primary_foreground)
-                    .child(Icon::new(I::Check).xsmall()),
-            )
-        })
+    })
 }
 
 fn alignment(col: usize, b: &OptionButton, cx: &App) -> Div {
@@ -202,14 +186,18 @@ fn alignment(col: usize, b: &OptionButton, cx: &App) -> Div {
                         .bg(ink)
                 }),
         );
+    labeled_tile(group, b, 2.85)
+}
+
+fn labeled_tile(art: Div, b: &OptionButton, height: f32) -> Div {
     v_flex()
         .flex_1()
         .min_w_0()
-        .h(rems(2.85))
+        .h(rems(height))
         .gap_1()
         .justify_center()
         .items_center()
-        .child(group)
+        .child(art)
         .child(
             div()
                 .max_w_full()

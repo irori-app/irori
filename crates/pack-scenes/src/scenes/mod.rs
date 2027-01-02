@@ -30,21 +30,17 @@ pub const MAX_DEPTH: usize = 6;
 pub const MAX_NODES: usize = 64;
 pub const MAX_LAYERS: usize = 3;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Conditions {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub below_rem: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_rem: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub media: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub installed: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub achievements: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<bool>,
+sparse_fields! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    Conditions {
+        below_rem: u16,
+        from_rem: u16,
+        media: bool,
+        installed: bool,
+        achievements: bool,
+        provider: bool,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -94,60 +90,78 @@ impl Conditions {
     }
 }
 
-/// A list is always one virtualized host role regardless of its item count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Row,
-    Column,
-    Grid,
-    Stack,
-    Layer,
-    Instance,
-    Banner,
-    Cover,
-    Title,
-    Logo,
-    Actions,
-    Information,
-    Media,
-    Achievements,
-    Extensions,
-    Hero,
-    ContinuePlaying,
-    Installed,
-    Collections,
-    Cards,
-    Filters,
-    Badges,
-    Links,
-    Shortcuts,
-    Groups,
-    Rows,
-    Notice,
-    Artwork,
-    Widget,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BlockRole {
+    Container,
+    Decoration,
+    Static,
+    Interactive,
+}
+
+// Every new kind needs an explicit focus policy as well as a stable block ID.
+// IDs use kebab-case; the kind in serialized documents uses snake_case.
+macro_rules! kinds {
+    ($($kind:ident: $id:literal => $role:ident,)+) => {
+        /// A list is always one virtualized host role regardless of its item count.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Kind { $($kind,)+ }
+
+        impl Kind {
+            pub fn id(self) -> &'static str {
+                match self { $(Self::$kind => $id,)+ }
+            }
+
+            fn role(self) -> BlockRole {
+                match self { $(Self::$kind => BlockRole::$role,)+ }
+            }
+        }
+    };
+}
+
+kinds! {
+    Row: "row" => Container,
+    Column: "column" => Container,
+    Grid: "grid" => Container,
+    Stack: "stack" => Container,
+    Layer: "layer" => Decoration,
+    Instance: "instance" => Interactive,
+    Banner: "banner" => Decoration,
+    Cover: "cover" => Static,
+    Title: "title" => Static,
+    Logo: "logo" => Decoration,
+    Actions: "actions" => Interactive,
+    Information: "information" => Interactive,
+    Media: "media" => Interactive,
+    Achievements: "achievements" => Interactive,
+    Extensions: "extensions" => Interactive,
+    Hero: "hero" => Interactive,
+    ContinuePlaying: "continue-playing" => Interactive,
+    Installed: "installed" => Interactive,
+    Collections: "collections" => Interactive,
+    Cards: "cards" => Interactive,
+    Filters: "filters" => Interactive,
+    Badges: "badges" => Static,
+    Links: "links" => Interactive,
+    Shortcuts: "shortcuts" => Interactive,
+    Groups: "groups" => Interactive,
+    Rows: "rows" => Interactive,
+    Notice: "notice" => Static,
+    Artwork: "artwork" => Decoration,
+    Widget: "widget" => Interactive,
 }
 
 impl Kind {
     pub fn container(self) -> bool {
-        matches!(self, Self::Row | Self::Column | Self::Grid | Self::Stack)
+        self.role() == BlockRole::Container
     }
 
     pub fn decoration(self) -> bool {
-        matches!(
-            self,
-            Self::Layer | Self::Banner | Self::Logo | Self::Artwork
-        )
+        self.role() == BlockRole::Decoration
     }
 
     pub fn interactive(self) -> bool {
-        !self.container()
-            && !self.decoration()
-            && !matches!(
-                self,
-                Self::Title | Self::Notice | Self::Badges | Self::Cover
-            )
+        self.role() == BlockRole::Interactive
     }
 }
 
@@ -233,145 +247,52 @@ pub enum Badge {
     Achievements,
 }
 
-/// All dimensions except percentages, grid count, sort order and aspect are in rem.
-/// An absent override means inherit. Explicit false/zero can restore a base value.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Style {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hidden: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order: Option<i8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub align: Option<Anchor>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub gap: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub inset: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub width_percent: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub min_width: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_width: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub height: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub aspect: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub columns: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stack_below_rem: Option<u16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub x_percent: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub y_percent: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pivot_x: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pivot_y: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub offset_x: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub offset_y: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shift_x: Option<i8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shift_y: Option<i8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub span: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub grid_row: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub grid_column: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_span: Option<u8>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cell_min: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pin_banner: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub badge: Option<Badge>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tone: Option<Tone>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rounding: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stroke: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title_links: Option<TitleLinks>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dock: Option<Dock>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spotlight: Option<Spotlight>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub art: Option<Art>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub widget: Option<Widget>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub deck: Option<Deck>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub region: Option<Region>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub picture: Option<Picture>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub legend: Option<Legend>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mirror: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub search_first: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub separate: Option<bool>,
-}
-
-impl Style {
-    pub fn overlay(self, next: Self) -> Self {
-        Self {
-            hidden: next.hidden.or(self.hidden),
-            order: next.order.or(self.order),
-            align: next.align.or(self.align),
-            gap: next.gap.or(self.gap),
-            inset: next.inset.or(self.inset),
-            width_percent: next.width_percent.or(self.width_percent),
-            min_width: next.min_width.or(self.min_width),
-            max_width: next.max_width.or(self.max_width),
-            height: next.height.or(self.height),
-            aspect: next.aspect.or(self.aspect),
-            columns: next.columns.or(self.columns),
-            stack_below_rem: next.stack_below_rem.or(self.stack_below_rem),
-            x_percent: next.x_percent.or(self.x_percent),
-            y_percent: next.y_percent.or(self.y_percent),
-            pivot_x: next.pivot_x.or(self.pivot_x),
-            pivot_y: next.pivot_y.or(self.pivot_y),
-            offset_x: next.offset_x.or(self.offset_x),
-            offset_y: next.offset_y.or(self.offset_y),
-            shift_x: next.shift_x.or(self.shift_x),
-            shift_y: next.shift_y.or(self.shift_y),
-            span: next.span.or(self.span),
-            grid_row: next.grid_row.or(self.grid_row),
-            grid_column: next.grid_column.or(self.grid_column),
-            row_span: next.row_span.or(self.row_span),
-
-            cell_min: next.cell_min.or(self.cell_min),
-            pin_banner: next.pin_banner.or(self.pin_banner),
-            badge: next.badge.or(self.badge),
-            tone: next.tone.or(self.tone),
-            rounding: next.rounding.or(self.rounding),
-            stroke: next.stroke.or(self.stroke),
-            title_links: next.title_links.or(self.title_links),
-            dock: next.dock.or(self.dock),
-            spotlight: next.spotlight.or(self.spotlight),
-            art: next.art.or(self.art),
-            widget: next.widget.or(self.widget),
-            deck: next.deck.or(self.deck),
-            region: next.region.or(self.region),
-            picture: next.picture.or(self.picture),
-            legend: next.legend.or(self.legend),
-            mirror: next.mirror.or(self.mirror),
-            search_first: next.search_first.or(self.search_first),
-            separate: next.separate.or(self.separate),
-        }
+sparse_overlay! {
+    /// All dimensions except percentages, grid count, sort order and aspect are in rem.
+    /// An absent override means inherit. Explicit false/zero can restore a base value.
+    Style {
+        hidden: bool,
+        order: i8,
+        align: Anchor,
+        gap: f32,
+        inset: f32,
+        width_percent: u8,
+        min_width: f32,
+        max_width: f32,
+        height: f32,
+        aspect: f32,
+        columns: u8,
+        stack_below_rem: u16,
+        x_percent: u8,
+        y_percent: u8,
+        pivot_x: u8,
+        pivot_y: u8,
+        offset_x: f32,
+        offset_y: f32,
+        shift_x: i8,
+        shift_y: i8,
+        span: u8,
+        grid_row: u8,
+        grid_column: u8,
+        row_span: u8,
+        cell_min: f32,
+        pin_banner: bool,
+        badge: Badge,
+        tone: Tone,
+        rounding: u8,
+        stroke: u8,
+        title_links: TitleLinks,
+        dock: Dock,
+        spotlight: Spotlight,
+        art: Art,
+        widget: Widget,
+        deck: Deck,
+        region: Region,
+        picture: Picture,
+        legend: Legend,
+        mirror: bool,
+        search_first: bool,
+        separate: bool,
     }
 }
 

@@ -82,7 +82,6 @@ struct Panels {
 impl Sheet {
     fn legacy_workspace(&self, s: &State, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let ws = &s.work;
-        let owner = cx.entity();
         v_flex()
             .w_full()
             .gap_2()
@@ -93,9 +92,9 @@ impl Sheet {
                         format!("{} · PgUp", t("addons.scene.layers")).into(),
                         false,
                     )
-                    .on_press(move |_, w, cx| {
-                        owner.update(cx, |ed, cx| ed.invoke(Action::Legacy, w, cx))
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        ed.invoke(Action::Legacy, w, cx)
+                    })),
                 )
             })
             .child(self.arrange(s, w, cx))

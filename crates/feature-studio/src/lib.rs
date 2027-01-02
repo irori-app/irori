@@ -11,6 +11,16 @@
 use std::sync::Arc;
 
 use gpui_kit::App;
+use irori_ui::state::complete_in as complete;
+
+// Plain actions omit the active state. Toggles retain their selected styling.
+macro_rules! toolbar {
+    ($button:ident, $group:expr, $cx:expr; $($id:literal => $label:expr, $edit:expr $(, $on:expr)?;)+) => {
+        $group$(.child($button($id, $label, toolbar!(@active $($on)?), $edit, $cx)))+
+    };
+    (@active) => { false };
+    (@active $on:expr) => { $on };
+}
 
 pub mod appearance;
 mod i18n;
@@ -38,6 +48,71 @@ pub(crate) mod host {
         Models, art, backend, components, gamepad, hooks, i18n, models, motion, native, pack_theme,
         run, state, style, theme, theme_registry, toast, tooltip,
     };
+}
+
+enum Chip {
+    Widget,
+    Composition,
+}
+
+/// Preserve each editor's density while sharing focus, hit box and hover behavior.
+fn chip(
+    id: gpui_kit::SharedString,
+    label: gpui_kit::SharedString,
+    on: bool,
+    style: Chip,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    use gpui_kit::{
+        InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+        component::ActiveTheme as _, div, rems,
+    };
+    use host::style::KeyboardFocusable as _;
+    let accent = cx.theme().primary;
+    let base = div()
+        .id(id.clone())
+        .debug_selector(move || id.clone().into())
+        .keyboard_focusable(cx)
+        .aria_label(label.clone())
+        .cursor_pointer()
+        .role(gpui_kit::Role::Button)
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w_0()
+        .max_w_full()
+        .px_2()
+        .border_1()
+        .hover(move |s| s.bg(accent.opacity(0.22)));
+    let text = div().min_w_0().truncate().child(label);
+    let dim = cx.theme().foreground;
+    match style {
+        Chip::Widget => base
+            .min_h(rems(2.))
+            .rounded_lg()
+            .border_color(if on {
+                accent.opacity(0.8)
+            } else {
+                cx.theme().border.opacity(0.6)
+            })
+            .bg(if on {
+                accent.opacity(0.16)
+            } else {
+                dim.opacity(0.055)
+            })
+            .child(text.text_sm()),
+        Chip::Composition => base
+            .min_h(rems(1.85))
+            .rounded_md()
+            .border_color(accent.opacity(if on { 0.6 } else { 0. }))
+            .bg(if on {
+                accent.opacity(0.15)
+            } else {
+                dim.opacity(0.045)
+            })
+            .text_sm()
+            .child(text),
+    }
 }
 
 /// Register Theme Studio translations and install [`irori_ui::hooks::studio::StudioHooks`].

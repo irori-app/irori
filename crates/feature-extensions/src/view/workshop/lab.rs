@@ -166,7 +166,7 @@ impl Studio {
             cx.notify();
             return;
         }
-        let rx = cx.prompt_for_paths(PathPromptOptions {
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,

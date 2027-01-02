@@ -33,7 +33,7 @@ impl Deck {
                         .shadow_sm()
                 })
                 .when(console.is_some(), |d| {
-                    d.py_2().text_xl().font_bold().shadow_md()
+                    d.py_3().text_2xl().font_bold().shadow_md()
                 })
                 .child(title),
         )
@@ -126,6 +126,9 @@ impl Deck {
                 .child(btn("›".into(), false, Next))
         }
         if !self.editing {
+            if console.is_some_and(|s| s.immersive) {
+                d = d.child(btn(t("library.toolbar.filters"), false, Toolbar));
+            }
             if !crate::host::models::viewer_mode(cx) {
                 d = d.child(btn(t("settings.common.edit"), false, Edit))
             }
@@ -247,13 +250,21 @@ impl Deck {
             .left(rems(step * x as f32))
             .w(rems(width))
             .h(rems(height));
-        if reserved && !self.editing {
+        if (reserved || c.kind == Kind::Empty) && !self.editing {
             return base
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(cx.theme().muted_foreground)
-                .child("▪")
+                .child(
+                    div()
+                        .rounded_full()
+                        .size_5()
+                        .shadow_md()
+                        .bg(cx.theme().background)
+                        .border_2()
+                        .border_color(cx.theme().secondary),
+                )
                 .into_any_element();
         }
         let stage = self.panel.desk.stage.as_deref();
@@ -422,7 +433,7 @@ impl Render for Deck {
         }
         let console = self.panel.desk.shelf.console;
         let gap = if console.is_some() {
-            (self.area.1 * 0.048).clamp(0.65, 2.4)
+            (self.area.1 * (0.018 + f32::from(self.panel.desk.shelf.gap) * 0.01)).clamp(0.65, 2.4)
         } else {
             0.25 + f32::from(self.panel.desk.shelf.gap) * 0.16
         };
@@ -458,10 +469,9 @@ impl Render for Deck {
                 if let Some(v) = view.upgrade()
                     && v.read(cx).area != area
                 {
-                    v.update(cx, |s, cx| {
-                        s.area = area;
-                        cx.notify()
-                    })
+                    v.update(cx, |s, _| s.area = area);
+                    // Prepaint has already laid out the cards at the old size.
+                    w.request_animation_frame();
                 }
             },
             |_, _, _, _| {},
@@ -473,7 +483,7 @@ impl Render for Deck {
             .id("library-shelf")
             .relative()
             .when(console.is_some_and(|s| s.dots), |d| {
-                d.bg(cx.theme().secondary).child(console::dots(cx))
+                d.bg(cx.theme().secondary).pt_3().child(console::dots(cx))
             })
             .when(!self.preview, |d| {
                 d.track_focus(&self.focus)

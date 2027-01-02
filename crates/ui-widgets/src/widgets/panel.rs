@@ -774,7 +774,7 @@ pub(super) fn embedded(
             state,
             game,
             radius,
-            skin_desk.shelf.console.is_some_and(|s| s.resume_icon),
+            width >= 18. && skin_desk.shelf.console.is_some_and(|s| s.resume_icon),
             cx,
         )
     {

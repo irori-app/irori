@@ -226,19 +226,16 @@ impl Sheet {
         let mut tabs = h_flex().gap_1().flex_wrap();
         tabs = tabs.child(muted(cx, t("settings.group.game_page")));
         let list = rows(d);
-        let owner = cx.entity();
         tabs = tabs.child(
             button("arrange-preview", t("addons.studio.inspector"), s.inspector)
                 .off(self.busy || list.is_empty())
-                .on_press(move |_, w, cx| {
-                    owner.update(cx, |ed, cx| {
-                        if let Some(s) = &mut ed.studio {
-                            s.inspector = !s.inspector;
-                            s.focus.focus(w, cx);
-                            cx.notify();
-                        }
-                    })
-                }),
+                .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                    if let Some(s) = &mut ed.studio {
+                        s.inspector = !s.inspector;
+                        s.focus.focus(w, cx);
+                        cx.notify();
+                    }
+                })),
         );
         let mut presets = h_flex().gap_1().flex_wrap();
         for (id, label, edit) in [
@@ -273,12 +270,9 @@ impl Sheet {
                 Edit::Template(preset) => inspector::preset_matches(preset, d, &s.pages),
                 _ => false,
             };
-            let v = cx.entity();
-            presets = presets.child(
-                button(id, t(label), selected)
-                    .off(self.busy)
-                    .on_press(move |_, w, cx| v.update(cx, |ed, cx| ed.region(edit, w, cx))),
-            );
+            presets = presets.child(button(id, t(label), selected).off(self.busy).on_press(
+                on_sheet(cx.entity(), move |ed, w, cx| ed.region(edit, w, cx)),
+            ));
         }
         let mut body = v_flex().gap_2().w_full().child(tabs).child(presets);
         if s.inspector && !list.is_empty() {
@@ -352,7 +346,6 @@ impl Sheet {
                 ),
             ] {
                 let id = format!("arrange-{tag}-{i}");
-                let v = cx.entity();
                 let mut btn = CapsuleBtn::new(
                     ElementId::Name(id.clone().into()),
                     CapsuleBtnVariant::Outline,
@@ -368,7 +361,9 @@ impl Sheet {
                     btn.debug(id)
                         .tip_a11y(format!("{label} · {}", t(title)).into())
                         .off(self.busy || off)
-                        .on_press(move |_, w, cx| v.update(cx, |ed, cx| ed.region(edit, w, cx))),
+                        .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                            ed.region(edit, w, cx)
+                        })),
                 );
             }
             body = body.child(line);

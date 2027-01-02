@@ -162,3 +162,76 @@ fn enforces_v2_depth_and_layer_caps() {
         serde_json::from_value(json!({ "version": 2, "root": nested })).unwrap();
     assert!(too_deep.compile(Template::Library).is_err());
 }
+
+#[test]
+fn missing_game_and_expression_boundaries() {
+    let ctx = EvalContext::default();
+    assert_eq!(
+        ctx.resolve(&FieldRef::GameIsInstalled),
+        BoundValue::Bool(false)
+    );
+    assert_eq!(ctx.resolve(&FieldRef::GameTitle), BoundValue::Null);
+    let expr = Expr::parse(r#"-2.5 <= -2 && 3 >= 1 && "A\"B" == 'A"B' && !game.has_logo"#).unwrap();
+    assert!(expr.eval_bool(&ctx));
+    for invalid in [
+        "game.title = 'x'",
+        "'unfinished\\",
+        "-",
+        "1.2.3",
+        "true & false",
+        "true | false",
+    ] {
+        assert!(Expr::parse(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn sparse_nodes_keep_wire_values_and_reject_unknown_fields() {
+    let raw = json!({
+        "id":"hero", "kind":"title", "z_index":0,
+        "inset":{"left_rem":0.0}, "primary_only":false,
+        "variants":[{"focused":false,"opacity":0.0}],
+        "focus_neighbors":{"up":"hero"}
+    });
+    let node: NodeV2 = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(serde_json::to_value(node).unwrap(), raw);
+    for invalid in [
+        json!({"kind":"title"}),
+        json!({"id":"hero"}),
+        json!({"id":"hero","kind":"title","future":false}),
+        json!({"id":"hero","kind":"title","variants":[{"future":true}]}),
+    ] {
+        assert!(serde_json::from_value::<NodeV2>(invalid).is_err());
+    }
+}
+
+#[test]
+fn compiler_counts_nodes_and_rejects_duplicate_or_excess_ids() {
+    let children: Vec<_> = (1..MAX_NODES_V2)
+        .map(|i| json!({"id":format!("item-{i}"),"kind":"spacer"}))
+        .collect();
+    let mut doc: CompositionV2 = serde_json::from_value(json!({
+        "version":2, "root":{"id":"root","kind":"column","children":children}
+    }))
+    .unwrap();
+    assert_eq!(
+        doc.compile(Template::Library).unwrap().node_count,
+        MAX_NODES_V2
+    );
+    let next: NodeV2 = serde_json::from_value(json!({"id":"extra","kind":"title"})).unwrap();
+    doc.root.children.push(next);
+    assert!(
+        doc.compile(Template::Library)
+            .unwrap_err()
+            .to_string()
+            .contains("exceeds")
+    );
+    doc.root.children.pop();
+    doc.root.id = "item-1".into();
+    assert!(
+        doc.compile(Template::Library)
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate")
+    );
+}

@@ -114,30 +114,19 @@ pub(super) fn render_artwork(compiled: &CompiledNodeV2, ctx: &RenderCtx<'_>, cx:
 
 fn render_vignette(mask: GradientMask, cx: &App) -> Div {
     let bg = cx.theme().background;
-    match mask {
-        GradientMask::None => div(),
-        GradientMask::BottomHeavy => div().absolute().inset_0().bg(gpui_kit::linear_gradient(
-            180.0,
-            gpui_kit::linear_color_stop(bg.opacity(0.05), 0.0),
-            gpui_kit::linear_color_stop(bg.opacity(0.92), 1.0),
-        )),
-        GradientMask::TopHeavy => div().absolute().inset_0().bg(gpui_kit::linear_gradient(
-            0.0,
-            gpui_kit::linear_color_stop(bg.opacity(0.05), 0.0),
-            gpui_kit::linear_color_stop(bg.opacity(0.9), 1.0),
-        )),
-        GradientMask::LeftHeavy => div().absolute().inset_0().bg(gpui_kit::linear_gradient(
-            270.0,
-            gpui_kit::linear_color_stop(bg.opacity(0.05), 0.0),
-            gpui_kit::linear_color_stop(bg.opacity(0.88), 1.0),
-        )),
-        GradientMask::RightHeavy => div().absolute().inset_0().bg(gpui_kit::linear_gradient(
-            90.0,
-            gpui_kit::linear_color_stop(bg.opacity(0.05), 0.0),
-            gpui_kit::linear_color_stop(bg.opacity(0.88), 1.0),
-        )),
-        GradientMask::RadialVignette => div().absolute().inset_0().bg(bg.opacity(0.35)),
-    }
+    let (angle, opacity) = match mask {
+        GradientMask::None => return div(),
+        GradientMask::RadialVignette => return div().absolute().inset_0().bg(bg.opacity(0.35)),
+        GradientMask::BottomHeavy => (180.0, 0.92),
+        GradientMask::TopHeavy => (0.0, 0.9),
+        GradientMask::LeftHeavy => (270.0, 0.88),
+        GradientMask::RightHeavy => (90.0, 0.88),
+    };
+    div().absolute().inset_0().bg(gpui_kit::linear_gradient(
+        angle,
+        gpui_kit::linear_color_stop(bg.opacity(0.05), 0.0),
+        gpui_kit::linear_color_stop(bg.opacity(opacity), 1.0),
+    ))
 }
 
 pub(super) fn render_logo(ctx: &RenderCtx<'_>, cx: &mut App) -> Div {

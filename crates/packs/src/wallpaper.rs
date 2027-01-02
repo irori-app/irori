@@ -228,12 +228,9 @@ pub(crate) fn requirement(m: &crate::PackManifest, key: &str) -> Option<bool> {
 pub(crate) fn diagnose(m: &crate::PackManifest, out: &mut Vec<crate::PackDiagnostic>) {
     for (key, ok) in FEATURES.into_iter().zip(fields(m)) {
         if ok == Some(false) {
-            out.push(crate::PackDiagnostic{
-                field_path:key.into(),code:"media.unsupported".into(),
-                severity:crate::DiagnosticSeverity::Warning,
-                message:format!("Unsupported value for {key}. Check the media ranges and fit modes in EXTENSIONS.md."),
-                contrast:None,fix:None
-            });
+            out.push(crate::PackDiagnostic::warning("media.unsupported", key,
+                format!("Unsupported value for {key}. Check the media ranges and fit modes in EXTENSIONS.md."),
+            ));
         }
     }
 }

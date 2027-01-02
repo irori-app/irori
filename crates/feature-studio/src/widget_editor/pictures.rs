@@ -5,6 +5,21 @@ use gpui_kit::component::{Icon, Sizable as _};
 
 use crate::host::components::GameCover;
 
+pub(super) fn supports_game_image(source: Source) -> bool {
+    matches!(
+        source,
+        Source::Resume
+            | Source::Pin
+            | Source::Random
+            | Source::Shelf
+            | Source::Picture
+            | Source::Selection
+            | Source::Rediscover
+            | Source::Slideshow
+            | Source::Extension
+    )
+}
+
 const SOURCES: [(GameImage, &str, I); 7] = [
     (GameImage::Icon, "addons.studio.game_icon", I::Gamepad2),
     (GameImage::Cover, "library.edit.slot.cover", I::Image),

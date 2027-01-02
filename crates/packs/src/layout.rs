@@ -1,6 +1,6 @@
 //! Optional desktop geometry. Legacy layout aliases and v2 keys share one
 //! precedence rule. No seed, window or asset discovery required.
-use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, manifest::DesktopPackConfig};
+use crate::{PackDiagnostic, PackManifest, manifest::DesktopPackConfig};
 use anyhow::{Result, ensure};
 use irori_settings_schema::settings::{Density, PackLayoutPrefs};
 
@@ -143,35 +143,22 @@ impl DesktopLayout {
         }
     }
 
-    pub fn permitted(mut self, follow: PackLayoutPrefs) -> Self {
-        if !follow.overlay_style {
-            self.overlay = None;
+    pub fn permitted(self, follow: PackLayoutPrefs) -> Self {
+        Self {
+            overlay: self.overlay.filter(|_| follow.overlay_style),
+            transitions: self.transitions.filter(|_| follow.transitions),
+            game_page: self.game_page.filter(|_| follow.game_page),
+            typography: self.typography.filter(|_| follow.typography),
+            surfaces: if follow.surfaces {
+                self.surfaces
+            } else {
+                SurfaceHints::default()
+            },
+            density: self.density.filter(|_| follow.density),
+            sidebar_rem: self.sidebar_rem.filter(|_| follow.sidebar),
+            radius: self.radius.filter(|_| follow.radius),
+            lift: self.lift.filter(|_| follow.lift),
         }
-        if !follow.transitions {
-            self.transitions = None;
-        }
-        if !follow.game_page {
-            self.game_page = None;
-        }
-        if !follow.typography {
-            self.typography = None;
-        }
-        if !follow.surfaces {
-            self.surfaces = SurfaceHints::default();
-        }
-        if !follow.density {
-            self.density = None;
-        }
-        if !follow.sidebar {
-            self.sidebar_rem = None;
-        }
-        if !follow.radius {
-            self.radius = None;
-        }
-        if !follow.lift {
-            self.lift = None;
-        }
-        self
     }
 
     fn requested(self, d: &DesktopPackConfig) -> [bool; 4] {
@@ -192,72 +179,45 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
         anyhow::bail!("requires_features must be a list of keys")
     };
     ensure!(features.len() <= 64, "too many required features");
-    let supported = m
-        .desktop
-        .as_ref()
-        .map(|d| DesktopLayout::from_config(d).requested(d))
-        .unwrap_or_default();
+    let desktop = m.desktop.as_ref();
+    let screen = m.bigpicture.as_ref();
+    let resolved = desktop.map(DesktopLayout::from_config).unwrap_or_default();
+    let supported = desktop.map(|d| resolved.requested(d)).unwrap_or_default();
+    let font = |raw: Option<&String>| raw.is_some_and(|f| !f.trim().is_empty());
+    let highlight = |seed: Option<&crate::ThemeSeed>| {
+        seed.and_then(|s| s.highlight.as_deref())
+            .is_some_and(|c| crate::parse_hex_rgb(c).is_ok())
+    };
+    let screen_seed = screen.and_then(|bp| bp.seed.as_ref());
     for (index, feature) in features.iter().enumerate() {
         let Some(key) = feature.as_str() else {
             anyhow::bail!("requires_features[{index}] must be a key")
         };
-        let Some(valid) =
-            FEATURES
+        let valid = match key {
+            "desktop.overlay" => Some(resolved.overlay.is_some()),
+            "desktop.transitions" => Some(resolved.transitions.is_some()),
+            "desktop.game_page" => Some(resolved.game_page.is_some()),
+            "options" => Some(m.options.is_some()),
+            "desktop.font" => Some(font(desktop.and_then(|d| d.font.as_ref()))),
+            "bigpicture.font" => Some(font(screen.and_then(|bp| bp.font.as_ref()))),
+            "seed.highlight" => Some(highlight(m.seed.as_ref())),
+            "bigpicture.seed.highlight" => Some(highlight(screen_seed)),
+            "bigpicture.seed" => Some(screen_seed.is_some()),
+            _ => FEATURES
                 .iter()
                 .position(|&s| s == key)
                 .map(|i| supported[i])
-                .or_else(|| match key {
-                    "desktop.overlay" => Some(m.desktop.as_ref().is_some_and(|d| {
-                        crate::drawer::Overlay::read(d).is_ok_and(|v| v.is_some())
-                    })),
-                    "desktop.transitions" => Some(m.desktop.as_ref().is_some_and(|d| {
-                        crate::drawer::Transitions::read(d).is_ok_and(|v| v.is_some())
-                    })),
-                    "desktop.game_page" => {
-                        Some(m.desktop.as_ref().is_some_and(|d| {
-                            crate::regions::Page::read(d).is_ok_and(|v| v.is_some())
-                        }))
-                    }
-                    "options" => Some(m.options.is_some()),
-                    "desktop.font" => Some(
-                        m.desktop
-                            .as_ref()
-                            .and_then(|d| d.font.as_ref())
-                            .is_some_and(|f| !f.trim().is_empty()),
-                    ),
-                    "seed.highlight" | "bigpicture.seed.highlight" => {
-                        let seed = if key == "seed.highlight" {
-                            m.seed.as_ref()
-                        } else {
-                            m.bigpicture.as_ref().and_then(|bp| bp.seed.as_ref())
-                        };
-                        Some(
-                            seed.and_then(|s| s.highlight.as_deref())
-                                .is_some_and(|color| crate::parse_hex_rgb(color).is_ok()),
-                        )
-                    }
-                    "bigpicture.seed" => {
-                        Some(m.bigpicture.as_ref().is_some_and(|bp| bp.seed.is_some()))
-                    }
-                    "bigpicture.font" => Some(
-                        m.bigpicture
-                            .as_ref()
-                            .and_then(|d| d.font.as_ref())
-                            .is_some_and(|f| !f.trim().is_empty()),
-                    ),
-                    _ => None,
-                })
                 .or_else(|| crate::scenes::requirement(m, key))
                 .or_else(|| crate::home::requirement(m, key))
                 .or_else(|| crate::wallpaper::requirement(m, key))
                 .or_else(|| {
-                    SURFACES.iter().position(|&f| f == key).map(|i| {
-                        m.desktop
-                            .as_ref()
-                            .is_some_and(|d| surface_fields(d)[i] == Some(true))
-                    })
-                })
-        else {
+                    SURFACES
+                        .iter()
+                        .position(|&f| f == key)
+                        .map(|i| desktop.is_some_and(|d| surface_fields(d)[i] == Some(true)))
+                }),
+        };
+        let Some(valid) = valid else {
             anyhow::bail!(
                 "requires_features[{index}]: {key} is unsupported. Use a compatible Irori release or remove the requirement if optional"
             )
@@ -277,14 +237,11 @@ pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
     crate::regions::diagnose(d, out);
     for (key, ok) in SURFACES.into_iter().zip(surface_fields(d)) {
         if ok == Some(false) {
-            out.push(PackDiagnostic {
-                severity: DiagnosticSeverity::Warning,
-                code: "desktop.surface".into(),
-                field_path: key.into(),
-                message: format!("{key}: use a value in the documented range or a valid hex tint"),
-                contrast: None,
-                fix: None,
-            });
+            out.push(PackDiagnostic::warning(
+                "desktop.surface",
+                key,
+                format!("{key}: use a value in the documented range or a valid hex tint"),
+            ));
         }
     }
     let resolved = DesktopLayout::from_config(d);
@@ -309,14 +266,11 @@ pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
     ];
     for (key, (warn, reason)) in FEATURES.iter().zip(invalid) {
         if warn {
-            out.push(PackDiagnostic {
-                severity: DiagnosticSeverity::Warning,
-                code: "desktop.layout".into(),
-                field_path: (*key).into(),
-                message: format!("{key}: {reason}"),
-                contrast: None,
-                fix: None,
-            });
+            out.push(PackDiagnostic::warning(
+                "desktop.layout",
+                key,
+                format!("{key}: {reason}"),
+            ));
         }
     }
 }

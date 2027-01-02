@@ -52,42 +52,6 @@ pub fn block(kind: Kind) -> Node {
     node
 }
 
-impl Kind {
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Row => "row",
-            Self::Column => "column",
-            Self::Grid => "grid",
-            Self::Stack => "stack",
-            Self::Layer => "layer",
-            Self::Instance => "instance",
-            Self::Banner => "banner",
-            Self::Cover => "cover",
-            Self::Title => "title",
-            Self::Logo => "logo",
-            Self::Actions => "actions",
-            Self::Information => "information",
-            Self::Media => "media",
-            Self::Achievements => "achievements",
-            Self::Widget => "widget",
-            Self::Extensions => "extensions",
-            Self::Hero => "hero",
-            Self::ContinuePlaying => "continue-playing",
-            Self::Installed => "installed",
-            Self::Collections => "collections",
-            Self::Cards => "cards",
-            Self::Filters => "filters",
-            Self::Badges => "badges",
-            Self::Links => "links",
-            Self::Shortcuts => "shortcuts",
-            Self::Groups => "groups",
-            Self::Rows => "rows",
-            Self::Notice => "notice",
-            Self::Artwork => "artwork",
-        }
-    }
-}
-
 impl Preset {
     pub fn scene(self, template: Template) -> Scene {
         let (root, rules) = if self == Self::Blank {

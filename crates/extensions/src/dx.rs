@@ -49,6 +49,7 @@ pub const MAX_EXT_ARCHIVE_ENTRIES: usize = 64;
 /// Maximum total unpacked size of an `.irori-ext.zip` archive (4 MiB).
 pub const MAX_EXT_ARCHIVE_UNPACKED_BYTES: u64 = 4 * 1024 * 1024;
 
+#[cfg(test)]
 const SCHEMA: &str = include_str!("dx/extension-v1.schema.json");
 
 fn requested_permissions(permissions: &ExtensionPermissions) -> Result<serde_json::Value> {
@@ -250,10 +251,12 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
         serde_json::to_string_pretty(&manifest).context("serialize starter extension.json")?;
 
     let manifest_json = format!("{manifest_json}\n");
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/extension-v1.schema.json.zst"));
+    let schema = zstd::stream::decode_all(&bytes[..])?;
     let files = [
         ("extension.json", manifest_json.as_str()),
         ("irori.d.ts", irori_d_ts()),
-        ("extension-v1.schema.json", SCHEMA),
+        ("extension-v1.schema.json", std::str::from_utf8(&schema)?),
         ("index.js", starter_js.as_str()),
     ];
     for (name, _) in &files {

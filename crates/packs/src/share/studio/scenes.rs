@@ -2,25 +2,16 @@
 use super::*;
 use crate::scenes::{Scene, target};
 use crate::surfaces::template;
-use serde::Deserialize as _;
 use serde_json::Value;
 use std::sync::Arc;
 
 /// Returns true when `value` is a valid `composition.version: 2` scene for `id`.
 pub(super) fn is_valid_v2_scene(id: &str, value: &Value) -> bool {
-    let Some(tmpl) = template(id) else {
+    let (Some(tmpl), Some(comp)) = (template(id), value.get("composition")) else {
         return false;
     };
-    let Some(comp) = value.get("composition") else {
-        return false;
-    };
-    if comp.get("version").and_then(Value::as_u64) != Some(2) {
-        return false;
-    }
-    irori_pack_scenes::v2::CompositionV2::deserialize(comp)
-        .ok()
-        .and_then(|doc| doc.compile(tmpl).ok())
-        .is_some()
+    comp.get("version").and_then(Value::as_u64) == Some(2)
+        && crate::scenes::layout_v2(comp, tmpl).is_ok()
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -112,14 +103,9 @@ impl Design {
                 });
             if template(&id).is_none()
                 || future
-                || value.as_object().is_some_and(|o| {
-                    o.keys().any(|k| {
-                        !matches!(
-                            k.as_str(),
-                            "composition" | "motion" | "options" | "cards" | "widgets"
-                        )
-                    })
-                })
+                || value
+                    .as_object()
+                    .is_some_and(|o| o.keys().any(|k| !crate::scenes::known_field(k)))
             {
                 private.scenes.insert(id, value);
                 continue;

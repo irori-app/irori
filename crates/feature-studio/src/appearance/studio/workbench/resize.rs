@@ -61,6 +61,43 @@ impl Render for Grip {
     }
 }
 
+fn grip_handle(
+    id: &'static str,
+    node: &str,
+    axis: Axis,
+    position: Option<Rc<Move>>,
+    ws: &Workspace,
+    cx: &Context<Sheet>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let start = ws.grip_start.clone();
+    let grip = Grip {
+        owner: cx.entity_id(),
+        revision: ws.revision,
+        gesture: Default::default(),
+        node: node.to_owned(),
+        start: start.clone(),
+        axis,
+        position,
+    };
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .absolute()
+        .size(px(22.))
+        .rounded_sm()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(cx.theme().primary)
+        .text_color(cx.theme().primary_foreground)
+        // GPUI starts dragging only after crossing its movement threshold.
+        // Keep the original pointer location even if the grip is redrawn.
+        .on_mouse_down(MouseButton::Left, move |e, _, _| {
+            start.set(Some(e.position))
+        })
+        .on_drag(grip, |drag, _, _, cx| cx.new(|_| drag.clone()))
+}
+
 pub(super) fn vertical(
     item: &scenes::geometry::Placed<'_>,
     scale: f32,
@@ -76,41 +113,18 @@ pub(super) fn vertical(
     {
         return None;
     }
-    let start = ws.grip_start.clone();
-    let grip = Grip {
-        owner: cx.entity_id(),
-        revision: ws.revision,
-        gesture: Default::default(),
-        node: item.id.into(),
-        start: start.clone(),
-        axis: Axis::Height {
-            initial: item.rect.height,
-            scale,
-        },
-        position: None,
+    let axis = Axis::Height {
+        initial: item.rect.height,
+        scale,
     };
     Some(
-        div()
-            .id("scene-height")
-            .debug_selector(|| "scene-height".into())
-            .absolute()
+        grip_handle("scene-height", item.id, axis, None, ws, cx)
             .bottom_0()
             .left(gpui_kit::relative(0.5))
             .ml(px(-11.))
-            .size(px(22.))
-            .rounded_sm()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(cx.theme().primary)
-            .text_color(cx.theme().primary_foreground)
             .aria_label(t("addons.studio.height"))
             .cursor_row_resize()
             .child("↕")
-            .on_mouse_down(MouseButton::Left, move |e, _, _| {
-                start.set(Some(e.position))
-            })
-            .on_drag(grip, |drag, _, _, cx| cx.new(|_| drag.clone()))
             .into_any_element(),
     )
 }
@@ -173,39 +187,12 @@ pub(super) fn handle(
     } else {
         0.
     };
-    let start = ws.grip_start.clone();
-    let grip = Grip {
-        owner: cx.entity_id(),
-        revision: ws.revision,
-        gesture: Default::default(),
-        node: item.id.to_owned(),
-        start: start.clone(),
-        axis,
-        position: None,
-    };
     Some(
-        div()
-            .id("scene-resize")
-            .debug_selector(|| "scene-resize".into())
-            .absolute()
+        grip_handle("scene-resize", item.id, axis, None, ws, cx)
             .right(px(right))
             .bottom_0()
-            .w(px(22.))
-            .h(px(22.))
-            .rounded_sm()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(cx.theme().primary)
-            .text_color(cx.theme().primary_foreground)
             .cursor_col_resize()
             .child("↔")
-            // GPUI starts dragging only after crossing its movement threshold.
-            // Keep the original pointer location even if the grip is redrawn.
-            .on_mouse_down(MouseButton::Left, move |event, _, _| {
-                start.set(Some(event.position))
-            })
-            .on_drag(grip, |drag, _, _, cx| cx.new(|_| drag.clone()))
             .into_any_element(),
     )
 }
@@ -331,61 +318,39 @@ pub(super) fn move_handle(
         area = b.rect;
     }
     let r = item.rect;
-    let start = ws.grip_start.clone();
-    let grip = Grip {
-        owner: cx.entity_id(),
-        revision: ws.revision,
-        gesture: Default::default(),
-        node: item.id.to_owned(),
-        start: start.clone(),
-        axis: Axis::Percent {
-            initial: 100,
-            basis: 1.,
+    let position = Rc::new(Move {
+        guides: ws.guides,
+        siblings: if ws.guides {
+            plan.nodes
+                .iter()
+                .filter(|s| s.parent == item.parent && s.id != item.id)
+                .map(|s| geometry::Rect {
+                    x: s.rect.x - area.x,
+                    y: s.rect.y - area.y,
+                    ..s.rect
+                })
+                .collect()
+        } else {
+            Vec::new()
         },
-        position: Some(Rc::new(Move {
-            guides: ws.guides,
-            siblings: if ws.guides {
-                plan.nodes
-                    .iter()
-                    .filter(|s| s.parent == item.parent && s.id != item.id)
-                    .map(|s| geometry::Rect {
-                        x: s.rect.x - area.x,
-                        y: s.rect.y - area.y,
-                        ..s.rect
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            },
-            x: r.x - area.x,
-            y: r.y - area.y,
-            width: area.width,
-            height: area.height,
-            item_w: r.width,
-            item_h: r.height,
-            scale,
-            shift: (item.style.pivot_x, item.style.pivot_y),
-        })),
+        x: r.x - area.x,
+        y: r.y - area.y,
+        width: area.width,
+        height: area.height,
+        item_w: r.width,
+        item_h: r.height,
+        scale,
+        shift: (item.style.pivot_x, item.style.pivot_y),
+    });
+    let axis = Axis::Percent {
+        initial: 100,
+        basis: 1.,
     };
     Some(
-        div()
-            .id("scene-position")
-            .debug_selector(|| "scene-position".into())
-            .absolute()
+        grip_handle("scene-position", item.id, axis, Some(position), ws, cx)
             .top_0()
             .left_0()
-            .size(px(22.))
-            .rounded_sm()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(cx.theme().primary)
-            .text_color(cx.theme().primary_foreground)
             .child("✥")
-            .on_mouse_down(MouseButton::Left, move |e, _, _| {
-                start.set(Some(e.position))
-            })
-            .on_drag(grip, |g, _, _, cx| cx.new(|_| g.clone()))
             .into_any_element(),
     )
 }

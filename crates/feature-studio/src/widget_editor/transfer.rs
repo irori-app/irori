@@ -3,6 +3,20 @@ use crate::host::toast::{notify_error, notify_success};
 use irori_packs::share::{load_widget, save_widget};
 
 impl Editor {
+    fn complete<T: 'static>(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        pending: impl Future<Output = T> + 'static,
+        accept: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        crate::complete(w, cx, pending, move |ed, result, w, cx| {
+            ed.busy = false;
+            accept(ed, result, w, cx);
+            cx.notify();
+        });
+    }
+
     fn file(
         &mut self,
         path: std::path::PathBuf,
@@ -20,35 +34,25 @@ impl Editor {
                 })
                 .await?
         });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = job.await;
-            if let Err(err) = this.update_in(cx, |ed, w, cx| {
-                ed.busy = false;
-                match result {
-                    Ok(Some(t)) if ed.panel.tiles.len() < LIMIT => {
-                        ed.selection = ed.panel.tiles.len();
-                        ed.layer = 0;
-                        ed.append = false;
-                        ed.reset = false;
-                        ed.preview = None;
-                        let mut t = t;
-                        if ed.panel.tiles.iter().any(|v| v.id == t.id) {
-                            t.id.clear();
-                        }
-                        ed.panel.tiles.push(t);
-                        ed.sync(w, cx);
-                    }
-                    Ok(_) => notify_success(t("addons.widgets.saved"), w, cx),
-                    Err(e) => notify_error(t("addons.widgets.file"), &e, w, cx),
+        self.complete(w, cx, job, move |ed, result, w, cx| match result {
+            Ok(Some(t)) if ed.panel.tiles.len() < LIMIT => {
+                ed.selection = ed.panel.tiles.len();
+                ed.layer = 0;
+                ed.append = false;
+                ed.reset = false;
+                ed.preview = None;
+                let mut t = t;
+                if ed.panel.tiles.iter().any(|v| v.id == t.id) {
+                    t.id.clear();
                 }
-                cx.notify();
-            }) {
-                tracing::debug!("Widget view dropped: {err:#}");
+                ed.panel.tiles.push(t);
+                ed.sync(w, cx);
             }
-        })
-        .detach();
+            Ok(_) => notify_success(t("addons.widgets.saved"), w, cx),
+            Err(e) => notify_error(t("addons.widgets.file"), &e, w, cx),
+        });
     }
-    pub(super) fn import(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_file(&mut self, art: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
         let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
             files: true,
@@ -56,45 +60,17 @@ impl Editor {
             multiple: false,
             prompt: Some(t("addons.studio.open")),
         });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, |ed, w, cx| {
-                ed.busy = false;
-                if let Ok(Ok(Some(paths))) = result
-                    && let Some(path) = paths.into_iter().next()
-                {
+        self.complete(w, cx, rx, move |ed, result, w, cx| {
+            if let Ok(Ok(Some(paths))) = result
+                && let Some(path) = paths.into_iter().next()
+            {
+                if art {
+                    ed.load_art(path, w, cx);
+                } else {
                     ed.file(path, None, w, cx);
                 }
-                cx.notify();
-            }) {
-                tracing::debug!("Widget view dropped: {err:#}");
             }
-        })
-        .detach();
-    }
-    pub(super) fn choose_art(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.busy = true;
-        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("addons.studio.open")),
         });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, |ed, w, cx| {
-                ed.busy = false;
-                if let Ok(Ok(Some(paths))) = result
-                    && let Some(path) = paths.into_iter().next()
-                {
-                    ed.load_art(path, w, cx);
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("Widget view dropped: {err:#}");
-            }
-        })
-        .detach();
     }
     fn load_art(&mut self, path: std::path::PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
@@ -102,20 +78,10 @@ impl Editor {
         let task = crate::host::run(cx, async move {
             b.spawn_blocking(move || media::import(&path)).await?
         });
-        cx.spawn_in(w, async move |this, cx| {
-            let result = task.await;
-            if let Err(err) = this.update_in(cx, |ed, w, cx| {
-                ed.busy = false;
-                match result {
-                    Ok(k) => ed.edit(Edit::Value(k), w, cx),
-                    Err(e) => notify_error(t("addons.widgets.file"), &e, w, cx),
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("Widget view dropped: {err:#}");
-            }
-        })
-        .detach();
+        self.complete(w, cx, task, move |ed, result, w, cx| match result {
+            Ok(k) => ed.edit(TileEdit::Value(k).into(), w, cx),
+            Err(e) => notify_error(t("addons.widgets.file"), &e, w, cx),
+        });
     }
     pub(super) fn export(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(tile) = self.panel.tiles.get(self.selection).cloned() else {
@@ -123,19 +89,11 @@ impl Editor {
         };
         self.busy = true;
         let rx = cx.prompt_for_new_path(std::path::Path::new("."), Some("Irori.irori-widget"));
-        cx.spawn_in(w, async move |this, cx| {
-            let result = rx.await;
-            if let Err(err) = this.update_in(cx, |ed, w, cx| {
-                ed.busy = false;
-                if let Ok(Ok(Some(path))) = result {
-                    ed.file(path, Some(tile), w, cx);
-                }
-                cx.notify();
-            }) {
-                tracing::debug!("Widget view dropped: {err:#}");
+        self.complete(w, cx, rx, move |ed, result, w, cx| {
+            if let Ok(Ok(Some(path))) = result {
+                ed.file(path, Some(tile), w, cx);
             }
-        })
-        .detach();
+        });
     }
 }
 

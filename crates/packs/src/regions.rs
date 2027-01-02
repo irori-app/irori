@@ -1,6 +1,6 @@
 //! Fixed-size layout requests. The host owns the controls, content and focus.
 //! A malformed optional region affects neither the palette nor the default UI.
-use crate::{DesktopPackConfig, DiagnosticSeverity, PackDiagnostic};
+use crate::{DesktopPackConfig, PackDiagnostic};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -142,14 +142,11 @@ fn reorder<T>(list: &mut [T], from: usize, to: usize) -> bool {
 
 pub(crate) fn diagnose(d: &DesktopPackConfig, out: &mut Vec<PackDiagnostic>) {
     if let Err(err) = Page::read(d) {
-        out.push(PackDiagnostic {
-            severity: DiagnosticSeverity::Warning,
-            code: "desktop.game_page".into(),
-            field_path: "desktop.game_page".into(),
-            message: format!("Using the native game page. {err}"),
-            contrast: None,
-            fix: None,
-        });
+        out.push(PackDiagnostic::warning(
+            "desktop.game_page",
+            "desktop.game_page",
+            format!("Using the native game page. {err}"),
+        ));
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

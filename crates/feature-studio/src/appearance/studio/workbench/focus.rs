@@ -55,7 +55,6 @@ impl Sheet {
                 .flatten()
                 .any(|b| matches!(b.action, Action::Timeline))
         {
-            let owner = cx.entity();
             bar = bar.child(
                 button(
                     "studio-motion-timeline",
@@ -63,9 +62,9 @@ impl Sheet {
                     ws.motion_tool == MotionTool::Timeline,
                 )
                 .off(self.busy)
-                .on_press(move |_, w, cx| {
-                    owner.update(cx, |ed, cx| ed.invoke(Action::Timeline, w, cx))
-                }),
+                .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                    ed.invoke(Action::Timeline, w, cx)
+                })),
             );
         }
         bar
@@ -82,7 +81,6 @@ impl Sheet {
             ("canvas-focus", "addons.lab.canvas", ws.expanded, "f"),
             ("canvas-guides", "addons.lab.grid", ws.guides, "g"),
         ] {
-            let owner = cx.entity();
             let mut tool = CapsuleBtn::icon_only(
                 id,
                 if key == "g" { I::Grid3x3 } else { I::Monitor },
@@ -93,11 +91,9 @@ impl Sheet {
             row = row.child(
                 tool.off(self.busy)
                     .tip(format!("{} · {}", t(name), key.to_uppercase()).into())
-                    .on_press(move |_, w, cx| {
-                        owner.update(cx, |ed, cx| {
-                            ed.canvas_key(key, w, cx);
-                        });
-                    }),
+                    .on_press(on_sheet(cx.entity(), move |ed, w, cx| {
+                        ed.canvas_key(key, w, cx);
+                    })),
             );
         }
         if (ws.expanded || ws.guides)

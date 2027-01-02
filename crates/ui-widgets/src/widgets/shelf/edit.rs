@@ -1,6 +1,7 @@
 use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum Command {
+    Toolbar,
     Edit,
     Save,
     Cancel,
@@ -203,6 +204,7 @@ impl Deck {
                     self.rebuild(cx)
                 }
             }
+            Toolbar => w.dispatch_action(Box::new(irori_ui::hooks::addons::ToggleShelfToolbar), cx),
             Back => self.step(-1),
             Next => self.step(1),
             Root => self.enter(String::new(), cx),

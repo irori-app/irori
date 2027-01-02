@@ -76,19 +76,19 @@ pub struct ValidationReport {
 }
 
 impl ValidationReport {
-    /// Returns `true` when zero `Error` diagnostics were reported.
-    pub fn is_ok(&self) -> bool {
-        !self
-            .diagnostics
-            .iter()
-            .any(|d| d.severity == DiagnosticSeverity::Error)
-    }
-
-    pub fn error_count(&self) -> usize {
+    fn errors(&self) -> impl Iterator<Item = &PackDiagnostic> {
         self.diagnostics
             .iter()
             .filter(|d| d.severity == DiagnosticSeverity::Error)
-            .count()
+    }
+
+    /// Returns `true` when zero `Error` diagnostics were reported.
+    pub fn is_ok(&self) -> bool {
+        self.errors().next().is_none()
+    }
+
+    pub fn error_count(&self) -> usize {
+        self.errors().count()
     }
 
     pub fn warning_count(&self) -> usize {
@@ -100,19 +100,15 @@ impl ValidationReport {
 
     /// Return a summary error if any `Error` diagnostic exists.
     pub fn into_result(self) -> Result<Self> {
-        if self.is_ok() {
-            return Ok(self);
+        if let Some(first) = self.errors().next() {
+            bail!(
+                "pack validation failed with {} error(s): {}: {}",
+                self.error_count(),
+                first.field_path,
+                first.message
+            );
         }
-        let first = self
-            .diagnostics
-            .iter()
-            .find(|d| d.severity == DiagnosticSeverity::Error)
-            .map(|d| format!("{}: {}", d.field_path, d.message))
-            .unwrap_or_else(|| "pack validation failed".to_string());
-        bail!(
-            "pack validation failed with {} error(s): {first}",
-            self.error_count()
-        );
+        Ok(self)
     }
 }
 
@@ -125,85 +121,53 @@ pub fn validate_pack_dir_with_options(
     profile: ValidationProfile,
     enforce_dir_name_match: bool,
 ) -> ValidationReport {
-    let mut diagnostics = Vec::new();
+    let failed =
+        |code: &str, field: &str, error: anyhow::Error, discovered_assets| ValidationReport {
+            profile,
+            pack_id: None,
+            diagnostics: vec![error_diag(code, field, format!("{error:#}"))],
+            discovered_assets,
+        };
     let discovered = match DiscoveredAssets::discover_dir(pack_dir) {
         Ok(d) => d,
-        Err(e) => {
-            diagnostics.push(error_diag("pack.fs", ".", format!("{e:#}")));
-            return ValidationReport {
-                profile,
-                pack_id: None,
-                diagnostics,
-                discovered_assets: DiscoveredSummary::default(),
-            };
-        }
+        Err(e) => return failed("pack.fs", ".", e, DiscoveredSummary::default()),
     };
-
-    let dir_name = pack_dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .map(str::to_owned);
-
-    let raw_manifest = match crate::trial::load_project_manifest_bytes(pack_dir) {
+    let dir_name = pack_dir.file_name().and_then(|s| s.to_str());
+    let raw = match crate::trial::load_project_manifest_bytes(pack_dir) {
         Ok(bytes) => bytes,
         Err(e) => {
-            let code = if pack_dir.join("pack.ts").is_file()
-                || pack_dir.join("pack.mjs").is_file()
-                || pack_dir.join("manifest.jsonc").is_file()
+            let code = if ["pack.ts", "pack.mjs", "manifest.jsonc"]
+                .iter()
+                .any(|name| pack_dir.join(name).is_file())
             {
                 "pack.compile"
             } else {
                 "manifest.read"
             };
-            diagnostics.push(error_diag(code, "manifest.json", format!("{e:#}")));
-            return ValidationReport {
-                profile,
-                pack_id: None,
-                diagnostics,
-                discovered_assets: discovered.summary(),
-            };
+            return failed(code, "manifest.json", e, discovered.summary());
         }
     };
+    let manifest =
+        match PackManifest::parse_bytes_with_profile(&raw, profile, dir_name, Some(&discovered)) {
+            Ok(m) => m,
+            Err(e) => return failed("manifest.invalid", "manifest.json", e, discovered.summary()),
+        };
 
-    let manifest = match PackManifest::parse_bytes_with_profile(
-        &raw_manifest,
-        profile,
-        dir_name.as_deref(),
-        Some(&discovered),
-    ) {
-        Ok(m) => m,
-        Err(e) => {
-            diagnostics.push(error_diag(
-                "manifest.invalid",
-                "manifest.json",
-                format!("{e:#}"),
-            ));
-            return ValidationReport {
-                profile,
-                pack_id: None,
-                diagnostics,
-                discovered_assets: discovered.summary(),
-            };
-        }
-    };
-
+    let mut diagnostics = Vec::new();
     // Check release metadata on the same parsed manifest. Avoid scanning assets twice.
     if profile == ValidationProfile::LocalDraft
         && let Err(err) = manifest.validate_for_profile(ValidationProfile::HubStrict)
     {
-        diagnostics.push(PackDiagnostic {
-            severity: DiagnosticSeverity::Warning,
-            code: "manifest.draft_only".into(),
-            field_path: "manifest.json".into(),
-            message: err.to_string(),
-            contrast: None,
-            fix: None,
-        });
+        diagnostics.push(PackDiagnostic::warning(
+            "manifest.draft_only",
+            "manifest.json",
+            err.to_string(),
+        ));
     }
 
     if enforce_dir_name_match
         && profile == ValidationProfile::HubStrict
-        && dir_name.as_deref() != Some(manifest.id.as_str())
+        && dir_name != Some(manifest.id.as_str())
     {
         diagnostics.push(error_diag(
             "manifest.id_dir_mismatch",
@@ -211,7 +175,7 @@ pub fn validate_pack_dir_with_options(
             format!(
                 "manifest id `{}` does not match directory name `{}`",
                 manifest.id,
-                dir_name.as_deref().unwrap_or("<unknown>")
+                dir_name.unwrap_or("<unknown>")
             ),
         ));
     }
@@ -317,32 +281,26 @@ fn validate_manifest_colors(manifest: &PackManifest, diagnostics: &mut Vec<PackD
         for (k, v) in &desktop.colors {
             check_color_syntax(&format!("desktop.colors.{k}"), v, diagnostics);
         }
-        if let (Some(fg), Some(bg)) = (desktop.colors.get("foreground"), base_bg) {
-            check_contrast_pair("desktop.colors.foreground", fg, bg, min_text, diagnostics);
-        }
-        if let (Some(p_fg), Some(p_bg)) = (
-            desktop.colors.get("primary.foreground"),
-            desktop.colors.get("primary.background"),
-        ) {
-            check_contrast_pair(
-                "desktop.colors.primary.foreground",
-                p_fg,
-                p_bg,
-                min_text,
-                diagnostics,
-            );
-        }
-        if let (Some(s_fg), Some(s_bg)) = (
-            desktop.colors.get("sidebar.foreground"),
-            desktop.colors.get("sidebar.background"),
-        ) {
-            check_contrast_pair(
-                "desktop.colors.sidebar.foreground",
-                s_fg,
-                s_bg,
-                min_text,
-                diagnostics,
-            );
+        for (key, background) in [
+            ("foreground", base_bg),
+            (
+                "primary.foreground",
+                desktop.colors.get("primary.background"),
+            ),
+            (
+                "sidebar.foreground",
+                desktop.colors.get("sidebar.background"),
+            ),
+        ] {
+            if let (Some(fg), Some(bg)) = (desktop.colors.get(key), background) {
+                check_contrast_pair(
+                    &format!("desktop.colors.{key}"),
+                    fg,
+                    bg,
+                    min_text,
+                    diagnostics,
+                );
+            }
         }
     }
 
@@ -650,19 +608,14 @@ fn validate_discovered_sounds(
     discovered: &DiscoveredAssets,
     diagnostics: &mut Vec<PackDiagnostic>,
 ) {
-    for rel in &discovered.sounds.wav_cues {
-        let field = rel.to_string_lossy().replace('\\', "/");
-        let res = read_bounded_no_symlink(&pack_dir.join(rel), WavKind::Cue.max_bytes())
-            .and_then(|bytes| validate_wav_bytes(&bytes, WavKind::Cue).map(|_| ()));
-        if let Err(e) = res {
-            diagnostics.push(error_diag("wav.invalid", &field, format!("{e:#}")));
-        }
-    }
-    if let Some(intro) = &discovered.sounds.intro {
-        let field = intro.to_string_lossy().replace('\\', "/");
-        let res = read_bounded_no_symlink(&pack_dir.join(intro), WavKind::Intro.max_bytes())
-            .and_then(|bytes| validate_wav_bytes(&bytes, WavKind::Intro).map(|_| ()));
-        if let Err(e) = res {
+    let sounds = &discovered.sounds;
+    let cues = sounds.wav_cues.iter().map(|rel| (rel, WavKind::Cue));
+    let intro = sounds.intro.iter().map(|rel| (rel, WavKind::Intro));
+    for (rel, kind) in cues.chain(intro) {
+        if let Err(e) = read_bounded_no_symlink(&pack_dir.join(rel), kind.max_bytes())
+            .and_then(|bytes| validate_wav_bytes(&bytes, kind))
+        {
+            let field = rel.to_string_lossy().replace('\\', "/");
             diagnostics.push(error_diag("wav.invalid", &field, format!("{e:#}")));
         }
     }
@@ -708,6 +661,15 @@ pub fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>>
         bail!("{} exceeds {max_bytes} byte limit", path.display());
     }
     Ok(buf)
+}
+
+impl PackDiagnostic {
+    pub(crate) fn warning(code: &str, field_path: &str, message: String) -> Self {
+        Self {
+            severity: DiagnosticSeverity::Warning,
+            ..error_diag(code, field_path, message)
+        }
+    }
 }
 
 fn error_diag(code: &str, field_path: &str, message: String) -> PackDiagnostic {

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{Context, PathPromptOptions, Window};
+use gpui_kit::{Context, Window};
 use irori_extensions::InstalledExtensionInfo;
 use irori_packs::InstalledPack;
 use irori_ui::backend;
@@ -21,49 +21,27 @@ use crate::ops::{self, ToggleOutcome};
 use super::AddonsView;
 
 impl AddonsView {
-    pub(super) fn pick_local_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("settings.addons.picker.archive_prompt")),
-        });
+    pub(super) fn pick_local(
+        &mut self,
+        directories: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let prompt = if directories {
+            t("settings.addons.picker.folder_prompt")
+        } else {
+            t("settings.addons.picker.archive_prompt")
+        };
+        let rx = irori_ui::components::dialog_controls::pick_path(directories, prompt, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
+            let Some(path) = rx.await else {
                 return;
             };
             let update_res = this.update_in(cx, |this, window, cx| {
                 this.install_local_path(path, window, cx);
             });
             if let Err(e) = update_res {
-                tracing::debug!("addons view dropped before archive install: {e:#}");
-            }
-        })
-        .detach();
-    }
-
-    pub(super) fn pick_local_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("settings.addons.picker.folder_prompt")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let update_res = this.update_in(cx, |this, window, cx| {
-                this.install_local_path(path, window, cx);
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("addons view dropped before folder install: {e:#}");
+                tracing::debug!("addons view dropped before local install: {e:#}");
             }
         })
         .detach();
