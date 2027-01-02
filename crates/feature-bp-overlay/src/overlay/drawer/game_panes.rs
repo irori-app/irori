@@ -19,7 +19,7 @@ use crate::overlay::PendingBpDest;
 use irori_ui_bigpicture::Colors;
 use irori_ui_bigpicture::osk::{OskKey, OskLayer, OskOutcome, OskState};
 use irori_ui_bigpicture::row_helpers::{
-    bp_chip, bp_h_box, bp_muted_xs, bp_selectable_style, bp_v_box,
+    bp_art_box, bp_chip, bp_h_box, bp_muted_xs, bp_selectable_style, bp_v_box,
 };
 
 impl OverlayDrawerView {
@@ -417,7 +417,7 @@ impl OverlayDrawerView {
             .into_any_element()
     }
 
-    pub(super) fn render_captures_list(&self, c: Colors) -> AnyElement {
+    pub(super) fn render_captures_list(&self, c: Colors, cx: &mut Context<Self>) -> AnyElement {
         if self.captures.is_empty() {
             return bp_muted_xs(t("bigpicture.overlay.drawer.no_captures"), c).into_any_element();
         }
@@ -430,20 +430,29 @@ impl OverlayDrawerView {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 let is_video = irori_services::screenshots::is_video(&shot.path);
+                let thumb = (!is_video)
+                    .then(|| irori_ui::components::art_img_path(&shot.path, 160, false, cx))
+                    .flatten();
+                let preview = bp_art_box(
+                    thumb,
+                    if is_video {
+                        IconName::Video
+                    } else {
+                        IconName::Image
+                    },
+                    c.primary,
+                    c.foreground.opacity(0.08),
+                    rems(0.35),
+                )
+                .w(rems(4.0))
+                .h(rems(2.25))
+                .flex_shrink_0();
                 bp_h_box(0.55, c.foreground.opacity(0.05), c.foreground.opacity(0.08))
-                    .px_2p5()
-                    .py_2()
-                    .gap_2()
+                    .px_2()
+                    .py_1p5()
+                    .gap_2p5()
                     .items_center()
-                    .child(
-                        Icon::new(if is_video {
-                            IconName::Video
-                        } else {
-                            IconName::Image
-                        })
-                        .small()
-                        .text_color(c.primary),
-                    )
+                    .child(preview)
                     .child(
                         div()
                             .flex_1()
@@ -453,6 +462,13 @@ impl OverlayDrawerView {
                             .text_color(c.foreground)
                             .child(name),
                     )
+                    .when(is_video, |d| {
+                        d.child(bp_chip(
+                            t("bigpicture.overlay.drawer.video_clip"),
+                            c.primary.opacity(0.16),
+                            c.primary,
+                        ))
+                    })
             }))
             .into_any_element()
     }
